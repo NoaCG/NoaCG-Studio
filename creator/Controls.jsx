@@ -39,7 +39,8 @@ import { readMatchBoard } from '../src/control/matchBoard';
 import { TourDesk } from '../src/components/TourDesk';
 import { projectTour } from './delivery';
 import { readUrl, stageTour } from './tour';
-import { tourChanges, tourRoles } from '../src/control/tour';
+import { dashboardUpdates } from '../src/control/dashboardUpdates';
+import { tourChanges, tourFields, tourRoles } from '../src/control/tour';
 import { MatchBoard } from '../src/components/MatchBoard';
 
 // Only a design change needs new documents. Pinning, grouping and changing a
@@ -478,6 +479,21 @@ function Board({ project, source, onChange, specs }) {
   }
   const dirty = isPending(current);
   const tour = useMemo(() => projectTour(project), [project]);
+  const scoreUpdates =
+    tour && dashboard && !list
+      ? dashboardUpdates(
+          cues
+            .filter((c) => c.tourRole && isPending(c))
+            .map((c) => ({
+              graphic: c.graphic,
+              id: c.id,
+              prepared: c.values,
+              shared: tourFields(tour, c.tourRole),
+            })),
+          live,
+          aired,
+        )
+      : [];
   const hasBoard = !!tour || !!current.machine.board;
   const showBoard = hasBoard && dashboard && !list;
   return (
@@ -600,6 +616,8 @@ function Board({ project, source, onChange, specs }) {
           {tour ? (
             <TourDesk
               state={tour}
+              updateTargets={scoreUpdates.map((item) => item.graphic)}
+              onUpdateAll={async () => send(scoreUpdates)}
               scope={'creator-' + project.id}
               readUrl={readUrl}
               readOnly={!onChange}

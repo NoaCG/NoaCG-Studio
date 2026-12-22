@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { routeHash, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
 import { TourDesk } from '../TourDesk';
-import { planTourStage, readTourProduction } from '../../control/tourProduction';
+import { sendDashboardUpdates } from '../../control/dashboardUpdates';
+import { planTourStage, readTourProduction, tourUpdates } from '../../control/tourProduction';
 import { MatchBoard } from '../MatchBoard';
 import { readMatchBoard } from '../../control/matchBoard';
 import { PanelBoundary } from '../PanelBoundary';
@@ -4165,6 +4166,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const unsentFields = [...unsent.fields, ...typedWaiting.editing, ...(place.editing ? [PLACE_UNSENT] : [])];
   const hasUnsent = unsentFields.length > 0;
   const unsentOnAir = new Set([...unsent.cues, ...typedWaiting.cues, ...place.cues]);
+  const scoreUpdates = tournament && unsentOnAir.size > 1
+    ? tourUpdates(tournament, { liveCue, aired: airedData }, cueView) : [];
 
   /** A removal drops the draft as the page state it replaced went: after this task, so the save
    *  the removal waits for first (`writeRundown` flushes in the same tick) still writes it. */
@@ -6073,6 +6076,21 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         {tournament && !readOnlyProfile && <TourDesk
           key={show.id}
           state={tournament.state}
+          updateTargets={scoreUpdates.map(item => item.graphic)}
+          onUpdateAll={() => sendDashboardUpdates(scoreUpdates, {
+            flush: async () => {
+              if (!await flushDraft()) return false;
+              await history.closeGroup();
+              return pageCanDispatch() && !publishedRef.current && !hostedSlugRef.current
+                && !session.draft.get() && draftOwner.current === show.id;
+            },
+            current: () => {
+              const latest = loadShows().find(s => s.id === show.id);
+              const board = latest && readTourProduction(latest);
+              return board ? tourUpdates(board, session.air.get()) : [];
+            },
+            send: items => runSent([items], 'Update all'),
+          })}
           scope={'studio-' + show.id}
           active={tournament.rows.find(({ cue }) => cue.id === previewCue?.id)?.role ?? null}
           changed={tournament.rows.filter(({ cue }) => unsentOnAir.has(cue.id)).map(({ role }) => role)}

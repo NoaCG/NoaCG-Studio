@@ -12,6 +12,8 @@ type Props = {
   active: TourRole | null;
   live: TourRole[];
   changed: TourRole[];
+  updateTargets: string[];
+  onUpdateAll: () => Promise<void>;
   onSelect: (role: TourRole) => void;
   onAir: (role: TourRole, action: 'take' | 'out') => void;
   onStage: (next: TourState) => Promise<void>;
@@ -64,6 +66,8 @@ export function TourDesk({
   active,
   live,
   changed,
+  updateTargets,
+  onUpdateAll,
   onSelect,
   onAir,
   onStage,
@@ -413,13 +417,26 @@ export function TourDesk({
           );
         })}
       </div>
+      {updateTargets.length > 1 && (
+        <div className="td-row td-batch">
+          <button
+            className="td-update"
+            disabled={editing}
+            onClick={() => run(onUpdateAll)}
+            aria-describedby={'td-targets-' + scope}
+          >
+            Update all ({updateTargets.length})
+          </button>
+          <span id={'td-targets-' + scope}>Scorecard changes only · {updateTargets.join(' + ')}</span>
+        </div>
+      )}
       <small aria-live="polite">
         {busy
-          ? 'Reading card…'
+          ? 'Working…'
           : readOnly
             ? 'Keep this draft to edit scores.'
             : (changed.length
-                ? 'Edited · Select a marked graphic and press Update to send changes. '
+                ? 'Select a marked graphic to update it separately. '
                 : 'Changes stay in preview until you Take or Update. ') +
               (link ? 'Linked to ' + link.name + ' · manual refresh' : '')}
         {t.players.filter((p) => p.group === player.group).length > 4 &&

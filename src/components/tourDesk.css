@@ -185,3 +185,16 @@
   flex: none;
   border-radius: 100%;
 }
+
+.tour-desk .td-row .td-update {
+  color: #281c08;
+  background: #f6bf55;
+  border-color: #f6bf55;
+}
+.tour-desk .td-row .td-update:hover:not(:disabled) {
+  background: #ffda91;
+  border-color: #ffda91;
+}
+.tour-desk .td-batch span {
+  overflow-wrap: anywhere;
+}

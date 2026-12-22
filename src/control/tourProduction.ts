@@ -1,5 +1,7 @@
 import type { Show, ShowCue } from '../model/shows';
 import { readTourState, tourChanges, tourFields, tourRoles, type TourRole, type TourState } from './tour';
+import { dashboardUpdates } from './dashboardUpdates';
+import type { AirPart } from './playoutSession';
 
 type TourRow = { role: TourRole; cue: ShowCue };
 export type TourProduction = { state: TourState; rows: TourRow[] };
@@ -43,4 +45,16 @@ export function planTourStage(show: Show, expected: TourProduction, next: TourSt
     return { id: cue.id, values };
   });
   return { patches, state };
+}
+
+// Resolve only the five uniquely mapped cues. Never scan unrelated rundown edits.
+export function tourUpdates(
+  { state, rows }: TourProduction,
+  air: Pick<AirPart, 'liveCue' | 'aired'>,
+  view: (cue: ShowCue) => Pick<ShowCue, 'values'> = cue => cue,
+) {
+  return dashboardUpdates(rows.map(({ role, cue }) => ({
+    id: cue.id, graphic: state.roles[role], prepared: view(cue).values,
+    shared: tourFields(state, role),
+  })), air.liveCue, air.aired);
 }
