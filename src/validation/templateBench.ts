@@ -10,13 +10,12 @@
 
 import { inlineScripts, isAllowedExternal } from './validateTemplate';
 import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../assets/graphicSoundRuntime';
+import { codeBytesOf, liftEmbeddedMedia, MAX_CODE_BYTES } from '../assets/embeddedMedia';
 import { isSoundAssetRef, AUDIO_REF_PREFIX } from '../assets/soundAssets';
 import type { SpxTemplate } from '../model/types';
 import { withoutTextDefaults } from '../model/spxDefinition';
 import type { ValidationIssue, ValidationResult } from './validateTemplate';
 
-/** Combined html+css+js size cap (data-URL assets are measured separately, below). */
-const MAX_CODE_BYTES = 512 * 1024;
 /** A published template shouldn't drag along an unreasonable number of assets. */
 const MAX_ASSET_COUNT = 24;
 /** Total data-URL payload across all assets (chars ≈ 1.33× real bytes, so ~9 MB of real media). */
@@ -72,10 +71,6 @@ export const UNSAFE_JS: { re: RegExp; rule: string; note: string }[] = [
  *  (which publishGate.ts promotes for sharing) rather than as two different complaints. */
 const JS_URL = /\bhttps?:\/\/[a-z0-9.-]+\.[a-z]{2,}[^\s'"`)]*/gi;
 
-function bytesOf(s: string): number {
-  return typeof s === 'string' ? new TextEncoder().encode(s).byteLength : 0;
-}
-
 /**
  * Which unsafe constructs one JS pane contains — DETECTION only, no phrasing. Exported because
  * the AI harness screens generated code with the SAME list (src/ai/safety.ts): a template written
@@ -98,11 +93,13 @@ export function unsafeJsConstructs(js: string): { rule: string; note: string }[]
 export function runBench(template: SpxTemplate, production = false): ValidationResult {
   const errors: ValidationIssue[] = [];
   const warnings: ValidationIssue[] = [];
+  // Measured as a publish sends it: media written into over-limit code counts as media.
+  const sent = liftEmbeddedMedia(template);
 
   // 1. Every asset must be a data-URL string. A Blob (or any non-string) silently serializes to "{}"
   //    through JSON, losing the font/image — so it can never be published.
   let assetBytes = 0;
-  for (const asset of template.assets) {
+  for (const asset of sent.assets) {
     if (asset.audio) {
       if (!production || !isSoundAssetRef(asset.audio) || asset.data !== AUDIO_REF_PREFIX + asset.audio.hash) errors.push({ rule: 'sound-asset-reference', message: 'Private production sound references cannot be shared as community media. Export the production pack to carry its sounds.' });
       continue;
@@ -125,17 +122,17 @@ export function runBench(template: SpxTemplate, production = false): ValidationR
   }
 
   // 2. Size caps — keep a shared row and its uploaded media reasonable.
-  const codeBytes = bytesOf(template.html) + bytesOf(template.css) + bytesOf(template.js);
+  const codeBytes = codeBytesOf(sent);
   if (codeBytes > MAX_CODE_BYTES) {
     errors.push({
       rule: 'too-large',
-      message: `The template code is ${Math.round(codeBytes / 1024)} KB, over the ${Math.round(MAX_CODE_BYTES / 1024)} KB share limit.`,
+      message: `The graphic's code is ${Math.ceil(codeBytes / 1024)} KB without its pictures and fonts, over the ${Math.round(MAX_CODE_BYTES / 1024)} KB limit. Simplify its artwork or script.`,
     });
   }
-  if (template.assets.filter(a=>!a.audio).length > MAX_ASSET_COUNT) {
+  if (sent.assets.filter(a=>!a.audio).length > MAX_ASSET_COUNT) {
     errors.push({
       rule: 'too-many-assets',
-      message: `The template has ${template.assets.length} assets, over the limit of ${MAX_ASSET_COUNT}.`,
+      message: `The template has ${sent.assets.length} assets, over the limit of ${MAX_ASSET_COUNT}.`,
     });
   }
   if (assetBytes > MAX_ASSET_BYTES) {

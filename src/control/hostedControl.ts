@@ -24,6 +24,7 @@ import { MAX_CATCH_UP_PAGES, monitorBelowPages, monitorRecovery, monitorReplay, 
 import type { Resolution, SpxField, SpxTemplate, SoundAssetRef } from '../model/types';
 import { DEFAULT_GRAPHICS_RESOLUTION } from '../model/projectFormat';
 import { fileToDataUrl, isImageAsset } from '../assets/assetUtils';
+import { liftEmbeddedMedia } from '../assets/embeddedMedia';
 // The audience plane owns the shape of its own brand (docs/ARCHITECTURE.md §3, control ->
 // audience): publish is the courier, not the author.
 import { publishJoinLogo } from './joinLogo';
@@ -497,6 +498,7 @@ async function serializeAssets(template: SpxTemplate): Promise<OutputGraphicSpec
 /** One graphic as the output renders it: the payload's entry, and what its version digest covers. */
 export async function graphicSpec(g: Show['graphics'][number], template: SpxTemplate): Promise<OutputGraphicSpec> {
   if (isForeignGraphic(template)) return foreignSpec(g, template);
+  template = liftEmbeddedMedia(template);
   return {
     key: g.name,
     html: template.html,
