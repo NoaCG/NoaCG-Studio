@@ -2,7 +2,8 @@ Follow these production rules exactly.
 Canvas: viewBox 0 0 1920 1080, any background artwork covers all of it edge to edge.
 Fonts: use only these families: Anton, Archivo, Bebas Neue, Big Shoulders, DM Sans, IBM Plex Sans, Inter, Libre Franklin, Manrope, Oswald, Outfit, Playfair Display, Saira, Sora, Source Serif 4, Space Grotesk.
 Text: every text is one plain text element outside defs, never use, tspan or outlines. State text-anchor on every text element. The smallest text is 28 units high; names and headlines are at least 48.
-Room: every panel is wide enough for a text twice as long as the sample at the same size.
-Panels: draw each background panel as one rect or one four-cornered polygon.
+Room: panels fit their sample text with about a third to spare, never a long empty stretch.
+Panels: the main background panel is one rect or one four-cornered polygon. Decoration around it can take any shape.
 Layer names: give every text the exact id asked for in the brief, name the main background shape Panel, and name a plate under one text by that text's id plus ' box'.
 Embedded pictures: at most one, and only for a full-screen background.
+Design: these rules cover structure only. Within them, design like an award-winning broadcast studio: a distinctive silhouette, a clear idea tied to the subject, rich material, light, texture and depth. Avoid plain boxes and default grids.
