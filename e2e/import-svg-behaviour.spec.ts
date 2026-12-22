@@ -2349,8 +2349,9 @@ test('the unmatched count leaves out the plate the board is drawn on', async ({ 
   //
   // The board below is the shape the backlog describes: a student drew a plate, a rule under the
   // title, a track per row and a bar over each track, and named none of them for a vote role - so
-  // they pick the behaviour by hand and open on every box empty. Fourteen of its fifteen
-  // unclaimed layers are things they could name; the fifteenth is the board itself.
+  // they pick the behaviour by hand. The drawing itself says the question, the options and their
+  // figures (typeReading.ts), so what is left is drawn: seven of the eight unclaimed layers are
+  // things they could name; the eighth is the board itself.
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
   <rect id="Backplate" data-name="Backplate" x="0" y="0" width="1920" height="1080" fill="#0b0f14"/>
   <rect id="Header_x20_rule" data-name="Header rule" x="160" y="250" width="1600" height="8" fill="#f6a623"/>
@@ -2372,19 +2373,17 @@ test('the unmatched count leaves out the plate the board is drawn on', async ({ 
   writeFileSync(file, svg);
   await openImportDoor(page, file);
 
-  // Nothing here reads as a behaviour, so the reader picks one - which is the case the notice was
-  // written for, and the case that seeds every box empty.
+  // No name here says a behaviour, so the reader picks one - the case the notice was written for.
   await page.getByTestId('map-svg-behaviour-kind').selectOption('poll');
 
-  // Thirteen empty boxes (eleven, plus a Count for each of the two options since
-  // svg-template-library TL5) and
-  // FOURTEEN layers - the plate is not one of them, because "name it as
+  // Eleven empty boxes (a bar, a count and a winner for each of the three options, the total and
+  // the badge) and SEVEN layers - the plate is not one of them, because "name it as
   // the line under each box says" is not something anybody can do to the board's own backdrop.
   // The header rule and the three tracks stay counted: a track behind a bar really could be the
   // bar, and over the repo's artwork corpus nothing separates the two by size.
   const notice = page.getByTestId('map-svg-unmatched');
-  await expect(notice).toContainText('13 boxes');
-  await expect(notice).toContainText('14 layers');
+  await expect(notice).toContainText('11 boxes');
+  await expect(notice).toContainText('7 layers');
 });
 
 // ── THE SHOW CORPUS (docs/SVG_BEHAVIOUR_SHOWS.md) ────────────────────────────────────────────

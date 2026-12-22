@@ -1365,6 +1365,15 @@ export function svgSavedOver(name: string): SpxTemplate | null {
   return target ? graphicById(target)?.template ?? null : null;
 }
 
+/** Whether the save would write over an imported graphic with no buttons of its own (a Clock's
+ *  aside, which is a part beside any type). */
+export function savedOverRunsNothing(name: string): boolean {
+  const saved = svgSavedOver(name);
+  if (!saved || !artOf(parseHtml(saved.html))) return false;
+  const machine = parseAnimData(saved.js)?.machine;
+  return !machine || allOperatorEvents(machine).every((e) => e.startsWith(`${CLOCK_NAME}_`));
+}
+
 /**
  * T10: the target a clock would store at `now`. A dated one is a fixed instant as stored (T2: a past
  * one stays expired). An undated one (the first proposal, or a time typed alone: `targetProposed`)
