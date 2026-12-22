@@ -307,7 +307,7 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
       // A stop that went ends the walk; one the Graphic refused moved nothing, as a refused step.
       else if (out.call === 'stop') {
         at = ografOk(told.statusCode) ? null : ografStepAfter(out.before, told);
-        wentOut = at === null;
+        wentOut = ografOk(told.statusCode);
       }
     }
     out.settle(answerOf(told));
