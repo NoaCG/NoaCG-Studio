@@ -96,6 +96,22 @@ for (const form of ['one text', 'one value per production']) {
   });
 }
 
+test('waiting for the productions to be stored includes an undo on its way', async ({ page }) => {
+  const ids = await seed(page);
+  const result = await page.evaluate(async id => {
+    const d = await __noacgImport('/src/model/durableStore.ts'), m = await __noacgImport('/src/model/shows.ts'), h = await __noacgImport('/src/model/rundownHistory.ts');
+    const label = () => m.loadShows().find(s => s.id === id)!.cues![0].label;
+    const expected = h.rundownSlice(m.loadShows().find(s => s.id === id)!), replacement = structuredClone(expected);
+    replacement.cues[0].label = 'Undone';
+    const undo = m.restorePersonalRundown(id, expected, replacement, () => true);
+    // Its transaction opens after a few microtasks, and answers only in a later task.
+    for (let i = 0; i < 20; i += 1) await null;
+    const before = label(), refused = await d.commitDurableKey('spx-gfx-shows'), after = label();
+    return { before, refused, after, undo: (await undo).status };
+  }, ids.first);
+  expect(result).toEqual({ before: 'Original', refused: null, after: 'Undone', undo: 'saved' });
+});
+
 test('conditional inverse reads the actual database and refuses a stale mirror', async ({ page }) => {
   const ids = await seed(page);
   const result = await page.evaluate(async ids => {

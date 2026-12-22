@@ -373,8 +373,8 @@ export async function commitDurableWrites(): Promise<string | null> {
 
 /**
  * As {@link commitDurableWrites}, for the writes of one key: what Publish waits for, where a refused
- * edit of the production must stop it. Each of the key's pending writes is claimed, so a slower
- * write of another key cannot outlast the refusal and hide it.
+ * edit of the production must stop it. It waits for the other keys too, but each of this key's
+ * pending writes is claimed first, so a slower write cannot outlast its refusal and hide it.
  */
 export async function commitDurableKey(key: DurableKey): Promise<string | null> {
   for (const land of [...heldEdits]) land();
@@ -385,6 +385,8 @@ export async function commitDurableKey(key: DurableKey): Promise<string | null> 
     unclaimedFailure = null;
   }
   const answers = await Promise.all(unsettledWrites(key).map(commitDurableReceipt));
+  // An undo on its way has no receipt, and shows only once it is stored.
+  await flushDurableStore();
   return refused ?? answers.find(Boolean) ?? null;
 }
 
