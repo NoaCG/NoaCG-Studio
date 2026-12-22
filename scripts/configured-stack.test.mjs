@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { holding, isStackProcess, pinImages, readClaims, parseRanges, projectIdOf, REALTIME_VERSION, realtimeImageProblem, reservedValue, setTomlKey, slotConfig, slotPorts, socketsOn, SLOTS } from './configured-stack.mjs';
 import { splitStatements } from './db-push.mjs';
-import { copyForLocalStack, startArgs } from './local-stack.mjs';
+import { copyWithLedgerRoom, startArgs } from './local-stack.mjs';
 
 test('slot 0 is the CLI default block and every slot block is disjoint', () => {
   const p = slotPorts(0);
@@ -120,7 +120,7 @@ test('a local stack applies the repository\'s migrations, with only a last state
   const root = mkdtempSync(join(tmpdir(), 'stack-copy-'));
   const target = join(root, 'supabase');
   try {
-    copyForLocalStack(fileURLToPath(new URL('../supabase', import.meta.url)), target);
+    copyWithLedgerRoom(fileURLToPath(new URL('../supabase', import.meta.url)), target);
     const names = readdirSync(source);
     assert.deepEqual(readdirSync(join(target, 'migrations')), names);
     const changed = [];

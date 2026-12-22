@@ -1,5 +1,5 @@
 # Supabase project config for the OPEN, self-hostable app (Era 5). A self-hoster runs
-#   supabase db push    # or `supabase start` for a local stack
+#   npm run db:new -- --ref <ref>    # or `npm run db:start` for a local stack
 # to stand up a working instance from this file + the migrations in ./migrations.
 #
 # Only the OPEN features are declared here (auth, db, storage). The private repo's edge functions
