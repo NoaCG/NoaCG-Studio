@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectBrand } from '../../model/brand';
-import { createLook, loadLooks, upsertLook, type SavedLook } from '../../model/packets';
-import { commitDurableWrites } from '../../model/durableStore';
+import { createLookChecked, loadLooks, upsertLooks, type SavedLook } from '../../model/packets';
+import { keptWrite } from '../../model/keptWrite';
 import { holdReload } from '../../app/deploySkew';
 import { fileToDataUrl } from '../../assets/assetUtils';
 import { importSvgMarkup } from '../../assets/svgImport';
@@ -105,12 +105,13 @@ export default function BrandEditor({ initial, onSaved, onCancel }: {
           return;
         }
       }
-      const next = previous
-        ? { ...previous, name: name.trim(), brand, updatedAt: new Date().toISOString() }
-        : createLook(name, brand);
-      if (previous) upsertLook(next);
+      const { look: next, kept } = keptWrite(() => {
+        if (!previous) return createLookChecked(name, brand);
+        const look = { ...previous, name: name.trim(), brand, updatedAt: new Date().toISOString() };
+        return { look, error: upsertLooks([look]) };
+      }, ['spx-gfx-looks']);
       record.current = next;
-      const failure = await commitDurableWrites();
+      const failure = await kept;
       if (failure) { setError(failure); return; }
       persisted.current = next;
       onSaved(next);
