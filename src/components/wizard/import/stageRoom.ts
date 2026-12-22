@@ -601,7 +601,7 @@ export function roomsOf(
   if (sloped.length) spans = fillSpans(pending);
   // A bound line the step finds no box for has no run here, where the runtime gives it one: such a
   // line has no panel in the runtime either, so it stands inside no other line's box to bound it.
-  for (const { el, boxEl, align, box, scale, panel, own, size, room, run, lx } of pending) {
+  for (const { el, boxEl, align, box, scale, panel, own, size, room, run } of pending) {
     if (!topPads.has(boxEl)) topPads.set(boxEl, panelTopPad(panel, bound));
     // A TURNED or TILTED line is measured in its own frame (`svgTurned`, `svgTilted`).
     const turnedHeight = turned(el) || tilted(el) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose, run ?? null) : null;
