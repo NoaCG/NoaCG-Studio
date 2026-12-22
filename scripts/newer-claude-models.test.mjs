@@ -20,6 +20,7 @@ const SOURCE = `[
     id: 'claude-opus-4-8',
     label: 'Claude Opus 4.8',
     blurb: 'Best.',
+    role: 'fast',
   },
 ]`;
 const price = { input: '0.000004', output: '0.00002' };
@@ -67,7 +68,17 @@ test('a model that answers both requests is proposed, with what they cost', asyn
   assert.equal(result.candidates[0].state, 'passed');
   assert.equal(branchFor(result.candidates[0]), 'bot/claude-opus-5-6');
   assert.match(pullRequestBody(result.candidates[0]), /Full design answer: passed .* about \$0\.044/);
+  assert.match(pullRequestBody(result.candidates[0]), /planning steps for everyone/);
   assert.equal(issueBody(result), null);
+  result.candidates[0].unopened = 'gh pr create failed';
+  assert.match(issueBody(result), /could not be opened: gh pr create failed/);
+});
+
+test('a test that cannot start keeps the model it found and is reported', async () => {
+  const result = await check(deps({ load: async () => { throw new Error('module moved'); } }));
+  assert.equal(result.candidates.length, 1);
+  assert.match(issueBody(result), /could not run: module moved/);
+  assert.doesNotMatch(issueBody(result), /ANTHROPIC_API_KEY/);
 });
 
 test('without a key nothing is sent, and the issue says which secret is missing', async () => {

@@ -9,8 +9,9 @@
 // one with a small schema and one with the design schema, on ANTHROPIC_API_KEY. An entry has to
 // come from successful real calls, because a listing also names models that refuse our requests.
 // `publish` opens one pull request per model that passed, and keeps one issue for the rest: no
-// key, a failed request, an unreadable list. It never merges, and it never touches a model
-// somebody already picked: settings.ts holds suggestions only.
+// key, a failed request, an unreadable list. It never merges. A model somebody picked stays theirs;
+// the `default` entry is what a person who picked none gets, and the `fast` entry runs the short
+// planning steps for everyone on an Anthropic key, so the pull request says which one it changes.
 //
 // COST. No newer model, nothing sent. Otherwise at most two requests per model and run, never
 // repeated within a run, each capped by its token limit: about $1.15 at Opus 5.6 prices if both
@@ -41,8 +42,8 @@ const labelOf = ({ family, major, minor }) => `Claude ${FAMILIES[family]} ${majo
 
 /** The Claude entries of the suggestion list, read from its source text. */
 export function suggestedClaudes(source) {
-  const entries = [...source.matchAll(/provider: 'anthropic',\s+id: '([^']+)',\s+label: '([^']+)'/g)]
-    .map(([text, id, label]) => ({ text, id, label, ...parseClaude(id) }));
+  const entries = [...source.matchAll(/provider: 'anthropic',\s+id: '([^']+)',\s+label: '([^']+)'[^}]*/g)]
+    .map(([text, id, label]) => ({ text, id, label, role: /\brole: '(\w+)'/.exec(text)?.[1] ?? null, ...parseClaude(id) }));
   if (!entries.length || entries.some((entry) => !entry.family)) {
     throw new Error(`Could not read the Claude suggestions in ${SETTINGS}.`);
   }
@@ -60,6 +61,7 @@ export function newerClaudes(source, listing) {
     if (compare(newest, entry) <= 0) return [];
     return [{
       from: { id: entry.id, label: entry.label },
+      role: entry.role,
       to: { id: directId(newest), label: labelOf(newest) },
       // Dollars per token, as the list gives them.
       price: { input: Number(newest.pricing?.input) || null, output: Number(newest.pricing?.output) || null },
@@ -140,34 +142,38 @@ export async function tryModel(candidate, requests, execute, now = Date.now) {
   return results;
 }
 
+/** Who a changed entry reaches (`defaultModelForProvider` and `callModelDetailed` in src/ai). */
+const REACH = {
+  default: 'It becomes the model for anyone who has not picked one. A model somebody picked does not change.',
+  fast: 'It takes over the short planning steps for everyone on an Anthropic key, whichever model they picked.',
+};
+
 /**
  * Find and try. Every way this cannot answer comes back in the result, so `publish` can say it.
  * @param deps { source, list(), proposed(branch), hasKey, load(fn) } - load hands `fn` the
  *   product's modules: { execute, outputBudget, DESIGN_SPEC_TOOL }.
  */
 export async function check(deps) {
-  let found;
-  try {
-    found = newerClaudes(deps.source, await deps.list());
-  } catch (error) {
-    return { problem: String(error?.message ?? error), candidates: [] };
-  }
   const candidates = [];
-  for (const candidate of found) {
-    const proposal = deps.proposed(branchFor(candidate));
-    candidates.push(proposal ? { ...candidate, state: 'proposed', proposal } : { ...candidate, state: 'untested' });
+  try {
+    for (const candidate of newerClaudes(deps.source, await deps.list())) {
+      const proposal = deps.proposed(branchFor(candidate));
+      candidates.push(proposal ? { ...candidate, state: 'proposed', proposal } : { ...candidate, state: 'untested' });
+    }
+    const untested = candidates.filter((candidate) => candidate.state === 'untested');
+    if (untested.length && deps.hasKey) {
+      await deps.load(async (modules) => {
+        const requests = testRequests(modules);
+        for (const candidate of untested) {
+          candidate.tests = await tryModel(candidate, requests, modules.execute);
+          candidate.state = candidate.tests.every((result) => result.ok) ? 'passed' : 'failed';
+        }
+      });
+    }
+    return { problem: null, candidates, hasKey: deps.hasKey };
+  } catch (error) {
+    return { problem: String(error?.message ?? error).slice(0, 500), candidates, hasKey: deps.hasKey };
   }
-  const untested = candidates.filter((candidate) => candidate.state === 'untested');
-  if (untested.length && deps.hasKey) {
-    await deps.load(async (modules) => {
-      const requests = testRequests(modules);
-      for (const candidate of untested) {
-        candidate.tests = await tryModel(candidate, requests, modules.execute);
-        candidate.state = candidate.tests.every((result) => result.ok) ? 'passed' : 'failed';
-      }
-    });
-  }
-  return { problem: null, candidates };
 }
 
 const testLine = (result) => result.ok
@@ -178,7 +184,7 @@ export function pullRequestBody(candidate) {
   return [
     `${candidate.to.label} is out, so this suggests it in place of ${candidate.from.label} to people who use their own Anthropic key.`,
     '',
-    'Risk: the suggested model answers differently or costs more than the one before it. A model somebody already picked does not change.',
+    'Risk: the new model answers differently or costs more than the one before it. ' + (REACH[candidate.role] ?? 'Only the list to pick from changes; a model somebody picked does not.'),
     '',
     'Real requests sent through the gateway:',
     ...candidate.tests.map(testLine),
@@ -190,11 +196,11 @@ export function pullRequestBody(candidate) {
 }
 
 /** What the issue says, or null when nothing needs a person. */
-export function issueBody({ problem, candidates }) {
+export function issueBody({ problem, candidates, hasKey = false }) {
   const blocks = [];
   if (problem) blocks.push(`The weekly look for newer Claude models could not run: ${problem}`);
   const untested = candidates.filter((candidate) => candidate.state === 'untested');
-  if (untested.length) {
+  if (untested.length && !hasKey) {
     blocks.push([
       'Newer Claude models are out, but they were not tried because the repository secret `ANTHROPIC_API_KEY` is not set:',
       ...untested.map((candidate) => `- ${candidate.to.label} (we suggest ${candidate.from.label})`),
@@ -208,15 +214,18 @@ export function issueBody({ problem, candidates }) {
       ...candidate.tests.map(testLine),
     ].join('\n'));
   }
+  for (const candidate of candidates.filter((entry) => entry.unopened)) {
+    blocks.push(`${candidate.to.label} passed its test requests, but its pull request could not be opened: ${candidate.unopened}`);
+  }
   if (!blocks.length) return null;
   return [...blocks, 'This issue is updated every Monday and closes itself when nothing is waiting.'].join('\n\n');
 }
 
-export function summary({ problem, candidates }) {
+export function summary({ problem, candidates, hasKey = false }) {
   if (!problem && !candidates.length) return 'Every suggested Claude model is the newest of its family.';
   const said = {
     proposed: (candidate) => `already has a pull request: ${candidate.proposal}`,
-    untested: () => 'not tried, ANTHROPIC_API_KEY is not set',
+    untested: () => (hasKey ? 'not tried' : 'not tried, ANTHROPIC_API_KEY is not set'),
     passed: () => 'passed both test requests',
     failed: () => 'failed a test request',
   };
@@ -268,10 +277,10 @@ function openPullRequest(candidate) {
   git('commit', '-m', title, '-m', 'Both test requests through the gateway passed; the pull request has the numbers.');
   // The branch belongs to this job alone, and a run that died before its pull request leaves one behind.
   git('push', '--force', 'origin', `HEAD:refs/heads/${branch}`);
-  const url = gh('pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body', pullRequestBody(candidate));
-  // A branch pushed with the workflow's own token starts no CI (e2e-durations-refresh.yml).
+  // A branch pushed with the workflow's own token starts no CI (e2e-durations-refresh.yml). Before
+  // the pull request, because once that exists no later run comes back to repair this.
   if (process.env.BOT_APP !== 'true') gh('workflow', 'run', 'ci.yml', '--ref', branch, '-f', `diff_base=${base}`);
-  return url;
+  return gh('pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body', pullRequestBody(candidate));
 }
 
 function syncIssue(body) {
@@ -287,7 +296,9 @@ async function main([mode, flag, file]) {
     const result = await check({
       source: readFileSync(path.join(ROOT, SETTINGS), 'utf8'),
       list: listModels,
-      proposed: (branch) => JSON.parse(gh('pr', 'list', '--head', branch, '--state', 'all', '--json', 'url'))[0]?.url ?? null,
+      // `--head` matches the name alone, so a fork's branch of the same name must not count.
+      proposed: (branch) => JSON.parse(gh('pr', 'list', '--head', branch, '--state', 'all', '--json', 'url,isCrossRepository'))
+        .find((pull) => !pull.isCrossRepository)?.url ?? null,
       hasKey: Boolean(process.env.ANTHROPIC_API_KEY),
       load: loadModules,
     });
@@ -296,9 +307,16 @@ async function main([mode, flag, file]) {
     if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary(result)}\n`, { flag: 'a' });
   } else if (mode === 'publish' && flag === '--in' && file) {
     const result = JSON.parse(readFileSync(file, 'utf8'));
-    // The issue first: a refused pull request must not hide what else is waiting.
+    for (const candidate of result.candidates.filter((entry) => entry.state === 'passed')) {
+      try {
+        console.log(openPullRequest(candidate));
+      } catch (error) {
+        candidate.unopened = String(error?.message ?? error).slice(0, 300);
+        console.error(candidate.unopened);
+        process.exitCode = 1;
+      }
+    }
     withIssueToken(() => syncIssue(issueBody(result)));
-    for (const candidate of result.candidates.filter((entry) => entry.state === 'passed')) console.log(openPullRequest(candidate));
   } else {
     throw new Error('Usage: newer-claude-models.mjs check --out <file> | publish --in <file>');
   }
