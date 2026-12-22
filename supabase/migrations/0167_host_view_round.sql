@@ -15,9 +15,10 @@
 --               counts nobody has seen.
 --                 carries: the question as one value and each option as a "Label | count" line
 --                 (control/resultStaging.ts tallyValues) or, on a quiz answer board, as a value of
---                 its own (quizBoardValues); or counts sent for this round since its Take
---                 (`msg.vote`, control/voteMark.ts), so a question shortened on the cue is known
---                 once its counts move
+--                 its own (quizBoardValues); or counts sent for this round, at the revision
+--                 it is at now, since its Take (`msg.vote`, control/voteMark.ts), so a question
+--                 shortened on the cue is known once its counts move, and a board left up with the
+--                 counts of before a clear or an edit is not
 --                 shows: a vote board past its first step, sent `result` or `call`, or with its
 --                 Live figures on; a quiz answer board sent `audience`
 --               Where neither can be told, it reads as not on air: the host then holds back
@@ -87,7 +88,7 @@ begin
        where e.show_id = p_show and e.seq > v_floor and e.seq < v_play and e.graphic = v_name and e.msg->>'t' = 'update'
        order by e.seq desc limit 1;
       select coalesce(jsonb_object_agg(d.key, d.value order by r.seq), '{}'::jsonb),
-             coalesce(bool_or(r.seq > v_play and split_part(r.msg->'vote'->>'round', '@', 1) = v_round.id::text), false)
+             coalesce(bool_or(r.seq > v_play and r.msg->'vote'->>'round' = v_round.id || '@' || v_round.revision), false)
         into v_data, v_marked
         from (select e.seq, e.msg from public.control_events e where e.show_id = p_show and e.seq = v_take
               union all
@@ -314,6 +315,11 @@ begin
       (v_show, 'Vote', '{"t":"next"}');
     if (public.host_view_by_slug(v_pv)->'round'->>'onAir')::boolean is distinct from true then
       raise exception '0167 self-check failed: a shown result with a shortened question read as not on air';
+    end if;
+    -- Cleared or edited since (the revision moves on), the same board shows the old counts.
+    update public.audience_rounds r set revision = r.revision + 1 where r.id = v_vote;
+    if (public.host_view_by_slug(v_pv)->'round'->>'onAir')::boolean is distinct from false then
+      raise exception '0167 self-check failed: counts from before a clear read as on air';
     end if;
 
     -- The public join read carries no count and no host data.
