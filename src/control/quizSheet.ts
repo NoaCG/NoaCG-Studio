@@ -13,7 +13,9 @@
 //
 // Pure apart from the file read, so scripts/quiz-sheet.test.mjs runs it in Node.
 
+import type { CueAuto } from '../model/shows';
 import type { SpxTemplate } from '../model/types';
+import { AFTER_MAX_S, AFTER_MIN_S, cleanAfter } from './cueAuto';
 import { FILE_MAX_BYTES, fileFormatOf, parseCsvFile, parseXlsx, type FileLike } from './fileSource.js';
 
 /** The most questions one file adds: a show's worth, and a bound on what one write puts in the rundown. */
@@ -62,13 +64,15 @@ export interface QuizQuestion {
   answers: string[];
   /** The correct answer's letter. */
   correct: string;
+  /** Seconds on air, from a filled Duration cell. */
+  duration?: number;
 }
 
 export type QuizSheet =
   | { ok: true; questions: QuizQuestion[]; ignored: string[] }
   | { ok: false; error: string };
 
-type Column = { kind: 'question' } | { kind: 'correct' } | { kind: 'answer'; index: number } | { kind: 'other'; name: string };
+type Column = { kind: 'question' } | { kind: 'correct' } | { kind: 'duration' } | { kind: 'answer'; index: number } | { kind: 'other'; name: string };
 
 /** A header cell's column. "Answer E" is an answer even past the graphic's last, so a row that
  *  fills it is refused as too many; a bare "E" past the last is some other column, such as a
@@ -77,10 +81,18 @@ function columnOf(cell: string, max: number): Column {
   const name = norm(cell);
   if (name === 'question') return { kind: 'question' };
   if (name === 'correct' || name === 'correct answer') return { kind: 'correct' };
+  if (name === 'duration') return { kind: 'duration' };
   const [, word, letter] = /^(answer )?([a-z])$/.exec(name) ?? [];
   const index = letter ? LETTERS.indexOf(letter.toUpperCase()) : -1;
   if (letter && (word || index < max)) return { kind: 'answer', index };
   return { kind: 'other', name: cell.trim() };
+}
+
+/** A Duration cell as a timed cue's length: a number of seconds, with a decimal comma or a trailing
+ *  "s" allowed. A clock form such as 0:30 is null, since Excel reads that one as 30 minutes. */
+function durationSeconds(cell: string): number | null {
+  const [, digits] = /^(\d+(?:[.,]\d+)?)\s*s?$/i.exec(cell) ?? [];
+  return digits ? cleanAfter(Number(digits.replace(',', '.'))) : null;
 }
 
 const lettersText = (n: number) => {
@@ -92,8 +104,8 @@ const lettersText = (n: number) => {
  * Read a table of cells into questions for a graphic, or refuse it with the first wrong row.
  *
  * A HEADER is a first row with a cell named "Question"; its other columns are named Answer A (or
- * just A) and so on, and Correct (or Correct answer), in any order, and any other column is
- * ignored and reported. With NO header each row is the question, then its answers, then the
+ * just A) and so on, and Correct (or Correct answer), in any order. A Duration column is optional
+ * and sets a question's seconds on air. Any other column is ignored and reported. With NO header each row is the question, then its answers, then the
  * correct letter in its last filled cell, so a fixed-width export and a ragged one read alike.
  *
  * `rows[i]` is spreadsheet row i + 1; blank rows are skipped and keep the numbering.
@@ -129,13 +141,14 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
 
   const questions: QuizQuestion[] = [];
   for (const { row, cells } of body) {
-    let question = '', correct = '';
+    let question = '', correct = '', duration = '';
     let slots: string[] = [];
     if (header) {
       columns.forEach((c, i) => {
         const value = cells[i] ?? '';
         if (c.kind === 'question') question = value;
         else if (c.kind === 'correct') correct = value;
+        else if (c.kind === 'duration') duration = value;
         else if (c.kind === 'answer') slots[c.index] = value;
       });
       slots = Array.from(slots, (v) => v ?? '');
@@ -169,7 +182,9 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
     const at = byLetter >= 0 && byLetter < slots.length ? byLetter : byWords;
     if (at < 0) return { ok: false, error: `Row ${row}: the correct answer must be ${lettersText(slots.length)}.` };
     if (byWords >= 0 && byWords !== at) return { ok: false, error: `Row ${row}: "${correct}" names answer ${LETTERS[at]} by its letter and answer ${LETTERS[byWords]} by its words.` };
-    questions.push({ row, question, answers: slots, correct: LETTERS[at] });
+    const seconds = duration ? durationSeconds(duration) : undefined;
+    if (seconds === null) return { ok: false, error: `Row ${row}: Duration must be seconds, from ${AFTER_MIN_S} to ${AFTER_MAX_S}.` };
+    questions.push({ row, question, answers: slots, correct: LETTERS[at], ...(seconds === undefined ? {} : { duration: seconds }) });
   }
   return { ok: true, questions, ignored };
 }
@@ -197,6 +212,12 @@ export function quizCueValues(base: Record<string, string>, fields: QuizFields, 
   if (fields.count) values[fields.count] = String(q.answers.length);
   for (const field of fields.clear) values[field] = '';
   return values;
+}
+
+/** A question's timed end over the quiz cue's own: its Duration replaces the length and keeps what
+ *  the cue does then, Out for a manual one. With no Duration the cue's own timing stays. */
+export function quizCueAuto(base: CueAuto | undefined, q: QuizQuestion): CueAuto | undefined {
+  return q.duration === undefined ? base : { after: q.duration, then: base?.then ?? 'out' };
 }
 
 /** The fields an import would fill that the production binds to its data, which would air instead. */
