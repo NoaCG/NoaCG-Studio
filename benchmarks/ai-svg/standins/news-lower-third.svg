@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1376 768" width="1376" height="768">
+  <defs>
+    <style>@import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;700&amp;family=Inter:wght@400;600&amp;display=swap');
+      .name{font-family:'Oswald',sans-serif;font-weight:700}
+      .role{font-family:'Inter',sans-serif;font-weight:600;font-size:22px;fill:#8fe6ff}
+    </style>
+    <linearGradient id="panel" x1="0" x2="1"><stop offset="0" stop-color="#0a1a33"/><stop offset="1" stop-color="#17406f"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-30%" width="120%" height="180%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-opacity=".5"/></filter>
+    <text id="hero-name" class="name" font-size="46">Ingrid Bjørnstad</text>
+  </defs>
+  <rect id="background" width="1376" height="768" fill="#10151d"/>
+  <g id="lower-third-panel" filter="url(#shadow)">
+    <rect x="80" y="560" width="620" height="120" rx="10" fill="url(#panel)" fill-opacity=".94"/>
+    <rect x="80" y="560" width="8" height="120" fill="#27d3ff"/>
+  </g>
+  <g id="typography">
+    <use xlink:href="#hero-name" x="114" y="624" fill="#04101f"/>
+    <use xlink:href="#hero-name" x="112" y="622" fill="#ffffff"/>
+    <text id="presenter-role" class="role" x="112" y="658">Utenrikskorrespondent, Tromsø</text>
+    <text id="channel-tag" x="600" y="586" font-family="Inter" font-size="10" fill="#8fe6ff">LIVE FEED 04</text>
+  </g>
+</svg>
