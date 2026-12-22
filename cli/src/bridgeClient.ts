@@ -41,6 +41,8 @@ export interface BridgeValidation {
   merged: ValidationResult;
   readiness: ReadinessRow[];
   unclaimed: ValidationIssue[];
+  /** How much text each field takes, one line a field; absent from an older deployment. */
+  textRoomLines?: string[];
   /** Per playout engine (src/validation/engineSupport.ts EngineReport): `missing` is what that
    *  engine cannot render, each with the line it was found on. */
   engines: Array<{ engine: { label: string }; verdict: string; missing?: Array<{ feature: { label: string; since: number; where: string }; line: number; source: string }> }>;
