@@ -16,3 +16,7 @@ Measured on 2026-12-22 with Google's published sample
 the prepared picture is identical to the original to the pixel, and 3 fields remain where the plain
 import offers 54. The same sample cropped to 16:9 plays, updates (JSON and CasparCG XML), stops and
 replays from the single-file CasparCG export with no network request, in Chromium.
+
+`scripts/ai-svg-generate-spike.mjs` makes one paid generation from `cases.json` and records its cost, time and result.
+It refuses a call that could take the total in its ledger past the cap ($4 unless `--cap` says otherwise), and it
+reports a response without an SVG as a failure. It needs a Google key added to the request by the network layer.
