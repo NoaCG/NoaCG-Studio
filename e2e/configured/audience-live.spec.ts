@@ -1,7 +1,7 @@
 // covers: src/audience/**, src/components/home/{ProductionAudienceWorkspace.tsx,useAudienceInbox.ts}
 // covers: src/components/home/InteractionQuestions.tsx, src/model/questions.ts
 // covers: supabase/migrations/0111_audience_questions.sql
-// covers: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, supabase/migrations/0167_host_view_round.sql, src/components/home/ProductionHostWorkspace.tsx, src/control/hostGraphics.ts
+// covers: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, supabase/migrations/0167_host_view_round.sql, supabase/migrations/0168_host_chosen_graphics.sql, src/components/home/ProductionHostWorkspace.tsx, src/control/hostGraphics.ts
 // covers: src/join/**, join.html, scripts/app-clean-url.mjs, src/control/joinLogo.ts
 // covers: supabase/migrations/0112_join_logos.sql
 // covers: supabase/migrations/0113_audience_chat_votes.sql
@@ -848,10 +848,14 @@ test.describe(() => {
     await page.getByTestId('verb-next').click();
     await expect(hostVote.getByTestId('host-not-on-air')).toHaveCount(0, { timeout: 5_000 });
     await testInfo.attach('program-result-donut', { body: await page.getByTestId('program-stage').screenshot(), contentType: 'image/png' });
-    // Out takes the message off the host page too (AC-2); the vote board was never listed for it.
+    // Out takes the message off the host page too (AC-2); the vote board is not ticked for it.
     await answerCue.click();
     await page.getByTestId('verb-out').first().click();
     await expect(presenter.getByTestId('host-item')).toHaveCount(0, { timeout: 5_000 });
+    // Ticked in the Host tab, the board on air reaches the host as its text (AC-2, chosen graphics).
+    await host.getByTestId('host-graphics').getByRole('checkbox', { name: 'Result Donut Lower' }).check();
+    await expect(presenter.locator('[data-testid="host-item"][data-kind="chosen"]')).toContainText('Who wins the walk?', { timeout: 10_000 });
+    await testInfo.attach('host-page-chosen-graphic', { body: await presenter.screenshot(), contentType: 'image/png' });
 
     // Question 3, a Word question (AC-14, walked from phase 6): the phone sends one word, the
     // operator hides one, the word cloud goes to the rundown and airs through Take with the shown

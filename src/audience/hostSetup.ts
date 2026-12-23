@@ -1,4 +1,4 @@
-// THE HOST TAB'S WRITE (docs/work-specs/host-page/spec.md, phase 1): the note to the host and the
+// THE HOST TAB'S WRITE (docs/work-specs/host-page/spec.md): the note to the host and the
 // list of graphics whose taken text reaches the host page, by the production's CONTROL slug
 // (migration 0150, `host_set`). The read the host page makes is src/audience/hostView.ts, which
 // only the join page imports.
@@ -9,7 +9,7 @@ import { getSupabase } from '../backend/supabase';
 export interface HostGraphic {
   /** The graphic's control key: its name, as the command log names it. */
   g: string;
-  kind: 'message' | 'quiz';
+  kind: 'message' | 'quiz' | 'chosen';
   /** The fields the host reads, in reading order, with the label the host page shows. */
   fields: { f: string; label: string }[];
   /** A quiz board's Correct answer field, or null. */

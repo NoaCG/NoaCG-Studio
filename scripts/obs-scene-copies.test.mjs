@@ -41,9 +41,16 @@ function production() {
     folders: [folder('desk', 'Desk'), folder('game', 'Gameplay'), folder('plain', 'Plain', false)],
     cues: [cue('d1', 'lt', 'desk'), cue('g1', 'bug', 'game'), cue('p1', 'lt', 'plain'), cue('h1', 'lt')],
     bindings: { 'Lower third': { name: 'player.name' } },
+    hostPicks: { lt: true },
     profile: { v: 1, arrange: { 'Lower third': { show: { name: 'Show' } } } },
   };
 }
+
+test('a copy of the message graphic still reaches the host', () => {
+  const made = (over) => write({ ...production(), hostPicks: undefined, messageTarget: 'lt', ...over }, (s) => s.cues.push(cue('g2', 'lt', 'game')));
+  assert.deepEqual(made({}).hostPicks, { [copyId('lt', 'game')]: true });
+  assert.equal(made({ hostPicks: { lt: false } }).hostPicks[copyId('lt', 'game')], false, 'unticked stays unticked');
+});
 
 test('AC-3, C2, C4: adding a graphic to a second scene makes a named copy with its bindings and placement', () => {
   const show = write(production(), (s) => s.cues.push(cue('g2', 'lt', 'game')));
@@ -51,6 +58,8 @@ test('AC-3, C2, C4: adding a graphic to a second scene makes a named copy with i
   assert.equal(copy.name, 'Lower third · Gameplay');
   assert.equal(copy.template.name, 'Lower third · Gameplay');
   assert.equal(copy.sceneCopyOf, 'lt');
+  // The host page's tick goes with it (Show.hostPicks).
+  assert.deepEqual(show.hostPicks, { lt: true, [copyId('lt', 'game')]: true });
   assert.deepEqual([copy.adjust, copy.soundConfig, copy.graphicId, copy.type], [{ v: 1, x: 10 }, { in: 's' }, 'lib-lt', 'lowerThird']);
   assert.equal(copy.layer, 22, 'the next free layer: it never replaces another graphic on air');
   assert.deepEqual(show.bindings['Lower third · Gameplay'], { name: 'player.name' }, 'same bindings, under its own name');
