@@ -5,18 +5,26 @@ on:
 permissions:
   contents: read
 jobs:
-  measure:
-    name: ${{ matrix.sources }} sources, ${{ matrix.rows }} rows
+  conformance:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run test:local-relay
+  measure:
+    name: ${{ matrix.load }} poll ${{ matrix.poll }}
+    runs-on: windows-latest
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        sources: [1, 25]
-        rows: [0, 5000]
-    defaults:
-      run:
-        shell: bash
+        load: ['--sources 25 --rows 0', '--sources 25 --rows 5000', '--sources 1 --rows 5000']
+        poll: [100, 50]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -25,6 +33,4 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npx playwright install chromium --only-shell
-      - run: node scripts/press-to-picture-bench.mjs --paths relay --n 20 --sources ${{ matrix.sources }} --rows ${{ matrix.rows }}
-      - if: always()
-        run: node scripts/press-to-picture-bench.mjs --paths relay --n 20 --sources ${{ matrix.sources }} --rows ${{ matrix.rows }} --poll 100
+      - run: node scripts/press-to-picture-bench.mjs --paths relay --n 20 ${{ matrix.load }} --poll ${{ matrix.poll }}
