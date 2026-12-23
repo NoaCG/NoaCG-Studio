@@ -599,7 +599,7 @@ export function parseDataTree(text: string): { data: JsonObject | null; error: s
  *  `/api/data/source` route through control/sourceMapping.ts write them). */
 export const sourcePrefix = (sourceId: string, kind: 'sheet' | 'feed' | 'file' | 'external'): string => `${kind}.${sourceId}`;
 
-const SOURCE_KINDS = ['sheet', 'feed', 'file', 'external'] as const;
+export const SOURCE_KINDS = ['sheet', 'feed', 'file', 'external'] as const;
 
 /** Whether a connected path is one this source writes. Source ids are unique, so the id decides. */
 export const isSourcePath = (sourceId: string, path: string): boolean => SOURCE_KINDS.some((kind) => path.startsWith(`${sourcePrefix(sourceId, kind)}.`));

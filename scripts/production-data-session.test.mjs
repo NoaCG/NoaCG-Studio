@@ -166,12 +166,13 @@ test('an edit made while the first publish was running is held, shown and sent o
   t.data.published(null);
   const sent = t.session.data.get().liveData;
   t.data.pressBound([{ path: 'home', by: 1 }]);
+  void t.data.applySourcePatch({ sheet: { s1: { lines: 'Newer line' } } });
   t.data.startedWith('slug-a', sent);
   t.data.published('slug-a');
-  assert.deepEqual(t.session.data.get().liveData, { home: 2, away: 0 });
+  assert.deepEqual(t.session.data.get().liveData, { home: 2, away: 0, sheet: { s1: { lines: 'Newer line' } } });
   t.answers.keys[0].resolve('key');
   await flush();
-  assert.deepEqual(t.calls.patched.map((c) => c.slice(0, 2)), [['key', { home: 2 }]], 'only what changed since');
+  assert.deepEqual(t.calls.patched.map((c) => c.slice(0, 2)), [['key', { home: 2 }]], 'only what a person changed since: a source is its reader\'s to send');
 });
 
 test('unpublished: a field connected to an untouched seed is sent, and only that field', () => {

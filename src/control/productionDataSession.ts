@@ -15,7 +15,7 @@
 // operator's door, localStorage and the other tabs' `storage` event. Only pure `.ts` modules are
 // imported, so `scripts/production-data-session.test.mjs` drives it with fakes.
 
-import { addressedPatch, applyPatch, diffResolved, formatValue, getPath, replacementPatch, withTreeWrites, type JsonObject, type PathWrite, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
+import { addressedPatch, applyPatch, diffResolved, formatValue, getPath, replacementPatch, SOURCE_KINDS, withTreeWrites, type JsonObject, type PathWrite, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
 import { SHARED_NOT_MOVED } from './liveControls.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 import type { ControlSendItem } from './hostedControl';
@@ -126,7 +126,7 @@ export interface ProductionDataSession {
    *  mode then starts from it, so a Take pressed before the key and the tree have been read carries
    *  the shared values rather than the cue's own text (#4048). An edit made while that publish was
    *  still running is on the page and not in `tree`: it is held and sent, like any edit made before
-   *  the key reads. Said before the mode is entered. */
+   *  the key reads (a data source's values are left to its reader). Said before the mode is entered. */
   startedWith: (slug: string, tree: JsonObject) => void;
   /** The owner editing the tree (the Data workspace): one call, one write. */
   setLiveData: (next: JsonObject) => void;
@@ -625,14 +625,17 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       drainWait = 0;
       keyTrouble = null;
       heldNoted = false;
-      // A published production that cannot read a key (no backend) keeps its Data local, so it starts
-      // from the stored tree as an unpublished one does (#3238).
       // This page's own first publish is the one published start whose tree is known already.
       const sent = readsKey && started?.slug === next ? started.tree : null;
       started = null;
       const shown = part.get().liveData;
       const since = sent ? replacementPatch(sent, shown) : {};
+      // A data source's values are its reader's to send: published, it writes each one again at its
+      // first read, and a held copy could land after that and put the older value on air.
+      for (const kind of SOURCE_KINDS) delete since[kind];
       if (sent && Object.keys(since).length > 0) heldEdits = [{ patch: since, at: now(), before: sent }];
+      // A published production that cannot read a key (no backend) keeps its Data local, so it starts
+      // from the stored tree as an unpublished one does (#3238).
       write(from, { liveData: local ? io.loadLiveData(id) : sent ? shown : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: heldEdits.length > 0 });
 
       // THE LIVE TREE, WRITTEN IN ANOTHER TAB. The Data workspace opens in its own browser tab, and
