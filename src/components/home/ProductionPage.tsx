@@ -130,7 +130,7 @@ import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlock
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
-import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
+import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
@@ -2173,6 +2173,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const drawnDraft = useDrawnDraft(cueDraft.part, session.geometry as StorePart<unknown>);
   // Operate has no Undo, so a change elsewhere is said there only when it dropped typed text.
   const typedDropped = useRef(false);
+  /** The verbs' `cuesEdited`, set once they exist below. */
+  const rundownEdited = useRef<GraphicVerbs['cuesEdited']>(() => {});
   const history = useRundownHistory(
     show ?? null,
     setShows,
@@ -2187,6 +2189,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       cancelDraft();
     },
     cueDraft.rebased,
+    (before, after) => rundownEdited.current(before, after),
   );
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);
@@ -2364,7 +2367,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     createCueShare(uuid(), {
       stage: (data) => (hostedSlugRef.current ? announceSaved(hostedSlugRef.current, SHARE_GRAPHIC, data) : null),
       pull: () => (teamShowRef.current ? refreshTeams() : syncNow()),
-      hash: () => cuesHash(cuesRef.current),
+      hash: () => cuesHash(cuesRef.current, graphicsRef.current),
       // The render of what the pull wrote; a pull that changed nothing renders nothing, so a short
       // wait answers too.
       rendered: () => new Promise<void>((resolve) => {
@@ -3296,6 +3299,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   );
   const lookWrite = (result: { shows: Show[]; error: string | null }) => {
     setShows(result.shows);
+    verbs.looksEdited(cues);
     if (result.error) setNote(result.error);
   };
   const sendLookToAir = async () => {
@@ -3611,7 +3615,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const verbPage = useRef<GraphicPage | null>(null);
   const verbs = useMemo(() => createGraphicVerbs(session, GRAPHIC_VERB_IO, () => verbSender.current!, () => verbPage.current!), [session]);
   heardMarkers.current = (items, applied) => verbs.heard(items, applied);
-  useEffect(() => verbs.cuesRead(), [verbs, cues]);
+  useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
+  rundownEdited.current = verbs.cuesEdited;
 
   /** A RUNNING VOTE'S COUNTS FOLLOW IT (control/resultFollow.ts, #3423), read here rather than on
    *  the Interaction tab, which is not mounted while the operator is on Playout. Published, one page

@@ -13,14 +13,15 @@ function rig() {
   const at = { live: 'c1', aired: { f0: 'Older', f1: 'Host' }, saved: { f0: 'Older', f1: 'Host' }, draft: null, now: 0 };
   const corrections = createAirCorrections({
     liveCue: () => at.live,
-    aired: () => at.aired,
-    values: (cue) => (cue === 'c1' ? { ...at.saved, ...at.draft } : undefined),
+    aired: (_graphic, key) => at.aired[key],
+    shown: (cue, key) => (cue === 'c1' ? { ...at.saved, ...at.draft }[key] : undefined),
     saved: (cue) => (cue === 'c1' ? at.saved : undefined),
     now: () => at.now,
   });
   /** Another page's Update, Take or press: heard, then applied to air's record. */
-  const hear = (figures) => {
-    corrections.heard('Strap', figures);
+  const hear = (figures, alone) => {
+    corrections.heard('Strap', 'c1', figures, alone);
+    at.live = 'c1';
     at.aired = { ...at.aired, ...figures };
   };
   const type = (values) => {
@@ -36,7 +37,7 @@ function rig() {
     at.aired = { ...at.aired, ...figures };
     return figures.f0;
   };
-  /** A Re-take here, which keeps nothing. */
+  /** This page's own copy sent whole, nothing kept. */
   const retake = () => {
     corrections.sent('Strap', 'c1', at.saved);
     at.aired = { ...at.aired, ...at.saved };
@@ -46,7 +47,7 @@ function rig() {
     at.saved = { ...at.saved, ...values };
     at.draft = null;
     corrections.typing(null);
-    corrections.read();
+    corrections.read([{ id: 'c1', values: at.saved }]);
   };
   const held = (cue = 'c1') => corrections.held('Strap', cue);
   /** Typed and pressed, applied here first as the page does, and the server refused it: `during`
@@ -58,7 +59,9 @@ function rig() {
     during();
     undo();
   };
-  return { at, refused, hear, type, save, update, retake, held, kept: (cue) => held(cue).kept };
+  const out = () => void (at.live = null);
+  corrections.read([{ id: 'c1', values: at.saved }]);
+  return { at, out, edited: (keys) => corrections.edited('c1', keys), take: (cue, figures) => corrections.sent('Strap', cue, figures), refused, hear, type, save, update, retake, held, kept: (cue) => held(cue).kept };
 }
 
 test('a corrected field is kept as it is on air, and only that field', () => {
@@ -145,13 +148,10 @@ test('a save that never arrives holds this page\'s text back for a bounded time,
   assert.deepEqual(r.held(), { kept: {}, lapsed: false });
 });
 
-test('another cue on the layer, or a graphic taken off, keeps nothing', () => {
+test('another cue on the layer keeps nothing', () => {
   const r = rig();
   r.hear({ f0: 'Corrected' });
   r.at.live = 'c2';
-  assert.deepEqual(r.kept(), {});
-  r.at.live = null;
-  r.hear({ f0: 'x' });
   assert.deepEqual(r.kept(), {});
 });
 
@@ -212,4 +212,69 @@ test('text typed here and put on air by another page is sent: its corrections ar
   r.hear({ f0: 'Corrected' });
   r.hear({ f0: 'Corrected again' });
   assert.equal(r.update(), 'Corrected again');
+});
+
+test('a figure moved alone is on purpose, back to an earlier value too (#3998)', () => {
+  const r = rig();
+  r.save({ f0: '1' });
+  r.at.aired = { f0: '1', f1: 'Host' };
+  r.hear({ f0: '2' }, true);
+  r.save({ f0: '2' });
+  r.hear({ f0: '1' }, true);
+  assert.equal(r.update(), '1');
+});
+
+test('a corrected cue another page takes fresh is held, one that page holds an older copy of is not (#3998)', () => {
+  const r = rig();
+  r.out();
+  r.at.aired = {};
+  r.hear({ f0: 'Corrected', f1: 'Host' });
+  assert.equal(r.update(), 'Corrected');
+  const prepared = rig();
+  prepared.out();
+  prepared.type({ f0: 'Mine' });
+  prepared.save({ f0: 'Mine' });
+  prepared.hear({ f0: 'Corrected' });
+  assert.equal(prepared.update(), 'Corrected', 'text prepared and saved here, corrected there');
+  const typing = rig();
+  typing.out();
+  typing.type({ f0: 'Mine' });
+  typing.hear({ f0: 'Corrected' });
+  assert.equal(typing.update(), 'Mine', 'still being typed here');
+  const stale = rig();
+  stale.out();
+  stale.save({ f0: 'Saved elsewhere since' });
+  stale.hear({ f0: 'Older' });
+  assert.equal(stale.update(), 'Saved elsewhere since');
+  const typedOver = rig();
+  typedOver.out();
+  typedOver.type({ f0: 'Mine' });
+  typedOver.save({ f0: 'Mine' });
+  typedOver.hear({ f0: 'Older' });
+  assert.equal(typedOver.update(), 'Mine');
+});
+
+test('a correction stands through an Out and the Take that puts the cue back up, not through another cue (#3998)', () => {
+  const r = rig();
+  r.hear({ f0: 'Corrected' });
+  r.out();
+  assert.deepEqual(r.kept(), { f0: 'Corrected' });
+  r.take('c1', { f0: 'Corrected', f1: 'Host' });
+  r.at.live = 'c1';
+  assert.deepEqual(r.kept(), { f0: 'Corrected' });
+  r.out();
+  r.take('c2', { f0: 'Other' });
+  assert.deepEqual(r.kept(), {});
+});
+
+test('what was edited here outside the draft is this page\'s own until it is sent (#3998)', () => {
+  const r = rig();
+  r.hear({ f0: 'Corrected' });
+  r.save({ f0: 'Undone' });
+  r.edited(['f0']);
+  assert.deepEqual(r.kept(), {});
+  r.hear({ f0: 'Theirs' });
+  assert.equal(r.update(), 'Undone');
+  r.hear({ f0: 'Theirs again' });
+  assert.equal(r.update(), 'Theirs again');
 });

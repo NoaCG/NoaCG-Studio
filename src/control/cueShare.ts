@@ -22,6 +22,8 @@
  *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
+import { canonicalJson } from '../model/ografTyped.ts';
+import type { JsonValue } from '../model/productionData.ts';
 
 /** The `staged` buffer's key for the announcement: no graphic name starts with '@'. */
 export const SHARE_GRAPHIC = '@share';
@@ -164,12 +166,24 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   };
 }
 
-/** A short, stable hash of a production's cues as a press reads them (id, label, values), the
- *  same on every page that holds the same cues. 32-bit FNV-1a over their JSON, in hex. */
-export function cuesHash(cues: readonly { id: string; label?: string; values?: Record<string, string> }[]): string {
-  const text = JSON.stringify(
-    cues.map((c) => [c.id, c.label ?? '', Object.entries(c.values ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]),
-  );
+/** A short, stable hash of a production's cues as a press reads them (id, label, values, typed data,
+ *  place, size and style), the same on every page that holds the same cues. 32-bit FNV-1a over their
+ *  JSON, in hex. What a cue or graphic does not carry adds nothing, so a page of an older version,
+ *  which hashes the values alone, agrees with this one until something is adjusted (#3998). */
+export function cuesHash(
+  cues: readonly { id: string; label?: string; values?: Record<string, string>; typed?: unknown; adjust?: unknown }[],
+  graphics: readonly { id: string; adjust?: unknown }[] = [],
+): string {
+  const adjusted = graphics.filter((g) => g.adjust !== undefined).map((g) => [g.id, canonicalJson(g.adjust as JsonValue)]);
+  const text = JSON.stringify([
+    ...cues.map((c) => [
+      c.id,
+      c.label ?? '',
+      Object.entries(c.values ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      ...(c.typed === undefined && c.adjust === undefined ? [] : [canonicalJson([(c.typed ?? null) as JsonValue, (c.adjust ?? null) as JsonValue])]),
+    ]),
+    ...(adjusted.length > 0 ? [adjusted] : []),
+  ]);
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);

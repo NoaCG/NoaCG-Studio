@@ -453,6 +453,16 @@ export function appearanceEquals(a: AppliedAppearance | null | undefined, b: App
   return (['dx', 'dy', 's', 'ox', 'oy'] as const).every((k) => r2(fa[k]) === r2(fb[k]));
 }
 
+/** What an appearance asks for, as one text to compare between pages: its preset and size where the
+ *  graphic's box decides the place (each page measures its own box), else its move, and its style. */
+export function askedLook(a: AppliedAppearance | null | undefined): string {
+  const { design: _design, ...from } = a?.from ?? {};
+  const f = a?.frame;
+  // At full size the point it scales about moves nothing.
+  const move = f && (f.dx || f.dy || f.s !== 1) && [r2(f.dx), r2(f.dy), f.s, ...(f.s === 1 ? [] : [r2(f.ox), r2(f.oy)])];
+  return JSON.stringify([a?.from ? from : (move || null), styleKey(a)]);
+}
+
 /** Whether two appearances put a graphic at the same place and size, resolved from the same thing. */
 export function samePlace(a: AppliedAppearance | null | undefined, b: AppliedAppearance | null | undefined): boolean {
   return appearanceEquals({ v: 1, frame: a?.frame }, { v: 1, frame: b?.frame }) && JSON.stringify(a?.from) === JSON.stringify(b?.from);

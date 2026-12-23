@@ -385,9 +385,11 @@ between the two columns is a handle: the rundown is as wide as the operator drag
   screen is ahead of what is on air: the fate line names how many changes are waiting and ✎
   Update wears an amber dot. It compares against what was last SENT, never against the stored
   cue, since those legitimately differ.
-- **✎ Update keeps another page's correction** (#3990). A correction made on another page is heard
-  on air seconds before its saved cue arrives; an Update pressed in between sends that field as it
-  is on air, and the note line says so. Typing in the field makes it this page's again
+- **A press keeps another page's correction** (#3990, #3998). A correction made on another page is
+  heard on air seconds before its saved cue arrives. A ✎ Update, a Re-take, a Snap or a live button
+  pressed in between sends the corrected part as it is on air, and the note line says so for the
+  first three. That covers the cue's text, its typed OGraf values, and its place, size and style.
+  A Take still waits for nothing. Changing the same part here makes it this page's again
   (`control/airCorrections.ts`).
 - **Activity is one collapsed line** at the bottom; it expands. It earns its place most when
   several operators share a production, where "did that take go, or was that somebody else?" is a

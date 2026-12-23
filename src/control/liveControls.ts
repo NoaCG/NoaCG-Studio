@@ -16,10 +16,10 @@ import { actionButtons } from './actionButtons.ts';
 
 /** Every surface's refusal of a live press that another cue took the layer from, before it sent. */
 export const changedNote = (graphic: string) => `Nothing sent: the cue on ${graphic} changed.`;
-/** An Update that left a field as another page had just corrected it (./airCorrections.ts, #3990). */
-export const correctionKeptNote = (graphic: string) => `${graphic}: another page just corrected this text, so Update kept the correction. To change it, type in the field.`;
-/** An Update that replaced one whose save never reached this page. */
-export const correctionReplacedNote = (graphic: string) => `${graphic}: another page's correction was never saved to this page, so Update sent the text shown here.`;
+/** A press that left part of a cue as another page had just corrected it (./airCorrections.ts, #3990). */
+export const correctionKeptNote = (graphic: string) => `${graphic}: another page just corrected this cue, so the correction was kept. To change it, edit the cue here.`;
+/** A press that replaced one whose save never reached this page. */
+export const correctionReplacedNote = (graphic: string) => `${graphic}: another page's correction was never saved to this page, so what is shown here was sent.`;
 /** A live press on a graphic with nothing on its layer. */
 export const offAirNote = (graphic: string) => `${graphic} is off air`;
 /** A live press on a layer airing a cue this page does not hold: there is no cue to count from. */
