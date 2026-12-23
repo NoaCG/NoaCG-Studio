@@ -1815,6 +1815,19 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
  *   A data feed's rows carry `src` and do not count: a feed left running into an idle production
  *   airs nothing.
  *
+ * The first three do not count while every output is OFF SCREEN: OBS says the source is in no scene
+ * it shows, and that it neither streams nor records (owner decision of 2026-12-23). It takes all four
+ * answers, from every output seen in the last QUIET_MINUTES; an output that answers less (CasparCG,
+ * vMix, a browser) counts as before. So does one that leaves no session row: one 0140's daily cap
+ * turned away, and one on the old heartbeat, which 0170 notes in `control_clients`. Until 0170 is
+ * applied nothing is off screen, since such an output could go unseen; the table is read as text
+ * because 0169 and 0170 themselves wait on this query.
+ *
+ * A command still holds for QUIET_MINUTES, so a source hidden between two uses holds while somebody
+ * operates. Past that it does not, unless OBS streams or records: a show that leaves OBS another way
+ * (virtual camera, NDI, SDI) says neither. A source shown again is known at its next check-in (a
+ * minute; five for an output without a command for a day; QUIET_MINUTES if the check-ins fail).
+ *
  * A really airing show has something on air, so it still holds, and a function this reads that a
  * later migration renames makes the query fail, which holds too.
  */
@@ -1829,17 +1842,28 @@ with on_air as (
       or coalesce(jsonb_typeof(c.cue->'cue'), 'null') <> 'null' as cue_on,
     exists (select 1 from public.control_events e
             where e.show_id = s.id and e.created_at > now() - interval '${QUIET_MINUTES} minutes'
-              and not (e.msg ? 'src')) as commanded
+              and not (e.msg ? 'src')) as commanded,
+    coalesce((select bool_and(o.program = 'obs' and o.page_visible is false and o.source_active is false
+                              and o.obs_streaming is false and o.obs_recording is false)
+                     and max(o.last_seen_at) >= s.output_seen_at
+              from public.control_output_sessions o
+              where o.show_id = s.id and o.last_seen_at > now() - interval '${QUIET_MINUTES} minutes'), false)
+      and (select count(*) from public.control_output_sessions o
+           where o.show_id = s.id and o.started_at > now() - interval '1 day ${QUIET_MINUTES} minutes') < 100
+      and case when to_regprocedure('public.control_client_note(uuid,text,text,text,smallint)') is null then false
+          else xmlexists('/table/row' passing query_to_xml(format(
+            'select 1 from public.control_clients where show_id = %L and role = ''output'' and last_seen_at > now() - interval ''${QUIET_MINUTES} minutes''',
+            s.id), false, false, '')) is not true end as off_screen
   from public.control_shows s
   left join public.control_heads h on h.show_id = s.id
   cross join lateral (select public.control_live_cue_view(s.live_cue, h.graphics) as cue) c
   where s.output_seen_at > now() - interval '${QUIET_MINUTES} minutes'
 )
 select id::text as id,
-  case when no_head then 'no command head' when graphic_on then 'graphic on air'
-       when cue_on then 'live cue' else 'recent command' end as why
+  case when off_screen then 'recent command' when no_head then 'no command head'
+       when graphic_on then 'graphic on air' when cue_on then 'live cue' else 'recent command' end as why
 from on_air
-where no_head or graphic_on or cue_on or commanded
+where ((no_head or graphic_on or cue_on) and not off_screen) or commanded
 order by output_seen_at desc`;
 
 // ── The daily update window (docs/work-specs/live-safe-migrations/spec.md) ──────────────────────
@@ -1847,7 +1871,7 @@ order by output_seen_at desc`;
 /**
  * THE DAILY UPDATE WINDOW, 04:45 to 04:50 Europe/Helsinki (owner decision of 2026-12-17). Productions
  * are live almost all the time, and an open output with a graphic left on counts as on air under
- * QUIET_WINDOW_SQL, so live-path files sat held for days (0152 to 0159). Inside the window only an
+ * QUIET_WINDOW_SQL (since 2026-12-23 only while OBS shows, streams or records it, or cannot say), so live-path files sat held for days (0152 to 0159). Inside the window only an
  * operator command in the last WINDOW_COMMAND_MINUTES holds them (WINDOW_QUIET_SQL); outside it,
  * nothing changes. The window counts at the moment the push reads it, whatever started the run.
  * api/_lib/updateWindow.ts starts a run at that minute and computes the same window
