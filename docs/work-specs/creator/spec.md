@@ -194,3 +194,22 @@ For phase 3:
   session turns on the light form when the person chose none.
 - `noacg validate` rewrites the generated parts and `thumbnail.png`, so undo has to treat an agent's
   change and the renewal after it as one step.
+
+### Phase 3, the window (2026-12-23)
+
+The window is in `creator/app/`, everything it can do without a look in `creator/src/workbench.mjs`.
+The owner chose the layout "chat and one large picture". AC-3 is **not** met yet: the walk with a
+stand-in agent (`npm run test:window`) covers it except for the real agents and the owner's own try.
+
+For the phases after it:
+
+- The window frames the pages of the shared preview, the graphic and its generated control panel, and
+  has no player of its own. It gives them only its colors, and tells a panel when a value changed in
+  the files.
+- Every change goes through `history.turn()`. The `noacg validate` after an edit by hand joins that
+  edit's step a moment later (`amend`).
+- An edit by hand writes the text at its one place, the page and the list of fields together. Typeface
+  and size go into a marked block at the end of `css/template.css`. What has no single place is left
+  to the agent, and the window says so.
+- In "All together" a click goes to the front graphic that shows something there, because each graphic
+  is as large as the picture.

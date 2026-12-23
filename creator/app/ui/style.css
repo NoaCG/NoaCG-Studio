@@ -6,7 +6,7 @@
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
-html, body { height: 100%; overflow: hidden; }
+html, body { height: 100%; overflow: hidden; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 body { display: flex; flex-direction: column; background: var(--app); color: var(--text); font: 14px/1.5 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 6px 13px; border: 1px solid var(--edge); border-radius: 8px; background: none; color: var(--mid); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }

@@ -93,7 +93,7 @@ export class AgentSession {
     });
     this.#lost.catch(() => {});
 
-    const connection = acp.client({ name: 'noacg-creator-test' })
+    const connection = acp.client({ name: 'noacg-creator' })
       .onNotification(acp.methods.client.session.update, ({ params }) => this.#update(params))
       .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = params?.authStatus?.kind ?? this.signIn; })
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) => this.#permission(params, signal))
@@ -105,7 +105,7 @@ export class AgentSession {
     const hello = await this.#ask(acp.methods.agent.initialize, {
       protocolVersion: acp.PROTOCOL_VERSION,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: 'noacg-creator-test', version: '0.1.0' },
+      clientInfo: { name: 'noacg-creator', version: '0.1.0' },
     });
     this.agentVersion = hello.agentInfo?.version ?? null;
     const can = hello.agentCapabilities ?? {};

@@ -78,7 +78,7 @@ const ENDS = {
   timeout: (name) => `${name} took too long and was stopped`,
 };
 
-function done(entry) {
+function done(entry, open, last) {
   const name = agentName(entry.agent);
   const { changed = [], untouched = [], gone = [], checks = [] } = entry;
   const bad = checks.filter((check) => !check.ok);
@@ -90,7 +90,7 @@ function done(entry) {
   if (changed.length && entry.looked === 'before') lines.push(did(EYE, 'Did not look again after its last change', true));
   if (changed.length && entry.looked === 'never') lines.push(did(EYE, 'Did not look at the result', true));
   for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), more(check.output));
-  if (entry.end === 'refused') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
+  if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
 }
 const more = (text) => make('details', {}, make('summary', {}, 'Details'), make('pre', {}, text));
@@ -107,7 +107,7 @@ const DRAW = {
       : make('div', { class: 'did' }, { allow: 'Allowed once', refuse: 'Not allowed' }[entry.answer] ?? 'Not answered'),
     more(entry.details)),
   done,
-  noticed: (entry) => did(PEN, `Changed outside Creator: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(file.split('/')[0])))])}`),
+  noticed: (entry) => did(PEN, `Changed outside Creator: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),
   forgot: (entry) => did(WARN, `${agentName(entry.agent)} started a new conversation and does not know the earlier one`),
   trouble: (entry) => make('div', { class: 'done' }, did(WARN, entry.text, true), entry.details && more(entry.details)),
 };
@@ -120,12 +120,13 @@ function drawTalk() {
   let place = 0;
   for (const entry of view.entries) {
     const open = view.waiting.includes(entry.id);
-    const key = JSON.stringify([entry, open, view.graphics.map((one) => one.title)]);
+    const last = entry === view.entries.at(-1);
+    const key = JSON.stringify([entry, open, last && view.state, view.graphics.map((one) => one.title)]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
       const unfolded = was?.element?.querySelector?.('details')?.open;
-      const element = DRAW[entry.type]?.(entry, open) ?? null;
+      const element = DRAW[entry.type]?.(entry, open, last) ?? null;
       if (unfolded && element.querySelector('details')) element.querySelector('details').open = true;
       if (was?.element) { if (element) was.element.replaceWith(element); else was.element.remove(); }
       drawn.set(entry.id, was = { key, element });
@@ -355,6 +356,8 @@ function draw() {
   if (fresh('agent', view.agents, view.agent)) by('agent').replaceChildren(...view.agents.map((one) => make('option', { value: one.id, selected: one.id === view.agent, disabled: Boolean(one.problem), title: one.problem ?? '' }, one.name)));
   by('agent').disabled = state !== 'idle';
   by('send').disabled = !view.agent;
+  by('agent').hidden = !view.agent;
+  by('nobody').hidden = Boolean(view.agent);
   by('send').hidden = state !== 'idle';
   by('stop').hidden = state === 'idle' || state === 'checking';
 }
@@ -381,6 +384,8 @@ by('stop').addEventListener('click', () => act('stop'));
 by('agent').addEventListener('change', () => act('agent', by('agent').value));
 by('undo').addEventListener('click', () => act('undo'));
 by('redo').addEventListener('click', () => act('redo'));
+// The list of projects says what each agent needs.
+by('nobody').addEventListener('click', () => act('close'));
 by('home').addEventListener('click', () => act('close'));
 by('folder').addEventListener('click', () => act('folder'));
 by('new').addEventListener('submit', (event) => { event.preventDefault(); const name = by('name').value; by('name').value = ''; void act('create', name); });

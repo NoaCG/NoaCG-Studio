@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { packagesIn } from './check.mjs';
-import { Conversation } from './conversation.mjs';
+import { Conversation, graphicsWith } from './conversation.mjs';
 import { setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { Projects } from './projects.mjs';
 
@@ -142,7 +142,7 @@ export class Workbench {
       await this.#follow();
       // The check after this edit may not have run before it was undone.
       if (way === 'redo' && moved && step.by === 'person' && history.steps.at(-1).now) {
-        for (const { name } of this.graphics) if (step.changed.some((file) => file.startsWith(`${name}/`))) this.#owed.add(name);
+        for (const name of graphicsWith(step.changed, this.graphics.map((one) => one.name))) this.#owed.add(name);
         this.#planCheck();
       }
     });

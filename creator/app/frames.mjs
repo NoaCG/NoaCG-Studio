@@ -24,22 +24,35 @@ const LOOK = `
 
 /** Runs in the panel, each time it or its graphic has loaded. `files` holds the values in the files. */
 function panel(look, files) {
-  const press = (name) => [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(name))?.click();
+  const graphics = typeof GRAPHICS === 'undefined' ? [] : GRAPHICS;
+  // What this panel still has to press is kept over a load in between. It is pressed when the graphic
+  // is there, and again when the graphic went before it answered.
+  const pending = () => sessionStorage.getItem('creator-press');
+  const press = () => {
+    if (!pending() || !graphics.length || window.creatorPressing) return;
+    window.creatorPressing = true;
+    const line = new BroadcastChannel(graphics[0].channel);
+    const click = () => [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(pending()))?.click();
+    const end = () => { clearInterval(timer); line.close(); sessionStorage.removeItem('creator-press'); window.creatorPressing = false; };
+    let [there, pressed, left] = [false, false, 40];
+    line.onmessage = ({ data }) => {
+      if (data?.t === 'graphic-online') [there, pressed] = [true, false];
+      else if (data?.t === 'state') { if (pressed) end(); else there = true; }
+    };
+    const timer = setInterval(() => {
+      left -= 1;
+      // A graphic without a state never answers.
+      if (!left) { click(); end(); } else if (there && !pressed) { pressed = true; click(); } else if (!there) line.postMessage({ t: 'hello' });
+    }, 250);
+  };
   if (!window.creatorLook) {
     window.creatorLook = true;
     const style = document.createElement('style');
     style.textContent = look;
     document.head.append(style);
-    // What this panel still has to press. It outlives a load in between. The graphic may load a
-    // moment later than its panel.
-    setTimeout(() => {
-      const name = sessionStorage.getItem('creator-press');
-      sessionStorage.removeItem('creator-press');
-      if (name) press(name);
-    }, 400);
   }
   let again = false;
-  for (const { channel, controls } of typeof GRAPHICS === 'undefined' ? [] : GRAPHICS) {
+  for (const { channel, controls } of graphics) {
     const own = `creator-${channel}`;
     const now = Object.fromEntries(controls.map(({ key, defaultValue }) => [key, typeof defaultValue === 'string' && typeof files[key] === 'string' ? files[key] : defaultValue]));
     const before = JSON.parse(localStorage.getItem(own) ?? 'null');
@@ -54,7 +67,7 @@ function panel(look, files) {
     localStorage.setItem(key, JSON.stringify(log));
     again = true;
   }
-  if (!again) return;
+  if (!again) return press();
   if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
   location.reload();
 }
