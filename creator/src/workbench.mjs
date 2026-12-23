@@ -6,6 +6,7 @@ import { packagesIn } from './check.mjs';
 import { Conversation, graphicsWith } from './conversation.mjs';
 import { setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { Projects } from './projects.mjs';
+import { styleFrom } from './style.mjs';
 
 /** Typefaces that NoaCG's own graphics use. Others can be asked of the agent. */
 const TYPEFACES = ['Anton', 'Archivo', 'Bebas Neue', 'Big Shoulders', 'DM Sans', 'IBM Plex Sans', 'Inter', 'JetBrains Mono', 'Libre Franklin', 'Manrope', 'Oswald', 'Outfit', 'Playfair Display', 'Saira', 'Sora', 'Source Serif 4', 'Space Grotesk'];
@@ -51,6 +52,7 @@ export class Workbench {
       agent: this.#agent,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing })),
       project: open && { id: project.id, name: project.name },
+      style: open && styleFrom(project.style),
       state: talk?.state ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
@@ -115,6 +117,14 @@ export class Workbench {
     this.onChange();
   }
 
+  /** @param {{ look?: string, motion?: string }} change kept with the project, for the messages after it */
+  async setStyle(change) {
+    const { project } = this.#need();
+    project.style = styleFrom({ ...project.style, ...change });
+    await this.projects.update(project.id, { style: project.style });
+    this.onChange();
+  }
+
   async send(text, selected = null) {
     const { talk } = this.#need();
     const agent = this.agents.find((one) => one.id === this.#agent);
@@ -123,7 +133,7 @@ export class Workbench {
     this.#notice = null;
     this.#stopCheck();
     await this.#line;
-    await talk.send(agent, text.trim(), selected);
+    await talk.send(agent, text.trim(), selected, this.#open.project.style);
     await this.#follow();
   }
 

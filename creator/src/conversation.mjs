@@ -8,6 +8,7 @@ import { explain } from './explain.mjs';
 import { writeWhole } from './history.mjs';
 import { madeAt } from './pictures.mjs';
 import { noacgCall } from './policy.mjs';
+import { styleNote } from './style.mjs';
 
 /** An agent may wait for an answer over night. Stopping it is a button, not a clock. */
 const LONGEST_TURN = 24 * 60 * 60_000;
@@ -99,8 +100,9 @@ export class Conversation {
   get waiting() { return this.#questions.map(({ entry }) => entry); }
 
   /** Sends one message. Everything that happens until the graphics are checked is one step of undo.
-   *  @param {{ graphic: string, selector: string, text: string }|null} selected what the person points at */
-  async send(agent, text, selected = null) {
+   *  @param {{ graphic: string, selector: string, text: string }|null} selected what the person points at
+   *  @param {{ look: string, motion: string }|null} style how strong it should look and move */
+  async send(agent, text, selected = null, style = null) {
     if (this.state !== 'idle') throw new Error('The agent is still working');
     this.#set('starting');
     this.stopped = false;
@@ -112,7 +114,7 @@ export class Conversation {
       this.#add({ type: 'person', text, ...(selected && { selected }) });
       await this.#save();
       const before = this.#graphics();
-      const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, selected));
+      const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, selected, style));
       const all = this.#graphics();
       const changed = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
       this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step) });
@@ -146,11 +148,11 @@ export class Conversation {
     await this.#session?.close();
   }
 
-  async #work(agent, text, selected) {
+  async #work(agent, text, selected, style) {
     const start = touched(this.project);
     const session = await this.#ready(agent);
     const points = selected && `From Creator: the person points at this part of the graphic in the folder "${selected.graphic}": ${selected.selector}${selected.text ? `, which shows ${JSON.stringify(selected.text)}` : ''}.`;
-    const news = [await this.#news(agent), points].filter(Boolean).join('\n\n') || null;
+    const news = [await this.#news(agent), points, styleNote(style)].filter(Boolean).join('\n\n') || null;
     this.#log = [];
     this.#files = start;
     this.#said = 0;

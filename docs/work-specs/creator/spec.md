@@ -27,6 +27,9 @@ Antigravity. It works with its own tools on real files.
 - The agent has real freedom: its own tools, planning and pictures. Templates are an optional start.
 - The agent edits freely inside the project folder and uses the NoaCG tools. It asks before anything
   else. The whole project can always be undone, also after a restart.
+- The window is simple: a chat and a canvas. Beside the message the person can choose how strong new
+  work should be. Look: Auto, Minimal, Clean, Balanced, Bold, Super Hot. Motion: Auto, Static,
+  Essential, Alive, Cinematic. The choice only guides the agent, and Auto leaves it to the agent.
 - Nothing goes on air from Creator. Studio owns productions, cues, playout and output.
 - Add to Studio is one clear action with a summary first. It never duplicates and never changes what
   is on air or next.
@@ -97,6 +100,7 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
 
 - Chat, canvas, Controls, selecting an element, a text and typeface edit by hand, undo and redo of
   the whole project across a restart, with large media and with files changed by someone else.
+- The chosen look and motion reach the agent with the message and stay with the project.
 - A narrow request changes nothing else. A permission question is shown as waiting, not as done.
 - NoaCG calls inside the project go ahead without a question for all three agents, in the form each
   one reports them. The same calls on another place, another server, `save` and `pack` are asked.

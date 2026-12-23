@@ -58,6 +58,7 @@ needs except the agents.
 | `src/conversation.mjs` | What the window shows of a conversation: messages, what the agent did, checks and open questions |
 | `src/explain.mjs` | A permission question in plain words |
 | `src/workbench.mjs` | All of the above for the window: what it shows, and each thing a person can do |
+| `src/style.mjs` | The look and motion that a person chooses beside the message |
 | `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |
 | `src/stage.mjs` | The previews of a project's graphics |
 | `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |

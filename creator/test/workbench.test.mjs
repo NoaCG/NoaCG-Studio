@@ -141,3 +141,18 @@ test('a project opens again with its conversation, its agent and its undo', asyn
   const { entries, undo, agent: chosen, notice } = await bench.view();
   assert.deepEqual([entries.find(({ type }) => type === 'person').text, undo, chosen, notice], ['Hello', 'Text: Anna', 'stand-in', null]);
 });
+
+test('look and motion guide the agent, and "Auto" says nothing', async () => {
+  const id = await open();
+  const heard = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).join('\n');
+  await bench.send('Hello');
+  assert.doesNotMatch(heard(), /Look "|Motion "/);
+  await bench.setStyle({ look: 'Super Hot' });
+  await bench.setStyle({ motion: 'nonsense', else: 'x' });
+  await bench.send('Hello again');
+  assert.match(heard(), /Look "Super Hot"/);
+  assert.doesNotMatch(heard(), /Motion "|nonsense/);
+  await bench.close();
+  await bench.open(id);
+  assert.deepEqual((await bench.view()).style, { look: 'Super Hot', motion: 'Auto' });
+});

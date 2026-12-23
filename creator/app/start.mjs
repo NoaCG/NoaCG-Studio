@@ -8,6 +8,7 @@ import { AGENTS } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
 import { connect, look } from '../src/connect.mjs';
 import { Stage } from '../src/stage.mjs';
+import { CHOICES } from '../src/style.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { clickAt, firstPlay, measure, panelLook } from './frames.mjs';
 import { closed, Thumbnails } from './thumbnails.mjs';
@@ -83,7 +84,7 @@ export async function start(options = {}) {
   });
   const view = async () => {
     const now = await bench.view();
-    return { ...now, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
+    return { ...now, choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
   };
 
   const frame = (name) => {
@@ -108,6 +109,7 @@ export async function start(options = {}) {
     agents: () => bench.findAgents(),
     agent: (id) => bench.pickAgent(String(id)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
+    style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
     send: (text, selected) => bench.send(String(text), selected && { graphic: String(selected.graphic), selector: String(selected.selector), text: String(selected.text) }),
     answer: (id, yes) => bench.answer(String(id), yes === true ? 'allow' : 'refuse'),
     stop: () => bench.stop(),

@@ -72,7 +72,7 @@ export class Projects {
     return this.update(id, { folder: real });
   }
 
-  /** @param {{ name?: string, folder?: string, sessions?: Record<string, object> }} change `sessions` holds each agent's conversation, to go on with it later */
+  /** @param {{ name?: string, folder?: string, sessions?: Record<string, object>, agent?: string, style?: object }} change `sessions` holds each agent's conversation, to go on with it later */
   async update(id, change) {
     const about = { ...await this.#read(id), ...change };
     await writeWhole(this.#about(id), JSON.stringify(about, null, 2));

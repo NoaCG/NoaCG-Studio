@@ -315,6 +315,26 @@ for (const [id, step] of [['smaller', -1], ['larger', 1]]) by(id).addEventListen
 });
 by('pointed').addEventListener('click', () => select(null));
 
+// ── Look and motion ──
+
+const NAMES = { look: 'Look', motion: 'Motion' };
+function drawStyle() {
+  if (!fresh('style', view.project.id, view.style)) return;
+  const set = Object.values(view.style).filter((value) => value !== 'Auto').join(' · ');
+  by('style').replaceChildren(icon('M2 5h5M11 5h3M2 11h2M8 11h6M9 3v4M6 9v4'), ...(set ? [set] : []));
+  if (by('styles').childElementCount) {
+    for (const input of by('styles').querySelectorAll('input')) input.checked = view.style[input.name] === input.value;
+    return;
+  }
+  by('styles').append(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, NAMES[name]),
+    values.map((value) => make('label', {}, make('input', { type: 'radio', name, value, checked: view.style[name] === value, onchange: () => act('style', name, value) }), value)))));
+}
+by('styles').addEventListener('toggle', ({ newState }) => {
+  if (newState !== 'open') return;
+  const { left, top } = by('style').getBoundingClientRect();
+  Object.assign(by('styles').style, { left: `${left}px`, bottom: `${innerHeight - top + 8}px` });
+});
+
 // ── The rest ──
 
 function drawProjects() {
@@ -353,6 +373,7 @@ function draw() {
   }
   drawTalk();
   drawPicture();
+  drawStyle();
   if (fresh('agent', view.agents, view.agent)) by('agent').replaceChildren(...view.agents.map((one) => make('option', { value: one.id, selected: one.id === view.agent, disabled: Boolean(one.problem), title: one.problem ?? '' }, one.name)));
   by('agent').disabled = state !== 'idle';
   by('send').disabled = !view.agent;

@@ -26,6 +26,7 @@
       <div class="row">
         <select id="agent" aria-label="Agent"></select>
         <button type="button" id="nobody" class="chip">No agent is ready</button>
+        <button type="button" id="style" class="chip" popovertarget="styles" aria-label="Look and motion"></button>
         <button type="button" id="pointed" class="chip" title="Take this part out of the message" hidden></button>
         <span class="space"></span>
         <button type="button" id="stop" hidden>Stop</button>
@@ -33,6 +34,7 @@
       </div>
     </form>
   </section>
+  <div id="styles" popover></div>
   <section id="canvas" aria-label="Graphics">
     <div id="strip"></div>
     <div id="room">

@@ -39,7 +39,7 @@ async function open() {
   window.on('pageerror', (error) => { throw error; });
 }
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
-const say = async (text) => { await window.fill('#message', text); await window.press('#message', 'Enter'); };
+const say = async (text) => { await window.waitForSelector('#send'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
 const graphicFrame = () => window.frameLocator('#picture iframe');
 const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
@@ -79,6 +79,14 @@ try {
   await until(() => field('f0').inputValue(), name);
   await see('1 made');
 
+  // How strong it should look goes to the agent with the message, and stays with the project.
+  await window.click('#style');
+  await window.click('#styles label:has-text("Bold")');
+  await window.click('#styles label:has-text("Alive")');
+  await until(() => window.innerText('#style'), 'Bold · Alive');
+  await see('1b style');
+  await window.keyboard.press('Escape');
+
   // A question waits, and the answer is no.
   const outside = path.join(root, 'outside.txt');
   await say(`Write hello into the file ${outside}. It is outside`);
@@ -89,6 +97,7 @@ try {
   await window.click('text=Don’t allow');
   await window.waitForSelector('text=Not allowed');
   await until(async () => (await view()).state, 'idle');
+  assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).some((part) => part.includes('Look "Bold"') && part.includes('Motion "Alive"')));
   assert.equal(fs.existsSync(outside), false);
 
   // Another program puts a second graphic beside it. Nothing below may touch it.
@@ -135,6 +144,7 @@ try {
   await open();
   await window.click('#list button:has-text("Evening news")');
   await window.waitForSelector('text=Not allowed');
+  await until(() => window.innerText('#style'), 'Bold · Alive');
   for (let left = 4; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);
     const { redo } = await view();
