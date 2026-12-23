@@ -165,6 +165,16 @@ async function drive(p, origin, call, restarted) {
     seen = await look();
     check(`${p.name}: a take after the reload is on air`, retake.ok && seen.drawn && has(seen, 'Bridge Again'), { retake, seen });
 
+    // Past its last step a graphic takes itself off, and the reading says so.
+    if (steps > 0) {
+      let past;
+      for (let press = 0; press < steps; press++) past = await act({ verb: 'next', item });
+      seen = await look();
+      check(`${p.name}: next past the last step ends it`, past.ok && past.ended === true && past.step === undefined, past);
+      await reads('ended', { ...own, instance: retake.instance, step: undefined, ended: true });
+      check(`${p.name}: a take after the end is on air`, (await act({ verb: 'take', item, cueId, data })).ok && (await look()).drawn, seen);
+    }
+
     // The Bridge restarted under a graphic on air: it is loaded, nobody's, and out still reaches it.
     await restarted();
     await reads('loaded and unknown after a Bridge restart', { read: true, loaded: 1, instance: undefined });

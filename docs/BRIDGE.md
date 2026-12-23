@@ -493,9 +493,10 @@ Routes, all JSON:
 | `POST /studio` | yes | 0.8.0: `{ target, studio }` -> `servers`: the setup kept on that server's entry, its place in the list unchanged. Refused for a server the Bridge never connected to; contacts no server |
 | `POST /pair-link` | yes | 0.8.0: `{}` -> `{ code, expiresIn }`, one more one-time pairing code for another browser, which the page puts in a link on its own origin; a route with no target |
 | `POST /list` | yes | `{ target, kind }` -> the library of that kind (`TLS` / `CLS`), and for OGraf the `renderers` it can play on |
+| `POST /graphic` | yes | 0.16.0: `{ target, name }` -> `manifest`, an OGraf graphic's own definition |
 | `POST /thumbnail` | yes | `{ target, name }` -> a clip's PNG, base64 (`THUMBNAIL RETRIEVE`) |
 | `POST /channels` | yes | 0.8.1: `{ target }` -> `channels`, each `{ channel, mode }` as the server reports it (a bare `INFO`); touches no layer |
-| `POST /state` | yes | `{ target, channel }` -> what each layer of the channel holds, one `SlotState` per layer (`INFO <channel>`); not logged, since it runs twice a second |
+| `POST /state` | yes | `{ target, channel }` -> what each layer of the channel holds, one `SlotState` per layer (`INFO <channel>`); not logged, since it runs twice a second. For OGraf, from 0.16.0: `{ target, slots }` -> `places` (below) |
 | `POST /act` | yes | `{ target, action }` -> one action, one or more commands; the reply carries the slot's `generation`, the Bridge's `session`, for a take or a sequence its `instance`, and a `warning` when a later command of the action was refused after the first went through |
 | `POST /amcp` | yes | one raw line, the terminal's route |
 | `POST /osc` | yes | From 0.13.0: `{ sendId, host, port, address, args }` -> `{ sent: { to, bytes } }`, one OSC message as one UDP datagram; no target, no adapter. A repeated `sendId` answers the first outcome with `repeat: true` and sends nothing. Destinations: loopback, private, link-local and 100.64/10 IPv4 unicast; public only with `--allow-public-osc`; broadcast, multicast and `0.0.0.0` never (`docs/work-specs/osc-control-cues/spec.md` D6, D7) |
@@ -556,6 +557,8 @@ the error says so. Paths below are under that root:
 | next | the target read, then `POST .../playAction` (`params: { delta: 1 }`) |
 | out | the target read, then `POST .../stopAction` (`params: {}`); nothing loaded is already out |
 | clear (All out) | `PUT .../clear` (filter: the render target) |
+| `/graphic` | `GET /graphics/{id}`: the manifest, as `graphic` or `manifest` |
+| `/state` | `GET /renderers/{id}/target?renderTarget=<json>` for each place |
 
 `...` is `/renderers/{rendererId}/target/graphicInstance`. A renderer reports only the render
 targets in use, so the `targets` of an idle one come from its schema: one per value, where that is
@@ -563,17 +566,41 @@ a single list to pick from. A take of a graphic the server does not have is refu
 anything is cleared, so what is on air stays; that look has 1.5 s of its own. The cue's data goes
 as the JSON types the graphic's manifest declares; a Bridge that does so lists the `ograf-types`
 feature, and one that does not sends every value as text. Data that is no object is refused before
-anything is sent. The adapter keeps nothing: a take
-replaces what the render target holds, the way a CasparCG take replaces its layer, and later verbs
-read the target for its graphic instance rather than remembering an id, so a Bridge restart or a
-second controller strands nothing; update, next and out act on whatever graphic the target holds,
-as they would on a CasparCG layer. Each verb gets one 7 s budget for all its requests, so the
+anything is sent. A take replaces what the render target holds, the way a CasparCG take replaces its
+layer. Each verb gets one 7 s budget for all its requests, so the
 Bridge answers, uncertain if need be, before the page stops waiting. A `200` is the graphic accepting the call, never its animation
 finishing; a `200` whose `statusCode` is not 2xx is the graphic refusing, and a `200` with no
 `statusCode` is `uncertain`. A take that loads and then does not play says so. The standard has no
 upload route, so the adapter plays what is already on the server, and a vendor's private upload
 endpoint is not treated as the standard. `media`, `url`, `pause` and `resume` are refused before
 anything is sent.
+
+**What the Bridge knows of an OGraf place** (feature `ograf-cues`, 0.16.0,
+`docs/work-specs/bridge-ograf-cues/spec.md`). The server says which graphic instances a place has
+LOADED, never which one shows, so the Bridge remembers the instance each take loaded there, its step
+and whether it was stopped, and `/state` answers both side by side:
+
+- `{ target, slots }`, at most 50 slots, answers `places`: each slot asked for, then every other place
+  where this Bridge still holds a take on that server. A place has `read`, `graphics` (everything
+  loaded there), `generation` and, while the Bridge's own instance is still there, `instance`,
+  `graphic`, `cueId`, `step`, `ended`, `stopped` and `unconfirmed` (a play that failed, or a play, next
+  or out with no clear answer).
+- A 404 for a renderer or a place is an answer: nothing is there, and the take is forgotten. Silence, a
+  server error or an address where `GET /` is a 404 too is `read: false` with an `error`, and forgets
+  nothing. A reading gives up after 1.5 s.
+- `update` and `next` go to the instance the Bridge loaded or nowhere (`not-found`). `next` is refused
+  for a graphic that was stopped or has ended, since it would put it back on air. `out` stops that
+  instance; when the Bridge holds none, as after a restart, it stops the graphic its `item` names. When
+  the place cannot be read, `out` is sent anyway, and with no instance to name it clears that one
+  graphic from the place. All three may carry `expectedInstance`, and send nothing when the Bridge holds
+  another.
+- An instance id is compared together with its graphic's id: ograf-server numbers instances again from 0
+  when its renderer page reloads.
+- `step` is the graphic's own `currentStep`, left out when it named none or one it cannot have. With none
+  named, only a `next` on the last step of a fixed `stepCount` is the end.
+- A failed `take` says how far it came: `cleared` once the place was emptied, and `loaded` once the
+  graphic was loaded. A failed `/act` on an OGraf place carries its `generation` and `session` too.
+  `next` moves the generation there, because the reading carries the step.
 
 **Why `/health` answers any origin.** A cross-origin refusal is *opaque* to the page that made
 it: JavaScript cannot tell "403, wrong origin" from "nothing is listening there". A Bridge that
@@ -1309,9 +1336,8 @@ Stated plainly, because this doc's whole purpose is to not overstate.
 - **OGraf, the rest of it.** The protocol and `adapters/ograf.ts` landed on 2026-09-26 (§3a),
   proved request by request against a fake server (`e2e/bridge-ograf.spec.ts`), and since
   2026-12-23 on a pinned SuperFly.tv `ograf-server` with its renderer page in a browser
-  (`scripts/ograf-bridge-check.mjs`). Still to come: a playout target of kind OGraf in Settings,
-  a cue's "Plays on" pick of renderer and render target built from the renderer's schema, and
-  the same round with the renderer page in CasparCG's HTML producer
+  (`scripts/ograf-bridge-check.mjs`). The Bridge half of its cues is in 0.16.0 (§3a). Still to come:
+  the page's settings, picker and cues (`docs/work-specs/bridge-ograf-cues/spec.md`), and the same round with the renderer page in CasparCG's HTML producer
   ([issue #790](https://github.com/NoaCG/NoaCG-Studio/issues/790)).
 - **Not part of this**: uploading or syncing files to the server's folders. AMCP has no upload;
   that is a helper on the server box or a share the Bridge writes to, a separate design.

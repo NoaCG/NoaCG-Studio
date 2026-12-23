@@ -385,6 +385,15 @@ export class SlotMemoryBank {
     return this.memory(target, slot).instance?.ograf;
   }
 
+  /** Whether an action means another take than the one this Bridge holds on its OGraf place: a page
+   *  that has not yet heard of a take from another browser would put its data into that graphic. */
+  ografMeansAnother(target: Target, action: PlayoutAction): boolean {
+    const expected = action.verb === 'update' || action.verb === 'next' || action.verb === 'out' ? action.expectedInstance : undefined;
+    if (expected === undefined) return false;
+    const inst = this.memory(target, action.slot).instance;
+    return inst ? inst.id !== expected : action.verb !== 'out';
+  }
+
   /** Whether the slot still plays the item this Bridge last started there, as far as its readings
    *  say: an ending may be changed only on a clip this Bridge put on air. */
   plays(target: Target, slot: Slot, item: ItemRef): boolean {

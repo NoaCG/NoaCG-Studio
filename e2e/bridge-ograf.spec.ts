@@ -88,6 +88,7 @@ test('the Bridge names the OGraf adapter, and status and list read the server, i
     await studioPage(page);
     const health = await page.evaluate(async (url) => (await fetch(url)).json(), `${r.bridge}/health`);
     expect(health).toMatchObject({ ok: true, agent: 'noacg-bridge', v: 2, adapters: ['casparcg', 'ograf'] });
+    expect((health as { features: string[] }).features).toContain('ograf-cues');
 
     // No capabilities: the Server API has no reading of a clip's position, so the page offers no
     // clock for an OGraf target (docs/CLIP_PLAYBACK_PLAN.md §6.9).
@@ -114,6 +115,7 @@ test('the Bridge names the OGraf adapter, and status and list read the server, i
           required: ['layerId'],
         },
         targets: ['1', '2', '3', '4', '5'].map((layerId) => ({ renderTarget: { layerId }, name: `Layer ${layerId}` })),
+        answered: true,
       },
     ]);
     expect(r.fake.requests).toEqual([
@@ -136,14 +138,14 @@ test('take, update, next, out and All out each put exactly the standard request 
       path: `/renderers/renderer-0/target?renderTarget=${encodeURIComponent('{"layerId":"2"}')}`,
       renderTarget: { layerId: '2' },
     };
-    const step = async (action: Record<string, unknown>, wire: unknown[], raw: string) => {
+    const step = async (action: Record<string, unknown>, wire: unknown[], raw: string, onStep?: number) => {
       r.fake.requests.length = 0;
       const reply = await act(page, r, action);
       // Every accepted action also says the slot's generation and the Bridge session that counted
       // it, and a take its instance (docs/CLIP_PLAYBACK_PLAN.md §6.7): bookkeeping of the Bridge's
       // own, which changes nothing that goes to the server.
       const { generation, session, instance, ...answer } = reply as Record<string, unknown>;
-      expect(answer, `${String(action.verb)} answered`).toEqual({ ok: true, v: 2, raw });
+      expect(answer, `${String(action.verb)} answered`).toEqual({ ok: true, v: 2, raw, ...(onStep === undefined ? {} : { step: onStep }) });
       expect(typeof generation).toBe('number');
       expect(typeof session).toBe('string');
       expect(typeof instance).toBe(action.verb === 'take' ? 'string' : 'undefined');
@@ -166,8 +168,9 @@ test('take, update, next, out and All out each put exactly the standard request 
         { method: 'POST', path: AT('playAction'), body: on({}), contentType: JSON_BODY },
       ],
       'load 200 Loaded OK (gi-1); playAction 200 Playing',
+      0,
     );
-    // The Bridge remembers nothing it acts on: each later verb asks the target what it holds.
+    // Each later verb first asks whether the target still holds the instance the take loaded.
     await step(
       { verb: 'update', slot: SLOT, data: { f0: 'Grace Hopper', f1: 'Admiral' } },
       [targetRead, { method: 'POST', path: AT('updateAction'), body: on({ data: { f0: 'Grace Hopper', f1: 'Admiral' } }), contentType: JSON_BODY }],
@@ -177,6 +180,7 @@ test('take, update, next, out and All out each put exactly the standard request 
       { verb: 'next', slot: SLOT, item: GRAPHIC },
       [targetRead, { method: 'POST', path: AT('playAction'), body: on({ delta: 1 }), contentType: JSON_BODY }],
       'target 200 (1 loaded); playAction 200 Playing',
+      1,
     );
     await step(
       { verb: 'out', slot: SLOT, item: GRAPHIC },

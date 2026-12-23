@@ -464,6 +464,25 @@ test("out stops this Bridge's instance or, after a restart, the graphic it is gi
     assert.equal(step(), 0);
   }));
 
+test('a press meant for another take than the one held sends nothing, and out still works after a restart', () =>
+  withBridge(async ({ server, act, take, restart, place }) => {
+    const first = await take();
+    const second = await take();
+    const before = server.requests.length;
+    for (const [verb, extra] of [['update', { data: {} }], ['next', { item: graphic }], ['out', { item: graphic }]]) {
+      assert.equal((await act(verb, { ...extra, expectedInstance: first.instance })).error.code, 'not-found');
+    }
+    assert.equal(server.requests.length, before);
+    assert.equal((await place()).instance, second.instance);
+    assert.equal((await act('update', { data: { f0: 'B' }, expectedInstance: second.instance })).ok, true);
+    await restart();
+    assert.equal((await act('update', { data: {}, expectedInstance: second.instance })).error.code, 'not-found');
+    assert.equal((await act('out', { item: graphic, expectedInstance: second.instance })).ok, true);
+    assert.equal(server.instances[0].step, -1);
+    assert.equal((await act('out', { item: graphic, expectedInstance: 3 })).error.code, 'usage');
+    assert.equal((await act('clear', { expectedInstance: 'x' })).error.code, 'usage');
+  }));
+
 test('out reaches the graphic when the place cannot be read, held or not', () =>
   withBridge(async ({ server, act, take, restart }) => {
     await take();

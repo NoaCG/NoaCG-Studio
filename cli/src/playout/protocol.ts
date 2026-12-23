@@ -184,10 +184,13 @@ export type PlayoutAction =
    *  from before it reads the action field by field and never sees it. `playback` is for media
    *  only; a Bridge that does not list the `playback` feature must never be sent one. */
   | { verb: 'take'; item: ItemRef; slot: Slot; data?: SlotData; loop?: boolean; cueId?: string; playback?: MediaPlayback; imageFit?: 'fit' | 'stretch'; expectedOverlayInput?: string | null }
-  | { verb: 'update'; slot: Slot; data: SlotData }
-  | { verb: 'next' | 'pause' | 'resume'; slot: Slot; item?: ItemRef; expectedPlayerInstance?: string }
+  /** `expectedInstance`, on an OGraf slot: the take the page means, by its instance id. When the Bridge
+   *  holds another there, nothing is sent. Update and Next need it to be held; Out does not, because
+   *  after a Bridge restart it still has to reach the graphic. */
+  | { verb: 'update'; slot: Slot; data: SlotData; expectedInstance?: string }
+  | { verb: 'next' | 'pause' | 'resume'; slot: Slot; item?: ItemRef; expectedPlayerInstance?: string; expectedInstance?: string }
   /** `fadeOut` fades a clip to nothing. A vMix panel Out carries the displayed input key. */
-  | { verb: 'out'; slot: Slot; item?: ItemRef; fadeOut?: number; expectedOverlayInput?: string; expectedPlayerInstance?: string }
+  | { verb: 'out'; slot: Slot; item?: ItemRef; fadeOut?: number; expectedOverlayInput?: string; expectedPlayerInstance?: string; expectedInstance?: string }
   /** Remove whatever is in the slot at once, with no exit: the All out an OGraf server offers. On
    *  vMix it names the output (`item`) and removes only that from its channel. */
   | { verb: 'clear'; slot: Slot; item?: ItemRef }

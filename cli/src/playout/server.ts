@@ -419,6 +419,11 @@ export function readAction(body: Record<string, unknown>): VmixAction {
     typeof expectedPlayer !== 'string' || !/^[a-z0-9._-]{1,128}$/i.test(expectedPlayer))) {
     throw new UsageError('A guarded vMix player action requires its expected playback instance.');
   }
+  const means = a.expectedInstance;
+  if (means !== undefined && (slot.adapter !== 'ograf' || (a.verb !== 'update' && a.verb !== 'next' && a.verb !== 'out') || typeof means !== 'string' || !/^[a-z0-9._-]{1,128}$/i.test(means))) {
+    throw new UsageError('Only an update, next or out on an ograf slot names the instance it expects.');
+  }
+  const expectedInstance = typeof means === 'string' ? { expectedInstance: means } : {};
   if (a.imageFit !== undefined && (a.verb !== 'take' || (a.imageFit !== 'fit' && a.imageFit !== 'stretch') || slot.adapter !== 'casparcg')) throw new UsageError('imageFit is Fit or Stretch on a CasparCG media Take.');
   // A field on the wrong verb is refused rather than dropped: a level on an update would otherwise
   // look applied and change nothing (docs/CLIP_PLAYBACK_PLAN.md §6.6, a level applies at the next Take).
@@ -449,7 +454,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
     case 'update': {
       const data = readData(a.data, slot);
       if (!data) throw new UsageError('An update carries data.');
-      return { verb: 'update', slot, data };
+      return { verb: 'update', slot, data, ...expectedInstance };
     }
     case 'out-player-instance':
     case 'out-player-held':
@@ -460,6 +465,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
         ...(typeof expected === 'string' ? { expectedOverlayInput: expected } : {}),
         ...(typeof expectedPlayer === 'string' ? { expectedPlayerInstance: expectedPlayer } : {}),
         ...(a.verb === 'out-player-held' ? { requireMeasuredPlayer: true } : {}),
+        ...expectedInstance,
       };
     }
     case 'pause-player-held':
@@ -472,7 +478,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
     case 'next':
     case 'pause':
     case 'resume':
-      return { verb: a.verb, slot, item: isRecord(a.item) ? readItem(a.item) : undefined };
+      return { verb: a.verb, slot, item: isRecord(a.item) ? readItem(a.item) : undefined, ...expectedInstance };
     case 'clear':
       return { verb: 'clear', slot, ...(isRecord(a.item) ? { item: readItem(a.item) } : {}) };
     case 'sequence': {
@@ -1070,6 +1076,11 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
             action.verb === 'ending' && !memory.plays(target, slot, action.item)
               ? { hop: 'agent', code: 'refused', detail: `${action.item.name} is not the clip this NoaCG Bridge has on air there, so its ending was not changed. Take the cue again.` }
               : undefined;
+          // Judged in the slot's queue, so a take from another browser that came first counts.
+          const another = (): AgentError | undefined =>
+            memory.ografMeansAnother(target, action)
+              ? { hop: 'target', code: 'not-found', detail: 'This graphic is no longer on the server. Another Take replaced it, so nothing was sent.' }
+              : undefined;
           const early = notOurs();
           if (early) {
             log(`${at} ${action.verb} -> refused: not the clip this Bridge has on air`);
@@ -1091,7 +1102,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
             // the clip is read when the action's turn comes, not when it arrived, and what the
             // answer leaves on the slot is recorded before the next command's turn.
             r = await memory.serial(target, slot, async () => {
-              const refused = notOurs();
+              const refused = notOurs() ?? another();
               const done: ActResult = refused ? { ok: false, error: refused } : await adapter.act(target, action, {
                 follower: memory.follower(target, slot),
                 ...(slot.adapter === 'ograf' ? { ograf: memory.ografHeld(target, slot) } : {}),

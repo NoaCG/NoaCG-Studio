@@ -264,3 +264,20 @@ uploading a package; several servers; another controller driving NoaCG's output 
   no exposure, and the guide says to keep it on the studio network.
 - **Read time.** A reading is one request per place. It runs every 2 seconds while an OGraf cue is up,
   every 10 seconds otherwise, and never overlaps itself.
+
+## Phase notes
+
+**Phase 1, NoaCG Bridge 0.16.0.** The shapes are in `cli/src/playout/protocol.ts`, the behaviour in
+`docs/BRIDGE.md` §3a. What the page must allow for:
+
+- A place that could not be read is `read: false` beside the others, never a failed reply.
+- `unconfirmed` covers a play that failed and a play, Next or Out with no clear answer. An accepted
+  Take, Next or Out ends it.
+- Send `item` with Next and Out. After a Bridge restart Out has only the graphic's id to go by.
+- `expectedInstance` on Update, Next and Out keeps a press off a graphic another browser took a moment
+  before.
+- Out to a renderer that is gone answers `not-found`: nothing is there, so the row is off.
+- `ograf-server` numbers its instances from 0 again when the renderer page reloads. An instance id alone
+  never says a graphic is the same one.
+- `ograf-server` answers step 1 for a graphic whose `playAction` returned nothing. A step outside a fixed
+  `stepCount` therefore counts as not given.

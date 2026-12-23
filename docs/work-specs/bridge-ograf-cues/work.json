@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "407fff440d838076ab1d7af42746a131f05533f24f6d1fc6843c613c711f0b95",
+  "specSha256": "aa8c0860bedbb2025f6bc32066d4b897e544db07d445319ff397f7272b604dd8",
   "authority": {
     "status": "agreed",
     "source": "The owner chose \"Approve and build\" for this plan (issue #790) on 2026-12-23. The derived choices D1 to D6 are approved with it."
