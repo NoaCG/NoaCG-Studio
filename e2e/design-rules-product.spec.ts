@@ -271,9 +271,25 @@ test('a shipped catalog design warns under the same rule and is not blocked', as
   expect(name).toBeTruthy();
   await bootstrapGraphic(page, name!);
 
+  // Until the measurement is in, the report says so rather than looking clean (#840). Recorded
+  // from inside the page, because the pending row can be gone before a poll looks for it.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __legibilityRows: string[] }).__legibilityRows = seen;
+    new MutationObserver(() => {
+      const pending = document.querySelector('[data-testid="legibility-pending"]');
+      const warned = [...document.querySelectorAll('.issue.warn .rule')].some((r) => r.textContent?.startsWith('legibility-'));
+      const now = [pending && 'pending', warned && 'warned'].filter(Boolean).join('+');
+      if (now && seen.at(-1) !== now) seen.push(now);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+
   await openExportWindow(page);
   const warning = page.locator('.issue.warn', { hasText: 'legibility-size' });
   await expect(warning.first()).toContainText('we recommend for TV viewing distance', { timeout: 15_000 });
+  await expect(page.getByTestId('legibility-pending')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __legibilityRows: string[] }).__legibilityRows))
+    .toEqual(['pending', 'warned']);
   await expect(page.locator('.issue.error')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Validate & download/i })).toBeEnabled();
 });

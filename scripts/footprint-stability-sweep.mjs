@@ -62,6 +62,7 @@
 import { chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { devPort } from './dev-port.mjs';
+import { everyFramePainted, installPaintProbe } from './frame-paint.mjs';
 
 const FRAME_W = 1920;
 const FRAME_H = 1080;
@@ -113,6 +114,7 @@ await page.evaluate(async () => {
   window.__comp = await import('/src/preview/composeDocument.ts');
   window.__wiz = await import('/src/model/wizard.ts');
 });
+await installPaintProbe(page);
 
 const targets = await page.evaluate(
   (only) =>
@@ -196,6 +198,7 @@ await page.evaluate(
         const out = { id, err: f.dataset.err || null, bbox: null, box: null, plate: null, fields: 0 };
         try {
           const w = f.contentWindow;
+          out.drawn = window.__paintedIn(w);
           out.fields = ((w.SPXGCTemplateDefinition || {}).DataFields || []).filter(
             (fd) => fd.ftype === 'textfield' || fd.ftype === 'textarea',
           ).length;
@@ -306,6 +309,7 @@ if (args.includes('--stage')) {
     console.log(`\nWrote ${stageRows.length} rows to ${jsonOut}`);
   }
   console.log('');
+  everyFramePainted(stageRows);
   process.exit(0);
 }
 
@@ -441,4 +445,9 @@ if (errored.length) {
 }
 
 console.log('Report only — the gate is e2e/catalog/footprint-stability.spec.ts.\n');
+// Two blank frames are the same size, which is what a stable design reads as.
+everyFramePainted(targets.flatMap((t) => [
+  { ...shortPass.get(t.id), cat: t.cat, id: `${t.id} (short text)` },
+  { ...longPass.get(t.id), cat: t.cat, id: `${t.id} (long text)` },
+]));
 process.exit(errored.length ? 1 : 0);
