@@ -1969,7 +1969,7 @@ async function boot(): Promise<void> {
   const replaced = new Map<string, AppliedAppearance>();
   await Promise.all(
     recoverable.map(async (key) => {
-      const mine = resolved.live[key];
+      const mine = reports[key];
       const look = reportedTyped(mine) ? null : lookOfOlderDesign(mine, payload.ver?.g[key]);
       const now = look && (await stage.placeAgain(key, mine?.data ?? {}, look));
       if (now) replaced.set(key, now);
@@ -2018,7 +2018,7 @@ async function boot(): Promise<void> {
     }
     // Put back as it was: still a place of the design the report names.
     const placedDesign = mine.state?.design;
-    if (look && !replaced.has(key) && placedDesign) placedOn.set(key, placedDesign);
+    if (!replaced.has(key) && placedDesign) placedOn.set(key, placedDesign);
     // A held graphic's pose is not put back: nothing but a stop reaches it until its data does.
     // The pose, with a score board's latched scoring row beside it (#1908, `reportedSnap`).
     const pose = reportedSnap(mine);

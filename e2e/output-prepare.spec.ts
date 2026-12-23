@@ -59,8 +59,8 @@ function production(n: number, graphics: Spec[], digests: Record<string, string>
 
 /** The stood-in backend; `current()` is what the resolve answers at the moment it is asked, and
  *  `tail` the log rows a tail read answers (none by default). */
-async function standInBackend(page: Page, current: () => unknown, tail: unknown[] = []): Promise<{ resolves: number }> {
-  const seen = { resolves: 0 };
+async function standInBackend(page: Page, current: () => unknown, tail: unknown[] = []): Promise<{ resolves: number; reported: { appearance?: unknown; design?: string }[] }> {
+  const seen = { resolves: 0, reported: [] as { appearance?: unknown; design?: string }[] };
   await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
@@ -79,6 +79,7 @@ async function standInBackend(page: Page, current: () => unknown, tail: unknown[
       body = [current()];
     }
     if (path.endsWith('/rpc/control_output_tail')) body = tail;
+    if (/\/rpc\/control_output_report(_seq)?$/.test(path)) seen.reported.push(req.postDataJSON().p_state ?? {});
     return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   });
   return seen;
@@ -224,14 +225,6 @@ const HD = { width: 1920, height: 1080 };
 const BOTTOM_RIGHT = { v: 1, place: 'br', anchor: 'bl', frame: HD, stage: HD };
 /** Bottom right as resolved for a strap `width` px wide: its right edge on the safe area at 1800. */
 const placedFor = (width: number) => ({ v: 1, frame: { dx: 1680 - width, dy: 0, s: 1, ox: 120 + width, oy: 961 } });
-/** The state each report this page writes from here on carries for the strap. */
-function reportsOf(page: Page) {
-  const states: { appearance?: unknown; design?: string }[] = [];
-  page.on('request', (req) => {
-    if (/\/rpc\/control_output_report/.test(req.url()) && req.method() === 'POST') states.push(req.postDataJSON().p_state ?? {});
-  });
-  return states;
-}
 const placed = async (page: Page) => JSON.parse((await frameEl(page, 'Strap').getAttribute('data-appearance')) ?? 'null') as unknown;
 
 test('a graphic published in another width while on air: an output that restarts puts it back at its preset', async ({ page }) => {
@@ -254,11 +247,10 @@ test('a graphic published in another width while on air: an output that restarts
 
 test('a place the new design was never measured for is reported with the design it was made for, so the next restart tries again', async ({ page }) => {
   const appearance = { ...placedFor(400), from: BOTTOM_RIGHT };
-  const states = reportsOf(page);
   // Nothing of this design shows, so it has no box to measure.
   const empty = { ...strap(800, 'v2'), css: '#root { display: none }' };
   let published: unknown = production(2, [empty], { Strap: 'a2' }, { Strap: { data: { f0: 'Ada' }, state: { groups: { main: 'in' }, appearance, design: 'a1' }, event: 0 } });
-  await standInBackend(page, () => published);
+  const { reported: states } = await standInBackend(page, () => published);
   await boot(page, 1);
   await expect.poll(() => placed(page), { timeout: 15_000 }).toEqual(placedFor(400));
   await command(page, 'Strap', { t: 'update', data: { f0: 'Grace' } });
