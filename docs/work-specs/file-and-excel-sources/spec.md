@@ -58,93 +58,118 @@ Everything below is **derived** from those and waits for the owner's approval.
 - **D1. A file stays one kind of source.** Text, JSON and a chosen sheet extend `file`. The reader,
   lease, Pause, stale rule and write road stay the Sheet reader's. No migration.
 - **D2. One text file is one value or one list.** On a graphic with a list field the lines go through the
-  parser that Paste rows uses (`pastedCells`). On any other graphic the whole text is one value, named
-  after the file: `home_score.txt` is offered as "home score" and matches a field of that name by the
-  existing rule. Nothing else is guessed; the operator picks the field.
+  parser that Paste rows uses (`pastedCells`). On any other graphic the whole text is one value, without
+  its last line breaks, named after the file: `home_score.txt` is offered as "home score" and matches a
+  field of that name by the existing rule. Nothing else is guessed; the operator picks the field.
 - **D3. JSON uses the evaluator that exists.** The review offers a JSON file's values and lists as it
   does for a JSON address, with the same columns and value formats, through `sourceMapping.ts`. There
-  is no second mapping language. Paths are `file.<id>.<leaf>`, so the evaluator takes the prefix as an
-  input instead of assuming `external`. The bracket adapter and live candidates stay with addresses.
+  is no second mapping language. The bracket adapter and live candidates stay with addresses.
+  - A JSON file source has its own configuration (`v`, `configRevision`, `lists`, `mapping`) and one
+    guarded write that updates it, refused when another tab changed it meanwhile. Today a reused file
+    source keeps its record as it is (`connectShowSource`), so a second graphic's columns and formats
+    would be lost. A later version's record is held read-only, as a connector's is.
+  - Paths are `file.<id>.<leaf>`. These assume `external` today and take the kind as an input:
+    `sourceMapping.ts` (`projectSource`), `jsonSource.ts` (`projectJson`), `connectorReview.ts` (the
+    offers, the plan and the formats), `externalSource.ts` (`readExternalRegistration`, which also wants
+    an address), `productionData.ts` (`externalReadOnly`) and the Connect review in `CueEditor.tsx`.
 - **D4. A workbook with more than one visible sheet asks.** The review stays open with a **Sheet** list,
-  the first one chosen. The source stores the sheet's name and its id inside the workbook. A read looks
-  for the name, then for the id, so a renamed sheet is followed and a workbook written anew by another
-  program still matches. When neither is there the values hold and the line says so. A source saved
+  the first visible one chosen. The source stores the sheet's name. When no sheet has that name the
+  values hold, and the line says to choose again. The sheet's number inside the workbook is not used: a
+  program that writes the workbook anew can give it to another sheet. With one visible sheet, that
+  sheet's name is stored without asking. Choosing another sheet makes a new source. A source saved
   before this keeps reading the first sheet.
-- **D5. An older page never misreads a newer source.** A tab opened before the update would read a text
-  or JSON file as CSV, and the first sheet in place of the chosen one. The file handle of a source that
-  uses D2, D3 or D4 is therefore kept under a new key in this browser. The older page finds no handle,
-  says "this computer has not chosen the file" and never takes the lease.
+- **D5. An older page never misreads a newer source.** A tab opened before the update would read the
+  first sheet in place of the chosen one. The file handle of a source that uses D2, D3 or D4 is therefore
+  kept under a new key in this browser, so the older page finds none. That page would then offer **Choose
+  the file…** and take any file with the stored name, so for a chosen sheet the name field holds a text
+  no Windows file can have (`scores.xlsx > Results`) and the file's own name goes in a new field. The older page
+  refuses every pick. It may hold a free lease for one read turn, as a page without the file does today.
 - **D6. The file for the Bridge is chosen on the computer.** The page asks; the Bridge opens Windows' own
-  file window, as it does for the vMix media folder. The Bridge keeps the path in its data folder under
-  the source's id. The path is never sent to the page, stored in the production or published, and the
-  page cannot name a path, so a paired page can read only files somebody chose at that computer. Only
-  the four kinds, 1 MB at most, and never written to.
+  file window, as it does for the vMix media folder. The Bridge keeps the path in its data folder, by
+  production and source, because a copied production keeps its source ids. The path is never sent to the
+  page, stored in the production or published. The page cannot name a path, so a paired page can read
+  only files somebody chose at that computer. Disconnecting the source makes the Bridge forget the path.
+  Only the four kinds, 1 MB at most, and never written to. Windows only, like the vMix folder window.
 - **D7. The production does not say how a file is reached.** The browser's handle and the Bridge's path
-  both belong to one computer. A computer has one link to a source: choosing it one way drops the other.
+  both belong to one computer. One browser uses one link to a source, the one chosen last there. Two
+  browsers or two computers may each have one; the lease lets one read at a time, as today.
 - **D8. Bridge hands over bytes, the page reads them.** Parsing, matching and limits stay in one place,
   and a Bridge from this release goes on working when the page learns another format.
 - **D9. Excel Online starts with the OneDrive folder.** A file in a synced OneDrive or SharePoint folder
   is a file on the computer, so **Local file…** already takes it. What is unknown is how long an edit made
-  in the browser takes to reach the folder. Phase 4 measures that before anything is promised or built.
+  in the browser takes to reach the folder. That is measured before anything is promised or built.
 - **D10. No Microsoft sign-in in this plan.** The reasons are under "Microsoft sign-in" below.
 
 ## Phases
 
 Each phase is one pull request in a fresh thread, landed before the next starts. All of them are on the
-playout path, so each also gets the second opinion and the line about a show already on air. Phases 2 and
-3 do not depend on each other's code, but both change the Connect review, so they run in order.
+playout path, so each also gets the second opinion and the line about a show already on air. An open page
+keeps the reader it loaded with, so a show changes only when its production page is reloaded.
 
 ### Phase 1: a file is read safely
 
-Issue #4059. A repair of what is live, so it needs no approval of this plan.
+Issue #4059. A repair of what is live, separate from the approval of the rest.
 
-- **Decoding:** the byte order mark (UTF-8, UTF-16 both ways), else UTF-8 when valid, else Windows-1252.
-  One helper for the file source, the rundown import and the Data tab's table import.
-- **Settling:** a changed file is looked at again about half a second later and used only when its size
-  and time are the same. If it is still moving, the last good rows stand and the next read tries again;
-  three such reads in a row are missed reads. A file found with no bytes must still be so at the next
-  read before it clears anything.
-- **Excel cells:** an error, or a formula with no saved result, has no value. A keyed field holds; a list
-  that contains one holds whole. The source's line names the cell.
+- **Decoding:** the byte order mark (UTF-8, UTF-16 both ways), else UTF-8, else Windows-1252, which is
+  used only when the file holds no valid UTF-8 letter beyond plain ASCII. A last letter cut in half is an
+  unfinished file. One helper for the file source, the rundown import and the Data tab's table import.
+- **Settling:** a file that changed, or is read for the first time, is looked at again about half a second
+  later and used when its size and time are the same. After two looks in a row that found it moving, the
+  newest bytes are used if the size and time were the same before and after reading them and the file is
+  not empty. A file written all the time therefore keeps updating the graphic. A file found with no bytes
+  must still be so at the next read before it clears anything.
+- **Excel cells:** an error cell has no value. Neither has a formula whose result is missing or empty,
+  unless Excel marked the result as text: that is a real blank, and clears. (An untyped one reads as `0`
+  today.) A keyed field without a value holds. In a list the cell is left empty, a row left with nothing
+  is skipped, and the other rows go on updating. The source's line names the cells. The rundown import
+  leaves them empty and names them too.
 
 Criteria: AC-1, AC-2. Environment: cloud worker and GitHub Actions.
 
-### Phase 2: choose the sheet, text and JSON
+### Phase 2: choose the sheet, and text files
 
-D1 to D5. The picker offers CSV, TSV, Excel, text and JSON. The dialog's line becomes "Or link a file on
-this computer: Excel, CSV, text or JSON."
+D1, D2, D4 and D5. The picker offers CSV, TSV, Excel and text. The dialog's line becomes "Or link a file
+on this computer: Excel, CSV or text. It is read again whenever it changes."
 
-Criteria: AC-3 to AC-6. Environment: cloud worker and GitHub Actions. One check with a real Chrome file
-handle in a persistent profile, on the cloud worker.
+Criteria: AC-3, AC-4, AC-6. Environment: cloud worker and GitHub Actions. One check with a real Chrome
+file handle in a persistent profile, on the cloud worker.
 
 ### Phase 3: NoaCG Bridge reads the file
 
 D6 to D8, in two pull requests, because the page can offer only what a released Bridge can do.
 
-- **3a, the Bridge.** Two routes behind the pairing token and the origin check: one opens the file window
-  and answers the file's name and size; one answers a chosen file's bytes, or "unchanged" for the size
-  and time the page already has. A `data-file` feature in `/health`. Release it after the other Bridge
-  work in flight, since they share files and the version number.
-- **3b, the page.** With a paired Bridge that has the feature, **Local file…** goes through the Bridge
-  when the browser cannot hold a file, and a second button, **Choose with NoaCG Bridge…**, is there when
-  it can. The existing "Allow" and "Choose the file…" states work for both. When the Bridge is not
-  running, the values hold and the line says "Start NoaCG Bridge to go on reading it."
+- **3a, the Bridge.** Three routes behind the pairing token and the origin check: one opens the file
+  window and answers the file's name and size; one answers a chosen file's bytes, or "unchanged" for the
+  size and time the page already has; one forgets a file. On Windows, `/health` lists a `data-file`
+  feature. Release it after the other Bridge work in flight, since they share files and the version.
+- **3b, the page.** Still one button, **Local file…**. With a paired Bridge that lists the feature it
+  opens the Bridge's window, and otherwise the browser's, so Firefox gets local files and Chrome stops
+  asking for permission after a reload. When the Bridge is not running, the values hold and the line says
+  "Start NoaCG Bridge to go on reading it." Files linked through Chrome before keep working as they are.
 
 Criteria: AC-7, AC-8. Environment: cloud worker, GitHub Actions and the Windows build job, with the file
 window replaced by a test double. **On a Windows computer, by the owner or a session the owner allows:**
 the real file window, a workbook open and being saved in Excel, and a file on a network share. Those
 checks do not hold the landing; until they pass, the release note says they are untested.
 
-### Phase 4: Excel Online through the OneDrive folder
+### Phase 4: JSON files
 
-First measure, then decide. **On the owner's computer, only after a go for this task:** a workbook in a
-synced folder, marked "Always keep on this device" and connected with Local file…. Twenty edits in Excel
-for the web and twenty in desktop Excel with AutoSave, each timed until the graphic shows it. Record the
-median, the slowest and any edit that never arrived.
+D3, with D5's new key. The picker and the dialog's line add JSON. It comes last because it changes the
+most code for the fewest known users: a program that writes JSON can already push it (`/patch`) or serve
+it at an address.
+
+Criteria: AC-5, AC-6. Environment: cloud worker and GitHub Actions.
+
+### Measurement: Excel Online through the OneDrive folder
+
+It needs no code and no other phase, so it can run at any time. **On the owner's computer, only after a go
+for this task:** a workbook in a synced folder, marked "Always keep on this device" and connected with
+Local file…. Twenty edits in Excel for the web and twenty in desktop Excel with AutoSave, each timed until
+the graphic shows it. Record the median, the slowest and any edit that never arrived.
 
 - **At most 60 s for the slowest:** the documentation gives the steps and the measured time, and the
-  Connect dialog names OneDrive in the file line. That closes Excel Online for this issue.
-- **Slower, or an edit lost:** the documentation says so plainly and the sign-in route goes to the owner
+  Connect dialog's file line names OneDrive. That closes Excel Online for this issue.
+- **Slower, or an edit lost:** the documentation says so plainly, and the sign-in route goes to the owner
   as a question, with the figures.
 
 Criterion: AC-9. The 60 s is derived: it is what a Google Sheet takes with every page closed.
@@ -182,12 +207,14 @@ Not planned. Kept here so the question need not be researched again (sources bel
 
 ## Risks
 
-- **Changing a reader that shows already use.** Phase 1 changes what a linked file writes. Only file
-  sources are affected; Sheets, feeds and addresses keep their code path, and the existing file tests
-  must pass unedited, apart from the fake file giving bytes in place of text.
-- **Windows-1252 is a guess** for a file with no mark that is not valid UTF-8. A file from a system with
-  another code page still shows wrong letters, as today; saving as "CSV UTF-8" fixes it.
-- **A half-second look adds half a second** to a changed file's way to air, on top of up to 5 seconds.
+- **Changing a reader that shows already use.** Phase 1 changes what a linked file writes once the page is
+  reloaded: a misread name corrects itself, and an error text in a list becomes an empty cell. The Sheet,
+  feed and JSON tests must pass unedited. File tests that count time move by the settling delay, and the
+  fake file gives bytes in place of text; no other expectation changes.
+- **Windows-1252 is a guess.** A file from a system with another code page still shows wrong letters, as
+  today; saving as "CSV UTF-8" fixes it.
+- **Settling adds half a second** to a changed file's way to air, on top of up to 5 seconds. The figure is
+  not yet tried against real scoring programs.
 - **The Bridge gains a way to read files.** D6 is the guard, and the second opinion on 3a looks at it
   first.
 - **OneDrive decides when it syncs.** NoaCG can say how old the file is, not that OneDrive is behind.
@@ -196,38 +223,43 @@ Not planned. Kept here so the question need not be researched again (sources bel
 
 ### AC-1: A name in any usual encoding reads right
 `Järvinen` in a CSV saved as UTF-8 with and without a mark, UTF-16 and Windows-1252 reaches the field
-unchanged; so does it through the rundown import and the Data tab's import. Layer: Node tests on the
-helper and the three callers.
+unchanged; so does it through the rundown import and the Data tab's import. A UTF-8 file cut inside its
+last letter never turns into wrong letters. Layer: Node tests on the helper and the three callers.
 
-### AC-2: A bad moment never reaches air
-A file emptied and then written, a file still growing, an error cell and a formula with no saved result
-each leave the last good value on air. A file that stays empty clears its list. The line names the cell.
-Layer: Node tests with the fake handle and clock.
+### AC-2: A bad moment never reaches air, and a good file never freezes
+A file emptied and then written leaves the last good value on air; a file that stays empty clears its
+list. A file rewritten every 200 ms still updates the graphic. An error cell and a formula with no saved
+result hold a keyed field and leave an empty cell in a list whose other rows update; neither shows as `0`.
+A formula that gives a real blank clears its field. The line names the cells. Layer: Node tests with the
+fake handle and clock.
 
 ### AC-3: The operator picks the sheet
-A workbook with three sheets offers the visible ones; the chosen one feeds the graphic. Renaming it keeps
-the connection, a workbook written anew with other ids matches by name, and deleting it holds the values
-and says so. A source saved by today's build reads the first sheet as before. Layer: Node tests; the
-saved-show compatibility test; the local file journey in `e2e/production-data.spec.ts`.
+A workbook with three sheets offers the visible ones; the chosen one feeds the graphic, also after another
+program writes the workbook anew with other numbers. Renaming or deleting that sheet holds the values and
+says to choose again. A source saved by today's build reads the first sheet as before. Layer: Node tests;
+the saved-show compatibility test; the local file journey in `e2e/production-data.spec.ts`.
 
 ### AC-4: A text file fills a list or one field
-Lines reach a ticker in order. `home_score.txt` holding `3` is offered for the Home score field and
-nothing else is connected. A value the field cannot hold keeps the last one. Layer: Node tests; the same
-journey.
+Lines reach a ticker in order. `home_score.txt` holding `3` and a line break is offered for the Home score
+field as `3`, and nothing else is connected. A value the field cannot hold keeps the last one. Layer: Node
+tests; the same journey.
 
 ### AC-5: A JSON file connects like a JSON address
 The same payload, read from a file and from an address, offers the same values and lists and writes the
-same text. Malformed or half-written JSON writes nothing. Layer: Node tests that run both through one
-fixture.
+same text. A second graphic connected to the same file keeps its own columns and formats, and the first
+keeps its. Malformed or half-written JSON writes nothing. Layer: Node tests that run both through one
+fixture; the journey.
 
 ### AC-6: An older open page writes nothing wrong
-With a source from this phase, the file reader as it was before the phase finds no handle, writes nothing
-and leaves the lease to the newer page. Layer: a Node test that uses the old key.
+With a source from phase 2 or 4, the file reader and the "Choose the file…" check as they were before find
+no handle, refuse every pick and write nothing. Layer: a Node test that uses the old key and the old name
+check.
 
 ### AC-7: The Bridge reads only what was chosen
 The read route refuses an id nobody chose, a kind outside the four, a file over 1 MB, a wrong token and
-another origin. No answer, log line or production record contains the path. Layer: Bridge tests in
-`cli/test/`.
+another origin. A disconnected source's file can no longer be read, and choosing a file in a copied
+production leaves the original's alone. No answer, log line or production record contains the path.
+Layer: Bridge tests in `cli/test/`.
 
 ### AC-8: A file through the Bridge behaves like one through Chrome
 In a browser with no file access, choose, change, stop the Bridge, start it again: the graphic follows,
@@ -253,8 +285,8 @@ Read on 2026-12-24.
   [refresh tokens](https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/refresh-tokens.md),
   [registering an app](https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/quickstart-register-app.md).
 
-No published figure was found for how fast OneDrive brings an edit to the computer, which is why phase 4
-measures it.
+No published figure was found for how fast OneDrive brings an edit to the computer, hence the
+measurement.
 
 ## Phase notes
 
