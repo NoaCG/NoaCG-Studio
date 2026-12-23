@@ -71,7 +71,8 @@ a run with real agents on an owner Windows computer, and a setup check on a clea
 
 - From one sentence in an empty project, each agent makes a graphic as files, looks at a picture of
   it, corrects something it saw, and ends with a package that passes `noacg validate`. The program
-  checks the files and the validator itself. The agent's own statement never counts.
+  checks the files and the validator itself. The agent's own statement never counts. A picture counts
+  only when the agent received it, not when it was asked for or saved.
 - A follow-up changes only one named label. The program compares every file before and after.
 - After the agent program is closed and started again, the same conversation continues.
 - Allow, refuse, no answer, cancel and a lost agent each end in a state the program names. Nothing
@@ -86,6 +87,7 @@ Layer: CLI tests.
 - The NoaCG tool server can be held inside one folder, links included, and started without `save`.
 - Every requested action is pressed and pictured, or named as not tested.
 - Several packages show side by side and on top of each other in layer order.
+- An agent whose program saves the pictures of a tool as files is told to open them.
 - The skill holds a recipe for testing what was asked, in at most two repair rounds, and one for a
   fresh reviewer who does not see the maker's reasoning.
 
@@ -96,6 +98,10 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
 - Chat, canvas, Controls, selecting an element, a text and typeface edit by hand, undo and redo of
   the whole project across a restart, with large media and with files changed by someone else.
 - A narrow request changes nothing else. A permission question is shown as waiting, not as done.
+- NoaCG calls inside the project go ahead without a question for all three agents, in the form each
+  one reports them. The same calls on another place, another server, `save` and `pack` are asked.
+- The window knows for all three agents whether a picture reached the agent, and in which order the
+  agent looked and changed. An agent that never looked is not shown as having checked its work.
 - The same brief given to Creator, the command line and the plugin gives the same kind of fields and
   actions, checked by the same validator version.
 
@@ -158,4 +164,31 @@ are ready keeps the height of one row) is fixed by itself, as a fault in today's
 
 ## Phase notes
 
-(Each phase adds here what the next one must allow for.)
+Each phase adds here what the next one must allow for.
+
+### Phase 1, the agent test (2026-12-23)
+
+**AC-1 holds**, on the evidence in [the receipt](evidence/ac-1-real-agents.md): Claude Code and Codex 9
+of 9, Antigravity 8 of 9 as recorded and 9 of 9 after a reading of its saved conversation. The fault
+was in the test's own count. The repaired count is proven without an agent. Its first real run is
+still to come, with the first use of Antigravity in phase 3 at the latest.
+
+For phase 3:
+
+- `creator/src/session.mjs`, `policy.mjs` and `pictures.mjs` are the parts to build on. They have no
+  interface and know nothing about the test.
+- **Each agent reports a NoaCG call in its own form.** Codex names server and tool, Claude Code has
+  its own field, Antigravity sends a command `call_mcp_tool`. One function knows them, `noacgCall`.
+- **Antigravity does not get pictures in a tool's result.** They become files beside the project, and
+  its model opens each one. Reading them did not lead to a question in the real run.
+- **The ACP library drops what it does not know** from a message, without an error. Read `call.raw`
+  for anything that a person or a check relies on.
+- Both adapters start in a mode that approves by itself. The session sets the asking mode first.
+- In Codex a no ends the whole turn, so the window has to offer to go on.
+- Codex made all its edits with shell commands and Claude Code about half of them, and each command
+  is a question. That was five questions for Claude Code and four for Codex, for one graphic and one
+  label. The questions showed whole scripts, which a producer cannot judge.
+- Codex on Windows asks before every command, even to read, until its own protection is set up. The
+  session turns on the light form when the person chose none.
+- `noacg validate` rewrites the generated parts and `thumbnail.png`, so undo has to treat an agent's
+  change and the renewal after it as one step.

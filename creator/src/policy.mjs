@@ -42,6 +42,8 @@ export function noacgCall(call) {
   // Codex names the server and the tool. Claude Code names the tool in its own field, with the
   // plugin before it when the person has NoaCG's own plugin.
   if (raw.server !== undefined) return raw.server === 'noacg' && raw.tool === 'noacg' ? raw.arguments ?? {} : null;
+  // Antigravity has one tool for every server's tools, reported as a command.
+  if (call.name === 'call_mcp_tool') return raw.ServerName === 'noacg' && raw.ToolName === 'noacg' ? raw.Arguments ?? {} : null;
   const claude = call._meta?.claudeCode?.toolName;
   if (claude !== undefined) return /^mcp__(plugin_noacg(-mcp)?_)?noacg__noacg$/.test(claude) ? raw : null;
   const named = [call.name, call.title].some((name) => /^(mcp[_:]*)?noacg\W*_*\W*noacg\b/i.test(name ?? ''));
@@ -49,12 +51,14 @@ export function noacgCall(call) {
   return named && call.kind !== 'execute' && NOACG_VERBS.has(args.command) ? args : null;
 }
 
+const list = (value) => (Array.isArray(value) ? value : []);
+
 /** Every file a call names. */
 export function pathsOf(call) {
   const raw = call.rawInput ?? {};
   const paths = [
-    ...(call.locations ?? []).map((at) => at.path),
-    ...(call.content ?? []).filter((part) => part.type === 'diff').map((part) => part.path),
+    ...list(call.locations).map((at) => at?.path),
+    ...list(call.content).filter((part) => part?.type === 'diff').map((part) => part.path),
     raw.file_path, raw.notebook_path, raw.path,
     ...(raw.changes && !Array.isArray(raw.changes) ? Object.keys(raw.changes) : []),
   ];

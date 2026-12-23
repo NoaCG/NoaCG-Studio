@@ -24,6 +24,7 @@ no account names, but look at it before you pass it on.
 | `src/agents.mjs` | Finds the person's own agent programs, checks versions, cleans the environment |
 | `src/session.mjs` | One conversation over ACP, with a named state for every way it can end |
 | `src/policy.mjs` | What an agent may do without a question |
+| `src/pictures.mjs` | Whether a picture reached the agent, and what it changed after seeing one |
 | `src/ask.mjs` | Shows a question to the person, with everything the agent told about it |
 | `src/trial.mjs` | The steps and what must be true after each |
 | `src/check.mjs`, `src/files.mjs` | The program's own checks of the files, never the agent's word |
@@ -42,6 +43,10 @@ is made, the person at the computer answers in the window. In the later steps th
 - On Windows, Codex asks before every command, even to read a project file, until its own protection
   is set up. Without a choice by the person, the test turns on the light form for its conversation.
 - What a person's own agent settings allow never reaches this program. The receipt counts such calls.
+- Antigravity reports every tool of a tool server as the command `call_mcp_tool`.
+- Antigravity saves the pictures of a tool as files and only names them. The model gets a picture when
+  it opens the file, so the name alone does not count as a look.
+- The ACP library leaves out parts of a message that it does not know. `call.raw` holds them.
 - Claude Code reports its sign-in a moment after the start.
 - `noacg validate` also renews the generated parts of a package, so two moments are compared by
   validated copies.

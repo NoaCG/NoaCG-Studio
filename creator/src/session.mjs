@@ -3,6 +3,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import * as acp from '@agentclientprotocol/sdk';
+import { gotPicture } from './pictures.mjs';
 import { decide } from './policy.mjs';
 
 const START_LIMIT = 120_000;
@@ -18,13 +19,6 @@ export function within(promise, ms, what) {
   let timer;
   const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new TookTooLong(`${what} took longer than ${Math.round(ms / 1000)} seconds`)), ms); });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
-}
-
-/** Whether a tool result carries a picture, wherever the agent put it. */
-export function hasPicture(value, depth = 6) {
-  if (!value || typeof value !== 'object' || depth === 0) return false;
-  if (value.type === 'image' || /^image\//.test(value.mimeType ?? value.media_type ?? '')) return true;
-  return Object.values(value).some((part) => hasPicture(part, depth - 1));
 }
 
 export class AgentSession {
@@ -105,7 +99,7 @@ export class AgentSession {
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) => this.#permission(params, signal))
       // A question with a form. This program has no form to show, so the agent chooses itself.
       .onRequest(acp.methods.client.elicitation.create, () => ({ action: 'decline' }))
-      .connect(acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)));
+      .connect(this.#listenFirst(acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout))));
     this.#agent = connection.agent;
 
     const hello = await this.#ask(acp.methods.agent.initialize, {
@@ -159,6 +153,28 @@ export class AgentSession {
     this.onEvent({ type: 'state', state });
   }
 
+  /** Everything told about one tool call so far. It stays one object, so what is told later is seen
+   *  by those who already hold it. */
+  #know(told) {
+    if (!this.#calls.has(told.toolCallId)) this.#calls.set(told.toolCallId, {});
+    return Object.assign(this.#calls.get(told.toolCallId), Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)));
+  }
+
+  /** Hears what the agent told about its tool calls before the ACP library does. The library leaves
+   *  out, without a word, every part of a result that is not in its own list, such as a picture that
+   *  is named but not included. `raw` keeps it as it came. */
+  #listenFirst({ readable, writable }) {
+    const hear = ({ method, params }) => {
+      const told = params?.update;
+      if (method !== 'session/update' || !told?.toolCallId) return;
+      const call = this.#know({ toolCallId: told.toolCallId });
+      call.raw = { ...call.raw, ...Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)) };
+      // After every report: a picture can come after the one that says "completed".
+      call.picture ||= gotPicture(call.raw);
+    };
+    return { writable, readable: readable.pipeThrough(new TransformStream({ transform(message, onwards) { hear(message); onwards.enqueue(message); } })) };
+  }
+
   #update({ sessionId, update }) {
     if (this.#replaying || (this.sessionId && sessionId !== this.sessionId)) return;
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
@@ -167,12 +183,9 @@ export class AgentSession {
     } else if (update.sessionUpdate === 'current_mode_update') {
       this.mode = update.currentModeId;
     } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
-      const before = this.#calls.get(update.toolCallId) ?? {};
-      const call = { ...before, ...Object.fromEntries(Object.entries(update).filter(([, value]) => value != null)) };
-      this.#calls.set(update.toolCallId, call);
-      call.picture ||= hasPicture([update.content, update.rawOutput, update._meta]);
+      const call = this.#know(update);
       const done = call.status === 'completed' || call.status === 'failed';
-      if (done && !before.done) {
+      if (done && !call.done) {
         call.done = true;
         // An agent's own settings can allow things before this program hears of them.
         if (!call.asked) {
@@ -186,9 +199,8 @@ export class AgentSession {
 
   async #permission({ toolCall, options }, signal) {
     // The request can be short: what the call does was told when the call began.
-    const call = { ...this.#calls.get(toolCall.toolCallId), ...Object.fromEntries(Object.entries(toolCall).filter(([, value]) => value != null)) };
+    const call = this.#know(toolCall);
     call.asked = true;
-    this.#calls.set(toolCall.toolCallId, call);
     const rule = decide(call, this.project);
     const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow ? 'rule' : 'person', answer: rule.allow ? 'allow' : 'none' };
     // What an unknown agent tells about a call, by name only, to make sense of a question later.

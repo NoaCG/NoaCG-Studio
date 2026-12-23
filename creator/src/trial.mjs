@@ -5,6 +5,7 @@ import path from 'node:path';
 import { agentEnv, launch, noacgEntry } from './agents.mjs';
 import { checkProject } from './check.mjs';
 import { compare, onlyLabel, snapshot } from './files.mjs';
+import { corrections, madeAt, openedPicture, pictureCalls } from './pictures.mjs';
 import { noacgCall, pathsOf } from './policy.mjs';
 import { AgentSession } from './session.mjs';
 
@@ -136,25 +137,13 @@ export async function runTrial({ agent, file, folder, say = () => {}, person = a
       // between two pictures of its own design: the first picture may still show a bare template.
       const byNoacg = (call) => noacgCall(call) || call.kind === 'read' || /noacg/i.test(JSON.stringify([call.kind === 'execute' && call.title, call.rawInput?.command, call.rawInput?.cmd]));
       let last = sources(snapshot(project));
-      let pictures = 0;
-      let worked = false;
-      let sawOwn = false;
-      const since = new Set();
-      const corrected = new Set();
+      const log = [];
       onEvent = (event) => {
         if (event.type !== 'tool') return;
         const now = sources(snapshot(project));
-        if (!byNoacg(event.call)) {
-          const own = Object.values(compare(last, now)).flat();
-          if (own.length) worked = true;
-          if (sawOwn) for (const name of own) since.add(name);
-        }
+        const at = performance.timeOrigin + performance.now();
+        log.push({ at, own: byNoacg(event.call) ? [] : Object.values(compare(last, now)).flat(), call: event.call, made: madeAt(event.call, project, at) });
         last = now;
-        if (!event.call.picture) return;
-        pictures++;
-        for (const name of since) corrected.add(name);
-        since.clear();
-        if (worked) sawOwn = true;
       };
       let turn = await session.prompt(makeText(codeName), limits.make);
       // In Codex a refusal ends the whole turn. The person would then write again, so this does too.
@@ -162,9 +151,13 @@ export async function runTrial({ agent, file, folder, say = () => {}, person = a
         turn = await session.prompt('That was refused. Go on with the noacg tool and with file edits in this folder only.', limits.make);
       }
       // An agent may find nothing wrong at first. It then has to improve one thing it sees.
-      if (turn.end === 'end_turn' && !corrected.size) {
+      if (turn.end === 'end_turn' && !corrections(log).length) {
         turn = await session.prompt('Look at a new picture of the graphic, improve the one thing in it that you find weakest, and look at a picture again.', limits.change);
       }
+      const corrected = corrections(log);
+      const pictures = log.filter(({ call }) => call.picture).length;
+      const unclear = log.filter(({ call }) => !call.picture && openedPicture(call)).length;
+      entry.pictureCalls = pictureCalls(log);
       made = await checkNow('made');
       if (!made.ok) entry.detail = why(made.graphics);
       result.pictures.made = made.graphics.flatMap((graphic) => graphic.pictures);
@@ -173,8 +166,8 @@ export async function runTrial({ agent, file, folder, say = () => {}, person = a
         fact(`the turn ended with "${turn.end}"`, turn.end === 'end_turn'),
         fact(`${made.graphics.length} graphic(s) in the project`, made.graphics.length === 1),
         fact('passes noacg validate, run by this program', made.ok),
-        fact(`the agent got ${pictures} picture(s)`, pictures > 0),
-        fact(`changed between two pictures: ${[...corrected].join(', ') || 'nothing'}`, corrected.size),
+        fact(`the agent got ${pictures} picture(s)${unclear ? `, and opened ${unclear} without a sign that it got them` : ''}`, pictures > 0),
+        fact(`changed between two pictures: ${corrected.join(', ') || 'nothing'}`, corrected.length),
         fact('the label is in the files', [...made.files.values()].some((bytes) => bytes.toString('latin1').toUpperCase().includes(LABEL))),
         fact('the job name is in no file', !leaked),
       ];

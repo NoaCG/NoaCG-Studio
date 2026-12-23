@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
 
 const wrong = process.env.STAND_IN ?? '';
 const memory = process.env.STAND_IN_MEMORY;
@@ -17,7 +18,7 @@ let stop = () => {};
 const recall = () => JSON.parse(fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '[]');
 const update = (sessionId, value) => send({ method: 'session/update', params: { sessionId, update: value } });
 
-async function act(sessionId, call, permission, work) {
+async function act(sessionId, call, permission, work, end = 'completed') {
   const toolCallId = `call-${nextCall++}`;
   update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'pending', title: 'a tool', ...call });
   if (permission) {
@@ -32,14 +33,45 @@ async function act(sessionId, call, permission, work) {
     }
   }
   const content = work();
-  update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', content });
+  if (end === 'completed, then the result') {
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, content });
+  } else update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: end, content });
   return 'done';
 }
 
 const write = (name, text) => () => { fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true }); fs.writeFileSync(path.join(project, name), text); return []; };
 const edit = (sessionId, name, text) => act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, true, write(name, text));
 const noacg = (command) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, path: path.join(project, 'lower-third') } } });
-const look = (sessionId) => act(sessionId, noacg('screenshot'), true, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);
+const text = (words) => ({ type: 'content', content: { type: 'text', text: words } });
+
+/** Antigravity's way, from the saved conversation of a real run: the picture of a NoaCG tool becomes a
+ *  file beside the project, the tool's result only names it, and the model opens it with a call of its
+ *  own. How that last result arrives over ACP is not known, so each likely form is here. */
+const OPENS = {
+  'opens-media-record': [() => [{ type: 'content', content: { type: 'media', mime_type: 'image/jpeg', uri: 'file:///media_0.jpg' } }]],
+  'opens-image-without-data': [() => [{ type: 'content', content: { type: 'image', mimeType: 'image/jpeg', uri: 'file:///media_0.jpg' } }]],
+  'opens-text': [() => [text('Showing binary file of type image/jpeg (MediaResolution=high)')]],
+  'opens-late': [() => [text('Showing binary file of type image/jpeg (MediaResolution=high)')], 'completed, then the result'],
+  'opens-silently': [() => []],
+  'open-fails': [() => [text('Showing binary file of type image/jpeg (MediaResolution=high)')], 'failed'],
+};
+let saved = 0;
+async function lookInFile(sessionId) {
+  const file = path.join(project, '..', `media_${saved++}.jpg`);
+  const { command, path: at } = noacg('screenshot').rawInput.arguments;
+  await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command, path: at } } }, true, () => {
+    fs.writeFileSync(file, 'x');
+    return [text(`[Resource offloaded to ${pathToFileURL(file)}]`)];
+  });
+  if (wrong === 'never-opens') return;
+  // The second time this opens the first picture again, which is older than the correction.
+  const old = path.join(project, '..', 'media_0.jpg');
+  if (wrong === 'opens-old') fs.utimesSync(old, new Date(Date.now() - 1000), new Date(Date.now() - 1000));
+  const [content, end] = OPENS[wrong] ?? OPENS['opens-media-record'];
+  await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: wrong === 'opens-old' ? old : file } }, false, content, end);
+}
+const look = (sessionId) => (/^(open|never-open)/.test(wrong) ? lookInFile(sessionId) : act(sessionId, noacg('screenshot'), true, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]));
 
 async function answer(sessionId, text) {
   const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });

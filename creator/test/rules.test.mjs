@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, startable } from '../src/agents.mjs';
 import { onlyLabel } from '../src/files.mjs';
+import { corrections, gotPicture } from '../src/pictures.mjs';
 import { decide, insideProject } from '../src/policy.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
@@ -26,6 +27,7 @@ test('inside means inside, links included', () => {
 const edit = (file) => ({ kind: 'edit', locations: [{ path: file }] });
 const codex = (args) => ({ kind: 'execute', rawInput: { server: 'noacg', tool: 'noacg', arguments: args } });
 const claude = (args) => ({ kind: 'other', _meta: { claudeCode: { toolName: 'mcp__noacg__noacg' } }, rawInput: args });
+const antigravity = (args, server = 'noacg', tool = 'noacg') => ({ kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: server, ToolName: tool, Arguments: args } });
 
 test('project edits and NoaCG tools go ahead, the rest is asked', () => {
   const allowed = [
@@ -35,6 +37,8 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     claude({ command: 'validate', path: 'x', background: 'checker' }),
     claude({ command: 'docs', topic: 'skill' }),
     { ...claude({ command: 'docs', topic: 'skill' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
+    antigravity({ command: 'docs', topic: 'skill' }),
+    antigravity({ command: 'validate', path: path.join(project, 'x'), screenshots: true }),
     { kind: 'other', name: 'noacg__noacg', rawInput: { command: 'inspect', path: 'x' } },
   ];
   const asked = [
@@ -52,6 +56,13 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     { kind: 'search', rawInput: { path: '.', pattern: '../../**' } },
     codex({ command: 'screenshot', path: 'x', background: path.join(elsewhere, 'a.png') }),
     codex({ command: 'something-new' }),
+    antigravity({ command: 'validate', path: elsewhere }),
+    antigravity({ command: 'inspect', path: '.claude' }),
+    antigravity({ command: 'save', path: 'x' }),
+    antigravity({ command: 'pack', paths: ['x'] }),
+    antigravity({ command: 'docs' }, 'other'),
+    antigravity({ command: 'docs' }, 'noacg', 'other'),
+    antigravity(undefined),
     { rawInput: { server: 'other', tool: 'noacg', arguments: { command: 'docs' } } },
     { _meta: { claudeCode: { toolName: 'mcp__other__noacg' } }, title: 'noacg: noacg', rawInput: { command: 'docs' } },
   ];
@@ -116,4 +127,62 @@ test('a Windows batch file is started through the command shell', () => {
   const start = startable('C:\\Program Files\\npm\\codex.cmd', ['--version'], true);
   assert.deepEqual(start.args, ['/d', '/s', '/c', '""C:\\Program Files\\npm\\codex.cmd" "--version""']);
   assert.deepEqual(startable('C:\\a\\claude.exe', ['x'], true).args, ['x']);
+});
+
+test('only a picture that reached the agent counts', () => {
+  const image = { type: 'image', data: 'AA==', mimeType: 'image/png' };
+  const read = (more) => ({ kind: 'read', status: 'completed', rawInput: { Path: 'C:\\x\\media_0.jpg' }, ...more });
+  const got = [
+    { ...codex({ command: 'validate' }), status: 'failed', rawOutput: { result: { content: [{ type: 'text', text: 'x' }, image] } } },
+    { ...claude({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: image }] },
+    { kind: 'read', status: 'completed', rawInput: { file_path: 'a.png' }, _meta: { claudeCode: { toolResponse: { type: 'image', file: { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } } } } } },
+    // Codex's own tool for looking at a picture names it only.
+    { kind: 'read', status: 'completed', rawInput: { path: '/x/a.png' }, content: [{ type: 'content', content: { type: 'resource_link', name: '/x/a.png', uri: '/x/a.png' } }] },
+    read({ rawOutput: { media: { mime_type: 'image/jpeg', uri: 'file:///media_0.jpg' } } }),
+    read({ content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg (MediaResolution=high)' } }] }),
+  ];
+  const marker = { type: 'text', text: '[Resource offloaded to file:///x/media_0.jpg]' };
+  const not = [
+    { ...antigravity({ command: 'screenshot' }), status: 'completed' },
+    { ...antigravity({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: marker }], rawOutput: { mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' } },
+    { ...codex({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: { type: 'resource_link', uri: 'a.png', mimeType: 'image/png' } }] },
+    read({ status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg' } }] }),
+    read({ status: 'in_progress', rawOutput: { mime_type: 'image/jpeg', uri: 'x' } }),
+    read({}),
+    read({ content: [{ type: 'content', content: { type: 'text', text: 'Cannot show image/jpeg' } }] }),
+    // A list of a folder with pictures in it.
+    { kind: 'read', status: 'completed', rawInput: { Path: '/x' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
+    { kind: 'read', status: 'completed', rawInput: { Path: 'a.md' }, rawOutput: { text: 'image/png' } },
+  ];
+  for (const call of got) assert.equal(gotPicture(call), true, JSON.stringify(call));
+  for (const call of not) assert.equal(gotPicture(call), false, JSON.stringify(call));
+});
+
+test('a correction is a change between two pictures of the agent\'s own design', () => {
+  const did = (at, ...own) => ({ at, own, call: {}, made: at });
+  const saw = (at, made = at) => ({ at, own: [], call: { picture: true }, made });
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4)]), ['b']);
+  // The first picture shows the bare start.
+  assert.deepEqual(corrections([saw(1), did(2, 'a'), saw(3)]), []);
+  assert.deepEqual(corrections([did(1, 'a'), did(2, 'b'), saw(3)]), []);
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b')]), []);
+  // Opened after the change, made before it.
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4, 2)]), []);
+  assert.deepEqual(corrections([]), []);
+});
+
+test('the saved order of a real Antigravity run counts nine pictures and three corrected files', () => {
+  // From the conversation that Antigravity 1.6.3 kept of its run on 2026-12-23. In the run itself this
+  // program counted none, because it did not know these results. The last validate changed one label.
+  const tool = (command) => ({ ...antigravity({ command, path: 'x', screenshots: command === 'validate' }), status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '[Resource offloaded to file:///m/media_0.jpg]' } }] });
+  const opened = () => ({ kind: 'read', name: 'read_file', status: 'completed', rawInput: { Path: '/m/media_0.jpg' }, content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg (MediaResolution=high)' } }], rawOutput: { mime_type: 'image/jpeg', uri: 'file:///m/media_0.jpg' } });
+  const order = ['graphic.html', 'template.css', 'template.js', tool('validate'), opened(), opened(), opened(), 'template.css', tool('validate'), opened(), opened(), tool('screenshot'), opened(), tool('screenshot'), opened(), 'graphic.html', 'template.css', 'template.js', tool('validate'), opened(), opened()];
+  const replay = (steps) => steps.map((step, at) => (typeof step === 'string' ? { at, made: at, own: [step], call: { kind: 'edit' } } : { at, made: at, own: [], call: { ...step, picture: gotPicture(step) } }));
+  const log = replay(order);
+  assert.equal(log.filter(({ call }) => call.picture).length, 9);
+  assert.deepEqual(corrections(log).sort(), ['graphic.html', 'template.css', 'template.js']);
+  // The same run without opening a single picture shows nothing.
+  const blind = replay(order.filter((step) => step.kind !== 'read'));
+  assert.equal(blind.filter(({ call }) => call.picture).length, 0);
+  assert.deepEqual(corrections(blind), []);
 });

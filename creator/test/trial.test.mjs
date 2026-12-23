@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { snapshot } from '../src/files.mjs';
+import { pictureCalls } from '../src/pictures.mjs';
 import { clean, writeReceipt } from '../src/receipt.mjs';
 import { runTrial } from '../src/trial.mjs';
 
@@ -46,6 +47,10 @@ test('a good agent passes every step', async () => {
 
 for (const [wrong, step] of Object.entries({
   'no-correction': 'make',
+  'never-opens': 'make',
+  'opens-old': 'make',
+  'opens-silently': 'make',
+  'open-fails': 'make',
   'more-than-label': 'label',
   forgets: 'continue',
   'does-not-ask': 'refuse',
@@ -58,6 +63,26 @@ for (const [wrong, step] of Object.entries({
     assert.equal(result.holds, false);
   });
 }
+
+for (const way of ['opens-media-record', 'opens-image-without-data', 'opens-text', 'opens-late']) {
+  test(`a picture that the agent opens from a file counts: ${way}`, async () => {
+    const { result, failed } = await trial(way);
+    assert.deepEqual(failed, [], JSON.stringify(result.steps[1], null, 1));
+    const { facts, requests, pictureCalls } = result.steps[1];
+    // The two results that only name a saved picture are not counted.
+    assert.equal(facts[3].text, 'the agent got 2 picture(s)');
+    assert.ok(requests.every((request) => request.by === 'rule'), 'NoaCG calls through call_mcp_tool need no question');
+    assert.deepEqual(pictureCalls.map(({ call, picture }) => [call, picture]), [['noacg screenshot', false], ['read', true]]);
+  });
+}
+
+test('the receipt tells how an unknown picture result looked, without what was in it', () => {
+  const call = { kind: 'read', status: 'completed', rawInput: { Path: '/home/maria/secret.jpg' }, content: [{ type: 'content', content: { type: 'text', text: 'private' } }], rawOutput: { 'C:/maria/x': 1 } };
+  const lines = pictureCalls([{ call }, { call }]);
+  assert.equal(lines[0].count, 2);
+  assert.deepEqual(lines[0].form, { rawInput: { Path: 'string' }, content: [{ type: 'content', content: { type: 'text', text: 'string' } }], rawOutput: { '(name)': 'number' } });
+  assert.ok(!/maria|secret|private/.test(JSON.stringify(lines)));
+});
 
 test('a question after the end of a turn does not stop the test', async () => {
   const { failed } = await trial('late-question');
