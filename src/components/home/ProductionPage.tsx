@@ -3611,6 +3611,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const verbPage = useRef<GraphicPage | null>(null);
   const verbs = useMemo(() => createGraphicVerbs(session, GRAPHIC_VERB_IO, () => verbSender.current!, () => verbPage.current!), [session]);
   heardMarkers.current = (items, applied) => verbs.heard(items, applied);
+  useEffect(() => verbs.cuesRead(), [verbs, cues]);
 
   /** A RUNNING VOTE'S COUNTS FOLLOW IT (control/resultFollow.ts, #3423), read here rather than on
    *  the Interaction tab, which is not mounted while the operator is on Playout. Published, one page
