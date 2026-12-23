@@ -171,7 +171,7 @@ import {
   type VerbPress,
 } from '../playoutKeys';
 import { useRundownHistory } from './useRundownHistory';
-import { liveRundownRefusal, type RundownSlice } from '../../model/rundownHistory';
+import { liveRundownRefusal, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 import { foreignTakeRefusal, isForeignGraphic, productionStage } from '../../model/foreignPackage';
 import { acceptOutcome, confirmedLines, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
 import { SpaceModeToggle } from '../SpaceModeToggle';
@@ -313,6 +313,7 @@ import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import Operate from './Operate';
+import OperateText from './OperateText';
 import { rundownRuns, sceneBeside } from '../../control/operate';
 import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
@@ -878,8 +879,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const backendConfigured = isBackendConfigured();
   const { needsSignIn, status: authStatus, user } = useAuthState();
   // The Live dock runs in OBS's own browser: an edit saved from another browser reaches it only
-  // from the server, so it follows its record there (#3377), and so does Operate, which edits
-  // nothing. The re-read above draws what arrives.
+  // from the server, so it follows its record there (#3377), and so does Operate, whose operator
+  // may sit at another computer. The re-read above draws what arrives.
   // Signed in only: the saved record is the account's, and a signed-out dock reads nothing an
   // account alone may read (e2e/configured/anonymous.spec.ts). One follow per account.
   const followAs = (dock || operate) && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
@@ -2170,7 +2171,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return typedWrites.current.then(() => native);
   }, [flushCueDraft]);
   const drawnDraft = useDrawnDraft(cueDraft.part, session.geometry as StorePart<unknown>);
-  const history = useRundownHistory(show ?? null, setShows, setRundownNote, (a, b) => historySafety.current(a, b), cancelDraft, cueDraft.rebased);
+  // Operate has no Undo, so a change elsewhere is said there only when it dropped typed text.
+  const typedDropped = useRef(false);
+  const history = useRundownHistory(
+    show ?? null,
+    setShows,
+    (said) => {
+      const dropped = typedDropped.current;
+      typedDropped.current = false;
+      setRundownNote(operate && said === RUNDOWN_CHANGED ? (dropped ? 'This text was changed on another page, so what you typed was not kept.' : null) : said);
+    },
+    (a, b) => historySafety.current(a, b),
+    () => {
+      typedDropped.current = cueDraft.part.get() !== null;
+      cancelDraft();
+    },
+    cueDraft.rebased,
+  );
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);
   // An edit recorded when a page of this production last went (control/cueDraft.ts `recover`),
@@ -5802,6 +5819,33 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           !hostedSlug ? null : offline ? 'Offline' : resolveWaiting ? 'The server is not answering' : follow?.status !== 'SUBSCRIBED' ? 'Connecting' : null
         }
         monitors={<PanelBoundary name="monitors">{monitors}</PanelBoundary>}
+        text={
+          <PanelBoundary name="editor" resetKey={editingCue?.id ?? null}>
+            <OperateText
+              cue={editingCue}
+              draft={cueDraft}
+              fields={
+                editingCue && poolGraphic
+                  ? fieldGroups.flatMap((g) => g.keys).map((key) => ({
+                      descriptor: descriptorByKey.get(key)!,
+                      source: !!boundFields(poolGraphic.name)[key] || candidateFields(editingCue).includes(key),
+                    }))
+                  : []
+              }
+              images={cueImages}
+              locked={
+                !authoringAllowed ? 'You cannot change this production.' : editingCue?.typed !== undefined ? 'Change this text on the production page.' : null
+              }
+              onEdit={(values) => editDraft({ values })}
+              onBlur={() => cueDraft.blurred(() => { void flushDraft(); void history.closeGroup(); })}
+              live={editingIsLive && !view.disabled.update}
+              unsent={hasUnsent}
+              onUpdate={() => void updateLive()}
+              next={editingIsLive && !view.disabled.next && nextMoves ? (nextLabel ?? 'Next step') : null}
+              onNext={() => void nextLive()}
+            />
+          </PanelBoundary>
+        }
         scene={operateScene}
         rundown={rundownRuns(show)}
         jump={operateJump}
@@ -5819,7 +5863,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         ready={readyViews ?? undefined}
         onReady={sendSceneReadyNow}
         now={now}
-        note={note}
+        note={[rundownNote, note].filter(Boolean).join(' · ') || null}
         stillSending={stillSending}
         onStopSending={stopEverySend}
         onAllOut={() => void outAll()}
