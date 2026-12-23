@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "f501214e7e1b511bebfb919b8a1742674e2e21b9e03b62448fe2fd1ab0b41d37",
+  "authority": {
+    "status": "agreed",
+    "source": "Owner message of 2026-12-23: prototyping and testing custom dashboards is approved. It does not authorize an automatic production rollout."
+  },
+  "review": null
+}

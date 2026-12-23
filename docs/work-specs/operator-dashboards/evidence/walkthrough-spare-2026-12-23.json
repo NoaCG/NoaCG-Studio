@@ -1,0 +1,643 @@
+{
+  "revision": "deceb24bea4bb042adf02d495625afd5d3bf9925",
+  "date": "2026-12-23",
+  "browser": "Chromium 159.0.8154.112",
+  "script": "e2e/walkthroughs/control-walkthroughs.ts",
+  "runs": [
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1366x768",
+      "operator": "second operator",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 0,
+          "clicks": 12,
+          "moves": 12,
+          "travel": 4913,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 4469,
+          "estimateS": 17,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 19,
+          "keys": 17,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 950,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 1,
+          "wallMs": 1244,
+          "estimateS": 9.5,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 11,
+          "keys": 10,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 344,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 925,
+          "estimateS": 5.9,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 13,
+          "keys": 9,
+          "clicks": 4,
+          "moves": 2,
+          "travel": 918,
+          "scrolls": 0,
+          "modelledScrolls": 13,
+          "switches": 3,
+          "decisions": 2,
+          "wallMs": 1078,
+          "estimateS": 12,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 11,
+          "keys": 10,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 344,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 830,
+          "estimateS": 5.9,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 1056,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 175,
+          "estimateS": 3.1,
+          "slips": [],
+          "ways": [
+            "pin chip"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pin strip",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 61"
+    },
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1366x768",
+      "operator": "set it up",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 11,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 518,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 2480,
+          "estimateS": 6.1,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 19,
+          "keys": 19,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1066,
+          "estimateS": 6.7,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 11,
+          "keys": 11,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1216,
+          "estimateS": 4.4,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 14,
+          "keys": 11,
+          "clicks": 3,
+          "moves": 1,
+          "travel": 349,
+          "scrolls": 0,
+          "modelledScrolls": 13,
+          "switches": 3,
+          "decisions": 3,
+          "wallMs": 1600,
+          "estimateS": 12.6,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa",
+            "Space took nothing: focus was still in the candidate menu"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 11,
+          "keys": 11,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 458,
+          "estimateS": 4.8,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 726,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 454,
+          "estimateS": 3.1,
+          "slips": [],
+          "ways": [
+            "pin chip"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pin strip",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 61"
+    },
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1920x1080",
+      "operator": "second operator",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 0,
+          "clicks": 12,
+          "moves": 12,
+          "travel": 5259,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 5068,
+          "estimateS": 17,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 19,
+          "keys": 17,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 1265,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 1,
+          "wallMs": 1620,
+          "estimateS": 9.5,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 11,
+          "keys": 10,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 368,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 1170,
+          "estimateS": 5.9,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 13,
+          "keys": 9,
+          "clicks": 4,
+          "moves": 2,
+          "travel": 1873,
+          "scrolls": 0,
+          "modelledScrolls": 13,
+          "switches": 3,
+          "decisions": 2,
+          "wallMs": 1701,
+          "estimateS": 12,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 11,
+          "keys": 10,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 368,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 802,
+          "estimateS": 5.9,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 1598,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 184,
+          "estimateS": 3.1,
+          "slips": [],
+          "ways": [
+            "pin chip"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pin strip",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "22 of 61"
+    },
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1920x1080",
+      "operator": "set it up",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 11,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 803,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 2313,
+          "estimateS": 6.1,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 19,
+          "keys": 19,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1123,
+          "estimateS": 6.7,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 11,
+          "keys": 11,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1015,
+          "estimateS": 4.4,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 14,
+          "keys": 11,
+          "clicks": 3,
+          "moves": 2,
+          "travel": 1004,
+          "scrolls": 0,
+          "modelledScrolls": 13,
+          "switches": 3,
+          "decisions": 3,
+          "wallMs": 1739,
+          "estimateS": 13.7,
+          "slips": [
+            "the selection left the planned cue Leo Virta, Uusimaa",
+            "Space took nothing: focus was still in the candidate menu"
+          ],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 11,
+          "keys": 11,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 428,
+          "estimateS": 4.8,
+          "slips": [],
+          "ways": [
+            "find"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 1237,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 764,
+          "estimateS": 3.1,
+          "slips": [],
+          "ways": [
+            "pin chip"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pin strip",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "22 of 61"
+    }
+  ],
+  "capacity": []
+}

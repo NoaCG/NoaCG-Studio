@@ -1,0 +1,1594 @@
+{
+  "revision": "57f283cd3ff9ce52e7a46d7285ee3b4af7b2c295",
+  "date": "2026-12-23",
+  "browser": "Chromium 159.0.8154.112",
+  "script": "e2e/walkthroughs/control-walkthroughs.ts",
+  "runs": [
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1366x768",
+      "operator": "second operator",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 0,
+          "clicks": 12,
+          "moves": 12,
+          "travel": 4898,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 5716,
+          "estimateS": 17,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 15,
+          "keys": 12,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 397,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 2,
+          "wallMs": 1863,
+          "estimateS": 10.8,
+          "slips": [],
+          "ways": [
+            "dashboard choice"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 0,
+          "keys": 0,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 0,
+          "wallMs": 17,
+          "estimateS": 0,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 12,
+          "keys": 9,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 986,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 2,
+          "wallMs": 1084,
+          "estimateS": 9.9,
+          "slips": [],
+          "ways": [
+            "dashboard choice"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 0,
+          "keys": 0,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 0,
+          "wallMs": 12,
+          "estimateS": 0,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 638,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1176,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": false,
+          "below": 58
+        }
+      ],
+      "rowsInView": "14 of 61"
+    },
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1366x768",
+      "operator": "set it up",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 11,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 518,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 2280,
+          "estimateS": 6.1,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 15,
+          "keys": 12,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 397,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 3,
+          "decisions": 2,
+          "wallMs": 2013,
+          "estimateS": 11.2,
+          "slips": [],
+          "ways": [
+            "dashboard choice"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 0,
+          "keys": 0,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 0,
+          "wallMs": 16,
+          "estimateS": 0,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 12,
+          "keys": 9,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 986,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 2,
+          "wallMs": 1232,
+          "estimateS": 9.9,
+          "slips": [],
+          "ways": [
+            "dashboard choice"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 0,
+          "keys": 0,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 0,
+          "wallMs": 19,
+          "estimateS": 0,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 638,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1242,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": false,
+          "below": 58
+        }
+      ],
+      "rowsInView": "14 of 61"
+    },
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1920x1080",
+      "operator": "second operator",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 0,
+          "clicks": 12,
+          "moves": 12,
+          "travel": 5259,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 5735,
+          "estimateS": 17,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 15,
+          "keys": 12,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 1053,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 2,
+          "wallMs": 1726,
+          "estimateS": 10.8,
+          "slips": [],
+          "ways": [
+            "dashboard choice"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 0,
+          "keys": 0,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 0,
+          "wallMs": 61,
+          "estimateS": 0,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 12,
+          "keys": 9,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 2542,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 2,
+          "wallMs": 1250,
+          "estimateS": 9.9,
+          "slips": [],
+          "ways": [
+            "dashboard choice"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 0,
+          "keys": 0,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 0,
+          "wallMs": 23,
+          "estimateS": 0,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 1146,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1349,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": false,
+          "below": 41
+        }
+      ],
+      "rowsInView": "22 of 61"
+    },
+    {
+      "show": "Election night (60 cues, 120 candidates)",
+      "size": "1920x1080",
+      "operator": "set it up",
+      "triggers": 3,
+      "tasks": [
+        {
+          "task": "Run six candidates in order",
+          "presses": 12,
+          "keys": 11,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 803,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 2092,
+          "estimateS": 6.1,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a planned candidate far down (cue 52, Aino Example, Vaasa)",
+          "presses": 15,
+          "keys": 12,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 1053,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 3,
+          "decisions": 2,
+          "wallMs": 2051,
+          "estimateS": 11.2,
+          "slips": [],
+          "ways": [
+            "dashboard choice"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate",
+          "presses": 0,
+          "keys": 0,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 0,
+          "wallMs": 23,
+          "estimateS": 0,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: a candidate in no cue (Emma Salo, district 05)",
+          "presses": 12,
+          "keys": 9,
+          "clicks": 3,
+          "moves": 3,
+          "travel": 2542,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 2,
+          "decisions": 2,
+          "wallMs": 1834,
+          "estimateS": 9.9,
+          "slips": [],
+          "ways": [
+            "dashboard choice"
+          ]
+        },
+        {
+          "task": "Return to the planned candidate, as planned",
+          "presses": 0,
+          "keys": 0,
+          "clicks": 0,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 0,
+          "wallMs": 14,
+          "estimateS": 0,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Take the count bug off, keep the planned candidate selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 1146,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1335,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Candidate menu of the selected cue",
+          "above": false,
+          "below": 41
+        }
+      ],
+      "rowsInView": "22 of 61"
+    },
+    {
+      "show": "Routine rundown (18 cues)",
+      "size": "1366x768",
+      "operator": "second operator",
+      "triggers": 1,
+      "tasks": [
+        {
+          "task": "Run the first eight cues in order",
+          "presses": 16,
+          "keys": 0,
+          "clicks": 16,
+          "moves": 16,
+          "travel": 5961,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 5835,
+          "estimateS": 22.2,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: Liisa, the meteorologist, now",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 469,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 705,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Take her off and return to the prepared strap",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1295,
+          "estimateS": 1.6,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "First field of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 18"
+    },
+    {
+      "show": "Routine rundown (18 cues)",
+      "size": "1366x768",
+      "operator": "set it up",
+      "triggers": 1,
+      "tasks": [
+        {
+          "task": "Run the first eight cues in order",
+          "presses": 16,
+          "keys": 15,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 542,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 2996,
+          "estimateS": 7.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: Liisa, the meteorologist, now",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 469,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 634,
+          "estimateS": 3.1,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Take her off and return to the prepared strap",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1145,
+          "estimateS": 1.6,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "First field of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 18"
+    },
+    {
+      "show": "Routine rundown (18 cues)",
+      "size": "1920x1080",
+      "operator": "second operator",
+      "triggers": 1,
+      "tasks": [
+        {
+          "task": "Run the first eight cues in order",
+          "presses": 16,
+          "keys": 0,
+          "clicks": 16,
+          "moves": 16,
+          "travel": 6432,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 5756,
+          "estimateS": 22.2,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: Liisa, the meteorologist, now",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 448,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1107,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Take her off and return to the prepared strap",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1387,
+          "estimateS": 1.6,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "First field of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "18 of 18"
+    },
+    {
+      "show": "Routine rundown (18 cues)",
+      "size": "1920x1080",
+      "operator": "set it up",
+      "triggers": 1,
+      "tasks": [
+        {
+          "task": "Run the first eight cues in order",
+          "presses": 16,
+          "keys": 15,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 833,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 2982,
+          "estimateS": 7.3,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: Liisa, the meteorologist, now",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 448,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 1,
+          "decisions": 1,
+          "wallMs": 799,
+          "estimateS": 3.1,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Take her off and return to the prepared strap",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1116,
+          "estimateS": 1.6,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "First field of the selected cue",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "18 of 18"
+    },
+    {
+      "show": "Sports show (16 cues, pinned scorebug)",
+      "size": "1366x768",
+      "operator": "second operator",
+      "triggers": 4,
+      "tasks": [
+        {
+          "task": "Goal for the home side, the prepared player stays selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 544,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 406,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: the sponsor now",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 197,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 793,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Sponsor off, back to the prepared player",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1315,
+          "estimateS": 1.6,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Halftime: scorebug off, halftime stats on",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 468,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 1764,
+          "estimateS": 5.3,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Second half: halftime off, scorebug back, the next planned strap selected",
+          "presses": 3,
+          "keys": 0,
+          "clicks": 3,
+          "moves": 2,
+          "travel": 1386,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 3,
+          "wallMs": 2277,
+          "estimateS": 6.9,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pinned scorebug block",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Goal button (pinned scorebug)",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Score +1 (pinned scorebug)",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 16"
+    },
+    {
+      "show": "Sports show (16 cues, pinned scorebug)",
+      "size": "1366x768",
+      "operator": "set it up",
+      "triggers": 4,
+      "tasks": [
+        {
+          "task": "Goal for the home side, the prepared player stays selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 544,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 407,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: the sponsor now",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 197,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 894,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Sponsor off, back to the prepared player",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1290,
+          "estimateS": 1.6,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Halftime: scorebug off, halftime stats on",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 468,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 1945,
+          "estimateS": 5.3,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Second half: halftime off, scorebug back, the next planned strap selected",
+          "presses": 3,
+          "keys": 0,
+          "clicks": 3,
+          "moves": 2,
+          "travel": 1386,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 3,
+          "wallMs": 2439,
+          "estimateS": 6.9,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pinned scorebug block",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Goal button (pinned scorebug)",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Score +1 (pinned scorebug)",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "14 of 16"
+    },
+    {
+      "show": "Sports show (16 cues, pinned scorebug)",
+      "size": "1920x1080",
+      "operator": "second operator",
+      "triggers": 4,
+      "tasks": [
+        {
+          "task": "Goal for the home side, the prepared player stays selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 820,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 426,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: the sponsor now",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 156,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 798,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Sponsor off, back to the prepared player",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1292,
+          "estimateS": 1.6,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Halftime: scorebug off, halftime stats on",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 429,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 1706,
+          "estimateS": 5.3,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Second half: halftime off, scorebug back, the next planned strap selected",
+          "presses": 3,
+          "keys": 0,
+          "clicks": 3,
+          "moves": 2,
+          "travel": 1898,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 3,
+          "wallMs": 2310,
+          "estimateS": 6.9,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pinned scorebug block",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Goal button (pinned scorebug)",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Score +1 (pinned scorebug)",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "16 of 16"
+    },
+    {
+      "show": "Sports show (16 cues, pinned scorebug)",
+      "size": "1920x1080",
+      "operator": "set it up",
+      "triggers": 4,
+      "tasks": [
+        {
+          "task": "Goal for the home side, the prepared player stays selected",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 820,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 386,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "today"
+          ]
+        },
+        {
+          "task": "Unexpected request: the sponsor now",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 1,
+          "travel": 156,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 835,
+          "estimateS": 2.7,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Sponsor off, back to the prepared player",
+          "presses": 1,
+          "keys": 0,
+          "clicks": 1,
+          "moves": 0,
+          "travel": 0,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 1,
+          "wallMs": 1325,
+          "estimateS": 1.6,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Halftime: scorebug off, halftime stats on",
+          "presses": 2,
+          "keys": 0,
+          "clicks": 2,
+          "moves": 2,
+          "travel": 429,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 2,
+          "wallMs": 1755,
+          "estimateS": 5.3,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        },
+        {
+          "task": "Second half: halftime off, scorebug back, the next planned strap selected",
+          "presses": 3,
+          "keys": 0,
+          "clicks": 3,
+          "moves": 2,
+          "travel": 1898,
+          "scrolls": 0,
+          "modelledScrolls": 0,
+          "switches": 0,
+          "decisions": 3,
+          "wallMs": 2126,
+          "estimateS": 6.9,
+          "slips": [],
+          "ways": [
+            "dashboard key"
+          ]
+        }
+      ],
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "All out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "PROGRAM monitor",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Selected cue in the rundown",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pinned scorebug block",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Goal button (pinned scorebug)",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Score +1 (pinned scorebug)",
+          "above": true,
+          "below": 0
+        }
+      ],
+      "rowsInView": "16 of 16"
+    }
+  ],
+  "capacity": [
+    {
+      "size": "1366x768",
+      "asked": 16,
+      "pinned": 13,
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pin strip",
+          "above": false,
+          "below": 157
+        }
+      ]
+    },
+    {
+      "size": "1920x1080",
+      "asked": 16,
+      "pinned": 13,
+      "fold": [
+        {
+          "control": "Take",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Out",
+          "above": true,
+          "below": 0
+        },
+        {
+          "control": "Pin strip",
+          "above": false,
+          "below": 104
+        }
+      ]
+    }
+  ]
+}
