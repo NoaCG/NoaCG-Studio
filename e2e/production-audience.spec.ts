@@ -3407,17 +3407,21 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await ana.screenshot({ path: info.outputPath('qa-phone.png'), fullPage: true });
 
   // Upvotes off: phones lose the button and keep the questions; the operator orders them.
-  await panel.getByTestId('qa-upvotes').uncheck();
+  // The box follows the phones' room, so it moves once the switch has reached it.
+  await panel.getByTestId('qa-upvotes').click();
+  await expect(panel.getByTestId('qa-upvotes')).not.toBeChecked();
   await expect(asked.getByRole('button')).toHaveCount(0);
   await expect(asked.getByRole('listitem')).toHaveCount(2);
   await expect(approved).toHaveText(['Why are trains late?', 'What about schools?']);
   await panel.getByTestId('qa-approved').filter({ hasText: 'schools' }).getByTestId('qa-up').click();
   await expect(approved).toHaveText(['What about schools?', 'Why are trains late?']);
   await panel.screenshot({ path: info.outputPath('qa-panel-ordered.png') });
-  await panel.getByTestId('qa-upvotes').check();
+  await panel.getByTestId('qa-upvotes').click();
+  await expect(panel.getByTestId('qa-upvotes')).toBeChecked();
   await expect(asked.getByRole('button')).toHaveCount(2);
 
   // On air through a cue the operator made and took; the rejected one never gets there.
+  await ws.getByTestId('audience-filter-all').click();
   await prepare(ws.locator('[data-testid^="audience-row-"]', { hasText: 'schools' }), 'House Q&A');
   await settleDurableWrites(ws);
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="House Q&A"]');
