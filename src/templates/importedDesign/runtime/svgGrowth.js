@@ -1254,7 +1254,10 @@ function growOneRule(rule, index, need) {
     // panel growing from its middle, where the centre stays put and each edge moves half. A
     // start line only has an anchor to shift when the author sent it to the box's left inside
     // edge (svgAlignOf); the derived road leaves its x to the file.
-    var anchored = (svgFitAlign[svgPanelTexts[k].id] || {}).h;
+    // A figure turned to fill rightwards (svgFigureTurn) stays where it was drawn, too.
+    var own = svgFitAlign[svgPanelTexts[k].id] || {};
+    if (own.away && own.h === 'start') continue;
+    var anchored = own.h;
     svgFitShift[svgPanelTexts[k].id] =
       ((rest.dir * grant) / 2 + (anchored === 'end' ? grant / 2 : anchored === 'start' ? -grant / 2 : 0)) / scale;
   }
