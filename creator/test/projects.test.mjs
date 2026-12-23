@@ -292,6 +292,17 @@ test('a folder that was moved is missing until it is shown, and keeps its undo',
   assert.deepEqual(fs.readdirSync(now), []);
 });
 
+test('a project that comes back to the list is looked at like a new one', async () => {
+  const projects = places();
+  const outer = path.join(root, 'shows');
+  const inner = path.join(outer, 'news');
+  fs.mkdirSync(inner, { recursive: true });
+  const { id } = await projects.adopt(inner);
+  await projects.remove(id);
+  await projects.adopt(outer);
+  await assert.rejects(projects.adopt(inner), /inside one another/);
+});
+
 test('a folder that holds more than a project is refused', async () => {
   const projects = places();
   const { id, folder } = await projects.create('Show');

@@ -35,7 +35,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: npm ci --omit=optional --no-audit --no-fund
+      - &install
+        name: Install, with the noacg command of this repository
+        run: |
+          (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
+          npm ci --omit=optional --no-audit --no-fund
+          npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
       - run: npm test
       - name: Install the agent programs the way a person does
         run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
@@ -77,11 +82,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - name: Install
-        run: |
-          (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
-          npm ci --omit=optional --no-audit --no-fund
-          npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
+      - *install
       - name: The parts from Studio are up to date
         run: node scripts/build-shared.mjs --check
       - name: Walk through the window

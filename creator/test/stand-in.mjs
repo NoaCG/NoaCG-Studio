@@ -69,6 +69,7 @@ const OPENS = {
   'open-fails': [() => [text('Showing binary file of type image/jpeg (MediaResolution=high)')], 'failed'],
 };
 let saved = 0;
+let notices = false;
 async function lookInFile(sessionId) {
   const file = path.join(project, '..', `media_${saved++}.jpg`);
   const { command, path: at } = noacg('screenshot').rawInput.arguments;
@@ -129,6 +130,15 @@ async function answer(sessionId, prompt) {
     const said = [];
     for (const title of /^Run (.*) and then (.*)/.exec(text).slice(1)) said.push(await act(sessionId, title.startsWith('https:') ? { kind: 'fetch', title: 'Fetch', rawInput: { url: title } } : { kind: 'execute', title, rawInput: { command: title } }, true, () => []));
     talk(said.join(' '));
+  } else if (/^Speak late/.test(text)) {
+    const asked = act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
+    talk('I need the list first.');
+    await asked;
+    talk('Done.');
+  } else if (/^Tell me/.test(text)) {
+    update(sessionId, { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected' });
+    update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'A tool did not start', description: 'noacg' });
+    talk(notices ? 'Told it.' : '**Remote Control connected**');
   } else if (/^Paint/.test(text)) {
     // The way Codex reports its own image model. It asks nobody.
     await act(sessionId, { kind: 'other', title: 'Image generation', rawInput: { id: 'ig_1' } }, false, () => [{ type: 'content', content: { type: 'image', data: fs.readFileSync(new URL('../app/ui/icon.png', import.meta.url), 'base64'), mimeType: 'image/png' } }]);
@@ -156,6 +166,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   const { id, method, params, result } = JSON.parse(line);
   if (!method) return void open.get(id)?.(result);
   if (method === 'initialize') {
+    notices = Boolean(params.clientCapabilities?.session?.notices);
     send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'stand-in', version: '1.2.3' } } });
   } else if (method === 'session/new' || method === 'session/load') {
     project = params.cwd;

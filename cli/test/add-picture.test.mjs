@@ -57,7 +57,7 @@ test('the bytes decide what it is: four picture types, the extension corrected, 
   // Still being written: it begins like a picture and stops.
   for (const bytes of [PNG, GIF, WEBP, JPEG]) assert.equal(pictureType(bytes.subarray(0, bytes.length - 12)), null);
   // A stray end byte or a thumbnail's end marker is not the picture's end; what follows the end is fine.
-  assert.equal(pictureType(Buffer.concat([GIF.subarray(0, 20), Buffer.from(';x')])), null);
+  assert.equal(pictureType(Buffer.concat([GIF.subarray(0, 19), Buffer.from([0x21, 0xfe, 9]), Buffer.from('so far;')])), null);
   assert.equal(pictureType(Buffer.concat([JPEG, Buffer.from('phone data')])), 'jpg');
   assert.deepEqual(await images(), ['art.jpg']);
 });

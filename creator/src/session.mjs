@@ -116,7 +116,7 @@ export class AgentSession {
 
     const hello = await this.#ask(acp.methods.agent.initialize, {
       protocolVersion: acp.PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(this.ask && { elicitation: { form: {} } }) },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { notices: {} }, ...(this.ask && { elicitation: { form: {} } }) },
       clientInfo: { name: 'noacg-creator', version: '0.1.0' },
     });
     this.agentVersion = hello.agentInfo?.version ?? null;
@@ -198,6 +198,9 @@ export class AgentSession {
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
       this.text += update.content.text;
       this.onEvent({ type: 'text' });
+    } else if (update.sessionUpdate === 'notice') {
+      // Its program speaks, not the agent. Only a warning matters to the person, not that a phone is connected.
+      if (update.severity !== 'info') this.onEvent({ type: 'notice', text: [update.title, update.description].filter(Boolean).join('. ') });
     } else if (update.sessionUpdate === 'current_mode_update') {
       this.mode = update.currentModeId;
     } else if (update.sessionUpdate === 'config_option_update') {

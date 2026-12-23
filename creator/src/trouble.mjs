@@ -13,7 +13,7 @@ const WORDS = [
   [/usage limit|out of credit|credit balance|quota|billing|hit your (session|weekly|\w+) limit/i, 'limit'],
   [/not (logged|signed) in|log ?in again|sign ?in|authenticat|subscription sign-in|\/login/i, 'sign-in'],
   [/prompt is too long|context (length|window)/i, 'long'],
-  [/overloaded|rate.?limit|too many requests|\b(429|5\d\d)\b/i, 'busy'],
+  [/overloaded|rate.?limit|too many requests|\b(HTTP(\/[\d.]+)?|status( code)?|API error)\W{0,3}(429|5\d\d)\b/i, 'busy'],
   [/ECONNRE|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|fetch failed|network error|socket hang up/i, 'offline'],
 ];
 const PLAIN = {
