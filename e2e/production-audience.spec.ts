@@ -3500,7 +3500,8 @@ test('a phone question reaches phones only once approved, takes one upvote per p
     const { copyClip } = await __noacgImport('/src/model/cueClipboard.ts');
     const { loadShows, pasteInRundown } = await __noacgImport('/src/model/shows.ts');
     const show = loadShows()[0];
-    const id = (show.cues ?? []).find((c) => c.stagedFrom)!.id;
+    // The last cue, the one on air.
+    const id = (show.cues ?? []).filter((c) => c.stagedFrom).pop()!.id;
     pasteInRundown(show.id, copyClip(show, [id])!, { after: id });
   });
 

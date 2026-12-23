@@ -1984,6 +1984,8 @@ span.pd-mv-name { cursor: default; }
 .pd-aud-page .pd-aud-correct { display: grid; grid-template-columns: 96px minmax(0, 1fr); }
 .pd-aud-page .pd-aud-correct input { min-width: 0; margin-bottom: 0; }
 .pd-aud-round-actions .hint { flex: 1 1 220px; min-width: 0; }
+.pd-aud-round-actions .pd-aud-strip-at { flex: none; }
+.pd-aud-round-actions + .pd-aud-round-actions { margin-top: 8px; }
 /* HOW THIS PRODUCTION SHOWS ITS NUMBERS - one checkbox under the round panel, on its own rule so
    it reads as a setting for the whole production rather than another button on this round. The
    hint takes the rest of the row and wraps under the label on a narrow panel. */

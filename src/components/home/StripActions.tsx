@@ -46,7 +46,7 @@ export default function StripActions({
         </>
       )}
       {at >= 0 && (
-        <span className="hint" data-testid="answers-strip-at">
+        <span className="hint pd-aud-strip-at" data-testid="answers-strip-at">
           {at + 1} of {approved.length}
         </span>
       )}
