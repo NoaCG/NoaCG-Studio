@@ -360,6 +360,10 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   `noacg docs recipe <id>`: what its operator needs, including extras to build in unasked and
   name in one line of your report.
   - `timer`: a timer or countdown for a break, a speaker, a panel, a pre-show, "back at 19:30".
+  - `scoreboard`: the score of a match, a scorebug, any two-sided sport.
+  - `poll`: a vote or poll and its result, "who won", yes or no.
+  - `winner`: a winner, a champion, an award, a raffle, "and the winner is".
+  - `question-qr`: a QR code to ask a question, join a Q&A or send feedback.
 <!-- end of recipe index -->
 
 ## Made for the viewer
