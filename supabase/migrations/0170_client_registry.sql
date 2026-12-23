@@ -143,10 +143,12 @@ language sql security definer set search_path = '' stable as $$
    where d.first_at + interval '1 day' > greatest(d.started_at, now() - p_within)
    group by d.show_id
   union all
-  -- A module from 0128 on reports its version every 15 s. A key used when a report was overdue is
-  -- held by an older module, whatever version it once reported.
+  -- A module from 0128 on reports its version every 15 s. A key used since its last report, with
+  -- the next one overdue, may be held by an older module, whatever version it once reported. A
+  -- module closed right after a press reads the same until it reports again: that can only hold a
+  -- cleanup, where the other guess could let one through.
   select k.show_id, 'panel', k.id::text,
-         case when k.last_used_at > k.last_seen_at + interval '16 seconds' then 'unknown'
+         case when k.last_used_at > k.last_seen_at and k.last_seen_at < now() - interval '1 minute' then 'unknown'
               else coalesce(k.module_version, 'unknown') end,
          null::smallint, k.created_at, greatest(k.last_seen_at, k.last_used_at)
     from public.panel_keys k
@@ -232,13 +234,12 @@ begin
     perform public.control_output_checkin(v_slug || '-out', gen_random_uuid(), '{"program":"obs","build":"0dd0dd0"}');
     insert into public.panel_keys (show_id, label, key_hash, last_used_at, last_seen_at, module_version) values
       (v_show, 'new', extensions.digest(v_slug || 'a', 'sha256'), now(), now(), '0.4.1'),
-      (v_show, 'back on an old module', extensions.digest(v_slug || 'b', 'sha256'), now() - interval '1 hour' + interval '20 seconds', now() - interval '1 hour', '0.4.1'),
-      (v_show, 'closed right after a press', extensions.digest(v_slug || 'd', 'sha256'), now() - interval '1 hour' + interval '5 seconds', now() - interval '1 hour', '0.4.0'),
+      (v_show, 'back on an old module', extensions.digest(v_slug || 'b', 'sha256'), now() - interval '1 hour' + interval '5 seconds', now() - interval '1 hour', '0.4.1'),
       (v_show, 'never used', extensions.digest(v_slug || 'c', 'sha256'), null, null, null);
     select string_agg(concat_ws(' ', r.role, r.build, r.protocol), ', ' order by r.role, r.build, r.client_id) into v_got
       from public.control_running_clients(interval '14 days') r where r.show_id = v_show;
     if v_got is distinct from 'bridge 0.14.0, bridge 0.15.0, bridge 1, bridge 2, bridge 3, bridge 4, bridge unknown, '
-                              'multiview abc1234, output 0dd0dd0, output unknown, page unknown, panel 0.4.0, panel 0.4.1, panel unknown, production abc1234 1, production def5678 2' then
+                              'multiview abc1234, output 0dd0dd0, output unknown, page unknown, panel 0.4.1, panel unknown, production abc1234 1, production def5678 2' then
       raise exception '0170 self-check failed: running reads %', v_got;
     end if;
 
