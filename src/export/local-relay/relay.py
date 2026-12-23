@@ -139,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
         # Static: this folder is the web root. Resolve inside it only (no .. escapes).
         rel = url.path.lstrip('/') or PANEL
         full = os.path.realpath(os.path.join(ROOT, rel))
-        if not full.startswith(os.path.realpath(ROOT)) or not os.path.isfile(full):
+        if not full.startswith(os.path.join(os.path.realpath(ROOT), '')) or not os.path.isfile(full):
             return self.send_json({'error': 'not found'}, 404)
         ext = os.path.splitext(full)[1].lower()
         with open(full, 'rb') as f:

@@ -16,7 +16,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, copyFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import http from 'node:http';
+import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -77,6 +78,9 @@ async function runConformance(kind, basePort) {
   copyFileSync(path.join(relayDir, 'relay.ps1'), path.join(dir, 'relay.ps1'));
   copyFileSync(path.join(relayDir, 'relay.py'), path.join(dir, 'relay.py'));
   writeFileSync(path.join(dir, 'test.html'), '<!doctype html><title>relay test</title>ok');
+  const beside = `${dir}-beside`;
+  mkdirSync(beside);
+  writeFileSync(path.join(beside, 'private.txt'), 'private');
 
   let proc = startRelay(kind, dir, basePort);
   try {
@@ -95,6 +99,12 @@ async function runConformance(kind, basePort) {
     assert.match(await page.text(), /relay test/);
     const missing = await fetch(`${base}/nope.html`);
     assert.equal(missing.status, 404);
+    // Sent raw, because fetch resolves the .. itself: a folder beside the package whose name
+    // starts with the package's own is still outside it.
+    const outside = await new Promise((resolve, reject) => {
+      http.get({ host: 'localhost', port, path: `/../${path.basename(beside)}/private.txt` }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject);
+    });
+    assert.notEqual(outside, 200);
 
     // Sends append ordered rows; a batch keeps order; stream defaults to program.
     const one = await fetchJson(`${base}/relay/send`, {
@@ -139,6 +149,7 @@ async function runConformance(kind, basePort) {
     proc.kill();
     await new Promise((r) => setTimeout(r, 400));
     try {
+      rmSync(beside, { recursive: true, force: true });
       rmSync(dir, { recursive: true, force: true });
     } catch {
       /* a straggling handle on Windows — the temp dir reaper gets it */
