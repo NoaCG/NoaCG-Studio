@@ -569,15 +569,18 @@ function speakingValue(from: string, time: string, origin: number | null): strin
   return origin === null ? time : `${time}@${origin}`;
 }
 
+/** A graphic's fields that hold a running clock: its match clock and both speaking clocks. */
+export function clockFieldsOf(clock: ClockSpec | null | undefined, pair: SpeakingClockPair | null | undefined): string[] {
+  return [clock?.field, pair?.fieldA, pair?.fieldB].filter((field): field is string => !!field);
+}
+
 /** A renderer's report as the cue holds it: a clock's report is its wire value (its origin, length
  *  and what the cue last sent), the cue the plain time it was typed with. What a page opened on air
  *  judges its unsent changes against. */
 export function reportAsCueHolds(html: string, data: Record<string, string>): Record<string, string> {
-  const clock = clockSpecFromHtml(html);
-  const pair = speakingClocksFromHtml(html);
   const plain = { ...data };
-  for (const field of [clock?.field, pair?.fieldA, pair?.fieldB]) {
-    if (field && data[field] !== undefined) plain[field] = plainClockValue(data[field]);
+  for (const field of clockFieldsOf(clockSpecFromHtml(html), speakingClocksFromHtml(html))) {
+    if (data[field] !== undefined) plain[field] = plainClockValue(data[field]);
   }
   return plain;
 }

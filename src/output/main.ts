@@ -30,6 +30,7 @@ import {
   type RpcAnswer,
 } from '../control/hostedControl';
 import {
+  clockFieldsOf,
   clockHeldBeforeRow,
   clockRowEffect,
   clockSpecFromHtml,
@@ -353,8 +354,7 @@ async function boot(): Promise<void> {
     design: (graphic) => swapper.design(graphic),
     placeOn: (graphic, look, values) => {
       const design = swapper.design(graphic);
-      const pair = speakingClocks.get(graphic);
-      const clocks = [clockSpecs.get(graphic)?.field, pair?.fieldA, pair?.fieldB].filter((f): f is string => !!f);
+      const clocks = clockFieldsOf(clockSpecs.get(graphic), speakingClocks.get(graphic));
       return placeOnDesign(look, design, Object.keys(values).length > 0 ? values : (heldData(graphic) ?? {}), boxed.get(graphic)?.[design] ?? [], clocks);
     },
     // A scene link draws every Take settled (OS1a R9): no entrance frame on OBS preview or program.
@@ -688,7 +688,7 @@ async function boot(): Promise<void> {
       offAirFrom.delete(graphic);
       bootUnloaded.delete(graphic);
       if (bootHidden.has(graphic)) flagWithoutFrame.add(graphic);
-      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, lastReported, bankedAt, sinceBank, firstCue, bodies] as Map<string, unknown>[]) map.delete(graphic);
+      for (const map of [checks, mergedData, typedData, typedEnvelope, stepsSince, clockSpecs, speakingClocks, lastReported, bankedAt, sinceBank, firstCue, bodies, placedOn, boxed] as Map<string, unknown>[]) map.delete(graphic);
       for (const set of [released, touched, liveGraphics, commanded, forcedReports, changedReports]) set.delete(graphic);
       clearTimeout(reportTimers.get(graphic));
       reportTimers.delete(graphic);
@@ -729,7 +729,7 @@ async function boot(): Promise<void> {
       if (only !== undefined && graphic !== only) continue;
       const runs = swapper.design(graphic);
       const kept = boxed.get(graphic)?.[runs];
-      boxed.set(graphic, { ...(kept ? { [runs]: kept } : {}), [digest]: next.cues.filter((c) => c.graphic === graphic) });
+      boxed.set(graphic, { ...(kept ? { [runs]: kept } : {}), [digest]: next.cues.filter((c) => c.graphic === graphic && c.adjust?.box) });
     }
   };
   learnBoxes(payload);

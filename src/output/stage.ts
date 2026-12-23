@@ -372,8 +372,14 @@ export function createOutputStage(
   const sentLooks = new Map<string, AppliedAppearance>();
   /** `look` for the design the graphic runs now. */
   const onDesign = (graphic: string, look: AppliedAppearance, values: Record<string, string>): AppliedAppearance | null => {
+    const made = look.from?.design;
     const design = options.design?.(graphic);
-    return !design || !look.from?.design || look.from.design === design ? look : (options.placeOn?.(graphic, look, values) ?? null);
+    if (!made || !design || made === design) return look;
+    return options.placeOn?.(graphic, look, values) ?? null;
+  };
+  const holdLook = (graphic: string, look: AppliedAppearance) => {
+    if (isIdentity(look)) appearances.delete(graphic);
+    else appearances.set(graphic, look);
   };
   /** Per graphic, the place `placeAgain` resolved again and what it became. */
   const placedAgain = new Map<string, { was: AppliedAppearance; now: AppliedAppearance }>();
@@ -1084,24 +1090,23 @@ export function createOutputStage(
         const alone = !!sent && !typedData && Object.keys(msg.data ?? {}).length === 0;
         const again = placedAgain.get(graphic);
         const asked = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
-        const before = sentLooks.get(graphic);
-        const applied = appearances.get(graphic);
-        // A new style under the place it was sent before keeps where that place put it here.
-        const look =
-          asked && alone && before && applied && samePlace(asked, before)
-            ? { ...asked, frame: applied.frame, from: applied.from }
-            : asked && (onDesign(graphic, asked, msg.data ?? {}) ?? asked);
-        if (asked && look) {
+        if (asked) {
+          const before = sentLooks.get(graphic);
+          const applied = appearances.get(graphic);
+          // A new style under the place it was sent before keeps where that place put it here.
+          const look =
+            alone && before && applied && samePlace(asked, before)
+              ? { ...asked, frame: applied.frame, from: applied.from }
+              : (onDesign(graphic, asked, msg.data ?? {}) ?? asked);
           sentLooks.set(graphic, asked);
           if (again && !samePlace(look, applied) && !samePlace(look, again.now)) placedAgain.delete(graphic);
           if (!samePlace(asked, before)) options.onPlaced?.(graphic, asked);
-          if (isIdentity(look)) appearances.delete(graphic);
-          else appearances.set(graphic, look);
+          holdLook(graphic, look);
           paintAppearance(frames.get(graphic)!.iframe, graphic);
           paintStyle(frames.get(graphic)!, alone);
         }
         if (dataless) {
-          if (!look) return 'skipped';
+          if (!asked) return 'skipped';
           break;
         }
         post(graphic, { cmd: 'update', data: JSON.stringify(typedData ?? msg.data ?? {}) });
@@ -1263,9 +1268,8 @@ export function createOutputStage(
       const frame = frames.get(graphic);
       const box = await measure(graphic, values, look);
       if (!frame || !box) return null;
-      const design = options.design?.(graphic);
-      const from = { ...look.from, ...(design && look.from.design ? { design } : {}), frame: frame.spec.resolution, stage: payload.resolution };
-      const now = readAppearance(placedAppearance({ ...look, from }, from, box));
+      const from = { ...look.from, frame: frame.spec.resolution, stage: payload.resolution };
+      const now = readAppearance(placedAppearance({ ...look, from }, from, box, options.design?.(graphic)));
       if (!now) return null;
       placedAgain.set(graphic, { was: look, now });
       return now;
@@ -1344,10 +1348,7 @@ export function createOutputStage(
           // The graphic's place and size go with it onto its new document, resolved for its design.
           const asked = sentLooks.get(frame.key);
           const look = asked?.from?.design ? onDesign(frame.key, asked, {}) : null;
-          if (look) {
-            if (isIdentity(look)) appearances.delete(frame.key);
-            else appearances.set(frame.key, look);
-          }
+          if (look) holdLook(frame.key, look);
           paintAppearance(frame.iframe, frame.key);
           paintStyle(frame);
           // Its graphic's values reach it before any Take can, and showing it paints nothing: its
