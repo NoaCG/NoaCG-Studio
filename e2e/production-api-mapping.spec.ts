@@ -757,7 +757,10 @@ test.describe('in a Finnish browser in Helsinki', () => {
     await expect(preview.locator('#f1')).toHaveText('18:14');
     await review.getByTestId('cue-connect-format-f1').selectOption({ label: '18.14' });
     await expect(preview.locator('#f1')).toHaveText('18.14');
+    await review.getByTestId('cue-connect-format-f1').selectOption({ label: '6:14 PM' });
+    await expect(preview.locator('#f1')).toHaveText('6:14 PM');
     await review.getByTestId('cue-connect-zone-f1').selectOption('Europe/Helsinki');
+    await expect(preview.locator('#f1')).toHaveText('8:14 PM');
     await review.getByTestId('cue-connect-format-f1').selectOption({ label: '20:14' });
     expect(await clipped(review)).toEqual([]);
     await review.getByTestId('cue-connect-confirm').click();
