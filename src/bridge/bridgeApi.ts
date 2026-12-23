@@ -21,6 +21,7 @@ import { buttonLabel } from '../blocks/controlLabels';
 import { animationBreach } from '../blocks/animationRegion';
 import { publishGate } from '../validation/publishGate';
 import { continueEvents, eventButtons, fieldDescriptors, machineStateGroups, type ControlButton } from '../control/controlModel';
+import { deliveredSheetCues, type GraphicSheet } from '../control/sheetCues';
 import { livePanel, type LivePanel } from '../control/livePanel';
 import { ografContract } from '../control/ografContract';
 import { interactionFit, type InteractionFit } from '../control/interactionFit';
@@ -667,6 +668,11 @@ export function graphicDoc(
   });
 }
 
+/** A spreadsheet's rows as this graphic's cues, read as the studio's own import reads the file. */
+export function sheetCues(template: SpxTemplate, bytes: Uint8Array<ArrayBuffer>, fileName: string): Promise<GraphicSheet> {
+  return deliveredSheetCues(template, new File([bytes], fileName));
+}
+
 // ── Community packs (docs/work-specs/community-packs/spec.md AC-12) ──────────
 
 /** The studio's own checks over a pack an agent is about to share, the ones the submit sheet runs:
@@ -702,6 +708,7 @@ export const bridgeApi = {
   exportPackage,
   packEntry,
   graphicDoc,
+  sheetCues,
   communityCheck,
   ografHost,
   hostTagFor,

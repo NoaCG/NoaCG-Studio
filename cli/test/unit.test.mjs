@@ -1459,6 +1459,32 @@ async function productionWorld(t, origin) {
 
 const NEWS = { name: 'News', cues: [{ graphic: 'N1', label: 'Score' }, { graphic: 'N0', label: 'Anna', values: { f0: 'Anna' } }] };
 
+test('a spreadsheet rundown becomes the one graphic\'s cues, and a wrong one sends nothing', async (t) => {
+  const { savePackages } = await import('../dist/commands/save.js');
+  const { readDeliveryRundown, readRundown } = await import('../dist/rundown.js');
+  const d = await productionDeployment();
+  t.after(() => d.server.close());
+  const [input] = await productionWorld(t, d.origin);
+  const file = path.join(path.dirname(input), 'guests.csv');
+  await fs.writeFile(file, 'Name\nAnna\n');
+  const { sheet } = await readDeliveryRundown(file, 1);
+  assert.deepEqual([sheet.fileName, Buffer.from(sheet.bytes).toString()], ['guests.csv', 'Name\nAnna\n']);
+  await assert.rejects(readDeliveryRundown(file, 2), /fills the cues of one graphic/);
+  await assert.rejects(readRundown(file), /only save and pack read a spreadsheet/);
+
+  const opts = { name: 'Guest', bench: false, production: { name: 'News' }, sheet };
+  const wrong = await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => ({ ok: false, error: 'Row 2 has nothing for this graphic.' }) }, () => undefined);
+  assert.deepEqual([wrong.ok, wrong.reason, wrong.error], [false, 'bad-rundown', 'Not saved - guests.csv: Row 2 has nothing for this graphic.']);
+  assert.equal(d.seen.bodies.length, 0);
+
+  const said = [];
+  const read = { ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' } }], ignored: ['Phone'] };
+  await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => read }, (line) => said.push(line));
+  // The cue names the graphic as it is saved, its --name included.
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'News', cues: [{ graphic: 'Guest', label: 'Anna', values: { f0: 'Anna' } }] });
+  assert.ok(said.includes('guests.csv: 1 cue. Ignored column: Phone.'));
+});
+
 test('save with a production sends it in the same delivery, stamped with item identities, and names the production', async (t) => {
   const { savePackages, describeSave, itemIdentity } = await import('../dist/commands/save.js');
   const d = await productionDeployment();
