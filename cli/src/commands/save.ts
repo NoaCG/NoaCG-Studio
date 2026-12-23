@@ -610,7 +610,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
       add: `new${layer}${g.poolName === g.name ? '' : `, named "${g.poolName}" there`}`,
       update: `there already${layer}, gets this version; its cues keep their text and place${g.alsoIn?.length ? `. So does its copy in ${g.alsoIn.map((n) => `"${n}"`).join(', ')}` : ''}`,
       keep: `there already${layer} with this design${g.edited ? ', edited in the studio since' : ''}, left as it is`,
-      ask: `there already${layer}, ${g.edited ? 'edited in the studio since' : g.same ? 'with this design' : 'with another design'}`,
+      ask: `there already${layer}, ${g.edited ? 'edited in the studio since' : g.same ? 'with this design' : g.graphicId ? 'with another design' : 'and not in your library'}`,
       blocked: `there already${layer}, cannot be updated: ${g.reason ?? ''}`,
     }[g.action];
     lines.push(`- "${g.name}": ${says}`);

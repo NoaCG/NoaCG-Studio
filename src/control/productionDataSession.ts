@@ -160,6 +160,8 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   /** What was last put on the wire, per graphic per field: the dispatch's baseline. Nothing renders
    *  from it, so it is held here and not in the part. */
   let lastResolved: ResolvedValues = {};
+  /** The seed the baseline was taken from without sending it (`startsFrom`). */
+  let unsentSeed: JsonObject | null = null;
   /** Paths the published row refused as unbound, each until when it is left out of source writes:
    *  a field connected after publishing reaches the row at the next publish (C2 writes it at once),
    *  and a republish keeps the slug, so the memory lapses by itself rather than waiting for a mode
@@ -602,6 +604,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // resolved, nothing may dispatch the local tree to air. A published production opened cold
       // would otherwise spend a moment believing it was offline and push the last LOCAL tree.
       lastResolved = {};
+      unsentSeed = null;
       unbound = new Map();
       noted = new Set();
       if (heldEdits.length > 0) io.note('Production data not saved: the production changed before its data key was read.');
@@ -836,8 +839,12 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       if (dataKey !== null) return;
       if (io.startsFrom?.(tree)) {
         lastResolved = resolved;
+        unsentSeed = tree;
         return;
       }
+      // The same values written on purpose (Reset to seed) are sent, since the seed itself was not.
+      if (unsentSeed && JSON.stringify(tree) === JSON.stringify(unsentSeed)) lastResolved = {};
+      unsentSeed = null;
       const changes = diffResolved(lastResolved, resolved);
       const graphics = Object.keys(changes);
       if (graphics.length === 0) return;

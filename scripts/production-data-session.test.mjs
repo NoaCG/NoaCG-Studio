@@ -129,6 +129,14 @@ test('unpublished: a seed nobody has changed yet is held and never sent; a chang
   t.data.setLiveData({ home: 4, away: 2 });
   dispatchNow(t, both);
   assert.deepEqual(t.sent, [{ label: 'Data', batches: [[{ graphic: 'bug', msg: { t: 'update', data: { f1: '4' } } }]] }]);
+
+  const reset = setup({ local: { 'prod-1': seed } });
+  reset.io.startsFrom = (tree) => tree === seed;
+  reset.data.published(null);
+  dispatchNow(reset, both);
+  reset.data.setLiveData({ ...seed });
+  dispatchNow(reset, both);
+  assert.deepEqual(reset.sent.map((s) => s.batches[0][0].msg.data), [{ f1: '3', f2: '2' }], 'Reset to seed sends them all');
 });
 
 test('unpublished: the local tree seeds, its changes dispatch once each, and only the changes', () => {
