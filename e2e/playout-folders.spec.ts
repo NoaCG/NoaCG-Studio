@@ -587,7 +587,8 @@ test('OBS scenes: a graphic added to a second scene becomes its copy, Take and O
   await expect(row('Hairline copy')).not.toHaveClass(/up-here/);
   await expect(row('Hairline')).toHaveClass(/up-here/);
 
-  // All out clears the hand-taken cue only: on stays on, out stays out (C9).
+  // All out clears the hand-taken cue only: on stays on, out stays out (C9). The button says so.
+  await expect(page.getByTestId('verb-out-all')).toHaveAttribute('title', /except the scenes’ graphics/);
   await take('Hand');
   await page.getByTestId('verb-out-all').click();
   await expect(row('Hand')).not.toHaveClass(/up-here/);

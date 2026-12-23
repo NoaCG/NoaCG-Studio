@@ -5875,6 +5875,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         onStopSending={stopEverySend}
         onAllOut={() => void outAll()}
         allOutEnabled={view.allOutEnabled}
+        allOutKeeps={sceneGraphicNames(show).size > 0}
         clearing={clearing}
         productionHref={routeHash({ view: 'production', id: show.id })}
       />,

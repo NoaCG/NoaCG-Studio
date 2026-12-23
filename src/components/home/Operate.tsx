@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { ShowCue } from '../../model/shows';
+import { allOutTitle } from '../../control/allOut';
 import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
 import { liveArm, type ReadyView } from '../../control/sceneReady';
 import type { RundownRun, SceneBeside } from '../../control/operate';
@@ -15,7 +16,7 @@ import './Operate.css';
  * rundown on the right. Props only: the page hands it what it shows and its own verbs, so nothing here
  * decides what airs. Preparing the show stays on the production page.
  */
-export default function Operate({ name, published, connection, monitors, text, scene, rundown, jump, cues, cueOnAir, takeRefusal, presses, onPress, selected, onSelect, ready, onReady, now, note, stillSending, onStopSending, onAllOut, allOutEnabled, clearing, productionHref }: {
+export default function Operate({ name, published, connection, monitors, text, scene, rundown, jump, cues, cueOnAir, takeRefusal, presses, onPress, selected, onSelect, ready, onReady, now, note, stillSending, onStopSending, onAllOut, allOutEnabled, allOutKeeps, clearing, productionHref }: {
   name: string;
   published: boolean;
   /** Why the page may not be showing what is on air, or null while it follows it. */
@@ -45,6 +46,8 @@ export default function Operate({ name, published, connection, monitors, text, s
   onStopSending: () => void;
   onAllOut: () => void;
   allOutEnabled: boolean;
+  /** The production has scene graphics, which All out leaves on. */
+  allOutKeeps: boolean;
   clearing: boolean;
   productionHref: string;
 }) {
@@ -79,7 +82,7 @@ export default function Operate({ name, published, connection, monitors, text, s
           <button type="button" onClick={onStopSending} data-testid="stop-sending">Stop sending</button>
         )}
         <a className="operate-link" href={productionHref} data-testid="operate-production">Production page</a>
-        <button type="button" className="pd-allout" onClick={onAllOut} disabled={!allOutEnabled} title="Play every live layer off and clear the frame" data-testid="verb-out-all">
+        <button type="button" className="pd-allout" onClick={onAllOut} disabled={!allOutEnabled} title={allOutTitle(allOutKeeps)} data-testid="verb-out-all">
           {clearing ? 'Clearing…' : '■ All out'}
         </button>
       </header>
