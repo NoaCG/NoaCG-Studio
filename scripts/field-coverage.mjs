@@ -23,6 +23,7 @@ import { chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { devPort } from './dev-port.mjs';
 import { applyOnly, parseOnly, scopeNote } from './catalog-scope.mjs';
+import { everyFramePainted, installPaintProbe } from './frame-paint.mjs';
 import { measured } from './measured.mjs';
 
 /**
@@ -92,6 +93,7 @@ await page.evaluate(async () => {
   window.__wiz = await import('/src/model/wizard.ts');
   window.__types = await import('/src/model/types.ts');
 });
+await installPaintProbe(page);
 
 const allTargets = (
   await page.evaluate(
@@ -200,7 +202,9 @@ await page.evaluate(() => {
     }
     await new Promise((r) => setTimeout(r, 2400));
 
-    // Snapshot BEFORE.
+    // Snapshot BEFORE. Both snapshots are compared, so a frame blank at either one shows no stuck
+    // string: what each frame painted is counted at both, and the smaller count is the reading.
+    const drawnBefore = frames.map(({ f }) => window.__paintedIn(f.contentWindow));
     const before = frames.map(({ f }) => {
       try {
         return window.__strings(f.contentDocument, f.contentWindow);
@@ -240,6 +244,7 @@ await page.evaluate(() => {
       const out = { id, err: f.dataset.err || null, drive: drives[k], stuck: [], measured: (before[k] || []).length };
       try {
         const after = window.__strings(f.contentDocument, f.contentWindow);
+        out.drawn = Math.min(drawnBefore[k], window.__paintedIn(f.contentWindow));
         const wasByPath = new Map((before[k] || []).map((r) => [r.path, r.text]));
         for (const row of after) {
           const prev = wasByPath.get(row.path);
@@ -263,8 +268,8 @@ for (let i = 0; i < targets.length; i += 8) {
   res.forEach((r, k) => rows.push({ ...slice[k], ...r }));
 }
 await browser.close();
-// Every frame rendering blank without throwing would leave no string unmoved and print PASS, so
-// the gate says how many visible strings it actually compared.
+// How many visible strings the gate actually compared. `everyFramePainted` below asks each frame
+// whether it was blank; this catches a reader that found no string in frames that painted.
 measured(rows.reduce((n, r) => n + r.measured, 0), 'visible strings');
 
 // Classify: the deliberate exceptions vs the real findings.
@@ -324,6 +329,7 @@ if (errored.length) {
   console.log('');
 }
 if (!bad.length) {
+  everyFramePainted(rows);
   console.log('PASS — every meaningful visible string moved when its fields were driven.\n');
   process.exit(errored.length ? 1 : 0);
 }
@@ -338,4 +344,7 @@ console.log('\n  By variant:');
 for (const r of bad) {
   console.log(`  ${r.id.padEnd(9)} ${r.cat.padEnd(16)} ${r.stuck.length} string(s): ${r.stuck.map((h) => JSON.stringify(h.text)).slice(0, 4).join(' ')}`);
 }
+// A blank frame has no findings, which is what a clean design reads as, so it is not a pass. Asked
+// last on every way out, so one blank frame does not hide what the others showed.
+everyFramePainted(rows);
 process.exit(1);
