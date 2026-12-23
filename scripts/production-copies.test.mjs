@@ -199,3 +199,18 @@ test('a never-published production takes the library\'s current design once, and
     assert.deepEqual(await store.adoptionPlan(read(store, show.id), store.loadGraphics(), null, store.copyDigest), {});
   });
 });
+
+test('an OGraf cue publishes with the name of its place, and no server address, target or manifest (#790)', async () => {
+  await withStore(async (store) => {
+    const show = store.createShowNamed('P');
+    const manifest = { id: 'strap', name: 'Strap', main: 'm.mjs', description: 'only-in-the-manifest', supportsRealTime: true, stepCount: 1 };
+    const place = { rendererId: 'renderer-secret', renderTarget: { layerId: 'target-secret' }, rendererName: 'Studio A', targetName: 'Layer 2' };
+    globalThis.localStorage.setItem('spx-gfx-playout', JSON.stringify({ agentUrl: 'http://127.0.0.1:7357', ograf: { baseUrl: 'http://gfx-secret:8080' } }));
+    assert.equal(store.addOgrafGraphic(show.id, { id: 'strap', name: 'Strap', manifest, place }).error, null);
+    const payload = await store.buildOutputPayload(read(store, show.id), []);
+    assert.equal(payload.playoutCues.length, 1);
+    assert.equal(payload.playoutCues[0].adapter, 'ograf');
+    assert.equal(payload.playoutCues[0].address, 'Studio A · Layer 2');
+    assert.doesNotMatch(JSON.stringify(payload), /secret|only-in-the-manifest/);
+  });
+});

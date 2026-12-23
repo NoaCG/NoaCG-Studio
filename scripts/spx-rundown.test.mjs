@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { SPX_RUNDOWN_NAME, spxProfileJson, spxRundownJson } = await import('../src/export/spxProject.ts');
+const { SPX_RUNDOWN_NAME, spxProfileJson, spxProjectReadmeMd, spxRundownJson } = await import('../src/export/spxProject.ts');
 
 // One item of the sample rundown SPX 1.4.1 ships (DATAROOT/MyFirstProject/data/MyFirstRundown.json,
 // SPX-GC v.1.4.1, MIT), as it stood on disk after SPX had opened it.
@@ -138,4 +138,11 @@ test('a checkbox is written "1" or "0", the values SPX\'s controller ticks and s
 
 test('a template without fields gets the instruction row SPX\'s import gives it', () => {
   assert.deepEqual(rundown.templates[3].DataFields, [{ ftype: 'instruction', value: 'No editable fields' }]);
+});
+
+test('the README says which cues SPX does not get, a clip and an OGraf graphic apart (#790)', () => {
+  const said = spxProjectReadmeMd('my_show', 3, 1, 2);
+  assert.match(said, /2 cues of this production play a graphic on an OGraf server/);
+  assert.match(said, /1 cue/);
+  assert.doesNotMatch(spxProjectReadmeMd('my_show', 3, 1), /OGraf server/);
 });

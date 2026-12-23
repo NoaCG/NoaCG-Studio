@@ -252,6 +252,10 @@ function rig({ settings = SETTINGS, items = [vt('clip', { frames: 250, fps: 25, 
       calls.push('obs ' + scene);
       return browser.obs?.(scene) ?? { result: OK };
     },
+    readOgrafPlaces: async (_settings, server, slots) => {
+      calls.push('ograf ' + server + ' ' + slots.length);
+      return { result: OK, reply: await browser.ograf(server, slots) };
+    },
     every: (ms, run) => {
       const e = { ms, run, live: true };
       everys.push(e);
@@ -634,6 +638,40 @@ test('OBS cues are read back whichever server is on, with no status needed, and 
   t.watch.wake();
   await settle();
   assert.deepEqual(t.take(), []);
+});
+
+test('OGraf places are read back beside any server, 50 at a time, and stop with the watch (#790)', async () => {
+  const server = 'http://gfx:8080';
+  const up = { value: true };
+  const browser = newBrowser();
+  const cueId = 'ograf:' + JSON.stringify(['show-1', 'c1', 'g0']);
+  browser.ograf = (at, slots) => ({ server: at, slots, session: 'b1', places: slots.map((slot) => ({ slot, read: true, ...(up.value && slot.renderTarget.layerId === '0' ? { instance: 'i1', cueId } : {}) })) });
+  const items = Array.from({ length: 51 }, (_, i) => ({ id: `g${i}`, adapter: 'ograf', kind: 'template', name: `g${i}`, layer: -1, ograf: { rendererId: 'r', renderTarget: { layerId: String(i) }, manifest: {} } }));
+  const t = rig({ browser, items, settings: { ...SETTINGS, ograf: { baseUrl: server } } });
+  t.rundown.cues[0].source = 'ograf';
+  t.update({ target: null, casparOn: false, serverFiles: null });
+  await settle();
+  assert.deepEqual(t.take().filter((c) => /^(ograf|state|list)/.test(c)), [`ograf ${server} 50`, `ograf ${server} 1`]);
+  assert.equal(t.serverPlayout.ownership.get().onAir.g0?.cueId, 'c1');
+  assert.deepEqual(Object.keys(t.serverPlayout.ownership.get().onAir), ['g0']);
+
+  up.value = false;
+  t.watch.wake();
+  await settle();
+  assert.deepEqual(t.serverPlayout.ownership.get().onAir, {});
+
+  t.watch.stop();
+  t.take();
+  t.watch.wake();
+  await settle();
+  assert.deepEqual(t.take(), []);
+
+  // With no server set up here, or no OGraf cue, nothing asks.
+  for (const other of [rig({ browser, items }), rig({ browser, settings: { ...SETTINGS, ograf: { baseUrl: server } } })]) {
+    other.update({ target: null, casparOn: false, serverFiles: null });
+    await settle();
+    assert.deepEqual(other.take().filter((c) => c.startsWith('ograf')), []);
+  }
 });
 
 test('stop leaves no subscription, interval, listener or state poll live', async () => {

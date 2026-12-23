@@ -7,7 +7,7 @@
 import type { PlayoutItem, ShowCue } from '../model/shows';
 import type { PlayoutSettings } from './playoutLink';
 import type { OgrafSlot } from './playoutProtocol';
-import type { ServerLive, ServerOnAir } from './serverPlayout';
+import type { ServerLive } from './serverPlayout';
 import type { ServerOwnership } from './serverState';
 import { isServerCue } from '../model/controlCue.ts';
 import { completePlace, isOgrafItem, ografDeclared, ografPlaceName, ografPlaceOf, ografStartValues, ografStepCount } from '../model/ografItem.ts';
@@ -209,9 +209,6 @@ export function ografPlacesToRead(own: Pick<ServerOwnership, 'onAir' | 'ograf'>,
   for (const place of Object.values(own.ograf ?? {})) if (mayHold(place, now)) add(place.server, place.slot);
   return [...found.values()];
 }
-
-/** Whether THIS cue is, or may be, what an OGraf item has up. */
-export const ografAlso = (onAir: ServerOnAir, itemId: string, cueId: string): boolean => !!onAir[itemId]?.ograf?.also?.includes(cueId);
 
 const ownAnswer = (item: Pick<PlayoutItem, 'adapter'> | null | undefined) => item?.adapter === 'obs' || item?.adapter === 'ograf';
 

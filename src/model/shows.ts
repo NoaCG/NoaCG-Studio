@@ -78,7 +78,7 @@ import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
-import { completePlace, cueSourceOf, isOgrafCue, isOgrafItem, ografCarried, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
+import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, ografCarried, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
  * One prepared, orderable data row of a production — "what airs next", not a graphic.
@@ -1891,7 +1891,7 @@ export function addOgrafGraphic(
     const there = show.playoutItems?.find((i) => isOgrafItem(i) && i.name === graphic.id);
     const item: PlayoutItem = there
       ? { ...there, ograf: { ...there.ograf, manifest: graphic.manifest } }
-      : { id: itemId, adapter: 'ograf', kind: 'template', name: graphic.id, layer: 0, ograf: { ...graphic.place, manifest: graphic.manifest } };
+      : { id: itemId, adapter: 'ograf', kind: 'template', name: graphic.id, layer: OGRAF_NO_LAYER, ograf: { ...graphic.place, manifest: graphic.manifest } };
     const typed = there ? carriedCues(show, item) : new Map<string, TypedValues | null>();
     return { item, typed: typed.set(cueId, ografStartValues(item)) };
   }, (show, { item, typed }) => {

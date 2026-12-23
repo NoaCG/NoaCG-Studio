@@ -28,6 +28,11 @@ export interface OgrafItemData extends Partial<OgrafPlace> {
 
 type ItemLike = { id?: string; adapter?: string; ograf?: OgrafItemData };
 
+/** `PlayoutItem.layer` on an OGraf item, which plays on no CasparCG layer. A page from before OGraf
+ *  cues reads the item as CasparCG's, and its All out stops what it cannot name on a layer the rundown
+ *  uses: on 0, a layer CasparCG has, that would be another operator's clip. No server has this one. */
+export const OGRAF_NO_LAYER = -1;
+
 /** The largest manifest a production keeps. */
 export const OGRAF_MANIFEST_MAX_BYTES = 64 * 1024;
 

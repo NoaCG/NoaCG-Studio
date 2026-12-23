@@ -155,7 +155,7 @@ All additive, protocol version 2, under one feature word, `ograf-cues`:
 ## Records and older pages
 
 - `PlayoutItem.adapter` gains `'ograf'`, with `ograf: { rendererId, renderTarget, rendererName,
-  targetName, manifest }`, `kind: 'template'`, `name` the graphic's id and `layer: 0`. The names are
+  targetName, manifest }`, `kind: 'template'`, `name` the graphic's id and `layer: -1`, a layer no CasparCG has, since a page from before these cues reads the item as CasparCG's and its All out would clear another operator's clip on a real one. The names are
   what the row shows when the server is away.
 - The cue is saved with `source: 'ograf'`, and `cueKind` reads it as a server cue. **Older pages need
   no waiting time**: since 2026-11-20 every build reads a `source` it does not know as a cue it cannot
