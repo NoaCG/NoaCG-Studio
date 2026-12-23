@@ -422,7 +422,7 @@ begin
       exception when check_violation then
         v_said := sqlerrm;
       end;
-      if v_said <> case when v_case = 'again' then 'your upvote is already in' else 'that question has closed' end then
+      if v_said <> (case when v_case = 'again' then 'your upvote is already in' else 'that question has closed' end) then
         raise exception '0173 self-check failed: upvote case %: %', v_case, v_said;
       end if;
       if v_case = 'hidden' then
