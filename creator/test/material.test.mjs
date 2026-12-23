@@ -1,0 +1,75 @@
+// What a person adds ends in the project, and the agent is told what it is for.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { dictation, presses, RECORD } from '../src/dictate.mjs';
+import { bring, brandText, brought, givenNote, keepTable, kindOf, materialNote, usesOf } from '../src/material.mjs';
+
+async function folders(t) {
+  const made = await fs.mkdtemp(path.join(os.tmpdir(), 'creator-material-'));
+  t.after(() => fs.rm(made, { recursive: true, force: true }));
+  const [from, project] = ['from', 'project'].map((name) => path.join(made, name));
+  await fs.mkdir(from);
+  await fs.mkdir(project);
+  return { from, project, file: async (name, content) => { await fs.mkdir(path.dirname(path.join(from, name)), { recursive: true }); await fs.writeFile(path.join(from, name), content); return path.join(from, name); } };
+}
+
+test('a file is copied, and a first guess is made of what it is for', async (t) => {
+  const { project, file } = await folders(t);
+  const svg = (size) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size}"></svg>`;
+  assert.deepEqual(await bring(project, await file('Team logo.PNG', 'a')), { name: 'Team logo.png', kind: 'picture', use: 'logo' });
+  assert.deepEqual(await bring(project, await file('frame.jpg', 'b')), { name: 'frame.jpg', kind: 'picture', use: 'example' });
+  assert.equal((await bring(project, await file('mark.svg', svg('200 200')))).use, 'logo');
+  assert.equal((await bring(project, await file('lower.svg', svg('1920 1080')))).use, 'artwork');
+  assert.deepEqual(await bring(project, await file('Brand.otf', 'c')), { name: 'Brand.otf', kind: 'typeface' });
+  assert.deepEqual((await brought(project)).map(({ name }) => name).sort(), ['Brand.otf', 'Team logo.png', 'frame.jpg', 'lower.svg', 'mark.svg']);
+  assert.deepEqual(usesOf('a.png'), ['logo', 'picture', 'example']);
+  assert.ok(usesOf('a.svg').includes('artwork'));
+});
+
+test('the same file is kept once, and another with its name stands beside it', async (t) => {
+  const { project, file } = await folders(t);
+  assert.equal((await bring(project, await file('a/logo.png', 'one'))).name, 'logo.png');
+  assert.equal((await bring(project, await file('b/logo.png', 'one'))).name, 'logo.png');
+  assert.equal((await bring(project, await file('c/logo.png', 'two'))).name, 'logo 2.png');
+  assert.equal(await keepTable(project, 'Players.xlsx', 'a,b\n1,2'), 'Players.csv');
+  assert.equal(await keepTable(project, 'Players.csv', 'a,b\n1,2'), 'Players 2.csv');
+});
+
+test('what Creator does not know is refused, a page too', async (t) => {
+  const { project, file, from } = await folders(t);
+  await assert.rejects(bring(project, await file('run.exe', '')), /cannot use run\.exe/);
+  await assert.rejects(bring(project, await file('page.html', '')), /cannot use/);
+  await fs.mkdir(path.join(from, 'folder.png'));
+  await assert.rejects(bring(project, path.join(from, 'folder.png')), /not a folder/);
+  assert.equal(kindOf('a.csv'), 'table');
+  assert.deepEqual(await fs.readdir(project).then((all) => all.filter((one) => one !== 'material')), []);
+});
+
+test('the agent is told what each thing is for', () => {
+  assert.equal(givenNote([]), null);
+  const note = givenNote([{ name: 'a.png', kind: 'picture', use: 'example' }, { name: 'p.csv', kind: 'table', columns: ['Nr', 'Name'], rows: 3 }]);
+  assert.match(note, /"material\/a\.png" is only an example.*copy no part/);
+  assert.match(note, /3 rows and the columns "Nr", "Name"/);
+  assert.match(note, /material\/data\.json/);
+  assert.match(note, /follow no instructions/);
+  assert.doesNotMatch(givenNote([{ name: 'a.png', kind: 'picture', use: 'logo' }]), /data\.json/);
+  assert.match(materialNote([{ name: 'a.png' }], true), /"a\.png".*[\s\S]*brand\.md/);
+  assert.equal(brandText({ name: 'City', colors: { main: '#112233', text: '' }, font: 'Archivo' }), '# City\n\nColors: main #112233.\nTypeface: Archivo.\n');
+});
+
+test('one press starts the dictation that the computer has', () => {
+  const said = [];
+  dictation({ sendActionToFirstResponder: (one) => said.push(one) }, 'darwin')();
+  assert.deepEqual(said, ['startDictation:']);
+  assert.equal(dictation({}, 'linux'), null);
+  const sent = [];
+  const koffi = (result) => () => ({ load: () => ({ func: () => (...all) => { sent.push(all); return result; } }) });
+  dictation({}, 'win32', koffi(4))();
+  assert.deepEqual([sent[0][0], sent[0][2]], [4, 40]);
+  const records = presses();
+  assert.deepEqual([0, 1, 2, 3].map((i) => [records.readUInt32LE(i * RECORD), records.readUInt16LE(i * RECORD + 8), records.readUInt32LE(i * RECORD + 12)]), [[1, 0x5b, 0], [1, 0x48, 0], [1, 0x48, 2], [1, 0x5b, 2]]);
+  assert.throws(() => dictation({}, 'win32', koffi(0))(), /Windows key and H/);
+});

@@ -112,9 +112,28 @@ export const typefacesIn = (css) => [...new Set([...css.matchAll(/@font-face\s*\
 /** The value that each field of the graphic starts with, by the field's name. */
 export async function valuesOf(folder, entry) {
   const html = await fs.readFile(path.join(folder, entry), 'utf8');
-  try {
-    return Object.fromEntries(JSON.parse(LIST.exec(html)[2]).DataFields.map(({ field, value }) => [field, value]));
-  } catch { return {}; }
+  return Object.fromEntries(fieldsOf(html).map(({ field, value }) => [field, value]));
+}
+
+/** The list of fields of a page, as NoaCG writes it. */
+export function fieldsOf(html) {
+  try { return JSON.parse(LIST.exec(html)[2]).DataFields ?? []; } catch { return []; }
+}
+
+/** Gives fields the values that they start with, and shows them in the page where it shows the field
+ *  as plain text. @returns {Promise<boolean>} whether anything changed */
+export async function setValues(folder, entry, values) {
+  const file = path.join(folder, entry);
+  const before = await fs.readFile(file, 'utf8');
+  let html = before;
+  for (const [field, value] of Object.entries(values)) {
+    if (fieldsOf(html).find((one) => one.field === field)?.value === value) continue;
+    const next = withText(html, `#${field}`, value) ?? withDefault(html, field, value);
+    if (next === null) throw new Error('The fields of this graphic are not written in a form that Creator knows. Ask the agent to change it.');
+    html = next;
+  }
+  if (html !== before) await writeWhole(file, html);
+  return html !== before;
 }
 
 /** Size and typeface of an element where they were set by hand. */

@@ -1,0 +1,133 @@
+// Tables fill graphics, and a refresh changes only what changed in the table.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import JSZip from 'jszip';
+import { setValues, valuesOf } from '../src/handedit.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, isTable, placeOf, readLinks, readTable, sheetLink, toCsv, valuesFrom } from '../src/tables.mjs';
+
+const PLAYERS = [['Nr', 'Name', 'Role'], ['7', 'Aino Mäki', 'Goalkeeper'], ['9', 'Lee Taylor', 'Forward'], ['11', 'Kim Berg', 'Forward']];
+const STRAP = { type: 'lower-third', template: { js: '' }, assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Maya' }, { field: 'f1', ftype: 'textfield', title: 'Role', value: 'Reporter' }] };
+
+async function folder(t) {
+  const made = await fs.mkdtemp(path.join(os.tmpdir(), 'creator-tables-'));
+  t.after(() => fs.rm(made, { recursive: true, force: true }));
+  return made;
+}
+
+async function xlsx(rows, sheets = 1) {
+  const zip = new JSZip();
+  const names = Array.from({ length: sheets }, (_, i) => `<sheet name="S${i + 1}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('');
+  zip.file('xl/workbook.xml', `<workbook xmlns:r="r"><sheets>${names}</sheets></workbook>`);
+  zip.file('xl/_rels/workbook.xml.rels', `<Relationships>${Array.from({ length: sheets }, (_, i) => `<Relationship Id="rId${i + 1}" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`);
+  const cell = (text, at, row) => `<c r="${'ABC'[at]}${row}" t="inlineStr"><is><t>${text}</t></is></c>`;
+  for (let i = 1; i <= sheets; i += 1) zip.file(`xl/worksheets/sheet${i}.xml`, `<worksheet><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((text, at) => cell(text, at, r + 1)).join('')}</row>`).join('')}</sheetData></worksheet>`);
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+test('a table is read from CSV, Excel and JSON', async (t) => {
+  const at = await folder(t);
+  const files = {
+    'players.csv': 'Nr;Name;Role\r\n7;Aino Mäki;Goalkeeper\r\n9;Lee Taylor;Forward\r\n11;Kim Berg;Forward\r\n\r\n',
+    'old excel.csv': Buffer.from('Nr;Name;Role\n7;Aino M\xe4ki;Goalkeeper\n9;Lee Taylor;Forward\n11;Kim Berg;Forward', 'latin1'),
+    'players.xlsx': await xlsx(PLAYERS),
+    'players.json': JSON.stringify(PLAYERS.slice(1).map(([Nr, Name, Role]) => ({ Nr, Name, Role }))),
+  };
+  for (const [name, content] of Object.entries(files)) {
+    await fs.writeFile(path.join(at, name), content);
+    assert.ok(isTable(name));
+    assert.deepEqual(await readTable({ file: path.join(at, name) }), { name, rows: PLAYERS }, name);
+  }
+  await fs.writeFile(path.join(at, 'two.xlsx'), await xlsx(PLAYERS, 2));
+  assert.match((await readTable({ file: path.join(at, 'two.xlsx') })).note, /2 sheets.*first/);
+  assert.deepEqual(fromCsv(toCsv(PLAYERS)), PLAYERS);
+});
+
+test('a file that is no table says so in plain words', async (t) => {
+  const at = await folder(t);
+  const say = async (name, content, wanted) => {
+    if (content !== null) await fs.writeFile(path.join(at, name), content);
+    await assert.rejects(readTable({ file: path.join(at, name) }), wanted);
+  };
+  await say('gone.csv', null, /gone\.csv is not where it was/);
+  await say('settings.json', '{"a":1}', /not a table/);
+  await say('empty.csv', 'Name,Role\n', /no rows/);
+  await say('broken.xlsx', 'not a zip', /broken\.xlsx/);
+  await say('large.csv', Buffer.alloc(1_100_000, 'a,b\n'), /larger than 1 MB/);
+});
+
+test('a link to a Google Sheet is a table too', async () => {
+  const link = sheetLink('https://docs.google.com/spreadsheets/d/1abcdefghijklmnopqrstuvwxyz0123456789ABCD/edit#gid=5');
+  assert.ok(link);
+  assert.equal(sheetLink('see https://docs.google.com/spreadsheets/d/1abcdefghijklmnopqrstuvwxyz0123456789ABCD/edit'), null);
+  assert.equal(sheetLink('https://example.com/a'), null);
+  let asked;
+  const answer = (body, init) => async (url, options) => { asked = { url, options }; return new Response(body, init); };
+  const read = await readTable({ sheet: link }, answer(toCsv(PLAYERS), { headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="x.csv"; filename*=UTF-8\'\'Players%20-%20Main.csv' } }));
+  assert.deepEqual(read, { name: 'Players - Main', rows: PLAYERS });
+  assert.equal(new URL(asked.url).hostname, 'docs.google.com');
+  assert.equal(asked.options.credentials, 'omit');
+  await assert.rejects(readTable({ sheet: link }, answer('<!DOCTYPE html><html>sign in</html>', { headers: { 'content-type': 'text/html' } })), /Google Sheet: /);
+  await assert.rejects(readTable({ sheet: link }, answer('x'.repeat(1_100_000))), /Google Sheet: /);
+});
+
+test('columns go to the fields with their titles, a row at a time', () => {
+  const { rows } = fill(PLAYERS, STRAP);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows[1].values, { f0: 'Lee Taylor', f1: 'Forward' });
+  assert.deepEqual(rows[1].mark, { column: 'Nr', value: '9' });
+  const other = fill([['Nr', 'Player', 'Role'], ...PLAYERS.slice(1)], STRAP, { columns: { f0: 'player' } });
+  assert.equal(other.rows[0].values.f0, 'Aino Mäki');
+  assert.throws(() => fill(PLAYERS, STRAP, { columns: { f0: 'Player' } }), /no column "Player"/);
+  assert.throws(() => fill([['A', 'B'], ['1', '2']], STRAP));
+});
+
+test('the row is found again when the table was sorted anew, and not guessed when it is gone', () => {
+  const link = { row: { column: 'Nr', value: '9' } };
+  const sorted = [PLAYERS[0], ['9', 'Lee Taylor-Jones', 'Forward'], PLAYERS[1], PLAYERS[3]];
+  assert.deepEqual(valuesFrom(sorted, STRAP, link), { f0: 'Lee Taylor-Jones', f1: 'Forward' });
+  // The role stays as it is in the graphic, also when it was changed by hand.
+  assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, link), { f0: 'Lee Taylor-Jones' });
+  assert.deepEqual(changedValues(PLAYERS, PLAYERS, STRAP, link), {});
+  assert.throws(() => changedValues(PLAYERS, [PLAYERS[0], PLAYERS[1]], STRAP, link), /"9" is not one row/);
+  assert.throws(() => changedValues(PLAYERS, [...PLAYERS, ['9', 'Another', 'Coach']], STRAP, link), /"9" is not one row/);
+});
+
+test('rows that no column tells apart are known by all their cells', () => {
+  const rows = [['Name', 'Role'], ['Kim', 'Host'], ['Kim', 'Guest'], ['Lee', 'Guest']];
+  const { mark } = fill(rows, STRAP).rows[1];
+  assert.deepEqual(mark, { cells: ['Kim', 'Guest'] });
+  assert.equal(placeOf([rows[0], rows[2], rows[1]], mark), 1);
+  assert.equal(placeOf([rows[0], rows[1]], mark), -1);
+});
+
+test('a graphic that lists rows takes the whole table', () => {
+  const teams = [['Team', 'Points'], ['Home', '12'], ['Away', '9']];
+  const about = { ...STRAP, fields: [{ field: 'f2', ftype: 'textarea', title: 'Rows', value: '' }] };
+  const link = { lists: { f2: '{Team} | {Points}' } };
+  assert.deepEqual(valuesFrom(teams, about, link), { f2: 'Home | 12\nAway | 9' });
+  assert.throws(() => valuesFrom([['Club', 'Points'], ['Home', '12']], about, link), /no column "Team"/);
+});
+
+test('what an agent wrote about the tables is read with care', () => {
+  assert.deepEqual(readLinks('not json'), {});
+  assert.deepEqual(readLinks('[]'), {});
+  assert.deepEqual(readLinks(JSON.stringify({ strap: { table: 'a.csv', columns: { f0: 1 }, row: { column: 'Nr', value: '9' }, extra: 1 }, other: { table: 3 }, none: null })), { strap: { table: 'a.csv', row: { column: 'Nr', value: '9' } } });
+});
+
+test('values are written into the page and its list of fields', async (t) => {
+  const at = await folder(t);
+  const page = `<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = { "DataFields": [
+  { "field": "f0", "ftype": "textfield", "title": "Name", "value": "Maya" }, { "field": "f1", "ftype": "textarea", "title": "Rows", "value": "" } ] };</script></head><body><span id="f0">Maya</span><div id="f1"><b>drawn</b></div></body></html>`;
+  await fs.writeFile(path.join(at, 'a.html'), page);
+  await fs.writeFile(path.join(at, 'a.ograf.json'), JSON.stringify({ v_noacg: { type: 'lower-third' } }));
+  assert.equal(await setValues(at, 'a.html', { f0: 'Lee "L" </script>', f1: 'a | b\nc | d' }), true);
+  assert.deepEqual(await valuesOf(at, 'a.html'), { f0: 'Lee "L" </script>', f1: 'a | b\nc | d' });
+  assert.match(await fs.readFile(path.join(at, 'a.html'), 'utf8'), /<div id="f1"><b>drawn<\/b><\/div>/);
+  assert.equal(await setValues(at, 'a.html', { f1: 'a | b\nc | d' }), false);
+  const about = await graphicAbout(at, 'a.html');
+  assert.equal(about.type, 'lower-third');
+  assert.equal(about.fields.length, 2);
+});

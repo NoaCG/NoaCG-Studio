@@ -1,0 +1,132 @@
+// Packages and projects from earlier test versions become ordinary graphics of a project.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import JSZip from 'jszip';
+import { freeName, KITS, oldProjects, readPackage, write } from '../src/starts.mjs';
+import { fromCsv } from '../src/tables.mjs';
+
+const PAGE = `<!DOCTYPE html><html><head><script id="spx-template-definition" type="text/javascript">
+window.SPXGCTemplateDefinition = { "description": "Strap", "playlayer": "7", "DataFields": [{ "field": "f0", "ftype": "textfield", "title": "Name", "value": "Maya" }] };
+</script></head><body><span id="f0">Maya</span></body></html>`;
+
+async function folder(t) {
+  const made = await fs.mkdtemp(path.join(os.tmpdir(), 'creator-starts-'));
+  t.after(() => fs.rm(made, { recursive: true, force: true }));
+  return made;
+}
+async function zipped(at, name, files) {
+  const zip = new JSZip();
+  for (const [one, content] of Object.entries(files)) zip.file(one, content);
+  await fs.writeFile(path.join(at, name), await zip.generateAsync({ type: 'nodebuffer' }));
+  return path.join(at, name);
+}
+/** A maker that writes down what it was asked. */
+function pretend(fail) {
+  const asked = [];
+  return { asked, make: async () => ({
+    scaffold: async (one) => { asked.push(one); return { name: one.name, html: PAGE }; },
+    files: async (template) => { asked.push(template); if (template.name === fail) throw new Error('no'); return new Map([['graphic.html', Buffer.from(template.html)]]); },
+    close: () => asked.push('closed'),
+  }) };
+}
+
+test('a package with a page is taken as it is, without its outer folder', async (t) => {
+  const at = await folder(t);
+  const file = await zipped(at, 'Strap.zip', { 'my_strap/my_strap.html': PAGE, 'my_strap/controlpanel.html': '<p>', 'my_strap/css/template.css': 'a{}', 'my_strap/js/template.js': '' });
+  const read = await readPackage(file);
+  assert.equal(read.title, 'Strap');
+  assert.deepEqual(read.graphics.map(({ name }) => name), ['Strap']);
+  const project = await folder(t);
+  assert.deepEqual(await write(project, read.graphics), ['strap']);
+  assert.deepEqual((await fs.readdir(path.join(project, 'strap'))).sort(), ['controlpanel.html', 'css', 'js', 'my_strap.html']);
+  assert.deepEqual(await write(project, read.graphics), ['strap-2'], 'a second one stands beside the first');
+});
+
+test('several graphics in one ZIP stay several', async (t) => {
+  const at = await folder(t);
+  const read = await readPackage(await zipped(at, 'Show.zip', { 'show/Lower third/a.html': PAGE, 'show/Lower third/css/template.css': '', 'show/Bug/b.html': PAGE, 'show/Bug/parts/inner.html': '<p>' }));
+  assert.deepEqual(read.graphics.map(({ name, files }) => [name, [...files.keys()]]), [['Lower third', ['a.html', 'css/template.css']], ['Bug', ['b.html', 'parts/inner.html']]]);
+});
+
+test('what cannot be used says why', async (t) => {
+  const at = await folder(t);
+  await fs.writeFile(path.join(at, 'bad.zip'), 'nothing');
+  await assert.rejects(readPackage(path.join(at, 'bad.zip')), /cannot be opened/);
+  await assert.rejects(readPackage(await zipped(at, 'o.zip', { 'x.ograf.json': '{}', 'x.mjs': '' })), /cannot change it/);
+  await assert.rejects(readPackage(await zipped(at, 'p.zip', { 'x.png': '' })), /no graphic in this ZIP/);
+  await fs.writeFile(path.join(at, 'table.json'), '[{"a":1}]');
+  assert.equal(await readPackage(path.join(at, 'table.json')), null);
+  assert.equal(await readPackage(path.join(at, 'x.png')), null);
+});
+
+test('a package cannot write outside its folder', async (t) => {
+  const project = await folder(t);
+  for (const name of ['../out.html', 'a/../../out.html', '..\\out.html']) {
+    await assert.rejects(write(project, [{ name: 'Bad', files: new Map([['ok.html', Buffer.from('')], [name, Buffer.from('')]]) }]), /outside itself/);
+    assert.deepEqual(await fs.readdir(project), []);
+  }
+  const at = await folder(t);
+  await assert.rejects(readPackage(await zipped(at, 'evil.zip', { 'g/a.html': PAGE, '../../out.html': 'x' })), /outside itself/);
+});
+
+test('a pack goes through NoaCG\'s own maker', async (t) => {
+  const at = await folder(t);
+  await fs.writeFile(path.join(at, 'show.noacgpack.json'), JSON.stringify({ format: 'noacg-pack', version: 3, name: 'Night', cues: [{}], graphics: [{ name: 'Äänestys', type: 'blank', html: PAGE, css: 'a{}', js: '', resolution: { width: 1920, height: 1080 }, fps: 50, assets: [{ path: 'images/a.png', data: 'data:image/png;base64,AAAA' }] }] }));
+  const read = await readPackage(path.join(at, 'show.noacgpack.json'));
+  assert.match(read.note, /rundown/);
+  const { template } = read.graphics[0];
+  assert.deepEqual(template.settings, { description: 'Strap', playlayer: '7' });
+  assert.equal(template.fields[0].title, 'Name');
+  assert.equal(template.fps, 50);
+  const project = await folder(t);
+  const maker = pretend();
+  assert.deepEqual(await write(project, read.graphics, maker), ['aanestys']);
+  assert.equal(maker.asked.at(-1), 'closed');
+});
+
+test('when one of several graphics fails, none is left behind', async (t) => {
+  const project = await folder(t);
+  const maker = pretend('Two');
+  await assert.rejects(write(project, [{ name: 'One', type: 'a', design: 'b' }, { name: 'Two', type: 'a', design: 'c' }], maker), /no/);
+  assert.deepEqual(await fs.readdir(project), []);
+  assert.equal(maker.asked.at(-1), 'closed');
+});
+
+test('a project from an earlier test version opens with its tables, and only its newest state', async (t) => {
+  const store = await folder(t);
+  const id = '0008065d-8af7-42e6-a51c-0da2ff6ffb4e';
+  const old = {
+    id, title: 'Old show', rev: 2, updated: 1798018797281, messages: [],
+    graphics: [{ id: 'g1', kind: 'lower-third', template: { name: 'Strap', type: 'lower-third', html: PAGE, css: '', js: '', fields: [{ field: 'f0', title: 'Name', ftype: 'textfield', value: 'Lee' }], settings: { playlayer: '1' }, assets: [] } }],
+    tables: [{ id: 't', name: 'districts', columns: [{ label: 'ID', key: 'c0' }, { label: 'Who', key: 'c1' }], rows: [{ id: 'r1', values: { c0: 'D1', c1: 'Mira, K' } }, { id: 'r2', values: { c0: 'D2', c1: 'Lee' } }], selected: 'r2', links: [{ graphicId: 'g1', field: 'f0', column: 'c1' }] }],
+  };
+  await fs.mkdir(path.join(store, id));
+  await fs.mkdir(path.join(store, 'something else'));
+  await fs.writeFile(path.join(store, id, '0000000001.json'), JSON.stringify({ ...old, title: 'Before' }));
+  await fs.writeFile(path.join(store, id, '0000000002.json'), JSON.stringify(old));
+  const [found, ...more] = await oldProjects(store);
+  assert.equal(more.length, 0);
+  assert.deepEqual([found.id, found.name, found.opened], [id, 'Old show', new Date(old.updated).toISOString()]);
+  const { title, graphics, tables } = await readPackage(found.file);
+  assert.equal(title, 'Old show');
+  assert.equal(graphics[0].template.settings.playlayer, '1');
+  assert.deepEqual(fromCsv(tables[0].csv), [['ID', 'Who'], ['D1', 'Mira, K'], ['D2', 'Lee']]);
+  assert.deepEqual(tables[0].links, [{ at: 0, columns: { f0: 'Who' }, row: { column: 'ID', value: 'D2' } }]);
+  assert.deepEqual(await oldProjects(path.join(store, 'nothing')), []);
+});
+
+test('folder names are safe on every system', async (t) => {
+  const project = await folder(t);
+  assert.equal(await freeName(project, 'CON'), 'con-graphic');
+  assert.equal(await freeName(project, 'Material'), 'material-graphic');
+  assert.equal(await freeName(project, '日本'), 'graphic');
+  assert.equal(await freeName(project, ' Löylyä & co. '), 'loylya-co');
+});
+
+test('every kit has graphics to start with', () => {
+  assert.ok(KITS.length >= 10);
+  for (const kit of KITS) assert.ok(kit.graphics.length && kit.graphics.some((one) => one.starter) && kit.graphics.every((one) => one.type && one.design && one.name), kit.name);
+});
