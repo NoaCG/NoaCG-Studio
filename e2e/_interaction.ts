@@ -10,7 +10,7 @@ export function questionRow(ws: Page, text: string): Locator {
 }
 
 /** Write a question through "+ Question": the type first, then the words. */
-export async function addQuestion(ws: Page, type: 'open' | 'choice' | 'word' | 'qa', text: string, options: string[] = []): Promise<Locator> {
+export async function addQuestion(ws: Page, type: 'open' | 'choice' | 'word', text: string, options: string[] = []): Promise<Locator> {
   await ws.getByTestId('question-add').click();
   await ws.getByTestId(`question-type-${type}`).click();
   await ws.getByTestId('question-text').fill(text);

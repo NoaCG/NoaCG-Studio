@@ -18,9 +18,8 @@
 /** The types this build can ask. Multiple choice is `choice`; Open lands as a message; Word takes one
  *  short word per phone and makes a word cloud (model/wordCloud.ts); Rating is a vote over numbered
  *  options (docs/work-specs/audience-question-types/spec.md, D2); Quiz is a Multiple choice question with
- *  one correct option that never leaves this record (D3); Questions and answers is an Open question whose
- *  approved messages phones see and upvote (D4). */
-export type QuestionType = 'open' | 'choice' | 'word' | 'rating' | 'quiz' | 'qa';
+ *  one correct option that never leaves this record (D3). */
+export type QuestionType = 'open' | 'choice' | 'word' | 'rating' | 'quiz';
 
 export interface ShowQuestion {
   /** Made once, never reused: the server keys the question's one result by it (R2, R11). */
@@ -51,13 +50,6 @@ export interface ShowQuestion {
   /** Word only: the words the operator hid, by `wordKey` (model/wordCloud.ts). A hidden word stays
    *  in the count but never reaches a cue. Not part of what was asked, so never locked. */
   hidden?: string[];
-  /** Questions and answers only: false takes the upvote off phones and orders the result by `order`
-   *  (owner decision 6). Absent means on; true is never stored. Not part of what was asked, so never
-   *  locked. */
-  upvotes?: false;
-  /** Questions and answers only: the operator's order of the approved questions, by message id. Used
-   *  while `upvotes` is false; one not in it comes after, oldest first (model/questionOrder.ts). */
-  order?: string[];
 }
 
 /** The server's own caps (0035's round guard), so a question never goes live trimmed. */
@@ -187,16 +179,14 @@ export function isQuestionId(id: string): boolean {
  *  vote's own (D2). */
 /** A quiz goes live the same way, WITHOUT its correct option (AC-3): built field by field, so nothing
  *  else on the question can ride along. */
-export function toLive(q: ShowQuestion & { type: QuestionType }): { id: string; type: 'open' | 'choice' | 'word'; text: string; options?: string[]; allowChange?: boolean; upvotes?: boolean } {
-  // Questions and answers go live as an Open question that says whether phones may upvote (0173).
-  if (q.type === 'qa') return { id: q.id, type: 'open', text: q.text, upvotes: q.upvotes !== false };
+export function toLive(q: ShowQuestion & { type: QuestionType }): { id: string; type: 'open' | 'choice' | 'word'; text: string; options?: string[]; allowChange?: boolean } {
   return isVoteType(q.type)
     ? { id: q.id, type: 'choice', text: q.text, options: voteOptions(q), allowChange: q.allowChange !== false }
     : { id: q.id, type: q.type, text: q.text };
 }
 
 export function isKnownType(type: string): type is QuestionType {
-  return type === 'open' || type === 'choice' || type === 'word' || type === 'rating' || type === 'quiz' || type === 'qa';
+  return type === 'open' || type === 'choice' || type === 'word' || type === 'rating' || type === 'quiz';
 }
 
 /** One option as the server takes it: trimmed and capped. */
@@ -293,7 +283,7 @@ export function readQuestions(raw: unknown): ShowQuestion[] {
     // Additive optional fields a newer build stored stay on the question (the spread), so a list
     // edit here never drops them.
     const options = Array.isArray(q.options) ? q.options.filter((o): o is string => typeof o === 'string') : [];
-    const { options: _options, hidden: _hidden, allowChange: _allowChange, scale: _scale, low: _low, high: _high, correct: _correct, revealed: _revealed, upvotes: _upvotes, order: _order, ...rest } = q;
+    const { options: _options, hidden: _hidden, allowChange: _allowChange, scale: _scale, low: _low, high: _high, correct: _correct, revealed: _revealed, ...rest } = q;
     const hidden = Array.isArray(q.hidden) ? [...new Set(q.hidden.filter((w): w is string => typeof w === 'string' && w.length > 0))] : [];
     if (q.type === 'choice') out.push({ ...rest, options, ...(q.allowChange === false ? { allowChange: false } : {}) } as unknown as ShowQuestion);
     else if (q.type === 'quiz') {
@@ -301,10 +291,7 @@ export function readQuestions(raw: unknown): ShowQuestion[] {
       const correct = validCorrect(q.correct, options.length) ? { correct: q.correct as number } : {};
       out.push({ ...rest, options, ...correct, ...(typeof q.revealed === 'string' && q.revealed ? { revealed: q.revealed } : {}), ...(q.allowChange === false ? { allowChange: false } : {}) } as unknown as ShowQuestion);
     } else if (q.type === 'rating') out.push({ ...rest, ...ratingFields(q.scale, q.low, q.high), ...(q.allowChange === false ? { allowChange: false } : {}) } as unknown as ShowQuestion);
-    else if (q.type === 'qa') {
-      const order = Array.isArray(q.order) ? [...new Set(q.order.filter((x): x is string => typeof x === 'string' && x.length > 0))] : [];
-      out.push({ ...rest, ...(q.upvotes === false ? { upvotes: false } : {}), ...(order.length > 0 ? { order } : {}) } as unknown as ShowQuestion);
-    } else if (q.type === 'word' && hidden.length > 0) out.push({ ...rest, hidden } as unknown as ShowQuestion);
+    else if (q.type === 'word' && hidden.length > 0) out.push({ ...rest, hidden } as unknown as ShowQuestion);
     else out.push({ ...rest } as unknown as ShowQuestion);
   }
   return out;
@@ -402,21 +389,6 @@ export function setWordHidden(list: readonly ShowQuestion[], id: string, key: st
   });
 }
 
-/** Turn a Questions and answers' upvotes on or off. Nothing that was asked or answered changes, so it
- *  is allowed while live and with answers. */
-export function setUpvotes(list: readonly ShowQuestion[], id: string, on: boolean): ShowQuestion[] {
-  return list.map((q) => {
-    if (q.id !== id || q.type !== 'qa' || (q.upvotes !== false) === on) return q;
-    const { upvotes: _upvotes, ...rest } = q;
-    return on ? rest : { ...rest, upvotes: false };
-  });
-}
-
-/** Store the operator's order of a Questions and answers' approved questions. */
-export function setQuestionOrder(list: readonly ShowQuestion[], id: string, order: readonly string[]): ShowQuestion[] {
-  return list.map((q) => (q.id === id && q.type === 'qa' ? { ...q, order: [...order] } : q));
-}
-
 /** Move a question to `to` (clamped), for drag and for the keyboard's up and down. */
 export function moveQuestion(list: readonly ShowQuestion[], id: string, to: number): ShowQuestion[] {
   return moveItem(list, list.findIndex((q) => q.id === id), to);
@@ -428,8 +400,8 @@ export function duplicateQuestion(list: readonly ShowQuestion[], id: string, new
   const at = list.findIndex((q) => q.id === id);
   if (at < 0 || !ID.test(newId) || list.some((q) => q.id === newId)) return [...list];
   // The words hidden on the original were hidden from its answers, and a quiz's reveal was of its
-  // count; an order names the original's messages. The copy has none of them yet.
-  const { hidden: _hidden, revealed: _revealed, order: _order, ...was } = list[at];
+  // count; the copy has neither yet.
+  const { hidden: _hidden, revealed: _revealed, ...was } = list[at];
   const copy: ShowQuestion = { ...was, id: newId, ...(was.options ? { options: [...was.options] } : {}) };
   const next = [...list];
   next.splice(at + 1, 0, copy);

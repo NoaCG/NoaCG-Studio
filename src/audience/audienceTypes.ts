@@ -132,18 +132,6 @@ export interface AudienceRound {
    *  that question started (0127). Such a round has no `questionId`, stays closed for good, and its
    *  votes are kept. Absent or null: a current count (or an older round). */
   earlierOf?: string | null;
-  /** Questions and answers only (0172): whether phones may upvote its approved questions. Absent or
-   *  null: not a Questions and answers, or a list reading, which leaves it out. */
-  upvotes?: boolean | null;
-}
-
-/** An approved question of a live Questions and answers, as every phone sees it: the words the
- *  operator approved, never who sent it and never a count (AC-5). */
-export interface ApprovedQuestion {
-  id: string;
-  body: string;
-  /** Whether THIS phone has upvoted it. */
-  upvoted: boolean;
 }
 
 /** Whether a vote in `round` can be changed while it is live: only false when the round says so. */
@@ -180,8 +168,6 @@ export interface AudienceState {
   /** Phones may give a nickname for the quiz leaderboard (AC-8): set once a quiz has gone live.
    *  Absent reads as false. */
   nicknames?: boolean;
-  /** The approved questions of a live Questions and answers, oldest first. Absent for anything else. */
-  questions?: ApprovedQuestion[];
 }
 
 /** The source a phone's nickname carries in Messages (migration 0159): only the nickname door sets
@@ -271,12 +257,6 @@ export const NOT_SENT = 'Not sent. Check your connection and try again.';
  *  allow changing a vote). */
 export const VOTE_FINAL = 'Your vote is already in.';
 
-/** What a phone page says when it already upvoted that question (0173). */
-export const UPVOTE_IN = 'You have already upvoted that question.';
-
-/** What a phone page says when its upvote came too late: hidden, stopped or switched off. */
-export const UPVOTE_CLOSED = 'That question is no longer open for upvotes.';
-
 /** What a phone page says when the round's burst cap refused its vote (0127): it is not the
  *  viewer's fault, and trying again shortly works. */
 export const TOO_MANY_VOTES = 'Too many votes at once. Try again in a few seconds.';
@@ -302,8 +282,6 @@ export interface QuestionLive {
   /** Multiple choice only: whether a phone may change its vote. Absent keeps the round's own (true
    *  for a new round), so a page from before the policy cannot change it. */
   allowChange?: boolean;
-  /** Questions and answers only, sent as an Open question: whether phones may upvote (0173). */
-  upvotes?: boolean;
 }
 
 /** One vote as an export reads it (0127's `audience_votes_export`): when the server last took it,
@@ -379,11 +357,6 @@ export interface AudienceBackend {
    *  migration 0113): each voter's latest by platform time, only what was said after the round
    *  last went live. `closed` when the round is not the open one. At most CHAT_VOTES_MAX a call. */
   chatVotes?(roundId: string, votes: ChatVote[]): Promise<ChatVoteOutcome>;
-  /** Turn the upvotes of a Questions and answers' round on or off while phones are on it. The upvotes
-   *  already given stay. Throws when it was not saved. */
-  setUpvotes(roundId: string, on: boolean): Promise<void>;
-  /** A Questions and answers' upvotes by message id; one with none is absent (0173). */
-  questionUpvotes(roundId: string): Promise<Record<string, number>>;
   /** Let phones give a nickname from now on (AC-8). Throws when it was not saved. */
   askNicknames?(): Promise<void>;
   /** The approved nicknames' points over `answers`, the revealed quiz questions (0159): each closed
@@ -406,8 +379,6 @@ export interface JoinAudience extends Pick<AudienceBackend, 'joinView' | 'submit
   vote(deviceToken: string, roundId: string, option: number, revision: number): Promise<SubmitResult>;
   /** This phone's nickname for the quiz leaderboard; it airs only once approved in Messages. */
   nickname?(deviceToken: string, name: string): Promise<SubmitResult>;
-  /** This phone's one upvote on an approved question of the live round. */
-  upvote?(deviceToken: string, questionId: string): Promise<SubmitResult>;
 }
 
 export interface ObservableAudience extends AudienceBackend {

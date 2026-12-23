@@ -102,7 +102,6 @@ function mountPhone(backend: JoinAudience): void {
     submit: (author, body, target) => backend.submit(device, author, body, target),
     vote: (roundId, option, revision) => backend.vote(device, roundId, option, revision),
     ...(backend.nickname ? { nickname: (name: string) => backend.nickname!(device, name) } : {}),
-    ...(backend.upvote ? { upvote: (questionId: string) => backend.upvote!(device, questionId) } : {}),
   });
 }
 

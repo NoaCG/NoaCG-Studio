@@ -11,10 +11,9 @@
 // what lets the local rehearsal provider drive it with no backend at all.
 //
 // WHAT IT MAY SHOW is the capability discipline made visible: the production's name, the
-// operator's prompt, the open round's question and options, THIS device's own submissions, and, for
-// a live Questions and answers, the questions the operator approved. Never a tally or an upvote count
-// (the reveal is a graphic, on air, at the operator's moment), never the answer key, never anybody
-// else's words before the operator approved them, and never who wrote them.
+// operator's prompt, the open round's question and options, and THIS device's own submissions.
+// Never a tally (the reveal is a graphic, on air, at the operator's moment), never the answer
+// key, never anybody else's words.
 
 import { bundledFaceRules, FONTS } from '../model/fonts';
 import { css, joinColours, type Rgb } from './joinColours';
@@ -30,8 +29,6 @@ export interface JoinSurfaceClient {
   vote(roundId: string, option: number, revision: number): Promise<SubmitResult>;
   /** This phone's nickname for the quiz leaderboard (AC-8). Absent: the page offers no field. */
   nickname?(name: string): Promise<SubmitResult>;
-  /** This phone's one upvote on an approved question (AC-5). Absent: the page offers none. */
-  upvote?(questionId: string): Promise<SubmitResult>;
 }
 
 export interface JoinSurfaceOptions {
@@ -117,13 +114,6 @@ const CSS = `
 .nj-note.bad { color:var(--nj-accent-text); }
 .nj-mine { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .nj-mine li { font-size:14px; line-height:1.45; color:var(--nj-card-muted); border-left:2px solid var(--nj-accent-line); padding-left:10px; }
-/* The approved questions of a Questions and answers: the words, and the upvote under a thumb. */
-.nj-questions { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
-.nj-questions li { display:flex; align-items:center; gap:12px; }
-.nj-questions li > span { flex:1 1 auto; min-width:0; font-size:16px; line-height:1.4; white-space:pre-line; }
-.nj-up { flex:none; width:52px; min-height:44px; font:inherit; font-size:18px; color:inherit; background:transparent;
-  border:1px solid var(--nj-edge); border-radius:10px; cursor:pointer; }
-.nj-up[aria-pressed=true] { background:var(--nj-accent); color:var(--nj-on-accent); border-color:var(--nj-accent-line); cursor:default; }
 .nj-waiting { text-align:center; padding:26px 10px; color:var(--nj-muted); font-size:16px; line-height:1.5; }
 /* The host page (src/audience/hostView.ts): read at arm's length, so the note and the answer are
    the largest words on it, and the note's edge is the accent so it is found at a glance. */
@@ -316,17 +306,13 @@ export function mountJoinSurface(
 
     // What is live decides the input: an Open question takes a sentence, a Word one a word, a
     // Multiple choice one a tap. Nothing else can be sent, because every send names the live round.
-    if (state.round?.kind === 'open') {
-      renderCompose();
-      // Said beside the send box, not under a long list of questions.
-      if (state.questions) renderNote();
-      renderQuestions();
-    } else if (state.round?.kind === 'word') renderWord();
+    if (state.round?.kind === 'open') renderCompose();
+    else if (state.round?.kind === 'word') renderWord();
     else if (state.round) renderRound();
     else root.appendChild(el('p', 'nj-waiting', 'Standing by.'));
 
     renderNickname();
-    if (!state.questions) renderNote();
+    renderNote();
     renderMine();
   };
 
@@ -340,7 +326,6 @@ export function mountJoinSurface(
   const renderCompose = () => {
     const card = el('div', 'nj-card');
     const round = view?.state.round;
-    const asks = view?.state.questions !== undefined;
 
     // Labels are wired to their fields with for/id rather than merely sitting above them: on a
     // phone the label is the biggest thing near a small box, and tapping it has to focus.
@@ -359,13 +344,13 @@ export function mountJoinSurface(
     nameField.append(nameLabel, nameInput);
 
     const bodyField = el('div', 'nj-field');
-    const bodyLabel = el('label', 'nj-label', asks ? 'Your question' : 'Your answer');
+    const bodyLabel = el('label', 'nj-label', 'Your answer');
     bodyLabel.htmlFor = 'nj-body';
     const bodyInput = el('textarea');
     bodyInput.id = 'nj-body';
     bodyInput.maxLength = AUDIENCE_LIMITS.body;
     bodyInput.value = draft.body;
-    bodyInput.placeholder = asks ? 'Type your question' : 'Type your answer';
+    bodyInput.placeholder = 'Type your answer';
     const count = el('p', 'nj-count');
     bodyField.append(bodyLabel, bodyInput, count);
 
@@ -389,52 +374,6 @@ export function mountJoinSurface(
     card.append(nameField, bodyField, send);
     root.appendChild(card);
     sync();
-  };
-
-  /** A Questions and answers' approved questions, each with this phone's one upvote while upvotes are
-   *  on. The counts are never here: the result belongs to the graphic on air. */
-  const renderQuestions = () => {
-    const questions = view?.state.questions ?? [];
-    if (!questions.length) return;
-    const card = el('div', 'nj-card');
-    card.setAttribute('data-testid', 'nj-questions');
-    card.appendChild(el('p', 'nj-label', 'Questions'));
-    const list = el('ul', 'nj-questions');
-    for (const q of questions) {
-      const item = el('li');
-      item.appendChild(el('span', undefined, q.body));
-      if (view?.state.round?.upvotes === true) {
-        const up = el('button', 'nj-up', '▲');
-        up.type = 'button';
-        up.setAttribute('aria-label', q.upvoted ? `Upvoted: ${q.body}` : `Upvote: ${q.body}`);
-        up.setAttribute('aria-pressed', String(q.upvoted));
-        up.disabled = busy || q.upvoted;
-        up.addEventListener('click', () => void upvoteNow(q.id));
-        item.appendChild(up);
-      }
-      list.appendChild(item);
-    }
-    card.appendChild(list);
-    root.appendChild(card);
-  };
-
-  const upvoteNow = async (questionId: string) => {
-    if (busy || !client.upvote) return;
-    busy = true;
-    note = null;
-    render();
-    let result: SubmitResult;
-    try {
-      result = await client.upvote(questionId);
-    } catch {
-      result = { ok: false, error: NOT_SENT };
-    } finally {
-      busy = false;
-    }
-    // Counted, the pressed button says so once the re-read below lands; only a refusal needs words.
-    if (!result.ok) note = { text: result.error ?? 'That could not be sent right now.', bad: true };
-    await load();
-    render();
   };
 
   /** A Word question: one word of at most WORD_MAX characters, once (W2, W3). After it is in, the

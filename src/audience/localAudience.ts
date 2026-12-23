@@ -29,8 +29,6 @@ import { localVoterKey } from './voteExport.ts';
 import {
   AUDIENCE_LIMITS,
   QUESTION_CLOSED,
-  UPVOTE_CLOSED,
-  UPVOTE_IN,
   VOTE_FINAL,
   WORD_ALREADY_SENT,
   WORD_REFUSED,
@@ -324,9 +322,6 @@ export interface Room {
    *  (interaction spec, "Chat votes"). Additive optional in the store: an older build ignores it. */
   chatVotes: Record<string, Record<string, ChatVote>>;
   answers: PhoneAnswer[];
-  /** message id -> the devices that upvoted it (Questions and answers). The set IS the dedupe. Additive
-   *  optional in the store: an older build ignores it. */
-  upvotes?: Record<string, string[]>;
   /** Phones may give a nickname (AC-8), once a quiz has gone live. Additive optional in the store. */
   nicknames?: boolean;
 }
@@ -358,7 +353,6 @@ function readRound(raw: unknown): AudienceRound | null {
     closedAt: text(r.closedAt) ? r.closedAt : null,
     allowChange: r.allowChange !== false,
     earlierOf: text(r.earlierOf) ? r.earlierOf : null,
-    upvotes: typeof r.upvotes === 'boolean' ? r.upvotes : null,
   };
 }
 
@@ -396,11 +390,6 @@ function readRoomOf(raw: unknown, name: string): Room {
     }
   }
   if (r.nicknames === true) room.nicknames = true;
-  if (r.upvotes && typeof r.upvotes === 'object' && !Array.isArray(r.upvotes)) {
-    room.upvotes = Object.fromEntries(
-      Object.entries(r.upvotes as Record<string, unknown>).flatMap(([id, devices]) => (Array.isArray(devices) ? [[id, [...new Set(devices.filter(text))]]] : [])),
-    );
-  }
   room.answers = Array.isArray(r.answers)
     ? r.answers.flatMap((a) => {
         const row = readRow(a);
@@ -703,11 +692,11 @@ export function localRoomName(showId: string): string {
 }
 
 /** The question's snapshot in the server's own normal form (0111), so comparing is fair. */
-function snapshotOf(question: QuestionLive): { kind: AudienceRound['kind']; text: string; options: string[]; allowChange?: boolean; upvotes?: boolean } | string {
+function snapshotOf(question: QuestionLive): { kind: AudienceRound['kind']; text: string; options: string[]; allowChange?: boolean } | string {
   if (!isQuestionId(question.id)) return 'not a question';
   const textNow = question.text.trim().slice(0, QUESTION_LIMITS.text);
   if (!textNow) return 'a question needs its text';
-  if (question.type === 'open') return { kind: 'open', text: textNow, options: [], allowChange: true, upvotes: question.upvotes };
+  if (question.type === 'open') return { kind: 'open', text: textNow, options: [], allowChange: true };
   if (question.type === 'word') return { kind: 'word', text: textNow, options: [], allowChange: true };
   if (question.type !== 'choice') return 'not a question';
   // Like the server, blanks are not dropped here: the composer already cleaned them.
@@ -807,12 +796,6 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       nicknames: r.nicknames === true,
     };
   };
-  /** The approved questions of `round`, oldest first, the newest 100 as the server hands over (0173). */
-  const approvedOf = (r: Room, round: AudienceRound) =>
-    [...kept(), ...r.answers, ...submissions]
-      .filter((s) => s.roundId === round.id && s.status === 'approved' && s.broadcastBody.trim())
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
-      .slice(-100);
   const strip = ({ device: _device, ...row }: PhoneAnswer): AudienceSubmission => row;
 
   const make = (author: string, body: string, roundId: string | null = null): AudienceSubmission => {
@@ -855,15 +838,11 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       const r = room();
       const open = liveOf(r);
       const wordRounds = new Set(r.rounds.filter((x) => x.kind === 'word').map((x) => x.id));
-      const questions =
-        typeof open?.upvotes === 'boolean'
-          ? approvedOf(r, open).map((s) => ({ id: s.id, body: s.broadcastBody, upvoted: r.upvotes?.[s.id]?.includes(deviceToken) === true }))
-          : null;
       return {
         productionName: r.name,
         // The round is handed over WITHOUT its answer key, here as on the wire: the join page
         // is a capability, and a capability that leaks the answer is not one.
-        state: { ...stateOf(r), round: open ? { ...open, correctOption: null } : null, ...(questions ? { questions } : {}) },
+        state: { ...stateOf(r), round: open ? { ...open, correctOption: null } : null },
         // ONLY this device's own. A join view that could see another submitter's anything
         // would turn a public URL into a moderation feed.
         mine: r.answers
@@ -929,38 +908,6 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         changed();
         return { ok: true, error: null };
       });
-    },
-
-    async upvote(deviceToken, questionId): Promise<SubmitResult> {
-      return exclusive(() => {
-        // The same rule as 0173's audience_upvote.
-        const r = room();
-        const round = liveOf(r);
-        if (!round || round.upvotes !== true || !approvedOf(r, round).some((s) => s.id === questionId)) return { ok: false, error: UPVOTE_CLOSED, closed: true };
-        const devices = r.upvotes?.[questionId] ?? [];
-        if (devices.includes(deviceToken)) return { ok: false, error: UPVOTE_IN };
-        r.upvotes = { ...r.upvotes, [questionId]: [...devices, deviceToken] };
-        if (!saveRoom(r)) return { ok: false, error: 'That could not be sent right now.' };
-        changed();
-        return { ok: true, error: null };
-      });
-    },
-
-    async setUpvotes(roundId, on): Promise<void> {
-      await exclusive(() => {
-        const r = room();
-        const round = r.rounds.find((x) => x.id === roundId);
-        if (typeof round?.upvotes !== 'boolean') throw new Error('unknown round');
-        round.upvotes = on;
-        mustSave(r);
-        changed();
-      });
-    },
-
-    async questionUpvotes(roundId): Promise<Record<string, number>> {
-      const r = room();
-      const ids = new Set([...kept(), ...r.answers, ...submissions].filter((s) => s.roundId === roundId).map((s) => s.id));
-      return Object.fromEntries(Object.entries(r.upvotes ?? {}).flatMap(([id, devices]) => (ids.has(id) && devices.length > 0 ? [[id, devices.length]] : [])));
     },
 
     async askNicknames(): Promise<void> {
@@ -1138,15 +1085,12 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
             closedAt: null,
             allowChange,
             earlierOf: null,
-            upvotes: snap.upvotes ?? null,
           };
           r.rounds.push(round);
         } else if (round.closedAt) {
           round.closedAt = null;
           round.openedAt = at;
         }
-        // Never part of what was asked; not sent, the round keeps its own (0173).
-        if (snap.upvotes !== undefined) round.upvotes = snap.upvotes;
         mustSave(r);
         changed();
         return { ...round };
@@ -1175,11 +1119,9 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         delete r.votes[round.id];
         delete r.voteAt[round.id];
         delete r.chatVotes[round.id];
-        const rows = kept();
-        const gone = new Set([...rows, ...r.answers, ...submissions].filter((s) => s.roundId === round.id).map((s) => s.id));
-        if (r.upvotes) r.upvotes = Object.fromEntries(Object.entries(r.upvotes).filter(([id]) => !gone.has(id)));
         r.answers = r.answers.filter((s) => s.roundId !== round.id);
         round.revision += 1;
+        const rows = kept();
         const left = rows.filter((s) => s.roundId !== round.id);
         if (left.length !== rows.length && !keep(left)) throw new Error('This browser refused to keep the change.');
         for (let i = submissions.length - 1; i >= 0; i -= 1) if (submissions[i].roundId === round.id) submissions.splice(i, 1);
@@ -1271,7 +1213,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
       const open = liveOf(room());
       const roundId = open?.kind === 'open' || open?.kind === 'word' ? open.id : null;
       for (let i = 0; i < count; i += 1) {
-        const pool = open?.kind === 'word' ? SAMPLE_WORDS : roundId && typeof open?.upvotes !== 'boolean' ? SAMPLE_COMMENTS : SAMPLE_QUESTIONS;
+        const pool = open?.kind === 'word' ? SAMPLE_WORDS : roundId ? SAMPLE_COMMENTS : SAMPLE_QUESTIONS;
         const row = make(SAMPLE_AUTHORS[seq % SAMPLE_AUTHORS.length], pool[seq % pool.length], roundId);
         seq += 1;
         submissions.push(row);

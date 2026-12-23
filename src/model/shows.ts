@@ -3304,24 +3304,6 @@ export function setShowWordHidden(showId: string, questionId: string, key: strin
 }
 
 /**
- * Take these audience messages off every cue filled from one, in ONE rebased write: the fields the
- * message filled are emptied and the cue no longer names it. What hiding a Questions and answers'
- * question does (audience-question-types AC-5). A cue on air keeps what it showed until Update.
- */
-export function emptyMessageCues(showId: string, messageIds: ReadonlySet<string>): { shows: Show[]; error: string | null } {
-  return patchShowChecked(showId, (show) => {
-    let changed = false;
-    for (const cue of show.cues ?? []) {
-      if (!cue.stagedFrom || !messageIds.has(cue.stagedFrom.candidateId)) continue;
-      cue.values = { ...cue.values, ...Object.fromEntries(cue.stagedFrom.fields.map((f) => [f, ''])) };
-      delete cue.stagedFrom;
-      changed = true;
-    }
-    return changed;
-  }, true);
-}
-
-/**
  * Reveal a quiz's closed count (`round`), or take the reveal back (null), in ONE rebased write
  * (audience-question-types AC-3). Taking it back empties the answer from every cue carrying the quiz
  * in the same write (quizCues.ts); revealing writes no cue: the result press that follows does. A

@@ -16,7 +16,6 @@ import {
   showQuestions,
   stageShowResult,
   setShowWordHidden,
-  emptyMessageCues,
   setShowQuizRevealed,
   updateShowCueChecked,
   type SheetShowSource,
@@ -56,9 +55,6 @@ import { publishJoinLogo } from '../../control/joinLogo';
 import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
 import OpenAnswers from './OpenAnswers';
-import AudienceQuestions from './AudienceQuestions';
-import { stillHidden, type Prepares } from '../../control/hiddenQuestions';
-import { movedOrder, rankQuestions } from '../../model/questionOrder';
 import { approvedAnswers, clearedQuestions, stageAnswerStrip, stageAnswerWall, staleStrips, staleWalls, stepAnswer, wallRewrite, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
 import { teamShowIds } from '../../model/teamShows';
 import { flushTeamProduction } from '../../backend/teamProductions';
@@ -79,8 +75,6 @@ import {
   moveQuestion,
   questionLocked,
   removeQuestion,
-  setQuestionOrder,
-  setUpvotes,
   toLive,
   voteOptions,
   type RatingSpec,
@@ -345,10 +339,6 @@ function blobId(blob: Blob): number {
   if (id === undefined) blobIds.set(blob, (id = ++nextBlobId));
   return id;
 }
-
-/** Whether a stored cue is filled from one of these messages. */
-const cueHolds = (showId: string, messageIds: ReadonlySet<string>) =>
-  (loadShows().find((x) => x.id === showId)?.cues ?? []).some((c) => c.stagedFrom && messageIds.has(c.stagedFrom.candidateId));
 
 /** Save a file the browser made. */
 function saveFile(blob: Blob, name: string): void {
@@ -1042,8 +1032,6 @@ export default function ProductionAudienceWorkspace({
   const [rounds, setRounds] = useState<AudienceRound[]>([]);
   const liveRound = openRoundOf(rounds);
   const roundOf = useMemo(() => new Map(rounds.filter((r) => r.questionId).map((r) => [r.questionId!, r] as const)), [rounds]);
-  /** Each Questions and answers round's upvotes by message id, as last read. */
-  const [upvoteCounts, setUpvoteCounts] = useState<Record<string, Record<string, number>>>({});
   /** Counts per round, for every vote this production has asked. */
   const [tallies, setTallies] = useState<Record<string, AudienceTally>>({});
   /** Which state of each round its counts were read in: a closed round is read once per state. */
@@ -1125,7 +1113,6 @@ export default function ProductionAudienceWorkspace({
       submit: refuse,
       vote: refuse,
       nickname: refuse,
-      upvote: refuse,
     };
   }, [backend, live, show.joinSlug]);
 
@@ -1425,7 +1412,7 @@ export default function ProductionAudienceWorkspace({
       const votes = `${counted} ${counted === 1 ? 'vote' : 'votes'}`;
       const how =
         counted === 0 ? '' : opened.id === was?.id ? ` Its earlier ${votes} still count.` : ` A new count starts from zero; the earlier ${votes} are kept under Earlier counts.`;
-      setNote(`✓ Phones now show “${q.text}”.${how}${sweepWords(swept)}${named ? '' : ' Phones are not offered a nickname for the leaderboard yet.'}${q.type === 'qa' && typeof opened.upvotes !== 'boolean' ? ' They can send questions, but cannot see or upvote approved ones yet.' : ''} Nothing is on air.`);
+      setNote(`✓ Phones now show “${q.text}”.${how}${sweepWords(swept)}${named ? '' : ' Phones are not offered a nickname for the leaderboard yet.'} Nothing is on air.`);
     } catch (err) {
       const message = (err as Error).message;
       // R8: another tab changed the words of a question that already has answers.
@@ -1483,62 +1470,6 @@ export default function ProductionAudienceWorkspace({
   };
 
   const leaderboardDeps = resultDeps(setShows);
-
-  /** The selected Questions and answers' upvotes, read again with every reading of the messages. */
-  const upvoteRound = selected?.type === 'qa' ? selectedRound?.id ?? null : null;
-  useEffect(() => {
-    if (!upvoteRound) return;
-    let alive = true;
-    void backend.questionUpvotes(upvoteRound).then(
-      (counts) => alive && setUpvoteCounts((prev) => ({ ...prev, [upvoteRound]: counts })),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [backend, upvoteRound, rows]);
-  const rankedQuestions = selected?.type === 'qa'
-    ? rankQuestions(rows, selectedRound?.id, { upvotes: selected.upvotes !== false, counts: upvoteCounts[selectedRound?.id ?? ''], order: selected.order })
-    : [];
-
-  /** The Upvotes switch: phones first while the question is live, then the record, so a refusal never
-   *  leaves the switch saying something phones do not do. */
-  const switchUpvotes = async (q: ShowQuestion, on: boolean) => {
-    if (!takeTurn()) return;
-    try {
-      const open = openRoundOf(await backend.rounds());
-      if (open?.questionId === q.id) await backend.setUpvotes(open.id, on);
-      await editList((list) => setUpvotes(list, q.id, on), 'The upvotes were not changed');
-    } catch (err) {
-      setNote(`The upvotes were not changed: ${(err as Error).message}`);
-    } finally {
-      endTurn();
-    }
-  };
-
-  /** The rounds of the listed Questions and answers. */
-  const qaRounds = useMemo(() => new Set(questions.filter((q) => q.type === 'qa').flatMap((q) => roundOf.get(q.id)?.id ?? [])), [questions, roundOf]);
-  const isQaRow = (row: AudienceSubmission | undefined) => Boolean(row?.roundId && qaRounds.has(row.roundId));
-
-  /** Empty every cue filled from these hidden questions, copies of a cue included. */
-  const emptyHidden = async (hidden: ReadonlySet<string>) => {
-    if (!cueHolds(show.id, hidden)) return;
-    const { shows, kept } = keptWrite(() => emptyMessageCues(show.id, hidden));
-    setShows(shows);
-    const failure = await kept;
-    setNote(failure ? `The hidden question is still in a cue: ${failure}` : 'Hidden, and taken off its cue. If it is on air, press Update to take it off air too.');
-  };
-  const prepares = useRef<Prepares>({ now: null, done: 0 });
-
-  /** A question hidden on another device, or by a press whose cue write did not land: it reaches this
-   *  page as a rejected message, and leaves its cues once a fresh reading says so (AC-5). */
-  useEffect(() => {
-    const hidden = new Set(rows.filter((r) => r.status === 'rejected' && isQaRow(r)).map((r) => r.id));
-    if (!cueHolds(show.id, hidden)) return;
-    void stillHidden(hidden, () => backend.list(), prepares.current).then(emptyHidden);
-    // Only a new reading runs it; the record is read as stored.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, rounds]);
 
   /** The approved nicknames' points now, over the revealed quiz questions as stored (AC-8). An
    *  unreadable reading is null. */
@@ -1714,7 +1645,7 @@ export default function ProductionAudienceWorkspace({
     if (composer?.editing && composer.editing.id !== id) setComposer(null);
     // An Open question's answers are its messages: the list below follows the selection.
     const q = questions.find((x) => x.id === id);
-    if (q?.type === 'open' || q?.type === 'qa') setQuestionFilter(`q:${id}`);
+    if (q?.type === 'open') setQuestionFilter(`q:${id}`);
   };
 
   const patch = (id: string, p: Parameters<AudienceBackend['update']>[1]) => void backend.update(id, p);
@@ -1763,8 +1694,6 @@ export default function ProductionAudienceWorkspace({
         setNote(`The message was not changed: ${(err as Error).message}`);
         return;
       }
-      // A hidden question leaves its cues with the press, not with a later reading (AC-5).
-      if (p.status === 'rejected' && isQaRow(rows.find((x) => x.id === id))) await emptyHidden(new Set([id]));
       await followAnswerNow(id);
     } finally {
       following.current.delete(id);
@@ -1952,7 +1881,7 @@ export default function ProductionAudienceWorkspace({
   /** A broadcast name or text edit (typed, so one write per keystroke): once typing pauses or the
    *  box loses focus, and the edit is saved, the lower third holding this answer and the wall of
    *  its round (when it is approved) follow, so a moderation fix reaches them. */
-  const editTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout> | undefined; run: () => void }>());
+  const editTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>());
   // Leaving the page runs what is pending rather than dropping it: the edit is already saved, and
   // a cue left with the old wording would never be reconciled.
   useEffect(() => {
@@ -1970,36 +1899,6 @@ export default function ProductionAudienceWorkspace({
       void saved.then((ok) => (ok ? followAnswer(id) : undefined));
     };
     editTimers.current.set(id, { timer: setTimeout(run, 700), run });
-  };
-  /** The words being typed over a Questions and answers' question. Phones show an approved one, so it
-   *  is saved when the operator leaves the box, never per keystroke. `saved` ones wait for the reading
-   *  that carries them. */
-  const [typed, setTyped] = useState<Record<string, { broadcastAuthor?: string; broadcastBody?: string; saved?: boolean }>>({});
-  const dropTyped = (gone: (id: string, saved: boolean) => boolean) =>
-    setTyped((prev) => {
-      const left = Object.entries(prev).filter(([id, t]) => !gone(id, t.saved === true));
-      return left.length === Object.keys(prev).length ? prev : Object.fromEntries(left);
-    });
-  useEffect(() => dropTyped((_id, saved) => saved), [rows]);
-  const typeOver = (id: string, p: { broadcastAuthor?: string; broadcastBody?: string }) => {
-    const words = { ...typed[id], ...p, saved: false };
-    setTyped((prev) => ({ ...prev, [id]: words }));
-    const run = () => {
-      editTimers.current.delete(id);
-      const { saved: _saved, ...patch } = words;
-      void backend.update(id, patch).then(
-        () => {
-          setTyped((prev) => (prev[id] === words ? { ...prev, [id]: { ...words, saved: true } } : prev));
-          void followAnswer(id);
-        },
-        (err: Error) => {
-          dropTyped((x) => x === id);
-          setNote(`The message was not changed: ${err.message}`);
-        },
-      );
-    };
-    // Held with the other edits, so leaving the box or the page saves it; no timer of its own.
-    editTimers.current.set(id, { timer: undefined, run });
   };
   /** Leaving the box follows at once rather than after the pause. */
   const flushEdit = (id: string) => {
@@ -2465,7 +2364,6 @@ export default function ProductionAudienceWorkspace({
       return;
     }
     setPreparing(row.id);
-    prepares.current.now = row.id;
     try {
       let base = show;
       let cueId: string | undefined;
@@ -2493,8 +2391,6 @@ export default function ProductionAudienceWorkspace({
     } catch (err) {
       setNote(`The message was not prepared: ${(err as Error).message}`);
     } finally {
-      prepares.current.now = null;
-      prepares.current.done += 1;
       setPreparing(null);
     }
   };
@@ -2730,7 +2626,7 @@ export default function ProductionAudienceWorkspace({
               <div className="pd-aud-round-head">
                 <h3 data-testid="question-selected-text">{selected.text}</h3>
                 <span className="hint">
-                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'rating' ? 'Rating' : selected.type === 'quiz' ? 'Quiz' : selected.type === 'word' ? 'Word' : selected.type === 'open' ? 'Open' : selected.type === 'qa' ? 'Questions and answers' : 'Newer'}
+                  {selected.type === 'choice' ? 'Multiple choice' : selected.type === 'rating' ? 'Rating' : selected.type === 'quiz' ? 'Quiz' : selected.type === 'word' ? 'Word' : selected.type === 'open' ? 'Open' : 'Newer'}
                   {rowStates[selected.id]?.live ? ' · live on phones' : ''}
                 </span>
               </div>
@@ -2919,19 +2815,6 @@ export default function ProductionAudienceWorkspace({
                   onChoose={(open) => setChoosingResult(open ? selected.id : null)}
                   onHide={(key, hide) => void hideWord(selected, key, hide)}
                   onSimulate={backend.simulate ? () => backend.simulate?.(4) : null}
-                />
-              )}
-              {selected.type === 'qa' && (
-                <AudienceQuestions
-                  waiting={selectedRound ? rows.filter((r) => r.roundId === selectedRound.id && r.status === 'new').sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : []}
-                  ranked={rankedQuestions}
-                  counts={upvoteCounts[selectedRound?.id ?? ''] ?? {}}
-                  upvotes={selected.upvotes !== false}
-                  busy={busy}
-                  onApprove={(ids) => void approveAnswers(ids)}
-                  onHide={(id) => void answerChanged(id, { status: 'rejected' })}
-                  onMove={(id, by) => void editList((list) => setQuestionOrder(list, selected.id, movedOrder(rankedQuestions, id, by)), 'The order was not changed')}
-                  onUpvotes={(on) => void switchUpvotes(selected, on)}
                 />
               )}
               {selected.type === 'open' && (
@@ -3236,7 +3119,7 @@ export default function ProductionAudienceWorkspace({
           <option value="none">No question</option>
           {(rows.some(isNickname) || questionFilter === 'nicknames') && <option value="nicknames">Nicknames</option>}
           {questions
-            .filter((q) => q.type === 'open' || q.type === 'qa')
+            .filter((q) => q.type === 'open')
             .map((q) => (
               <option key={q.id} value={`q:${q.id}`}>
                 {q.text}
@@ -3315,8 +3198,8 @@ export default function ProductionAudienceWorkspace({
                 )}
                 <div className="pd-aud-edit">
                   <input
-                    value={typed[row.id]?.broadcastAuthor ?? row.broadcastAuthor}
-                    onChange={(e) => (isQaRow(row) ? typeOver : editAnswer)(row.id, { broadcastAuthor: e.target.value })}
+                    value={row.broadcastAuthor}
+                    onChange={(e) => editAnswer(row.id, { broadcastAuthor: e.target.value })}
                     onBlur={() => flushEdit(row.id)}
                     placeholder="Name on air"
                     aria-label="Name on air"
@@ -3324,8 +3207,8 @@ export default function ProductionAudienceWorkspace({
                     data-testid="audience-edit-author"
                   />
                   <input
-                    value={typed[row.id]?.broadcastBody ?? row.broadcastBody}
-                    onChange={(e) => (isQaRow(row) ? typeOver : editAnswer)(row.id, { broadcastBody: e.target.value })}
+                    value={row.broadcastBody}
+                    onChange={(e) => editAnswer(row.id, { broadcastBody: e.target.value })}
                     onBlur={() => flushEdit(row.id)}
                     aria-label="Message on air"
                     data-testid="audience-edit-body"

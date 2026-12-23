@@ -4,9 +4,8 @@
 // A QUIZ'S ANSWER NEVER REACHES A PHONE (docs/work-specs/audience-question-types/spec.md AC-3, D3),
 // as static guards on the server and the client that talks to it. A quiz goes live as a plain vote
 // (model/questions.ts `toLive`, scripts/interaction-questions.test.mjs); these hold the rest of the
-// way: the client's Go live sends only the question's id, type, words, options, vote policy and,
-// for questions and answers, the Upvotes switch; the newest Go live stores no correct option from
-// what it is sent, so the round's `correct_option`
+// way: the client's Go live sends only the question's id, type, words, options and vote policy; the
+// newest Go live stores no correct option from what it is sent, so the round's `correct_option`
 // stays empty; and the newest join resolve, the one read a phone makes, hands over the live round
 // without its answer key whatever the round holds. A later migration that replaces either function
 // must keep this, or this test names it.
@@ -46,11 +45,11 @@ test('Go live stores no correct option from what it is sent', async () => {
   assert.match(body, /insert into public\.audience_rounds \(show_id, kind, question, options, question_id, allow_change, upvotes\)/);
 });
 
-test('the client sends Go live only the question’s id, type, words, options, vote policy and Upvotes switch', async () => {
+test('the client sends Go live only the question’s id, type, words, options and vote policy', async () => {
   const code = await readFile(new URL('../src/audience/audienceData.ts', import.meta.url), 'utf8');
   const call = /sb\.rpc\('audience_go_live', \{([\s\S]*?)\}\),\s*\);/.exec(code);
   assert.ok(call, 'the Go live call was not found');
   const sent = [...strip(call[1].replace(/\/\/[^\n]*/g, '')).matchAll(/\b([a-z_]+): /g)].map((m) => m[1]);
-  assert.deepEqual(sent, ['p_slug', 'p_question', 'id', 'type', 'text', 'options', 'allow_change', 'upvotes', 'new_count']);
+  assert.deepEqual(sent, ['p_slug', 'p_question', 'id', 'type', 'text', 'options', 'allow_change', 'new_count']);
   assert.doesNotMatch(call[1], /correct|reveal/i);
 });

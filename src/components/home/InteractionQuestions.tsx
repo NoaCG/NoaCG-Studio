@@ -46,7 +46,6 @@ export const PREVIEW_REFUSAL = 'This is your preview. Send from a phone to test 
 const RESULTS: Record<QuestionType, string> = {
   choice: 'Results: counts and shares per option, for a vote board.',
   open: 'Results: answers arrive as messages, for a message card.',
-  qa: 'Results: the questions you approve, most upvoted first.',
   word: 'Results: each word counted, for a word cloud.',
   rating: 'Results: counts per number and the average, for a rating or vote board.',
   quiz: 'Results: counts per option, then the answer and % right after Reveal, for a quiz or vote board.',
@@ -70,11 +69,11 @@ function draftView(type: QuestionType, text: string, rows: readonly string[], al
     brand: phone.brand,
     state: {
       open: true,
-      mode: vote ? 'poll' : type === 'open' || type === 'qa' ? 'question' : 'word',
+      mode: vote ? 'poll' : type === 'open' ? 'question' : 'word',
       prompt: words,
       round: {
         id: 'draft',
-        kind: vote ? 'poll' : type === 'open' || type === 'qa' ? 'open' : 'word',
+        kind: vote ? 'poll' : type === 'open' ? 'open' : 'word',
         questionId: null,
         revision: 0,
         question: words,
@@ -84,9 +83,7 @@ function draftView(type: QuestionType, text: string, rows: readonly string[], al
         openedAt: '',
         closedAt: null,
         allowChange,
-        upvotes: type === 'qa' ? true : null,
       },
-      ...(type === 'qa' ? { questions: [] } : {}),
     },
     mine: [],
     myVote: null,
@@ -336,9 +333,6 @@ export function QuestionComposer({
         <button onClick={() => setType('open')} data-testid="question-type-open">
           Open
         </button>
-        <button onClick={() => setType('qa')} data-testid="question-type-qa">
-          Questions and answers
-        </button>
         <button onClick={() => setType('choice')} data-testid="question-type-choice">
           Multiple choice
         </button>
@@ -366,7 +360,7 @@ export function QuestionComposer({
           readOnly={locked}
           maxLength={QUESTION_LIMITS.text}
           placeholder={
-            type === 'choice' ? 'Who wins tonight?' : type === 'quiz' ? 'Which planet is largest?' : type === 'word' ? 'Sum up tonight in one word' : type === 'rating' ? 'How was the show?' : type === 'qa' ? 'What do you want to ask our guest?' : 'What should we ask the guest?'
+            type === 'choice' ? 'Who wins tonight?' : type === 'quiz' ? 'Which planet is largest?' : type === 'word' ? 'Sum up tonight in one word' : type === 'rating' ? 'How was the show?' : 'What should we ask the guest?'
           }
           aria-label="Question"
           onChange={(e) => setText(e.target.value)}
@@ -547,7 +541,7 @@ export function QuestionList({
             data-testid={`question-${q.id}`}
           >
             <span className="pd-aud-q-type" data-testid="question-type">
-              {q.type === 'choice' ? 'Vote' : q.type === 'rating' ? 'Rating' : q.type === 'quiz' ? 'Quiz' : q.type === 'open' ? 'Open' : q.type === 'qa' ? 'Q&A' : q.type === 'word' ? 'Word' : 'Newer'}
+              {q.type === 'choice' ? 'Vote' : q.type === 'rating' ? 'Rating' : q.type === 'quiz' ? 'Quiz' : q.type === 'open' ? 'Open' : q.type === 'word' ? 'Word' : 'Newer'}
             </span>
             <span className="pd-aud-q-text" data-testid="question-row-text">
               {q.text}
