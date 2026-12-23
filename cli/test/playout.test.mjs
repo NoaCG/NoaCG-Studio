@@ -560,6 +560,34 @@ test('every request names its target, and an action reaches AMCP as exactly one 
   await caspar.close();
 });
 
+// A request may arrive in any number of pieces, cut at any byte. Each piece decoded on its own turned
+// a letter cut in two into replacement characters, in JSON that still parsed, so it went on air (#3982).
+test('a letter split across two pieces of a request reaches the server whole', async (t) => {
+  const caspar = await fakeCaspar('202 CG OK\r\n');
+  t.after(() => caspar.close());
+  const name = 'Häkkinen Åsa 日本 🎉';
+  await withBridge(async (base) => {
+    const { hostname, port } = new URL(base);
+    const body = Buffer.from(JSON.stringify({ target: target(caspar.port), action: { verb: 'update', slot, data: { f0: name } } }));
+    // Every cut inside a letter: the second piece starts on a UTF-8 continuation byte.
+    const cuts = [...body.keys()].filter((i) => (body[i] & 0xc0) === 0x80);
+    assert.equal(cuts.length, 9);
+    for (const cut of cuts) {
+      const status = await new Promise((resolve, reject) => {
+        const req = httpRequest({
+          hostname, port, path: '/act', method: 'POST',
+          headers: { Origin: 'https://noacg.studio', Authorization: 'Bearer secret-token', 'Content-Type': 'application/json', 'Content-Length': body.length },
+        }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+        req.on('error', reject);
+        req.setNoDelay(true);
+        req.write(body.subarray(0, cut), () => setTimeout(() => req.end(body.subarray(cut)), 20));
+      });
+      assert.equal(status, 200);
+    }
+    assert.deepEqual(caspar.seen, cuts.map(() => `CG 1-20 UPDATE 1 "{\\"f0\\":\\"${name}\\"}"`));
+  });
+});
+
 test('CasparCG being absent is reported on the target hop - the Bridge itself is fine', async () => {
   await withBridge(async (base) => {
     const res = await post(base, '/status', { target: target(1) });

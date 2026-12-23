@@ -153,8 +153,11 @@ const MAX_BODY_BYTES = 64_000;
 function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     let raw = '';
-    req.on('data', (c: Buffer) => {
-      raw += c.toString('utf8');
+    // A letter can be cut between two chunks: the request's own decoder holds its first bytes until
+    // the rest arrives, where decoding each chunk alone put replacement characters on air (#3982).
+    req.setEncoding('utf8');
+    req.on('data', (c: string) => {
+      raw += c;
       if (raw.length > MAX_BODY_BYTES) reject(new UsageError('Request body too large.'));
     });
     req.on('end', () => {

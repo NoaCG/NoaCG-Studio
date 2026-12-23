@@ -14,7 +14,7 @@
 // The second test is Operate (`#/operate/<id>`) beside the production page: two operators, one air.
 // covers: src/components/home/Operate.tsx, src/control/operate.ts, src/components/home/usePublishedMoved.ts, src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx, src/control/additivePublish.ts, src/control/publishNewGraphics.ts, src/components/home/usePublishNewGraphics.ts, src/output/main.ts
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { installDoor } from '../_door';
 import { publishProduction } from '../_publish';
@@ -374,7 +374,7 @@ test('the multiview draws the published scene, and its tab follows air and sends
   }
 });
 
-test('Operate beside the production page: Take and Out from the scenes reach both, an Out pressed as another cue went on air is not sent, and it publishes and claims nothing', async ({ page, context }) => {
+test('Operate beside the production page: Take and Out from the scenes reach both, an Out pressed as another cue went on air is not sent, and it publishes and claims nothing', async ({ page, browser }) => {
   test.setTimeout(240_000);
   await signIn(page);
   await page.keyboard.press('Escape');
@@ -413,7 +413,10 @@ test('Operate beside the production page: Take and Out from the scenes reach bot
   await expect(op(desk).getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 60_000 });
   await expect(op(game).getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 60_000 });
 
-  const tab = await context.newPage();
+  // The second operator is at another computer: a browser of its own, signed in to the account.
+  const device = await browser.newContext();
+  const tab = await device.newPage();
+  await signIn(tab);
   const said = writesOf(tab);
   await tab.goto(`/app#/operate/${encodeURIComponent(id)}`);
   const operate = tab.getByTestId('operate');
@@ -461,6 +464,27 @@ test('Operate beside the production page: Take and Out from the scenes reach bot
   await card(desk).getByTestId('mv-out').click();
   await expect(op(desk).getByTestId('mv-on')).toHaveText('Nothing on', { timeout: 15_000 });
 
+  // A text corrected on Operate, for a cue the production page took: air changes with Update, on both
+  // pages, and the production page's own copy of the cue follows.
+  const nameOn = (scope: Locator) => scope.locator('[data-testid="mv-stage"] iframe[title="Hairline"]').contentFrame().locator('body');
+  await page.getByTestId('cue-list').getByTestId('select-cue').first().click();
+  await page.getByTestId('verb-take').click();
+  await expect(row(first)).toHaveAttribute('data-on', 'true', { timeout: 15_000 });
+  await row(first).getByTestId('dock-cue-select').click();
+  const text = operate.getByTestId('operate-text');
+  await expect(text).toHaveAttribute('data-live', 'true');
+  await text.locator('input, textarea').first().fill('Corrected Name');
+  await expect(text.getByTestId('operate-update')).toHaveClass(/primary/);
+  await expect(nameOn(op(desk))).not.toContainText('Corrected Name');
+  await text.getByTestId('operate-update').click();
+  await expect(nameOn(op(desk))).toContainText('Corrected Name', { timeout: 15_000 });
+  await expect(nameOn(card(desk))).toContainText('Corrected Name', { timeout: 15_000 });
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue('Corrected Name', { timeout: 30_000 });
+  // And back: a correction made on the production page is the text Operate shows.
+  await page.getByTestId('cue-field-f0').fill('Second Correction');
+  await page.getByTestId('verb-update').click();
+  await expect(text.locator('input, textarea').first()).toHaveValue('Second Correction', { timeout: 30_000 });
+  await expect(nameOn(card(desk))).toContainText('Second Correction', { timeout: 15_000 });
   // A field connected on the production page reaches Operate's copy of the record, and Operate writes
   // nothing to the published production for it.
   await page.evaluate(async (key) => {
@@ -475,5 +499,5 @@ test('Operate beside the production page: Take and Out from the scenes reach bot
   // Only commands left this page: no publish, and no claim on the panels and Stream Decks.
   expect(said.filter((w) => /control_send/.test(w)).length, 'the recorder saw its commands').toBeGreaterThan(0);
   expect(said.filter((w) => /panel_relay|documents_show|\/api\/publish|control_shows/.test(w)), said.join(', ')).toEqual([]);
-  await tab.close();
+  await device.close();
 });

@@ -78,8 +78,10 @@ function run(
     const abort = () => child.kill();
     opts.signal?.addEventListener('abort', abort, { once: true });
     child.stdout.on('data', (chunk: Buffer) => (opts.onStdout ? opts.onStdout(chunk) : out.push(chunk)));
-    child.stderr.on('data', (chunk: Buffer) => {
-      err += chunk.toString('utf8');
+    // Decoded by the stream, so a letter of a file name cut between two chunks stays whole.
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      err += chunk;
       // Long jobs log steadily; the reason ffmpeg stops is always near the end.
       if (err.length > 1_000_000) err = err.slice(-500_000);
     });
