@@ -461,7 +461,8 @@ is its own graphic type so the derived machine/timeline stays the standard linea
     own default, and exactly where Illustrator puts it, since Illustrator writes the position in
     the element's TRANSFORM. Left off, the second tspan continues from where the first ended and
     the wrap paints a staircase running out of the panel - on every Illustrator export, which is
-    most of them.
+    most of them. A bound PART of a text with no `x` is the exception (#778): its first line follows
+    what stands before it, and the next ones start at the `x` of the whole text.
   - **A wrapped value is READ BACK as the words it was made from** (`svgFitValue`). The painted
     lines are marked (`data-noacg-line`) and joined with a space; `textContent` concatenates tspans
     with nothing between them, so the second pass - the one `document.fonts.ready` fires - used to
