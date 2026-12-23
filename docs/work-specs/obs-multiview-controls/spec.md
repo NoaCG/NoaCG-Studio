@@ -39,6 +39,8 @@ PREVIEW and takes it. A third person on the Watch tab sees both changes and can 
   and the graphic is what goes off.
 - **The Program card has rows too**, for graphics in no scene. Without them they could not be
   operated from the scenes at all.
+- **The text on Operate is the production page's own draft and its own Update and Next**, not a second
+  editor: the same rules decide what is sent and what is still unsent.
 - **No playout keys in Operate**, as in the Live dock: a second screen where SPACE airs something is
   how two operators collide.
 - The room for rows is what the scenes need, at most four. The rest scroll in the card.
@@ -83,11 +85,18 @@ still hold with the rows drawn: at most 50 ms more from press to output at the 9
 On an OBS host: cut between scenes while pressing Out and Take from Operate, with the graphics read
 off OBS Program itself. Needs the owner's computer.
 
+### AC-7: A wrong text is corrected without leaving Operate
+
+The text of the cue on PREVIEW stands under it, with **Update** and **Next**. Typing changes nothing on
+air. Take airs what was typed; Update sends it while that cue is on air, and stands out until it is
+sent. A correction made on either page shows on the other. A field that live data fills is named, not
+typed. The block keeps its height, so no Take or Out moves when another cue is picked. Layer: journey in
+`e2e/playout-folders.spec.ts`, two pages in the configured suite, `multiview-tab.spec.ts`.
+
 ## Later, in this order
 
-1. Correct a cue's text and **Update** it from Operate, and **Next** for graphics with steps.
-2. Pins and live numbers from the production's own dashboard, with no second pin editor.
-3. Faster OBS marks. A scene link reports what OBS tells it, held to three reports in 30 seconds per
+1. Pins and live numbers from the production's own dashboard, with no second pin editor.
+2. Faster OBS marks. A scene link reports what OBS tells it, held to three reports in 30 seconds per
    link, so a mark can be some seconds late when scenes alternate quickly. Every link in one OBS
    hears every cut, so first try combining their reports. A Bridge reading and a remote relay are
    for the case where that is measured and not enough.
