@@ -46,14 +46,21 @@ const FAILED = new Set(['failure', 'timed_out']);
 // The re-run of a failed Build or Factory job (ci.yml `rerun`) fails only when the job it repeats
 // failed first, so its failure is that same fault seen twice, not a second one to name. `Main green`
 // repeats the gate's verdict for Vercel.
-const DERIVED_JOBS = new Set(['CI gate', 'Main green', 'Re-run (failed Build or Factory job, same commit)']);
+const RERUN_JOB = 'Re-run (failed Build or Factory job, same commit)';
+const DERIVED_JOBS = new Set(['CI gate', 'Main green', RERUN_JOB]);
+
+/** What each second run in ci.yml repeats: the job names it answers for, by the name it runs under. */
+const SECOND_RUNS = [
+  { covers: /^(Build|Factory gates)$/, by: RERUN_JOB },
+  { covers: /^E2E \d+\/\d+/, by: 'E2E retry (failed specs, same commit)' },
+];
 
 /**
  * Main's completed PUSH runs of one workflow, newest first, one per commit. Only pushes count - a
  * dispatched run on main is somebody asking a question, not a landing - and only completed ones:
  * the run asking is itself still in progress. Shared by the revert's last-verdict walk and the
  * quarantine's pass history, so what "a main run" means is spelled once.
- * @returns {{ head_sha: string, conclusion: string }[]}
+ * @returns {{ id: number, head_sha: string, conclusion: string }[]}
  */
 export function mainPushRuns({ repo, workflow = 'ci.yml', limit = 40, gh = ghJsonLines }) {
   const seen = new Set();
@@ -165,15 +172,33 @@ export function isSuperseded(jobs, annotationsFor = () => []) {
   return !own.some((job) => job?.conclusion === 'cancelled' && says(job, 'exceeded the maximum execution time'));
 }
 
+/** One run's jobs, latest attempt, as `{ id, name, conclusion }`. */
+export function runJobs(runId, { repo, gh = ghJsonLines }) {
+  return gh([`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`, '--jq', '.jobs[] | {id, name, conclusion}']);
+}
+
 /** `isSuperseded` for one run, read from GitHub, a brief server error retried. Anything unreadable answers no, so the alarm speaks. */
 export function runSuperseded(runId, { repo = process.env.GH_REPO, gh = withRetries((args) => ghJsonLines(args, { strict: true })) } = {}) {
   if (!runId || !repo) return false;
   try {
-    const jobs = gh([`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`, '--jq', '.jobs[] | {id, name, conclusion}']);
+    const jobs = runJobs(runId, { repo, gh });
     return isSuperseded(jobs, (id) => gh([`repos/${repo}/check-runs/${id}/annotations?per_page=100`, '--jq', '.[] | {message}']));
   } catch {
     return false;
   }
+}
+
+/**
+ * DID EVERY FAILED JOB OF THIS MAIN RUN PASS ITS SECOND RUN ON THE SAME COMMIT? GitHub calls such a
+ * run `failure` for good, though each job of it has passed on that commit: a flake, not a red main.
+ * A failed job nothing re-ran, or a job that was cancelled, leaves a question open and answers no.
+ */
+export function everyFailurePassedAgain(jobs) {
+  const own = (jobs ?? []).filter((job) => !DERIVED_JOBS.has(job?.name));
+  const failed = own.filter((job) => FAILED.has(job?.conclusion));
+  if (failed.length === 0 || own.some((job) => job?.conclusion === 'cancelled')) return false;
+  const passed = (name) => jobs.some((job) => job?.name === name && job.conclusion === 'success');
+  return failed.every((job) => SECOND_RUNS.some(({ covers, by }) => covers.test(job.name) && passed(by)));
 }
 
 /** The stable short hash of a sorted set; `unknown` for an empty one, which never equals another. */
@@ -282,7 +307,7 @@ export function fetchFailureSet(runId, { repo = process.env.GH_REPO, gh = ghJson
   // bottom resolves the checkout's own repository and passes it in.
   if (!runId) return { items: [], hash: 'unknown', cancelled: [], exhausted: false, reason: 'no-run-id' };
   if (!repo) return { items: [], hash: 'unknown', cancelled: [], exhausted: false, reason: 'no-repo' };
-  const jobs = gh([`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`, '--jq', '.jobs[] | {id, name, conclusion}']);
+  const jobs = runJobs(runId, { repo, gh });
   return failureSet(jobs, (id) => gh([`repos/${repo}/check-runs/${id}/annotations?per_page=100`, '--jq', '.[] | {path, annotation_level}']));
 }
 

@@ -477,10 +477,10 @@ test('the artwork guide carries the three facts a picture brings with it', async
   // leads a reader to expect. Getting this wrong is discovered on the night.
   await expect(artwork).toContainText('that graphic already carries');
 
-  // (c) A Lottie autoplays and loops from load (blocks/lottieInsert.ts LOTTIE_BOOTSTRAP), so it
-  // is not a thing you cue. A reader who reaches for one to hit a beat needs to know before
-  // they build the graphic around it.
+  // (c) A Lottie a reader already has was placed before the inserter hid it until Play (#3960): it
+  // is on screen from load and Stop leaves it there, which they need to know before it airs.
   await expect(artwork).toContainText('plays as soon as the graphic loads and it loops');
+  await expect(artwork).toContainText('stays after Stop');
 
   // The guide hands the font-file case to the SVG guide rather than repeating it, so the target
   // of that link has to exist - an in-page link that goes nowhere is silent.

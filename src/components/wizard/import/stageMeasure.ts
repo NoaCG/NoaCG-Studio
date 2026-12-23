@@ -26,7 +26,7 @@ import { parseCssColor } from '../../../model/cssVars';
 import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
 import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, isHiddenNode, type SvgImportResult } from '../../../assets/svgImport';
-import { drawnStep, emTrim, lineSitsIn, roomAlignOf, roomsOf, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
+import { drawnStep, emTrim, lineSitsIn, roomAlignOf, roomsOf, stackSide, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
 import { CREDITS_RENDERED, creditsPreview, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
@@ -755,11 +755,13 @@ function ownBandOf(
     const mine = !(at.x + at.width < own.x + 1 || at.x > own.x + own.width - 1);
     if (at.y >= own.y + own.height - 1) {
       if (!below || at.y < below.edge) below = { edge: at.y, text };
-      if (mine && (!belowOwn || at.y < belowOwn.edge)) belowOwn = { edge: at.y, text };
     } else if (at.y + at.height <= own.y + 1) {
       if (!above || at.y + at.height > above.edge) above = { edge: at.y + at.height, text };
-      if (mine && (!aboveOwn || at.y + at.height > aboveOwn.edge)) aboveOwn = { edge: at.y + at.height, text };
     }
+    if (!mine) continue;
+    const side = stackSide(o, { top: at.y, bottom: at.y + at.height }, textEl, own);
+    if (side > 0 && (!belowOwn || at.y < belowOwn.edge)) belowOwn = { edge: at.y, text };
+    if (side < 0 && (!aboveOwn || at.y + at.height > aboveOwn.edge)) aboveOwn = { edge: at.y + at.height, text };
   }
   if (below && !below.text && below.edge < band.bottom) {
     band.bottom = below.edge;

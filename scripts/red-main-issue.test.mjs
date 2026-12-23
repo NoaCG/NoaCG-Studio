@@ -3,6 +3,7 @@
 // including anything this gate could not classify - always speaks up.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { alarmSet, issueBody, marker, planRedMainComment } from './red-main-issue.mjs';
@@ -246,6 +247,64 @@ test('the last verdict is the nearest first-parent ancestor a completed push run
   assert.deepEqual(lastVerdictBefore({ repo: 'o/r', sha: 'red', gh, git }), { sha: 'prev', conclusion: 'failure' });
   assert.deepEqual(lastVerdictBefore({ repo: 'o/r', sha: 'red', gh, git: () => ['skip', 'nothing'] }), { sha: null, conclusion: 'unknown' });
   assert.deepEqual(lastVerdictBefore({ repo: '', sha: 'red', gh, git }), { sha: null, conclusion: 'unknown' });
+});
+
+// ONE FLAKE MUST NOT SWITCH THE NEXT REVERT OFF. The job lists are main's own: run 49414059336
+// (Build failed, its re-run passed) and run 51215023985 (one shard failed, its retry passed). GitHub
+// calls both runs `failure`.
+const RERUN = 'Re-run (failed Build or Factory job, same commit)';
+const RETRY = 'E2E retry (failed specs, same commit)';
+const verdictAfter = (jobs) => {
+  const asked = [];
+  const gh = ([path]) => {
+    asked.push(path);
+    if (/\/runs\/\d+\/jobs/.test(path)) return Object.entries(jobs).map(([name, conclusion], id) => ({ id, name, conclusion }));
+    return [{ id: 2, head_sha: 'prev', conclusion: 'failure' }, { id: 1, head_sha: 'older', conclusion: 'failure' }];
+  };
+  const last = lastVerdictBefore({ repo: 'o/r', sha: 'red', gh, git: () => ['prev', 'older'] });
+  return { last, asked, decision: shouldRevert({ ...MAIN, items: ['job: Build'], rerun: 'failure', previous: last }) };
+};
+
+test('a confirmed break is still reverted when the landing before it was only red on a flake', () => {
+  const flakes = [
+    { Build: 'failure', [RERUN]: 'success', 'CI gate': 'failure', 'Main green': 'failure', [RETRY]: 'skipped' },
+    { 'E2E 7/15 (full)': 'failure', [RERUN]: 'skipped', [RETRY]: 'success', 'CI gate': 'success' },
+    { 'Factory gates': 'failure', [RERUN]: 'success', 'E2E 2/15 (full)': 'failure', [RETRY]: 'success' },
+  ];
+  for (const jobs of flakes) {
+    const { decision, asked } = verdictAfter(jobs);
+    assert.equal(decision.revert, true, JSON.stringify(jobs));
+    assert.equal(decision.since, 'prev', 'only what landed after the flaky run is reverted');
+    assert.equal(asked.length, 2, 'the jobs of one run are read, not of every red run');
+  }
+});
+
+test('a landing that was really red, or whose failure nothing passed again, still stops the revert', () => {
+  const red = [
+    { Build: 'failure', [RERUN]: 'failure' },
+    { Build: 'failure', [RERUN]: 'cancelled' },
+    { 'E2E 7/15 (full)': 'failure', [RETRY]: 'failure' },
+    { 'E2E 7/15 (full)': 'failure', [RERUN]: 'success', [RETRY]: 'skipped' },
+    { Build: 'failure', [RERUN]: 'success', 'Catalog calibration gate': 'failure' },
+    { Build: 'failure', [RERUN]: 'success', 'E2E 3/15 (full)': 'cancelled' },
+    {}, // GitHub did not answer
+  ];
+  for (const jobs of red) {
+    const { decision } = verdictAfter(jobs);
+    assert.equal(decision.revert, false, JSON.stringify(jobs));
+    assert.match(decision.reason, /already red/, JSON.stringify(jobs));
+  }
+});
+
+test('the job names a flake is recognised by are the ones ci.yml runs', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  for (const name of ['Build', 'Factory gates', 'E2E ${{ matrix.shardIndex }}/', RERUN, RETRY]) assert.ok(ci.includes(`    name: ${name}`), name);
+});
+
+test('an alarm that can name no failure says why instead of "could not name"', () => {
+  const body = issueBody({ sha: SHA, runUrl: 'u', items: [], hash: 'unknown', reason: 'derived-only' });
+  assert.match(body, /Failing: only the derived CI gate failed/);
+  assert.doesNotMatch(body, /could not name/);
 });
 
 test('the body names the revert, or the reason there is none, and says what the second run was', () => {

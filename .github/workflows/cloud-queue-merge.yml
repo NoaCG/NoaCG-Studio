@@ -29,6 +29,10 @@ on:
         description: 'The review verdict, one line: what was checked and that it passed.'
         required: true
         type: string
+      lands_too:
+        description: 'Only for a branch cut from another unlanded branch: that branch, when its work is finished and lands with this one.'
+        required: false
+        type: string
 
 # One queueing per branch at a time; a second dispatch for the same branch waits for the first.
 concurrency:
@@ -65,4 +69,5 @@ jobs:
           BRANCH: ${{ inputs.branch }}
           SHA: ${{ inputs.sha }}
           REVIEW: ${{ inputs.review }}
+          LANDS_TOO: ${{ inputs.lands_too }}
         run: node scripts/cloud-queue.mjs

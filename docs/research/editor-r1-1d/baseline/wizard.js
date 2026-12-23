@@ -1044,7 +1044,7 @@ var svgFitExtraH = {};                          // id -> HEIGHT a growing panel 
 var svgFitOver = {};                            // id -> true when even the floor could not fit
 var svgFitPanelOf = {};                         // id -> the box its room was measured in, at rest
 var svgFitUnder = {};                           // id -> the gap drawn to what is under its run
-var svgFitOwed = {};                            // id -> this line still needs measuring (below)
+var svgFitOwed = {};                            // id -> 'measure', or only 'fit' (below)
 // A TEXT BOX THE AUTHOR DREW is an unpainted rect (assets/svgAreas.ts): a line set in it is
 // measured there, and every search for what is DRAWN round a line skips it - nobody can see it.
 var SVG_DRAWN_RECT = 'rect:not([data-noacg-area])';
@@ -1056,12 +1056,14 @@ var SVG_LINE_HEIGHT = 1.2;                      // a wrapped line's step, in ems
 // EVERY line this design fits, of both kinds. The layers the DESIGNER drew are <text>/<tspan>
 // inside the artwork; a PLACED line is an HTML span the design got afterwards - a stand-in for
 // text that was exported as outlines, or a field added later - and it lives after </svg>, in
-// the same box. One list, so one ladder walks them and one report names them.
+// the same box. One list, so one ladder walks them and one report names them. A CRAWL is on it only
+// until its behaviour takes it over (noacgCrawlOf): its run is made to pass the panel's edge, and
+// fitted to the panel a long list came out small, or squeezed until it stood still.
 function svgFitNodes() {
   var out = [];
   var drawn = document.querySelectorAll('.imported-design-art text[id], .imported-design-art tspan[id]');
   for (var i = 0; i < drawn.length; i++) {
-    if (/^f\d+$/.test(drawn[i].id) && typeof drawn[i].getComputedTextLength === 'function') out.push(drawn[i]);
+    if (/^f\d+$/.test(drawn[i].id) && !drawn[i].noacgCrawl && typeof drawn[i].getComputedTextLength === 'function') out.push(drawn[i]);
   }
   // data-fit="shrink" is the mode a placed line is born in and the only one that ever had a
   // runtime: a line the author set to run free, or to reflow in CSS, is saying the cap does
@@ -1091,6 +1093,11 @@ function svgFitNodes() {
 // measure. The debt is per LINE rather than per document, because the condition is: a quiz board
 // always has a state that is off, so one flag for the whole graphic would be raised for the life
 // of it and every update() would pay for a full re-measure that could never settle anything.
+//
+// Two debts, though. A line no pass has measured is owed a MEASUREMENT. One measured at load, whose
+// value then came while it was hidden, is owed only a FIT: its room is the design's and still holds,
+// and measuring again on air reads what is showing now. A ticker already crawling came back wrapped
+// and shrunk to the panel, and a title above a revealed answer lost its lines to it.
 function svgFitLaidOut(el) {
   var box = el.getBoundingClientRect();
   if (box.width > 0 || box.height > 0) return true;
@@ -1107,13 +1114,14 @@ function svgFitLaidOut(el) {
  *  states and by the load-time recovery, so the three cannot disagree about what is outstanding.
  *  A line that is owed and still hidden is not due: re-measuring would answer nothing and the
  *  next reveal asks again. */
-function svgFitDue(within) {
+function svgFitDue(within, measuring) {
   var nodes = svgFitNodes();
   for (var i = 0; i < nodes.length; i++) {
     var el = nodes[i];
     // Owed either because a pass could not measure it, or because no pass has reached it at
     // all - the second is what a fit running before the load-time measurement would meet.
-    var owed = svgFitOwed[el.id] || svgFitRoom[el.id] == null || svgFitWidths[el.id] == null;
+    var owed = svgFitRoom[el.id] == null || svgFitWidths[el.id] == null
+      || (measuring ? svgFitOwed[el.id] === 'measure' : svgFitOwed[el.id]);
     if (!owed || !svgFitLaidOut(el)) continue;
     if (within && within !== el && !(within.contains && within.contains(el))) continue;
     return true;
@@ -1340,7 +1348,7 @@ function measureSvgBudgets() {
     // state ever fires and there would then be nothing left to measure the design from.
     if (svgFitDrawn[el.id] == null) svgFitDrawn[el.id] = live;
     var drawn = svgFitDrawn[el.id];
-    if (!svgFitLaidOut(el)) { svgFitOwed[el.id] = true; continue; }   // no box to read (above)
+    if (!svgFitLaidOut(el)) { svgFitOwed[el.id] = 'measure'; continue; }   // no box to read (above)
     // Any previous fit has to come off first, or the measurement compounds.
     svgSetSize(el, '');
     svgUnsqueeze(el);
@@ -1424,6 +1432,18 @@ function svgEmTrim(el) {
 function svgIsFigure(value) {
   var s = String(value == null ? '' : value);
   return /[0-9]/.test(s) && !/[^0-9\s:.,'+%\u2212\u2013-]/.test(s);
+}
+
+/** IS `o` DRAWN OVER (-1) OR UNDER (1) THE LINE `el`, or beside it (0): `at` and `own` are their
+ *  boxes in the line's own units. Two lines of type are told apart by their EM boxes (svgEmTrim),
+ *  as svgFitCeiling tells them: a tall face's line boxes overlap, so a label drawn close over a
+ *  title was on neither side of it and the wrapped title rose over it. */
+function svgStackSide(o, at, el, own) {
+  var ctm = el.getScreenCTM ? el.getScreenCTM() : null;
+  var scale = (ctm && Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b)) || 1;
+  var trims = /^(text|tspan)$/i.test(o.tagName || '') ? (svgEmTrim(o) + svgEmTrim(el)) / scale : 0;
+  if (at.top >= own.y + own.height - trims - 1) return 1;
+  return at.bottom <= own.y + trims + 1 ? -1 : 0;
 }
 
 /** `svgFitContainer`'s search with drawn boxes left out. That function stays word for word for
@@ -1858,11 +1878,13 @@ function svgOwnBand(el, panelEl, box, own, centred) {
     var mine = !(at.right < own.x + 1 || at.left > own.x + own.width - 1);
     if (at.top >= own.y + own.height - 1) {
       if (!below || at.top < below.edge) below = { edge: at.top, text: text };
-      if (mine && (!belowOwn || at.top < belowOwn.edge)) belowOwn = { edge: at.top, text: text };
     } else if (at.bottom <= own.y + 1) {
       if (!above || at.bottom > above.edge) above = { edge: at.bottom, text: text };
-      if (mine && (!aboveOwn || at.bottom > aboveOwn.edge)) aboveOwn = { edge: at.bottom, text: text };
     }
+    if (!mine) continue;
+    var side = svgStackSide(o, at, el, own);
+    if (side > 0 && (!belowOwn || at.top < belowOwn.edge)) belowOwn = { edge: at.top, text: text };
+    if (side < 0 && (!aboveOwn || at.bottom > aboveOwn.edge)) aboveOwn = { edge: at.bottom, text: text };
   }
   if (below && !below.text && below.edge < band.bottom) { band.bottom = below.edge; band.trimmed = true; }
   if (above && !above.text && above.edge > band.top) band.top = above.edge;
@@ -2734,9 +2756,10 @@ function svgRunBand(el, panelEl, band, run) {
     var at = svgLocalBox(o, el);
     if (!at || at.right < run.left + 1 || at.left > run.right - 1) continue;
     // Strictly inside the band: an edge the band already stops at keeps the margin it keeps there.
-    if (at.top >= own.y + own.height - 1 && at.top < band.bottom - 1) {
+    var side = svgStackSide(o, at, el, own);
+    if (side > 0 && at.top < band.bottom - 1) {
       if (out.bottom === null || at.top < out.bottom) out.bottom = at.top;
-    } else if (at.bottom <= own.y + 1 && at.bottom > band.top + 1) {
+    } else if (side < 0 && at.bottom > band.top + 1) {
       if (out.top === null || at.bottom > out.top) out.top = at.bottom;
     }
   }
@@ -2915,7 +2938,7 @@ function measureSvgRoom() {
     // here, with the design's own values back in place, for the same reason measureSvgBudgets
     // asks it there: two passes disagreeing about which lines are measurable is a room measured
     // against a width nobody wrote.
-    if (!svgFitLaidOut(el)) { svgFitOwed[el.id] = true; continue; }
+    if (!svgFitLaidOut(el)) { svgFitOwed[el.id] = 'measure'; continue; }
     // A PLACED line's room is its slot, and a slot has no height - one line, filled and then
     // shrunk. Nothing else about it is measured, because nothing else about it was drawn.
     if (svgFitPlaced(el)) {
@@ -3521,7 +3544,7 @@ function fitSvgText() {
   // pass, never one per line, and only while a line that is owed one can actually take it -
   // otherwise a board with a state that is off in its default look (which is every quiz board)
   // would pay for a full re-measure on every single update() and settle nothing.
-  if (svgFitDue()) svgRestAndMeasure();
+  if (svgFitDue(null, true)) svgRestAndMeasure();
   if (typeof growSvgLayout === 'function') growSvgLayout();
   var nodes = svgFitNodes();
   for (var i = 0; i < nodes.length; i++) {
@@ -3533,7 +3556,7 @@ function fitSvgText() {
     // room, and running the ladder on it while it is hidden measures every width as zero, so the
     // value would be painted as one whole line at the drawn size and air that way on the next
     // reveal. Owed instead, and the reveal pays it.
-    if (!room || !svgFitLaidOut(el)) { svgFitOwed[el.id] = true; continue; }
+    if (!room || !svgFitLaidOut(el)) { svgFitOwed[el.id] = svgFitOwed[el.id] || (room ? 'fit' : 'measure'); continue; }
     svgFitOwed[el.id] = false;
     svgSetSize(el, '');                         // back to the drawn size before measuring
     svgUnsqueeze(el);                           // …and out of any previous pass's squeeze
@@ -3720,8 +3743,25 @@ function svgRereadAlign() {
 // quietly dropped - the same fit answering the same value differently on its second run. That
 // is the one thing this may not do (docs/SVG_IMPORT_PLAN.md §6c), so every re-measure rests
 // first and the pass is a pure function of the value and the design.
+//
+// A DRAWN LOOK THAT IS SHOWING IS NOT AT REST EITHER. At load every look is off, and the room is
+// measured without them; a graphic measured later, because it loaded hidden or a face landed
+// late, read a revealed answer or a cloud's words as its neighbours and gave its title less room.
+// So the lines outside the looks are measured with the looks off. A line inside one can only be
+// measured while it shows, so everything is measured as it stands first.
 function svgRestAndMeasure() {
   if (typeof svgLayoutRest === 'function') svgLayoutRest();
+  svgMeasure();
+  var looks = [].slice.call(document.querySelectorAll('.imported-design-art .imported-design-look.imported-design-on'));
+  if (!looks.length) return;
+  var owed = svgFitOwed;
+  svgFitOwed = {};
+  looks.forEach(function (look) { look.classList.remove('imported-design-on'); });
+  svgMeasure();
+  looks.forEach(function (look) { look.classList.add('imported-design-on'); });
+  svgFitOwed = owed;                            // a line inside a look keeps what it was owed
+}
+function svgMeasure() {
   measureSvgBudgets();
   svgRereadAlign();                             // after the budgets: it reads the drawn type size
   measureSvgRoom();
@@ -3753,7 +3793,10 @@ if (typeof ResizeObserver === 'function') {
   var svgFitArt = document.querySelector('.imported-design-art');
   if (svgFitArt) {
     new ResizeObserver(function () {
-      if (svgFitDue()) refitSvgText();
+      var due = svgFitDue();
+      if (due) fitSvgText();                      // measures first where a line is owed that too
+      // The behaviour's own paint follows, as it does in update(): a crawl lays its run then.
+      if (typeof noacgRepaintData === 'function' && (due || noacgCrawlOwed())) noacgRepaintData();
     }).observe(svgFitArt);
   }
 }

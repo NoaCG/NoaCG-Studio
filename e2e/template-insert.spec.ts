@@ -417,3 +417,68 @@ test('a saved one-step graphic keeps its entrance when a template adds an Out an
     await expect.poll(async () => (await state(page)).template).toEqual(after.template);
   }
 });
+
+test('a placed Lottie stays where it was put and comes and goes with its graphic (#3960)', async ({ page }) => {
+  await bootstrapGraphic(page, 'Hairline');
+  for (const { zone, style } of [{ zone: 'bottom-left' }, { zone: 'mid-center' }, { zone: 'top-right', style: 'fade' }]) {
+    const selector = await page.evaluate(async ({ zone, style }) => {
+      const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+      const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+      const { insertLottieElement } = await __noacgImport('/src/blocks/lottieInsert.ts');
+      const { parseAnimData } = await __noacgImport('/src/blocks/animData.ts');
+      const { deriveMachine } = await __noacgImport('/src/blocks/animMachine.ts');
+      const { writeAnimData } = await __noacgImport('/src/templates/shared/animRuntime.ts');
+      const base = variantById('lt01')!.create({ zone, nudge: { x: 30, y: -20 } } as never);
+      if (style) {
+        // A stop arrow with a style of its own leaves by moving the root, not by the Out step.
+        const data = parseAnimData(base.js)!;
+        data.machine ??= deriveMachine(data);
+        const stop = data.machine.groups[0].transitions.find((t) => t.trigger === 'lifecycle' && t.event === 'stop')!;
+        stop.style = style as never;
+        base.js = writeAnimData(base.js, data)!;
+      }
+      const animation = btoa(JSON.stringify({ v: '5.7.0', fr: 30, ip: 0, op: 60, w: 100, h: 100, layers: [] }));
+      const placed = insertLottieElement({ ...base, assets: [...base.assets, { path: 'lottie/burst.json', data: `data:application/json;base64,${animation}` }] },
+        { assetPath: 'lottie/burst.json', x: 960, y: 540, naturalW: 100, naturalH: 100 });
+      useTemplateStore.getState().applyTemplate(placed.template, { resetSampleData: true });
+      return placed.selector;
+    }, { zone, style });
+    const doc = await mountWorkingDocument(page);
+    const box = doc.locator(selector);
+    const run = (js: string) => doc.locator('body').evaluate((_, js) => { (0, eval)(js); }, js);
+    const shown = () => box.evaluate((el) => el.firstElementChild!.checkVisibility({ opacityProperty: true }));
+    // The player has drawn into the box, so what hides it is the graphic and not a slow load.
+    await expect(box.locator('svg')).toHaveCount(1);
+    expect(await shown(), `${zone}: before Play`).toBe(false);
+    // Stop on a graphic that was never on air shows nothing.
+    await run('stop(); gsap.ticker.tick();');
+    expect(await shown(), `${zone}: Stop before Play`).toBe(false);
+    // Twice: a graphic is taken again after it was stopped.
+    for (let take = 0; take < 2; take++) {
+      await run('play()');
+      await expect.poll(shown, `${zone}: Play`).toBe(true);
+      await expect.poll(() => box.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); })).toEqual([910, 490, 100, 100]);
+      await run('stop()');
+      await expect.poll(shown, `${zone}: Stop`).toBe(false);
+    }
+    // Off at once, with no exit played: an OGraf stop that skips its animation does this.
+    await run('play()');
+    await expect.poll(shown).toBe(true);
+    await run('noacgSnap(null)');
+    await expect.poll(shown, `${zone}: off at once`).toBe(false);
+    // Loaded before it is on the page, where the root has no computed opacity yet (an OGraf renderer
+    // may do this), and then put there.
+    await run(`(function () {
+      var root = document.querySelector(NOACG_ANIM.root), box = document.querySelector('${selector}');
+      root.remove();
+      box.replaceChildren(); box.removeAttribute('data-lottie-live');
+      var find = document.querySelector;
+      document.querySelector = function (s) { return s === NOACG_ANIM.root ? root : find.call(document, s); };
+      initLottieBoxes();
+      delete document.querySelector;
+      document.body.prepend(root);
+    })()`);
+    await expect(box.locator('svg')).toHaveCount(1);
+    expect(await shown(), `${zone}: loaded off the page`).toBe(false);
+  }
+});

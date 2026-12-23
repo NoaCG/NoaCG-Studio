@@ -19,7 +19,10 @@ if (typeof ResizeObserver === 'function') {
   var svgFitArt = document.querySelector('.__PREFIX__-art');
   if (svgFitArt) {
     new ResizeObserver(function () {
-      if (svgFitDue()) refitSvgText();
+      var due = svgFitDue();
+      if (due) fitSvgText();                      // measures first where a line is owed that too
+      // The behaviour's own paint follows, as it does in update(): a crawl lays its run then.
+      if (typeof noacgRepaintData === 'function' && (due || noacgCrawlOwed())) noacgRepaintData();
     }).observe(svgFitArt);
   }
 }
