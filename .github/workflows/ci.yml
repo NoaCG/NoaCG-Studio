@@ -134,7 +134,7 @@ jobs:
         run: node scripts/ci-build-reuse.mjs
 
       # Node 24 (LTS) is the version the project is developed on. Its bundled npm varies by release,
-      # so the install below uses the npm version package.json pins.
+      # so this file's installs use the npm version package.json pins.
       - uses: actions/setup-node@v5
         if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
         with:
@@ -1198,7 +1198,7 @@ jobs:
       - uses: ./.github/actions/audio-ffmpeg
 
       - name: CLI package (typecheck + build + offline tests)
-        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
+        run: npx --yes --prefer-offline "npm@$(node -p 'require("./package.json").engines.npm')" --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
 
   # ONE SECOND RUN FOR A FAILED BUILD OR FACTORY JOB, on a push to main. A failed spec has had one
   # since phase 1c (`e2e-retry`); a failed Build was treated as deterministic and reverted on a
@@ -1269,7 +1269,7 @@ jobs:
 
       - name: CLI package (typecheck + build + offline tests), again
         if: ${{ needs.factory.result == 'failure' }}
-        run: npm --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
+        run: npx --yes --prefer-offline "npm@$(node -p 'require("./package.json").engines.npm')" --prefix cli ci && npm --prefix cli run typecheck && npm --prefix cli run build && npm --prefix cli test
 
   # CONVENIENCE, NOT A GATE. This job runs no test and asserts nothing about the code: it
   # stitches the shards' blob reports into one browsable HTML report. It is deliberately absent

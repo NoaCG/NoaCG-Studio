@@ -76,7 +76,7 @@ runs:
     - name: npm ci
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      run: npx --yes "npm@$(node -p 'require("./package.json").engines.npm')" ci --prefer-offline --no-audit --no-fund
+      run: npx --yes --prefer-offline "npm@$(node -p 'require("./package.json").engines.npm')" ci --prefer-offline --no-audit --no-fund
 
     # A restored tree never ran npm's `postinstall`, and three build products that are gitignored
     # come from it: the per-checkout dev port, the generated video @font-face module, and

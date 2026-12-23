@@ -22,6 +22,9 @@ test('the pin is one exact version, and a range is refused', () => {
   for (const npm of ['11.x', '^11.21.3', undefined]) assert.throws(() => pinnedNpm(JSON.stringify({ engines: { npm } })), /one exact version/);
 });
 
-test('CI installs with the pinned npm', () => {
-  assert.match(read('.github/actions/node-modules/action.yml'), /npx --yes "npm@\$\(node -p '[^']*engines\.npm'\)" ci /);
+test('every install in the gating CI uses the pinned npm', () => {
+  const installs = ['.github/actions/node-modules/action.yml', '.github/workflows/ci.yml']
+    .flatMap((path) => read(path).split('\n').filter((line) => /^\s*run: .*\bnpm\b.* ci\b/.test(line)));
+  assert.equal(installs.length, 3);
+  for (const line of installs) assert.match(line, /npx --yes --prefer-offline "npm@\$\(node -p '[^']*engines\.npm'\)" (--prefix cli )?ci /);
 });
