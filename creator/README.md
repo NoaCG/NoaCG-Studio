@@ -42,11 +42,14 @@ Phase 3 builds the window on the parts above. These have no interface either.
 | --- | --- |
 | `src/projects.mjs` | The projects on disk: ordinary folders with graphics. What Creator remembers is kept elsewhere |
 | `src/history.mjs` | Undo and redo of a whole project, large media included, also after a restart |
+| `src/conversation.mjs` | What the window shows of a conversation: messages, what the agent did, checks and open questions |
+| `src/explain.mjs` | A permission question in plain words |
 
 Everything that changes a project goes through `history.turn()`. An agent's message and the `noacg
 validate` after it are one turn, so they are one step. A change by another program becomes a step of
 its own, and an undo that meets one keeps it and stops, so that the window can tell the person first.
 What another program changes during an agent's turn cannot be told apart from the agent's work.
+The agent is told about both with its next message.
 `.git` is left alone. The newest 200 steps are kept.
 
 ## Traps

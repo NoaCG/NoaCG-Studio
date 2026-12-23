@@ -1,0 +1,40 @@
+// A permission question in plain words, for a person who does not read scripts. The agent's own title
+// is never repeated as if it were true. The whole call stays one click away.
+import { describe } from './ask.mjs';
+import { noacgCall, pathsOf } from './policy.mjs';
+
+/** What a command is known to do. Only a help: a command that fits none can still do anything. */
+const EFFECTS = [
+  [/\b(rm|rmdir|del|erase|rd|unlink|Remove-Item)\b/i, 'delete files'],
+  [/\b(npm|pnpm|yarn|pip3?|winget|choco|scoop|brew|apt(-get)?)\s+(i|install|add|ci)\b|\b(npx|uvx)\b|Install-(Module|Package)/i, 'install or fetch programs'],
+  [/\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|ssh|scp|ftp)\b|https?:\/\//i, 'use the internet'],
+  [/\bgit\s+push\b|\bgh\s/i, 'send work to GitHub'],
+  [/\bnoacg(\.cmd)?\s+(save|pack|login)\b/i, 'send work to a NoaCG library'],
+  [/\b(sudo|runas|Set-ExecutionPolicy|reg(\.exe)?\s+(add|delete))\b/i, 'change settings of this computer'],
+];
+
+const commandOf = ({ command, cmd }) => [command, cmd].flat().filter((part) => typeof part === 'string').join(' ');
+
+/**
+ * @param {string} name the agent, as the person knows it
+ * @param {object} request from the session: what kind of call it is
+ * @param {object} call everything the agent told about it
+ * @returns {{ text: string, may: string[], places: string[], details: string }}
+ */
+export function explain(name, request, call) {
+  const details = describe(request, call);
+  const args = noacgCall(call);
+  const places = pathsOf(call);
+  const raw = call.rawInput ?? {};
+  const say = (text, may = []) => ({ text: `${name} wants to ${text}`, may, places, details });
+  if (args?.command === 'save') return say('save a graphic to your NoaCG library');
+  if (args?.command === 'pack') return say('pack the graphics together. This can also send them to your NoaCG library');
+  if (args) return say('use the NoaCG tools on a place outside this project');
+  if (request.what === 'edit') return say(places.length ? 'change a file outside this project' : 'change a file, and does not say which one');
+  if (request.what === 'read') return say(places.length ? 'read a file outside this project' : 'read a file, and does not say which one');
+  if (request.what === 'command') {
+    const command = commandOf(raw) || call.title || '';
+    return say('run a command on this computer', EFFECTS.filter(([sign]) => sign.test(command)).map(([, effect]) => effect));
+  }
+  return say('use a tool that Creator does not know');
+}

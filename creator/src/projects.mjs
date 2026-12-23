@@ -29,7 +29,7 @@ export class Projects {
     Object.assign(this, { data, documents, home });
   }
 
-  /** @returns {Promise<{ id: string, name: string, folder: string, opened: string, sessions: Record<string, string>, missing: boolean }[]>} the last opened first */
+  /** @returns {Promise<{ id: string, name: string, folder: string, opened: string, sessions: Record<string, object>, missing: boolean }[]>} the last opened first */
   async list() {
     const ids = await fs.readdir(this.data).catch((error) => (error.code === 'ENOENT' ? [] : Promise.reject(error)));
     const found = [];
@@ -72,7 +72,7 @@ export class Projects {
     return this.update(id, { folder: real });
   }
 
-  /** @param {{ name?: string, folder?: string, sessions?: Record<string, string> }} change `sessions` holds each agent's conversation, to go on with it later */
+  /** @param {{ name?: string, folder?: string, sessions?: Record<string, object> }} change `sessions` holds each agent's conversation, to go on with it later */
   async update(id, change) {
     const about = { ...await this.#read(id), ...change };
     await writeWhole(this.#about(id), JSON.stringify(about, null, 2));

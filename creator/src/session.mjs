@@ -241,16 +241,17 @@ export class AgentSession {
   }
 
   /** Sends one message and waits for the end of the turn.
+   *  @param {string|null} note told to the agent before the message, not by the person
    *  @returns {Promise<{ end: string, text: string }>} `end` is ACP's stop reason, 'timeout' or 'lost' */
-  async prompt(text, limit) {
+  async prompt(text, limit, note = null) {
     try {
-      return await this.#turn(text, limit);
+      return await this.#turn(text, limit, note);
     } finally {
       this.#inTurn = false;
     }
   }
 
-  async #turn(text, limit) {
+  async #turn(text, limit, note) {
     if (this.state !== 'ready') throw new Error(`${this.agent.name} is ${this.state}, not ready`);
     if (!this.signInFits()) throw new Error(`${this.agent.name} is not using a subscription sign-in (${this.signIn ?? 'not reported'}). Nothing was sent.`);
     // Checked again each time: an agent can change its own mode.
@@ -259,7 +260,7 @@ export class AgentSession {
     this.text = '';
     this.#set('working');
     const turn = Promise.race([
-      this.#agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt: [{ type: 'text', text }] }),
+      this.#agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt: [note, text].filter(Boolean).map((part) => ({ type: 'text', text: part })) }),
       this.#lost,
     ]);
     turn.catch(() => {});

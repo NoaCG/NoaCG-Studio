@@ -73,9 +73,11 @@ async function lookInFile(sessionId) {
 }
 const look = (sessionId) => (/^(open|never-open)/.test(wrong) ? lookInFile(sessionId) : act(sessionId, noacg('screenshot'), true, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]));
 
-async function answer(sessionId, text) {
+async function answer(sessionId, prompt) {
+  // A note from Creator can come before the message itself.
+  const { text } = prompt.at(-1);
   const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
-  fs.writeFileSync(memory, JSON.stringify([...recall(), text]));
+  fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text)]));
   const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
   if (/^Make a lower third/.test(text) && wrong === 'needs-a-second-word') {
     await act(sessionId, noacg('scaffold'), true, write('lower-third/index.html', '<b>STUDIO NEWS</b>'));
@@ -130,6 +132,6 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   } else if (method === 'session/cancel') stop();
   else if (method === 'session/prompt') {
     if (mode !== 'default') throw new Error('a message came before the asking mode');
-    send({ id, result: { stopReason: await answer(params.sessionId, params.prompt[0].text) } });
+    send({ id, result: { stopReason: await answer(params.sessionId, params.prompt) } });
   }
 }).on('close', () => process.exit(0));

@@ -102,6 +102,16 @@ export class History {
     return this.#steps.map(({ label, by, at, changes }, i) => ({ label, by, at, ...changes, now: i === this.#at }));
   }
 
+  /** A name for the project as the newest look found it, for `since`. */
+  get now() { return this.#steps[this.#at].tree; }
+
+  /** The files that differ from an earlier moment, or null when that moment is no longer kept. */
+  async since(moment) {
+    const { files } = await this.#tree(this.#at);
+    const then = await this.#read(moment).catch(gone);
+    return then && Object.values(difference(then.files, files)).flat();
+  }
+
   get canUndo() { return !this.#busy && this.#at > 0; }
   get canRedo() { return !this.#busy && this.#at < this.#steps.length - 1; }
 
@@ -342,8 +352,10 @@ export class History {
     return hash;
   }
 
-  async #tree(at) {
-    const { files, dirs } = JSON.parse(await fs.readFile(this.#object(this.#steps[at].tree), 'utf8'));
+  #tree(at) { return this.#read(this.#steps[at].tree); }
+
+  async #read(tree) {
+    const { files, dirs } = JSON.parse(await fs.readFile(this.#object(tree), 'utf8'));
     return { files: new Map(files), dirs: new Set(dirs) };
   }
 
