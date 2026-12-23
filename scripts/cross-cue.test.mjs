@@ -1,4 +1,4 @@
-// guards: src/components/editorFoundation/keySelection.ts, src/blocks/presetApply.ts, src/blocks/animEdit.ts, src/blocks/editorOut.ts, src/blocks/editorAnimation.ts, src/blocks/animEval.ts, src/blocks/animData.ts, src/blocks/animMigration.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animRuntimeLegacy.ts, src/templates/shared/easeRuntime.ts, src/model/contentHash.ts, src/assets/gsap.min.js, e2e/fixtures/cross-cue.json, e2e/fixtures/interpreter-one-key-hold-v1.js, e2e/fixtures/interpreter-before-exit-rest.js, e2e/fixtures/interpreter-before-drawn-transform.js, e2e/fixtures/interpreter-before-drawn-transform-loops.js, e2e/fixtures/interpreter-before-take-rearm.js, e2e/fixtures/interpreter-before-take-rearm-loops.js, e2e/fixtures/interpreter-before-sound-pagehide.js, e2e/fixtures/interpreter-before-sound-pagehide-loops.js, e2e/fixtures/interpreter-before-sound-bfcache.js, e2e/fixtures/interpreter-before-sound-bfcache-loops.js, src/assets/graphicSoundRuntime.ts, src/assets/productionSounds.ts, e2e/fixtures/editor-loops.json
+// guards: src/components/editorFoundation/keySelection.ts, src/blocks/presetApply.ts, src/blocks/animEdit.ts, src/blocks/editorOut.ts, src/blocks/editorAnimation.ts, src/blocks/animEval.ts, src/blocks/animData.ts, src/blocks/animMigration.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animRuntimeLegacy.ts, src/templates/shared/easeRuntime.ts, src/model/contentHash.ts, src/assets/gsap.min.js, e2e/fixtures/cross-cue.json, e2e/fixtures/interpreter-one-key-hold-v1.js, e2e/fixtures/interpreter-before-exit-rest.js, e2e/fixtures/interpreter-before-drawn-transform.js, e2e/fixtures/interpreter-before-drawn-transform-loops.js, e2e/fixtures/interpreter-before-take-rearm.js, e2e/fixtures/interpreter-before-take-rearm-loops.js, e2e/fixtures/interpreter-before-sound-pagehide.js, e2e/fixtures/interpreter-before-sound-pagehide-loops.js, e2e/fixtures/interpreter-before-sound-bfcache.js, e2e/fixtures/interpreter-before-sound-bfcache-loops.js, e2e/fixtures/interpreter-before-one-cue-reentry.js, src/assets/graphicSoundRuntime.ts, src/assets/productionSounds.ts, e2e/fixtures/editor-loops.json
 //
 // R1.2a.5 CROSS-CUE MOVES AND THE OUT FLAG (docs/research/editor-r1-2a-5/README.md). The owner's
 // 2026-09-30 decision: the exit belongs to the Out flag, keeping its own timing from where it starts,
@@ -44,7 +44,7 @@ const near = (a, b, tolerance = 1e-3) => a === b || Math.abs(a - b) <= tolerance
 
 test('only a recognized generated interpreter upgrades when its first anchor track is written', () => {
   const original = fixture();
-  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), '9e1d64da24f25', 'unkeyed emission keeps the shared interpreter bytes');
+  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), 'becbeb2b51f44', 'unkeyed emission keeps the shared interpreter bytes');
   // The publish gate reads any http URL in a graphic's script as a dependency on the network.
   assert.doesNotMatch(ANIM_INTERPRETER_JS, /\bhttps?:\/\//i, 'the shared interpreter names no URL');
   const generated = `var outside = 'keep';\n${emitAnimRegion(original)}\nvar tail = 'keep';`;
@@ -416,11 +416,13 @@ for (const [what, file, hash, loopsHash, added] of [
   ['a Take put back what a later step left (#3212)', 'interpreter-before-take-rearm', legacy.ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, legacy.ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, 'noacgRestoreRest'],
   ['the sound runtime stopped listening for the blocked unload (#2854)', 'interpreter-before-sound-pagehide', legacy.ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, legacy.ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, { removed: "addEventListener('unload'" }],
   ['a page restored from the back-forward cache kept its sound (#3554)', 'interpreter-before-sound-bfcache', legacy.ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, legacy.ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, 'noacgSoundPageShow'],
+  // The body with authored loops was already right, so it has no earlier text to recognize.
+  ['re-entering its only cue stopped counting as its exit (#2377)', 'interpreter-before-one-cue-reentry', legacy.ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, null, { removed: '(group.defaultPath || []).slice(-1)[0]' }],
 ]) test(`a graphic saved before ${what} upgrades once, with the capabilities it had`, () => {
   const recorded = name => readFileSync(path.join(root, 'e2e/fixtures', name), 'utf8').replace(/\r\n/g, '\n').trim();
-  const before = recorded(`${file}.js`), beforeLoops = recorded(`${file}-loops.js`);
+  const before = recorded(`${file}.js`), beforeLoops = loopsHash && recorded(`${file}-loops.js`);
   assert.equal(contentHash(before), hash, 'the fixture is the recorded body');
-  assert.equal(contentHash(beforeLoops), loopsHash, 'the loops fixture is the recorded body');
+  if (loopsHash) assert.equal(contentHash(beforeLoops), loopsHash, 'the loops fixture is the recorded body');
   const [now, then] = typeof added === 'string' ? [ANIM_INTERPRETER_JS, before] : [before, ANIM_INTERPRETER_JS];
   const mark = typeof added === 'string' ? added : added.removed;
   assert.ok(!then.includes(mark) && now.includes(mark), 'the fixture is the body before the change');
@@ -439,6 +441,7 @@ for (const [what, file, hash, loopsHash, added] of [
   }
   const both = runtime.withAnchorRuntime(runtime.withSvgGroupRuntime(saved));
   assert.equal(prepareOutRuntime(both), runtime.withAnchorRuntime(runtime.withSvgGroupRuntime(current)), 'both, in the order they were taken');
+  if (!loopsHash) return;
   // A graphic with authored loops carried the loop body: it is recognized and keeps one.
   const looped = JSON.parse(readFileSync(path.join(root, 'e2e/fixtures/editor-loops.json'), 'utf8'));
   looped.steps[0].loops = { '#box': { x: { repeat: -1, yoyo: true, repeatDelay: .25, range: [.1, 1.1], phase: .25 } } };
