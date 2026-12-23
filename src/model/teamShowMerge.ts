@@ -325,8 +325,9 @@ export function mergeTeamShow(
   for (const key of keys) {
     if (IGNORED.has(key)) continue;
     if (same(o[key], b[key])) continue; // Our side did not touch it: theirs, already in `doc`.
-    if (key === 'resultCues') {
+    if (key === 'resultCues' || key === 'hostPicks') {
       // Question by question (interaction phase 3, S12): staging Q1 here and Q2 there keeps both.
+      // Graphic by graphic for the host page's ticks, likewise.
       const merged = mergeKeyed(b[key], o[key], t[key]);
       if (Object.keys(merged).length > 0) doc[key] = merged;
       else delete doc[key];
@@ -436,10 +437,10 @@ function mergeGraphic(base: Item, ours: Item, theirs: Item): { item: Item; confl
   return { item: item as unknown as Item, conflict };
 }
 
-/** A string map merged key by key: our change to a key stands where theirs left it as the base had
+/** A keyed map merged key by key: our change to a key stands where theirs left it as the base had
  *  it; where both changed one key differently, theirs stands (S12). */
-function mergeKeyed(base: unknown, ours: unknown, theirs: unknown): Record<string, string> {
-  const map = (v: unknown): Record<string, string> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : {});
+function mergeKeyed(base: unknown, ours: unknown, theirs: unknown): Record<string, unknown> {
+  const map = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
   const b = map(base);
   const o = map(ours);
   const out = { ...map(theirs) };

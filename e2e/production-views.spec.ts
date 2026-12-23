@@ -88,7 +88,7 @@ test('Data… opens Data in its own tab, and once the production has a table Dat
   await expect(page.getByTestId('setup-audience')).toHaveText('Interaction…');
 });
 
-test('Host… opens the Host tab; once opened Host joins the switcher, and a note past 200 characters is refused (host-page AC-1, AC-5)', async ({ page }) => {
+test('Host… opens the Host tab; once opened Host joins the switcher, a ticked graphic stays ticked, and a note past 200 characters is refused (host-page AC-1, AC-2, AC-5)', async ({ page }) => {
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   await openProductionWithCurrent(page, 'Host Show');
   // AC-1: a production nobody opened the Host tab on lists no Host tab.
@@ -102,8 +102,14 @@ test('Host… opens the Host tab; once opened Host joins the switcher, and a not
   // Offline there is no host page to reach: it says so, and nothing can be sent.
   await expect(host.getByTestId('host-local')).toBeVisible();
   await expect(host.getByTestId('host-preview')).toHaveCount(0);
-  // A lower third is no message graphic and no quiz board, so nothing reaches the host yet.
-  await expect(host.getByTestId('host-graphics')).toContainText('No message graphic or quiz board');
+  // A lower third is no message graphic and no quiz board, so it starts unticked; ticked, it stays
+  // so through a reload (AC-2).
+  const strap = host.getByTestId('host-graphics').getByRole('checkbox', { name: 'Hairline' });
+  await expect(strap).not.toBeChecked();
+  await strap.check();
+  await settleDurableWrites(host);
+  await host.reload();
+  await expect(strap).toBeChecked();
 
   // The note: up to 200 characters counts, one more is refused, and Send stays off for it.
   const input = host.getByTestId('host-note-input');
