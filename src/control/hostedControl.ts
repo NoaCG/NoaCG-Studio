@@ -15,7 +15,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSignedInSupabase, getSupabase } from '../backend/supabase';
 import { isBackendConfigured, loadBackendConfig } from '../backend/config';
 import { publishAudio } from '../backend/productionAudio';
-import { graphicLayer, loadShows, type CueAuto, type CueEnd, type Show, type ShowCue } from '../model/shows';
+import { graphicLayer, loadShows, playoutItemOf, type CueAuto, type CueEnd, type Show, type ShowCue } from '../model/shows';
 import { channelName, channelOf, itemSlot, loadPlayoutSettings, slotAddress } from './playoutLink';
 import { profileForPublish, readPublishedProfile, type ShowProfile } from '../model/profile';
 import { designEditedAt, loadGraphics, entriesForSavedGraphic, newerLibraryDesign, resolveSavedGraphicDoc, templateForSavedGraphic, type GraphicDoc } from '../model/library';
@@ -73,7 +73,7 @@ import { preparedCue, type JsonObject } from '../model/productionData';
 import { typedPublishedFields, typedPublishedSchema } from '../model/ografTyped';
 import { nextGraphicCue, readAuto, takesNext, type ArmOp, type MarkerAuto, type WireArm } from './cueAuto';
 import { readLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
-import { isServerCue } from '../model/controlCue.ts';
+import { isOgrafItem, ografPlaceName } from '../model/ografItem.ts';
 import { COLLECTIONS_TOO_LARGE, fittingCollections, isCollectionsOver } from './publishedCollections';
 
 // The live map's folds live in ./liveCue.ts, which Node can import; re-exported for every caller.
@@ -234,9 +234,10 @@ export interface OutputPlayoutCue {
   channel?: number;
   channelName?: string;
   /** ADDITIVE OPTIONAL (#3195). Written only for a cue that does not play on CasparCG: its adapter
-   *  and the address the production page prints for it (`Game / NoaCG`, `NoaCG Clips`). Its
+   *  and the address the production page prints for it (`Game / NoaCG`, `NoaCG Clips`, an OGraf
+   *  place's names `Studio A · Layer 2`; never the server's own address or the manifest). Its
    *  `channel` and `layer` then name no real slot. A CasparCG cue has neither field. */
-  adapter?: 'obs' | 'vmix';
+  adapter?: 'obs' | 'vmix' | 'ograf';
   address?: string;
   note?: string;
 }
@@ -583,7 +584,7 @@ export async function buildOutputPayload(
   const itemById = new Map((show.playoutItems ?? []).map((i) => [i.id, i] as const));
   const playout = loadPlayoutSettings();
   const playoutCues: OutputPlayoutCue[] = (show.cues ?? [])
-    .filter((c) => isServerCue(c) && itemById.has(c.sourceId))
+    .filter((c) => !!playoutItemOf(show, c))
     .map((c) => {
       const item = itemById.get(c.sourceId)!;
       const channel = channelOf(playout, item);
@@ -599,7 +600,8 @@ export async function buildOutputPayload(
         layer: item.layer,
         channel,
         ...(name ? { channelName: name } : {}),
-        ...(item.adapter === 'obs' || item.adapter === 'vmix' ? { adapter: item.adapter, address: slotAddress(itemSlot(playout, item)) } : {}),
+        ...(isOgrafItem(item) ? { adapter: 'ograf' as const, address: ografPlaceName(item) }
+          : item.adapter === 'obs' || item.adapter === 'vmix' ? { adapter: item.adapter, address: slotAddress(itemSlot(playout, item)) } : {}),
         ...(c.note ? { note: c.note } : {}),
       };
     });

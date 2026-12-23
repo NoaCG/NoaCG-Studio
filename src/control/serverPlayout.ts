@@ -14,6 +14,7 @@
 
 import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
 import type { PlayoutResult } from './playoutLink';
+import type { OgrafLive } from './ografCues';
 import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type SequenceEntry, type Slot } from './playoutProtocol.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
 import { namedOnce } from './liveControls.ts';
@@ -37,6 +38,7 @@ import {
   type PlaybackAbility,
 } from './cuePlayback.ts';
 import { isControlCue, isServerCue, OSC_NOT_YET } from '../model/controlCue.ts';
+import { ografPlaceName } from '../model/ografItem.ts';
 
 /** One item up on the server: the cue that put it there and the SLOT it was taken to. */
 export interface ServerLive {
@@ -54,6 +56,8 @@ export interface ServerLive {
   page?: string;
   /** OBS: up in a scene that is not on program, so Out reaches it but it is not on air. */
   offProgram?: true;
+  /** An OGraf cue: how it is up, its step and its server (./ografCues.ts). */
+  ograf?: OgrafLive;
 }
 
 /**
@@ -71,7 +75,8 @@ export type ServerVerb = 'take' | 'update' | 'next' | 'out' | 'pause' | 'resume'
 
 /** Whether THIS cue is what the page last put up on its item. */
 export function serverCueLive(onAir: ServerOnAir, item: PlayoutItem | null, cue: ShowCue | null): boolean {
-  return !!item && !!cue && onAir[item.id]?.cueId === cue.id;
+  const live = item ? onAir[item.id] : undefined;
+  return !!live && !!cue && (live.cueId === cue.id || !!live.ograf?.also?.includes(cue.id));
 }
 
 /** One slot holds one thing: a take REPLACES whatever another item of this rundown had up on the
@@ -618,7 +623,7 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
   const sameSlot = firstPair(enabled, (i, j) => addresses[i] === addresses[j]);
   if (sameSlot) {
     const [a, b] = sameSlot;
-    return { ok: false, reason: `${enabled[a].cue.label} and ${enabled[b].cue.label} both play on ${addresses[a]}, which holds one thing at a time. Move one of them to another layer to take this folder.` };
+    return { ok: false, reason: `${enabled[a].cue.label} and ${enabled[b].cue.label} both play on ${ografPlaceName(enabled[a].item) || addresses[a]}, which holds one thing at a time. Move one of them to another ${enabled[a].item.adapter === 'ograf' ? 'place' : 'layer'} to take this folder.` };
   }
   const sameGraphic = firstPair(graphics, (i, j) => graphics[i].graphic === graphics[j].graphic);
   if (sameGraphic) {
@@ -630,8 +635,8 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
     const [a, b] = sameLayer.map((i) => graphics[i]);
     return { ok: false, reason: `${a.cue.label} and ${b.cue.label} both air on layer ${a.layer}. Give one of their graphics another layer to take this folder.` };
   }
-  // An OBS cue answers for itself when it is sent: the server's ability is asked of the others.
-  const gate = bridgeGate(enabled.find((m) => m.item.adapter !== 'obs')?.cue, r.ability);
+  // An OBS or OGraf cue answers for itself when it is sent: the server's ability is asked of the others.
+  const gate = bridgeGate(enabled.find((m) => m.item.adapter !== 'obs' && m.item.adapter !== 'ograf')?.cue, r.ability);
   if (gate) return { ok: false, reason: gate };
   for (const m of enabled) {
     const blocked = r.blockerOf(m.cue);
@@ -875,7 +880,7 @@ export interface ServerVerbOutcome {
  */
 /** A verb the server did not confirm. Sent and not answered, it may still happen, so that note never
  *  says it failed; answered with a refusal, it did. */
-function notConfirmed(label: string, result: PlayoutResult, said: string): string {
+export function notConfirmed(label: string, result: PlayoutResult, said: string): string {
   return result.uncertain ? `${label} was sent but not confirmed: ${said}` : `${label} failed: ${said}`;
 }
 

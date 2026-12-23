@@ -63,11 +63,12 @@
 
 import type { PlayoutItem, PlayoutMediaKind, ShowCue, ShowFolder } from '../model/shows';
 import type { PlayoutResult, PlayoutSettings, StudioSync, VmixPlayerReadContract, VmixPlayerReading } from './playoutLink';
-import type { CasparSlot, ItemKind, ListItem, ObsSlot, SlotState, StateReply, VmixPlayer, VmixPlayerSlot } from './playoutProtocol';
+import type { CasparSlot, ItemKind, ListItem, OgrafSlot, SlotState, Slot, StateReply, VmixPlayer, VmixPlayerSlot } from './playoutProtocol';
 import type { BridgePart, PlayoutSession } from './playoutSession';
 import type { SlotReading, StatusCheck } from './playoutStatus';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { ServerOnAir } from './serverPlayout';
+import type { ServerOwnership } from './serverState';
 import { folderMode } from '../model/showFolders.ts';
 import { mediaKindOf } from './cuePlayback.ts';
 import { slotHolds } from './prepareLive.ts';
@@ -76,9 +77,15 @@ import { applyReading, applyVmixReading } from './serverState.ts';
 import { pollServerState } from './serverStatePoll.ts';
 import { applyObsScene, obsScenes, type ObsSceneAnswer } from './obsTally.ts';
 import { casparRouted, isServerCue } from '../model/controlCue.ts';
+import { isOgrafCue, isOgrafItem } from '../model/ografItem.ts';
+import { applyOgrafReading, type OgrafReading } from './ografTally.ts';
+import { ografMayBeUp, ografPlacesToRead } from './ografCues.ts';
 
 /** How often the output's slot is read while it may be read. */
 export const SLOT_READ_MS = 10_000;
+
+/** The most places one reading of an OGraf server asks about. */
+export const OGRAF_PLACES_MAX = 50;
 
 /** When each reload of a lost output is tried, in empty readings since the try before it: the
  *  first at once, then after two readings (the one straight after the try and one 10 s on), then
@@ -108,6 +115,9 @@ export interface BridgeWatchIo {
   readVmixPlayers: (settings: PlayoutSettings, contract: VmixPlayerReadContract) => Promise<{ result: PlayoutResult; reply?: VmixPlayerReading }>;
   /** One OBS scene for the rundown's OBS cues, or that it is gone (playoutLink.ts `readObsCues`). */
   readObsCues: (settings: PlayoutSettings, scene: string) => Promise<{ result: PlayoutResult; reply?: ObsSceneAnswer }>;
+  /** The rundown's places on an OGraf server, or null places when they could not be read
+   *  (playoutLink.ts `readOgrafPlaces`). */
+  readOgrafPlaces: (settings: PlayoutSettings, server: string, slots: readonly OgrafSlot[]) => Promise<{ result: PlayoutResult; reply: OgrafReading }>;
   listLibrary: (settings: PlayoutSettings, kind: ItemKind) => Promise<{ result: PlayoutResult; items?: ListItem[] }>;
   listVmixMedia: (settings: PlayoutSettings, path: string) => Promise<{ result: PlayoutResult; items?: ListItem[] }>;
   vmixMediaRevision?: () => number;
@@ -181,7 +191,7 @@ export interface BridgeWatchAdapters {
   rundown: () => { cues: readonly ShowCue[]; playoutItems: readonly PlayoutItem[]; folders: readonly ShowFolder[] };
   /** Where an item and a Play-through folder play (control/playoutLink.ts). */
   slots: {
-    itemSlot: (settings: PlayoutSettings, item: PlayoutItem) => CasparSlot | VmixPlayerSlot | ObsSlot;
+    itemSlot: (settings: PlayoutSettings, item: PlayoutItem) => Slot;
     folderSlot: (settings: PlayoutSettings, folder: Pick<ShowFolder, 'id' | 'slot'>, rundown: { cues: readonly ShowCue[]; items: readonly PlayoutItem[] }) => CasparSlot | VmixPlayerSlot;
   };
   /** The server's ownership and timing, which each reading folds into. */
@@ -231,10 +241,12 @@ export function serverFileReferences(
   cues: readonly ShowCue[], items: readonly PlayoutItem[], vmix: boolean,
 ): { items: FileReference[]; refs: string[] } {
   const byId = new Map(items.map(item => [item.id, item]));
-  // An OBS cue's graphic is a browser source in OBS, not a file either server lists.
+  // An OBS cue's graphic is a browser source in OBS, and an OGraf cue's is on its own server: neither
+  // is a file CasparCG or vMix lists.
   const refs = cues.filter(cue => {
-    const adapter = isServerCue(cue) ? byId.get(cue.sourceId)?.adapter : 'obs';
-    return adapter !== 'obs' && (adapter === 'vmix') === vmix;
+    if (!isServerCue(cue) || isOgrafCue(cue)) return false;
+    const adapter = byId.get(cue.sourceId)?.adapter;
+    return adapter !== 'obs' && adapter !== 'ograf' && (adapter === 'vmix') === vmix;
   }).map(cue => cue.sourceId);
   const files = new Set(refs);
   return { refs, items: items.filter(item => files.has(item.id)).map(({ id, kind, name, adapter }) => ({ id, kind, name, adapter })) };
@@ -544,6 +556,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   const files = keyed();
   const state = keyed();
   const obs = keyed();
+  const ograf = keyed();
 
   // THE SERVER'S STATUS, re-asked every few seconds while a Bridge is set up and CasparCG is on:
   // what the header shows, and what every other poll here waits on. Cleared at each restart.
@@ -911,7 +924,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       for (const item of rundown.playoutItems) {
         if (item.adapter !== 'vmix' || item.kind !== 'media' || !refs.has(item.id)) continue;
         const slot = adapters.slots.itemSlot(settings, item);
-        if (slot.adapter === 'vmix') players.add(slot.player);
+        if (slot.adapter === 'vmix' && 'player' in slot) players.add(slot.player);
       }
       const ownership = store.ownership.get();
       for (const live of Object.values(ownership.onAir)) {
@@ -965,6 +978,32 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     },
   }));
 
+  /** THE RUNDOWN'S PLACES ON THE OGRAF SERVER, at most 50 to a request and the rest right after it: every
+   *  2 s while one of its graphics is, or may be, up, and every 10 s otherwise. */
+  const startOgraf = (production: string) => followState(pollServerState<{ server: string; slots: OgrafSlot[] }, { reading: OgrafReading; asked: ServerOwnership['ograf'] }>({
+    busyMs: 2000,
+    idleMs: 10_000,
+    channels: () => {
+      const byServer = new Map<string, OgrafSlot[]>();
+      const own = adapters.serverPlayout.ownership.get();
+      for (const { server, slot } of ografPlacesToRead(own, adapters.rundown().playoutItems, io.loadSettings().ograf?.baseUrl, performance.now())) {
+        byServer.set(server, [...(byServer.get(server) ?? []), slot]);
+      }
+      return [...byServer].flatMap(([server, slots]) =>
+        Array.from({ length: Math.ceil(slots.length / OGRAF_PLACES_MAX) }, (_, i) => ({ server, slots: slots.slice(i * OGRAF_PLACES_MAX, (i + 1) * OGRAF_PLACES_MAX) })));
+    },
+    busy: () => ografMayBeUp(adapters.serverPlayout.ownership.get(), performance.now()),
+    read: async ({ server, slots }) => {
+      const asked = adapters.serverPlayout.ownership.get().ograf;
+      const { result, reply } = await io.readOgrafPlaces(io.loadSettings(), server, slots);
+      return { result, reply: { reading: reply, asked } };
+    },
+    onReading: (_, { reading, asked }, now) => {
+      const { cues, playoutItems: items } = adapters.rundown();
+      adapters.serverPlayout.apply((parts) => applyOgrafReading(parts, reading, { showId: production, cues, items, now, asked }));
+    },
+  }));
+
   const followState = (poll: ReturnType<typeof pollServerState>) => {
     wakes.add(poll.wake);
     const stopVisible = io.onVisible(poll.wake);
@@ -978,6 +1017,13 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   const followObs = (i: BridgeInputs) => {
     const reads = i.playoutItems.some((item) => item.adapter === 'obs') && io.bridgePaired(io.loadSettings());
     obs.run(JSON.stringify([reads, i.settingsRev]), () => (reads ? startObs() : undefined));
+  };
+
+  const followOgraf = (i: BridgeInputs) => {
+    const settings = io.loadSettings();
+    const uses = i.playoutItems.some(isOgrafItem) || ografMayBeUp(adapters.serverPlayout.ownership.get(), performance.now());
+    const reads = uses && !!settings.ograf?.baseUrl && io.bridgePaired(settings);
+    ograf.run(JSON.stringify([reads, i.showId, i.settingsRev]), () => (reads && i.showId ? startOgraf(i.showId) : undefined));
   };
 
   /** Every poll that waits on the status, in the page's old order, with the status as it is now. */
@@ -1049,6 +1095,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       }
       follow();
       followObs(next);
+      followOgraf(next);
     },
     slotActed: () => {
       slotActions += 1;
@@ -1082,7 +1129,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       else held?.release();
       stopHidden();
       stopPairing?.();
-      for (const poll of [status, slot, files, pending, state, obs]) poll.end();
+      for (const poll of [status, slot, files, pending, state, obs, ograf]) poll.end();
     },
   };
 }

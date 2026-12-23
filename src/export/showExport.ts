@@ -79,6 +79,7 @@ import { obsScenesOf, sceneGraphicNames, sceneRoleOf, type ObsScene } from '../m
 import { preparedCue } from '../model/productionData';
 import { readAuto } from '../control/cueAuto';
 import { isGraphicCue, isServerCue } from '../model/controlCue.ts';
+import { isOgrafCue } from '../model/ografItem.ts';
 
 /** Kept for API compatibility with callers/specs that passed backend coordinates; the
  *  production package no longer bakes any hosted receiver (rule 1 above), so the value is
@@ -272,7 +273,7 @@ export async function buildShowZip(show: Show, opts?: ShowExportOptions): Promis
       `Every graphic's fields with the ID a playout client sends them under (f0, f1, …). Keep it\n` +
       `open beside a CasparCG client — the client shows ids, FIELDS.md says what they mean.\n` +
       `\nExtract this folder into your SPX/CasparCG templates directory as-is.\n` +
-      spxProjectReadmeMd(folder, rundown.entries.length, rundown.clipCues) +
+      spxProjectReadmeMd(folder, rundown.entries.length, rundown.clipCues, rundown.ografCues) +
       (spxNotes ? `\n${spxNotes}` : ''),
   );
   if (unreached.size) opts?.onNotice?.(licenceOfflineNotice([...unreached]));
@@ -282,12 +283,13 @@ export async function buildShowZip(show: Show, opts?: ShowExportOptions): Promis
 /** The SPX rundown's items: one per cue over a pool graphic, in rundown order, with the cue's own
  *  values and label. A production with no such cues gets one item per pool graphic with its
  *  active entry's values instead, so the rundown is never empty. A cue of a playout-server clip
- *  plays through NoaCG Bridge and has no SPX template; those are counted for the README. */
+ *  or of an OGraf server's graphic plays through NoaCG Bridge and has no SPX template; those are
+ *  counted for the README. */
 function spxRundownEntries(
   show: Show,
   library: GraphicDoc[],
   templates: SpxProjectTemplate[],
-): { entries: SpxRundownEntry[]; clipCues: number } {
+): { entries: SpxRundownEntry[]; clipCues: number; ografCues: number } {
   const poolIndex = new Map(show.graphics.map((g, i) => [g.id, i]));
   const cues = show.cues ?? [];
   // A cue showing a live candidate is left out: SPX would play its prepared values (E7.1).
@@ -296,9 +298,10 @@ function spxRundownEntries(
     if (i === undefined) return [];
     return [{ template: i, description: cue.label || templates[i].settings.description, values: cue.values }];
   });
-  const clipCues = cues.filter((cue) => isServerCue(cue)).length;
+  const ografCues = cues.filter(isOgrafCue).length;
+  const clipCues = cues.filter((cue) => isServerCue(cue)).length - ografCues;
   // The fallback below would bring a candidate's graphic back with its library values.
-  if (entries.length || !cues.every(preparedCue)) return { entries, clipCues };
+  if (entries.length || !cues.every(preparedCue)) return { entries, clipCues, ografCues };
   return {
     entries: show.graphics.map((g, i) => ({
       template: i,
@@ -306,6 +309,7 @@ function spxRundownEntries(
       values: activeEntryValues(g, library),
     })),
     clipCues,
+    ografCues,
   };
 }
 

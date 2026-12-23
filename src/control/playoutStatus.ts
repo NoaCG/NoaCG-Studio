@@ -394,12 +394,12 @@ export function takeTargets(f: {
   casparLoaded: boolean;
   /** A server cue's slot, when the selection is one. */
   server: string | null;
-  serverAdapter?: 'casparcg' | 'vmix' | 'obs';
+  serverAdapter?: 'casparcg' | 'vmix' | 'obs' | 'ograf';
   /** A held folder with server cues as well as graphics. */
   serverToo?: boolean;
 }): string {
   // One line beside the verbs: the server badge on PROGRAM already says it goes through the Bridge.
-  if (f.server) return `To: ${f.serverAdapter === 'vmix' ? f.server : f.serverAdapter === 'obs' ? 'OBS ' + f.server : 'CasparCG ' + f.server}`;
+  if (f.server) return `To: ${f.serverAdapter === 'vmix' || f.serverAdapter === 'ograf' ? f.server : f.serverAdapter === 'obs' ? 'OBS ' + f.server : 'CasparCG ' + f.server}`;
   const parts: string[] = [];
   if (!f.published) parts.push('this page only');
   else {

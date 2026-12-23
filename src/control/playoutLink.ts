@@ -29,6 +29,10 @@
 
 import { noteBridge } from './clientSeen';
 import type { ObsSceneAnswer } from './obsTally';
+import type { OgrafPlaceRow, OgrafReading } from './ografTally';
+import type { OgrafAction } from './ografVerbs';
+import { OGRAF_NO_PLACE, wholeOgrafSlot } from './ografCues';
+import { isOgrafItem, ografManifestRefusal, ografPlaceOf, type OgrafItemData } from '../model/ografItem';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
 import { throughPlayer } from '../model/showFolders';
@@ -78,6 +82,7 @@ import {
   type ObsSlot,
   type ObsSlotState,
   type ObsStateReply,
+  type OgrafSlot,
 } from './playoutProtocol';
 
 import { vmixPairing, vmixPlayerReadContract, type VmixPlayerReadContract } from './playoutStatus';
@@ -137,6 +142,9 @@ export interface PlayoutSettings {
    *  output goes to, and the browser source's name when it is not `NoaCG <output slug>`. Absent =
    *  OBS is not set up. Pairing saves it with OBS's program scene once OBS answers. */
   obs?: { scene: string; source?: string };
+  /** The studio's OGraf server (docs/work-specs/bridge-ograf-cues D2): the address of its Server API,
+   *  and the renderer a new graphic starts on. This browser only, never published. Absent = none. */
+  ograf?: { baseUrl: string; rendererId?: string };
 }
 
 /** One CasparCG channel as the studio names it. */
@@ -186,7 +194,10 @@ function normalized(s: PlayoutSettings): PlayoutSettings {
   const obs = s.obs && obsName(s.obs.scene)
     ? { scene: s.obs.scene, ...(obsName(s.obs.source) ? { source: s.obs.source.trim() } : {}) }
     : undefined;
-  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}) };
+  const address = typeof s.ograf?.baseUrl === 'string' ? s.ograf.baseUrl.trim() : '';
+  const renderer = typeof s.ograf?.rendererId === 'string' ? s.ograf.rendererId.trim() : '';
+  const ograf = address ? { baseUrl: address, ...(renderer ? { rendererId: renderer } : {}) } : undefined;
+  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}) };
 }
 
 /** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/server.ts). */
@@ -311,9 +322,11 @@ export function folderSlot(s: PlayoutSettings, folder: Pick<ShowFolder, 'id' | '
 }
 
 /** Where an item plays, as the protocol names it. */
-export function itemSlot(s: PlayoutSettings, item: Pick<PlayoutItem, 'adapter' | 'channel' | 'layer' | 'mediaKind' | 'obs'>): CasparSlot | VmixPlayerSlot | ObsSlot {
+export function itemSlot(s: PlayoutSettings, item: Pick<PlayoutItem, 'adapter' | 'channel' | 'layer' | 'mediaKind' | 'obs' | 'ograf'>): CasparSlot | VmixPlayerSlot | ObsSlot | OgrafSlot {
   if (item.adapter === 'vmix') return { adapter: 'vmix', player: item.mediaKind === 'audio' ? 'audio' : 'clips' };
   if (item.adapter === 'obs') return { adapter: 'obs', scene: item.obs?.scene ?? '', source: item.obs?.source ?? '' };
+  // One with no whole place names none, and nothing is sent to it (./ografCues.ts `wholeOgrafSlot`).
+  if (isOgrafItem(item)) return { adapter: 'ograf', ...(ografPlaceOf(item) ?? { rendererId: '', renderTarget: {} }) };
   return slotOf(s, item.layer, channelOf(s, item));
 }
 
@@ -450,6 +463,21 @@ export interface PlayoutResult {
   /** The action was sent and no answer came back, so it may still happen: look at the output
    *  before sending it again (`AgentError` code `uncertain`). */
   uncertain?: true;
+  /** What an OGraf server's answer says besides (`actOgraf`). */
+  ograf?: OgrafAnswer;
+}
+
+/** An OGraf action's own facts: where the graphic is now, or how far a failed Take came. */
+export interface OgrafAnswer {
+  /** Its step, from 0; absent when the server names none. */
+  step?: number;
+  /** It has played past its last step. */
+  ended?: true;
+  /** The failed Take had already cleared the place, and had loaded its graphic there. */
+  cleared?: true;
+  loaded?: true;
+  /** The graphic, or its renderer, is not there. */
+  notFound?: true;
 }
 
 /** Whether the page may ask this Bridge what the server holds: the Bridge reads state, and the
@@ -498,6 +526,11 @@ interface BridgeReply {
    *  device's status. `repeat`: this answer repeats an earlier send. */
   sent?: { to: string; bytes?: number; status?: number };
   repeat?: true;
+  /** An OGraf server's graphic (`/graphic`), places (`/state`) and step (`/act`). */
+  manifest?: unknown;
+  places?: unknown;
+  step?: number;
+  ended?: boolean;
   check?: MediaFolderCheck;
   id?: string;
   state?: AudioJobReply['state'];
@@ -1183,6 +1216,8 @@ export async function readMediaCopy(settings: PlayoutSettings, id: string): Prom
 export function act(settings: PlayoutSettings, action: PlayoutAction): Promise<PlayoutResult>;
 export function act(settings: PlayoutSettings, action: PlayoutAction, canSend: () => boolean, verify?: VerifyBeforeAct): Promise<PlayoutResult | null>;
 export async function act(settings: PlayoutSettings, action: PlayoutAction, canSend?: () => boolean, verify?: VerifyBeforeAct): Promise<PlayoutResult | null> {
+  // This road names the CasparCG server as its target: a graphic on an OGraf server never takes it.
+  if (action.slot.adapter === 'ograf') return { state: 'config', detail: 'This cue plays on an OGraf server.' };
   if (!canSend) return (await through(settings, '/act', { action })).result;
   return (await through(settings, '/act', () => canSend() ? { action } : null, 'act', verify))?.result ?? null;
 }
@@ -2128,6 +2163,107 @@ export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction
   } finally {
     answered();
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A graphic on the studio's OGraf server (docs/work-specs/bridge-ograf-cues)
+// ---------------------------------------------------------------------------------------------
+
+/** What a Bridge that plays OGraf cues lists on `/health`. */
+const OGRAF_CUES = 'ograf-cues';
+/** A reading: the Bridge gives up on each place after 1.5 s and asks several at once. */
+const OGRAF_STATE_TIMEOUT_MS = 4000;
+
+const ografTarget = (baseUrl: string) => ({ adapter: 'ograf', baseUrl }) as const;
+const ografUnclear = (detail = 'NoaCG Bridge gave no clear answer. Look at the output before trying again.'): PlayoutResult => ({ state: 'bridge', detail, uncertain: true });
+const stepOf = (value: unknown): { step?: number } => (whole(value, 0) ? { step: value } : {});
+
+/** ONE ACTION ON AN OGRAF PLACE, sent once. The Bridge's `/health` is asked first, so a Bridge that is
+ *  not there is said as that and a lost answer afterwards is never read as "not sent". Take, Update
+ *  and Next need a Bridge that knows OGraf cues; an Out or a clear goes to any. */
+export async function actOgraf(settings: PlayoutSettings, server: string, action: OgrafAction): Promise<PlayoutResult> {
+  if (!bridgePaired(settings)) return { state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' };
+  if (action.slot.adapter !== 'ograf' || !wholeOgrafSlot(action.slot)) return { state: 'config', detail: OGRAF_NO_PLACE };
+  const answered = noteSendStarted();
+  try {
+    const { unreachable, features } = await probeBridge(settings.agentUrl);
+    if (unreachable) return unreachable;
+    if (action.verb !== 'out' && action.verb !== 'clear' && !(features as string[]).includes(OGRAF_CUES)) {
+      return { state: 'outdated', detail: 'Update NoaCG Bridge to play graphics on an OGraf server.' };
+    }
+    const call = await callBridge(settings.agentUrl, '/act', { target: ografTarget(server), action }, ACT_TIMEOUT_MS, settings.agentToken);
+    if (!('http' in call)) return ografUnclear('NoaCG Bridge did not answer in time. Look at the output before trying again.');
+    if (call.http === 401 || call.http === 403) return readReply(settings, call).result;
+    if (call.bodyKind !== 'object') return ografUnclear();
+    const { body } = call;
+    if (body.ok === true) return { ...readReply(settings, call).result, ograf: { ...stepOf(body.step), ...(body.ended === true ? { ended: true as const } : {}) } };
+    const error = body.error as (AgentError & { cleared?: unknown; loaded?: unknown }) | undefined;
+    if (body.ok !== false || !error || typeof error.detail !== 'string') return ografUnclear();
+    return {
+      ...readReply(settings, call).result,
+      ...(error.code === 'uncertain' ? { uncertain: true as const } : {}),
+      ...(typeof body.session === 'string' ? { session: body.session } : {}),
+      ...(typeof body.instance === 'string' ? { instance: body.instance } : {}),
+      ograf: {
+        ...(error.cleared === true ? { cleared: true as const } : {}),
+        ...(error.loaded === true ? { loaded: true as const } : {}),
+        ...(error.hop === 'target' && error.code === 'not-found' ? { notFound: true as const } : {}),
+      },
+    };
+  } finally {
+    answered();
+  }
+}
+
+const isRenderTarget = (value: unknown): value is OgrafSlot['renderTarget'] => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** One row of an OGraf `/state`, or null when it is not one. */
+function readOgrafRow(value: unknown): OgrafPlaceRow | null {
+  const row = (value ?? {}) as Record<string, unknown>;
+  const slot = row.slot as OgrafSlot | undefined;
+  if (!slot || slot.adapter !== 'ograf' || !nonblank(slot.rendererId) || !isRenderTarget(slot.renderTarget) || typeof row.read !== 'boolean') return null;
+  if (!row.read) return { slot, read: false };
+  if (row.graphics !== undefined && !Array.isArray(row.graphics)) return null;
+  return {
+    slot,
+    read: true,
+    graphics: ((row.graphics ?? []) as unknown[]).map((g) => {
+      const graphic = (g as { graphic?: unknown } | null)?.graphic;
+      return typeof graphic === 'string' ? { graphic } : {};
+    }),
+    ...(nonblank(row.instance) ? { instance: row.instance } : {}),
+    ...(nonblank(row.cueId) ? { cueId: row.cueId } : {}),
+    ...stepOf(row.step),
+    ...(row.ended === true ? { ended: true } : {}),
+    ...(row.stopped === true ? { stopped: true } : {}),
+    ...(row.unconfirmed === true ? { unconfirmed: true } : {}),
+  };
+}
+
+/** What these places hold. Every way it can fail comes back as null places, and the page then keeps
+ *  what it knew. It sends nothing to a renderer. */
+export async function readOgrafPlaces(settings: PlayoutSettings, server: string, slots: readonly OgrafSlot[]): Promise<{ result: PlayoutResult; reply: OgrafReading }> {
+  const failed = (result: PlayoutResult) => ({ result, reply: { server, slots, places: null } });
+  if (!bridgePaired(settings)) return failed({ state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' });
+  const call = await callBridge(settings.agentUrl, '/state', { target: ografTarget(server), slots }, OGRAF_STATE_TIMEOUT_MS, settings.agentToken);
+  const { result, body } = readReply(settings, call, server);
+  const rows = result.state === 'ok' && nonblank(body?.session) && Array.isArray(body?.places) ? body.places.map(readOgrafRow) : null;
+  if (!rows) return failed(result.state === 'ok' ? { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OGraf reading.' } : result);
+  return { result, reply: { server, slots, session: body!.session, places: rows.filter((row): row is OgrafPlaceRow => !!row) } };
+}
+
+/** One graphic's manifest as the server holds it, for a new cue and for Update fields. */
+export async function readOgrafGraphic(settings: PlayoutSettings, name: string): Promise<{ result: PlayoutResult; manifest?: OgrafItemData['manifest'] }> {
+  const server = settings.ograf?.baseUrl;
+  if (!bridgePaired(settings) || !server) return { result: { state: 'config', detail: 'Connect an OGraf server in Settings > Playout first.' } };
+  const { unreachable, features } = await probeBridge(settings.agentUrl);
+  if (unreachable) return { result: unreachable };
+  if (!(features as string[]).includes(OGRAF_CUES)) return { result: { state: 'outdated', detail: 'Update NoaCG Bridge to play graphics on an OGraf server.' } };
+  const call = await callBridge(settings.agentUrl, '/graphic', { target: ografTarget(server), name }, LIST_TIMEOUT_MS, settings.agentToken);
+  const { result, body } = readReply(settings, call, server);
+  if (result.state !== 'ok') return { result };
+  const refusal = ografManifestRefusal(body?.manifest);
+  return refusal ? { result: { state: 'server', detail: refusal } } : { result, manifest: body!.manifest as OgrafItemData['manifest'] };
 }
 
 // ---------------------------------------------------------------------------------------------

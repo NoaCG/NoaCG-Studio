@@ -4,9 +4,8 @@
 // item's own slot (scene, source). This file holds the two checks the page makes at the press; it
 // runs in Node, with no browser.
 
-import type { PlayoutItem, ShowCue } from '../model/shows';
+import type { PlayoutItem } from '../model/shows';
 import type { PlayoutSettings } from './playoutLink';
-import { isServerCue } from '../model/controlCue.ts';
 
 /** What an OBS cue's Take says while OBS is not set up. */
 export const OBS_NOT_SET_UP = 'Set up OBS in Settings > Playout to take this cue.';
@@ -55,16 +54,4 @@ export function obsCueMaySend({ pageAlive, acceptedAllOut, saved, pressed }: {
   pressed: PlayoutItem;
 }): boolean {
   return (pageAlive || acceptedAllOut) && sameObsItem(saved, pressed);
-}
-
-/** A server cue that plays on an OBS source. */
-export function playsOnObs(cue: ShowCue, itemOf: (cue: ShowCue) => Pick<PlayoutItem, 'adapter'> | null | undefined): boolean {
-  return isServerCue(cue) && itemOf(cue)?.adapter === 'obs';
-}
-
-/** Every server cue of a selection plays on OBS, and there is one: the CasparCG or vMix server's
- *  status says nothing about whether it can go. OBS answers for itself when it is sent. */
-export function obsOnly(cues: readonly ShowCue[], itemOf: (cue: ShowCue) => Pick<PlayoutItem, 'adapter'> | null | undefined): boolean {
-  const server = cues.filter(c => isServerCue(c));
-  return server.length > 0 && server.every(c => playsOnObs(c, itemOf));
 }

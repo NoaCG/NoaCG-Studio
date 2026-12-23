@@ -1,0 +1,148 @@
+// THE OGRAF VERBS: Take, Update, Next and Out of one cue, and All out's clears, each through NoaCG
+// Bridge to the studio's OGraf server and folded into the page's state (./ografTally.ts). Beside
+// ./serverVerbs.ts rather than through it: these answer with steps, with "cleared" and "loaded", and
+// go to the server a cue was taken on. Nothing here is ever sent a second time by itself. The Bridge
+// call, the settings, the clock and the draft come in through `io` (scripts/ograf-cues.test.mjs).
+
+import type { PlayoutItem, ShowCue } from '../model/shows';
+import type { PlayoutResult, PlayoutSettings } from './playoutLink';
+import type { OgrafSlot, PlayoutAction, Slot } from './playoutProtocol';
+import type { ServerVerb, ServerVerbOutcome } from './serverPlayout';
+import type { ServerPlayoutStore } from './serverPlayoutStore';
+import type { TypedSend } from '../model/ografTyped';
+import { OGRAF_LOST, OGRAF_NO_PLACE, OGRAF_NOT_SET_UP, ografClears, ografCueIdentity, ografNextMoves, ografPlaceLabel, ografSlotOf, wholeOgrafSlot } from './ografCues.ts';
+import { ografAnswered, ografPressed, type OgrafPress } from './ografTally.ts';
+import { namedOnce } from './liveControls.ts';
+import { notConfirmed } from './serverPlayout.ts';
+import { slotAddress } from './playoutSlots.ts';
+
+type Store = Pick<ServerPlayoutStore, 'ownership' | 'apply'>;
+
+/** An action on an OGraf place. `expectedInstance`: the take it is meant for; a Bridge that holds
+ *  another there answers not found, so one cue's press never reaches another's graphic. */
+export type OgrafAction = Extract<PlayoutAction, { verb: 'take' | 'update' | 'out' | 'clear' } | { verb: 'next' | 'pause' | 'resume' }> & { verb: OgrafPress['verb']; slot: OgrafSlot; expectedInstance?: string };
+
+export interface OgrafVerbIo {
+  /** One action to `server`, once (control/playoutLink.ts `actOgraf`). */
+  act: (settings: PlayoutSettings, server: string, action: OgrafAction) => Promise<PlayoutResult>;
+  loadSettings: () => PlayoutSettings;
+  now: () => number;
+  /** Read the places at once. */
+  wake: () => void;
+  /** Save the typed draft, after the verb is answered and never awaited by it. */
+  flush: () => Promise<unknown>;
+  /** The cue's typed values as saved now, validated whole (./ografCues.ts `ografDataOf`). */
+  dataOf: (cue: ShowCue, item: PlayoutItem) => TypedSend;
+}
+
+export interface OgrafVerbIntent {
+  showId: string;
+  cue: ShowCue;
+  item: PlayoutItem;
+  verb: ServerVerb;
+  label: string;
+  /** A Take's refusal (./takeBlockers.ts), asked at the press. */
+  blocked: string | null;
+  /** Where an Out goes when the page knows nothing of the cue up: a Take that may still land. */
+  at?: Slot;
+}
+
+/** One action, counted on its place from before it goes until its answer is folded in. */
+async function send(store: Store, io: Pick<OgrafVerbIo, 'act' | 'now'>, settings: PlayoutSettings, server: string, action: OgrafAction, of: Pick<OgrafPress, 'cueId' | 'item'> = {}): Promise<PlayoutResult> {
+  let press = 0;
+  store.apply((parts) => {
+    const pressed = ografPressed(parts, server, action.slot);
+    press = pressed.press;
+    return pressed.parts;
+  });
+  let result: PlayoutResult;
+  try {
+    result = await io.act(settings, server, action);
+  } catch {
+    result = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer.', uncertain: true };
+  }
+  store.apply((parts) => ografAnswered(parts, { verb: action.verb, server, slot: action.slot, press, now: io.now(), ...of }, result));
+  return result;
+}
+
+/** ONE VERB OF AN OGRAF CUE. */
+export async function runOgrafVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent): Promise<ServerVerbOutcome> {
+  const refused = (why: string): ServerVerbOutcome => ({ ok: false, note: `${intent.label} was not sent: ${why}`, accepted: [] });
+  if (intent.verb === 'take' && intent.blocked) return refused(intent.blocked);
+  try {
+    return await sendVerb(store, io, intent, refused);
+  } finally {
+    void io.flush().catch(() => undefined);
+    io.wake();
+  }
+}
+
+async function sendVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent, refused: (why: string) => ServerVerbOutcome): Promise<ServerVerbOutcome> {
+  const { cue, item, verb, label } = intent;
+  const settings = io.loadSettings();
+  const live = store.ownership.get().onAir[item.id];
+  const up = live?.ograf && live.slot.adapter === 'ograf' ? { ...live, slot: live.slot, ograf: live.ograf } : undefined;
+  const at = intent.at?.adapter === 'ograf' ? intent.at : null;
+  const slot = verb === 'take' ? ografSlotOf(item) : up?.slot ?? at ?? ografSlotOf(item);
+  const server = verb === 'take' ? settings.ograf?.baseUrl : up?.ograf.server ?? settings.ograf?.baseUrl;
+  if (!slot || !wholeOgrafSlot(slot)) return refused(OGRAF_NO_PLACE);
+  if (!server) return refused(OGRAF_NOT_SET_UP);
+  const itemRef = { kind: 'template', name: item.name } as const;
+  const of = { cueId: cue.id, item };
+  const expected = up?.instance ? { expectedInstance: up.instance } : {};
+
+  let action: OgrafAction;
+  if (verb === 'take' || verb === 'update') {
+    if (verb === 'update' && !up?.instance) return refused(up?.ograf.state === 'unconfirmed' ? 'the last press was not confirmed. Take it again.' : OGRAF_LOST);
+    const data = io.dataOf(cue, item);
+    if (data.status === 'refused') return refused(data.reason);
+    const values = data.status === 'ok' ? { ...data.typed.values } : {};
+    if (verb === 'update') action = { verb, slot, data: values, ...expected };
+    else {
+      // The cue is up somewhere else, which a change in another tab can do: that copy goes first.
+      if (up && (slotAddress(up.slot) !== slotAddress(slot) || up.ograf.server !== server)) {
+        const off = await send(store, io, settings, up.ograf.server, { verb: 'out', slot: up.slot, item: itemRef, ...expected }, of);
+        if (off.state !== 'ok' && !off.ograf?.notFound) return { ok: false, note: notConfirmed(label, off, off.detail), accepted: [] };
+      }
+      const cueId = ografCueIdentity(intent.showId, cue.id, item.id);
+      action = { verb, slot, item: itemRef, data: values, ...(cueId ? { cueId } : {}) };
+    }
+  } else if (verb === 'next') {
+    if (!ografNextMoves(up, item)) return refused(up?.instance ? 'this graphic has no next step.' : OGRAF_LOST);
+    action = { verb, slot, item: itemRef, ...expected };
+  } else if (verb === 'out') {
+    action = { verb, slot, item: itemRef, ...expected };
+  } else {
+    return refused('this control is for clips.');
+  }
+
+  const result = await send(store, io, settings, server, action, of);
+  const name = namedOnce(label, cue.label);
+  if (result.state === 'ok' || (verb === 'out' && result.ograf?.notFound)) {
+    const where = ografPlaceLabel(item);
+    return { ok: true, note: result.warning ? `${name} is on ${where}, but ${result.warning}` : `✓ ${name} on ${where}`, accepted: [] };
+  }
+  if ((verb === 'update' || verb === 'next') && result.ograf?.notFound) return { ok: false, note: `${label} was not sent: ${OGRAF_LOST}`, accepted: [] };
+  if (result.ograf?.loaded) return { ok: false, note: `${name} is loaded and may be on air: ${result.detail}`, accepted: [], uncertain: true, sentTo: slot };
+  return { ok: false, note: notConfirmed(label, result, result.detail), accepted: [], ...(result.uncertain ? { uncertain: true as const, sentTo: slot } : {}) };
+}
+
+/**
+ * ALL OUT ON THE OGRAF SERVER: every place `ografClears` names, all at once, since one clear may take
+ * 7 s and nothing else may wait for it. Answers each place that did not clear, in words.
+ */
+export async function clearOgraf(store: Store, io: Pick<OgrafVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>, items: readonly PlayoutItem[]): Promise<string[]> {
+  const settings = io.loadSettings();
+  const clears = ografClears(store.ownership.get(), items, settings.ograf?.baseUrl, io.now());
+  if (!clears.length) return [];
+  const failed = await Promise.all(clears.map(async ({ server, slot }) => {
+    const item = items.find((i) => {
+      const own = ografSlotOf(i);
+      return !!own && slotAddress(own) === slotAddress(slot);
+    });
+    const result = await send(store, io, settings, server, { verb: 'clear', slot });
+    return result.state === 'ok' || result.ograf?.notFound ? null : `${item ? ografPlaceLabel(item) : slotAddress(slot)} did not clear: ${result.detail}`;
+  }));
+  io.wake();
+  return failed.filter((note): note is string => !!note);
+}

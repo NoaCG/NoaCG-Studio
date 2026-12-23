@@ -21,6 +21,7 @@ import type { PlayoutItem, ShowCue } from '../model/shows';
 import { playedSeconds, type CasparSlot, type SequenceEntry, type Slot, type SlotState, type StateReply } from './playoutProtocol.ts';
 import type { VmixPlayerSlot } from './playoutProtocol';
 import type { AcceptedVerb, ServerLive, ServerOnAir } from './serverPlayout';
+import type { OgrafPlaces } from './ografCues';
 import { withoutItem, withTaken } from './serverPlayout.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { effectiveEnd, type ClipEnd } from './cuePlayback.ts';
@@ -66,6 +67,9 @@ export interface ServerOwnership {
   /** What this production took on a vMix player and no cue names any more, by slot address: the cue
    *  left the rundown, and this page never had it up. Absent when there is none. */
   vmixUnnamed?: Readonly<Record<string, VmixUnnamed>>;
+  /** What the page knows of each place on an OGraf server it sent to or read (./ografTally.ts), by slot
+   *  address. The cues up there are in `onAir`. Absent before the first. */
+  ograf?: OgrafPlaces;
 }
 
 /** A playback on a vMix player whose cue has left the rundown. */
@@ -170,7 +174,9 @@ export function settle(prev: ServerOwnership, next: ServerOwnership): ServerOwne
   if (hidden) merged.obsHidden = same(prev.obsHidden, hidden) ? prev.obsHidden : hidden;
   const unnamed = next.vmixUnnamed && Object.keys(next.vmixUnnamed).length ? next.vmixUnnamed : undefined;
   if (unnamed) merged.vmixUnnamed = same(prev.vmixUnnamed, unnamed) ? prev.vmixUnnamed : unnamed;
-  return ([...Object.keys(merged), 'obsHidden', 'vmixUnnamed'] as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
+  const ograf = next.ograf && Object.keys(next.ograf).length ? next.ograf : undefined;
+  if (ograf) merged.ograf = same(prev.ograf, ograf) ? prev.ograf : ograf;
+  return ([...Object.keys(merged), 'obsHidden', 'vmixUnnamed', 'ograf'] as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
 }
 
 /**

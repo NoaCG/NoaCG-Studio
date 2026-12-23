@@ -103,7 +103,7 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /** The package README's section on the project: where its two folders go, and what opens.
  *  `folder` is both the package folder's name and the project's. */
-export function spxProjectReadmeMd(folder: string, items: number, clipCues: number): string {
+export function spxProjectReadmeMd(folder: string, items: number, clipCues: number, ografCues = 0): string {
   return (
     `\n## The SPX project and rundown (DATAROOT/${folder})\n` +
     `A ready SPX project: every graphic above, and a rundown named "${SPX_RUNDOWN_NAME}" with ${items}\n` +
@@ -117,6 +117,10 @@ export function spxProjectReadmeMd(folder: string, items: number, clipCues: numb
     (clipCues
       ? `\n${clipCues} ${plural(clipCues, 'cue', 'cues')} of this production ${plural(clipCues, 'plays', 'play')} a clip from the playout server\n` +
         `through NoaCG Bridge and ${plural(clipCues, 'is', 'are')} not in the SPX rundown.\n`
+      : '') +
+    (ografCues
+      ? `\n${ografCues} ${plural(ografCues, 'cue', 'cues')} of this production ${plural(ografCues, 'plays', 'play')} a graphic on an OGraf server\n` +
+        `through NoaCG Bridge and ${plural(ografCues, 'is', 'are')} not in the SPX rundown.\n`
       : '')
   );
 }
