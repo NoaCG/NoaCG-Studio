@@ -5,7 +5,8 @@
 // as static guards on the server and the client that talks to it. A quiz goes live as a plain vote
 // (model/questions.ts `toLive`, scripts/interaction-questions.test.mjs); these hold the rest of the
 // way: the client's Go live sends only the question's id, type, words, options, vote policy and,
-// for questions and answers, the Upvotes switch; the newest Go live stores no correct option from what it is sent, so the round's `correct_option`
+// for questions and answers, the Upvotes switch; the newest Go live stores no correct option from
+// what it is sent, so the round's `correct_option`
 // stays empty; and the newest join resolve, the one read a phone makes, hands over the live round
 // without its answer key whatever the round holds. A later migration that replaces either function
 // must keep this, or this test names it.
