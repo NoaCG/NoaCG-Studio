@@ -169,9 +169,9 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
 
     // An event that does not move the machine from the settled Take may undo another (Clear flag
     // after Flag), or need two before it (Resume after Start and Pause). It is pressed again after
-    // each event that did move it, then after each pair found that way, and it is a finding only
-    // when it moves the machine from none of those states; the strip that shows it working is kept
-    // as `event-<it>-after-<others>`.
+    // each event that changed the state, then after pairs of them (the pairs already found first),
+    // and it is a finding only when it moves the machine from none of those states; the strip that
+    // shows it working is kept as `event-<it>-after-<others>`.
     const eventRender = (event: string) => plan.renders.find((r) => r.ops.length === 1 && r.ops[0].kind === 'event' && r.ops[0].event === event);
     const moved = inspection.buttons.filter((b) => {
       const shot = results.get(eventRender(b.event)?.name ?? '');
