@@ -3435,6 +3435,8 @@ test('a phone question reaches phones only once approved, takes one upvote per p
 
   // On air through a cue the operator made and took; the rejected one never gets there.
   await prepare(ws.locator('[data-testid^="audience-row-"]', { hasText: 'schools' }), 'House Q&A');
+  // The cue is in the rundown before a row is picked.
+  await expect(ws.getByTestId('audience-note')).toContainText('is ready on House Q&A');
   await settleDurableWrites(ws);
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="House Q&A"]');
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
@@ -3467,7 +3469,8 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await expect.poll(held).not.toContain('What about schools?');
   await expect(program.locator('body')).toContainText('What about schools?');
   await settleDurableWrites(ws);
-  await page.locator('.pd-cue').last().click();
+  // The one on air is above its copy, which came last.
+  await page.locator('.pd-cue').nth(-2).click();
   await page.getByTestId('verb-update').click();
   await expect(program.locator('body')).not.toContainText('What about schools?');
 });
