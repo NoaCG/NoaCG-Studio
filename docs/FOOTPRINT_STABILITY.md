@@ -237,6 +237,15 @@ Three separate ways the same number came out differently on two runs of the same
   reserved 188 with the siblings pinned and 189 from a clean sheet. `stageUnpin` now takes every line
   back to the design's own CSS before any of them is measured.
 
+**A graphic that is not on the page has nothing to measure.** A production's Preview and Program load
+their frames before they are shown. The calibration used to end there with nothing measured, and the
+next update held every line to one row: gt03's digits sat 147px above the middle of their ring, and
+299 of the 329 staged designs moved by more than a pixel (measured 2026-12-23). The calibration now
+waits for the page (`STAGE_HOLD_JS`) and puts the design's own words and rows back while it
+measures, so what an operator typed meanwhile never becomes the reserve. A graphic saved before this
+gets the same wait through `prepareOutRuntime` (`src/blocks/stageFitUpgrade.ts`); a package exported
+before it keeps the old code until it is exported again.
+
 **The gate is `e2e/stage-fit-determinism.spec.ts`** (default suite, mutation-tested against all
 three), and it asks the property directly rather than comparing a fingerprint: a reserve must come
 back the same across repeated recalibrations of an unchanged layout, and the same whether the

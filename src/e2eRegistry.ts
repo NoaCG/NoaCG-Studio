@@ -242,28 +242,29 @@ import * as m238 from './templates/shared/animRuntimeLegacy.ts';
 import * as m239 from './templates/shared/base.ts';
 import * as m240 from './templates/shared/clock.ts';
 import * as m241 from './templates/shared/easeRuntime.ts';
-import * as m242 from './templates/shared/textFit.ts';
-import * as m243 from './templates/startingSoon/index.ts';
-import * as m244 from './templates/structuralAnchor.ts';
-import * as m245 from './templates/templateMeta.ts';
-import * as m246 from './templates/tickers/index.ts';
-import * as m247 from './templates/types/graphicType.ts';
-import * as m248 from './templates/types/neutralDesign.ts';
-import * as m249 from './templates/types/recipeTemplate.ts';
-import * as m250 from './templates/types/registry.ts';
-import * as m251 from './validation/designRulesWarnings.ts';
-import * as m252 from './validation/fieldPaint.ts';
-import * as m253 from './validation/productionGate.ts';
-import * as m254 from './validation/publishGate.ts';
-import * as m255 from './validation/runtimeBench.ts';
-import * as m256 from './validation/stressValues.ts';
-import * as m257 from './validation/structuralIntentCheck.ts';
-import * as m258 from './validation/templateBench.ts';
-import * as m259 from './validation/validateTemplate.ts';
-import * as m260 from './video/bridgeRegistry.ts';
-import * as m261 from './video/compile.ts';
-import * as m262 from './video/hyperframes/bridge.ts';
-import * as m263 from './video/hyperframes/validate.ts';
+import * as m242 from './templates/shared/stageFit.ts';
+import * as m243 from './templates/shared/textFit.ts';
+import * as m244 from './templates/startingSoon/index.ts';
+import * as m245 from './templates/structuralAnchor.ts';
+import * as m246 from './templates/templateMeta.ts';
+import * as m247 from './templates/tickers/index.ts';
+import * as m248 from './templates/types/graphicType.ts';
+import * as m249 from './templates/types/neutralDesign.ts';
+import * as m250 from './templates/types/recipeTemplate.ts';
+import * as m251 from './templates/types/registry.ts';
+import * as m252 from './validation/designRulesWarnings.ts';
+import * as m253 from './validation/fieldPaint.ts';
+import * as m254 from './validation/productionGate.ts';
+import * as m255 from './validation/publishGate.ts';
+import * as m256 from './validation/runtimeBench.ts';
+import * as m257 from './validation/stressValues.ts';
+import * as m258 from './validation/structuralIntentCheck.ts';
+import * as m259 from './validation/templateBench.ts';
+import * as m260 from './validation/validateTemplate.ts';
+import * as m261 from './video/bridgeRegistry.ts';
+import * as m262 from './video/compile.ts';
+import * as m263 from './video/hyperframes/bridge.ts';
+import * as m264 from './video/hyperframes/validate.ts';
 
 export const MODULES: Record<string, unknown> = {
   '/e2e/_env-probe.ts': m0,
@@ -508,28 +509,29 @@ export const MODULES: Record<string, unknown> = {
   '/src/templates/shared/base.ts': m239,
   '/src/templates/shared/clock.ts': m240,
   '/src/templates/shared/easeRuntime.ts': m241,
-  '/src/templates/shared/textFit.ts': m242,
-  '/src/templates/startingSoon/index.ts': m243,
-  '/src/templates/structuralAnchor.ts': m244,
-  '/src/templates/templateMeta.ts': m245,
-  '/src/templates/tickers/index.ts': m246,
-  '/src/templates/types/graphicType.ts': m247,
-  '/src/templates/types/neutralDesign.ts': m248,
-  '/src/templates/types/recipeTemplate.ts': m249,
-  '/src/templates/types/registry.ts': m250,
-  '/src/validation/designRulesWarnings.ts': m251,
-  '/src/validation/fieldPaint.ts': m252,
-  '/src/validation/productionGate.ts': m253,
-  '/src/validation/publishGate.ts': m254,
-  '/src/validation/runtimeBench.ts': m255,
-  '/src/validation/stressValues.ts': m256,
-  '/src/validation/structuralIntentCheck.ts': m257,
-  '/src/validation/templateBench.ts': m258,
-  '/src/validation/validateTemplate.ts': m259,
-  '/src/video/bridgeRegistry.ts': m260,
-  '/src/video/compile.ts': m261,
-  '/src/video/hyperframes/bridge.ts': m262,
-  '/src/video/hyperframes/validate.ts': m263,
+  '/src/templates/shared/stageFit.ts': m242,
+  '/src/templates/shared/textFit.ts': m243,
+  '/src/templates/startingSoon/index.ts': m244,
+  '/src/templates/structuralAnchor.ts': m245,
+  '/src/templates/templateMeta.ts': m246,
+  '/src/templates/tickers/index.ts': m247,
+  '/src/templates/types/graphicType.ts': m248,
+  '/src/templates/types/neutralDesign.ts': m249,
+  '/src/templates/types/recipeTemplate.ts': m250,
+  '/src/templates/types/registry.ts': m251,
+  '/src/validation/designRulesWarnings.ts': m252,
+  '/src/validation/fieldPaint.ts': m253,
+  '/src/validation/productionGate.ts': m254,
+  '/src/validation/publishGate.ts': m255,
+  '/src/validation/runtimeBench.ts': m256,
+  '/src/validation/stressValues.ts': m257,
+  '/src/validation/structuralIntentCheck.ts': m258,
+  '/src/validation/templateBench.ts': m259,
+  '/src/validation/validateTemplate.ts': m260,
+  '/src/video/bridgeRegistry.ts': m261,
+  '/src/video/compile.ts': m262,
+  '/src/video/hyperframes/bridge.ts': m263,
+  '/src/video/hyperframes/validate.ts': m264,
 };
 
 export const LAZY: Record<string, () => Promise<unknown>> = {
