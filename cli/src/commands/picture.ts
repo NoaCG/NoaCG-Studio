@@ -18,6 +18,9 @@ export const PACKAGE_LIMITS = { mediaBytes: 12 * 1024 * 1024, files: 24 };
 
 /** Media travels as base64, which adds a third. */
 const asFile = (dataUrlBytes: number): number => Math.floor((dataUrlBytes * 3) / 4);
+/** What one save leaves for pictures. The code and the two fonts every graphic carries take about
+ *  0.3 MB of it (measured on a scaffolded graphic, whose 2.8 MB picture made 4.01 MB). */
+const SAVE_PICTURES = asFile(MAX_SET_BYTES - 400_000);
 const mb = (bytes: number): string => `${(bytes / 1e6).toFixed(1)} MB`;
 
 /** The type of a whole picture, read off its bytes, or null. The end counts as well as the start: a
@@ -83,11 +86,10 @@ export async function addPicture(file: string, dir: string): Promise<AddedPictur
 }
 
 export function describePicture(p: AddedPicture): string {
-  const delivery = asFile(MAX_SET_BYTES);
   return [
     `${p.path} (from css/template.css: ../${p.path})`,
-    `${mb(p.bytes)}; images/ now holds ${mb(p.imagesBytes)}. One save carries about ${mb(delivery)} of pictures and fonts, all its graphics together; one graphic holds at most ${mb(asFile(PACKAGE_LIMITS.mediaBytes))} in ${PACKAGE_LIMITS.files} files.`,
-    ...(p.imagesBytes > delivery ? ['Too large to save as it is: use a smaller picture, as JPEG or WebP where nothing is transparent.'] : []),
+    `${mb(p.bytes)}; images/ now holds ${mb(p.imagesBytes)}. One save carries about ${mb(SAVE_PICTURES)} of pictures, all its graphics together; one graphic holds at most ${mb(asFile(PACKAGE_LIMITS.mediaBytes))} in ${PACKAGE_LIMITS.files} files.`,
+    ...(p.imagesBytes > SAVE_PICTURES ? ['Too large to save as it is: use a smaller picture, as JPEG or WebP where nothing is transparent.'] : []),
   ].join('\n');
 }
 

@@ -69,8 +69,8 @@ test('nothing is replaced: another picture gets a new name, the same one keeps i
 
 test('the answer names the limits, and says when images/ is past one save', async () => {
   const small = describePicture({ path: 'images/a.png', bytes: 1_200_000, imagesBytes: 1_200_000 });
-  assert.match(small, /^images\/a\.png \(from css\/template\.css: \.\.\/images\/a\.png\)\n1\.2 MB; .*One save carries about 3\.0 MB.*at most 9\.4 MB in 24 files\.$/);
-  assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 3_100_000 }), /Too large to save as it is/);
+  assert.match(small, /^images\/a\.png \(from css\/template\.css: \.\.\/images\/a\.png\)\n1\.2 MB; .*One save carries about 2\.7 MB.*at most 9\.4 MB in 24 files\.$/);
+  assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 2_800_000 }), /Too large to save as it is/);
   const huge = await put('huge.png', PNG);
   await fs.truncate(huge, 10_000_000);
   await assert.rejects(addPicture(huge, pkg), /huge\.png is 10\.0 MB; .* 9\.4 MB/);
