@@ -1561,7 +1561,9 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   const lost: Route[] = [];
   await ctl.locator('#v-update').click();
   await expect.poll(() => program(before).length).toBe(3);
-  await ctl.route(`${origin}/relay/send`, (route) => void lost.push(route), { times: 3 });
+  // Typing refreshes PREVIEW, so only the program sends are held.
+  const hold = (route: Route) => (route.request().postData()!.includes('"program"') ? void lost.push(route) : route.fallback());
+  await ctl.route(`${origin}/relay/send`, hold);
   const onAir = rows.length;
   await f1.fill('5');
   await ctl.locator('#v-update').click();
@@ -1572,6 +1574,7 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await expect.poll(() => lost.length).toBe(2);
   await ctl.locator('#v-update').click();
   await expect.poll(() => lost.length).toBe(3);
+  await ctl.unroute(`${origin}/relay/send`, hold);
   for (const route of lost) await route.abort();
   await expect.poll(() => sent(onAir).map((m) => m.t)).toEqual(['event']);
   expect(sent(onAir)[0].payload!.f1).toBe('3');
