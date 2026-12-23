@@ -421,10 +421,11 @@ deploys stay continuous; nothing is batched, frozen or held for the window.
   database, and the next window tries again. The window counts at the moment `db:push` reads it,
   whatever started the run (the window's own retry, a landing, a scheduled tick).
 - **Outside the window** the rule is the one above (`QUIET_WINDOW_SQL`), with one exception (owner
-  decision of 2026-12-23): a graphic or cue left on does not hold while every output of the
-  production reports from OBS that it is hidden and that OBS is neither streaming nor recording. An
-  output that does not report all of that holds as before, and so does a command, or an output's own
-  report, in the last 10 minutes.
+  decision of 2026-12-23): a graphic or cue left on, or a missing command head, does not hold
+  while every output of the production reports from OBS that it is hidden and that OBS is neither
+  streaming nor recording. An output that does not report all of that holds as before, and so does a
+  command, or an output's own report, in the last 10 minutes. The exception starts once 0170 is
+  applied: before it, an output that reports nothing could go unseen beside a hidden one.
 - **Skip.** The owner's private Live dashboard has one line that shows the next window and the
   files it would apply, with a "Skip" button. It writes the window's Helsinki date to the
   `system_settings` row `update_window_skip`; a window whose date matches, or a skip row that
