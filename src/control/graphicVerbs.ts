@@ -636,14 +636,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const marker = items.find((item) => item.msg.t === 'cue')?.msg as { cue?: string | null } | undefined;
         const cueId = marker ? marker.cue : session.air.get().liveCue[graphic];
         const vote = items.some((item) => (item.msg as { vote?: unknown }).vote !== undefined);
-        if (cueId && !vote) corrections.sent(graphic, cueId, figures, moved);
-        return [{ graphic, batch: index, entry: rule.book(graphic, stamp, figures) }];
+        const unsent = cueId && !vote ? corrections.sent(graphic, cueId, figures, moved) : () => {};
+        return [{ graphic, batch: index, unsent, entry: rule.book(graphic, stamp, figures) }];
       }),
     );
     /** Settle them with what the send came to: `reached` says whether a batch's commands for a
      *  graphic reached the output (each batch lands or fails on its own). */
     const settle = (reached: (graphic: string, batch: number) => boolean) => {
-      for (const { graphic, batch, entry } of entries) rule.settle(graphic, entry, reached(graphic, batch));
+      for (const { graphic, batch, entry, unsent } of entries) {
+        rule.settle(graphic, entry, reached(graphic, batch));
+        if (!reached(graphic, batch)) unsent();
+      }
       // An Out that reached the output took the graphic off: nothing pressed before it is a base.
       batches.forEach((batch, index) => {
         for (const item of batch) if (item.msg.t === 'stop' && reached(item.graphic, index)) rule.stopped(item.graphic, stamp);

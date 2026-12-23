@@ -4564,6 +4564,23 @@ test('a Re-take of older text on another page is not a correction: Update puts t
   assert.deepEqual(r.notes, []);
 });
 
+test('typing goes through the draft: a refused Update keeps its claim on what was typed, over a correction heard since (#3990)', async () => {
+  const r = correctedRig();
+  r.page.savedValues = () => ({ f0: 'Older', f1: 'Host' });
+  r.draft.c1 = { f0: 'Mine' };
+  r.session.apply((parts) => ({ ...parts, draft: { cueId: 'c1', label: 'C1', note: '', values: { f0: 'Mine', f1: 'Host' } } }));
+  const refused = r.update();
+  await settle();
+  r.sends[0].answer.reject(Object.assign(new Error('stale'), { stale: true, graphics: ['Strap'] }));
+  await refused;
+  r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected' } } }]);
+  const again = r.update();
+  await settle();
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await again;
+  assert.deepEqual(figuresSent(r).map((d) => d.f0), ['Mine', 'Mine']);
+});
+
 test('an Update after a correction whose save never came sends this page\'s text and says so (#3990)', async () => {
   let clock = 0;
   const r = correctedRig({ ioWith: { now: () => clock } });

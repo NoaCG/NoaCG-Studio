@@ -7,10 +7,11 @@
 //
 // What is not another page's correction:
 // - a field typed here and not sent yet: it is this page's own edit;
-// - a value that was on air BEFORE the one this page shows: another page re-sent its older copy
-//   (a Re-take there, which waits for nothing), and this page's Update puts the newer text back.
-//   Each field's values on air are remembered in order for that (`past`). A value sent again with
-//   nobody having typed or moved it is that older copy and never counts as newer.
+// - a value that was on air before the one this page shows, or that typing here replaced: another
+//   page re-sent its older copy (a Re-take there, which waits for nothing), and this page's Update
+//   puts the newer text back. Each field's values on air are remembered in order for that (`past`).
+//   Another page going back to such a value on purpose looks the same and is not held either;
+// - a value that was on air already: it corrects nothing.
 //
 // A hold ends when this page's cue agrees with air (the save arrived), when somebody types in the
 // field here, and when this page sends another value. Another cue on the layer has none. After
@@ -43,8 +44,9 @@ export interface AirCorrectionsIo {
 export interface AirCorrections {
   /** Another page's figures for the cue on a graphic, before this page applies them. */
   heard: (graphic: string, figures: Values) => void;
-  /** This page sends figures for `cueId`, before it applies them. `moved`: the ones a press moved. */
-  sent: (graphic: string, cueId: string, figures: Values, moved?: Values) => void;
+  /** This page sends figures for `cueId`, before it applies them. `moved`: the ones a press moved.
+   *  Returns what to call if they did not reach the output: its text is unsent again. */
+  sent: (graphic: string, cueId: string, figures: Values, moved?: Values) => () => void;
   /** The draft as it stands now. */
   typing: (draft: { cueId: string; values: Values } | null) => void;
   /** This page's cues moved: a hold whose save arrived ends. */
@@ -61,6 +63,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   const past = new Map<string, string[]>();
   /** Per cue and field, the text typed here and not sent since. */
   const typed = new Map<string, string>();
+  /** Per cue and field, the saved texts typing here replaced: they may never have been on air. */
+  const replaced = new Map<string, Set<string>>();
   let draft: { cueId: string; values: Values } | null = null;
   const at = (cueId: string, key: string) => `${cueId}:${key}`;
 
@@ -96,18 +100,21 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       const values = cue ? io.values(cue) : undefined;
       if (!cue || !values) return;
       const hold = standing(graphic) ?? { cue, fields: new Map<string, number>() };
+      const aired = io.aired(graphic) ?? {};
       for (const [key, raw] of Object.entries(figures)) {
         const figure = String(raw);
         const shown = values[key];
         if (shown === undefined) continue;
         const list = pastOf(graphic, cue, key);
-        const unsent = typed.get(at(cue, key)) === shown;
-        const older = figure !== shown && list.includes(figure) && list.lastIndexOf(shown) > list.lastIndexOf(figure);
+        if (figure === aired[key] && figure !== shown) continue;
+        const unsent = typed.get(at(cue, key)) === shown && aired[key] !== shown;
+        const older = figure !== shown && (list.includes(figure) ? list.lastIndexOf(shown) > list.lastIndexOf(figure) : !!replaced.get(at(cue, key))?.has(figure));
         if (older) {
           hold.fields.delete(key);
           continue;
         }
         add(list, figure);
+        if (!unsent) typed.delete(at(cue, key));
         if (unsent || figure === shown) hold.fields.delete(key);
         else hold.fields.set(key, io.now());
       }
@@ -115,15 +122,33 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       else holds.delete(graphic);
     },
     sent: (graphic, cueId, figures, moved = {}) => {
-      const aired = io.aired(graphic) ?? {};
-      const hold = holds.get(graphic);
+      const aired = (io.liveCue(graphic) === cueId ? io.aired(graphic) : undefined) ?? {};
+      const hold = standing(graphic);
+      const undo: (() => void)[] = [];
       for (const [key, raw] of Object.entries(figures)) {
         const figure = String(raw);
+        const field = at(cueId, key);
+        const heldAt = hold?.cue === cueId ? hold.fields.get(key) : undefined;
         const list = pastOf(graphic, cueId, key);
-        if (key in moved || typed.get(at(cueId, key)) === figure || !list.includes(figure)) add(list, figure);
-        typed.delete(at(cueId, key));
-        if (figure !== aired[key]) hold?.fields.delete(key);
+        // Over a correction still held, only what was typed or moved is newer: the rest is this
+        // page's older copy (a Re-take).
+        const own = key in moved || typed.get(field) === figure || (heldAt === undefined && figure !== aired[key]);
+        if (own || !list.includes(figure)) add(list, figure);
+        typed.delete(field);
+        if (figure === aired[key]) continue;
+        hold?.fields.delete(key);
+        undo.push(() => {
+          if (own) {
+            if (!typed.has(field)) typed.set(field, figure);
+            const now = holds.get(graphic);
+            if (now?.cue === cueId) now.fields.delete(key);
+          } else if (heldAt !== undefined && !typed.has(field)) {
+            const now = holds.get(graphic) ?? { cue: cueId, fields: new Map<string, number>() };
+            if (now.cue === cueId && !now.fields.has(key)) holds.set(graphic, { ...now, fields: now.fields.set(key, heldAt) });
+          }
+        });
       }
+      return () => undo.forEach((run) => run());
     },
     typing: (next) => {
       const was = draft;
@@ -135,6 +160,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         // A draft moved to a save that arrived under it was not typed.
         if (value === before[key] || (value === saved[key] && !typed.has(at(next.cueId, key)))) continue;
         typed.set(at(next.cueId, key), value);
+        const under = saved[key];
+        if (under !== undefined && under !== value) replaced.set(at(next.cueId, key), (replaced.get(at(next.cueId, key)) ?? new Set<string>()).add(under));
         for (const hold of holds.values()) if (hold.cue === next.cueId) hold.fields.delete(key);
       }
     },

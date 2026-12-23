@@ -49,7 +49,14 @@ function rig() {
     corrections.read();
   };
   const held = (cue = 'c1') => corrections.held('Strap', cue);
-  return { at, hear, type, save, update, retake, held, kept: (cue) => held(cue).kept };
+  /** Typed and pressed, and the server refused it: `during` runs before the answer. */
+  const refused = (during = () => {}) => {
+    save(at.draft ?? {});
+    const undo = corrections.sent('Strap', 'c1', at.saved);
+    during();
+    undo();
+  };
+  return { at, refused, hear, type, save, update, retake, held, kept: (cue) => held(cue).kept };
 }
 
 test('a corrected field is kept as it is on air, and only that field', () => {
@@ -144,4 +151,60 @@ test('another cue on the layer, or a graphic taken off, keeps nothing', () => {
   r.at.live = null;
   r.hear({ f0: 'x' });
   assert.deepEqual(r.kept(), {});
+});
+
+test('an older copy that was never on air is not a correction either', () => {
+  const r = rig();
+  r.at.live = null;
+  r.at.aired = {};
+  r.at.saved = { f0: 'Draft', f1: 'Host' };
+  r.type({ f0: 'Final' });
+  r.save({ f0: 'Final' });
+  r.retake();
+  r.at.live = 'c1';
+  r.hear({ f0: 'Draft' });
+  assert.equal(r.update(), 'Final');
+});
+
+test('figures that change nothing on air correct nothing', () => {
+  const r = rig();
+  r.save({ f0: 'Prepared elsewhere' });
+  r.hear({ f0: 'Older', f1: 'Guest' });
+  assert.deepEqual(r.kept(), { f1: 'Guest' });
+});
+
+test('text put back by Undo and sent is this page\'s newest', () => {
+  const r = rig();
+  r.type({ f0: 'Wrong' });
+  r.update();
+  r.save({ f0: 'Older' });
+  r.update();
+  r.hear({ f0: 'Wrong' });
+  assert.equal(r.update(), 'Older');
+});
+
+test('an Update that did not land leaves its text unsent, whether the correction came before or after the answer', () => {
+  const after = rig();
+  after.type({ f0: 'Mine' });
+  after.refused();
+  after.hear({ f0: 'Corrected' });
+  assert.equal(after.update(), 'Mine');
+  const before = rig();
+  before.type({ f0: 'Mine' });
+  before.refused(() => before.hear({ f0: 'Corrected' }));
+  assert.equal(before.update(), 'Mine');
+  const retake = rig();
+  retake.hear({ f0: 'Corrected' });
+  retake.refused();
+  assert.equal(retake.update(), 'Corrected', 'a Re-take of the older copy that failed changes nothing');
+});
+
+test('text typed here and put on air by another page is sent: its corrections are held', () => {
+  const r = rig();
+  r.type({ f0: 'Mine' });
+  r.save({ f0: 'Mine' });
+  r.at.aired = { f0: 'Mine', f1: 'Host' };
+  r.hear({ f0: 'Corrected' });
+  r.hear({ f0: 'Corrected again' });
+  assert.equal(r.update(), 'Corrected again');
 });
