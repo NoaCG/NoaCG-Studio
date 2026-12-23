@@ -1,4 +1,4 @@
-// guards: src/control/cueSheet.ts
+// guards: src/control/{cueSheet,sheetCues}.ts
 //
 // Cues from a spreadsheet for graphics other than quiz boards (issue #764): which fields a file can
 // fill, columns matched by title, the optional Duration, what each kind of field takes, and every
@@ -12,12 +12,16 @@ import { rolldown } from 'rolldown';
 import { rawSuffix } from './rolldown-raw.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const bundle = await rolldown({ input: path.join(root, 'src/control/cueSheet.ts'), platform: 'neutral', external: ['jszip'], plugins: [rawSuffix], logLevel: 'silent' });
-const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
-await bundle.close();
 const jszip = JSON.stringify(import.meta.resolve('jszip'));
-const code = output[0].code.replaceAll('from "jszip"', `from ${jszip}`).replaceAll('import("jszip")', `import(${jszip})`);
-const { readCueSheet, sheetFields } = await import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
+async function load(entry) {
+  const bundle = await rolldown({ input: path.join(root, entry), platform: 'neutral', external: ['jszip'], plugins: [rawSuffix], logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  const code = output[0].code.replaceAll('from "jszip"', `from ${jszip}`).replaceAll('import("jszip")', `import(${jszip})`);
+  return import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
+}
+const { readCueSheet, sheetFields } = await load('src/control/cueSheet.ts');
+const { deliveredSheetCues } = await load('src/control/sheetCues.ts');
 
 const field = (field, title, ftype = 'textfield', more = {}) => ({ field, ftype, title, value: '', ...more });
 const guest = sheetFields({ fields: [field('f0', 'Name'), field('f1', 'Title'), field('f9', 'Seconds', 'hidden')] });
@@ -36,7 +40,6 @@ test('one cue per row, columns matched by title in any order and case, blank row
       { row: 4, label: 'Bo Lind', values: { f0: 'Bo Lind', f1: '' } },
     ],
     ignored: ['Table'],
-    filled: ['f0', 'f1'],
   });
   // A field with no column is not in the values, so the cue's own stays.
   assert.deepEqual(readCueSheet([['Name'], ['Anna']], guest).cues[0].values, { f0: 'Anna' });
@@ -83,4 +86,25 @@ test('a file that does not fit is refused whole, naming what is wrong', () => {
   refused([['Name', 'Table'], ['Anna', '1'], ['', '2']], 'Row 3 has nothing for this graphic.');
   refused([['Name', 'Duration'], ['Anna', '0:30']], 'Row 2: Duration must be seconds, from 0.5 to 86400.');
   refused([['Name'], ...Array.from({ length: 201 }, (_, i) => [`Guest ${i}`])], 'That file has 201 rows. Import at most 200 at a time.');
+});
+
+test('a delivery takes a quiz as questions and anything else by its columns, and refuses a timing it cannot carry', async () => {
+  const deliver = (fields, text, name = 'show.csv') => deliveredSheetCues({ fields, assets: [] }, new File([text], name));
+  const strap = [field('f0', 'Name'), field('f1', 'Title')];
+  assert.deepEqual(await deliver(strap, 'Name;Phone\nAnna;123\nBo;456'), {
+    ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' } }, { label: 'Bo', values: { f0: 'Bo' } }], ignored: ['Phone'],
+  });
+  const quiz = [field('q', 'Question'), field('a', 'Answer A'), field('b', 'Answer B'), field('c', 'Correct answer'), field('s', 'Selected answer')];
+  assert.deepEqual((await deliver(quiz, 'Question,A,B,Correct\nBigger?,Sun,Moon,A')).cues, [
+    { label: '1. Bigger?', values: { q: 'Bigger?', a: 'Sun', b: 'Moon', c: 'A', s: '' } },
+  ]);
+  // The door refuses a label over 120 characters; the value stays whole.
+  const long = 'x'.repeat(130);
+  const [cue] = (await deliver(strap, `Name\n${long}`)).cues;
+  assert.deepEqual([cue.label.length, cue.values.f0], [120, long]);
+  // An empty Duration column loses nothing; a filled one would.
+  assert.equal((await deliver(strap, 'Name,Duration\nAnna,')).ok, true);
+  assert.match((await deliver(strap, 'Name,Duration\nAnna,8')).error, /^Duration can only be set in the studio/);
+  assert.match((await deliver([], 'Name\nAnna')).error, /no fields/);
+  assert.match((await deliver(strap, 'Name\nAnna', 'show.ods')).error, /CSV or Excel/);
 });

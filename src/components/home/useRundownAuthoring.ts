@@ -33,9 +33,9 @@ import {
 import { folderMode, type Movable, type Place } from '../../model/showFolders';
 import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRows';
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
-import { boundQuizFields, quizCueValues, quizFields, readQuizSheet, readSheetFile, sheetCueAuto } from '../../control/quizSheet';
-import { readCueSheet, sheetFields } from '../../control/cueSheet';
-import { isImageAsset } from '../../assets/assetUtils';
+import { boundQuizFields, quizFields, readSheetFile, sheetCueAuto } from '../../control/quizSheet';
+import { sheetFields } from '../../control/cueSheet';
+import { readGraphicSheet } from '../../control/sheetCues';
 import { canAuthorAccount, commitDurableKey } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
@@ -362,25 +362,16 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     // The page moved to another production while the file was read: this one is not on screen.
     if (!stillFor(owner)) return;
     if (!read.ok) { setRundownNote(read.error); return; }
-    /** Each row as what it changes of the cue it is a copy of. */
-    let rows: { label: string; values: (base: Record<string, string>) => Record<string, string>; duration?: number }[];
-    let ignored: string[];
-    if (quiz) {
-      const sheet = readQuizSheet(read.rows, quiz);
-      if (!sheet.ok) { setRundownNote(sheet.error); return; }
-      rows = sheet.questions.map((q, i) => ({ label: `${i + 1}. ${q.question}`, values: (base) => quizCueValues(base, quiz, q), duration: q.duration }));
-      ignored = sheet.ignored;
-    } else {
-      const fields = sheetFields(entry.template);
-      const sheet = readCueSheet(read.rows, fields, entry.template.assets.map((a) => a.path).filter(isImageAsset));
-      if (!sheet.ok) { setRundownNote(sheet.error); return; }
-      const taken = fields.filter((d) => sheet.filled.includes(d.key) && bound?.[d.key]).map((d) => d.label);
+    const sheet = readGraphicSheet(read.rows, entry.template);
+    if (!sheet.ok) { setRundownNote(sheet.error); return; }
+    const { cues: rows, ignored } = sheet;
+    if (!quiz) {
+      const filled = new Set(rows.flatMap((r) => Object.keys(r.values)));
+      const taken = sheetFields(entry.template).filter((d) => filled.has(d.key) && bound?.[d.key]).map((d) => d.label);
       if (taken.length) {
         setRundownNote(`${entry.name} takes ${taken.join(', ')} from production data, so the file's would not air. Unbind first.`);
         return;
       }
-      rows = sheet.cues.map((c) => ({ label: c.label, values: (base) => ({ ...base, ...c.values }), duration: c.duration }));
-      ignored = sheet.ignored;
     }
     // Each row is a copy of the cue as saved, as Duplicate makes one: its place and size, accent and
     // any other field stay; only what the file gives changes. They join its folder, never a new one,
@@ -394,7 +385,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       kind: 'copy',
       showId: show.id,
       folders: [],
-      cues: rows.map((r) => ({ ...template, label: r.label, values: r.values(template.values), auto: sheetCueAuto(template.auto, r) })),
+      cues: rows.map((r) => ({ ...template, label: r.label, values: { ...template.values, ...r.values }, auto: sheetCueAuto(template.auto, r) })),
     };
     const home = saved.folders?.find((f) => f.id === saved.cues?.find((c) => c.id === cue.id)?.folderId);
     const place: Place = home && folderMode(home) === 'together' ? { afterFolder: home.id } : { after: cue.id };
