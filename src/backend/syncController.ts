@@ -9,12 +9,13 @@ import { backoffDelay, focusPassDue } from './pacing';
 import { CLOUD_NO_ANSWER, cloudFailureWords } from './supabase';
 import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './auth';
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
-import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, commitDurableWrites, libraryInUse, markOwnWritesSynced, setAccountAuthoringEnabled } from '../model/durableStore';
+import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrote, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
 import { LocalStorageProvider } from './storage';
 import { SupabaseProvider } from './supabaseProvider';
 import { libraryHasArrived, runSync, tombstoneCutoff, type SyncResult } from './sync';
 import type { StoredRecord } from './storage';
 import { purgeOldTombstones } from '../model/packets';
+import { keptWrite } from '../model/keptWrite';
 import { loadShows, purgeOldShowTombstones, settleShowCopies } from '../model/shows';
 import { needsSettle } from '../model/copySettle';
 import type { SavedGraphic } from '../model/packets';
@@ -273,7 +274,6 @@ export async function syncNow(): Promise<SyncPassReceipt> {
   // who asks during THIS pass goes into the fresh list and waits for the next.
   const answered = waiting;
   waiting = [];
-  confirmedElsewhereAt = undefined;
   clearTimeout(settleLater);
   settleLater = undefined;
   let receipt = unavailable;
@@ -285,8 +285,12 @@ export async function syncNow(): Promise<SyncPassReceipt> {
   try {
     // Manual checks can arrive before autosave. Confirm the working revision first.
     window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
-    const storageError = await commitDurableWrites();
-    if (storageError) throw new Error(storageError);
+    const refused = await commitDurableWrites();
+    // Claimed here, so announce it as an unclaimed one would be: the save failed, not the sync. The
+    // library is back at its last good copy, and the pass sends that.
+    if (refused) window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: refused } }));
+    // What this pass will have put in the cloud when it ends: the library as this tab has it now.
+    const covers = { ...adopted, ...ownWrites() };
     // Sync's own pull-writes dispatch 'spx-data-changed' too; that's fine — runSync is idempotent,
     // so the extra pass they schedule finds nothing to do. Not suppressing them means a genuine
     // user edit that lands DURING a sync is never swallowed and gets its own follow-up pass.
@@ -341,28 +345,19 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     } else {
       checkedThisPage = true;
       // This pass pushed every own edit made before it started; one made since keeps its debounce.
-      const ownPushed = ownChangePending && ownRevision <= startedRevision;
-      if (ownPushed) ownChangePending = false;
-      if (startedRevision === revision) {
-        confirmedRevision = startedRevision;
+      if (ownRevision <= startedRevision) ownChangePending = false;
+      raise(confirmed, covers);
+      confirmedChannel?.postMessage({ account: libraryInUse(), covers });
+      // Behind this pass there may be adopted changes only, confirmed by other tabs while it ran.
+      if (startedRevision === revision || (!ownChangePending && adoptedAllConfirmed())) {
+        confirmedRevision = revision;
         setState({ phase: 'synced', last: result, verifiedAt: new Date().toISOString() });
-        confirmedChannel?.postMessage({ account: libraryInUse() });
       } else {
-        if (!ownChangePending && confirmedElsewhereAt === revision) {
-          // Only adopted changes are left, and the tab that made them confirmed them while this
-          // pass ran (followOtherTabsConfirmations held that until now): take it as our own.
-          confirmedRevision = revision;
-          setState({ phase: 'synced', last: result, verifiedAt: new Date().toISOString() });
-          if (ownPushed) confirmedChannel?.postMessage({ account: libraryInUse() });
-        } else {
-          // An own edit made during the pass has its debounce armed; adopted changes alone wait for
-          // their writer's confirmation, which the handler now accepts (nothing of ours is unsent).
-          queued = true;
-          // No broadcast: a confirmation names no write (#2499), and this pass did not cover the
-          // adopted changes, so another tab that adopted them would settle on it too early.
-          setState({ phase: 'pending', last: result, detail: 'The current revision has not been confirmed in the cloud.' });
-          if (!ownChangePending) settleAdoptedLater();
-        }
+        // An own edit made during the pass has its debounce armed; adopted changes alone wait for
+        // their writer's confirmation.
+        queued = true;
+        setState({ phase: 'pending', last: result, detail: 'The current revision has not been confirmed in the cloud.' });
+        if (!ownChangePending) settleAdoptedLater();
       }
     }
   } catch (e) {
@@ -422,10 +417,12 @@ function scheduleSync(event?: Event): void {
   if (!elsewhere) {
     ownChangePending = true;
     ownRevision = revision;
+  } else {
+    raise(adopted, changeWrote(event) ?? { [UNNAMED]: (adopted[UNNAMED] ?? 0) + 1 });
   }
   if (libraryInUse()) setState({ phase: 'pending', firstPass: !checkedThisPage, detail: 'Not saved to cloud. Changes on this device are awaiting confirmation.' });
-  if (elsewhere) return;
-  passSoon();
+  if (elsewhere) settleIfConfirmed();
+  else passSoon();
 }
 
 /** One pass, run once the debounce has passed. */
@@ -467,50 +464,67 @@ function handOverOnClose(): void {
  *  learned it had landed: it read "pending" until its own next pass, which in a tab left open
  *  beside another was never, and after a minute the chip said Not synced about work that was
  *  saved (playout-workflow-simplification D14, reproduced with two tabs on one library). Each
- *  confirmed pass is announced; a tab with nothing unsent of its own takes it as its own,
- *  in place of any retry a pass the cloud did not answer left it. */
+ *  confirmed pass is announced WITH WHAT IT COVERED: how many writes of each tab were in the library
+ *  it pushed (`TabWrites`). A tab with nothing unsent of its own is confirmed once every write it
+ *  adopted is covered, in place of any retry a pass the cloud did not answer left it. One tab's
+ *  confirmation therefore never speaks for a third tab's write it had not seen (#2499), and one that
+ *  is heard before the write itself still counts. */
 let ownChangePending = false;
 /** The revision of this tab's latest own edit: a pass that started at or after it pushed it. */
 let ownRevision = 0;
 let confirmedChannel: BroadcastChannel | null = null;
-/** The revision at which another tab's confirmation arrived while this tab's own pass was running.
- *  That pass settles on it when it ends with only adopted changes behind it: since #2494 such a pass
- *  no longer runs another one at once, so a confirmation dropped here would leave the chip pending. */
-let confirmedElsewhereAt: number | undefined;
-/** THE BACKSTOP FOR ADOPTED CHANGES NOBODY CONFIRMS. A confirmation names no write (#2499), so a
- *  pass that ends with only other tabs' changes unconfirmed waits for their writers to announce
- *  them - and two tabs that each adopted the other's edit during their own passes wait for each
- *  other for ever. One pass of this tab's own, 30 s later unless a confirmation settles it first,
- *  confirms the whole library and announces it. At most one per 30 s, like the focus pass, so a tab
- *  beside another that keeps typing never chains (#2494); and well inside the 60 s before the chip
- *  warns. */
+/** Adopted without a name (from a tab on an older build, or this tab reading its library again), and
+ *  counted here: any confirmation covers them. */
+const UNNAMED = '';
+const adopted: TabWrites = {};
+const confirmed: TabWrites = {};
+function raise(counts: TabWrites, to: TabWrites): void {
+  for (const [name, count] of Object.entries(to)) counts[name] = Math.max(counts[name] ?? 0, count);
+}
+const adoptedAllConfirmed = () => Object.entries(adopted).every(([name, count]) => count <= (confirmed[name] ?? 0));
+/** THE BACKSTOP FOR ADOPTED CHANGES NOBODY CONFIRMS. A pass that ends with only other tabs' changes
+ *  unconfirmed waits for their writers, and one that was killed or reloaded never confirms: a page
+ *  opened since may have pushed its write, but cannot name it. So also a tab that hears a confirmation
+ *  which leaves its adopted changes uncovered waits no longer than this. One pass of this tab's own,
+ *  30 s later unless a confirmation settles it first, confirms the whole library and announces it. At
+ *  most one per 30 s, like the focus pass, so a tab beside another that keeps typing never chains
+ *  (#2494); and well inside the 60 s before the chip warns. */
 let settleLater: ReturnType<typeof setTimeout> | undefined;
 function settleAdoptedLater(): void {
   if (settleLater !== undefined) return;
   settleLater = setTimeout(() => {
     settleLater = undefined;
-    if (state.phase === 'pending' && !running) void syncNow();
+    if (state.phase !== 'pending' || running) return;
+    if (!navigator.locks) return void syncNow();
+    // One tab of the browser at a time: its confirmation settles the others, which look again later.
+    void navigator.locks.request('noacg-sync-settle', { ifAvailable: true }, (lock) => (lock ? syncNow() : settleAdoptedLater()));
   }, FOCUS_PASS_GAP_MS);
 }
 function followOtherTabsConfirmations(): void {
   if (typeof BroadcastChannel === 'undefined') return;
   confirmedChannel = new BroadcastChannel('noacg-sync-confirmed');
-  confirmedChannel.onmessage = (event: MessageEvent<{ account?: unknown }>) => {
+  confirmedChannel.onmessage = (event: MessageEvent<{ account?: unknown; covers?: TabWrites }>) => {
     if (event.data?.account !== libraryInUse()) return;
-    // During a pass, keep it whatever this tab has unsent: the pass decides when it ends.
-    if (running) {
-      confirmedElsewhereAt = revision;
-      return;
-    }
-    if (ownChangePending || debounce) return;
-    const unansweredHere = state.phase === 'error' && unansweredPasses > 0;
-    if (state.phase !== 'pending' && state.phase !== 'syncing' && !unansweredHere) return;
-    stopRetrying();
-    clearTimeout(settleLater);
-    settleLater = undefined;
-    confirmedRevision = revision;
-    setState({ phase: 'synced', last: state.last, verifiedAt: new Date().toISOString() });
+    const { [UNNAMED]: _theirs, ...covers } = event.data.covers ?? {};
+    raise(confirmed, { ...covers, [UNNAMED]: adopted[UNNAMED] ?? 0 });
+    settleIfConfirmed(true);
   };
+}
+/** Synced, where every write this tab waits for is confirmed. During a pass, the pass decides at its end.
+ *  `heard`: another tab's confirmation has just arrived. */
+function settleIfConfirmed(heard = false): void {
+  if (running || ownChangePending || debounce) return;
+  if (!adoptedAllConfirmed()) {
+    if (heard) settleAdoptedLater();
+    return;
+  }
+  const unansweredHere = state.phase === 'error' && unansweredPasses > 0;
+  if (state.phase !== 'pending' && state.phase !== 'syncing' && !unansweredHere) return;
+  stopRetrying();
+  clearTimeout(settleLater);
+  settleLater = undefined;
+  confirmedRevision = revision;
+  setState({ phase: 'synced', last: state.last, verifiedAt: new Date().toISOString() });
 }
 
 let started = false;
@@ -628,7 +642,6 @@ export async function settleProductionForSend(showId: string): Promise<string | 
     return `The production could not be checked against the cloud (${cloudFailureWords(error instanceof Error ? error.message : String(error))}). Try again.`;
   }
   if (!base || base.deleted) return null;
-  const settled = settleShowCopies(showId, (base.body as { graphics?: SavedGraphic[] }).graphics ?? []);
-  if (settled.error) return settled.error;
-  return settled.changed ? commitDurableWrites() : null;
+  const { graphics = [] } = base.body as { graphics?: SavedGraphic[] };
+  return keptWrite(() => settleShowCopies(showId, graphics)).kept;
 }

@@ -1,10 +1,15 @@
 // The revert, pinned against a fake git: which commits a range holds, how each is reverted, what
-// a conflict does, and that a revert already open, or closed by a person, is not made again. The
-// real git is not spawned; `batchCommits` parses exactly the `log --format` line git prints.
+// a conflict does, and that a revert already open, or closed by a person, is not made again.
+// `batchCommits` parses exactly the `log --format` line git prints. Only the migration tests spawn
+// the real git, in a repository of their own: what they ask about is the tree that would land.
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import { actOnReverts, batchCommits, closeComment, failureSetMarker, isUsableSha, MERGE_QUEUE_ACTOR, NEEDS_PERSON_MARK, planOpenReverts, queueHistory, readOpenReverts, REQUEUED_MARK, revertBody, revertBranchName, revertCommands, revertLanding, revertNote, revertTitle } from './revert-landing.mjs';
+import { spawnRunner } from './queue-pr.mjs';
 
 const H = (c) => c.repeat(40);
 const LOG = [
@@ -109,7 +114,7 @@ test('dry-run plans without touching git beyond reading', () => {
   const result = revertLanding({ since: H('4'), sha: H('3'), dryRun: true, git, gh: fakeGh().gh });
   assert.equal(result.status, 'dry-run');
   assert.equal(result.commands.length, 3);
-  assert.ok(calls.every((c) => ['ls-remote', 'log'].includes(c[0])));
+  assert.ok(calls.every((c) => ['ls-remote', 'log', 'diff'].includes(c[0])));
 });
 
 test('the title and body name the commit, the run, the failure and every reverted landing', () => {
@@ -120,6 +125,98 @@ test('the title and body name the commit, the run, the failure and every reverte
   assert.match(body, /e2e\/x\.spec\.ts/);
   assert.match(body, /with a verdict \(4444444\) was green/);
   assert.match(body, /- 1111111 Merge pull request #70/);
+});
+
+// ISSUE #3920: a revert deleted migration files production already held, and `db:push` then refuses.
+const ADD = "-- a note table\nset lock_timeout = '2s';\nset statement_timeout = '30s';\ncreate table public.notes_x (id uuid primary key);\n";
+const M = 'supabase/migrations';
+
+/** Revert `landings` (each a map of path to text, null deletes) for real, up to the push. */
+function revertFor(t, landings) {
+  const cwd = mkdtempSync(join(tmpdir(), 'revert-landing-'));
+  const real = spawnRunner('git');
+  const pushed = [];
+  const git = (args, opts = {}) => {
+    if (args[0] === 'ls-remote') return { status: 0, out: '', err: '' };
+    if (args[0] === 'push') { pushed.push(args); return { status: 0, out: '', err: '' }; }
+    return real(args, { ...opts, cwd });
+  };
+  const write = (files) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(cwd, file)), { recursive: true });
+      if (text === null) rmSync(join(cwd, file)); else writeFileSync(join(cwd, file), text);
+    }
+    git(['add', '-A']);
+  };
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  git(['init', '-q', '-b', 'main']);
+  for (const [key, value] of [['user.name', 't'], ['user.email', 't@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) git(['config', key, value]);
+  write({ 'src/a.ts': 'old', [`${M}/0901_before.sql`]: 'select 1;' });
+  git(['commit', '-q', '-m', 'base']);
+  const since = git(['rev-parse', 'HEAD']).out;
+  landings.forEach((files, i) => {
+    git(['checkout', '-q', '-b', `topic-${i}`]);
+    write(files);
+    git(['commit', '-q', '-m', `work ${i}`]);
+    git(['checkout', '-q', 'main']);
+    git(['merge', '-q', '--no-ff', '-m', `Merge pull request #${i}`, `topic-${i}`]);
+  });
+  const sha = git(['rev-parse', 'HEAD']).out;
+  const { calls, gh } = fakeGh();
+  const result = revertLanding({ since, sha, git, gh });
+  const create = calls.find((c) => c[0] === 'pr' && c[1] === 'create');
+  return {
+    result, pushed: pushed.length, body: create?.[create.indexOf('--body') + 1] ?? '',
+    code: readFileSync(join(cwd, 'src/a.ts'), 'utf8'), migrations: readdirSync(join(cwd, M)).sort(),
+    text: (file) => real(['show', `HEAD:${file}`], { cwd }).out,
+    clean: git(['status', '--porcelain']).out === '',
+  };
+}
+
+test('a migration the range added stays, and the rest of every landing is reverted', (t) => {
+  const r = revertFor(t, [{ 'src/a.ts': 'new', [`${M}/0902_notes.sql`]: ADD }, { 'src/b.ts': 'more' }, { [`${M}/0902_notes.sql`]: `${ADD}-- later words\n` }]);
+  assert.equal(r.result.status, 'queued', r.result.reason);
+  assert.deepEqual(r.result.kept, [`${M}/0902_notes.sql`]);
+  assert.equal(r.code, 'old');
+  assert.deepEqual(r.migrations, ['0901_before.sql', '0902_notes.sql']);
+  assert.match(r.text(`${M}/0902_notes.sql`), /later words$/, 'as main has it, the text production may have applied');
+  assert.throws(() => r.text('src/b.ts'));
+  assert.ok(r.clean);
+  assert.match(r.body, /Kept, because production may already have applied them[^]*- supabase\/migrations\/0902_notes\.sql/);
+});
+
+test('a range with no new migration is reverted whole, and its text says nothing of migrations', (t) => {
+  const r = revertFor(t, [{ 'src/a.ts': 'new' }]);
+  assert.equal(r.result.status, 'queued');
+  assert.deepEqual(r.result.kept, []);
+  assert.equal(r.code, 'old');
+  assert.doesNotMatch(r.body, /Kept/);
+});
+
+test('nothing is pushed where the older code may not run beside the migration, and the reason names it', (t) => {
+  const cleanup = "-- live-path cleanup: drops control_old(text); unused since 3c5a9e1\nset lock_timeout = '100ms';\nset statement_timeout = '30s';\ndrop function public.control_old(text);\n";
+  const cases = [
+    [{ [`${M}/0902_cleanup.sql`]: cleanup }, /0902_cleanup\.sql is a cleanup/],
+    [{ [`${M}/0902_drop.sql`]: `${ADD}drop table public.shows;\n` }, /0902_drop\.sql holds a statement db:push does not apply unattended/],
+    [{ [`${M}/0901_before.sql`]: null, [`${M}/0902_before.sql`]: 'select 1;' }, /replaces the migration 0901_before\.sql/],
+    [{ [`${M}/notes.sql`]: ADD }, /notes\.sql is not named as a migration/],
+  ];
+  for (const [files, why] of cases) {
+    const r = revertFor(t, [{ 'src/a.ts': 'new', ...files }]);
+    assert.equal(r.result.status, 'skipped');
+    assert.match(r.result.reason, why);
+    assert.match(r.result.reason, /fix main forward$/);
+    assert.equal(r.pushed, 0);
+    assert.equal(r.code, 'new', 'the checkout is left on main');
+  }
+});
+
+test('a range that only adds migrations has nothing to revert', (t) => {
+  const r = revertFor(t, [{ [`${M}/0902_notes.sql`]: ADD }]);
+  assert.equal(r.result.status, 'skipped');
+  assert.match(r.result.reason, /only adds migrations/);
+  assert.equal(r.pushed, 0);
+  assert.deepEqual(r.migrations, ['0901_before.sql', '0902_notes.sql']);
 });
 
 // ISSUE #1202: a revert that stops moving is never silent. Revert #1176 was removed from the

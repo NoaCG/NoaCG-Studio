@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // What one edit costs as the stored library grows (docs/work-specs/per-document-library-storage).
 //
-//   node scripts/library-storage-bench.mjs [--shapes small,owner,...] [--samples 20] [--out <file.json>]
+//   node scripts/library-storage-bench.mjs [--shapes small,owner,...] [--samples 20] [--format text|records] [--out <file.json>]
 //
 // Bundles the app's own model and storage modules, loads them into a blank Chromium page and edits
 // synthetic libraries through them. No server, no account and no user data. Each shape runs in a
 // fresh browser context: seed the store, reload (so opening is measured on a stored library), then
 // time the edits. Bytes are counted in a separate pass, so counting never slows a timed edit.
+//
+// `--format records` stores the library one value per record (src/model/recordStore.ts); without it,
+// one text per list, as every library is until it is converted.
 //
 // It measures the model and the storage, not React, playout or the network: "on the page" adds the
 // re-reads the production page makes on a change (every production, and the graphics library for
@@ -126,10 +129,17 @@ async function proposed({ showList, docs, samples }) {
 }
 
 /** In the page: build the shape and store it. */
-async function seed({ shape, samples }) {
+async function seed({ shape, samples, format }) {
   const { shows, library, durableStore } = window.model;
   await durableStore.hydrateDurableStore();
   if (!durableStore.isDurableStoreActive()) throw new Error('IndexedDB is not in use, so this would measure the fallback');
+  if (format === 'records') {
+    // Converted empty: a large shape cannot be stored as text at all.
+    library.upsertGraphics([]);
+    shows.upsertShows([]);
+    await durableStore.commitDurableWrites();
+    if (!await durableStore.storeLibraryByRecord()) throw new Error('The library was not converted');
+  }
   let state = 0x2468ace;
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   const noise = (length) => {
@@ -230,7 +240,9 @@ const wanted = arg('shapes', Object.keys(SHAPES).join(',')).split(',');
 const unknown = wanted.filter((name) => !SHAPES[name]);
 if (unknown.length) throw new Error(`Unknown shape ${unknown.join(', ')}. Shapes: ${Object.keys(SHAPES).join(', ')}`);
 const samples = Number(arg('samples', 20));
-const report = { machine: { cpu: cpus()[0]?.model, cpus: cpus().length }, samples, shapes: {} };
+const format = arg('format', 'text');
+if (!['text', 'records'].includes(format)) throw new Error(`Unknown format ${format}`);
+const report = { machine: { cpu: cpus()[0]?.model, cpus: cpus().length }, samples, format, shapes: {} };
 let browser;
 try {
   const code = await bundleModel();
@@ -244,7 +256,7 @@ try {
     await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>bench</title>' }));
     const open = async () => { await page.goto('http://localhost/'); await page.addScriptTag({ content: `${code}\nwindow.model = model;\nwindow.proposed = ${proposed};` }); };
     await open();
-    const { team, refused, edits, ...size } = await page.evaluate(seed, { shape, samples });
+    const { team, refused, edits, ...size } = await page.evaluate(seed, { shape, samples, format });
     if (refused) {
       report.shapes[name] = { refused, edits };
       console.log(`\n${name}: not saved. The app says: ${refused}`);

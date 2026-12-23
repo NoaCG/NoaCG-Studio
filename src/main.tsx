@@ -5,7 +5,7 @@ import { trackPageVisit } from './backend/events';
 import { getAccessToken, subscribeAuth } from './backend/auth';
 import { mountAdMeasurement, measureRegistration, hostedAdMeasurement } from './backend/adMeasurement';
 import './landing/adMeasurement.css';
-import { commitDurableWrites, hydrateDurableStore } from './model/durableStore';
+import { commitDurableWrites, hydrateDurableStore, settleLibraryFormat } from './model/durableStore';
 import { installDeploySkewRecovery } from './app/deploySkew';
 import { LIVE_BUILD } from './control/livePath';
 import { installE2eModules } from './app/e2eModules';
@@ -48,10 +48,10 @@ if (!diagMode) {
     const failed = await commitDurableWrites();
     // Claimed here, so announce it as an unclaimed one would be: the work stays open, unsaved.
     if (failed) window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: failed } }));
-    // An earlier autosave that failed left the open graphic unsaved too (App.tsx marks it). The
-    // store is already loaded by the time anything can fail, so this import fetches nothing.
-    const { useTemplateStore } = await import('./store/templateStore');
-    return !failed && useTemplateStore.getState().saved.status !== 'failed';
+    // An earlier autosave that failed left the open graphic unsaved too (App.tsx marks it), or the
+    // open video. Both stores are loaded by the time anything can fail, so this fetches nothing.
+    const [{ useTemplateStore }, { videoAutosaveKept }] = await Promise.all([import('./store/templateStore'), import('./store/videoProjectStore')]);
+    return !failed && useTemplateStore.getState().saved.status !== 'failed' && videoAutosaveKept();
   });
 }
 
@@ -83,6 +83,12 @@ async function boot(): Promise<void> {
     </React.StrictMode>,
   );
   window.__noacgBootStage = 'mounted';
+  // A production's own pages can have a graphic on air, so the library's stored form changes on Home only.
+  // Not awaited: the app is open, and a failure here leaves the library as it is.
+  void import('./backend/sync').then(({ makeConflictCopy }) => settleLibraryFormat(
+    () => window.location.hash.startsWith('#/home'),
+    (body) => makeConflictCopy({ kind: 'graphic', id: '', updatedAt: '', deleted: false, body }).body as Record<string, unknown>,
+  )).catch(() => undefined);
 }
 
 /** Plain-DOM boot failure screen: no React, no classes from blocked stylesheets. */

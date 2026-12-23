@@ -19,7 +19,7 @@ import type { AiThread } from './aiThread';
 import type { ProjectLegibility } from './designRules';
 import { firstIndexById, loadAllPackets, upsertPacket, type Packet, type SavedGraphic } from './packets';
 import { durable } from './durableStore';
-import { findHeld, readHeld, writeHeld } from './heldRecords.ts';
+import { findHeld, heldRecordsOf, readHeld, writeHeld, type DurableValue } from './heldRecords.ts';
 import { uuid } from './id';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
 import { designLocked, newGraphicDoc, type GraphicDocBase, type PackStamp } from './graphicDoc';
@@ -69,7 +69,7 @@ function normalize(doc: GraphicDoc): GraphicDoc {
 
 /** The stored library as it stands, compared by reference: a reader that keeps the last one it saw
  *  knows the library moved without parsing it (the production page's "Newer design in library"). */
-export function libraryStoreText(): string | null {
+export function libraryStoreText(): DurableValue | null {
   return durable.getItem(GRAPHICS_KEY);
 }
 
@@ -103,7 +103,10 @@ export function graphicById(id: string): GraphicDoc | null {
  *  (model/project.ts `reservedGraphicId`), so the stored text is searched first and parsed only
  *  when the id appears in it, which happens once: the reservation is then replaced. */
 export function graphicIdTaken(id: string): boolean {
-  return !!durable.getItem(GRAPHICS_KEY)?.includes(id) && rawGraphics().some((g) => g.id === id);
+  const stored = durable.getItem(GRAPHICS_KEY);
+  if (stored === null || (typeof stored === 'string' && !stored.includes(id))) return false;
+  try { return (heldRecordsOf(GRAPHICS_KEY, stored) as { id?: string }[] | null)?.some((g) => g.id === id) ?? false; }
+  catch { return false; }
 }
 
 /** As much of a live record as the name question needs: who holds a name, and what a save
@@ -326,7 +329,7 @@ export function deleteGraphic(id: string): void {
 
 /** Bulk delete (Home's multi-select): every tombstone in ONE storage write + one change
  *  event, instead of N of each — each record still gets its own fresh updatedAt for LWW. */
-export function deleteGraphics(ids: string[]): void {
+export function deleteGraphics(ids: string[]): string | null {
   const wanted = new Set(ids);
   const all = rawGraphics();
   for (const doc of all) {
@@ -337,7 +340,7 @@ export function deleteGraphics(ids: string[]): void {
     doc.entries = [];
     doc.updatedAt = nowIso();
   }
-  saveAll(all);
+  return saveAll(all);
 }
 
 /** Bulk move into (or out of: undefined) a flat folder — one storage write, LWW per record. */

@@ -6,6 +6,7 @@
 // an amber dot says why and has a retry that works. Never a false Synced, signed out or offline.
 import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
+import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 import { conditionalUpdate } from './_cloudDocuments';
 import { draw, ready, seek, source } from './_layerProperty';
 
@@ -190,6 +191,26 @@ test('the chip settles within seconds of the last change, and an old delete in t
   await page.waitForTimeout(6_000);
   expect(state.reads).toBe(reads);
   await expect(chip(page)).toHaveText('Synced');
+});
+
+test('a save this browser refuses as a sync starts is said as that, and the sync still runs', async ({ page }) => {
+  await armStorageFailure(page);
+  const state = await cloud(page);
+  const id = await production(page);
+  await edit(page, id, 'Sent all the same');
+  await settleDurableWrites(page);
+  await fillStorage(page);
+  await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    // Before its own autosave, so the sync is what asks for this write.
+    useTemplateStore.getState().setCss('/* refused */');
+    void (await __noacgImport('/src/backend/syncController.ts')).syncNow();
+  });
+  await expect(page.getByTestId('storage-alert')).toContainText('Saving to this browser');
+  expect(await page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().saved.status)).toBe('failed');
+  await freeStorage(page);
+  await expect(chip(page)).toHaveText('Synced', { timeout: 10_000 });
+  expect([...state.rows.values()].some(row => cueLabel(row.body) === 'Sent all the same')).toBe(true);
 });
 
 test('a sync the cloud never answers says so, and the retry saves the change once the cloud is back', async ({ page }) => {
@@ -413,6 +434,11 @@ test('a failed team save goes again by itself within its backoff, one at a time,
   // Still failed meanwhile, and the reason still shown.
   await expect(chip(page)).toHaveText('Not synced');
   await expect(page.getByTestId('production-team-note')).toHaveText(/statement timeout/);
+  // A save that left on the last step may still be on its way here, with the label before this one.
+  // Once one more has failed, the next is a whole wait away and carries the last edit.
+  const failed = state.saves;
+  for (let second = 0; second < 45 && state.saves === failed; second++) await step(page, state);
+  await expect.poll(() => state.saves).toBe(failed + 1);
   await expect.poll(() => state.savesOut).toBe(0);
   state.saveTimeout = false;
   const before = state.saves;

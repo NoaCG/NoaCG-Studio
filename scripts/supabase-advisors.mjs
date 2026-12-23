@@ -164,7 +164,8 @@ const ACCEPTED_CLASSES = {
     'only ok, or null for an unknown slug. ' +
     'host_view_by_slug (0150, the host page, #2300) is audience_presenter_by_slug\'s door again: ' +
     'keyed by the private presenter slug, it answers the note to the host and the listed field values ' +
-    'of the listed graphics on air (a quiz\'s answer among them), or null for an unknown slug. It ' +
+    'of the listed graphics on air (a quiz\'s answer among them), and since 0167 the open or last ' +
+    'audience question with its vote counts, or null for an unknown slug. It ' +
     'writes nothing and returns no show id, other slug or device. ' +
     'host_set (0150) is its write, by the CONTROL slug, as audience_set_join is: it merges a checked ' +
     'note (200 characters at most) and a checked list of graphics into that production\'s own host ' +

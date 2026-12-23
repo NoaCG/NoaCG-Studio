@@ -122,6 +122,7 @@ test('ci06: helpers, live config, setup, workflows and the toolchain select the 
     'scripts/configured-verdict.mjs',
     'scripts/configured-stack.mjs',
     'scripts/configured-shards.mjs',
+    'scripts/configured-lanes.mjs',
     'scripts/e2e-affected.mjs',
     'scripts/e2e-lists.mjs',
     'scripts/e2e-run-integrity.mjs',
@@ -387,7 +388,7 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.match(shards, /if: \$\{\{ needs\.plan\.outputs\.configured == 'true' \}\}/);
   assert.match(shards, /uses: \.\/\.github\/actions\/configured-stack/);
   assert.doesNotMatch(shards, /secrets\./);
-  assert.match(shards, /NOACG_E2E_EXPECTED_SPECS/);
+  assert.match(shards, /run: node scripts\/configured-lanes\.mjs run /); // sets NOACG_E2E_EXPECTED_SPECS (configured-lanes.test.mjs)
   // ...and the reporter that reads it still runs: a CLI --reporter replaces the config's list.
   assert.match(shards, /--reporter=list,blob,\.\/scripts\/e2e-run-integrity\.mjs/);
   assert.match(shards, /name: Tests left the tree clean/);

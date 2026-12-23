@@ -3269,6 +3269,20 @@ test('svg import: a field with room to wrap chooses wrap or one line, and a cent
   // The score misses the drawn name, but it blocks the wider run the name can fill.
   await expect(nameRow.locator('[data-testid^="map-svg-wrap-"]')).toHaveCount(0);
 
+  // The same drawn on a picture, which is no box the step can name.
+  await dropSvgMarkup(
+    page,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <image x="100" y="700" width="1000" height="300" href="${pixel}"/>
+      <text id="Name" x="130" y="766" font-size="48" fill="#fff">Team name</text>
+      <text id="Score" x="1020" y="845" font-size="36" text-anchor="end" fill="#fff">17</text>
+    </svg>`,
+    'name-beside-score-on-picture.svg',
+  );
+  await toFields();
+  await expect(nameRow.locator('[data-testid^="map-svg-title-"]')).toHaveValue('Name');
+  await expect(nameRow.locator('[data-testid^="map-svg-wrap-"]')).toHaveCount(0);
+
   // A headline on nothing but a full-frame background wraps into it on air, so it is asked too.
   await dropSvgMarkup(
     page,

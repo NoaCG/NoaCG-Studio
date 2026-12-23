@@ -21,6 +21,7 @@ import { buttonLabel } from '../blocks/controlLabels';
 import { animationBreach } from '../blocks/animationRegion';
 import { publishGate } from '../validation/publishGate';
 import { continueEvents, eventButtons, fieldDescriptors, machineStateGroups, type ControlButton } from '../control/controlModel';
+import { deliveredSheetCues, type GraphicSheet } from '../control/sheetCues';
 import { livePanel, type LivePanel } from '../control/livePanel';
 import { ografContract } from '../control/ografContract';
 import { interactionFit, type InteractionFit } from '../control/interactionFit';
@@ -44,8 +45,10 @@ import { hasNeutralDesign, neutralDesignFor, neutralSpineFor, type NeutralFieldS
 import { engineHeadline, engineReports, scanPackagedEngineSupport, type EngineReport } from '../validation/engineSupport';
 import { readinessRows, unclaimedFindings, type ReadinessRow } from '../validation/readiness';
 import { benchTemplateRuntime, mergeResults } from '../validation/runtimeBench';
+import { measureTextRoom, textRoomLine, textRoomWarnings, type TextRoom } from '../validation/textRoom';
 import { defaultData, stressData } from '../validation/stressValues';
 import { typeFloorFor } from '../validation/typeFloor';
+import { unshippedFontNotes, unshippedFontWarnings } from '../validation/shippedFonts';
 import type { ValidationIssue, ValidationResult } from '../validation/validateTemplate';
 import { hostTagFor, ografHostDocument, type OgrafHostOptions } from '../control/ografHost';
 import { checkPack, checkPackRequests, type PackCandidate, type PackFinding } from '../community/packChecks';
@@ -244,6 +247,8 @@ export type ScaffoldRequest =
       fileName?: string;
       /** Fill the empty behaviour boxes as the mapping step's "Fill them in" does (#768). */
       fill?: boolean;
+      /** The type the artwork is (a recipe id, or `none`), where the caller knows it. */
+      as?: string;
       name?: string;
       style?: ScaffoldStyle;
     };
@@ -277,29 +282,36 @@ function styleOptions(style: ScaffoldStyle | undefined): WizardOptions {
 export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
   if ('svg' in req) {
     // The studio SVG drop's own default (components/wizard/import/svgDefault.ts), not a copy of it.
-    const [{ importSvgMarkup }, { shrinkSvgPictures, describePictureShrink }, { svgDefaultImport, graphicNameFromFile }, { IMPORTED_SVG }] = await Promise.all([
+    const [{ importSvgMarkup }, { shrinkSvgPictures, describePictureShrink }, { svgDefaultImport, graphicNameFromFile, isSvgType }, { IMPORTED_SVG }, { BEHAVIOUR_RECIPES }] = await Promise.all([
       import('../assets/svgImport'),
       import('../assets/svgPictureShrink'),
       import('../components/wizard/import/svgDefault'),
       import('../templates/importedDesign/svg'),
+      import('../templates/behaviours/registry'),
     ]);
+    if (req.as && !isSvgType(req.as)) {
+      throw new Error(`"${req.as}" is not a type an SVG can be. Use one of: none, ${BEHAVIOUR_RECIPES.map((r) => r.id).filter(isSvgType).join(', ')}.`);
+    }
     const options = styleOptions(req.style);
     const imported = importSvgMarkup(req.svg);
     const pictures = await shrinkSvgPictures(imported.markup);
     const { design: designSvg, mapping } = await svgDefaultImport(
       { ...imported, markup: pictures.markup },
       options.resolution ?? { width: 1920, height: 1080 },
-      { fill: req.fill },
+      { fill: req.fill, as: req.as },
     );
     const template = IMPORTED_SVG.create({ ...options, designSvg });
     const empty = mapping.boxes.filter((b) => !b.layer);
     const notes = [
-      'Imported as the studio imports a dropped SVG by default: the layer names decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
+      'Imported as the studio imports a dropped SVG by default: the layer names, then the drawing itself, decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
       mapping.behaviour
-        ? `Your layer names made this a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.`
+        ? `${mapping.from === 'told' ? 'As you said, this is' : mapping.from === 'drawing' ? 'What the drawing says and how it is laid out made this' : 'Your layer names made this'} a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.${mapping.from === 'drawing' ? ' If it is something else, scaffold again with --as.' : ''}`
         : mapping.proposed
-          ? `Your layer names point at a "${mapping.proposed.behaviour}" graphic, but it still needs ${mapping.proposed.needs.join(', ')}. Until those layers are named it is plain artwork whose text layers are operator fields.`
+          ? `${mapping.from === 'told' ? 'You said this is' : 'Your layer names point at'} a "${mapping.proposed.behaviour}" graphic, but it still needs ${mapping.proposed.needs.join(', ')}. Until those layers are named it is plain artwork whose text layers are operator fields.`
           : 'Plain artwork: its text layers are operator fields.',
+      ...(mapping.looksLike
+        ? [`It may be ${mapping.looksLike.map((id) => `"${id}"`).join(' or ')}. If so, scaffold again into a new folder with --as ${mapping.looksLike[0]}.`]
+        : []),
       `Operator fields: ${template.fields.map((f) => f.title).join(', ') || 'none'}.`,
       ...(mapping.filled !== undefined
         ? [mapping.filled > 0 ? `Filled ${mapping.filled} empty ${mapping.filled === 1 ? 'box' : 'boxes'} from where each layer sits; check each reason below.` : 'Nothing filled: no unused layer sits where an empty box needs it.']
@@ -313,6 +325,7 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
           ]
         : []),
       ...(pictures.note ? [`${describePictureShrink(pictures.note)}.`] : []),
+      ...unshippedFontNotes(template),
       'What the studio asks by hand (a lower third\'s measured growth, picked pictures, outlined text) is not applied; to change the drawing, change the SVG and scaffold again.',
     ];
     const name = req.name || graphicNameFromFile(req.fileName ?? '');
@@ -476,6 +489,10 @@ export interface BridgeValidation {
   merged: ValidationResult;
   readiness: ReadinessRow[];
   unclaimed: ValidationIssue[];
+  /** How much text each field takes and what the design does with more (validation/textRoom.ts). */
+  textRoom: TextRoom[];
+  /** The same as one line a field. */
+  textRoomLines: string[];
   engines: EngineReport[];
   engineHeadline: string;
   /** The findings as teaching lines - the shape the in-app repair loop hands a model. */
@@ -506,10 +523,13 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
     if (!parseAnimData(template.js)) bench = demoteEditability(bench);
   }
   const benched = bench ? mergeResults(gate, bench) : gate;
+  // Only a template that got through its lifecycle can be asked how long its text may be.
+  const textRoom = bench && !bench.errors.some((e) => e.rule === 'bench-timeout') ? await measureTextRoom(template, typeFloorFor(categoryFor(template))).catch(() => []) : [];
   // Not in validateTemplate: the editor would warn on every imported SVG, which paints none of
   // the contract by design.
   const unpainted = styleContractUnpainted(template);
-  const merged = unpainted ? { ...benched, warnings: [...benched.warnings, unpainted] } : benched;
+  // Nor this: in the editor the import's own font step says it, and offers the file.
+  const merged = { ...benched, warnings: [...benched.warnings, ...(unpainted ? [unpainted] : []), ...unshippedFontWarnings(template), ...textRoomWarnings(template, textRoom)] };
   // The package regeneration writes, not the source it read (#3199).
   const support = scanPackagedEngineSupport(template);
   const lines = [
@@ -525,6 +545,8 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
     merged,
     readiness: readinessRows(merged, bench !== null),
     unclaimed: unclaimedFindings(merged),
+    textRoom,
+    textRoomLines: textRoom.map(textRoomLine),
     engines: engineReports(support),
     engineHeadline: engineHeadline(support),
     text: lines.join('\n'),
@@ -646,6 +668,11 @@ export function graphicDoc(
   });
 }
 
+/** A spreadsheet's rows as this graphic's cues, read as the studio's own import reads the file. */
+export function sheetCues(template: SpxTemplate, bytes: Uint8Array<ArrayBuffer>, fileName: string): Promise<GraphicSheet> {
+  return deliveredSheetCues(template, new File([bytes], fileName));
+}
+
 // ── Community packs (docs/work-specs/community-packs/spec.md AC-12) ──────────
 
 /** The studio's own checks over a pack an agent is about to share, the ones the submit sheet runs:
@@ -681,6 +708,7 @@ export const bridgeApi = {
   exportPackage,
   packEntry,
   graphicDoc,
+  sheetCues,
   communityCheck,
   ografHost,
   hostTagFor,

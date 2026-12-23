@@ -84,8 +84,9 @@
 #     measured (scripts/configured-shards.mjs: the packer ci.yml and the nightly use), so the long
 #     live-behaviour specs spread out rather than following the alphabet.
 #   - Each `shard` brings up its OWN local Supabase stack and mints its OWN accounts, and runs its
-#     files on one worker in file order, as before. A shard stops itself at `--global-timeout`,
-#     fifteen minutes under the cap, so a shard that runs long still uploads its report and traces.
+#     files on one worker in file order, as before. Since #3873 it holds two such stacks when that
+#     is quicker, each running its own half of the shard's files (scripts/configured-lanes.mjs).
+#     A shard stops itself at `--global-timeout`, fifteen minutes under the cap, so a shard that runs long still uploads its report and traces.
 #   - `configured` merges the shards' reports and judges the whole run ONCE, with the same
 #     verdict, floor, skip rules and quarantine as before. It keeps the job name the alarms and
 #     failure sets know. A shard that sent no report, or did not finish, fails it.
@@ -257,17 +258,31 @@ jobs:
 
       # The local stack, its schema/grant/realtime assertions and the test accounts: one copy,
       # shared with ci.yml's selected configured job (.github/actions/configured-stack).
+      # Two stacks when the plan gave this runner two bins of files (scripts/configured-lanes.mjs,
+      # issue #3873): the tests mostly wait, so two isolated runs fit beside each other.
+      - name: How many stacks this runner needs
+        id: lanes
+        env:
+          SHARD_SPECS: ${{ needs.plan.outputs.shardSpecs }}
+          SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
+        run: node scripts/configured-lanes.mjs count
       - uses: ./.github/actions/configured-stack
+        with:
+          lane: '1'
+      - uses: ./.github/actions/configured-stack
+        if: ${{ steps.lanes.outputs.lanes == '2' }}
+        with:
+          lane: '2'
 
       # playwright.live.config.ts starts its own Vite dev server; the env exported above is what
       # puts the app in configured mode, signs the specs in, and gives api/ its server-side half.
       # A red suite still ends this step green and reaches the verdict - the real outcome is read
       # from the merged report there.
       #
-      # This shard's files from the plan, as the anchored filters ci.yml's shards use
-      # (`specFilterArg`); `$SPECS` is unquoted for the same reason. An empty list is refused:
-      # Playwright reads no filter as EVERY test. 1500000 ms stops the run fifteen minutes inside
-      # the job cap, room for a cold install and the stack's image pulls, so an overrun ends as a
+      # This shard's files from the plan, one Playwright run per stack (scripts/configured-lanes.mjs);
+      # an empty list is refused, because Playwright reads no filter as EVERY test.
+      # 1500000 ms stops the run fifteen minutes inside the job cap, room for a cold install and the stack's image pulls, so an overrun ends as a
       # report naming what it did not reach, not a cancelled job.
       #
       # TMPDIR ON THE RUNNER'S DISK, as hosted-latency.yml has it (issue 1574). The runner's /tmp
@@ -280,27 +295,9 @@ jobs:
         env:
           SHARD_SPECS: ${{ needs.plan.outputs.shardSpecs }}
           SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
           TMPDIR: ${{ runner.temp }}
-        run: |
-          SPECS="$(node -e '
-            const bins = JSON.parse(process.env.SHARD_SPECS ?? "[]");
-            const mine = bins[Number(process.env.SHARD_INDEX) - 1];
-            if (!Array.isArray(mine) || mine.length === 0) {
-              console.error(`shard ${process.env.SHARD_INDEX} has no spec files in the plan`);
-              process.exit(1);
-            }
-            import("./scripts/e2e-affected.mjs").then((m) => console.log(mine.map(m.specFilterArg).join(" ")));
-          ')" || exit 1
-          echo "::notice title=Configured E2E ${SHARD_INDEX}::$(echo "$SPECS" | wc -w) spec file(s)"
-          code=0
-          npm run test:e2e:live -- --global-timeout=1500000 --reporter=list,blob $SPECS || code=$?
-          echo "exit=${code}" >> "$GITHUB_OUTPUT"
-          # One blob name per shard: without --shard every shard writes the same file name, and the
-          # verdict's download would keep only one of them.
-          for blob in blob-report/*.zip; do
-            [ -f "$blob" ] && mv "$blob" "blob-report/report-${SHARD_INDEX}.zip"
-          done
-          true
+        run: node scripts/configured-lanes.mjs run --global-timeout=1500000 --reporter=list,blob
 
       # Container logs are the difference between "the playout specs are red" and "realtime never
       # came up". Only on failure, and only the stack's own logs.
@@ -374,15 +371,15 @@ jobs:
         id: merge
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: configured-report.json
-          MATRIX: ${{ needs.plan.outputs.matrix }}
+          SHARD_SPECS: ${{ needs.plan.outputs.shardSpecs }}
         run: |
           # The nightly's own check, for the same `report-<n>.zip` names.
           missing="$(node --input-type=module -e '
             import { existsSync, readdirSync } from "node:fs";
             import { missingShards } from "./scripts/nightly-triage.mjs";
             const names = existsSync("all-blob-reports") ? readdirSync("all-blob-reports") : [];
-            const shards = JSON.parse(process.env.MATRIX || "{}").shardTotal?.[0] ?? 0;
-            console.log(missingShards(names, shards).join(" "));
+            // One report per bin of files, so per stack rather than per runner.
+            console.log(missingShards(names, JSON.parse(process.env.SHARD_SPECS || "[]").length).join(" "));
           ')"
           if [ -n "$missing" ]; then
             echo "::error title=A shard sent no report::Shard(s) ${missing} uploaded no blob report, so their tests are not in this verdict."

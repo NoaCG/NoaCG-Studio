@@ -2,7 +2,7 @@
 // covers: src/model/{brand,packets}.ts
 
 import { test, expect, type Page } from '@playwright/test';
-import { armStorageFailure, fillStorage, freeStorage } from './_storage';
+import { armStorageFailure, fillStorage, freeStorage, refuseNextSave } from './_storage';
 import { bootstrapGraphic } from './_create';
 
 const logo = { name: 'channel.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(
@@ -74,6 +74,17 @@ test('create a brand without a graphic, preview it, edit it and reuse it in the 
   await page.getByTestId('wz-brand').selectOption({ label: 'Channel B' });
   await expect(page.getByTestId('wz-brand').locator('option:checked')).toHaveText('Channel B');
   expect(errors).toEqual([]);
+});
+
+test('a brand that storage refuses stays open with its draft, even while another save is still landing', async ({ page }) => {
+  await openCreator(page);
+  await refuseNextSave(page, 'spx-gfx-looks');
+  await page.getByRole('button', { name: 'Save brand', exact: true }).click();
+  await expect(page.getByTestId('brand-editor').getByRole('alert')).toBeVisible();
+  await expect(page.getByLabel('Brand name', { exact: true })).toHaveValue('Channel A');
+  await page.getByRole('button', { name: 'Save brand', exact: true }).click();
+  await expect(page.getByTestId('brand-editor')).toHaveCount(0);
+  await expect(page.locator('.lib-row', { hasText: 'Channel A' })).toHaveCount(1);
 });
 
 test('brand drafts cancel without changing the open graphic; oversized and invalid logos are refused', async ({ page }) => {

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rolldown } from 'rolldown';
 import { rawSuffix } from './rolldown-raw.mjs';
-import { findHeld, heldReader, readHeld, sameStored, storedCopy, writeHeld } from '../src/model/heldRecords.ts';
+import { findHeld, HeldList, heldReader, readHeld, sameStored, sharedCopy, shareList, storeByRecord, storedCopy, writeHeld } from '../src/model/heldRecords.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(path.join(tmpdir(), 'held-records-'));
@@ -175,4 +175,67 @@ test('an edit that changes nothing personal writes nothing personal (#2686)', ()
   window.removeEventListener('spx-data-changed', heard);
   assert.equal(teamOnly, true);
   assert.equal(kept.get('spx-gfx-shows'), stored);
+});
+
+test('a list stored by record names the same object for what did not change', () => {
+  let before;
+  for (const { root } of values(400)) {
+    const plain = storedCopy({ root });
+    assert.equal(json(sharedCopy({ root }, before)), json(viaJson({ root })), 'whatever it borrows from, it says the same');
+    assert.equal(sharedCopy({ root }, plain), plain, 'nothing changed: the held object itself');
+    before = plain;
+  }
+  const design = (id) => ({ id, template: { css: id } });
+  const list = new HeldList([{ id: 'a', graphics: [design('g1'), design('g2')], cues: [{ id: 'c', label: 'x' }] }, { id: 'b', graphics: [] }]);
+  const edited = storedCopy(list.records);
+  edited[0].cues[0].label = 'y';
+  edited[0].graphics.reverse();
+  const next = shareList(edited, [list]);
+  assert.equal(next.records[1], list.records[1]);
+  assert.notEqual(next.records[0], list.records[0]);
+  assert.equal(next.records[0].graphics[0], list.records[0].graphics[1], 'a design that only moved is the same design');
+  assert.equal(list.records[0].cues[0].label, 'x', 'the held record is untouched');
+  assert.equal(shareList(storedCopy(list.records), [list]), list, 'an unchanged list is the list');
+});
+
+test('a key stored by record is read and written as its records', () => {
+  storeByRecord('by-record', true);
+  try {
+    const list = writeHeld('by-record', [{ id: 'a', n: 1 }, { id: 'b', n: 2 }]);
+    assert.ok(list instanceof HeldList);
+    const read = readHeld('by-record', list);
+    read[0].n = 3;
+    assert.equal(list.records[0].n, 1);
+    const next = writeHeld('by-record', read);
+    assert.equal(next.records[1], list.records[1]);
+    assert.deepEqual(findHeld('by-record', next, (r) => r.id === 'a'), { id: 'a', n: 3 });
+    assert.deepEqual(heldReader('by-record')(list), [{ id: 'a', n: 1 }, { id: 'b', n: 2 }]);
+  } finally { storeByRecord('by-record', false); }
+});
+
+test('an edit stored after another tab\'s save is dated after it, so the sync sends it', () => {
+  const now = Date.now();
+  for (const saved of [new Date(now + 60_000).toISOString(), new Date(now - 60_000).toISOString()]) {
+    kept.clear();
+    const show = shows.createShowNamed('Two tabs');
+    shows.addGraphicToShow(show.id, { name: 'Strap', type: 'lower-third', html: '<p id="f0"></p>', css: '', js: '', assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: '' }], resolution: { width: 1920, height: 1080 }, fps: 50 });
+    const own = () => shows.loadShows().find((s) => s.id === show.id);
+    if (!own().cues?.length) shows.addShowCue(show.id, own().graphics[0].id, { label: 'Cue' });
+    const stored = own();
+    // What the other tab saved: later than this tab's edit, as its write landed first.
+    kept.set('spx-gfx-shows', json([{ ...stored, updatedAt: saved }]));
+    const cue = own().cues[0];
+    const { error } = shows.updateShowCueChecked(show.id, cue.id, { label: 'Edited', note: null, values: cue.values }, rundownHistory.cueTextKey(own(), cue.id));
+    assert.equal(error, null);
+    assert.equal(own().cues[0].label, 'Edited');
+    assert.ok(own().updatedAt > saved, `${own().updatedAt} is not after ${saved}`);
+  }
+});
+
+test('two different versions of a production never share a time', () => {
+  const at = (ms) => new Date(1_800_000_000_000 + ms).toISOString();
+  assert.equal(shows.editTime(at(9), at(5), at(5)), at(9), 'nothing saved meanwhile: the time it was made');
+  assert.equal(shows.editTime(at(9), at(9), at(5)), at(10), 'the other tab saved in the same millisecond');
+  assert.equal(shows.editTime(at(9), at(12), at(5)), at(13), 'the other tab saved a later edit first');
+  assert.equal(shows.editTime(at(9), at(7), at(5)), at(10), 'this tab showed its edit without that save at 9');
 });

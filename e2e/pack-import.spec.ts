@@ -69,6 +69,34 @@ test('a pack file installs as a ready production', async ({ page }) => {
   await expect(preview.locator('#f1')).toHaveText('SUORA');
 });
 
+test('a pack whose rundown storage refuses says so and leaves no half-built production behind', async ({ page }) => {
+  await page.goto('/app#/home/productions');
+  const card = page.getByTestId('import-pack-card');
+  await expect(card).toBeVisible();
+  // Refuse, once, the first save that carries the pack's own cues: its production and graphics
+  // are already stored by then.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function refuseCues(this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+      if (!String(key).startsWith('spx-gfx-shows') || !String(value).includes('Anna Virtanen — toimittaja')) {
+        return put.call(this, value, key);
+      }
+      IDBObjectStore.prototype.put = put;
+      throw new DOMException('The browser storage quota is exhausted.', 'QuotaExceededError');
+    };
+  });
+  await card.getByTestId('import-pack-file').setInputFiles(UUTISHUONE);
+  await expect(card).toContainText(/storage is full/i);
+  await expect(page.locator('[data-testid^="production-row-"]')).toHaveCount(0);
+  await page.reload();
+  await expect(card).toBeVisible();
+  await expect(page.locator('[data-testid^="production-row-"]')).toHaveCount(0);
+
+  // The same file goes in once there is room.
+  await card.getByTestId('import-pack-file').setInputFiles(UUTISHUONE);
+  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(10);
+});
+
 test('a JSON file that is not a pack is refused with a reason', async ({ page }) => {
   await page.goto('/app#/home/productions');
   const card = page.getByTestId('import-pack-card');

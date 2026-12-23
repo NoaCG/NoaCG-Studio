@@ -9,6 +9,14 @@ description: >
   job must also run `node scripts/configured-stack.mjs down` with `if: always()`, which takes the
   stack down after a failure or a cancellation and proves nothing of it is left (cf04).
 
+inputs:
+  lane:
+    description: >
+      Which of the runner's stacks this is, when scripts/configured-lanes.mjs runs the tests: its URL
+      and keys are kept for that lane, because the next stack exports its own over them.
+    required: false
+    default: ''
+
 runs:
   using: composite
   steps:
@@ -155,8 +163,8 @@ runs:
         echo "authenticated holds the table grants 0051 declares."
 
         # AND THE STACK MUST NOT HAND THEM OUT ITSELF. The checks above only mean something on a
-        # database without hosted Supabase's default privileges. The CLI's Postgres 15 image
-        # gained them in 2.119.0, on Docker and on the native runtime alike (measured 2026-10-12,
+        # database without hosted Supabase's default privileges. The CLI's Postgres 15 stack
+        # gained them in 2.116.0, and has them on the native runtime too (measured 2026-12-23,
         # docs/research/2026-10-12-supabase-native-stack.md): there, a table no migration grants
         # is readable and writable by anon anyway, and a missing grant passes here. So a CLI
         # bump that brings them back fails here instead of quietly retiring this guard.
@@ -248,3 +256,10 @@ runs:
           fi
           echo "$(basename "$f"): self-check passed with accounts."
         done
+
+    - name: Keep this stack for its lane
+      if: ${{ inputs.lane != '' }}
+      shell: bash
+      env:
+        LANE: ${{ inputs.lane }}
+      run: node scripts/configured-lanes.mjs save "$LANE"

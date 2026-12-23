@@ -15,13 +15,20 @@
 // else; the red-main issue names the pull request, and the next main run closes the issue when
 // the revert lands.
 //
+// A MIGRATION FILE THE RANGE ADDED STAYS. Production may have applied it by now, and `db:push`
+// refuses every later push when an applied version has no file (`ledgerDrift`). So the rest of the
+// landing is reverted and the file kept: the older code beside the new schema is what the site runs
+// between a migration and its deploy anyway, and an additive migration is written for that.
+//
 // WHAT IT REFUSES, and says so instead: an unknown `since`, an empty range, a revert that
-// conflicts (aborted, nothing pushed), a revert already open (reused), and one a person closed
-// without merging (left alone). None of those is a crash: the caller writes the reason into the
-// issue, and a person reads a reason rather than a silence.
+// conflicts (aborted, nothing pushed), a revert already open (reused), one a person closed
+// without merging (left alone), and a range with a migration the older code may not run beside.
+// None of those is a crash: the caller writes the reason into the issue, and a person reads a
+// reason rather than a silence.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { classifyMigration } from './db-push.mjs';
 import { alreadyQueued, configureBotIdentity, LAND_LABEL, queuePullRequest, spawnRunner } from './queue-pr.mjs';
 
 const ZERO_SHA = '0'.repeat(40);
@@ -58,12 +65,44 @@ export function revertCommands(commits) {
   return [...commits].reverse().map((c) => ['revert', '--no-edit', ...(c.merge ? ['-m', '1'] : []), c.hash]);
 }
 
+const MIGRATIONS = 'supabase/migrations';
+
+/**
+ * The migration files the range added, which a revert of it must keep, and why the older code may
+ * not run beside them (null when it may). The proof is the one `db:push` already asks for: a file
+ * it would apply unattended removes nothing, and a `cleanup` removes what older builds call.
+ * @returns {{ files: string[], problem: string | null }}
+ */
+export function addedMigrations(git, since, sha, classify = classifyMigration) {
+  const rows = git(['diff', '--name-status', '--no-renames', since, sha, '--', MIGRATIONS]).out
+    .split('\n').map((line) => line.trim().split('\t')).filter(([, file]) => file?.endsWith('.sql'));
+  const files = rows.filter(([status]) => status === 'A').map(([, file]) => file);
+  if (files.length === 0) return { files, problem: null };
+  const name = (file) => file.slice(MIGRATIONS.length + 1);
+  // A renumbered file would come back beside its new name, and both would be applied.
+  const gone = rows.find(([status]) => status === 'D');
+  if (gone) return { files, problem: `the range replaces the migration ${name(gone[1])} with another file` };
+  for (const file of files) {
+    const [, version, title] = /^(\d+)_(.*)\.sql$/.exec(name(file)) ?? [];
+    if (!version) return { files, problem: `${name(file)} is not named as a migration` };
+    let found;
+    try {
+      found = classify(version, title, git(['show', `${sha}:${file}`]).out);
+    } catch (error) {
+      return { files, problem: `the migration ${name(file)} could not be read (${String(error.message).split('\n')[0]})` };
+    }
+    if (found.livePath.kind === 'cleanup') return { files, problem: `the migration ${name(file)} is a cleanup, which removes what older code calls` };
+    if (found.blocked) return { files, problem: `the migration ${name(file)} holds a statement db:push does not apply unattended` };
+  }
+  return { files, problem: null };
+}
+
 export function revertTitle(commits, sha) {
   if (commits.length === 1) return `Revert "${commits[0].subject}" - main went red`.slice(0, 120);
   return `Revert the ${commits.length} landings up to ${String(sha).slice(0, 7)} - main went red`;
 }
 
-export function revertBody({ commits, sha, since, runUrl, failing, hash = '' }) {
+export function revertBody({ commits, sha, since, runUrl, failing, hash = '', kept = [] }) {
   const lines = [
     `main went red at ${sha} (${runUrl}): ${failing || 'see the run'}.`,
     'The failure survived a second run on the same commit, and the last main commit',
@@ -73,6 +112,9 @@ export function revertBody({ commits, sha, since, runUrl, failing, hash = '' }) 
     `Reverted (first-parent commits ${String(since).slice(0, 7)}..${String(sha).slice(0, 7)}):`,
     ...commits.map((c) => `- ${c.hash.slice(0, 7)} ${c.subject}`),
   ];
+  if (kept.length > 0) {
+    lines.push('', 'Kept, because production may already have applied them and `db:push` refuses an applied migration with no file:', ...kept.map((file) => `- ${file}`));
+  }
   // The failure this revert answers, in the alarm's own marker, so a later red run can tell
   // whether main is still red for THIS reason before it queues the revert again.
   if (hash) lines.push('', failureSetMarker(hash));
@@ -83,7 +125,7 @@ export function revertBody({ commits, sha, since, runUrl, failing, hash = '' }) 
  * Do it. Returns `{ status: 'queued', url, number }`, `{ status: 'skipped', reason }` or
  * `{ status: 'failed', reason }` - never throws for a reason the issue should carry instead.
  */
-export function revertLanding({ since, sha, runUrl = '', failing = '', hash = '', dryRun = false, git = spawnRunner('git'), gh = spawnRunner('gh') }) {
+export function revertLanding({ since, sha, runUrl = '', failing = '', hash = '', dryRun = false, git = spawnRunner('git'), gh = spawnRunner('gh'), classify = classifyMigration }) {
   if (!isUsableSha(since) || !isUsableSha(sha)) {
     return { status: 'skipped', reason: 'no main commit with a verdict bounds the range, so the culprit cannot be named' };
   }
@@ -98,7 +140,17 @@ export function revertLanding({ since, sha, runUrl = '', failing = '', hash = ''
     return { status: 'failed', reason: `could not list the range: ${error.message}` };
   }
   if (commits.length === 0) return { status: 'skipped', reason: `no commits between ${since.slice(0, 7)} and ${sha.slice(0, 7)}` };
-  if (dryRun) return { status: 'dry-run', branch, commits, commands: revertCommands(commits) };
+  let migrations;
+  try {
+    migrations = addedMigrations(git, since, sha, classify);
+  } catch (error) {
+    return { status: 'failed', reason: `could not list the range's migrations: ${error.message}` };
+  }
+  if (migrations.problem) {
+    return { status: 'skipped', reason: `${migrations.problem}, so the older code may not work with the database, and the file cannot go because production may have applied it - fix main forward` };
+  }
+  const kept = migrations.files;
+  if (dryRun) return { status: 'dry-run', branch, commits, commands: revertCommands(commits), kept };
 
   configureBotIdentity(git);
   git(['checkout', '-q', '-B', branch, sha]);
@@ -110,11 +162,24 @@ export function revertLanding({ since, sha, runUrl = '', failing = '', hash = ''
       return { status: 'failed', reason: `git ${args.join(' ')} did not apply cleanly (${(res.err || res.out).split('\n')[0]}) - the revert needs a person` };
     }
   }
+  if (kept.length > 0) {
+    const back = git(['checkout', sha, '--', ...kept], { allowFailure: true });
+    const saved = back.status === 0 ? git(['commit', '-q', '-m', 'Keep the migrations production may have applied'], { allowFailure: true }) : back;
+    // The tree that would land is what counts: every kept file as main has it, and something reverted.
+    const same = saved.status === 0 && git(['diff', '--quiet', sha, 'HEAD', '--', ...kept], { allowFailure: true }).status === 0;
+    const empty = same && git(['diff', '--quiet', sha, 'HEAD'], { allowFailure: true }).status === 0;
+    if (!same || empty) {
+      git(['checkout', '-q', '-f', sha], { allowFailure: true });
+      return empty
+        ? { status: 'skipped', reason: 'the range only adds migrations, which production may have applied, so there is nothing to revert - fix main forward' }
+        : { status: 'failed', reason: `the migrations the range added could not be kept (${(saved.err || saved.out).split('\n')[0]}) - the revert needs a person` };
+    }
+  }
   const title = revertTitle(commits, sha);
-  const body = revertBody({ commits, sha, since, runUrl, failing, hash });
+  const body = revertBody({ commits, sha, since, runUrl, failing, hash, kept });
   try {
     const pr = queuePullRequest({ branch, title, body, mechanism: `revert of ${since.slice(0, 7)}..${sha.slice(0, 7)}, main red on ${failing || 'CI'}`, runUrl, diffBase: sha, force: state.state === 'stale-branch', git, gh });
-    return { status: 'queued', url: pr.url, number: pr.number, commits };
+    return { status: 'queued', url: pr.url, number: pr.number, commits, kept };
   } catch (error) {
     return { status: 'failed', reason: `queueing the revert failed: ${error.message}` };
   }

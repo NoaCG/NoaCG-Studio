@@ -7,6 +7,7 @@
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts, src/control/playoutStatus.ts
 // covers: supabase/migrations/0125_relative_presses.sql
+// covers: supabase/migrations/0137_list_presses.sql
 //
 // TWO ⚡ ADJUST PRESSES INSIDE ONE ROUND TRIP MOVE A SHARED VALUE TWICE (production-page refactor,
 // phase 1, S1; docs/work-specs/production-page-refactor/spec.md §1.3).
@@ -21,6 +22,9 @@
 // The last two tests are #2617's: presses survive calls that fail or whose answer is lost, and a
 // Take whose row lands after a +1's still airs the stored figure.
 //
+// A LIST PRESS rides the same queue (#2631, migration 0137): a bingo board's Call it adds a line to
+// a bound list and Take back removes one, walked here on an imported board (#3173).
+//
 // Only a real backend shows it: the tree a published production follows is the server's, written
 // through `control_data_patch_by_slug`. The hold is on `control_send_seq` in the browser: the first
 // event's request waits a moment before it goes, as a slow venue link would make it, and the second
@@ -32,9 +36,12 @@
 // as the page drew it at the press. The last test walks a second signed-in production page, which
 // learns the score from the server's follow rather than from its own presses.
 
+import { fileURLToPath } from 'node:url';
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
+import type { JsonObject } from '../../src/model/productionData';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
+import { dropSvg, intoProduction } from '../_svg-import';
 import { clearPublishedShows, haveCreds, openSecondProductionPage, signIn, wipeMyGraphics } from './_helpers';
 
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
@@ -46,11 +53,49 @@ test.afterEach(async ({ page }) => {
   await wipeMyGraphics(page).catch(() => {});
 });
 
+/** A bingo caller board as a student drew it, its layers named for the bingo behaviour. */
+const BINGO_SVG = fileURLToPath(new URL('../fixtures/svg-shows/bingo-board.svg', import.meta.url));
 const GRAPHIC = 'House Score';
 const PATH = 'match.home.score';
 /** The longest the first event's request is held if the walk never lets it go: short of the page's
  *  1.5 s attempt deadline (failedSends.ts), so nothing is abandoned and resent. */
 const HOLD_MS = 1_000;
+
+/** Publish the open production with one bound field and its starting data on the server. Hands
+ *  back a read of the server's tree. */
+async function publishBound(page: Page, showId: string, binding: { graphic: string; fieldId: string; path: string }, seed: JsonObject) {
+  // The binding travels with the publish, so it goes on the record first, through the model's door.
+  await page.evaluate(
+    async ({ showId, binding }) => {
+      const { setFieldBindings } = await __noacgImport('/src/model/shows.ts');
+      const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+      setFieldBindings(showId, [binding]);
+      await commitDurableWrites();
+    },
+    { showId, binding },
+  );
+
+  await publishProduction(page);
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  await page.keyboard.press('Escape');
+
+  // The starting data goes in as a feed's would, with the production's own data key.
+  const key = await page.evaluate(
+    async ({ showId, seed }) => {
+      const { productionDataKey, patchProductionData } = await __noacgImport('/src/control/productionDataApi.ts');
+      const key = await productionDataKey(showId);
+      if (key) await patchProductionData(key, seed);
+      return key;
+    },
+    { showId, seed },
+  );
+  expect(key, 'publishing must mint a data key').toBeTruthy();
+  return () =>
+    page.evaluate(async (key) => {
+      const { fetchProductionData } = await __noacgImport('/src/control/productionDataApi.ts');
+      return (await fetchProductionData(key))?.data;
+    }, key as string);
+}
 
 /** A published production with House Score on air, its home score bound to PATH and seeded at 2.
  *  Hands back the server's figure, PROGRAM's frame and a hold on the event sends. */
@@ -62,35 +107,8 @@ async function scoreOnAir(page: Page, name: string) {
   await bootstrapGraphic(page, { name: GRAPHIC });
   const showId = await openProductionWithCurrent(page, `${name} ${Date.now()}`);
 
-  // The binding travels with the publish, so it goes on the record first, through the model's door.
-  await page.evaluate(
-    async ({ showId, GRAPHIC, PATH }) => {
-      const { setFieldBindings } = await __noacgImport('/src/model/shows.ts');
-      const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
-      setFieldBindings(showId, [{ graphic: GRAPHIC, fieldId: 'f1', path: PATH }]);
-      await commitDurableWrites();
-    },
-    { showId, GRAPHIC, PATH },
-  );
-
-  await publishProduction(page);
-  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
-  await page.keyboard.press('Escape');
-
-  // The starting score goes in as a feed's would, with the production's own data key.
-  const key = await page.evaluate(async (showId) => {
-    const { productionDataKey, patchProductionData } = await __noacgImport('/src/control/productionDataApi.ts');
-    const key = await productionDataKey(showId);
-    if (key) await patchProductionData(key, { match: { home: { score: 2 } } });
-    return key;
-  }, showId);
-  expect(key, 'publishing must mint a data key').toBeTruthy();
-  const serverScore = () =>
-    page.evaluate(async (key) => {
-      const { fetchProductionData } = await __noacgImport('/src/control/productionDataApi.ts');
-      const state = await fetchProductionData(key);
-      return Number((state?.data as { match?: { home?: { score?: unknown } } } | undefined)?.match?.home?.score);
-    }, key as string);
+  const serverTree = await publishBound(page, showId, { graphic: GRAPHIC, fieldId: 'f1', path: PATH }, { match: { home: { score: 2 } } });
+  const serverScore = async () => Number(((await serverTree()) as { match?: { home?: { score?: unknown } } } | undefined)?.match?.home?.score);
 
   // The page re-reads the tree when the feed's row comes round the log. Taken before that, the
   // Take would carry the tree it held, which is a different race from the one walked here.
@@ -195,6 +213,64 @@ test('on a second production page, one Goal moves the bound score by one and two
     await op.unrouteAll({ behavior: 'ignoreErrors' });
     await op.close();
   }
+});
+
+test('two Call it presses inside one round trip each add their line to the bound list once, and Take back removes a repeated line once (#3173)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+  await page.goto('/app');
+  await dropSvg(page, BINGO_SVG);
+  const production = `List presses ${Date.now()}`;
+  await intoProduction(page, 'Bingo caller', production);
+  const showId = await page.evaluate(
+    async (name) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.name === name)?.id ?? '',
+    production,
+  );
+  expect(showId).toBeTruthy();
+
+  // Called numbers (f3) is the bound list, with 3 on it twice, as a feed may write it. Number to
+  // call (f4) stays the cue's own field, which both presses read their line from.
+  const serverTree = await publishBound(page, showId, { graphic: 'Bingo caller', fieldId: 'f3', path: 'bingo.called' }, { bingo: { called: ['3', '5', '3'] } });
+  const serverList = async () => ((await serverTree()) as { bingo?: { called?: unknown } } | undefined)?.bingo?.called;
+  await expect(page.getByTestId('cue-bound-f3').locator('input, textarea')).toHaveValue(/^3\s*5\s*3$/, { timeout: 20_000 });
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('live-cue-chip')).toContainText('on air:');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe').first();
+  // The board counts a repeated number once, where it first stands on the list.
+  const board = async (newest: string, count: string) => {
+    await expect(program.locator('[data-noacg-role~="latest"]')).toHaveText(newest, { timeout: 20_000 });
+    await expect(program.locator('[data-noacg-role~="tally"]')).toHaveText(count, { timeout: 20_000 });
+  };
+  await board('5', '2');
+
+  const toCall = page.getByTestId('cue-field-f4');
+  const callIt = page.getByTestId('cue-action-call');
+  const events = await holdFirstEvent(page);
+  await toCall.fill('7');
+  await callIt.click();
+  await expect.poll(() => events.seen, { message: 'the first Call it reached the wire', intervals: [20] }).toBe(1);
+  await toCall.fill('12');
+  await callIt.click();
+  expect(events.inFlight, 'the second Call it was pressed inside the first one round trip').toBe(1);
+  events.release();
+
+  await expect.poll(() => events.seen, { timeout: 10_000 }).toBe(2);
+  await expect.poll(serverList, { timeout: 20_000, message: 'the stored list after two Call it presses' }).toEqual(['3', '5', '3', '7', '12']);
+  await board('12', '4');
+
+  // Take back takes the LAST 3 off and leaves the first, so the board still counts it. Pressed
+  // again it takes the first.
+  await toCall.fill('3');
+  const takeBack = page.getByTestId('cue-action-takeBack');
+  await takeBack.click();
+  await expect.poll(serverList, { timeout: 20_000, message: 'the stored list after taking one 3 back' }).toEqual(['3', '5', '7', '12']);
+  await board('12', '4');
+  await takeBack.click();
+  await expect.poll(serverList, { timeout: 20_000, message: 'the stored list after taking the other 3 back' }).toEqual(['5', '7', '12']);
+  await board('12', '3');
 });
 
 /** The control slug of a production this page published. */

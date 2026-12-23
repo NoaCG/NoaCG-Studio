@@ -13,7 +13,7 @@ import CueOverflowNote from './CueOverflowNote';
 import { nameList } from './CueRundown';
 import { CueMessageFill, isMessageBodyField } from './ProductionAudienceWorkspace';
 import LibMenu from './LibMenu';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { loadGraphics } from '../../model/library';
 import { fillList, graphicListFormat, listFormatFor, pastedCells, scalarFields, scalarTemplateCsv, starterCsv, type ListFormat } from '../../control/contentFormats';
 import type { OwnReaderGate } from '../../control/liveData';
@@ -507,20 +507,20 @@ function CueConnectReview({
   const register = async (endpoint: string) => {
     const made = agentRegistration({ id: sourceId, label, endpoint, taken: (show.sources ?? []).map((s) => s.id) });
     if ('error' in made) return setSaveError(made.error);
-    if (!(await land(connectConnectorSource(show.id, made.source, [], null)))) return;
+    if (!(await land(() => connectConnectorSource(show.id, made.source, [], null)))) return;
     setReuse(made.source);
     setLabel(made.source.label);
     setLinkText('');
     setRead(null);
   };
   const removeRegistered = async (source: ConnectorSource) => {
-    if (await land(removeRegisteredSource(show.id, source.id))) close();
+    if (await land(() => removeRegisteredSource(show.id, source.id))) close();
   };
   /** Connect: one write, and the review closes only once storage has agreed to it, so a
    *  refused save leaves the review here to try again (components AGENTS.md, the save rule). */
   const confirm = async () => {
     if (!read || 'error' in read || saving) return;
-    if ('api' in read) return finish(connectApiFields(show.id, entries), null);
+    if ('api' in read) return finish(() => connectApiFields(show.id, entries), null);
     if ('json' in read) return connectJson(plan);
     if (id === '') return;
     // A new file's handle is kept in this browser first, so the reader finds it at its first read.
@@ -537,32 +537,36 @@ function CueConnectReview({
             label: label.trim() || poolGraphic.name,
             config: { sheetId: read.link.sheetId, gid: read.link.gid, ...(read.link.published ? { published: true } : {}), shape },
           });
-    let result = connectShowSource(show.id, source, entries);
-    if (!result.error && reuse && label.trim() && label.trim() !== reuse.label) result = { ...result, shows: renameShowSource(show.id, reuse.id, label) };
-    await finish(result, source.id);
+    await finish(() => {
+      const result = connectShowSource(show.id, source, entries);
+      const renamed = !result.error && reuse && label.trim() && label.trim() !== reuse.label;
+      return renamed ? { ...result, shows: renameShowSource(show.id, reuse.id, label) } : result;
+    }, source.id);
   };
   /** A connector's one write. Replace the saved mapping passes the replacing plan (#2916). */
   const connectJson = (made: ReturnType<typeof connectorPlan> | null) => {
     if (!made || 'error' in made) return setSaveError(made?.error ?? 'Nothing to connect.');
     if (bracketProblem) return setSaveError(`The bracket cannot be read: ${bracketProblem}.`);
-    return finish(connectConnectorSource(show.id, made.source, made.entries, made.fence), null);
+    return finish(() => connectConnectorSource(show.id, made.source, made.entries, made.fence), null);
   };
-  /** One write, and whether storage has agreed to it; a refusal is said in the review. */
-  const land = async (result: { shows: Show[]; error: string | null }): Promise<boolean> => {
+  /** One write, and its result once storage has agreed to it; a refusal is said in the review. */
+  const land = async <T extends { shows: Show[]; error: string | null }>(write: () => T): Promise<T | null> => {
+    const result = keptWrite(write);
     if (result.error) {
       setSaveError(result.error);
-      return false;
+      return null;
     }
     setShows(result.shows);
     setSaving(true);
-    const failure = await commitDurableWrites();
+    const failure = await result.kept;
     setSaving(false);
     setSaveError(failure ? `Not saved: ${failure}` : null);
-    return !failure;
+    return failure ? null : result;
   };
   /** The one write's outcome: the review closes only once storage has agreed to it. */
-  const finish = async (result: { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null) => {
-    if (!(await land(result))) return;
+  const finish = async (write: () => { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null) => {
+    const result = await land(write);
+    if (!result) return;
     const fields = result.refused.map((r) => r.fieldId.toUpperCase()).join(', ');
     onRefused(
       result.refused.length === 0

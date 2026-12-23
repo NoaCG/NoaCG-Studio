@@ -8,9 +8,11 @@
 // of its own. A JavaScript string never changes, so an image or a stylesheet is one string
 // however many copies name it, and a copy costs the number of objects, not of characters.
 //
-// THE STRING STAYS THE TRUTH. A held record is used only for exactly the text it was read from or
-// written as, so a refused write rolled back, another tab's write adopted, a change of account and
-// the localStorage fallback need nothing here: their text differs, and it is parsed.
+// THE STRING STAYS THE TRUTH, for a library stored as text. A held record is used only for exactly
+// the text it was read from or written as, so a refused write rolled back, another tab's write
+// adopted, a change of account and the localStorage fallback need nothing here: their text differs,
+// and it is parsed. A library stored one record at a time (./recordStore.ts) has no text: the list of
+// its held records takes the string's place (`HeldList`).
 
 const roundTrip = (value: unknown): unknown => {
   const text = JSON.stringify(value) as string | undefined;
@@ -72,12 +74,79 @@ export function sameStored(value: unknown, held: unknown): boolean {
   return at === keys.length;
 }
 
-interface Held { text: string; value: unknown }
+/**
+ * A list stored one record at a time (./recordStore.ts), as one value. It stands where the list's
+ * text stands for a library still stored as text: two readings are the same list when they are the
+ * same object. Its records are never changed and never handed out, and a record that did not change
+ * is the SAME object in the next list, so what an edit changed is found without reading any text.
+ */
+export class HeldList {
+  readonly records: readonly unknown[];
+  constructor(records: readonly unknown[]) { this.records = records; }
+}
+/** What a list key holds: its JSON text, or its records. */
+export type DurableValue = string | HeldList;
+
+/** The keys whose list is stored one record at a time in the library in use. */
+const recordKeys = new Set<string>();
+export function storeByRecord(key: string, on: boolean): void {
+  if (on) recordKeys.add(key);
+  else recordKeys.delete(key);
+}
+
+const idOf = (value: unknown): string | undefined => {
+  const id = typeof value === 'object' && value !== null ? (value as { id?: unknown }).id : undefined;
+  return typeof id === 'string' ? id : undefined;
+};
+
+/** `storedCopy(value)`, naming `held`'s own objects wherever they say the same: `held` itself when
+ *  nothing changed. Members of an array that have an id are matched by it. */
+export function sharedCopy(value: unknown, held: unknown): unknown {
+  const own = scalar(value);
+  if (own === held) return held;
+  if (typeof own !== 'object' || own === null) return own;
+  if (typeof held !== 'object' || held === null) return copy(own);
+  if (Array.isArray(own)) {
+    if (!Array.isArray(held)) return copy(own);
+    let byId: Map<string, unknown> | undefined;
+    let same = own.length === held.length;
+    const out: unknown[] = new Array(own.length);
+    for (let i = 0; i < own.length; i++) {
+      const id = idOf(own[i]);
+      let match: unknown = held[i];
+      if (id !== undefined && idOf(match) !== id) {
+        byId ??= new Map(held.flatMap((member) => { const key = idOf(member); return key === undefined ? [] : [[key, member] as const]; }));
+        match = byId.get(id);
+      }
+      out[i] = absent(own[i]) ? null : sharedCopy(own[i], match);
+      if (out[i] !== held[i]) same = false;
+    }
+    return same ? held : out;
+  }
+  if (Array.isArray(held)) return copy(own);
+  if (!plain(own)) return sharedCopy(roundTrip(own), held);
+  const out: Record<string, unknown> = {};
+  const keys = Object.keys(held);
+  let at = 0, same = true;
+  for (const key of Object.keys(own)) {
+    const raw = (own as Record<string, unknown>)[key];
+    if (absent(raw)) continue;
+    const before = Object.prototype.hasOwnProperty.call(held, key) ? (held as Record<string, unknown>)[key] : undefined;
+    const member = sharedCopy(raw, before);
+    if (absent(member)) continue;
+    if (keys[at++] !== key || member !== before) same = false;
+    if (key === '__proto__') Object.defineProperty(out, key, { value: member, writable: true, enumerable: true, configurable: true });
+    else out[key] = member;
+  }
+  return same && at === keys.length ? held : out;
+}
+
+interface Held { text: DurableValue; value: unknown }
 /** Per key, the newest first. A second one stays only while a write that is not in use yet (an
  *  undo waiting for its transaction) stands before the text still being read. */
 const held = new Map<string, Held[]>();
 
-function matching(entries: readonly Held[], text: string): Held | undefined {
+function matching(entries: readonly Held[], text: DurableValue): Held | undefined {
   const entry = entries.find((e) => e.text === text);
   // The same text in another string: name this one, so the next comparison is of one string with itself.
   if (entry) entry.text = text;
@@ -85,30 +154,61 @@ function matching(entries: readonly Held[], text: string): Held | undefined {
 }
 
 /** The records `text`, the value `key` holds now, stands for. Not a copy: never handed out. */
-function current(key: string, text: string): unknown {
+function current(key: string, text: DurableValue): unknown {
   const entries = held.get(key) ?? [];
   let entry = matching(entries, text);
-  if (!entry) held.set(key, [entry = { text, value: JSON.parse(text) }]);
+  if (!entry) held.set(key, [entry = { text, value: typeof text === 'string' ? JSON.parse(text) : text.records }]);
   else if (entry === entries[0]) entries.length = 1;
   return entry.value;
 }
 
 /** `JSON.parse(text)` for the value `key` holds now, as a copy the caller owns. Throws as it does. */
-export function readHeld<T>(key: string, text: string): T {
+export function readHeld<T>(key: string, text: DurableValue): T {
   return storedCopy(current(key, text)) as T;
 }
 
 /** A copy of the first record `match` accepts in the list `key` holds now, without copying the
  *  others. `match` only looks: it is handed the held record. */
-export function findHeld<T>(key: string, text: string, match: (record: T) => boolean): T | undefined {
+export function findHeld<T>(key: string, text: DurableValue, match: (record: T) => boolean): T | undefined {
   const list = current(key, text);
   return Array.isArray(list) ? storedCopy((list as T[]).find(match)) : undefined;
 }
 
-/** `JSON.stringify(value)` for a value about to be written to `key`, held so that no read parses it.
- *  A value that did not change answers the very text it was read from. */
-export function writeHeld(key: string, value: unknown): string {
+/** `value`, a list about to be stored by record, as the list to store: `bases` lend their records
+ *  that say the same, the first that has one. A list equal to one of them IS that one, and one that
+ *  borrows nothing new is itself. */
+export function shareList(value: HeldList | readonly unknown[], bases: readonly HeldList[]): HeldList {
+  const given = value instanceof HeldList ? value : null, own = value instanceof HeldList ? value.records : value;
+  // Nearly every record stands where it stood, so the ids are looked up only once one does not.
+  const byId: Map<unknown, unknown>[] = [];
+  const find = (at: number, i: number, id: unknown) => (idOf(bases[at].records[i]) === id ? bases[at].records[i]
+    : (byId[at] ??= new Map(bases[at].records.map((record) => [idOf(record), record]))).get(id));
+  const records = own.map((record, i) => {
+    let nearest: unknown;
+    const id = idOf(record);
+    for (let at = 0; at < bases.length; at++) {
+      const before = find(at, i, id);
+      if (before === undefined) continue;
+      if (sameStored(record, before)) return before;
+      nearest ??= before;
+    }
+    // A held record is a stored copy already.
+    return given ? record : sharedCopy(record, nearest);
+  });
+  const is = (list: HeldList) => list.records.length === records.length && list.records.every((record, i) => record === records[i]);
+  return bases.find(is) ?? (given && is(given) ? given : new HeldList(records));
+}
+
+/** The value to write to `key` for `value`: `JSON.stringify(value)`, or its records where the key is
+ *  stored by record. Held, so that no read parses it. A value that did not change answers the very
+ *  text (or list) it was read from. */
+export function writeHeld(key: string, value: unknown): DurableValue {
   const entries = held.get(key) ?? [];
+  if (recordKeys.has(key) && Array.isArray(value)) {
+    const list = shareList(value, entries.flatMap((entry) => (typeof entry.text === 'string' ? [] : [entry.text])));
+    if (!entries.some((entry) => entry.text === list)) held.set(key, [{ text: list, value: list.records }, ...entries.slice(-1)]);
+    return list;
+  }
   const same = entries.find((entry) => sameStored(value, entry.value));
   if (same) return same.text;
   const text = JSON.stringify(value);
@@ -122,10 +222,19 @@ export function writeHeld(key: string, value: unknown): string {
  * asked, so a write that lands on the list it was made from parses nothing. Other text is parsed and
  * not held.
  */
-export function heldReader(key: string): <T>(text: string) => T {
+export function heldReader(key: string): <T>(text: DurableValue) => T {
   const before = [...(held.get(key) ?? [])];
-  return <T>(text: string): T => {
+  return <T>(text: DurableValue): T => {
+    if (typeof text !== 'string') return storedCopy(text.records) as T;
     const entry = matching([...(held.get(key) ?? []), ...before], text);
     return entry ? storedCopy(entry.value) as T : JSON.parse(text) as T;
   };
+}
+
+/** The records of `value`, for a reader that only looks. Null when it is not a list. */
+export function heldRecordsOf(key: string, value: DurableValue): readonly unknown[] | null {
+  if (typeof value !== 'string') return value.records;
+  const entry = matching(held.get(key) ?? [], value);
+  const list: unknown = entry ? entry.value : JSON.parse(value);
+  return Array.isArray(list) ? list : null;
 }

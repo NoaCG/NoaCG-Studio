@@ -2,10 +2,15 @@
   "$comment": "Specs that failed and then passed on the same commit (scripts/e2e-quarantine.mjs). They run on every push to main (quarantine.yml; configured-suite.yml for e2e/configured/) and leave after RELEASE_AFTER consecutive passes. Entries are written by ci.yml and configured-suite.yml through the merge queue; edit by hand only to release early.",
   "version": 1,
   "specs": {
-    "e2e/publish-output-setup.spec.ts": {
+    "e2e/configured/election-selection.spec.ts": {
       "since": "2026-12-22",
-      "count": 4,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51059312195"
+      "count": 2,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51171933285"
+    },
+    "e2e/playout-sequence.spec.ts": {
+      "since": "2026-12-23",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51215023985"
     }
   },
   "released": {
@@ -30,8 +35,8 @@
       "last": "2026-12-18"
     },
     "e2e/configured/audience-live.spec.ts": {
-      "count": 1,
-      "last": "2026-10-22"
+      "count": 2,
+      "last": "2026-12-22"
     },
     "e2e/configured/command-sequence.spec.ts": {
       "count": 3,
@@ -53,10 +58,6 @@
       "count": 1,
       "last": "2026-10-19"
     },
-    "e2e/configured/election-selection.spec.ts": {
-      "count": 1,
-      "last": "2026-12-19"
-    },
     "e2e/configured/homebase.spec.ts": {
       "count": 1,
       "last": "2026-10-25"
@@ -74,8 +75,8 @@
       "last": "2026-12-06"
     },
     "e2e/configured/per-graphic-replacement.spec.ts": {
-      "count": 1,
-      "last": "2026-11-13"
+      "count": 2,
+      "last": "2026-12-22"
     },
     "e2e/configured/playout-both-roads.spec.ts": {
       "count": 1,
@@ -86,8 +87,8 @@
       "last": "2026-10-22"
     },
     "e2e/configured/production-data-key-tick.spec.ts": {
-      "count": 6,
-      "last": "2026-12-11"
+      "count": 7,
+      "last": "2026-12-23"
     },
     "e2e/configured/production-data-key.spec.ts": {
       "count": 5,
@@ -252,6 +253,10 @@
     "e2e/production-data.spec.ts": {
       "count": 4,
       "last": "2026-12-06"
+    },
+    "e2e/publish-output-setup.spec.ts": {
+      "count": 4,
+      "last": "2026-12-22"
     },
     "e2e/rundown-history.spec.ts": {
       "count": 3,

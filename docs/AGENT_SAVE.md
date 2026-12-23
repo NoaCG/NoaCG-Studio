@@ -447,6 +447,15 @@ names or the next free one from 20; the rundown in the order sent, each row's va
 graphic's field defaults, then a default row for any graphic the rundown never names. It is a new
 personal production of the key's account, unpublished: no slug, nothing on air.
 
+**From a spreadsheet** (#764): with one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`; the CLI's
+`save` and `pack`, not the MCP tools) makes a cue per row. The deployment's bridge reads the file with
+the studio's own import (`sheetCues`, `src/control/sheetCues.ts`): the first row names the graphic's
+fields by label, a quiz board takes Question, Answer A, Answer B and Correct, and the first wrong row
+refuses the file before anything is sent. A field with no column keeps the graphic's default. A delivered
+cue has no timing, so a filled Duration column is refused.
+`noacg pack ./guest --name Guests --rundown guests.csv --out guests.noacgpack.json` shows the cues without
+sending them.
+
 **Folders and pins** (show-control-surfaces AC-6): a `--rundown` file in the form
 `{ cues, folders, pins }` (MCP: the same object as `rundown`) hands them over with the production,
 by cue label and folder name, as a pack does (docs/GRAPHICS_PACKS.md). The door resolves every name

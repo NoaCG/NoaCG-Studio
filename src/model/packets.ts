@@ -241,11 +241,16 @@ export function addLook(name: string, brand: ProjectBrand): SavedLook[] {
  *  the id (the brand creator's "use this for new graphics", model/brand.ts `setDefaultBrand`),
  *  and re-finding it by name in the list is a guess whenever two brands share one. */
 export function createLook(name: string, brand: ProjectBrand): SavedLook {
+  return createLookChecked(name, brand).look;
+}
+
+/** The same, with why storage refused it at once. The rest of the answer comes later
+ *  (`keptWrite` in model/keptWrite.ts). */
+export function createLookChecked(name: string, brand: ProjectBrand): { look: SavedLook; error: string | null } {
   const look: SavedLook = { id: newId(), name: name.trim() || 'Untitled look', brand, updatedAt: nowIso() };
   const all = loadAllLooks();
   all.push(look);
-  saveList(LOOKS_KEY, all);
-  return look;
+  return { look, error: saveList(LOOKS_KEY, all) };
 }
 
 /**
@@ -307,7 +312,8 @@ export function importLook(json: string): { looks: SavedLook[] | null; error: st
     if (!parsed.name || !brand?.palette?.accent || !brand.styleTag) {
       return { looks: null, error: 'Not a valid look file (missing name / palette / style).' };
     }
-    return { looks: addLook(parsed.name, brand), error: null };
+    const { error } = createLookChecked(parsed.name, brand);
+    return { looks: loadLooks(), error };
   } catch {
     return { looks: null, error: 'Could not read that file as JSON.' };
   }
@@ -335,7 +341,8 @@ export function captureLookFromTemplate(template: SpxTemplate): ProjectBrand {
 
   // The font: match the css font-family against the bundled registry, else treat it as
   // an imported font whose file lives in the template's assets.
-  const family = (css.match(/font-family:\s*"([^"]+)"/) || [])[1];
+  // Its own block first: a label or number face may be declared before it.
+  const family = ((css.match(FONT_BLOCK_RE)?.[0] ?? css).match(/font-family:\s*"([^"]+)"/) || [])[1];
   const bundled = FONTS.find((f) => f.family === family);
   let customFont: CustomFont | null = null;
   if (!bundled && family) {

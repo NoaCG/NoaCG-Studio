@@ -16,7 +16,7 @@ const { changeEnding, changesEndingOnAir, changeVmixEnding, finishVmixAllOut, ru
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
-const { NO_OWNERSHIP } = await import('../src/control/serverState.ts');
+const { applyVmixReading, NO_OWNERSHIP } = await import('../src/control/serverState.ts');
 
 const slot = (channel, layer) => ({ adapter: 'casparcg', channel, layer });
 const SETTINGS = { channel: 1, layer: 20, clipChannel: 2 };
@@ -555,6 +555,109 @@ test('a vMix ending keeps its clip and says its new end; the same one again carr
   assert.deepEqual([live().instance, live().end], [instance, 'clear']);
   await ending('clear', { fadeOut: 'long' });
   assert.deepEqual(actions.map(a => a.playback), [{ end: 'clear' }, { end: 'clear', fadeOut: 1 }]);
+});
+
+/** Three vMix clips on air as one sequence, as the page sent it, with the reading of its file `at`. */
+async function vmixSequence() {
+  const items = ['one', 'two', 'three'].map(id => vt(id, { adapter: 'vmix', name: id + '.mov' }));
+  const cues = items.map((item, i) => cue('c' + (i + 1), item.id, i < 2 ? { playback: { end: 'next' } } : { playback: { end: 'clear' } }));
+  const rundown = rundownOf(cues, items);
+  rundown.slots = { ...SLOTS, itemSlot: () => vmixSlot('clips') };
+  const h = harness();
+  h.store.bindVmix('paired');
+  const sent = [];
+  let generation = 0;
+  h.io.act = async (_, action, canSend) => {
+    if (!canSend()) return { state: 'config', detail: 'cancelled' };
+    sent.push(action);
+    return { state: 'ok', detail: 'accepted', generation: ++generation, session: 'mix', ...(action.verb === 'out' ? {} : { instance: action.expectedPlayerInstance ?? 'mix.' + generation }) };
+  };
+  const press = (c, verb, options) => runVmixAndRecord(h.store, h.io, intentOf(rundown, c, verb, { options }), () => true, 'show');
+  const outcome = await press(cues[0], 'take');
+  const entries = sent[0]?.entries;
+  const read = at => h.store.apply(parts => applyVmixReading(parts, {
+    player: 'clips', layer: 0, producer: 'video', generation, paused: false, loop: false, file: items[at].name, playerSource: items[at].name,
+    instance: 'mix.1', cueId: entries[at].cueId, position: 1, segment: { start: 0, length: 10 },
+    ...(at < 2 ? { sequence: { next: entries.slice(at + 1) } } : {}),
+  }, 'mix', { showId: 'show', cues, items, slotOf: () => vmixSlot('clips'), now: 2000 + at }));
+  return { h, rundown, cues, items, sent, press, outcome, entries, read, own: () => h.store.ownership.get() };
+}
+
+test('Play next on vMix goes as one sequence, and ON AIR follows its files under the one instance', async () => {
+  const r = await vmixSequence();
+  assert.equal(r.outcome.ok, true, r.outcome.note);
+  assert.deepEqual(r.sent, [{ verb: 'sequence', slot: vmixSlot('clips'), entries: r.items.map((item, i) => ({
+    item: { kind: 'media', name: item.name }, cueId: `vmix:["show","c${i + 1}","${item.id}"]`,
+    ...(i === 2 ? { playback: { end: 'clear' } } : {}), media: { kind: 'movie', seconds: 10 },
+  })) }]);
+  const ahead = () => r.own().sequences['NoaCG Clips']?.next.map(e => e.cueId);
+  assert.deepEqual(ahead(), ['c2', 'c3']);
+  const takenAt = r.own().onAir.one.takenAt;
+  r.read(0);
+  const before = r.own();
+  r.read(0);
+  assert.equal(r.own(), before, 'a reading that says nothing new moves nothing');
+  r.read(1);
+  assert.deepEqual(r.own().onAir, { two: { cueId: 'c2', slot: vmixSlot('clips'), instance: 'mix.1', takenAt, end: 'hold' } });
+  assert.deepEqual(ahead(), ['c3']);
+  r.read(2);
+  assert.deepEqual([Object.keys(r.own().onAir), r.own().onAir.three.end, ahead()], [['three'], 'clear', undefined]);
+  // A file whose cue has left the rundown keeps the last one on air, so Out still reaches the player.
+  const gone = await vmixSequence();
+  gone.cues.splice(1, 1);
+  gone.read(1);
+  assert.deepEqual([Object.keys(gone.own().onAir), gone.own().replaced], [['one'], {}]);
+});
+
+test('Out and All out still take a vMix sequence off when it plays its next file on the way', async () => {
+  const pressed = await vmixSequence();
+  const out = pressed.press(pressed.cues[0], 'out');
+  pressed.read(1);
+  assert.equal((await out).ok, true);
+  assert.deepEqual([pressed.sent.at(-1).verb, pressed.sent.at(-1).expectedPlayerInstance, pressed.own().onAir], ['out', 'mix.1', {}]);
+
+  const r = await vmixSequence();
+  let outcome;
+  await finishVmixAllOut(r.h.store, SETTINGS, () => () => {},
+    async cut => { r.read(1); outcome = await cut(r.cues[0]); },
+    (selected, vmixCut) => vmixCut.owns() ? r.press(selected, 'out', { cut: true, vmixCut }) : null);
+  assert.equal(outcome.ok, true, outcome.note);
+  assert.deepEqual([r.sent.at(-1).verb, r.sent.at(-1).expectedPlayerInstance, r.own().onAir], ['out', 'mix.1', {}]);
+
+  // Another Take in between is another playback: nothing of the old press reaches it.
+  const replaced = await vmixSequence();
+  const retake = replaced.press(replaced.cues[2], 'take');
+  const stale = replaced.press(replaced.cues[0], 'out');
+  await retake;
+  assert.equal((await stale).ok, false);
+  assert.deepEqual(replaced.sent.map(a => a.verb), ['sequence', 'take']);
+});
+
+test('a playing vMix clip changed to Play next is told nothing, and the operator that it waits for a Take', async () => {
+  const r = await vmixSequence();
+  const ability = { ...TIMED, features: [...TIMED.features, 'sequence'], capabilities: [...TIMED.capabilities, 'sequence'] };
+  const change = (c, playback) => changeVmixEnding(r.h.store, r.h.io, { cue: { ...c, playback }, item: r.items[r.cues.indexOf(c)], label: 'CLIP', rundown: r.rundown, ability }, () => true);
+  assert.equal(await change(r.cues[0], { end: 'next' }), null, 'a run already going is left as it is');
+  assert.equal((await change(r.cues[0], { end: 'hold' })).ok, true);
+  assert.equal(r.own().sequences['NoaCG Clips'], undefined, 'another ending stops the run');
+  const waits = await change(r.cues[0], { end: 'next' });
+  assert.equal(waits.note, 'CLIP: the ending on air was not changed, it applies at the next Take: vMix starts Play next with a Take.');
+  assert.deepEqual(r.sent.map(a => a.verb), ['sequence', 'ending']);
+});
+
+test('a vMix run that no longer matches the rundown, or that a refused ending may have stopped, says so', async () => {
+  const ability = { ...TIMED, features: [...TIMED.features, 'sequence'], capabilities: [...TIMED.capabilities, 'sequence'] };
+  const change = (r, end) => changeVmixEnding(r.h.store, r.h.io, { cue: { ...r.cues[0], playback: { end } }, item: r.items[0], label: 'CLIP', rundown: r.rundown, ability }, () => true);
+  const moved = await vmixSequence();
+  moved.rundown.cues = [moved.cues[0], moved.cues[2], moved.cues[1]];
+  assert.match((await change(moved, 'next')).note, /applies at the next Take: vMix starts Play next with a Take\.$/);
+  assert.deepEqual(moved.sent.map(a => a.verb), ['sequence']);
+
+  const late = await vmixSequence();
+  late.h.io.act = async () => ({ state: 'refused', detail: 'Another file plays.' });
+  late.h.log.length = 0;
+  assert.equal((await change(late, 'clear')).note, 'CLIP: the ending on air was not changed, and Play next may have stopped: Another file plays.');
+  assert.ok(late.h.log.includes('wake'), 'the player is read again');
 });
 
 test('a vMix ending sends nothing once its clip was replaced or its production moved on', async () => {

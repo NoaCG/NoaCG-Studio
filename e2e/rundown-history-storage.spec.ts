@@ -1,6 +1,7 @@
-// covers: src/model/{durableStore,rundownHistory,shows}.ts
+// covers: src/model/{durableStore,keptWrite,rundownHistory,shows}.ts
 import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
+import { refuseNextProductionSave } from './_storage';
 
 async function seed(page: Page) {
   await page.goto('/app#/home');
@@ -64,6 +65,51 @@ test('a captured authoring operation retains every receipt including a reentrant
     } finally { IDBObjectStore.prototype.put = put; window.removeEventListener('spx-data-changed', onChange); }
   }, ids.first);
   expect(result.count).toBe(2); expect(result.errors[0]).toContain('storage is full'); expect(result.errors[1]).toBeNull(); expect(result.saved).toContain('Newer');
+});
+
+for (const form of ['one text', 'one value per production']) {
+  test(`a refused production save is its own answer beside a slower save, stored as ${form}`, async ({ page }) => {
+    const ids = await seed(page);
+    if (form !== 'one text') expect(await page.evaluate(async () => (await __noacgImport('/src/model/durableStore.ts')).storeLibraryByRecord())).toBe(true);
+    /** One edit and what `wait` answers about it, asked in the same step, with the label it leaves. */
+    const edit = (label: string, wait: 'own write' | 'productions') => page.evaluate(async ({ id, label, wait }) => {
+      const d = await __noacgImport('/src/model/durableStore.ts'), m = await __noacgImport('/src/model/shows.ts');
+      const { keptWrite } = await __noacgImport('/src/model/keptWrite.ts');
+      const announced: string[] = [];
+      const hear = (e: Event) => announced.push((e as CustomEvent<{ key: string }>).detail.key);
+      window.addEventListener('spx-storage-error', hear);
+      const change = () => m.updateShowCueChecked(id, 'cue', { label });
+      const answer = wait === 'own write' ? keptWrite(change).kept : (change(), d.commitDurableKey('spx-gfx-shows'));
+      const refused = await answer;
+      await d.flushDurableStore();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      window.removeEventListener('spx-storage-error', hear);
+      return { refused, announced, label: m.loadShows().find((s) => s.id === id)!.cues![0].label };
+    }, { id: ids.first, label, wait });
+    for (const wait of ['own write', 'productions'] as const) {
+      await refuseNextProductionSave(page);
+      const lost = await edit('Lost', wait);
+      expect(lost.refused, wait).toContain('storage is full');
+      expect(lost, wait).toMatchObject({ announced: [], label: wait === 'own write' ? 'Original' : 'own write' });
+      expect(await edit(wait, wait), wait).toEqual({ refused: null, announced: [], label: wait });
+    }
+  });
+}
+
+test('waiting for the productions to be stored includes an undo on its way', async ({ page }) => {
+  const ids = await seed(page);
+  const result = await page.evaluate(async id => {
+    const d = await __noacgImport('/src/model/durableStore.ts'), m = await __noacgImport('/src/model/shows.ts'), h = await __noacgImport('/src/model/rundownHistory.ts');
+    const label = () => m.loadShows().find(s => s.id === id)!.cues![0].label;
+    const expected = h.rundownSlice(m.loadShows().find(s => s.id === id)!), replacement = structuredClone(expected);
+    replacement.cues[0].label = 'Undone';
+    const undo = m.restorePersonalRundown(id, expected, replacement, () => true);
+    // Its transaction opens after a few microtasks, and answers only in a later task.
+    for (let i = 0; i < 20; i += 1) await null;
+    const before = label(), refused = await d.commitDurableKey('spx-gfx-shows'), after = label();
+    return { before, refused, after, undo: (await undo).status };
+  }, ids.first);
+  expect(result).toEqual({ before: 'Original', refused: null, after: 'Undone', undo: 'saved' });
 });
 
 test('conditional inverse reads the actual database and refuses a stale mirror', async ({ page }) => {
