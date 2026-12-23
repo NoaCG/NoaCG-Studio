@@ -131,7 +131,7 @@ import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
-import { allAnswerForThemselves, answersForItself, ografDataOf, ografMayBeUp, ografNextMoves, ografSetUp } from '../../control/ografCues';
+import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografNextMoves, ografSetUp } from '../../control/ografCues';
 import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
 import { isOgrafItem, ografPlaceName } from '../../model/ografItem';
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
@@ -4204,7 +4204,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
       : null,
     clearing,
-    anyUp: ografUp || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
+    anyUp: ografAllOutOffered(serverOwnership, playoutItems) || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
@@ -4293,6 +4293,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** What an OGraf cue's verbs and All out's clears send with (control/ografVerbs.ts). */
   const ografIo: OgrafVerbIo = {
     act: actOgraf,
+    alive: pageCanDispatch,
     loadSettings: loadPlayoutSettings,
     now: pageClock,
     wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },

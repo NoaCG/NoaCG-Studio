@@ -78,7 +78,7 @@ import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
-import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, ografCarried, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
+import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
  * One prepared, orderable data row of a production — "what airs next", not a graphic.
@@ -1850,26 +1850,6 @@ function patchOgraf(showId: string, plan: (show: Show) => OgrafEdit | string | n
   const bytes = new Map([...planned.typed].map(([id, typed]) => [id, typed && JSON.stringify(typed)] as const));
   const { shows, error } = patchShowChecked(showId, (show) => land(show, planned) ?? true, false, undefined, bytes);
   return { shows: error ? loadShows() : shows, error };
-}
-
-/** The cues of an item whose typed values follow a new definition of it. A cue whose values another
- *  version wrote is never changed. */
-function carriedCues(show: Show, item: PlayoutItem): Map<string, TypedValues | null> {
-  const typed = new Map<string, TypedValues | null>();
-  for (const cue of show.cues ?? []) {
-    if (cue.sourceId !== item.id || cue.typed === undefined || typedReadOnly(cue)) continue;
-    const next = ografCarried(cue.typed, item);
-    if (JSON.stringify(next ?? null) !== JSON.stringify(cue.typed)) typed.set(cue.id, next);
-  }
-  return typed;
-}
-
-function landTyped(show: Show, typed: ReadonlyMap<string, TypedValues | null>): void {
-  for (const cue of show.cues ?? []) {
-    const next = typed.get(cue.id);
-    if (next) cue.typed = next;
-    else if (next === null) delete cue.typed;
-  }
 }
 
 /**

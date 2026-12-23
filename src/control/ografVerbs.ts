@@ -23,8 +23,11 @@ type Store = Pick<ServerPlayoutStore, 'ownership' | 'apply'>;
 export type OgrafAction = Extract<PlayoutAction, { verb: 'take' | 'update' | 'out' | 'clear' } | { verb: 'next' | 'pause' | 'resume' }> & { verb: OgrafPress['verb']; slot: OgrafSlot; expectedInstance?: string };
 
 export interface OgrafVerbIo {
-  /** One action to `server`, once (control/playoutLink.ts `actOgraf`). */
-  act: (settings: PlayoutSettings, server: string, action: OgrafAction) => Promise<PlayoutResult>;
+  /** One action to `server`, once, unless `stopped` names a reason not to when it is about to go
+   *  (control/playoutLink.ts `actOgraf`). */
+  act: (settings: PlayoutSettings, server: string, action: OgrafAction, stopped: () => string | null) => Promise<PlayoutResult>;
+  /** Whether the page that made the press is still there. */
+  alive: () => boolean;
   loadSettings: () => PlayoutSettings;
   now: () => number;
   /** Read the places at once. */
@@ -47,17 +50,22 @@ export interface OgrafVerbIntent {
   at?: Slot;
 }
 
+/** All outs pressed on each page's state. A Take, an Update or a Next that has not gone yet when one is
+ *  pressed never goes: each could put a graphic on air after it. */
+const allOuts = new WeakMap<object, number>();
+const allOutsOf = (store: Store) => allOuts.get(store) ?? 0;
+
 /** One action, counted on its place from before it goes until its answer is folded in. */
-async function send(store: Store, io: Pick<OgrafVerbIo, 'act' | 'now'>, settings: PlayoutSettings, server: string, action: OgrafAction, of: Pick<OgrafPress, 'cueId' | 'item'> = {}): Promise<PlayoutResult> {
+async function send(store: Store, io: Pick<OgrafVerbIo, 'act' | 'now'>, settings: PlayoutSettings, server: string, action: OgrafAction, of: Pick<OgrafPress, 'cueId' | 'item'> = {}, stopped: () => string | null = () => null): Promise<PlayoutResult> {
   let press = 0;
   store.apply((parts) => {
-    const pressed = ografPressed(parts, server, action.slot);
+    const pressed = ografPressed(parts, server, action.slot, action.verb === 'take' ? of.item?.id : undefined);
     press = pressed.press;
     return pressed.parts;
   });
   let result: PlayoutResult;
   try {
-    result = await io.act(settings, server, action);
+    result = await io.act(settings, server, action, stopped);
   } catch {
     result = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer.', uncertain: true };
   }
@@ -79,6 +87,8 @@ export async function runOgrafVerb(store: Store, io: OgrafVerbIo, intent: OgrafV
 
 async function sendVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent, refused: (why: string) => ServerVerbOutcome): Promise<ServerVerbOutcome> {
   const { cue, item, verb, label } = intent;
+  const pressedAt = allOutsOf(store);
+  const stopped = () => (!io.alive() ? 'this page has closed.' : verb !== 'out' && allOutsOf(store) !== pressedAt ? 'All out was pressed after it.' : null);
   const settings = io.loadSettings();
   const live = store.ownership.get().onAir[item.id];
   const up = live?.ograf && live.slot.adapter === 'ograf' ? { ...live, slot: live.slot, ograf: live.ograf } : undefined;
@@ -89,7 +99,8 @@ async function sendVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent, 
   if (!server) return refused(OGRAF_NOT_SET_UP);
   const itemRef = { kind: 'template', name: item.name } as const;
   const of = { cueId: cue.id, item };
-  const expected = up?.instance ? { expectedInstance: up.instance } : {};
+  const known = up?.instance ?? up?.ograf.lost;
+  const expected = known ? { expectedInstance: known } : {};
 
   let action: OgrafAction;
   if (verb === 'take' || verb === 'update') {
@@ -101,8 +112,8 @@ async function sendVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent, 
     else {
       // The cue is up somewhere else, which a change in another tab can do: that copy goes first.
       if (up && (slotAddress(up.slot) !== slotAddress(slot) || up.ograf.server !== server)) {
-        const off = await send(store, io, settings, up.ograf.server, { verb: 'out', slot: up.slot, item: itemRef, ...expected }, of);
-        if (off.state !== 'ok' && !off.ograf?.notFound) return { ok: false, note: notConfirmed(label, off, off.detail), accepted: [] };
+        const off = await send(store, io, settings, up.ograf.server, { verb: 'out', slot: up.slot, item: itemRef, ...expected }, of, stopped);
+        if (off.state !== 'ok') return { ok: false, note: notConfirmed(label, off, off.detail), accepted: [] };
       }
       const cueId = ografCueIdentity(intent.showId, cue.id, item.id);
       action = { verb, slot, item: itemRef, data: values, ...(cueId ? { cueId } : {}) };
@@ -111,14 +122,18 @@ async function sendVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent, 
     if (!ografNextMoves(up, item)) return refused(up?.instance ? 'this graphic has no next step.' : OGRAF_LOST);
     action = { verb, slot, item: itemRef, ...expected };
   } else if (verb === 'out') {
-    action = { verb, slot, item: itemRef, ...expected };
+    // A Take of this graphic still on its way brings an instance no one can name yet, and the Bridge
+    // runs this Out after it. An Out of anything else must not stop what that Take puts up.
+    const taking = store.ownership.get().ograf?.[slotAddress(slot)]?.taking;
+    if (taking && taking.item !== item.id && !known) return refused('another graphic is on its way to this place.');
+    action = { verb, slot, item: itemRef, ...(taking?.item === item.id ? {} : expected) };
   } else {
     return refused('this control is for clips.');
   }
 
-  const result = await send(store, io, settings, server, action, of);
+  const result = await send(store, io, settings, server, action, of, stopped);
   const name = namedOnce(label, cue.label);
-  if (result.state === 'ok' || (verb === 'out' && result.ograf?.notFound)) {
+  if (result.state === 'ok') {
     const where = ografPlaceLabel(item);
     return { ok: true, note: result.warning ? `${name} is on ${where}, but ${result.warning}` : `✓ ${name} on ${where}`, accepted: [] };
   }
@@ -132,6 +147,7 @@ async function sendVerb(store: Store, io: OgrafVerbIo, intent: OgrafVerbIntent, 
  * 7 s and nothing else may wait for it. Answers each place that did not clear, in words.
  */
 export async function clearOgraf(store: Store, io: Pick<OgrafVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>, items: readonly PlayoutItem[]): Promise<string[]> {
+  allOuts.set(store, allOutsOf(store) + 1);
   const settings = io.loadSettings();
   const clears = ografClears(store.ownership.get(), items, settings.ograf?.baseUrl, io.now());
   if (!clears.length) return [];
@@ -141,7 +157,7 @@ export async function clearOgraf(store: Store, io: Pick<OgrafVerbIo, 'act' | 'lo
       return !!own && slotAddress(own) === slotAddress(slot);
     });
     const result = await send(store, io, settings, server, { verb: 'clear', slot });
-    return result.state === 'ok' || result.ograf?.notFound ? null : `${item ? ografPlaceLabel(item) : slotAddress(slot)} did not clear: ${result.detail}`;
+    return result.state === 'ok' ? null : `${item ? ografPlaceLabel(item) : slotAddress(slot)} did not clear: ${result.detail}`;
   }));
   io.wake();
   return failed.filter((note): note is string => !!note);

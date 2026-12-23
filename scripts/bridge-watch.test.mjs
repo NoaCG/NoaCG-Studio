@@ -666,11 +666,12 @@ test('OGraf places are read back beside any server, 50 at a time, and stop with 
   await settle();
   assert.deepEqual(t.take(), []);
 
-  // With no server set up here, or no OGraf cue, nothing asks.
-  for (const other of [rig({ browser, items }), rig({ browser, settings: { ...SETTINGS, ograf: { baseUrl: server } } })]) {
+  // With no OGraf cue it still asks, naming no place: the Bridge says where it holds a take. With no
+  // server set up here nothing asks.
+  for (const [other, asks] of [[rig({ browser, items }), []], [rig({ browser, settings: { ...SETTINGS, ograf: { baseUrl: server } } }), [`ograf ${server} 0`]]]) {
     other.update({ target: null, casparOn: false, serverFiles: null });
     await settle();
-    assert.deepEqual(other.take().filter((c) => c.startsWith('ograf')), []);
+    assert.deepEqual(other.take().filter((c) => c.startsWith('ograf')), asks);
   }
 });
 

@@ -6,9 +6,10 @@
 // Pure and importing nothing with a DOM, so Node runs it (scripts/ograf-cues.test.mjs).
 
 import type { JsonValue } from './productionData';
+import type { PlayoutItem, Show } from './shows';
 import { cueKind } from './controlCue.ts';
 import {
-  DECLARED_VERSION, isRecord, migrateToTyped, readJson, readOgrafDeclared, typedValuesOf, typedWithDefaults,
+  DECLARED_VERSION, isRecord, migrateToTyped, readJson, readOgrafDeclared, typedReadOnly, typedValuesOf, typedWithDefaults,
   type DeclaredRead, type OgrafDeclared, type TypedValues,
 } from './ografTyped.ts';
 
@@ -114,4 +115,36 @@ export function ografCarried(typed: unknown, item: ItemLike): TypedValues | null
   const known = new Set((declared.fields.properties ?? []).map((p) => p.key));
   const kept = Object.fromEntries(Object.entries(was.values).filter(([key]) => known.has(key)));
   return { ...fresh, values: typedWithDefaults(declared.fields, kept).values };
+}
+
+/** The cues of an item whose typed values follow a new definition of it. A cue whose values another
+ *  version wrote is never changed. */
+export function carriedCues(show: Partial<Pick<Show, 'cues'>>, item: PlayoutItem): Map<string, TypedValues | null> {
+  const typed = new Map<string, TypedValues | null>();
+  for (const cue of show.cues ?? []) {
+    if (cue.sourceId !== item.id || cue.typed === undefined || typedReadOnly(cue)) continue;
+    const next = ografCarried(cue.typed, item);
+    if (JSON.stringify(next ?? null) !== JSON.stringify(cue.typed)) typed.set(cue.id, next);
+  }
+  return typed;
+}
+
+export function landTyped(show: Partial<Pick<Show, 'cues'>>, typed: ReadonlyMap<string, TypedValues | null>): void {
+  for (const cue of show.cues ?? []) {
+    const next = typed.get(cue.id);
+    if (next) cue.typed = next;
+    else if (next === null) delete cue.typed;
+  }
+}
+
+/** A definition and a cue can come from two browsers of a team: each cue made for another definition of
+ *  its graphic than the one the record holds is carried to that one, or it could never be taken. */
+export function settleOgrafCues(show: Partial<Pick<Show, 'cues' | 'playoutItems'>>): void {
+  for (const item of show.playoutItems ?? []) {
+    if (!isOgrafItem(item)) continue;
+    const declared = ografDeclared(item);
+    if (declared.status !== 'ok') continue;
+    const other = (show.cues ?? []).filter((c) => sourceMatches(c, item) && typedValuesOf(c.typed) && typedValuesOf(c.typed)?.schema !== declared.description.schema);
+    if (other.length) landTyped(show, carriedCues({ cues: other }, item));
+  }
 }

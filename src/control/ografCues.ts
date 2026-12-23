@@ -33,6 +33,11 @@ export interface OgrafLive {
   step?: number;
   /** The Bridge session that holds `instance`. */
   session?: string;
+  /** Its graphic's id: the graphic is still known by it once the item has left the rundown. */
+  graphic?: string;
+  /** The instance a restarted Bridge no longer knows. An Out names it, so it never reaches a graphic
+   *  another browser has taken there since. */
+  lost?: string;
   /** Other cues of the same graphic that may be the one up: the one an unanswered Take was to
    *  replace, or every one when nothing says which. */
   also?: readonly string[];
@@ -49,8 +54,14 @@ export interface OgrafPlaceState {
   answered: number;
   /** A Take or a clear had no clear answer, and until this time (ms) it may still happen here. */
   unsureUntil?: number;
-  /** The last reading found a graphic of this rundown here that no cue of it can be named for. */
-  holds?: true;
+  /** The Take last pressed here, while it is unanswered: its press and its item. */
+  taking?: { press: number; item: string };
+  /** The last reading found a graphic of this production here that no cue of the rundown can be named
+   *  for: its graphic's id, or '' when the server names none. */
+  holds?: string;
+  /** A graphic taken off here that the server still lists as loaded, and its instance once a reading
+   *  has named it. It is not back on air until it is taken again. */
+  off?: { graphic: string; at?: string };
   /** Whether the last reading of this place could be made; absent before the first. */
   read?: boolean;
 }
@@ -158,7 +169,7 @@ export function ografServerRefusal(own: Pick<ServerOwnership, 'onAir' | 'ograf'>
   const live = Object.values(own.onAir).find((l) => l.ograf);
   if (live) return `Take ${nameOf(cues, live)} off first.`;
   if (Object.values(own.ograf ?? {}).some((p) => p.out)) return 'Wait until the last press is answered.';
-  return Object.values(own.ograf ?? {}).some((p) => p.holds) ? 'Press All out first: a graphic of this production is still on the server.' : null;
+  return Object.values(own.ograf ?? {}).some((p) => p.holds !== undefined) ? 'Press All out first: a graphic of this production is still on the server.' : null;
 }
 
 /** One place All out clears. */
@@ -167,12 +178,21 @@ export interface OgrafClear {
   slot: OgrafSlot;
 }
 
-const mayHold = (p: OgrafPlaceState, now: number) => p.out > 0 || !!p.holds || (p.unsureUntil ?? 0) > now;
+const mayHold = (p: OgrafPlaceState, now: number) => p.out > 0 || p.holds !== undefined || (p.unsureUntil ?? 0) > now;
 
 /** Something of this production is, or may be, on an OGraf server: what lights All out. Without a time,
  *  as in a render, an unanswered press counts until a reading settles it. */
 export function ografMayBeUp(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, now = 0): boolean {
   return Object.values(own.onAir).some((l) => l.ograf) || Object.values(own.ograf ?? {}).some((p) => mayHold(p, now));
+}
+
+/** Whether All out is offered: something may be up, or a place of this rundown could not be read, which
+ *  All out then clears. */
+export function ografAllOutOffered(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items: readonly PlayoutItem[]): boolean {
+  return ografMayBeUp(own) || items.some((item) => {
+    const slot = ografSlotOf(item);
+    return !!slot && own.ograf?.[slotAddress(slot)]?.read === false;
+  });
 }
 
 /**

@@ -2180,8 +2180,9 @@ const stepOf = (value: unknown): { step?: number } => (whole(value, 0) ? { step:
 
 /** ONE ACTION ON AN OGRAF PLACE, sent once. The Bridge's `/health` is asked first, so a Bridge that is
  *  not there is said as that and a lost answer afterwards is never read as "not sent". Take, Update
- *  and Next need a Bridge that knows OGraf cues; an Out or a clear goes to any. */
-export async function actOgraf(settings: PlayoutSettings, server: string, action: OgrafAction): Promise<PlayoutResult> {
+ *  and Next need a Bridge that knows OGraf cues; an Out or a clear goes to any. `stopped` is asked last,
+ *  right before it goes. */
+export async function actOgraf(settings: PlayoutSettings, server: string, action: OgrafAction, stopped: () => string | null = () => null): Promise<PlayoutResult> {
   if (!bridgePaired(settings)) return { state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' };
   if (action.slot.adapter !== 'ograf' || !wholeOgrafSlot(action.slot)) return { state: 'config', detail: OGRAF_NO_PLACE };
   const answered = noteSendStarted();
@@ -2191,6 +2192,8 @@ export async function actOgraf(settings: PlayoutSettings, server: string, action
     if (action.verb !== 'out' && action.verb !== 'clear' && !(features as string[]).includes(OGRAF_CUES)) {
       return { state: 'outdated', detail: 'Update NoaCG Bridge to play graphics on an OGraf server.' };
     }
+    const why = stopped();
+    if (why) return { state: 'config', detail: why };
     const call = await callBridge(settings.agentUrl, '/act', { target: ografTarget(server), action }, ACT_TIMEOUT_MS, settings.agentToken);
     if (!('http' in call)) return ografUnclear('NoaCG Bridge did not answer in time. Look at the output before trying again.');
     if (call.http === 401 || call.http === 403) return readReply(settings, call).result;
@@ -2228,10 +2231,11 @@ function readOgrafRow(value: unknown): OgrafPlaceRow | null {
     slot,
     read: true,
     graphics: ((row.graphics ?? []) as unknown[]).map((g) => {
-      const graphic = (g as { graphic?: unknown } | null)?.graphic;
-      return typeof graphic === 'string' ? { graphic } : {};
+      const { graphic, graphicInstanceId } = (g ?? {}) as { graphic?: unknown; graphicInstanceId?: unknown };
+      return { ...(nonblank(graphic) ? { graphic } : {}), ...(nonblank(graphicInstanceId) ? { graphicInstanceId } : {}) };
     }),
     ...(nonblank(row.instance) ? { instance: row.instance } : {}),
+    ...(nonblank(row.graphic) ? { graphic: row.graphic } : {}),
     ...(nonblank(row.cueId) ? { cueId: row.cueId } : {}),
     ...stepOf(row.step),
     ...(row.ended === true ? { ended: true } : {}),

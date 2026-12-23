@@ -277,3 +277,19 @@ test('host page ticks merge graphic by graphic, and one both sides changed stand
   assert.deepEqual(doc.hostPicks, { quiz: false, strap: true });
   assert.deepEqual(lost, []);
 });
+
+test('one member’s newer definition of an OGraf graphic carries the other’s edited cue with it (#790)', async () => {
+  const { ografCarried, ografStartValues } = await import('../src/model/ografItem.ts');
+  const manifest = (keys) => ({ id: 'strap', name: 'Strap', main: 'm.mjs', supportsRealTime: true, stepCount: 1, schema: { type: 'object', properties: Object.fromEntries(keys.map((k) => [k, { type: 'string', default: `${k}!` }])) } });
+  const item = (keys) => ({ id: 'g', adapter: 'ograf', kind: 'template', name: 'strap', layer: -1, ograf: { manifest: manifest(keys) } });
+  const cue = (typed, label = 'C') => ({ id: 'c', sourceId: 'g', source: 'ograf', label, values: {}, typed });
+  const old = ografStartValues(item(['name', 'team']));
+  const base = show([], { playoutItems: [item(['name', 'team'])], cues: [cue(old)] });
+  const ours = show([], { playoutItems: [item(['name', 'title'])], cues: [cue(ografCarried(old, item(['name', 'title'])))] });
+  const edited = { ...old, values: { name: 'Grace', team: 'Home' } };
+  const theirs = show([], { playoutItems: base.playoutItems, cues: [cue(edited, 'Theirs')] });
+  const { doc } = mergeTeamShow(base, ours, theirs, AT);
+  assert.deepEqual(Object.keys(doc.playoutItems[0].ograf.manifest.schema.properties), ['name', 'title']);
+  assert.deepEqual(doc.cues[0].typed, { ...ografStartValues(item(['name', 'title'])), values: { name: 'Grace', title: 'title!' } });
+  assert.deepEqual(theirs.cues[0].typed, edited, 'their own document is left as it was');
+});

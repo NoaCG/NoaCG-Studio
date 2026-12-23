@@ -11,6 +11,10 @@
 // - What the Bridge says it took for a cue of this production is that cue, as after a reload. When the
 //   Bridge has forgotten, the graphic's own id on the place says it is loaded and may be on air.
 // - An empty place, or one with another controller's graphic, has nothing of this production on it.
+// - The server lists what is LOADED, so a graphic taken off can stay listed. It is not back on air until
+//   it is taken again.
+// - An Out, an Update or a Next that the Bridge answers "not found" sent nothing and changes nothing: a
+//   renderer that lost its connection may still show the graphic. The next reading says what is there.
 // - A place that could not be read keeps the state the page knew.
 // Nothing here sends, and nothing is ever sent because of a reading.
 //
@@ -37,8 +41,9 @@ export interface OgrafPlaceRow {
   read: boolean;
   /** Every graphic the server says is loaded here; the server may leave the graphic's id out. */
   graphics?: { graphic?: string; graphicInstanceId?: string }[];
-  /** The Bridge's own take, while its graphic is still here, and the cue it was for. */
+  /** The Bridge's own take, while its graphic is still here, its graphic's id and the cue it was for. */
   instance?: string;
+  graphic?: string;
   cueId?: string;
   step?: number;
   ended?: boolean;
@@ -70,12 +75,13 @@ const land = (parts: ServerParts, onAir: ServerOwnership['onAir'], ograf: Places
   ownership: settle(parts.ownership, { ...parts.ownership, onAir, ograf }),
 });
 
-/** A press on its way: its number on this place, handed back with its answer. */
-export function ografPressed(parts: ServerParts, server: string, slot: OgrafSlot): { parts: ServerParts; press: number } {
+/** A press on its way: its number on this place, handed back with its answer. `takes` is the item a Take
+ *  puts up. */
+export function ografPressed(parts: ServerParts, server: string, slot: OgrafSlot, takes?: string): { parts: ServerParts; press: number } {
   const own = parts.ownership;
   const place = placeOf(own, server, slot);
   const press = place.presses + 1;
-  return { press, parts: land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...place, presses: press, out: place.out + 1 } }) };
+  return { press, parts: land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...place, presses: press, out: place.out + 1, ...(takes ? { taking: { press, item: takes } } : {}) } }) };
 }
 
 export interface OgrafPress {
@@ -89,9 +95,6 @@ export interface OgrafPress {
   now: number;
 }
 
-/** The Bridge says the graphic is not there: for Out and a clear, that is off. */
-const isOff = (r: PlayoutResult) => r.state === 'ok' || !!r.ograf?.notFound;
-
 /** WHAT A PRESS CAME TO, folded in. */
 export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResult): ServerParts {
   const own = parts.ownership;
@@ -99,6 +102,7 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
   const was = placeOf(own, p.server, p.slot);
   const late = p.press < was.answered;
   const place: OgrafPlaceState = { ...was, out: Math.max(0, was.out - 1), answered: Math.max(was.answered, p.press) };
+  if (place.taking?.press === p.press) delete place.taking;
   const onAir: OnAir = { ...own.onAir };
   const mine = p.item ? onAir[p.item.id] : undefined;
   const mineHere = mine && isUpAt(mine, p.server, address) ? mine : undefined;
@@ -115,14 +119,17 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
   const up = (ograf: Omit<OgrafLive, 'server' | 'session'>) => {
     onAir[p.item!.id] = {
       cueId: p.cueId!, slot: p.slot, takenAt: p.now, ...(r.instance ? { instance: r.instance } : {}),
-      ograf: { ...ograf, server: p.server, ...(r.session ? { session: r.session } : {}) },
+      ograf: { ...ograf, server: p.server, graphic: p.item!.name, ...(r.session ? { session: r.session } : {}) },
     };
   };
   const answer = r.ograf ?? {};
 
   if (!late) {
     if (r.state === 'ok') delete place.unsureUntil;
+    const here = mineHere?.instance ?? mineHere?.ograf?.lost;
+    const off = () => { place.off = { graphic: p.item!.name, ...(here ? { at: here } : {}) }; };
     if (p.verb === 'take' && p.item && p.cueId) {
+      if (r.state === 'ok' || answer.cleared || r.uncertain) delete place.off;
       if (r.state === 'ok' || answer.cleared) clearPlace();
       if (r.state === 'ok') {
         const count = ografStepCount(p.item);
@@ -141,19 +148,25 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
       const count = ografStepCount(p.item);
       const { step: from, ...rest } = mineHere.ograf!;
       if (r.state === 'ok') {
-        if (ografEnded(count, from, answer)) delete onAir[p.item.id];
-        else onAir[p.item.id] = { ...mineHere, ograf: { ...rest, state: 'air', ...(answer.step !== undefined ? { step: answer.step } : {}) } };
+        if (ografEnded(count, from, answer)) {
+          delete onAir[p.item.id];
+          off();
+        } else onAir[p.item.id] = { ...mineHere, ograf: { ...rest, state: 'air', ...(answer.step !== undefined ? { step: answer.step } : {}) } };
       } else if (r.uncertain) {
         onAir[p.item.id] = { ...mineHere, ograf: { ...rest, state: 'unconfirmed' } };
       }
     } else if (p.verb === 'out' && p.item) {
-      if (isOff(r)) {
+      if (r.state === 'ok') {
         if (mineHere) delete onAir[p.item.id];
+        off();
       } else if (r.uncertain && mineHere) {
         onAir[p.item.id] = { ...mineHere, ograf: { ...mineHere.ograf!, state: 'unconfirmed' } };
       }
     } else if (p.verb === 'clear') {
-      if (isOff(r)) clearPlace();
+      if (r.state === 'ok') {
+        clearPlace();
+        delete place.off;
+      }
       else if (r.uncertain) {
         doubt();
         unsure();
@@ -178,7 +191,11 @@ export function applyOgrafReading(parts: ServerParts, reading: OgrafReading, ctx
   const onAir: OnAir = { ...own.onAir };
   const places: Places = { ...own.ograf };
   const rows = new Map((reading.places ?? []).map((row) => [slotAddress(row.slot), row] as const));
-  for (const slot of reading.slots) {
+  // The Bridge adds the places where it still holds a take. One of this production's that was not asked
+  // for is a graphic whose cue and item have both left the rundown.
+  const asked = new Set(reading.slots.map(slotAddress));
+  const more = (reading.places ?? []).filter((row) => !asked.has(slotAddress(row.slot)) && !row.stopped && !row.ended && readOgrafIdentity(row.cueId, ctx.showId));
+  for (const slot of [...reading.slots, ...more.map((row) => row.slot)]) {
     const address = slotAddress(slot);
     const place = placeOf(own, reading.server, slot);
     const before = ctx.asked?.[address];
@@ -198,6 +215,7 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
   const { server, session } = reading;
   const next: OgrafPlaceState = { ...place };
   delete next.holds;
+  delete next.off;
   if ((next.unsureUntil ?? 0) <= ctx.now) delete next.unsureUntil;
   const here = Object.entries(onAir).filter(([, live]) => isUpAt(live, server, address));
   const leave = (keep?: string) => {
@@ -207,7 +225,7 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
   const put = (item: PlayoutItem, live: Omit<ServerLive, 'slot' | 'takenAt'>) => {
     const was = onAir[item.id];
     if (was && !isUpAt(was, server, address)) {
-      next.holds = true;
+      next.holds = item.name;
       return;
     }
     const same = !!was && was.cueId === live.cueId && was.instance === live.instance;
@@ -218,6 +236,7 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
     const named = row.stopped || row.ended ? null : readOgrafIdentity(row.cueId, ctx.showId);
     if (!named) {
       leave();
+      if ((row.stopped || row.ended) && row.graphic) next.off = { graphic: row.graphic, at: row.instance };
       return next;
     }
     const item = ctx.items.find((i) => i.id === named.itemId);
@@ -225,32 +244,43 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
     if (!item || !cue || cue.sourceId !== item.id || !sourceMatches(cue, item)) {
       // This production's, and its cue has left the rundown: only All out can end it.
       leave();
-      next.holds = true;
+      next.holds = row.graphic ?? '';
       return next;
     }
     leave(item.id);
     const state = row.unconfirmed ? 'loaded' : ografStepCount(item) === 0 ? 'taken' : 'air';
     put(item, {
       cueId: cue.id, instance: row.instance,
-      ograf: { state, server, ...(session ? { session } : {}), ...(state === 'air' && row.step !== undefined ? { step: row.step } : {}) },
+      ograf: { state, server, graphic: item.name, ...(session ? { session } : {}), ...(state === 'air' && row.step !== undefined ? { step: row.step } : {}) },
     });
     return next;
   }
 
   // The Bridge holds no take here: what is loaded says only which graphic it is.
-  const graphics = row.graphics ?? [];
+  const isOff = (g: { graphic?: string; graphicInstanceId?: string }) => !!place.off && g.graphic === place.off.graphic && (!place.off.at || g.graphicInstanceId === place.off.at);
+  const off = (row.graphics ?? []).find(isOff);
+  if (off) next.off = { graphic: place.off!.graphic, ...(off.graphicInstanceId ? { at: off.graphicInstanceId } : {}) };
+  const graphics = (row.graphics ?? []).filter((g) => g !== off);
   const ids = new Set(graphics.map((g) => g.graphic));
+  if (place.holds !== undefined && (ids.has(place.holds) || ids.has(undefined) || (place.holds === '' && graphics.length))) next.holds = place.holds;
   const kept = here.filter(([id, live]) => {
     const item = ctx.items.find((i) => i.id === id);
-    if (item && ids.has(item.name)) return true;
+    // Its item has left the rundown: All out alone can end it.
+    if (!item) {
+      const graphic = live.ograf?.graphic;
+      if (ids.has(graphic) || ids.has(undefined)) next.holds = graphic ?? '';
+      return false;
+    }
+    if (ids.has(item.name)) return true;
     // A server that names no graphic, asked by a Bridge that has restarted: it may still be this one.
     return ids.has(undefined) && (!session || live.ograf?.session !== session);
   });
   for (const [id, live] of here) {
     if (!kept.some(([k]) => k === id)) delete onAir[id];
     else {
-      const { also } = live.ograf!;
-      onAir[id] = { cueId: live.cueId, slot: live.slot, ...(live.takenAt !== undefined ? { takenAt: live.takenAt } : {}), ograf: { state: 'loaded', server, ...(also ? { also } : {}) } };
+      const { also, graphic } = live.ograf!;
+      const lost = live.instance ?? live.ograf!.lost;
+      onAir[id] = { cueId: live.cueId, slot: live.slot, ...(live.takenAt !== undefined ? { takenAt: live.takenAt } : {}), ograf: { state: 'loaded', server, ...(graphic ? { graphic } : {}), ...(lost ? { lost } : {}), ...(also ? { also } : {}) } };
     }
   }
   if (kept.length) return next;
@@ -260,8 +290,8 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
     const slot = ografSlotOf(item);
     if (!slot || slotAddress(slot) !== address) continue;
     const cues = ctx.cues.filter((c) => c.sourceId === item.id && sourceMatches(c, item)).map((c) => c.id);
-    if (!cues.length) next.holds = true;
-    else put(item, { cueId: cues[0], ograf: { state: 'loaded', server, ...(cues.length > 1 ? { also: cues.slice(1) } : {}) } });
+    if (!cues.length) next.holds = item.name;
+    else put(item, { cueId: cues[0], ograf: { state: 'loaded', server, graphic: item.name, ...(cues.length > 1 ? { also: cues.slice(1) } : {}) } });
   }
   return next;
 }

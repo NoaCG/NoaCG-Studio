@@ -77,7 +77,7 @@ import { applyReading, applyVmixReading } from './serverState.ts';
 import { pollServerState } from './serverStatePoll.ts';
 import { applyObsScene, obsScenes, type ObsSceneAnswer } from './obsTally.ts';
 import { casparRouted, isServerCue } from '../model/controlCue.ts';
-import { isOgrafCue, isOgrafItem } from '../model/ografItem.ts';
+import { isOgrafCue } from '../model/ografItem.ts';
 import { applyOgrafReading, type OgrafReading } from './ografTally.ts';
 import { ografMayBeUp, ografPlacesToRead } from './ografCues.ts';
 
@@ -989,8 +989,12 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       for (const { server, slot } of ografPlacesToRead(own, adapters.rundown().playoutItems, io.loadSettings().ograf?.baseUrl, performance.now())) {
         byServer.set(server, [...(byServer.get(server) ?? []), slot]);
       }
+      // With no place to name it is asked all the same: the Bridge adds where it holds a take, and a
+      // graphic whose cue and item were removed is found again only so.
+      const set = io.loadSettings().ograf?.baseUrl;
+      if (set && !byServer.has(set)) byServer.set(set, []);
       return [...byServer].flatMap(([server, slots]) =>
-        Array.from({ length: Math.ceil(slots.length / OGRAF_PLACES_MAX) }, (_, i) => ({ server, slots: slots.slice(i * OGRAF_PLACES_MAX, (i + 1) * OGRAF_PLACES_MAX) })));
+        Array.from({ length: Math.max(1, Math.ceil(slots.length / OGRAF_PLACES_MAX)) }, (_, i) => ({ server, slots: slots.slice(i * OGRAF_PLACES_MAX, (i + 1) * OGRAF_PLACES_MAX) })));
     },
     busy: () => ografMayBeUp(adapters.serverPlayout.ownership.get(), performance.now()),
     read: async ({ server, slots }) => {
@@ -1021,8 +1025,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
 
   const followOgraf = (i: BridgeInputs) => {
     const settings = io.loadSettings();
-    const uses = i.playoutItems.some(isOgrafItem) || ografMayBeUp(adapters.serverPlayout.ownership.get(), performance.now());
-    const reads = uses && !!settings.ograf?.baseUrl && io.bridgePaired(settings);
+    const reads = !!settings.ograf?.baseUrl && io.bridgePaired(settings);
     ograf.run(JSON.stringify([reads, i.showId, i.settingsRev]), () => (reads && i.showId ? startOgraf(i.showId) : undefined));
   };
 

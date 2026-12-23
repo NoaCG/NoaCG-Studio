@@ -12,7 +12,7 @@ import './lib/tsResolve.mjs';
 const shows = await import('../src/model/shows.ts');
 const { cueKind, casparRouted, isServerCue } = await import('../src/model/controlCue.ts');
 const { OGRAF_NO_LAYER, ografPlaceName, sourceMatches } = await import('../src/model/ografItem.ts');
-const { answersForItself, ografAirWords, ografClears, ografCueIdentity, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografPlacesToRead, ografServerRefusal } = await import('../src/control/ografCues.ts');
+const { answersForItself, ografAirWords, ografAllOutOffered, ografClears, ografCueIdentity, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografPlacesToRead, ografServerRefusal } = await import('../src/control/ografCues.ts');
 const { applyOgrafReading, OGRAF_UNSURE_MS } = await import('../src/control/ografTally.ts');
 const { clearOgraf, runOgrafVerb } = await import('../src/control/ografVerbs.ts');
 const { ografDataOf } = await import('../src/control/ografCues.ts');
@@ -204,11 +204,14 @@ test('an All-together folder with two cues on one place names the place', () => 
 /** What one server holds, and what the Bridge remembers of its own takes. `fault` answers the next
  *  act of a verb its way: refused, uncertain (done), lost (not done), cleared, loaded. */
 function model() {
-  const m = { places: new Map(), mine: new Map(), session: 's1', n: 0, fault: {}, down: false, sent: [], hold: null };
+  const m = { showing: new Set(), places: new Map(), mine: new Map(), session: 's1', n: 0, fault: {}, down: false, sent: [], hold: null };
   const at = (slot) => slotAddress(slot);
   const ok = (extra = {}) => ({ state: 'ok', detail: 'Connected.', session: m.session, ...extra });
   const fail = (extra = {}) => ({ state: 'server', detail: 'The renderer said no.', session: m.session, ograf: {}, ...extra });
-  m.act = async (_settings, server, action) => {
+  m.act = async (_settings, server, action, stopped) => {
+    if (m.health) await m.health(action);
+    const why = stopped();
+    if (why) return { state: 'config', detail: why };
     const address = at(action.slot);
     m.sent.push({ verb: action.verb, address, server, action });
     if (m.hold) await m.hold(action);
@@ -219,21 +222,25 @@ function model() {
     const wrong = action.expectedInstance && held && held.instance !== action.expectedInstance;
     let answer;
     if (action.verb === 'take') {
-      m.places.delete(address); m.mine.delete(address);
+      m.places.delete(address); m.mine.delete(address); m.showing.delete(address);
       if (fault === 'cleared') return fail({ ograf: { cleared: true } });
       const instance = `i${++m.n}`;
       m.places.set(address, { graphic: action.item.name, graphicInstanceId: instance });
-      m.mine.set(address, { instance, cueId: action.cueId, ...(m.steps ? { step: 0 } : {}), ...(fault === 'loaded' ? { unconfirmed: true } : {}) });
+      m.showing.add(address);
+      m.mine.set(address, { instance, slot: action.slot, graphic: action.item.name, cueId: action.cueId, ...(m.steps ? { step: 0 } : {}), ...(fault === 'loaded' ? { unconfirmed: true } : {}) });
       if (fault === 'loaded') return fail({ instance, ograf: { cleared: true, loaded: true } });
       answer = ok({ instance, ograf: m.steps ? { step: 0 } : {} });
     } else if (action.verb === 'clear') {
+      if (m.gone?.has(address)) return fail({ ograf: { notFound: true } });
+      m.showing.delete(address);
       m.places.delete(address); m.mine.delete(address);
       answer = ok({ ograf: {} });
     } else if (action.verb === 'out') {
       if (wrong) return fail({ ograf: { notFound: true } });
+      // A graphic taken off can stay loaded, and this one does.
+      const there = m.places.get(address);
       if (held) held.stopped = true;
-      m.places.delete(address);
-      if (!held) m.mine.delete(address);
+      if (held || there?.graphic === action.item.name) m.showing.delete(address);
       answer = ok({ ograf: {} });
     } else {
       if (!held || wrong) return fail({ ograf: { notFound: true } });
@@ -247,13 +254,15 @@ function model() {
   m.restart = () => { m.mine.clear(); m.session = `s${++m.n}`; };
   m.read = (slots, unread = new Set()) => m.down ? { server: SERVER, slots, places: null } : {
     server: SERVER, slots, session: m.session,
-    places: slots.map((slot) => {
+    // Every place asked for, then every other where this Bridge still holds a take.
+    places: [...slots, ...[...m.mine].filter(([address]) => !slots.some((s) => at(s) === address)).map(([, held]) => held.slot)].map((slot) => {
       const address = at(slot);
+      if (m.gone?.has(address)) return { slot, read: true, graphics: [] };
       if (unread.has(address)) return { slot, read: false };
       const there = m.places.get(address);
       const held = m.mine.get(address);
-      const alive = held && (held.stopped || held.ended || there?.graphicInstanceId === held.instance);
-      return { slot, read: true, graphics: there ? [there] : [], ...(alive ? { ...held } : {}) };
+      const alive = held && there?.graphicInstanceId === held.instance;
+      return { slot, read: true, graphics: there ? [there] : [], ...(alive ? { ...held, slot } : {}) };
     }),
   };
   return m;
@@ -263,7 +272,7 @@ function rig({ cues, items, settings = SETTINGS, bridge = model(), showId = 'p1'
   const store = createServerPlayoutStore();
   const r = { store, bridge, cues, items, now: 1000, settings, wakes: 0 };
   const io = {
-    act: (...a) => bridge.act(...a), loadSettings: () => r.settings, now: () => r.now,
+    act: (...a) => bridge.act(...a), alive: () => true, loadSettings: () => r.settings, now: () => r.now,
     wake: () => { r.wakes += 1; }, flush: async () => {}, dataOf: ografDataOf,
   };
   r.press = (verb, id, extra = {}) => {
@@ -582,6 +591,7 @@ test('AC-4 All out clears the live place once and no other, with each fault and 
       // Nothing could say these are empty, so every place the rundown names is cleared, each once.
       ? [['clear', addressOf(strap)], ['clear', addressOf(board)]]
       : [['clear', addressOf(strap)]], what);
+    assert.equal(r.bridge.showing.size, 0, what);
     assert.equal(r.bridge.places.has(addressOf(strap)), false, what);
     assert.equal(r.bridge.places.has(addressOf(item('x', 8))), true, what);
     assert.deepEqual(r.up(), {}, what);
@@ -685,7 +695,7 @@ test('a cue whose place changed under it is taken off there before it goes up on
   assert.deepEqual(verbsSent(r), ['take', 'out']);
   r.bridge.fault = {};
   assert.equal((await r.press('take', 'a')).ok, true);
-  assert.deepEqual([...r.bridge.places.keys()], [addressOf(r.items[0])]);
+  assert.deepEqual([...r.bridge.showing], [addressOf(r.items[0])]);
 });
 
 test('a refused Take and data that does not fit send nothing', async () => {
@@ -746,13 +756,13 @@ test('a Bridge from before OGraf cues is not given a Take, and still gets Out an
 test('a reading asks for the places by name, and one that is not whole is a failed reading', async (t) => {
   const slots = [TAKE.slot, itemSlot(SETTINGS, board)];
   const routes = { '/state': { ok: true, v: MIN_PLAYOUT_V, session: 's', places: [
-    { slot: slots[0], generation: 1, read: true, graphics: [{ graphicInstanceId: 'x' }], instance: 'i', cueId: 'c', step: 2, unconfirmed: true },
+    { slot: slots[0], generation: 1, read: true, graphics: [{ graphicInstanceId: 'x' }], instance: 'i', graphic: 'strap', cueId: 'c', step: 2, unconfirmed: true },
     { slot: slots[1], read: false, error: { code: 'unreachable' } }, { nonsense: 1 },
   ] } };
   const requests = fakeBridge(t, routes);
   const { reply } = await readOgrafPlaces(SETTINGS, SERVER, slots);
   assert.deepEqual(requests[0].body, { target: { adapter: 'ograf', baseUrl: SERVER }, slots });
-  assert.deepEqual(reply, { server: SERVER, slots, session: 's', places: [{ slot: slots[0], read: true, graphics: [{}], instance: 'i', cueId: 'c', step: 2, unconfirmed: true }, { slot: slots[1], read: false }] });
+  assert.deepEqual(reply, { server: SERVER, slots, session: 's', places: [{ slot: slots[0], read: true, graphics: [{ graphicInstanceId: 'x' }], instance: 'i', graphic: 'strap', cueId: 'c', step: 2, unconfirmed: true }, { slot: slots[1], read: false }] });
   for (const bad of [{ ok: true, places: [] }, { ok: true, session: 's' }, { ok: false, error: { hop: 'target', code: 'unreachable', detail: 'x' } }, new Error('x')]) {
     routes['/state'] = bad;
     assert.equal((await readOgrafPlaces(SETTINGS, SERVER, slots)).reply.places, null);
@@ -766,4 +776,139 @@ test('one graphic’s manifest is read by its id, and refused when it cannot be 
   assert.deepEqual(requests[0].body, { target: { adapter: 'ograf', baseUrl: SERVER }, name: 'strap' });
   routes['/graphic'] = { ok: true, v: MIN_PLAYOUT_V, manifest: manifest({ supportsRealTime: false }) };
   assert.match((await readOgrafGraphic(SETTINGS, 'strap')).result.detail, /not for live use/);
+});
+
+// ── Rare orders of events ────────────────────────────────────────────────────────────────────
+
+test('an Out pressed while the same cue’s next Take is on its way takes off what that Take puts up', async () => {
+  const r = rig(ONE());
+  await r.press('take', 'a');
+  let go;
+  r.bridge.hold = (action) => (action.verb === 'take' ? new Promise((resolve) => { go = resolve; }) : undefined);
+  const again = r.press('take', 'a');
+  await new Promise((resolve) => setImmediate(resolve));
+  const other = rig(ONE());
+  go();
+  // The Bridge runs one after the other, so the Out finds the new instance.
+  const out = r.press('out', 'a');
+  await Promise.all([again, out]);
+  assert.equal(r.bridge.sent.at(-1).action.expectedInstance, undefined);
+  assert.deepEqual(r.up(), {});
+  assert.equal(r.bridge.showing.size, 0);
+  // An Out of a cue whose place another graphic is on its way to goes nowhere.
+  other.bridge.hold = () => new Promise(() => {});
+  void other.press('take', 'b');
+  assert.equal((await other.press('out', 'a')).ok, false);
+  assert.equal(other.bridge.sent.length, 1);
+});
+
+test('an Out never stops a graphic another browser took there after a Bridge restart', async () => {
+  const r = rig(ONE());
+  await r.press('take', 'a');
+  r.bridge.restart();
+  r.read();
+  assert.deepEqual(r.up(), { a: 'Loaded, may be on air' });
+  await r.reload().press('take', 'b');
+  assert.equal((await r.press('out', 'a')).ok, false);
+  assert.equal(r.bridge.showing.size, 1);
+  r.read();
+  assert.deepEqual(r.up(), { b: 'ON AIR' });
+});
+
+test('a graphic taken off stays off though the server still lists it, also once the Bridge restarts', async () => {
+  for (const restart of ['before', 'after']) {
+    const r = rig(ONE());
+    await r.press('take', 'a');
+    if (restart === 'before') { r.bridge.restart(); r.read(); }
+    assert.equal((await r.press('out', 'a')).ok, true);
+    r.read();
+    if (restart === 'after') r.bridge.restart();
+    for (let i = 0; i < 3; i += 1) r.read();
+    assert.deepEqual(r.up(), {}, restart);
+    assert.deepEqual(ografClears(r.own(), r.items, SERVER, r.now), [], restart);
+    // Taken again from another browser, and that Bridge restarted: it may be up.
+    await r.reload().press('take', 'a');
+    r.bridge.restart();
+    r.read();
+    assert.deepEqual(r.up(), { a: 'Loaded, may be on air' }, restart);
+  }
+});
+
+test('a renderer that loses its connection for a moment: the cue leaves and comes back, and no press locks it off', async () => {
+  const r = rig(ONE());
+  r.read();
+  await r.press('take', 'a');
+  r.bridge.gone = new Set([addressOf(strap)]);
+  const act = r.bridge.act;
+  r.bridge.act = async () => ({ state: 'server', detail: 'The renderer is not connected. Nothing was sent.', session: 's1', ograf: { notFound: true } });
+  const out = await r.press('out', 'a');
+  assert.equal(out.ok, false);
+  assert.match(out.note, /not connected/);
+  assert.deepEqual(r.up(), { a: 'ON AIR' }, 'nothing was sent, so nothing is known to have changed');
+  assert.equal((await r.allOut()).length, 1);
+  assert.deepEqual(r.up(), { a: 'ON AIR' });
+  r.read();
+  assert.deepEqual(r.up(), {});
+  r.bridge.gone = null;
+  r.bridge.act = act;
+  r.read();
+  assert.deepEqual(r.up(), { a: 'ON AIR' });
+});
+
+test('All out finds a graphic whose cue and item are both gone, through a reload or a Bridge restart', async () => {
+  for (const fault of ['reload', 'restart', 'restart, twice read']) {
+    const first = rig(ONE());
+    await first.press('take', 'a');
+    first.cues = first.cues.filter((c) => c.id !== 'a');
+    first.items = first.items.filter((i) => i.id !== 'strap');
+    if (fault !== 'reload') first.bridge.restart();
+    const r = fault === 'reload' ? first.reload() : first;
+    r.read();
+    if (fault === 'restart, twice read') r.read();
+    assert.equal(ografMayBeUp(r.own()), true, fault);
+    const before = r.bridge.sent.length;
+    assert.deepEqual(await r.allOut(), [], fault);
+    assert.deepEqual(r.bridge.sent.slice(before).map((s) => [s.verb, s.address]), [['clear', addressOf(strap)]], fault);
+    r.read();
+    assert.equal(ografMayBeUp(r.own()), false, fault);
+  }
+});
+
+test('All out is offered while a place of the rundown cannot be read, and not before anything was asked', async () => {
+  const r = rig(ONE());
+  assert.equal(ografAllOutOffered(r.own(), r.items), false);
+  r.bridge.down = true;
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), true);
+  r.bridge.down = false;
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), false);
+});
+
+test('nothing goes on air after All out: a Take, an Update or a Next that had not gone yet never goes', async () => {
+  for (const verb of ['take', 'update', 'next']) {
+    const r = rig(ONE());
+    r.bridge.steps = 5;
+    if (verb !== 'take') await r.press('take', 'q');
+    let go;
+    r.bridge.health = (action) => (action.verb === verb ? new Promise((resolve) => { go = resolve; }) : undefined);
+    const pressed = r.press(verb, 'q');
+    await r.allOut();
+    go();
+    assert.match((await pressed).note, /All out was pressed after it/);
+    assert.deepEqual(r.bridge.showing.size, 0, verb);
+    assert.deepEqual(r.up(), {}, verb);
+  }
+  // The Take that first takes the cue off its old place, too.
+  const r = rig(ONE());
+  await r.press('take', 'a');
+  r.items = r.items.map((i) => (i.id === 'strap' ? { ...i, ograf: { ...i.ograf, ...place(7) } } : i));
+  let go;
+  r.bridge.hold = (action) => (action.verb === 'out' ? new Promise((resolve) => { go = resolve; }) : undefined);
+  const moving = r.press('take', 'a');
+  await new Promise((resolve) => setImmediate(resolve));
+  await r.allOut();
+  go();
+  assert.equal((await moving).ok, false);
+  assert.equal(r.bridge.showing.size, 0);
 });
