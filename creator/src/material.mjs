@@ -115,7 +115,7 @@ const SAYS = {
   logo: 'is a logo. Use the file itself, copied into the graphic, and never redraw it',
   picture: 'is a picture to use in the graphics. Copy it into the graphic that shows it',
   example: 'is only an example of a look. Look at it and follow what the person likes about it, but copy no part of it and no name, logo or text from it',
-  artwork: 'is the person\'s own drawing of a graphic. Import it as the NoaCG skill says for an SVG, and never redraw it',
+  artwork: 'is the person\'s own drawing of a graphic. Import it with the "noacg" tool, command "scaffold" with this file as "svg", and never redraw it',
   typeface: 'is a typeface. Copy it into the graphics that use it',
   document: 'is a document. Read it for what the message needs',
   media: 'is a video or sound to use. Copy it into the graphic that plays it',
