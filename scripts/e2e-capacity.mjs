@@ -15,7 +15,8 @@
 // Beside the table line, the same verdict judges what the change adds to each of the four frozen
 // tiers (offline, backend, graphics, fixed overhead), each alone, against the latest weekly
 // report's measurement; whether the durations table is past its 8-day bound (a warning: weaker
-// evidence never makes the gate stricter, land-2 rule B1); and whether the change edits the frozen ceilings or removes
+// evidence never makes the gate stricter, land-2 rule B1); whether the change moves that table's date
+// without a newer recording; and whether the change edits the frozen ceilings or removes
 // or renews an exception without a measured repayment. There is no aggregate gate.
 //
 // WHY A LINE AND NOT A COUNT. The offline suite grew from 115 to 169 measured minutes in the three
@@ -68,7 +69,7 @@ import { fileURLToPath } from 'node:url';
 
 import { planMinutes } from './e2e-affected.mjs';
 import { budgetMinutes, minutesByFile, readTable, specFilesOnDisk } from './e2e-durations.mjs';
-import { TIERS, assessTiers, ceilingsRevision, exceptionStatus, knownCovers, ledgerChanges, needsRevision, priceAdditions, receiptAfter, reportCadence, summarizeTiers, tableFreshness } from './growth-controls.mjs';
+import { TIERS, assessTiers, ceilingsRevision, exceptionStatus, knownCovers, ledgerChanges, needsRevision, priceAdditions, receiptAfter, reportCadence, summarizeTiers, tableDateProblem, tableFreshness } from './growth-controls.mjs';
 import { measured } from './measured.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -172,7 +173,7 @@ export function offlineExceptionChanges(base, head, { today, baseEntries = [], n
   for (const e of lines) if (!receiptAfter(e.repaid, latest, day(today))) problems.push(`the new budget exception for ${e.spec} is not the first offline exception and has no measured repayment receipt dated between ${iso(latest)} and today (\`, repaid <minutes> min in run <id> on <date>\`)`);
   if (lines.length && !(day(today) > last)) problems.push(`the new offline budget exception starts ${today}, while an earlier offline exception runs to ${iso(last)}: one active exception per tier`);
   for (const x of newEntries) {
-    if (!receiptAfter(x.repaid, latest, day(x.from))) problems.push(`the offline exception ${x.id} is not the first offline exception and has no measured repayment receipt measured between ${iso(latest)} and its start`);
+    if (!receiptAfter(x.repaid, latest, Math.min(day(x.from), day(today)))) problems.push(`the offline exception ${x.id} is not the first offline exception and has no measured repayment receipt measured between ${iso(latest)} and its start, and no later than today (${today})`);
     if (!(day(x.from) > last)) problems.push(`the offline exception ${x.id} starts ${x.from}, while an earlier offline exception runs to ${iso(last)}: one active exception per tier`);
   }
   return problems;
@@ -335,6 +336,8 @@ export function applyOfflineStop(growth, result, { refuseShare = HARD_SHARE, pat
     const after = Math.max((used.perLanding + landing) / tier.ceiling.perLanding, (used.perDay + day) / tier.ceiling.perDay);
     // Already at its line before this change: no cheaper change clears it (cf22 fix 2).
     if (after >= line) { growth.status = 'refuse'; growth.offlineFull = (tier.share ?? 0) >= line; growth.offlineRefusal = `this change adds ${result.added.toFixed(1)} offline minute(s), ${landing.toFixed(1)} runner-minutes per landing and ${day.toFixed(1)} per day, taking the offline tier to ${Math.round(100 * after)}% of its ceiling (the ${Math.round(100 * line)}% line)`; growth.reasons.push(growth.offlineRefusal); }
+    // The early signal: past the warning line every other tier warns for its added cost, so this one does too.
+    else if (after >= WARN_SHARE) { if (growth.status === 'ok') growth.status = 'warn'; growth.reasons.push(`this change adds ${result.added.toFixed(1)} offline minute(s), taking the offline tier to ${Math.round(100 * after)}% of its ceiling (warned from ${Math.round(100 * WARN_SHARE)}%, stopped at ${Math.round(100 * line)}%)`); }
   }
   return growth;
 }
@@ -463,6 +466,7 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
   let ledger = [];
   let offline = [];
   let diffFailed = false;
+  let tableDate = null;
   const newExceptions = [];
   let revisionNote = null;
   if (base) {
@@ -483,6 +487,8 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
       }
       if (/^D/.test(status) && /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) workflows[file.split('/').pop()] = { base: gitShow(base, file, root) ?? '', head: '' };
     }
+    const baseTable = gitShow(base, 'scripts/e2e-durations.json', root);
+    if (baseTable) tableDate = tableDateProblem(JSON.parse(baseTable).source, table.source);
     const baseCeilings = gitShow(base, 'scripts/growth-ceilings.json', root);
     const baseLedger = baseCeilings ? JSON.parse(baseCeilings) : null;
     if (baseLedger) {
@@ -517,7 +523,8 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
   const tiers = assessTiers({ ceilings, measurement, items, today, stops, known, trustEvidence: true });
   let status = tiers.status;
   for (const t of TIERS) if (tiers.tiers[t].status !== 'ok' && tiers.tiers[t].items.length) reasons.push(`${t} tier ${tiers.tiers[t].status}: ${tiers.tiers[t].why}`);
-  if (ledger.length || offline.length || diffFailed) { status = 'refuse'; reasons.push(...ledger, ...offline); }
+  if (tableDate) reasons.push(tableDate);
+  if (ledger.length || offline.length || diffFailed || tableDate) { status = 'refuse'; reasons.push(...ledger, ...offline); }
   if (revisionNote) { reasons.push(revisionNote); if (status === 'ok') status = 'warn'; }
   if (newExceptions.length) { reasons.push(`this change adds budget exception(s) ${newExceptions.join(', ')}: each needs a separate, recorded review before it lands`); if (status === 'ok') status = 'warn'; }
   if (Object.keys(named).length > Object.keys(stops).length && status === 'ok') status = 'warn';
@@ -530,6 +537,7 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
     newest && newest.state !== 'complete'
       ? `- Newest weekly growth report${newest.run ? ` (run ${newest.run})` : ''} is ${newest.state}; tiers judged on ${gate.judgedOn ? `the newest complete report, run ${gate.judgedOn.run}, week to ${report.measurement?.windowEnd}` : `the frozen seed measured to ${ceilings.measurement.windowEnd}`}, at the normal line.`
       : `- ${cadence.reason}${report ? ` (week to ${report.measurement?.windowEnd})` : `; tiers judged on the frozen seed measured to ${ceilings.measurement.windowEnd}`}.`,
+    ...(tableDate ? [`- Durations table: ${tableDate}.`] : []),
     ...ledger.map((p) => `- Ceilings file: ${p}.`),
     ...offline.map((p) => `- Budget exceptions: ${p}.`),
     '',
@@ -537,13 +545,13 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
   const assessWith = (extra) => assessTiers({ ceilings, measurement, items: extra, today, stops, known, trustEvidence: true });
   // The refusals that guard the records and the change's own evidence, not the cost (land-2 C5):
   // these still refuse; every other refusal is a cost refusal and becomes a repayment.
-  const recordRefusal = recordRefusalOf({ ledger, offline, diffFailed });
+  const recordRefusal = recordRefusalOf({ ledger, offline, diffFailed, tableDate });
   return { status, reasons, markdown, table: fresh, tiers, items, stops, gate, estimates: ceilings.estimates, assessWith, ledger, recordRefusal };
 }
 
 /** Whether a refusal guards the records or the change's own evidence, which still refuse (land-2 C5, B6). Pure. */
-export function recordRefusalOf({ ledger = [], offline = [], diffFailed = false }) {
-  return ledger.length > 0 || offline.length > 0 || Boolean(diffFailed);
+export function recordRefusalOf({ ledger = [], offline = [], diffFailed = false, tableDate = null }) {
+  return ledger.length > 0 || offline.length > 0 || Boolean(diffFailed) || Boolean(tableDate);
 }
 
 /**

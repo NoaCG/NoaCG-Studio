@@ -13,7 +13,7 @@ import { HARD_SHARE, MAIN_RUNNERS, WARN_SHARE, applyOfflineStop, assess, knownCo
 import {
   TIERS, admit, ageAlarms, applySlowdown, assessTiers, carryBreaches, costBreaches, cronRunsPerDay, detectSlowdown,
   ceilingsRevision, coverCosts, planBreaches, planStepMet, coverJobs, evidenceOf, exceptionProblems, exceptionStatus, knownCovers, landingDispatched, ledgerChanges, phasesFromLedger, phaseClock, pooledTiming, prClock, priceAdditions, queueClock, sustained,
-  quarantineLines, tableFreshness, tierOfCover, tierOfJob, workflowShape,
+  quarantineLines, tableDateProblem, tableFreshness, tierOfCover, tierOfJob, workflowShape,
 } from './growth-controls.mjs';
 import { AGE_ISSUE, GATE_CANDIDATES, MAX_ATTEMPTS, REPORT_ISSUE, RETRY, ages, buildReport, carriedDues, carriedStarts, classifyReport, fetchLatest, findIssue, finishedPrs, gateFile, gateReport, healthAction, lowerBounds, maxBounds, previousForTry, weekOf, listRuns, makeReader, phaseIssueTitle, priceRuns, readJobs, reportAlarm, rerunStillNeeded, sampleJobs, seriesOf, spread, transient } from './growth-report.mjs';
 
@@ -767,7 +767,7 @@ test('(c) an attributed offline slowdown refuses the next offline addition at th
   const after = applySlowdown(before, 'offline', s);
   assert.ok(Math.abs(after.tiers.offline.perLanding - 532.8) < 1e-9, '480 x 1.11: the ceiling stays 535');
   const grow = (m) => applyOfflineStop({ status: 'ok', reasons: [], stops: {}, tiers: assessTiers({ ceilings: noExceptions, measurement: m, items: [], today: TODAY }) }, { added: 1.5 });
-  assert.equal(grow(before).status, 'ok', '90% before the slowdown: the table line decides');
+  assert.equal(grow(before).status, 'warn', '90% before the slowdown: warned, and the table line decides');
   assert.equal(grow(after).status, 'refuse', '99.6% after it: the next offline spec is refused');
   assert.equal(applyOfflineStop({ status: 'ok', reasons: [], stops: {}, tiers: assessTiers({ ceilings: noExceptions, measurement: after, items: [], today: TODAY }) }, { added: 0 }).status, 'ok', 'maintenance that adds nothing lands');
   const partial = measurement({ offline: 460 }, { evidence: 'partial' });
@@ -1215,6 +1215,14 @@ test('Rule E15: on complete evidence added cost warns from 85% and is refused at
   assert.equal(run(110, 2), 'refuse', '95.7%');
 });
 
+test('Rule E14: a later recorded date needs a newer recording run', () => {
+  const was = { run: '1', recordedAt: '2026-10-19' };
+  assert.match(tableDateProblem(was, { run: '1', recordedAt: '2026-10-30' }), /recordedAt from 2026-10-19 to 2026-10-30 but is still recorded from run 1/);
+  assert.equal(tableDateProblem(was, { run: '2', recordedAt: '2026-10-30' }), null, 'a refresh');
+  assert.equal(tableDateProblem(was, was), null, 'an edit that keeps the date');
+  assert.equal(tableDateProblem({ run: '2', recordedAt: '2026-10-30' }, was), null, 'a reverted refresh reads older, not newer');
+});
+
 test('Rule E16: on partial or stale evidence added cost is refused from 85%', () => {
   const run = (m) => assessTiers({ ceilings: noExceptions, measurement: m, items: [backendItem(1)], today: TODAY }).tiers.backend.status;
   assert.equal(run(measurement({ backend: 100 })), 'warn', 'complete at 86% only warns');
@@ -1327,6 +1335,9 @@ test('Rule X3: the first exception in a tier needs no receipt; every later one i
   }
   assert.match(later({ perLanding: 2, runs: ['1'], measuredAt: '2026-10-26' }).join(), /no measured repayment receipt/, 'measured after its own start');
   assert.match(later({ perLanding: 2, runs: ['x'], measuredAt: '2026-10-21' }).join(), /no measured repayment receipt/, 'a run id that is not a number');
+  const ahead = ex('b', { from: '2026-10-25', expires: '2026-11-20', repaid: { perLanding: 2, runs: ['1'], measuredAt: '2026-10-25' } });
+  assert.match(exceptionStatus([first, ahead], '2026-10-22', 30).invalid[0].problems.join(), /no measured repayment receipt .* no later than today \(2026-10-22\)/, 'dated after the day it is judged');
+  assert.deepEqual(exceptionStatus([first, ahead], '2026-10-25', 30).invalid, [], 'dated on the day it is judged');
   assert.match(exceptionProblems(ex('c', { from: '2028-01-01', expires: '2028-01-20' }), [first], 30).join(), /not the first backend exception/, 'it never lapses');
   assert.match(exceptionProblems(ex('c', { from: '2026-12-01', expires: '2026-12-20' }), [{ ...first, owner: '' }], 30).join(), /not the first backend exception/, 'an earlier entry counts whatever its state today');
   assert.deepEqual(exceptionProblems(ex('c', { tier: 'graphics', covers: ['spec:e2e/catalog/a.spec.ts'], from: '2026-10-25', expires: '2026-11-20' }), [first], 30), [], 'the first in another tier');
@@ -1361,6 +1372,7 @@ test('Rule X5: the offline tier is one scope across growth-ceilings.json and the
   assert.match(ch(old, old, { newEntries: [entry('o2', '2026-11-17', '2026-12-10')] }), /o2 is not the first offline exception/, 'a work-spec line came first');
   assert.match(ch(old, old, { newEntries: [entry('o2', '2026-11-15', '2026-12-10', { perLanding: 1, runs: ['9'], measuredAt: '2026-11-16' })] }), /o2 starts 2026-11-15, while an earlier offline exception runs to 2026-11-16/);
   assert.equal(ch(old, old, { newEntries: [entry('o2', '2026-11-17', '2026-12-10', { perLanding: 1, runs: ['9'], measuredAt: '2026-11-16' })] }), '');
+  assert.match(ch(old, old, { newEntries: [entry('o2', '2026-11-25', '2026-12-10', { perLanding: 1, runs: ['9'], measuredAt: '2026-11-21' })] }), /o2 is not the first offline exception .* no later than today \(2026-11-20\)/, 'an entry\'s receipt dated after the day judged');
   assert.match(ch([], [fresh('e2e/b.spec.ts')], { newEntries: [entry('o2', '2026-11-21', '2026-12-10')] }), /one scope with one exception at a time/);
   assert.match(ch(old, [...old, fresh('e2e/b.spec.ts', r('2026-11-21'))]), /dated between 2026-11-16 and today/, 'a receipt dated after the day judged');
   const long = line('e2e/b.spec.ts', 'docs/work-specs/b/spec.md', '2027-06-01');
