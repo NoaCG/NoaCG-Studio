@@ -198,6 +198,11 @@ jobs:
           # The list endpoint, not the combined one: it is documented as reverse chronological,
           # so element 0 is the CURRENT verdict. Vercel posts pending first and then the result,
           # and reading the wrong one of those would either alarm early or miss the refusal.
+          #
+          # "Waiting for checks to complete" is an acceptance: the deployment exists and is built,
+          # and Vercel holds it for `Main green`, which comes from this same run
+          # (docs/DEPLOYMENT.md, "Deploy on green"). Waiting for `success` as well would always
+          # use up the five minutes and never read a verdict.
           for i in $(seq 1 20); do
             # `|| true`: the step runs under `bash -e`, and a transient API failure must not be
             # reported as Vercel refusing the commit. No answer simply means keep waiting.
@@ -213,6 +218,12 @@ jobs:
                 ;;
               success)
                 echo "Vercel accepted $SHA."
+                exit 0
+                ;;
+            esac
+            case "$VERDICT" in
+              "pending Waiting for checks to complete "*)
+                echo "Vercel built $SHA and holds it until main's checks pass."
                 exit 0
                 ;;
             esac
