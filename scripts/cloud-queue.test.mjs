@@ -60,6 +60,21 @@ test('a branch that moved after its review is refused before anything is stamped
   assert.equal(calls.filter(([tool]) => tool === 'gh').length, 0);
 });
 
+test('a branch that contains another unlanded branch is refused before the stamp, unless that is declared', () => {
+  const parent = 'c'.repeat(40);
+  const lines = `${SHA}\trefs/heads/feature\n${parent}\trefs/heads/other`;
+  const stacked = () => {
+    const fake = fakes({ lines });
+    const gh = (args) => (args.some((a) => a.includes('/compare/main...')) ? { status: 0, out: `${parent}\n${SHA}`, err: '' } : fake.gh(args));
+    return { ...fake, gh };
+  };
+  const refused = stacked();
+  assert.throws(() => cloudQueue({ branch: 'feature', sha: SHA, review: 'ok', git: refused.git, gh: refused.gh }), /feature contains other[\s\S]*lands_too=other/);
+  assert.ok(!refused.calls.some((c) => c.join(' ').includes('statuses/')));
+  const declared = stacked();
+  assert.equal(cloudQueue({ branch: 'feature', sha: SHA, review: 'ok', landsToo: 'other', git: declared.git, gh: declared.gh }).number, 7);
+});
+
 test('no open pull request, or no branch on origin, is refused with what to do', () => {
   const noPr = fakes({ pr: null });
   assert.throws(() => cloudQueue({ branch: 'feature', sha: SHA, review: 'ok', git: noPr.git, gh: noPr.gh }), /no open pull request/);

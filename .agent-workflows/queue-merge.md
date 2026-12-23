@@ -26,9 +26,10 @@ declares the work finished, so only the session that owns the branch queues it.
 
     git fetch origin && git merge-tree --write-tree origin/main HEAD
 
-Conflicted paths mean reconcile now (section 4) before queueing. `node scripts/merge-order.mjs
---branch <branch>` refuses a branch that contains another branch that has not landed (exit 3):
-rebase onto `origin/main` or wait for that branch, because queueing would land its commits too.
+Conflicted paths mean reconcile now (section 4) before queueing. Queueing refuses a branch that
+contains another branch that has not landed, because it would land those commits too: rebase onto
+`origin/main` or wait for that branch. Only when that work is finished and yours to land with this
+one, name it: `--lands-too <branch>` (`lands_too` on the cloud dispatch).
 
 ## 3. Queue
 
