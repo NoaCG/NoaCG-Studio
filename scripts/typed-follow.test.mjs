@@ -170,18 +170,23 @@ test('published: a command heard again on its second road does not undo a newer 
 // the tab's lock (`alone`) proves no duplicated tab holds the same memory.
 const { restoreTab } = await import('../src/control/typedFollow.ts');
 const typedRow = (id, oid, round) => ({ graphic: 'Results', id, msg: { t: 'update', data: {}, oid, typed: envelope({ title: 'Final', round }) } });
-const memoryOf = (kept = {}) => ({ kept: () => ({ ...kept }), keep: (graphic, id) => (kept[graphic] = id) });
+const memoryOf = (kept = {}, sent = {}) => ({
+  kept: () => ({ ...kept }),
+  keep: (graphic, id) => (kept[graphic] = id),
+  sent: () => ({ ...sent }),
+  send: (graphic, oid) => (sent[graphic] = [...(sent[graphic] ?? []), oid]),
+});
 
 /** A page that aired the graphic, then a reload of it: a fresh follow over the same tab memory. */
-async function reloaded(log, { kept = { Results: 10 }, upTo = 20 } = {}) {
-  const memory = memoryOf(kept);
+async function reloaded(log, { kept = { Results: 10 }, sent = {}, upTo = 20 } = {}) {
+  const memory = memoryOf(kept, sent);
   const p = page({ published: true });
   const follow = createTypedFollow(memory);
   p.follow.heard = follow.heard;
   const reads = [];
   await restoreTab(follow, memory, upTo, async (graphic, after) => {
     reads.push(`${graphic}>${after}`);
-    return log === null ? null : log.filter((row) => row.graphic === graphic && row.id > after);
+    return log === null ? null : log.filter((row) => row.graphic === graphic && row.id > (after ?? 0));
   });
   return { p, follow, reads, memory };
 }
@@ -266,6 +271,74 @@ test('reload: a typed command heard live before the boot read lands stands; a lo
   again.p.state.tree = { match: { round: 6 } };
   passWith(again.p, again.follow);
   assert.equal(again.p.sent.length, 1);
+});
+
+// #4021: the reload can come before the row of the tab's own last typed command does. The tab keeps
+// the id each leaves with, so the row is known as its own although its log id never was.
+test('reload right after an Update: a row the tab sent and never heard back is still its own', async () => {
+  const { p, follow } = await reloaded([typedRow(10, 'a1', 2), typedRow(15, 'a2', 3)], { sent: { Results: ['a2'] } });
+  p.state.tree = { match: { round: 5 } };
+  passWith(p, follow);
+  assert.deepEqual(p.sent, [], 'not before the lock');
+  follow.alone(true);
+  passWith(p, follow);
+  assert.deepEqual(p.sent.map((s) => s.typed.values), [{ title: 'Final', round: 5 }]);
+
+  const taken = await reloaded([typedRow(15, 'b2', 3), typedRow(12, 'a1', 2)].reverse(), { sent: { Results: ['a1'] } });
+  taken.follow.alone(true);
+  taken.p.state.tree = { match: { round: 5 } };
+  passWith(taken.p, taken.follow);
+  assert.deepEqual(taken.p.sent, [], 'a newer one from another page still hands it over');
+
+  const copy = await reloaded([typedRow(15, 'a2', 3)], { sent: { Results: ['a2'] } });
+  copy.follow.alone(false);
+  copy.p.state.tree = { match: { round: 5 } };
+  passWith(copy.p, copy.follow);
+  assert.deepEqual(copy.p.sent, [], 'nor does a duplicated tab follow it');
+});
+
+test('reload right after the first Take: with no row ever heard back, the newest rows are read', async () => {
+  const { p, follow, reads, memory } = await reloaded([typedRow(15, 'a1', 3), typedRow(25, 'z1', 4)], { kept: {}, sent: { Results: ['a1'] } });
+  assert.deepEqual(reads, ['Results>null']);
+  await restoreServed(follow, memory, ['Results'], 20, async () => assert.fail('the tab memory already read it'));
+  follow.alone(true);
+  p.state.tree = { match: { round: 5 } };
+  passWith(p, follow);
+  assert.equal(p.sent.length, 1, 'a row past the head is the live follow\'s to say');
+});
+
+test('a command sent before the reload whose row lands after the boot read is still the tab\'s, once its lock is held', async () => {
+  for (const [alone, sends] of [[true, 1], [false, 0]]) {
+    const { p, follow } = await reloaded([typedRow(10, 'a1', 2)], { sent: { Results: ['a2'] } });
+    follow.heard([typedRow(30, 'a2', 3)], () => false);
+    follow.alone(alone);
+    p.state.tree = { match: { round: 5 } };
+    passWith(p, follow);
+    assert.equal(p.sent.length, sends);
+  }
+});
+
+test('the tab keeps the id of an unmarked typed command as it leaves, until its row or a later one is heard', async () => {
+  const { tabMemory, openTabPage } = await import('../src/control/typedFollow.ts');
+  const storage = new Map();
+  const tab = { storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) }, on: () => () => {} };
+  const memory = tabMemory('s1', tab);
+  const follow = createTypedFollow(memory);
+  const [a, b] = [typedRow(10, 'a1', 2), typedRow(11, 'a2', 3)];
+  const marked = { ...typedRow(12, 'm1', 3), msg: { ...typedRow(12, 'm1', 3).msg, follow: { v: 1, nodes: {} } } };
+  follow.sending([a, b, marked, { graphic: 'Results', msg: { t: 'play', oid: 'p1' } }]);
+  assert.deepEqual(memory.sent(), { Results: ['a1', 'a2'] }, 'nor the server\'s, nor an untyped command');
+  follow.heard([{ graphic: 'Results', msg: a.msg }], () => true);
+  assert.deepEqual(memory.sent(), { Results: ['a1', 'a2'] }, 'the broadcast has no log id yet');
+  follow.heard([a], () => true);
+  assert.deepEqual([memory.kept(), memory.sent()], [{ Results: 10 }, { Results: ['a2'] }]);
+  follow.sending(Array.from({ length: 20 }, (_, i) => typedRow(20 + i, `c${i}`, 2)));
+  assert.equal(memory.sent().Results.length, 8, 'bounded, the newest kept');
+  assert.equal(memory.sent().Results.at(-1), 'c19');
+  // A page still open left its mark: a duplicated tab drops both.
+  openTabPage('s1', tab);
+  openTabPage('s1', tab);
+  assert.deepEqual([memory.kept(), memory.sent()], [{}, {}]);
 });
 
 test('a duplicated tab drops the memory it copied from a page still open; a reload keeps it', async () => {
@@ -522,7 +595,7 @@ test('server follow: the boot read never makes a reloaded page a writer, and ski
   p.pass();
   assert.deepEqual(p.sent, []);
   const asked = [];
-  await restoreServed(p.follow, { kept: () => ({ Results: 7 }), keep: () => {} }, ['Results'], 9, async (graphic) => (asked.push(graphic), unmarked));
+  await restoreServed(p.follow, memoryOf({ Results: 7 }), ['Results'], 9, async (graphic) => (asked.push(graphic), unmarked));
   assert.deepEqual(asked, [], 'a graphic in the tab memory is restoreTab\'s');
 });
 
