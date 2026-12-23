@@ -3522,6 +3522,7 @@ test('a phone question reaches phones only once approved, takes one upvote per p
 
   // The question is deleted from the list. A message of it, rejected later, still leaves the board.
   expect(await held()).toContain('Why are trains late?');
+  await row.getByTestId('question-more').click();
   await ws.getByTestId('question-delete').click();
   await expect(panel).toHaveCount(0);
   await ws.getByTestId('message-question-filter').selectOption('earlier');
