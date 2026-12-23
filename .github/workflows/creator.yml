@@ -8,7 +8,7 @@ on:
   push:
     branches-ignore: [main]
     # The window stands on the preview and starts the command line.
-    paths: ['creator/**', '.github/workflows/creator.yml', 'cli/src/preview/**', 'cli/src/mcp*', 'src/control/**', 'src/model/csv.ts', 'src/templates/packs.ts', 'cli/package.json', 'cli/package-lock.json']
+    paths: ['creator/**', '.github/workflows/creator.yml', 'cli/src/preview/**', 'cli/src/mcp*', 'cli/package.json', 'cli/package-lock.json']
 
 concurrency:
   group: creator-${{ github.ref }}

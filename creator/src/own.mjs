@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setValues, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
-import { bring, brought, FOLDER, givenNote, INTERVIEW, keepTable, kindOf, LINKS, materialNote, usesOf } from './material.mjs';
+import { bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, kindOf, LINKS, materialNote, usesOf } from './material.mjs';
 import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
 import { changedValues, fill, fromCsv, graphicAbout, placeOf, readLinks, readTable, sheetLink, toCsv, valuesFrom } from './tables.mjs';
 
@@ -56,10 +56,10 @@ export class Own {
     const wrong = [];
     for (const file of files) {
       const name = path.basename(file);
-      const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return null; } };
+      const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return undefined; } };
       const found = await tried(() => readPackage(file));
       if (found) await tried(() => this.#build(`Opened ${name}`, found.graphics, found));
-      else if (/\.zip$/i.test(name)) continue; // told above
+      else if (found === undefined) continue; // told above
       else if (kindOf(name) === 'table') await tried(async () => this.#table(await readTable({ file }, this.request), passing.includes(file) ? {} : { file }));
       else {
         await this.bench.step(`Added ${name}`, async ({ project }) => {
@@ -233,7 +233,7 @@ export class Own {
           if (kept.length) said.push(`${title} keeps what was changed by hand: ${list(kept)}.`);
         } catch (error) { said.push(`${title} stays as it was. ${error.message}`); }
       }
-      await writeWhole(path.join(project.folder, FOLDER, name), text);
+      await writeWhole(path.join(await folderIn(project.folder), name), text);
       return changed;
     });
     if (said.length) this.bench.say(said.join(' '));
@@ -251,8 +251,7 @@ export class Own {
     return fromCsv(await this.#text(project, name));
   }
   async #keepLinks({ folder }, links) {
-    await fs.mkdir(path.join(folder, FOLDER), { recursive: true });
-    await writeWhole(path.join(folder, FOLDER, LINKS), `${JSON.stringify(links, null, 2)}\n`);
+    await writeWhole(path.join(await folderIn(folder), LINKS), `${JSON.stringify(links, null, 2)}\n`);
   }
 
   // ── Templates, packages and earlier projects ──
@@ -305,7 +304,13 @@ export class Own {
   async openEarlier(id) {
     const one = this.#old?.find((old) => old.id === id);
     if (!one) throw new Error('This project is not there any more.');
-    const { title, graphics, tables } = await readPackage(one.file);
+    if (this.#busy) return;
+    this.#work(`Opening ${one.name}`);
+    try { await this.#fromEarlier(one); } finally { this.#work(null); }
+  }
+
+  async #fromEarlier({ id, file }) {
+    const { title, graphics, tables } = await readPackage(file);
     // Made beside the projects first, so that a failure leaves no half project.
     const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-creator-'));
     try {
@@ -316,7 +321,6 @@ export class Own {
       await this.bench.projects.update(project.id, { from: id, sources });
       await this.bench.open(project.id);
     } finally {
-      this.#work(null);
       await fs.rm(scratch, { recursive: true, force: true, maxRetries: 5 });
     }
   }

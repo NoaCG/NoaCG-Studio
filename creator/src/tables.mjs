@@ -174,8 +174,10 @@ export function changedValues(before, after, about, link, values) {
   const now = valuesFrom(after, about, link);
   let old = {};
   try { old = valuesFrom(before, about, link); } catch { /* it had no values, so all are new */ }
-  const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && values[field] !== value);
-  const byHand = ([field]) => old[field] !== undefined && values[field] !== old[field];
+  // An agent may have written a number where the table has text.
+  const held = (field) => String(values[field] ?? '');
+  const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && held(field) !== value);
+  const byHand = ([field]) => old[field] !== undefined && held(field) !== old[field];
   return { values: Object.fromEntries(changed.filter((one) => !byHand(one))), kept: changed.filter(byHand).map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field) };
 }
 

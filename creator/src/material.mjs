@@ -42,6 +42,14 @@ async function useOf(file) {
 
 export const usesOf = (name) => (kindOf(name) !== 'picture' ? [] : Object.keys(USES).filter((use) => use !== 'artwork' || /\.svg$/i.test(name)));
 
+/** The folder for writing. A link in its place would lead the writing out of the project. */
+export async function folderIn(project) {
+  const folder = path.join(project, FOLDER);
+  await fs.mkdir(folder, { recursive: true });
+  if ((await fs.lstat(folder)).isSymbolicLink()) throw new Error(`The folder ${FOLDER} is a link now.`);
+  return folder;
+}
+
 const sum = async (file) => createHash('sha256').update(await fs.readFile(file)).digest('hex');
 
 /** A name for a file that is free in the folder. A file that is there already with the same content keeps its name. */
@@ -63,8 +71,7 @@ export async function bring(project, file) {
   if (!kind || kind === 'table') throw new Error(`Creator cannot use ${path.basename(file)}. It takes pictures, typefaces, tables, documents, video, sound and NoaCG packages.`);
   const stat = await fs.stat(file);
   if (!stat.isFile()) throw new Error('Choose files, not a folder.');
-  const folder = path.join(project, FOLDER);
-  await fs.mkdir(folder, { recursive: true });
+  const folder = await folderIn(project);
   const { name, there } = await place(folder, path.basename(file), async (at, { size }) => size === stat.size && size < 100e6 && await sum(at) === await sum(file));
   if (!there) await fs.copyFile(file, path.join(folder, name), fs.constants.COPYFILE_EXCL);
   return { name, kind, ...(kind === 'picture' && { use: await useOf(file) }) };
@@ -72,8 +79,7 @@ export async function bring(project, file) {
 
 /** Keeps a table as a new CSV file. @returns {Promise<string>} its name */
 export async function keepTable(project, name, csv) {
-  const folder = path.join(project, FOLDER);
-  await fs.mkdir(folder, { recursive: true });
+  const folder = await folderIn(project);
   const { name: free } = await place(folder, `${name.replace(/\.(csv|tsv|xlsx|json)$/i, '')}.csv`);
   await fs.writeFile(path.join(folder, free), csv, { flag: 'wx' });
   return free;

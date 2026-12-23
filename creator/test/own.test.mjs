@@ -56,10 +56,10 @@ async function graphics() {
 }
 
 test('a file goes with the message, and only with that one', async () => {
-  await bench.own.add([file('Logo.png', 'a'), file('look.jpg', 'b'), file('bad.exe', '')]);
+  await bench.own.add([file('Logo.png', 'a'), file('look.jpg', 'b'), file('bad.exe', ''), file('bad.noacgpack.json', '{"format":"noacg-pack","graphics":[{}]}')]);
   let view = await bench.view();
   assert.deepEqual(view.given.map(({ name, use }) => [name, use]), [['Logo.png', 'logo'], ['look.jpg', 'example']]);
-  assert.match(view.notice, /cannot use bad\.exe/);
+  assert.match(view.notice, /cannot use bad\.exe.*bad\.noacgpack\.json: This file holds a graphic without its page\.$/);
   bench.own.use('look.jpg', 'picture');
   bench.own.use('look.jpg', 'nonsense');
   bench.own.ask(true);
@@ -81,6 +81,15 @@ test('a message that the agent never got keeps what came with it', async () => {
   broken = true;
   await bench.send('Hello');
   assert.deepEqual((await bench.view()).given.map(({ name }) => name), ['logo.png']);
+});
+
+test('a link in the place of the folder leads nowhere', async () => {
+  const outside = path.join(root, 'outside');
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, path.join(project, 'material'), 'junction');
+  await bench.own.add([file('logo.png', 'a'), file('people.csv', CSV)]);
+  assert.match((await bench.view()).notice, /is a link now/);
+  assert.deepEqual(fs.readdirSync(outside), []);
 });
 
 test('undo takes an added file away, and it goes with no message then', async () => {

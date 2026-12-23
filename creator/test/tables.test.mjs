@@ -94,6 +94,8 @@ test('the row is found again when the table was sorted anew, and not guessed whe
   // What a person wrote in the graphic stays, whether the table changed there or not.
   assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, link, { ...held, f1: 'Captain' }), { values: { f0: 'Lee Taylor-Jones' }, kept: [] });
   assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, link, { ...held, f0: 'LEE' }), { values: {}, kept: ['Name'] });
+  const score = (points) => [['Name', 'Role'], ['Home', points]];
+  assert.deepEqual(changedValues(score('3'), score('4'), STRAP, { row: { column: 'Name', value: 'Home' } }, { f0: 'Home', f1: 3 }).values, { f1: '4' });
   assert.throws(() => changedValues(PLAYERS, [PLAYERS[0], PLAYERS[1]], STRAP, link, held), /"9" is not one row/);
   assert.throws(() => changedValues(PLAYERS, [...PLAYERS, ['9', 'Another', 'Coach']], STRAP, link, held), /"9" is not one row/);
 });
