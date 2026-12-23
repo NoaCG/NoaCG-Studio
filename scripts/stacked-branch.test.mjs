@@ -11,7 +11,7 @@ import { parseHeads, stackedRefusal, unacceptedParents, unlandedParents } from '
 function repo(t) {
   const root = mkdtempSync(join(tmpdir(), 'noacg-stacked-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
   const commit = (message) => git('commit', '-q', '--allow-empty', '-m', message);
   git('init', '-q', '-b', 'main');
   commit('base');
