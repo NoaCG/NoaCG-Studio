@@ -1556,6 +1556,28 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await expect(ctl.locator('#feed')).toContainText('Nothing sent: Kick-off was corrected after the press.');
   expect(sent(before).map((m) => m.t)).toEqual(['update', 'event']);
 
+  // A correction whose send failed reached nothing, so it ends no press: neither the one before it,
+  // made earlier than the press, nor a failed one is read in its place.
+  const lost: Route[] = [];
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(3);
+  await ctl.route(`${origin}/relay/send`, (route) => void lost.push(route), { times: 3 });
+  const onAir = rows.length;
+  await f1.fill('5');
+  await ctl.locator('#v-update').click();
+  await goalA.click();
+  await expect.poll(() => lost.length).toBe(1);
+  await f1.fill('7');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => lost.length).toBe(2);
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => lost.length).toBe(3);
+  for (const route of lost) await route.abort();
+  await expect.poll(() => sent(onAir).map((m) => m.t)).toEqual(['event']);
+  expect(sent(onAir)[0].payload!.f1).toBe('3');
+  await f1.fill('2');
+  before = rows.length - 2;
+
   // After an Out and a Take, two quick goals wait for both to be back in the log: the Out clears what
   // is on air, and one goal must not count from before it.
   await ctl.locator('#v-update').click();

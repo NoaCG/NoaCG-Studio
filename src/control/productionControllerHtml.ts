@@ -561,15 +561,15 @@ function post(items, at, cues, press, done) {
     var msg = cueUpdate(it.cue);
     if (it.stream === 'program') {
       carried.push({ cue: it.cue, out: pressedOut(it.cue) });
-      wholes.push({ cue: it.cue.id, before: wholeSent[it.cue.id] });
-      wholeSent[it.cue.id] = { data: msg.data, draft: Object.assign({}, drafts[it.cue.id]), wrote: Object.assign({}, pressWrote[it.cue.id]) };
+      var whole = { seq: ++wholeSeq, data: msg.data, draft: Object.assign({}, drafts[it.cue.id]), wrote: Object.assign({}, pressWrote[it.cue.id]) };
+      wholes.push({ cue: it.cue.id, sent: whole });
+      wholeSent[it.cue.id] = (wholeSent[it.cue.id] || []).slice(-9).concat([whole]);
     }
     return { graphic: it.graphic, stream: it.stream, msg: msg };
   });
   var clocked = withClocks(items, at);
   items = clocked.items;
   var noted = noteSent(items);
-  var carriedWhole = wholes.map(function (w) { return wholeSent[w.cue]; });
   // A send that never reached the relay holds nothing: its figures stop being the base, unless a
   // newer send has held the field since, and an imported clock it moved goes back to what the
   // relay's log confirmed (clockFollower). One with no answer in its window counts as that too.
@@ -580,7 +580,7 @@ function post(items, at, cues, press, done) {
     settleSent(noted, cues, ok);
     if (ok) return;
     clocked.failed();
-    wholes.forEach(function (w, i) { if (wholeSent[w.cue] === carriedWhole[i]) wholeSent[w.cue] = w.before; });
+    wholes.forEach(function (w) { wholeSent[w.cue] = wholeSent[w.cue].filter(function (r) { return r !== w.sent; }); });
   };
   var reply = function (ok) {
     answer(ok);
@@ -792,9 +792,15 @@ var drafts = {};   // cueId -> edited values overlay
 // them into the draft. A field typed since the press is the operator's, and wins.
 // cueId -> field -> the figure a live press last wrote into the draft.
 var pressWrote = {};
-// cueId -> this page's newest Take or ✎ Update of the cue to program: the values it sent, and the
-// draft and the press-written figures as they were then. A press that waited past one reads it.
+// cueId -> this page's Takes and ✎ Updates of the cue to program, oldest first, less those that
+// failed: each its number, the values it sent, and the draft and the press-written figures as they
+// were then. A press that waited past one reads it.
 var wholeSent = {};
+var wholeSeq = 0;
+function wholeSince(cue, seq) {
+  var last = (wholeSent[cue.id] || []).slice(-1)[0];
+  return last && last.seq > seq ? last : null;
+}
 function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 function untyped(cue, was, key) {
   var now = (drafts[cue.id] || {})[key];
@@ -980,7 +986,7 @@ function inTurn(g, taking, run) {
 // { items, moved, said }; values are the cue's, a field typed since the press as this page last sent
 // it since, else as it was at the press. An editor ⚡ on a cue while its
 // graphic's layer holds no cue (offAir: an imported clock's Reset keeps its drawn time off air,
-// #2117) is no live press: it counts from the own values, and only before the cue's
+// #2117) is no live press: it counts from the cue's own values, and only before the cue's
 // Take goes. The moved figures ride on the cue's values while the send is out and are written into
 // the draft only when the relay takes it: a failed send leaves nothing behind. A field typed since
 // the press keeps what was typed. ──
@@ -993,7 +999,7 @@ function pressLive(g, cue, build, offAir) {
   var live = pgmLive[g.name] === cue.id || taking;
   if (!live && !(offAir && !pgmLive[g.name] && due === undefined)) { feed('Nothing sent: ' + cue.label + ' is not on air.'); return; }
   if (!relayOk) return;
-  var sentAtPress = wholeSent[cue.id];
+  var wholeAtPress = wholeSeq;
   // This page's own Out, or its Take of another cue, is on its way there.
   if (live && layerCue(g.name) !== cue.id) { feedChanged(g.name); return; }
   var still = rule.claim(g.name, cue.id);
@@ -1002,7 +1008,7 @@ function pressLive(g, cue, build, offAir) {
   var unsettled = function () { return live && (taking || holding(g.name) === false); };
   inTurn(g.name, unsettled, function () {
     // This page's Take or ✎ Update of the cue sent since the press, if any.
-    var since = wholeSent[cue.id] !== sentAtPress ? wholeSent[cue.id] : null;
+    var since = wholeSince(cue, wholeAtPress);
     if (!still() || (live ? holding(g.name) !== cue.id : !!pgmLive[g.name] || since)) { feedChanged(g.name); return Promise.resolve(); }
     var values = cueValues(cue);
     for (var k in valuesAtPress) if (!untyped(cue, atPress, k)) values[k] = (since ? since.data : valuesAtPress)[k];
