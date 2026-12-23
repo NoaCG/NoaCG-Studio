@@ -4502,9 +4502,9 @@ test('a press whose wait for another page\'s save gave up goes with what the pag
 });
 
 /** A page whose Strap airs c1 as "Older", and its Update. */
-function correctedRig(ioWith = {}) {
+function correctedRig(extra = {}) {
   const cue = graphicCue('c1', 'Strap', { f0: 'Older', f1: 'Host' });
-  const r = rig({ liveCue: { Strap: 'c1' }, aired: { Strap: { f0: 'Older', f1: 'Host' } }, ioWith });
+  const r = rig({ liveCue: { Strap: 'c1' }, aired: { Strap: { f0: 'Older', f1: 'Host' } }, ...extra });
   r.page.cueById = (id) => (id === 'c1' ? cue : undefined);
   /** Another page's commands, heard and then applied, as the page does. */
   const hear = (items) => {
@@ -4534,7 +4534,7 @@ test('what an Update keeps is a correction of the cue on air: not a Take of anot
   other.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Someone else' } } }, { graphic: 'Strap', msg: { t: 'play' } }, { graphic: 'Strap', msg: { t: 'cue', cue: 'c2' } }]);
   const vote = correctedRig();
   vote.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'A | 3' }, vote: VOTE } }]);
-  const bound = correctedRig();
+  const bound = correctedRig({ bound: { Strap: { f0: 'name' } } });
   bound.resolved.Strap = { f0: 'From the tree' };
   bound.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected' } } }]);
   for (const [r, f0] of [[other, 'Older'], [vote, 'Older'], [bound, 'From the tree']]) {
@@ -4545,6 +4545,36 @@ test('what an Update keeps is a correction of the cue on air: not a Take of anot
     await updating;
     assert.deepEqual(r.notes, []);
   }
+});
+
+test('a Re-take of older text on another page is not a correction: Update puts this page\'s text back (#3990)', async () => {
+  const r = correctedRig();
+  const press = async () => {
+    const updating = r.update();
+    await settle();
+    r.sends.at(-1).answer.resolve({ ...noneLeft });
+    await updating;
+  };
+  r.draft.c1 = { f0: 'Mine' };
+  await press();
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { f0: 'Mine', f1: 'Host' } } } }));
+  r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Older', f1: 'Host' } } }, { graphic: 'Strap', msg: { t: 'play' } }, { graphic: 'Strap', msg: { t: 'cue', cue: 'c1' } }]);
+  await press();
+  assert.deepEqual(figuresSent(r).map((d) => d.f0), ['Mine', 'Mine']);
+  assert.deepEqual(r.notes, []);
+});
+
+test('an Update after a correction whose save never came sends this page\'s text and says so (#3990)', async () => {
+  let clock = 0;
+  const r = correctedRig({ ioWith: { now: () => clock } });
+  r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected' } } }]);
+  clock = 60_000;
+  const updating = r.update();
+  await settle();
+  assert.deepEqual(figuresSent(r), [{ f0: 'Older', f1: 'Host' }]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await updating;
+  assert.deepEqual(r.notes, ["Strap: another page's correction was never saved to this page, so Update sent the text shown here."]);
 });
 
 test('an Update waits for a save another page announced, and goes without it, saying so, when the wait gives up (#3990)', async () => {

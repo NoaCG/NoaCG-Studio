@@ -11,7 +11,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { publishProduction } from '../_publish';
-import { clearPublishedShows, haveCreds, openSecondProductionPage, signIn, SUPABASE_URL } from './_helpers';
+import { clearPublishedShows, haveCreds, openSecondProductionPage, settleSync, signIn, SUPABASE_URL } from './_helpers';
 import { shutStatusPanel } from './_panel';
 
 test.skip(!haveCreds || !SUPABASE_URL, 'E2E_EMAIL / E2E_PASSWORD and the Supabase pair unset - configured-mode spec');
@@ -49,25 +49,39 @@ test('an Update pressed right after another page corrected the name on air sends
   await expect(onAir(other)).toContainText('Older Name', { timeout: 30_000 });
 
   // Heard on air, its save not yet: the other page's sync runs seconds after its Update.
+  // The save is held on the other page's side, so a slow machine cannot let it arrive first.
+  let letSave = () => {};
+  const saveHeld = new Promise<void>((resolve) => (letSave = resolve));
+  const documents = /\/rest\/v1\/(documents|rpc\/documents)/;
+  await other.route(documents, async (route) => {
+    await saveHeld;
+    await route.continue();
+  });
   await field(other).fill('Corrected Name');
   await other.getByTestId('verb-update').click();
   await expect(onAir(page)).toContainText('Corrected Name', { timeout: 15_000 });
-  await expect(field(page), 'this page has not read the save yet').toHaveValue('Older Name');
   await page.getByTestId('verb-update').click();
   await expect.poll(() => namesSent(page, slug), { timeout: 15_000 }).toEqual(['Older Name', 'Corrected Name', 'Corrected Name']);
   await expect(page.getByTestId('production-page')).toContainText('another page just corrected this text');
+  let announced = other.waitForResponse(/rpc\/control_stage/);
+  letSave();
+  await announced;
   await expect(field(page)).toHaveValue('Corrected Name', { timeout: 30_000 });
+
+  await settleSync(page);
 
   // Announced, and still being read: the pull is held until Update is pressed.
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   let pulls = 0;
-  await page.route(/\/rest\/v1\/(documents|rpc\/documents)/, async (route) => {
+  await page.route(documents, async (route) => {
     pulls += 1;
     await held;
     await route.continue();
   });
+  announced = other.waitForResponse(/rpc\/control_stage/);
   await field(other).fill('Saved Name');
+  await announced;
   await expect.poll(() => pulls, { message: 'the announcement started a pull', timeout: 30_000 }).toBeGreaterThan(0);
   await page.getByTestId('verb-update').click();
   await page.waitForTimeout(300);

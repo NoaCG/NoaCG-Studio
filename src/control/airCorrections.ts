@@ -2,22 +2,29 @@
 //
 // A correction reaches the other pages twice: its Update on the live log at once, and its saved cue
 // seconds later, when the correcting page's sync has run and announced it (./cueShare.ts). Between
-// the two this page's cue still holds the older text, and an Update sends the cue's whole value set.
+// the two this page's cue still holds older text, and an Update sends the cue's whole value set. So
+// a field another page moved on air is HELD: an Update sends it as it is on air.
 //
-// So for each field another page moved on air, this module remembers the text this page's cue held
-// then. While the cue still holds it, the field is not this page's edit to send and an Update sends
-// what is on air. It is this page's again once its cue holds anything else (the save arrived, or
-// somebody typed here), once another cue is on the layer, or after `CORRECTION_KEPT_MS`: a save that
-// never arrives must not hold this page's text back for good.
+// What is not another page's correction:
+// - a field typed here and not sent yet: it is this page's own edit;
+// - a value that was on air BEFORE the one this page shows: another page re-sent its older copy
+//   (a Re-take there, which waits for nothing), and this page's Update puts the newer text back.
+//   Each field's values on air are remembered in order for that (`past`). A value sent again with
+//   nobody having typed or moved it is that older copy and never counts as newer.
 //
-// Never remembered: a field with something unsent here when the correction came (this page's own
-// edit stands), and a running vote's counts (./resultFollow.ts), which are nobody's text.
+// A hold ends when this page's cue agrees with air (the save arrived), when somebody types in the
+// field here, and when this page sends another value. Another cue on the layer has none. After
+// `CORRECTION_KEPT_MS` it is `lapsed`: a save that never arrives must not hold this page's text back
+// for good, so the Update sends this page's text, and says that it did.
 //
 // Plain module with no imports, so scripts/air-corrections.test.mjs runs it in Node.
 
 /** How long a correction heard on air stands over the older text on this page. The save it waits
  *  for normally follows within a few seconds. */
 export const CORRECTION_KEPT_MS = 15_000;
+
+/** The most values remembered per field. */
+const PAST_MAX = 50;
 
 type Values = Readonly<Record<string, string>>;
 
@@ -28,36 +35,58 @@ export interface AirCorrectionsIo {
   aired: (graphic: string) => Values | undefined;
   /** A cue's values on this page, typing included; undefined for a cue it does not hold. */
   values: (cueId: string) => Values | undefined;
-  /** Its saved values as this page has them: once they moved, the save has arrived, whatever is
-   *  typed over it. */
+  /** Its values as saved, typing left out. */
   saved: (cueId: string) => Values | undefined;
   now: () => number;
 }
 
 export interface AirCorrections {
-  /** Another page's command that carries figures, before this page applies it. */
+  /** Another page's figures for the cue on a graphic, before this page applies them. */
   heard: (graphic: string, figures: Values) => void;
-  /** This page's typing moved: a field it changed is this page's again. */
-  typed: () => void;
-  /** The fields of `cueId` an Update sends as they are on air, with what is there. */
-  kept: (graphic: string, cueId: string) => Record<string, string>;
+  /** This page sends figures for `cueId`, before it applies them. `moved`: the ones a press moved. */
+  sent: (graphic: string, cueId: string, figures: Values, moved?: Values) => void;
+  /** The draft as it stands now. */
+  typing: (draft: { cueId: string; values: Values } | null) => void;
+  /** This page's cues moved: a hold whose save arrived ends. */
+  read: () => void;
+  /** The held fields of `cueId`: those an Update sends as they are on air, with what is there, and
+   *  whether a hold lapsed that it therefore replaces. */
+  held: (graphic: string, cueId: string) => { kept: Record<string, string>; lapsed: boolean };
 }
 
 export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
-  /** Per graphic: the cue, and per corrected field the text this page's cue held and when. */
-  const heardOn = new Map<string, { cue: string; fields: Map<string, { held: string; at: number }> }>();
+  /** Per graphic: the cue, and each held field with when its correction was heard. */
+  const holds = new Map<string, { cue: string; fields: Map<string, number> }>();
+  /** Per cue and field, the values it had on air, oldest first. */
+  const past = new Map<string, string[]>();
+  /** Per cue and field, the text typed here and not sent since. */
+  const typed = new Map<string, string>();
+  let draft: { cueId: string; values: Values } | null = null;
+  const at = (cueId: string, key: string) => `${cueId}:${key}`;
 
-  /** The corrections still standing on a graphic; drops the ones that ended. */
+  /** The values a field had on air, the one there now included when this cue put it there. */
+  const pastOf = (graphic: string, cueId: string, key: string) => {
+    const known = past.get(at(cueId, key));
+    if (known) return known;
+    const now = io.liveCue(graphic) === cueId ? io.aired(graphic)?.[key] : undefined;
+    const list = now === undefined ? [] : [now];
+    past.set(at(cueId, key), list);
+    return list;
+  };
+  const add = (list: string[], value: string) => {
+    if (list[list.length - 1] !== value) list.push(value);
+    if (list.length > PAST_MAX) list.shift();
+  };
+
+  /** The holds on a graphic, without the ones that ended. */
   const standing = (graphic: string) => {
-    const entry = heardOn.get(graphic);
-    if (!entry) return null;
-    const values = io.liveCue(graphic) === entry.cue ? io.values(entry.cue) : undefined;
-    const saved = io.saved(entry.cue);
-    for (const [key, { held, at }] of entry.fields) {
-      if (values?.[key] !== held || (saved?.[key] ?? held) !== held || io.now() - at >= CORRECTION_KEPT_MS) entry.fields.delete(key);
-    }
-    if (entry.fields.size > 0) return entry;
-    heardOn.delete(graphic);
+    const hold = holds.get(graphic);
+    if (!hold) return null;
+    const values = io.liveCue(graphic) === hold.cue ? io.values(hold.cue) : undefined;
+    const aired = io.aired(graphic);
+    for (const key of [...hold.fields.keys()]) if (!values || !aired || aired[key] === undefined || values[key] === aired[key]) hold.fields.delete(key);
+    if (hold.fields.size > 0) return hold;
+    holds.delete(graphic);
     return null;
   };
 
@@ -66,24 +95,63 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       const cue = io.liveCue(graphic);
       const values = cue ? io.values(cue) : undefined;
       if (!cue || !values) return;
-      const entry = standing(graphic) ?? { cue, fields: new Map<string, { held: string; at: number }>() };
-      const aired = io.aired(graphic) ?? {};
-      for (const [key, figure] of Object.entries(figures)) {
-        const held = values[key];
-        // Corrected again before the first correction's save arrived: the wait starts again.
-        const nothingUnsent = entry.fields.has(key) || aired[key] === held;
-        if (held !== undefined && nothingUnsent && String(figure) !== held) entry.fields.set(key, { held, at: io.now() });
+      const hold = standing(graphic) ?? { cue, fields: new Map<string, number>() };
+      for (const [key, raw] of Object.entries(figures)) {
+        const figure = String(raw);
+        const shown = values[key];
+        if (shown === undefined) continue;
+        const list = pastOf(graphic, cue, key);
+        const unsent = typed.get(at(cue, key)) === shown;
+        const older = figure !== shown && list.includes(figure) && list.lastIndexOf(shown) > list.lastIndexOf(figure);
+        if (older) {
+          hold.fields.delete(key);
+          continue;
+        }
+        add(list, figure);
+        if (unsent || figure === shown) hold.fields.delete(key);
+        else hold.fields.set(key, io.now());
       }
-      if (entry.fields.size > 0) heardOn.set(graphic, entry);
+      if (hold.fields.size > 0) holds.set(graphic, hold);
+      else holds.delete(graphic);
     },
-    typed: () => {
-      for (const graphic of [...heardOn.keys()]) standing(graphic);
-    },
-    kept: (graphic, cueId) => {
-      const entry = standing(graphic);
-      if (entry?.cue !== cueId) return {};
+    sent: (graphic, cueId, figures, moved = {}) => {
       const aired = io.aired(graphic) ?? {};
-      return Object.fromEntries([...entry.fields].flatMap(([key, { held }]) => (aired[key] !== undefined && aired[key] !== held ? [[key, aired[key]]] : [])));
+      const hold = holds.get(graphic);
+      for (const [key, raw] of Object.entries(figures)) {
+        const figure = String(raw);
+        const list = pastOf(graphic, cueId, key);
+        if (key in moved || typed.get(at(cueId, key)) === figure || !list.includes(figure)) add(list, figure);
+        typed.delete(at(cueId, key));
+        if (figure !== aired[key]) hold?.fields.delete(key);
+      }
+    },
+    typing: (next) => {
+      const was = draft;
+      draft = next;
+      if (!next) return;
+      const saved = io.saved(next.cueId) ?? {};
+      const before = was?.cueId === next.cueId ? was.values : saved;
+      for (const [key, value] of Object.entries(next.values)) {
+        // A draft moved to a save that arrived under it was not typed.
+        if (value === before[key] || (value === saved[key] && !typed.has(at(next.cueId, key)))) continue;
+        typed.set(at(next.cueId, key), value);
+        for (const hold of holds.values()) if (hold.cue === next.cueId) hold.fields.delete(key);
+      }
+    },
+    read: () => {
+      for (const graphic of [...holds.keys()]) standing(graphic);
+    },
+    held: (graphic, cueId) => {
+      const hold = standing(graphic);
+      const kept: Record<string, string> = {};
+      let lapsed = false;
+      if (hold?.cue !== cueId) return { kept, lapsed };
+      const aired = io.aired(graphic) ?? {};
+      for (const [key, heardAt] of hold.fields) {
+        if (io.now() - heardAt >= CORRECTION_KEPT_MS) lapsed = true;
+        else kept[key] = aired[key];
+      }
+      return { kept, lapsed };
     },
   };
 }
