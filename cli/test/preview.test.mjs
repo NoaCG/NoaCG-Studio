@@ -1611,6 +1611,11 @@ test('several graphics share one page, each on an origin of its own, and a chang
   await wait.listening;
   await fs.appendFile(path.join(dirs[0], 'css', 'template.css'), '\n/* new folder */\n');
   assert.deepEqual([(await wait.change).at], [0]);
+
+  // Stopped and started in another order, each graphic keeps its address: its panel's values are there.
+  await running.close();
+  const turned = await preview([...dirs].reverse(), { port: running.record.port });
+  assert.deepEqual([...turned.contentUrls].reverse(), running.contentUrls);
 });
 
 test('the command shows several folders, finds them again in any order, and restacks them at the same address', async () => {

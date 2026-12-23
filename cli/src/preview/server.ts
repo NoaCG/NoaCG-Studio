@@ -708,6 +708,9 @@ async function openGraphic(dir: string, host: Host) {
     }
   };
   let followed: string | null = null;
+  /** Times a watcher has failed while its folder was there. After a few it is the filesystem, and
+   *  starting another each second would only reload the graphic each second. */
+  let failures = 0;
   const follow = () => {
     followed = folderId();
     try {
@@ -727,7 +730,10 @@ async function openGraphic(dir: string, host: Host) {
         if (pending) clearTimeout(pending);
         pending = setTimeout(announce, 120);
       });
-      watcher.on('error', () => host.lost());
+      watcher.on('error', () => {
+        if (failures++ < 5) followed = null; // followAgain starts another.
+        host.lost();
+      });
     } catch {
       // No watcher on this filesystem: the page still plays, and a browser reload shows an edit.
     }
@@ -972,10 +978,15 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   const folders = () => ({ dir: started[order[0]].root, ...(several ? { dirs: order.map((n) => started[n].root) } : {}) });
 
   const port = await listen(page, options.port ?? DEFAULT_PREVIEW_PORT);
-  pageOrigin = `http://127.0.0.1:${port}`;
   // Next to the page's port when that is free, so they read as one thing in a browser's history.
+  // Handed out by folder name, not by place: a panel keeps its values in its origin's storage, and
+  // the same set stopped and started in another order must find each graphic where it was.
   const contentPorts: number[] = [];
-  for (const [i, g] of graphics.entries()) contentPorts.push(await g.listen(port + 1 + i <= 65535 ? port + 1 + i : undefined));
+  const byFolder = graphics.map((_, at) => at).sort((a, b) => (started[a].root < started[b].root ? -1 : 1));
+  for (const [i, at] of byFolder.entries()) contentPorts[at] = await graphics[at].listen(port + 1 + i <= 65535 ? port + 1 + i : undefined);
+  // Last: a page left open from an earlier run asks the moment the port answers, and is refused
+  // until every graphic has an address to be shown at.
+  pageOrigin = `http://127.0.0.1:${port}`;
 
   const heartbeat = setInterval(() => {
     for (const stream of streams.keys()) stream.write(': still here\n\n');

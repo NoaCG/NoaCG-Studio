@@ -88,9 +88,9 @@ export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
   const refuseStrays = () => refuseStray(sub ? `preview ${sub}` : 'preview', stray, 'package folders', EXAMPLE);
   if (!sub) refuseStrays();
   const shown = dirs.join(' ');
-  const asked = flagNumber(args, 'port');
+  const port = flagNumber(args, 'port');
   // 0 asks for any free port, as it does everywhere else.
-  if (asked !== undefined && (!Number.isInteger(asked) || (asked !== 0 && asked < 1024) || asked > 65534)) throw new UsageError(`--port expects a port from 1024 to 65534 (or 0 for any free one), got "${asked}".`);
+  if (port !== undefined && (!Number.isInteger(port) || (port !== 0 && port < 1024) || port > 65534)) throw new UsageError(`--port expects a port from 1024 to 65534 (or 0 for any free one), got "${port}".`);
 
   if (stop) {
     // By the folder alone: a preview must be stoppable after its graphic was renamed or removed.
@@ -129,7 +129,6 @@ export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
     if (roots.includes(root)) throw new UsageError(`"${dir}" is named twice.`);
     roots.push(root);
   }
-  const port = asked;
   const running = await findRunningPreview(roots);
   const open = flagBool(args, 'open', false);
   if (running) {
