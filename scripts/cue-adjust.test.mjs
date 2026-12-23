@@ -346,7 +346,7 @@ describe('a place made for another design than the output runs', () => {
     assert.deepEqual(A.readAppearance(JSON.parse(JSON.stringify(placed))), placed);
     assert.equal(A.placeOnDesign(look, 'a1', { name: 'Cy' }, cues), null);
     assert.equal(A.placeOnDesign(look, 'a1', { name: 'Bo', role: 'x' }, cues), null);
-    assert.equal(A.placeOnDesign({ ...look, vars: { 'font-weight-heading': '800' } }, 'a1', { name: 'Bo' }, cues), null, 'its box is of another type');
+    assert.equal(A.placeOnDesign({ ...look, vars: { 'display-weight': '800' } }, 'a1', { name: 'Bo' }, cues), null, 'its box is of another type');
     assert.deepEqual(A.placeOnDesign({ ...look, vars: { accent: '#123456' } }, 'a1', { name: 'Bo' }, cues).frame, placed.frame, 'a colour moves no text');
     const timed = [{ ...cue('Bo', 500), values: { name: 'Bo', clock: '10:00' } }];
     const running = { name: 'Bo', clock: '10:00@1766480000000' };

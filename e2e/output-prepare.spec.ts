@@ -313,7 +313,7 @@ test('a Take or an Update made for a design this output does not run yet lands a
   // Reported as sent: the page draws the design it published, and a restart builds it.
   await expect.poll(() => reported[reported.length - 1]).toMatchObject({ appearance: made(800, 'a2'), design: 'a2' });
   // A new type sent alone, which no published cue has: the graphic stays where it is. Then an Update.
-  const bold = { vars: { 'font-weight-heading': '800' } };
+  const bold = { vars: { 'display-weight': '800' } };
   expect(await placedAtOnce([{ t: 'update', data: {}, appearance: { ...made(800, 'a2'), ...bold } }])).toEqual({ ...placedFor(400), ...bold });
   expect(await placedAtOnce([{ t: 'update', data: { f0: 'Grace' }, appearance: made(800, 'a2') }])).toEqual(placedFor(400));
   // Values no published cue has: nothing says their box here, so the place is taken as sent.
