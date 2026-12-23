@@ -153,12 +153,11 @@ test('the rehearsal: a student draws a scoreboard and a quiz, both run from one 
   await expect(titles.nth(4)).toHaveValue('Period');
   for (const i of [0, 1, 2, 3, 4]) await expect(titles.nth(i)).not.toHaveValue('Goal');
 
-  // WHAT IT DOES, answered honestly. The offer is unchanged — a scoreboard genuinely needs no
-  // machine — but the step now names what the artwork already gives the operator.
+  // WHAT IT DOES, read off the drawing (typeReading.ts): the club names carry no layer name, so
+  // the names say nothing, but two figures each beside a club are a scoreboard.
   const behaviour = page.getByTestId('map-svg-behaviour');
-  await expect(behaviour).toContainText('2 numbers, each with + and −');
-  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('none');
-  // The option is the type's name; the summary above is what says the figures are drivable.
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('score');
+  await expect(page.getByTestId('map-svg-type-offers')).toHaveCount(0);
   await expect(behaviour.locator('option[value="none"]')).toHaveText('Lower third');
 
   await intoShow(page, 'Floorball scorebug', 'Friday Show');

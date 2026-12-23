@@ -170,6 +170,9 @@ interface MachineGlobals {
 
 const issue = (rule: string, message: string): ValidationIssue => ({ rule, message });
 
+/** A text that is a figure, a time or a date. */
+export const numericLike = (v: string) => /\d/.test(v) && /^[\s\d.,%+:-]*$/.test(v);
+
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Poll a condition until it holds or the budget runs out. Returns whether it held. */
@@ -272,7 +275,7 @@ function layoutRecorder(errors: ValidationIssue[], warnings: ValidationIssue[]) 
 }
 
 /** '#id', '.first-class', or the tag name - how findings name an element. */
-function labelFor(el: Element): string {
+export function labelFor(el: Element): string {
   if (el.id) return `#${el.id}`;
   const cls = el.getAttribute('class')?.trim().split(/\s+/)[0];
   return cls ? `.${cls}` : el.tagName.toLowerCase();
@@ -290,7 +293,7 @@ function effectiveOpacity(el: Element, win: Window): number {
   return o;
 }
 
-function isVisible(el: Element, win: Window): boolean {
+export function isVisible(el: Element, win: Window): boolean {
   const rect = el.getBoundingClientRect();
   if (rect.width < 2 || rect.height < 2) return false;
   return effectiveOpacity(el, win) > 0.1;
@@ -441,7 +444,7 @@ function timelineTargets(template: SpxTemplate, win: Window, pick: (step: AnimSt
   return roots;
 }
 
-const isExempt = (el: Element, roots: Element[]) => roots.some((r) => r === el || r.contains(el));
+export const isExempt = (el: Element, roots: Element[]) => roots.some((r) => r === el || r.contains(el));
 
 function intersection(a: DOMRect, b: DOMRect): number {
   const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
@@ -458,7 +461,7 @@ function intersection(a: DOMRect, b: DOMRect): number {
  *  Shapes that can't be resolved cheaply (`path()`, `url()`, keyword radii like
  *  `closest-side`) return null: the bench reports nothing rather than guessing, because a
  *  false clip error would block a valid export. */
-function clipBoxFor(el: Element, cs: CSSStyleDeclaration, target: DOMRect): DOMRect | null {
+export function clipBoxFor(el: Element, cs: CSSStyleDeclaration, target: DOMRect): DOMRect | null {
   const raw = (cs.clipPath || '').trim();
   if (!raw || raw === 'none') return null;
   // Strip the optional trailing geometry-box keyword (`inset(...) border-box`).
@@ -671,7 +674,7 @@ function overlapIssues(
  * in the safe direction: an inset scrim is smaller than the box, so this under-reports rather
  * than inventing an escape that is not there.
  */
-function paintedAncestor(el: Element, win: Window): Element | null {
+export function paintedAncestor(el: Element, win: Window): Element | null {
   for (let anc: Element | null = el; anc && anc !== win.document.body; anc = anc.parentElement) {
     if (paintsSurface(win.getComputedStyle(anc))) return anc === el ? null : anc;
     for (const pseudo of ['::before', '::after']) {
@@ -701,7 +704,7 @@ function holdsAbsolute(cs: CSSStyleDeclaration): boolean {
  * `anc` paints wherever it is placed, however small `anc` is. A pill pinned out of an empty,
  * zero-width mask (ls41's "STREAMING NOW") is not cut by it.
  */
-function clipReaches(anc: Element, el: Element, win: Window): boolean {
+export function clipReaches(anc: Element, el: Element, win: Window): boolean {
   let node: Element | null = el;
   while (node && node !== anc) {
     const position = win.getComputedStyle(node).position;
@@ -739,7 +742,7 @@ function animating(el: Element, anc: Element): boolean {
 }
 
 /** Whether the line is truncated with an ellipsis between it and `anc`, inclusive. */
-function ellipsized(el: Element, anc: Element, win: Window): boolean {
+export function ellipsized(el: Element, anc: Element, win: Window): boolean {
   for (let node: Element | null = el; node; node = node.parentElement) {
     if (win.getComputedStyle(node).textOverflow === 'ellipsis') return true;
     if (node === anc) break;
@@ -1146,7 +1149,6 @@ export async function benchTemplateRuntime(
     // would be a false positive. For the rest, a rebuild may transform the value too -
     // "landed" means the element contains the marker OR its content visibly changed.
     phase = 'update';
-    const numericLike = (v: string) => /\d/.test(v) && /^[\s\d.,%+:-]*$/.test(v);
     const bindable = template.fields.filter(
       (f) => (f.ftype === 'textfield' || f.ftype === 'textarea') && !numericLike(f.value ?? ''),
     );

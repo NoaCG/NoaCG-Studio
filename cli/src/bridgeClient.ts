@@ -41,6 +41,8 @@ export interface BridgeValidation {
   merged: ValidationResult;
   readiness: ReadinessRow[];
   unclaimed: ValidationIssue[];
+  /** How much text each field takes, one line a field; absent from an older deployment. */
+  textRoomLines?: string[];
   /** Per playout engine (src/validation/engineSupport.ts EngineReport): `missing` is what that
    *  engine cannot render, each with the line it was found on. */
   engines: Array<{ engine: { label: string }; verdict: string; missing?: Array<{ feature: { label: string; since: number; where: string }; line: number; source: string }> }>;
@@ -120,7 +122,7 @@ export interface NeutralFieldSpec {
 export type ScaffoldRequest =
   | { type: string; design?: string; name?: string; values?: Record<string, string>; style?: ScaffoldStyle }
   | { fields: NeutralFieldSpec[]; name?: string; style?: ScaffoldStyle }
-  | { svg: string; fileName?: string; fill?: boolean; name?: string; style?: ScaffoldStyle };
+  | { svg: string; fileName?: string; fill?: boolean; as?: string; name?: string; style?: ScaffoldStyle };
 /** The SVG import's mapping step as data (src/components/wizard/import/svgDefault.ts). */
 export interface SvgMapping {
   behaviour: string | null;
@@ -129,6 +131,8 @@ export interface SvgMapping {
   empty: number;
   spare: number;
   filled?: number;
+  from?: 'names' | 'drawing' | 'told';
+  looksLike?: string[];
 }
 export interface ScaffoldResult {
   template: SpxTemplate;

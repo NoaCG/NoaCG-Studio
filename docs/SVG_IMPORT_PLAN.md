@@ -346,6 +346,26 @@ What is pinned, and where:
 | `Home 1` | score | - | left out: home and away tell a versus card from a score tracker no better than a guess (`docs/SVG_AUTHORING.md`, Home and Away boards) |
 <!-- layer-name-tolerance:end -->
 
+## 2b. The type read off the drawing (2026-12-22)
+
+Names stay the exact road, but most dropped files have none that say what the graphic is, and all of
+those opened as a Lower third. Where the names give no complete behaviour, the drawing itself is read
+once per artwork (`typeReading.ts`, pure over the layers the mapping step measures): two figures of
+one size paired with two names that face each other are a scoreboard, a question over equal boxes is a quiz, a question
+over percentages is a live vote.
+
+- **Names win.** The drawing is asked only where they bound nothing the graphic can run, and where
+  they point at a type it fills the boxes they left empty and moves none.
+- **Sure is applied, the rest is offered.** A wrong type puts wrong buttons on the operator's page,
+  so a drawing that could be something else (a table of figures, two names with shirt numbers, a list of names, one line on a
+  band) is offered beside the type list, at most two, one press each, with the boxes filled.
+- **Paired in order, never by distance.** A figure often sits nearer the other side's name.
+- **An agent can say it.** `noacg scaffold --svg x.svg --as quiz` states the type, `--as none` keeps
+  plain artwork, and without it the notes name the types the drawing may be.
+- Measured on 224 files of the repository, with their layer names and with them removed: every
+  type applied from the drawing was right. Not read yet, so still picked from the list: countdowns,
+  a score written as one text (`2 - 1`), and answers with no box of their own.
+
 ## 3. The generated template
 
 A new generator beside `src/templates/importedDesign/` (registered like `imp01`; the SVG variant
