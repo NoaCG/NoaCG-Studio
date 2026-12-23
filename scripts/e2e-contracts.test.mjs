@@ -1,4 +1,4 @@
-// guards: scripts/e2e-contracts.mjs, scripts/e2e-lists.mjs, e2e/*.spec.ts, e2e/configured/*.spec.ts
+// guards: scripts/e2e-contracts.mjs, scripts/e2e-lists.mjs, scripts/*.test.mjs, e2e/*.spec.ts, e2e/catalog/*.spec.ts, e2e/configured/*.spec.ts, .github/workflows/deploy-verify.yml
 // The D2 contract map and the critical set (cicd-improvement ci07, evidence/phase-ci07.md Rules K1
 // to K5): each Rule line has one test named after it, plus the audit over the real repository.
 import assert from 'node:assert/strict';

@@ -379,7 +379,7 @@ function auditWithFakeGh(calls, mode = 'plain') {
   const before = new Date(Date.now() - 8 * 86_400_000).toISOString();
   const later = new Date(Date.now() - 43_200_000).toISOString();
   // plain: no rerun evidence. retry: the run's own retry passed and printed the spec. retry-unlisted:
-  // the retry passed but printed no such spec. retry-log-fails: GitHub will not give the retry log.
+  // the retry passed but printed no such spec. retry-log-fails: GitHub will not give the retry log. retry-old-gh: as retry, with a gh that does not know the escape-sequence flag.
 // elsewhere: a green merge-group run on the commit ran it; elsewhere-pr: only a pull_request run did.
 // context: a red run before the window already failed the spec, which the judged run inherits;
 // context2: and a second judged run fails it again after that. miss: the retry failed the spec
@@ -388,7 +388,12 @@ function auditWithFakeGh(calls, mode = 'plain') {
 const mode = ${JSON.stringify(mode)};
 const a = process.argv.slice(3); const url = a[0];
 const out = (...v) => { for (const x of v) console.log(JSON.stringify(x)); };
-const retried = mode === 'retry' ? ['e2e/a.spec.ts'] : [];
+const retried = mode.startsWith('retry') && mode !== 'retry-unlisted' ? ['e2e/a.spec.ts'] : [];
+// gh as GitHub's runners carry it refuses a log's colour codes without the flag; an older gh does
+// not know the flag (retry-old-gh).
+const flag = '--allow-escape-sequences';
+const refuse = (why) => { process.stderr.write(why); process.exit(1); };
+if (mode === 'retry-old-gh' ? a.includes(flag) : /\\/logs$/.test(url) && !a.includes(flag)) refuse(mode === 'retry-old-gh' ? 'unknown flag: ' + flag : 'the response contains terminal escape sequences; pass ' + flag);
 if (/workflows\\/ci\\.yml\\/runs\\?head_sha=/.test(url)) out({ id: 11, event: 'push', conclusion: 'failure' }, ...(mode === 'elsewhere' ? [{ id: 12, event: 'merge_group', conclusion: 'success' }] : mode === 'elsewhere-pr' ? [{ id: 12, event: 'pull_request', conclusion: 'success' }] : []));
 else if (/workflows\\/ci\\.yml\\/runs/.test(url)) out(...(mode.startsWith('context') ? [{ id: 10, head_sha: 'e'.repeat(40), conclusion: 'failure', created_at: '${before}' }] : []), { id: 11, head_sha: 'f'.repeat(40), conclusion: 'failure', created_at: '${now}' }, ...(mode === 'context2' ? [{ id: 13, head_sha: 'd'.repeat(40), conclusion: 'failure', created_at: '${later}' }] : []));
 else if (/runs\\/1[03]\\/jobs/.test(url)) out({ id: 21, name: 'E2E 1/4 (subset)', conclusion: 'failure' });
@@ -442,6 +447,7 @@ test('end to end, rerun rule: a spec that passed on a rerun of the same commit i
   assert.deepEqual([retry.status.misses, retry.status.unknown, retry.rows[0].flake, retry.calls], [0, 0, true, 4]);
   // RR9: with exactly the calls RR2 needed, the excusal stands; the budget runs out on nothing it needs.
   assert.deepEqual(verdicts(auditWithFakeGh(4, 'retry')), [['e2e/a.spec.ts', 'passed-on-rerun']]);
+  assert.deepEqual(verdicts(auditWithFakeGh(4, 'retry-old-gh')), [['e2e/a.spec.ts', 'passed-on-rerun']], 'an older gh is asked again without the flag');
   // RR2 needs the spec among the retry's printed specs: a green retry alone is no evidence.
   assert.deepEqual(verdicts(auditWithFakeGh(100, 'retry-unlisted')), [['e2e/a.spec.ts', 'unknown']]);
   // RR4: a green merge-group run on the same commit printed a plan that ran the spec.
@@ -456,7 +462,12 @@ test('end to end, rerun rule: a spec that passed on a rerun of the same commit i
   const miss = auditWithFakeGh(100, 'miss');
   assert.deepEqual([verdicts(miss), miss.status.misses], [[['e2e/a.spec.ts', 'miss']], 1]);
   // RR8: a retry log GitHub will not give is no evidence, and the run's failure set still stands.
-  assert.deepEqual(verdicts(auditWithFakeGh(100, 'retry-log-fails')), [['e2e/a.spec.ts', 'unknown']]);
+  const refused = auditWithFakeGh(100, 'retry-log-fails');
+  assert.deepEqual(verdicts(refused), [['e2e/a.spec.ts', 'unknown']]);
+  // ...and the report names the read that failed, so an unknown has a cause to look up.
+  assert.deepEqual(refused.failures, ['gh api repos/o/r/actions/jobs/22/logs failed: HTTP 500']);
+  const text = summarize({ rows: refused.rows, status: refused.status, reset: refused.reset, calls: { used: 1, limit: 2, failures: refused.failures } });
+  assert.match(text, /^1 GitHub read\(s\) failed, .* The first: gh api .*HTTP 500$/m);
 });
 
 test('end to end, RR9: rerun evidence the budget stopped on the last context run leaves the window incomplete, never clean', posix, () => {
