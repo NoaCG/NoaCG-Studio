@@ -92,9 +92,9 @@ async function readAddress(page: Page) {
   return review;
 }
 
-async function reuseConnector(page: Page, name = 'Guests') {
+async function reuseConnector(page: Page, name = 'Connector: Guests') {
   const review = await openReview(page);
-  await review.getByTestId('cue-connect-reuse').selectOption({ label: `Connector: ${name}` });
+  await review.getByTestId('cue-connect-reuse').selectOption({ label: name });
   await expect(review.getByTestId('cue-connect-map')).toBeVisible();
   return review;
 }
@@ -514,7 +514,7 @@ test('a source only its agent can read is registered with no sample, waits for i
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
   await awaitDurableReady(page);
-  review = await reuseConnector(page, 'Results');
+  review = await reuseConnector(page, 'Connector: Results');
   await review.getByTestId('cue-connect-unregister').click();
   await expect(review).toBeHidden();
   expect((await stored(page, showId)).sources).toEqual([]);
@@ -723,7 +723,7 @@ test.describe('in a Finnish browser in Helsinki', () => {
     await page.context().route(/\/api\/data\/json\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, payload: count }) }));
     await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
     const showId = await openProductionWithCurrent(page, 'Count Night');
-    await addCatalogGraphic(page, showId, 'Quiet Hold');
+    await addCatalogGraphic(page, showId, 'Countdown to Start');
     await page.evaluate(async (id) => {
       const { setShowObsScenes } = await __noacgImport('/src/model/shows.ts');
       setShowObsScenes(id, true);
@@ -769,13 +769,13 @@ test.describe('in a Finnish browser in Helsinki', () => {
     await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('20:14');
 
     // ── Saved unchanged, the recipe stays; a changed format airs at the next read. ──
-    review = await reuseConnector(page, 'Count');
+    review = await reuseConnector(page, 'JSON: Count');
     await expect(review.getByTestId('cue-connect-format-f0').locator('option:checked')).toHaveText('225 000');
     await expect(review.getByTestId('cue-connect-next-change-f0')).toHaveCount(0);
     await review.getByTestId('cue-connect-confirm').click();
     await expect(review).toBeHidden();
     expect(await outputs()).toEqual(saved);
-    review = await reuseConnector(page, 'Count');
+    review = await reuseConnector(page, 'JSON: Count');
     await review.getByTestId('cue-connect-format-f0').selectOption({ label: '225,000' });
     await expect(review.getByTestId('cue-connect-next-change-f0')).toContainText('on air at the next read');
     await review.getByTestId('cue-connect-confirm').click();
@@ -783,7 +783,7 @@ test.describe('in a Finnish browser in Helsinki', () => {
 
     // ── The countdown's Start time: never a value with a format, and a raw time as sent. ──
     await cues.nth(1).locator('.pd-cue-label').click();
-    review = await reuseConnector(page, 'Count');
+    review = await reuseConnector(page, 'JSON: Count');
     const start = review.getByRole('row').filter({ hasText: 'Start time' });
     const field = (await start.getAttribute('data-testid'))!.replace('cue-connect-row-', '');
     await start.getByTestId(`cue-connect-pick-${field}`).selectOption({ label: 'counted' });

@@ -61,12 +61,12 @@ are typed by the operator; no result fills them.
    ```
 
    Its log says `claimed: epoch 1` and the first revision arrives within a few seconds.
-5. Pick the formats. Select a cue of **Party totals**, open **Connect data…**, choose the election
-   source under **Use existing content** and read it. Beside each party's votes choose `225,000` in
-   the format list; connect the time of the count to **observed at**, which starts as `20:14` in the
-   zone of your browser (choose Europe/Helsinki if yours is another). Press **Connect**. The
-   figures change at the replay's next step. The mapping this makes writes the same text as
-   [`replay-source.json`](replay-source.json), which the configured walk registers.
+5. Pick the formats, the same way on each cue: open **Connect data…**, choose the election source
+   under **Use existing content** and read it. On **Party totals**, choose `225,000` in the format
+   list beside each party's votes. On **Count status**, connect the time of the count to
+   **observed at**, which starts as `20:14` in your browser's time zone (choose Europe/Helsinki if
+   yours is another). Press **Connect**. The figures change at the replay's next step, and read as
+   [`replay-source.json`](replay-source.json), which the configured walk registers, writes them.
 6. Open the production's output URL in a browser and Take **Party
    totals**, **Count status**, **Headlines** and a candidate. Then watch each step arrive: the time
    from a `served` line to the picture changing is the step's time for the record (steps that
