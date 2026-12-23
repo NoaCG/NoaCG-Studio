@@ -52,12 +52,13 @@ test('it reports soon after the page opens, then every five minutes, and stops w
 
 test('a page closed while its report is out arms nothing more', async () => {
   let answer;
+  let run;
   let armed = 0;
   const stop = startClientReport({
     send: () => new Promise((resolve) => { answer = resolve; }),
-    setTimer: (_ms, run) => { armed += 1; if (armed === 1) setImmediate(run); return () => {}; },
+    setTimer: (_ms, next) => { armed += 1; run = next; return () => {}; },
   });
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  run();
   stop();
   answer('ok');
   await new Promise((resolve) => setImmediate(resolve));
