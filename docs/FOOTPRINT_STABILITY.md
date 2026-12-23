@@ -242,7 +242,7 @@ their frames before they are shown. The calibration used to end there with nothi
 next update held every line to one row: gt03's digits sat 147px above the middle of their ring, and
 299 of the 329 staged designs moved by more than a pixel (measured 2026-12-23). The calibration now
 waits for the page (`STAGE_HOLD_JS`) and measures what the graphic held when its fonts were ready:
-words, rows and the classes its code set. That is what a graphic on the page measures too, so a value
+words, rows, pictures and the classes its code set. That is what a graphic on the page measures too, so a value
 that arrives before the fonts decides the reserve in both. A graphic saved before this
 gets the same wait through `prepareOutRuntime` (`src/blocks/stageFitUpgrade.ts`); a package exported
 before it keeps the old code until it is exported again.
