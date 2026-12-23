@@ -486,9 +486,20 @@ function refreshHarness(env = {}) {
   const reads = { held: false, headsHeld: false };
   const outbox = {};
   const headReads = [];
+  // The one question about deleted productions: its filters, and the answer the test gives.
+  const askedDeleted = [];
+  const teamsQuery = () => {
+    const filters = [];
+    const query = {
+      eq: (col, value) => { filters.push([col, value]); return query; },
+      in: (col, values) => { filters.push([col, [...values]]); return query; },
+      then: (resolve, reject) => { askedDeleted.push(filters); return Promise.resolve(env.deletedAnswer()).then(resolve, reject); },
+    };
+    return query;
+  };
   const sb = {
-    from: () => ({
-      select: (cols) => cols.includes('doc')
+    from: (table) => ({
+      select: (cols) => table === 'teams' ? teamsQuery() : cols.includes('doc')
         ? { in: (_col, ids) => { fetched.push(ids); const d = deferred(); docs.push(d); return d.promise; } }
         : { order: () => { if (!reads.headsHeld) return Promise.resolve({ data: heads, error: null }); const d = deferred(); headReads.push(d); return d.promise; } },
       insert: (row) => ({ select: () => ({ single: async () => ({ data: { id: row.id, team_id: row.team_id, updated_at: 'moved', updated_by: 'owner' }, error: null }) }) }),
@@ -497,9 +508,9 @@ function refreshHarness(env = {}) {
     // A database before team designs (live-publishing G5): the state call answers that it is absent.
     rpc: async (name) => (name === 'team_designs_state' ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } : answers.shift()),
   };
-  const teams = () => reads.held ? new Promise(() => {}) : Promise.resolve({ teams: [], members: [], error: null });
+  const teams = () => reads.held ? new Promise(() => {}) : Promise.resolve({ teams: env.teams ?? [], members: [], error: null });
   const stubs = {
-    './supabase': { hasSession: async () => true, getSupabase: async () => sb },
+    './supabase': { hasSession: async () => env.session ?? true, getSupabase: async () => sb },
     './teams': { listMyTeams: teams, listMyTeamMembers: teams },
     './assets': assets,
     './pacing': pacing,
@@ -507,7 +518,7 @@ function refreshHarness(env = {}) {
     './unitPatch': {},
     // Team designs (live-publishing G5) are not installed here: records are whole, as these tests pin.
     './teamDesigns': { forgetDesigns: () => {}, savesSplit: () => false, splitRecord: async () => null, resolveRecord: async (_id, doc) => doc },
-    '../model/shows': { deleteShow: () => {}, readablePersonalShowIds: () => env.personal ?? null },
+    '../model/shows': { deleteShow: () => {}, loadAllShows: () => env.shows ?? [], readablePersonalShowIds: () => env.personal ?? null },
     './sync': { libraryHasArrived: () => env.arrived ?? false },
     '../model/teamShows': {
       loadTeamShows: () => [...shows.values()],
@@ -535,6 +546,7 @@ function refreshHarness(env = {}) {
     export function editForTest(id: string) { scheduleSave(id); }
     export function refreshForTest() { return refreshOnce(); }
     export function knownForTest(id: string) { return server.get(id); }
+    export function signOutForTest() { running = null; }
   `;
   const compiled = ts.transpileModule(source + setup, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
@@ -544,7 +556,7 @@ function refreshHarness(env = {}) {
   }, setTimeout: () => 1, clearTimeout: () => {}, ...(env.window ? { window: env.window, CustomEvent, performance } : {}) });
   for (const show of shows.values()) exports.seedForTest(show);
   return {
-    controller: exports, docs, fetched, answers, reads, headReads, outbox,
+    controller: exports, docs, fetched, answers, reads, headReads, outbox, askedDeleted,
     heads: () => heads,
     settle: () => new Promise(resolve => setImmediate(resolve)),
     name: id => shows.get(id)?.name,
@@ -591,18 +603,21 @@ test('an edit made while teammates\' documents are read keeps its text and base,
 function announcing(env) {
   const window = new EventTarget();
   const said = [];
-  window.addEventListener('spx-productions-gone', (e) => said.push(JSON.parse(JSON.stringify(e.detail))));
-  return { h: refreshHarness({ ...env, window }), said };
+  const details = [];
+  window.addEventListener('spx-productions-gone', (e) => { details.push(e.detail); said.push(JSON.parse(JSON.stringify(e.detail))); });
+  return { h: refreshHarness({ ...env, window }), said, details };
 }
+/** What every read says of the harness's team productions. */
+const TEAM_READ = { team: ['show', 'other'], teamOf: { show: 'team', other: 'team' }, memberOf: [] };
 
 test('a complete team read tells the audience plane every production the account has, once, with its whole library (#3553)', async () => {
   const { h, said } = announcing({ durable: true, arrived: true, personal: ['mine', 'deleted-mine'] });
   await h.controller.refreshForTest();
   await h.controller.refreshForTest();
   assert.deepEqual(said, [
-    { present: { account: 'owner', personal: ['mine', 'deleted-mine'], team: ['show', 'other'] } },
+    { present: { account: 'owner', personal: ['mine', 'deleted-mine'], ...TEAM_READ } },
     // Later reads only say which productions are the team's: the page's copy of the library may lag.
-    { present: { account: 'owner', team: ['show', 'other'] } },
+    { present: { account: 'owner', ...TEAM_READ } },
   ]);
 });
 
@@ -614,11 +629,52 @@ test('the personal list is left out whenever it could be wrong, and another libr
   ]) {
     const { h, said } = announcing(env);
     await h.controller.refreshForTest();
-    assert.deepEqual(said, [{ present: { account: 'owner', team: ['show', 'other'] } }], JSON.stringify(env));
+    assert.deepEqual(said, [{ present: { account: 'owner', ...TEAM_READ } }], JSON.stringify(env));
   }
   const { h, said } = announcing({ durable: true, arrived: true, personal: ['mine'], library: 'someone-else' });
   await h.controller.refreshForTest();
   assert.deepEqual(said, []);
+});
+
+test('a team production counts as deleted only when one read shows this account in its team without it (#3553)', async () => {
+  const asked = [{ id: 'gone', team: 'team' }, { id: 'there', team: 'team' }, { id: 'elsewhere', team: 'left' }];
+  const row = (id, ...productions) => ({ id, team_members: [{ user_id: 'owner' }], team_productions: productions.map((p) => ({ id: p })) });
+  const ask = async (env) => {
+    const { h, details } = announcing({ durable: true, arrived: true, teams: [{ id: 'team' }], deletedAnswer: () => ({ data: [row('team', 'there')], error: null }), ...env });
+    await h.controller.refreshForTest();
+    assert.deepEqual([...details[0].present.memberOf], (env.teams ?? [{ id: 'team' }]).map((t) => t.id));
+    return { ids: [...(await details[0].present.deleted(asked))], questions: h.askedDeleted, h };
+  };
+
+  const { ids, questions } = await ask({});
+  assert.deepEqual(ids, ['gone'], 'not the one still there, and not one of a team this account is not in');
+  assert.deepEqual(JSON.parse(JSON.stringify(questions)), [[
+    ['team_members.user_id', 'owner'], ['id', ['team', 'left']], ['team_productions.id', ['gone', 'there', 'elsewhere']],
+  ]]);
+
+  for (const [why, env] of Object.entries({
+    'removed from the team: it is not in the answer': { deletedAnswer: () => ({ data: [], error: null }) },
+    'the read failed': { deletedAnswer: () => ({ data: null, error: { message: 'down' } }) },
+    'an error beside rows': { deletedAnswer: () => ({ data: [row('team')], error: { message: 'cut short' } }) },
+    'an answer without the productions': { deletedAnswer: () => ({ data: [{ id: 'team' }], error: null }) },
+    'the library on this browser has not arrived': { arrived: false },
+    'the degraded storage fallback': { durable: false },
+  })) assert.deepEqual((await ask(env)).ids, [], why);
+
+  // Live again in this account's own library: not even asked about.
+  const back = await ask({ shows: [{ id: 'gone' }, { id: 'there', deleted: true }] });
+  assert.deepEqual(back.ids, []);
+  assert.deepEqual([...back.questions[0][2][1]], ['there', 'elsewhere']);
+
+  // Signed out while the answer was on its way.
+  let answer;
+  const late = announcing({ durable: true, arrived: true, deletedAnswer: () => new Promise((r) => { answer = r; }) });
+  await late.h.controller.refreshForTest();
+  const pending = late.details[0].present.deleted(asked);
+  while (!answer) await late.h.settle();
+  late.h.controller.signOutForTest();
+  answer({ data: [row('team')], error: null });
+  assert.deepEqual([...(await pending)], []);
 });
 
 test('a move into a team tells the audience plane at once (#3553)', async () => {
