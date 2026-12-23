@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "f0e72ded7cbe2dd15330b334101ecbb2c4d3806c83b93aaca97aebf7f3c46b17",
+  "specSha256": "407fff440d838076ab1d7af42746a131f05533f24f6d1fc6843c613c711f0b95",
   "authority": {
-    "status": "draft",
-    "source": "issue #790. The two owner requirements in the spec are the owner's; D1 to D6 are derived and not yet agreed. The owner approves the spec before anything is built."
+    "status": "agreed",
+    "source": "The owner chose \"Approve and build\" for this plan (issue #790) on 2026-12-23. The derived choices D1 to D6 are approved with it."
   },
   "review": null
 }

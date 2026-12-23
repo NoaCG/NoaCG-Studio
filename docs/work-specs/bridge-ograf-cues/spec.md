@@ -14,7 +14,7 @@ operator cannot name an OGraf server, pick a graphic on it or cue it.
 - NoaCG is the client of an OGraf server, and the operator works as with CasparCG today (2026-09-24).
 - Keep the operator's work simple, with little visible copy (`AGENTS.md`).
 
-Everything below is **derived** from those and open to the owner's overrule.
+Everything below is **derived** from those. The owner approved this plan on 2026-12-23.
 
 ## Decisions
 
