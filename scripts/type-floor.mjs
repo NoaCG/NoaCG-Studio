@@ -32,6 +32,7 @@ import { chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { devPort } from './dev-port.mjs';
 import { applyOnly, parseOnly, scopeNote } from './catalog-scope.mjs';
+import { everyFramePainted, installPaintProbe } from './frame-paint.mjs';
 import { measured } from './measured.mjs';
 
 // THE FLOORS — minimum rendered px at 1080p, per wizard category. 20 px is the working floor for
@@ -97,6 +98,7 @@ await page.evaluate(async () => {
   // move again behind that name without this gate noticing.
   window.__floor = await import('/src/validation/typeFloor.ts');
 });
+await installPaintProbe(page);
 
 // The table, for the report line only. The floor each variant is MEASURED against comes from the
 // module's own `typeFloorFor` where the targets are built, so this script never re-implements the
@@ -188,6 +190,7 @@ await page.evaluate(() => {
       const out = { id, err: f.dataset.err || null, hits: [], measured: 0 };
       try {
         const w = f.contentWindow;
+        out.drawn = window.__paintedIn(w);
         for (const el of f.contentDocument.body.querySelectorAll('*')) {
           const cs = w.getComputedStyle(el);
           if (cs.display === 'none' || cs.visibility === 'hidden') continue;
@@ -222,8 +225,8 @@ for (let i = 0; i < targets.length; i += 12) {
   res.forEach((r, k) => rows.push({ ...slice[k], ...r }));
 }
 await browser.close();
-// The SUBJECT guard. Every frame rendering blank without throwing would find no text under the
-// floor and print PASS, so the gate says how many text elements it actually read.
+// The SUBJECT guard: how many text elements the gate actually read. `everyFramePainted` below asks
+// each frame whether it was blank; this catches a reader that found no text in frames that painted.
 measured(rows.reduce((n, r) => n + r.measured, 0), 'rendered text elements');
 
 if (jsonOut) writeFileSync(jsonOut, JSON.stringify(rows, null, 1));
@@ -277,6 +280,7 @@ if (errored.length) {
   console.log('');
 }
 if (!bad.length) {
+  everyFramePainted(rows);
   console.log('PASS — no text renders under its category floor.\n');
   process.exit(errored.length ? 1 : 0);
 }
@@ -298,6 +302,10 @@ for (const r of bad) {
   console.log(`  ${r.id.padEnd(9)} ${r.cat.padEnd(15)} worst ${String(worst).padStart(5)} px (floor ${r.floor})  ${r.hits.length} element(s)`);
 }
 console.log('');
+// A blank frame has no findings, which is what a clean design reads as, so it is not a pass. Asked
+// last on every way out, so one blank frame does not hide what the others showed.
+everyFramePainted(rows);
 // A non-default step never fails the build: it reports what the ladder does to type the catalog
-// authored at the floor. A RENDER ERROR still fails, at every step - that is a broken design.
+// authored at the floor. A RENDER ERROR or a blank frame still fails, at every step -
+// that is a broken design.
 process.exit(STEP ? (errored.length ? 1 : 0) : 1);

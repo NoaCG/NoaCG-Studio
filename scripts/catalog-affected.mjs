@@ -174,7 +174,7 @@ function importsOf(file, text) {
  * `scripts/command-match.mjs` states the rule for the browser-job list.
  */
 const GATE_FILES = [
-  /^scripts\/(catalog-[\w-]+|check-catalog-[\w-]+|type-floor|overflow-sweep|field-coverage|numerals|l3-sweep)\.(mjs|json)$/,
+  /^scripts\/(catalog-[\w-]+|check-catalog-[\w-]+|type-floor|overflow-sweep|field-coverage|numerals|l3-sweep|frame-paint)\.(mjs|json)$/,
   /^scripts\/overflow-baseline\.json$/,
   /^e2e\/catalog-(baseline|render-baseline)\.json$/,
   /^e2e\/catalog-baseline\.spec\.ts$/,

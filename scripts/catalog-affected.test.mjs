@@ -112,6 +112,7 @@ test('the gates themselves escalate - editing the rule must execute it over ever
     'scripts/field-coverage.mjs',
     'scripts/numerals.mjs',
     'scripts/l3-sweep.mjs',
+    'scripts/frame-paint.mjs',
     'scripts/catalog-affected.mjs',
     'scripts/catalog-emit.mjs',
     'scripts/catalog-scope.mjs',

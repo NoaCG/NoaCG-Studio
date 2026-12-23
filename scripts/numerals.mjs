@@ -24,6 +24,7 @@ import { chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { devPort } from './dev-port.mjs';
 import { applyOnly, parseOnly, scopeNote } from './catalog-scope.mjs';
+import { everyFramePainted, installPaintProbe } from './frame-paint.mjs';
 
 /** Sub-pixel noise from rounded layout is not a jiggle. Anything a viewer could see is. */
 const TOLERANCE_PX = 0.5;
@@ -177,6 +178,7 @@ await page.evaluate(async () => {
   window.__comp = await import('/src/preview/composeDocument.ts');
   window.__wiz = await import('/src/model/wizard.ts');
 });
+await installPaintProbe(page);
 
 const allTargets = (
   await page.evaluate(
@@ -227,6 +229,7 @@ await page.evaluate(() => {
       const out = { id, err: f.dataset.err || null, hits: [] };
       try {
         const w = f.contentWindow;
+        out.drawn = window.__paintedIn(w);
         for (const el of f.contentDocument.body.querySelectorAll('*')) {
           const cs = w.getComputedStyle(el);
           if (cs.display === 'none' || cs.visibility === 'hidden') continue;
@@ -306,6 +309,7 @@ if (errored.length) {
   console.log('');
 }
 if (!bad.length) {
+  everyFramePainted(rows);
   console.log('PASS - every live number holds its width as it changes.\n');
   process.exit(errored.length ? 1 : 0);
 }
@@ -330,4 +334,7 @@ for (const [k, v] of [...byRule].sort((a, b) => b[1].n - a[1].n)) {
       `${v.font} / ${v.variant}  e.g. ${v.ids.join(',')}`,
   );
 }
+// A blank frame has no findings, which is what a clean design reads as, so it is not a pass. Asked
+// last on every way out, so one blank frame does not hide what the others showed.
+everyFramePainted(rows);
 process.exit(1);
