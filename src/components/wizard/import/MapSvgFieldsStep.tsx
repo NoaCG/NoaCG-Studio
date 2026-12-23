@@ -23,7 +23,7 @@ import {
   svgCountdownInUse,
   svgSavedOver,
 } from './draft';
-import { SVG_ALIGN_WORD } from '../../../templates/importedDesign/svg';
+import { SVG_ALIGN_WORD, SVG_SMALLEST_TEXT } from '../../../templates/importedDesign/svg';
 import { creditsArtworkFields } from '../../../templates/importedDesign/creditsRoll';
 import type { PreviewBoxOverlay, PreviewGrowCap } from '../WizardPreview';
 import {
@@ -40,8 +40,7 @@ import {
   isTextLayer,
   measureBoxes,
   proposeFollowers,
-  repeatsWithNewContent,
-  proposeBannerGrowth,
+  proposeStretch,
   panelsHoldingText,
   spansFrameWidth,
   panelOfEachLine,
@@ -488,36 +487,19 @@ export default function MapSvgFieldsStep({
     const stage = stageRef.current;
     if (!svg || !stage || draft.svgStretch.authored) return;
     const onIds = draft.svgFields.filter((f) => f.on).map((f) => f.candidateId);
-    // WHICH shape a longer value would grow, asked WHATEVER the graphic turns out to be: a quiz
-    // board's banner is still its question's plate. Answering null the moment a behaviour was
-    // attached left the proposal at `svg.shapes[0]` - the board's own BACKPLATE, since the
-    // inventory is widest-first - and a reader who then overrode the ladder grew that instead of
-    // the plate their question sits in.
-    const banner = proposeBannerGrowth(stage, svg, onIds);
     // The shapes a line actually sits in, MEASURED HERE rather than read off `panelIds` below.
     // That state is filled by a LAYOUT effect, so in the commit that first renders the artwork
     // this one would see it still empty, propose growth, and correct itself on the next pass - a
-    // control that flickers through an answer nobody chose, and a draft patch to go with it. The
-    // function is a pure measurement; calling it twice in a commit costs a walk of the shapes.
+    // control that flickers through an answer nobody chose, and a draft patch to go with it.
     const holders = panelsHoldingText(stage, svg, boundMarkerIds, placedLines);
-    // A GRAPHIC THE AUDIENCE SEES AGAIN KEEPS A FIXED BOX (owner, 2026-09-02; the doctrine's
-    // rule 3 in docs/TEXT_BOX_BINDING.md). The two halves are asked separately on purpose:
-    // WHICH shape is a banner is geometry, and WHETHER it may grow is what the graphic is for.
-    // The artwork answers the second on its own (a repeated row), and an attached BEHAVIOUR
-    // answers it outright - a board that selects and reveals declares a stage.
-    const grows = !!banner && !draft.svgBehaviour && !repeatsWithNewContent(stage, holders);
+    const want = proposeStretch(stage, svg, onIds, holders, !!draft.svgBehaviour);
     const cur = draft.svgStretch;
-    // THE MEASURED DEFAULT IS THE WHOLE LADDER, not its first rung (owner walk, 2026-08-29).
-    // The order is ratified - wider, then onto a new line, and smaller LAST because it changes
-    // the design most - so a default of 'x' alone skips the wrap rung and lands a long name
-    // straight on the one rung that was meant to come last. 'xy' is both rows on the one panel;
-    // where the artwork has no room to grow taller the runtime grants zero and the graphic
-    // behaves exactly as 'x' did.
-    const want = grows
-      ? { on: true, shapeId: banner, axis: 'xy' as const }
-      : { on: false, shapeId: banner ?? svg.shapes[0]?.id ?? null };
     const settled =
-      cur.on === want.on && cur.shapeId === want.shapeId && (!want.on || (cur.axis ?? 'x') === 'xy');
+      cur.on === want.on &&
+      cur.shapeId === want.shapeId &&
+      (!want.on ||
+        (cur.axis === want.axis &&
+          JSON.stringify([cur.perPanel, cur.hug]) === JSON.stringify([want.perPanel, want.hug])));
     if (settled) return;
     onDraft({ svgStretch: want });
   }, [svg, draft.svgFields, boundMarkerIds, placedLines, draft.svgBehaviour, draft.svgStretch, onDraft, fontKey]);
@@ -720,6 +702,12 @@ export default function MapSvgFieldsStep({
       if (mid != null) cuts[boxId] = mid;
     }
     return Object.keys(cuts).length ? cuts : undefined;
+  };
+  /** Whether one widening box closes up for a short value too. */
+  const toggleHug = (boxId: string) => {
+    const now = draft.svgStretch.hug ?? [];
+    const hug = now.includes(boxId) ? now.filter((id) => id !== boxId) : [...now, boxId];
+    onDraft({ svgStretch: { ...draft.svgStretch, authored: true, hug: hug.length ? hug : undefined } });
   };
   const toggleCut = (boxId: string) => {
     const cuts = { ...(draft.svgStretch.cuts ?? {}) };
@@ -1310,6 +1298,12 @@ export default function MapSvgFieldsStep({
   // into a layer nobody can see and air a blank row. One already bound stays listed, so its
   // picker still shows what it holds; the draft keeps such a layer drawn (`takenOff`).
   const gone = new Set(draft.svgFields.filter((f) => takenOff(f, pollDriven)).map((f) => f.candidateId));
+  /** The fields an operator types into this artwork, which are the ones a character limit is for. */
+  const limitable = draft.svgFields.filter(
+    (f) => f.on && f.kind !== 'countdown' && !pollDriven.has(f.candidateId) && !creditsSources.has(f.candidateId) && !creditsLayers.has(f.candidateId),
+  );
+  const limited = limitable.filter((f) => f.max);
+  const smallest = draft.svgSmallest ?? SVG_SMALLEST_TEXT;
   const behaviourTextLayers = svgBehaviourTextLayers(draft);
 
 
@@ -1479,6 +1473,18 @@ export default function MapSvgFieldsStep({
                       </option>
                     ))}
                   </select>
+                )}
+                {/* A box that widens may close up around a short value too. A cut one only widens. */}
+                {group.boxId && ['grow-x', 'grow-xy'].includes(modeOfBox(group.boxId)) && draft.svgStretch.cuts?.[group.boxId] == null && (
+                  <label className="map-svg-box-cut" title="The box closes up around a short text. Off, it is never narrower than you drew it.">
+                    <input
+                      type="checkbox"
+                      checked={!!draft.svgStretch.hug?.includes(group.boxId)}
+                      onChange={() => toggleHug(group.boxId!)}
+                      data-testid={`map-svg-box-hug-${group.fields[0].candidateId}`}
+                    />
+                    fits short text
+                  </label>
                 )}
                 {/* THE CUT LINE, for a box that widens: what is right of it slides, and artwork
                     drawn across it is split there. Dragged on the preview. */}
@@ -1893,7 +1899,7 @@ export default function MapSvgFieldsStep({
         artworkInk={artworkInk}
         setHoverId={setHoverId}
       />
-      {svg.candidates.length > 0 && svg.shapes.length > 0 && (
+      {svg.candidates.length > 0 && (
         /* THE HUG (docs/SVG_IMPORT_PLAN.md §3, GOALS goal 5). A lower third's banner should be
            as wide as the name on it; a quiz board and a scorebug declare a stage and must not
            move. Where the artwork answers that unambiguously the default is already right (the
@@ -1905,12 +1911,14 @@ export default function MapSvgFieldsStep({
           <SectionHead
             title="When the text is too long"
             summary={
-              (growingBoxes.length === 0
+              (svg.shapes.length === 0
+                ? 'text uses the room around it'
+                : growingBoxes.length === 0
                 ? 'every box stays the size you drew'
                 : growingBoxes.length === 1
                   ? `${growingBoxes[0].label} ${BOX_GROW_LABEL[growingBoxes[0].mode]}`
                   : `${growingBoxes.length} boxes grow`) +
-              (draft.svgStretch.authored ? '' : ', read from your artwork')
+              (draft.svgStretch.authored || svg.shapes.length === 0 ? '' : ', read from your artwork')
             }
             testid="map-svg-why-stretch"
           >
@@ -1944,6 +1952,42 @@ export default function MapSvgFieldsStep({
                 : `${growingBoxes.map((g) => g.label).join(', ')} grow. Every other box stays the size you drew.`}
             </p>
           )}
+          {/* WHEN THE OPERATOR IS WARNED, never what airs: nothing is cut. Closed, so a file with
+              many fields costs one line. */}
+          <details className="map-svg-warn" data-testid="map-svg-warn">
+            <summary>
+              {smallest ? `Warn below ${smallest} px` : 'No size warning'}{limited.length ? `, ${limited.length} character limit${limited.length === 1 ? '' : 's'}` : ''}
+            </summary>
+            <label title="In a 1080 picture. 0 turns the warning off.">
+              <span className="grow">Smallest text, px</span>
+              <input
+                type="number"
+                min={0}
+                max={200}
+                placeholder={String(SVG_SMALLEST_TEXT)}
+                value={draft.svgSmallest ?? ''}
+                onChange={(e) => onDraft({ svgSmallest: e.target.value === '' ? undefined : Math.min(200, Math.max(0, Math.round(Number(e.target.value)))) })}
+                data-testid="map-svg-smallest"
+              />
+            </label>
+            {limitable.map((f) => (
+              <label key={f.candidateId}>
+                <span className="grow">{f.title.trim() || 'Text'}, most characters</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={9999}
+                  placeholder="no limit"
+                  value={f.max ?? ''}
+                  onChange={(e) => {
+                    const n = Math.min(9999, Math.round(Number(e.target.value)));
+                    patchField(f.candidateId, { max: n > 0 ? n : undefined });
+                  }}
+                  data-testid={`map-svg-max-${f.candidateId}`}
+                />
+              </label>
+            ))}
+          </details>
           {/* TEXT PAST THE EDGE TRAVELS, AND IS STATED RATHER THAN ASKED ABOUT (owner walk,
               2026-09-01). It still moves - it has to, or the grown panel prints over it - but
               "should this line stretch?" is not a question anyone can answer about a line the

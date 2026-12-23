@@ -1553,20 +1553,21 @@ test('svg import: dragging a rectangle makes it the growing panel, and says whic
   await expect(head).toContainText('Banner');
   await awaitPickable(page, [0.11, 0.79]);
 
+  // The panel has closed up around the short name, so it is met on what the preview shows.
   // A drag ACROSS the banner says "grow this one, sideways" in one gesture - the relationship
   // stops being dropdown-authored, which is the whole of step 5.
-  await pickOnCanvas(page, [0.25, 0.85], [0.36, 0.85]);
+  await pickOnCanvas(page, [0.10, 0.85], [0.20, 0.85]);
   await expect(mode).toHaveValue('grow-x');
   await expect(head).toContainText('Banner');
 
   // A drag DOWN the same rectangle changes the direction without touching the picker.
-  await pickOnCanvas(page, [0.25, 0.80], [0.25, 0.93]);
+  await pickOnCanvas(page, [0.20, 0.80], [0.20, 0.93]);
   await expect(mode).toHaveValue('grow-y');
   await expect(head).toContainText('Banner');
 
   // Clicking the panel that is already growing, with no direction, turns it off again: the
   // gesture is its own undo, so nothing here is a one-way door either.
-  await pickOnCanvas(page, [0.25, 0.85]);
+  await pickOnCanvas(page, [0.20, 0.85]);
   await expect(mode).toHaveValue('shrink');
 });
 
@@ -2138,6 +2139,8 @@ test('svg import: a hugging panel grows with its text, and what is beyond it tra
   await dropSvgMarkup(page, HUG_SVG, 'hug.svg');
   await page.locator('.wz-next').click();
   await boxGrow(page).selectOption('grow-x');
+  // The width as drawn is the floor here; the next test is the panel that closes up as well.
+  await page.getByTestId('map-svg-box-hug-t0').uncheck();
   await finishIntoNewEditor(page);
 
   const frame = editorPreview(page);
@@ -2190,6 +2193,47 @@ test('svg import: a hugging panel grows with its text, and what is beyond it tra
   expect(back.panelWidth).toBe(600);
   expect(back.logoLeft).toBe(rest.logoLeft);
   expect(back.size).toBe(rest.size);
+});
+
+test('svg import: a panel fits a short name, and the operator is told when text is small or too long', async ({ page }) => {
+  await dropSvgMarkup(page, HUG_SVG, 'hug.svg');
+  await page.locator('.wz-next').click();
+  // Both rules arrive on; the character limit is off until somebody sets one.
+  await expect(page.getByTestId('map-svg-box-hug-t0')).toBeChecked();
+  const warn = page.getByTestId('map-svg-warn');
+  await expect(warn.locator('summary')).toHaveText('Warn below 24 px');
+  await warn.locator('summary').click();
+  await expect(page.getByTestId('map-svg-max-t0')).toHaveValue('');
+  await page.getByTestId('map-svg-smallest').fill('30');
+  await page.getByTestId('map-svg-max-t0').fill('12');
+  await expect(warn.locator('summary')).toHaveText('Warn below 30 px, 1 character limit');
+  await finishIntoNewEditor(page);
+
+  const run = (value: string) =>
+    editorPreview(page).locator('#f0').evaluate((el, v) => {
+      const w = window as unknown as { update: (json: string) => void; noacgTextOverflow: () => string[]; SVG_FIT_SMALLEST: number };
+      w.update(JSON.stringify({ f0: v }));
+      const panel = document.querySelector('rect[data-noacg-el~="g0"]')!.getBoundingClientRect();
+      const scale = document.querySelector('.imported-design-art')!.getBoundingClientRect().width / 1920;
+      const at = (px: number) => Math.round(px / scale);
+      return {
+        left: at(panel.left), width: at(panel.width), after: at(panel.right - el.getBoundingClientRect().right),
+        toLogo: at(document.getElementById('Logo')!.getBoundingClientRect().left - panel.right),
+        text: el.textContent, told: w.noacgTextOverflow(), smallest: w.SVG_FIT_SMALLEST,
+      };
+    }, value);
+
+  const short = await run('Alexandra');
+  expect(short.width).toBeLessThan(600);
+  // The margin drawn before the name is kept after it, and the logo keeps its gap.
+  expect(Math.abs(short.after - 50)).toBeLessThanOrEqual(3);
+  expect(Math.abs(short.toLogo - 60)).toBeLessThanOrEqual(1);
+  expect(short).toMatchObject({ left: 140, told: [], smallest: 30 });
+
+  const long = await run('Alexandra Konstantinopolous');
+  expect(long.width).toBeGreaterThan(600);
+  expect(long).toMatchObject({ left: 140, text: 'Alexandra Konstantinopolous', told: ['f0'] });
+  expect(await run('Alexandra'), 'a short name again gives the same picture').toEqual(short);
 });
 
 // ── THE LADDER, AS THE OWNER RULED IT (2026-08-26) ────────────────────────────────────────
@@ -2356,8 +2400,10 @@ test('svg import: text stays off a decorative end-cap, and the cap travels when 
   );
   await page.locator('.wz-next').click();
   await expect(boxGrow(page)).toHaveValue('grow-xy');
-  // The cap's own behaviour is a WIDTH story, so it is pinned on the width-only rung.
+  // The cap's own behaviour is a WIDTH story, so it is pinned on the width-only rung, from the
+  // width it was drawn at.
   await boxGrow(page).selectOption('grow-x');
+  await page.getByTestId('map-svg-box-hug-t0').uncheck();
   await finishIntoNewEditor(page);
 
   const frame = editorPreview(page);

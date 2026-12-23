@@ -50,7 +50,7 @@ import type { LibraryIo, MadeGraphic, WalkMemory } from '../shell/walkState';
 import { PREFIX } from '../../../templates/importedDesign/shared';
 import { fillFromReading, type TypeReading } from './typeReading';
 import { artOf, carryKeys, carryTitles, matchReimport, parseHtml, renameFields, runsOldCountdown, sourceKey, type ReimportItem } from '../../../templates/importedDesign/reimport';
-import { withLayoutLines } from '../../../templates/importedDesign/svg';
+import { withLayoutLines, withSmallestText } from '../../../templates/importedDesign/svg';
 import { readLayoutLines } from '../../../templates/importedDesign/svgLayout';
 
 /**
@@ -117,6 +117,9 @@ export interface SvgImportDraft {
    *  size (plan §3)? Off is the graphic that declares a STAGE, which is every board and
    *  every scorebug; on is the lower third whose banner is as wide as the name on it. */
   svgStretch: SvgStretchDraft;
+  /** The smallest text not warned about, in px of a 1080 picture (`DesignSvg.smallest`). Absent =
+   *  the runtime's own 24. */
+  svgSmallest?: number;
   /** TEXT BOXES THE AUTHOR DREW on the preview with "Set text box", in fractions of the artwork
    *  (assets/svgAreas.ts). Only the ones a row or a growth rule still names reach the graphic. */
   svgAreas?: SvgArea[];
@@ -263,6 +266,9 @@ export interface SvgFieldDraft {
   /** THE BOX THE AUTHOR SET for this line with "Set text box": a shape's or a drawn area's
    *  candidate id. Absent = the box the geometry finds, as before. */
   box?: string;
+  /** THE MOST CHARACTERS the operator should type here; a longer value is warned about, never cut.
+   *  Absent = no limit. */
+  max?: number;
 }
 
 /**
@@ -717,6 +723,9 @@ export interface SvgStretchDraft {
    * whose paper and stub are one picture. Absent = what travels is the follower list, as before.
    */
   cuts?: Record<string, number>;
+  /** THE BOXES THAT FIT THEIR TEXT: a widening box named here closes up for a shorter value too
+   *  (`DesignSvgGrowth.hug`). The measured proposal names every box it grows. */
+  hug?: string[];
 }
 
 /** Does this marker still name something in the file? A follower the reader declared and then
@@ -833,6 +842,7 @@ function svgGrowthOptions(draft: SvgImportDraft): DesignSvgGrowth[] | undefined 
         axis,
         ...(cap != null ? { cap } : {}),
         ...(cut != null ? { cut } : carries ? followers : {}),
+        ...(axis === 'x' && cut == null && draft.svgStretch.hug?.includes(shape.id) ? { hug: true as const } : {}),
       });
     }
   }
@@ -1888,7 +1898,7 @@ type SvgClearPatch = SvgSlice & Required<Pick<DraftPatch, 'name' | 'category' | 
  *  none of the three can keep a stale one. Fresh arrays on every call, so no two drafts share
  *  one. */
 export function emptySvgSlice(): SvgSlice {
-  return { designSvg: null, svgFields: [], svgImages: [], svgOutlines: [], svgBehaviour: null, svgExtras: [], svgStretch: { on: false, shapeId: null }, svgFonts: [] };
+  return { designSvg: null, svgFields: [], svgImages: [], svgOutlines: [], svgBehaviour: null, svgExtras: [], svgStretch: { on: false, shapeId: null }, svgSmallest: undefined, svgFonts: [] };
 }
 
 /**
@@ -2137,6 +2147,7 @@ export function svgDesignOptions(draft: SvgImportDraft): DesignSvg | undefined {
         ...(f.align ? { align: f.align } : {}),
         ...(f.keepNudge ? { nudge: true } : {}),
         ...(f.oneLine ? { oneLine: true } : {}),
+        ...(f.max ? { max: f.max } : {}),
         ...(f.box && svgBoxExists(draft, f.box) ? { box: f.box } : {}),
       })),
     images: draft.svgImages
@@ -2156,6 +2167,7 @@ export function svgDesignOptions(draft: SvgImportDraft): DesignSvg | undefined {
     // A growth rule travels only when it is both ON and pointed at a shape that still exists:
     // a half-answered picker must never become a graphic that resizes at random.
     growth: svgGrowthOptions(draft),
+    ...(draft.svgSmallest != null ? { smallest: draft.svgSmallest } : {}),
     areas: svgAreasOptions(draft),
     fonts: draft.svgFonts.map((f) => ({
       family: f.family,
@@ -2552,6 +2564,7 @@ export function svgReimported(prior: { template: SpxTemplate; baseline?: SpxTemp
     if (js) template = { ...template, js };
     else unresolved.push(...said.map((l) => ({ kind: 'key' as const, label: titleOf(l.el) })));
   }
+  template = { ...template, js: withSmallestText(template.js, prior.template, template.resolution) };
   template = carryTitles(template, prior.template, prior.baseline, match.matched);
   // A key is named by what the reader knows it as: the field's title, else the designer's
   // nearest named group, never a selector.

@@ -49,7 +49,7 @@ for (const [name, value] of Object.entries(TOKENS)) FIT = FIT.split(`__${name}__
 assert.equal(/__[A-Z][A-Z0-9_]*__/.exec(FIT), null, 'every runtime token is filled');
 
 // What runs the fit on its own: at load, when a face lands, and when a hidden graphic comes back.
-const BOOT = readFileSync(root('src/templates/importedDesign/runtime/svgFitBoot.js'), 'utf8').split('__PREFIX__').join(TOKENS.PREFIX);
+const BOOT = readFileSync(root('src/templates/importedDesign/runtime/svgFitBoot.js'), 'utf8').split('__PREFIX__').join(TOKENS.PREFIX).split('__SVG_FIT_SMALLEST__').join('24');
 
 const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const PAGE = `<!doctype html><html><head><style>

@@ -299,7 +299,7 @@ export default tseslint.config(
   {
     files: ['src/templates/importedDesign/runtime/svgFitBoot.js'],
     languageOptions: {
-      globals: { fitSvgText: 'readonly', noacgCrawlOwed: 'readonly', noacgRepaintData: 'readonly', refitSvgText: 'readonly', svgFitDue: 'readonly' },
+      globals: { fitSvgText: 'readonly', noacgCrawlOwed: 'readonly', noacgRepaintData: 'readonly', refitSvgText: 'readonly', svgFitDue: 'readonly', __SVG_FIT_SMALLEST__: 'readonly', SVG_FIT_SMALLEST: 'writable' },
     },
   },
   {
@@ -327,6 +327,7 @@ export default tseslint.config(
         svgHardLines: 'readonly',
         svgFitWidths: 'readonly',
         svgFrameScale: 'readonly',
+        svgClipRect: 'readonly',
         // The box an author set for a line, and the drawn-thing search that skips drawn boxes.
         svgSaidBox: 'readonly',
         svgArtRoot: 'readonly',

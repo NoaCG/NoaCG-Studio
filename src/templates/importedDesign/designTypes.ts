@@ -69,6 +69,9 @@ export interface DesignSvg {
    * and that every other measurement skips. Absent = none, the bytes every import emitted before.
    */
   areas?: SvgArea[];
+  /** THE SMALLEST TEXT that is not reported as too long, in px of a 1080 picture. Absent = 24
+   *  (`SVG_SMALLEST_TEXT`); 0 = never reported for its size. */
+  smallest?: number;
   /** @deprecated The hug's original one-rectangle form; read through `layoutRules`. */
   stretch?: DesignSvgStretch;
 }
@@ -127,6 +130,12 @@ export interface DesignSvgGrowth {
    * layers - a ticket whose paper and stub are one picture. Absent = followers as before.
    */
   cut?: number;
+  /**
+   * THE PANEL FITS ITS TEXT, sideways rules only: a shorter value closes it up as a longer one
+   * widens it (owner, 2026-12-23, for imported lower thirds). Absent = never narrower than drawn,
+   * which is every rule from before this. Without effect on a rule with a cut.
+   */
+  hug?: true;
 }
 
 /** One declared follower of a growth rule. */
@@ -489,6 +498,9 @@ export interface DesignSvgField {
    * it counts this line and no other box's. Absent = found by geometry, as every import before.
    */
   box?: string;
+  /** THE MOST CHARACTERS this field should hold. A longer value is reported as too long and still
+   *  shown whole. Absent = no limit. */
+  max?: number;
 }
 
 /** A declared block alignment: which edge a longer value fills from, and where a wrapped block

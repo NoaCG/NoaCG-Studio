@@ -3,6 +3,8 @@
 // which is what a lower third wants (a board wants the opposite, and simply has no such
 // function). Everything drawn PAST the panel's right edge travels with it, and the growth stops
 // at the frame's safe margin - past that, the text fit shrinks whatever is still over.
+// A row marked `hug` also closes the panel up around a SHORTER value, with the margin the design
+// keeps beside its text; what is drawn right beside the panel comes with its edge.
 // Remove this block and the graphic becomes a fixed one.
 //
 // One limit worth knowing: a follower travels by its transform ATTRIBUTE, and a CSS transform
@@ -172,6 +174,8 @@ function svgGrowDir(rule, el, frame) {
     // exactly for the lines whose room is the box's own inside (measureSvgRoom), and a PENNED
     // line is bounded by a neighbour rather than by the panel, so it votes for neither.
     var lines = svgLinesInside(rule, el);
+    // A line holding nothing has no place of its own to read, and still says which way it was set.
+    if (!lines.length) lines = svgBlankLines(el);
     if (!lines.length) return 1;
     for (var i = 0; i < lines.length; i++) {
       var a = svgFitAlign[lines[i].id];
@@ -362,6 +366,9 @@ function svgSlopeBox(o, el, filled) {
  *  bound LINES restore too: a wrapped block was lifted (or pushed) to keep the stack against
  *  the edge the panel is anchored to, and that travel is undone here like any other. */
 function svgLayoutRest() {
+  svgGrowPushes = [];
+  svgGrowTravel = [];
+  svgGrowStretch = [];
   for (var i = 0; i < NOACG_LAYOUT.rules.length; i++) {
     var rule = NOACG_LAYOUT.rules[i];
     var rest = svgGrowRest[i];
@@ -661,6 +668,14 @@ function svgLinesInside(rule, el) {
   return out;
 }
 
+// WHAT HAS GROWN THIS PASS, and by how much: what a layer drawn past more than one panel needs to
+// know (svgPushed).
+var svgGrowPushes = [];
+// What each layer has travelled this pass, by reason, so one move never writes over another (svgTravel).
+var svgGrowTravel = [];
+// How much each shape shared by plates that fit their text has been stretched this pass (svgStretchShared).
+var svgGrowStretch = [];
+
 function growSvgLayout() {
   svgLayoutRest();
   // WHO TRAVELS, AND WHICH LINES ARE INSIDE - read for EVERY rule while the artwork is still at
@@ -678,12 +693,10 @@ function growSvgLayout() {
   // Small on a straight panel and not on a tilted one, and either way it is the one thing this
   // module may not do.
   svgOfferHeights();
-  for (var r = 0; r < NOACG_LAYOUT.rules.length; r++) growOneRule(NOACG_LAYOUT.rules[r], r);
-  // A chip a widening panel has just moved keeps that move when it makes way upwards or down.
-  for (var h = 0; h < svgGrowRest.length; h++) {
-    var chips = (svgGrowRest[h] && svgGrowRest[h].chips) || [];
-    for (var c = 0; c < chips.length; c++) chips[c].base = chips[c].el.getAttribute('transform');
-  }
+  // WHAT CLOSES UP GOES FIRST, so a plate beside a short one widens into the room that leaves.
+  var needs = NOACG_LAYOUT.rules.map(svgGrowNeed);
+  for (var r = 0; r < needs.length; r++) if (needs[r] < 0) growOneRule(NOACG_LAYOUT.rules[r], r, needs[r]);
+  for (var w = 0; w < needs.length; w++) if (needs[w] !== null && needs[w] >= 0) growOneRule(NOACG_LAYOUT.rules[w], w, needs[w]);
 }
 
 /** What stops each panel on a slope, read once at rest so the offer and the apply spend the same
@@ -707,6 +720,8 @@ function svgRestOneRule(rule, index) {
   if (!panel || !rest) return;
   var art0 = document.querySelector('.__PREFIX__-art');
   var box = panel.getBoundingClientRect();
+  // The edge each side of the panel is drawn at (svgPushed), left and top read outwards as negative.
+  rest.edges = rule.axis === 'y' ? { '1': box.bottom, '-1': -box.top } : { '1': box.right, '-1': -box.left };
   rest.cuts = [];
   // A CUT LINE answers who travels by itself: everything right of it, and what is drawn across it
   // is split there. It always widens rightwards, from the line.
@@ -714,6 +729,7 @@ function svgRestOneRule(rule, index) {
   var cutX = svgCutX(rule);
   if (cutX != null && art0) {
     rest.cutX = cutX;
+    rest.edges = { '1': cutX, '-1': -cutX };
     rest.texts = svgLinesInside(rule, panel);
     rest.textBase = [];
     for (var ct = 0; ct < rest.texts.length; ct++) {
@@ -836,7 +852,7 @@ function svgRestOneRule(rule, index) {
   for (var t = 0; t < rest.texts.length; t++) {
     rest.textBase.push({ el: rest.texts[t], base: rest.texts[t].getAttribute('transform') });
   }
-  if (rule.axis !== 'y') return;
+  if (rule.axis !== 'y') { if (rule.hug) svgRestHug(rule, panel, rest, box); return; }
   // A LINE ON A TILE THAT RUNS THE PANEL'S WHOLE HEIGHT is beside the panel's own stack, not in it
   // (#3812), so the lines of each tile are a stack of their own.
   rest.stackBox = [];
@@ -844,6 +860,186 @@ function svgRestOneRule(rule, index) {
     rest.stackBox.push(svgBoxedApart({ axis: 'x' }, panel, rest.texts[b]) ? svgFitPanelOf[rest.texts[b].id] : panel);
   }
   svgRestChips(rule, panel, rest);
+}
+
+/** WHAT A PANEL THAT CLOSES UP MAY DO, read once at rest: which layers its edge carries, and how
+ *  far that edge may come in.
+ *
+ *  Every plate of a stack fits its own text, so an edge carries only what is drawn BESIDE it: on the
+ *  panel's rows, or on the rows of a layer that travels (a tab beside a tall logo plate). A plate in
+ *  the row below keeps its place. Growing, all of those make way. Closing up, only the ones no
+ *  further off than the panel is tall come in with it (`beside`): a clock in the far corner stays.
+ *  A list the author declared travels whole. */
+function svgRestHug(rule, panel, rest, box) {
+  var declared = rule.followers && rule.followers.length;
+  var on = { '1': [box], '-1': [box] };
+  var edge = { '1': box.right, '-1': box.left };
+  var left = rest.followers.map(function (f) {
+    return { f: f, r: svgDrawnRect(f.el, false), side: rest.dir || f.side || 1 };
+  });
+  rest.followers = [];
+  for (var again = true; again;) {
+    again = false;
+    for (var i = 0; i < left.length; i++) {
+      var c = left[i];
+      if (c.f.mode === 'grow' || declared || svgOnRowsOf(c.r, on[c.side], c.side)) {
+        // Taken in the order drawn outwards or not, a near one is asked again below.
+        rest.followers.push(c.f);
+        on[c.side].push(c.r);
+        c.f.box = c.r;
+        left.splice(i--, 1);
+        again = true;
+      }
+    }
+  }
+  for (again = true; again;) {
+    again = false;
+    for (var j = 0; j < rest.followers.length; j++) {
+      var f = rest.followers[j];
+      if (f.beside || f.mode === 'grow') continue;
+      var side = rest.dir || f.side || 1;
+      if (!declared && (side > 0 ? f.box.left - edge[side] : edge[side] - f.box.right) > box.height) continue;
+      f.beside = again = true;
+      edge[side] = side > 0 ? Math.max(edge[side], f.box.right) : Math.min(edge[side], f.box.left);
+    }
+  }
+  svgCollectEdging(rule, panel, rest, box);
+  rest.hugRoom = svgHugRoom(rule, panel, rest, box);
+}
+
+/** How near a shape above or below a panel still belongs to it, in screen px. */
+var SVG_EDGING = 3;
+
+/** A LINE DRAWN ALONG THE PANEL'S TOP OR BOTTOM, touching it from the outside and as wide as it, is
+ *  the panel's own as much as a rail inside it is (svgCollectSpanners): it is made longer and shorter
+ *  with it. A plate of its own is not, however thin. */
+function svgCollectEdging(rule, panel, rest, box) {
+  var shapes = document.querySelectorAll('.__PREFIX__-art ' + SVG_DRAWN_RECT + ', .__PREFIX__-art path, .__PREFIX__-art polygon');
+  for (var i = 0; i < shapes.length; i++) {
+    var el = shapes[i];
+    if (el === panel || !svgCanGrow(rule, el) || svgTravelsWith(rest, el) || svgHugsItself(el)) continue;
+    var r = el.getBoundingClientRect();
+    if (!(r.height > 0) || r.height > box.height / 4 || !svgTouches(r, box)) continue;
+    if (Math.abs(r.left - box.left) > 2 || Math.abs(r.right - box.right) > 2) continue;
+    rest.followers.push({ el: el, base: svgGrowBase(rule, el, rest.dir), mode: 'grow' });
+  }
+}
+
+/** Is this box just above or just below the panel, on its columns? */
+function svgTouches(r, box) {
+  if (r.right < box.left + 1 || r.left > box.right - 1) return false;
+  return (r.bottom <= box.top + 1 && r.bottom >= box.top - SVG_EDGING) || (r.top >= box.bottom - 1 && r.top <= box.bottom + SVG_EDGING);
+}
+
+/** Does this box share a row with one of `list` that starts nearer the panel? */
+function svgOnRowsOf(r, list, side) {
+  for (var i = 0; i < list.length; i++) {
+    var b = list[i];
+    if (r.top < b.bottom - 1 && r.bottom > b.top + 1 && (side > 0 ? r.left >= b.left - 1 : r.right <= b.right + 1)) return true;
+  }
+  return false;
+}
+
+/** Is the panel shown through a mask, or a clip that ends where it does? Its edge is then the
+ *  mask's, and closing up would cut a soft or a rounded end off square. */
+function svgShownThrough(panel, box) {
+  for (var a = panel; a && a.getAttribute && !a.classList.contains('__PREFIX__-art'); a = a.parentNode) {
+    if (a.getAttribute('mask') || (a.style && a.style.mask)) return true;
+    var clip = svgClipRect(a);
+    if (clip && (clip.right < box.right + 2 || clip.left > box.left - 2)) return true;
+  }
+  return false;
+}
+
+/** Does this line sit on a panel that fits its own text, or is this that panel? Its rule moves it. */
+function svgHugsItself(o) {
+  for (var i = 0; i < NOACG_LAYOUT.rules.length; i++) {
+    if (!NOACG_LAYOUT.rules[i].hug) continue;
+    var el = svgLayoutEl(NOACG_LAYOUT.rules[i].el);
+    if (el && (el === o || svgFitPanelOf[o.id] === el)) return true;
+  }
+  return false;
+}
+
+/** How far the panel's edge may come in, in screen px: never past anything else drawn in it (an icon,
+ *  words that are not a field), never to a panel narrower than 1.6 of its height, never so far that
+ *  what comes with the edge meets something that stays, and not at all for a cut, a turned or a
+ *  masked panel, one a picture or a line is drawn right across, or one whose points have no straight
+ *  run to give up. */
+function svgHugRoom(rule, panel, rest, box) {
+  var m = panel.getScreenCTM ? panel.getScreenCTM() : null;
+  if (!m || rule.cut != null || Math.abs(m.b) > Math.abs(m.a) * 0.001 || !(m.a > 0) || svgShownThrough(panel, box)) return 0;
+  var most = Math.min(box.width - 1.6 * box.height, svgStraightRun(panel) * m.a);
+  // What is made shorter with the panel has a straight run of its own to give, or none.
+  for (var s = 0; s < rest.followers.length; s++) {
+    if (rest.followers[s].mode === 'grow') most = Math.min(most, svgStraightRun(rest.followers[s].el) * svgUserScale(rest.followers[s].el));
+  }
+  var fromRight = Infinity;
+  var fromLeft = Infinity;
+  var drawn = document.querySelectorAll('.__PREFIX__-art text, .__PREFIX__-art image, .__PREFIX__-art use, .__PREFIX__-art ' +
+    SVG_DRAWN_RECT + ', .__PREFIX__-art path, .__PREFIX__-art polygon, .__PREFIX__-art polyline, .__PREFIX__-art line, .__PREFIX__-art ellipse, .__PREFIX__-art circle');
+  for (var i = 0; i < drawn.length; i++) {
+    var o = drawn[i];
+    if (o === panel || rest.texts.indexOf(o) >= 0 || svgTravelsWith(rest, o)) continue;
+    var r = svgDrawnRect(o, true);
+    if (!(r.width > 0 || r.height > 0)) continue;
+    for (var f = 0; !svgHugsItself(o) && f < rest.followers.length; f++) {
+      var g = rest.followers[f];
+      if (!g.beside || r.bottom < g.box.top + 1 || r.top > g.box.bottom - 1) continue;
+      var out = (rest.dir || g.side || 1) > 0;
+      var gap = out ? g.box.left - r.right : r.left - g.box.right;
+      if (gap < -1) continue;
+      gap = Math.max(0, gap - Math.max(0, out ? g.box.left - box.right : box.left - g.box.right));
+      if (out) fromRight = Math.min(fromRight, gap);
+      else fromLeft = Math.min(fromLeft, gap);
+    }
+    // A tab standing on the panel's edge holds it as an icon on the panel does. Words do not: the box
+    // of a line above reaches further than its letters.
+    var tab = svgTouches(r, box) && !svgHugsItself(o) && (o.tagName || '').toLowerCase() !== 'text';
+    if (!tab && (r.bottom < box.top + 1 || r.top > box.bottom - 1)) continue;
+    if (r.right < box.left + 1 || r.left > box.right - 1) continue;
+    if (r.left <= box.left + 1 && r.right >= box.right - 1) {
+      // Wider than the panel it is a backplate, or a band across. From edge to edge it is the panel's
+      // own, and one that cannot be made narrower (a picture, a rule) keeps the panel as drawn.
+      if (r.left >= box.left - 2 && r.right <= box.right + 2) return 0;
+      continue;
+    }
+    // It keeps the margin it was drawn with on its other side, up to half the panel's height.
+    fromRight = Math.min(fromRight, box.right - r.right - Math.max(0, Math.min(r.left - box.left, box.height / 2)));
+    fromLeft = Math.min(fromLeft, r.left - box.left - Math.max(0, Math.min(box.right - r.right, box.height / 2)));
+  }
+  var free = rest.dir === 0 ? 2 * Math.min(fromRight, fromLeft) : rest.dir < 0 ? fromLeft : fromRight;
+  return Math.max(0, Math.min(most, free));
+}
+
+/** The straight run across a drawn shape's middle, in its own units: what it can lose before the
+ *  points of one end meet the other's. A rect is all run. */
+function svgStraightRun(el) {
+  var tag = (el.tagName || '').toLowerCase();
+  if (tag !== 'path' && tag !== 'polygon') return Infinity;
+  var bb = el.getBBox();
+  var mid = bb.x + bb.width / 2;
+  // The path rewritten with nothing moved: every point absolute, an arc's radii and flags dropped.
+  var points = tag === 'polygon' ? el.getAttribute('points')
+    : svgShiftPathD(el.getAttribute('d'), 'x', mid, 1, 0).replace(/A(?:[^,]*,){5}/g, 'L');
+  // A smooth curve bends by a point the path does not write: across the middle there is no run.
+  var segments = tag === 'path' ? points.match(/[A-Z][^A-Z]*/gi) || [] : [];
+  for (var s = 0, at = mid; s < segments.length; s++) {
+    var ends = segments[s].match(/-?\d+\.\d+/g);
+    if (!ends) continue;
+    var to = parseFloat(ends[ends.length - 2]);
+    if (/^[ST]/.test(segments[s]) && at > mid !== to > mid) return 0;
+    at = to;
+  }
+  var nums = String(points).match(/-?(?:\d*\.\d+|\d+)(?:e[-+]?\d+)?/gi) || [];
+  var near = bb.x;
+  var far = bb.x + bb.width;
+  for (var i = 0; i + 1 < nums.length; i += 2) {
+    var x = parseFloat(nums[i]);
+    if (x > mid) far = Math.min(far, x);
+    else near = Math.max(near, x);
+  }
+  return Math.max(0, far - near);
 }
 
 /** THE CHIPS IN A STACK'S WAY (#3812): a word on a small box of its own, drawn over or under the
@@ -908,23 +1104,23 @@ function svgRunsUpright(el) {
   return !!m && Math.abs(m.b) > Math.abs(m.a);
 }
 
-function growOneRule(rule, index) {
+/** What one sideways rule's text asks of its panel, in screen px: null where it asks nothing. */
+function svgGrowNeed(rule, index) {
   var panel = svgLayoutEl(rule.el);
-  if (!panel) return;
-  var art = document.querySelector('.__PREFIX__-art');
-  if (!art) return;
   var rest = svgGrowRest[index];
-  if (!rest) return;
-  var svgPanelTexts = rest.texts;
   // A DOWNWARD rule grows AFTER the fit, from the height the settled block actually needed
   // (growSvgHeights). All this pass owes it is who travels and which lines are inside.
-  if (rule.axis === 'y') return;
+  if (!panel || !rest || rule.axis === 'y') return null;
+  var svgPanelTexts = rest.texts;
 
   // THE DEFICIT: how far past the ROOM THE PANEL ALREADY OFFERS the widest line now runs, in
   // screen px. Measured against the room and not against the drawn text, or a banner would
   // start growing at the 403rd pixel of a name drawn 402px wide inside 1040px of panel - which
   // is the growth being spent before any of the design's own space is.
-  var need = 0;
+  //
+  // A panel that HUGS starts from nothing instead, so the widest line may answer with room to spare;
+  // a line that has no say in the width (the skips below) keeps the panel at least as drawn.
+  var need = rule.hug ? -Infinity : 0;
   for (var i = 0; i < svgPanelTexts.length; i++) {
     var el = svgPanelTexts[i];
     if (svgFitWidths[el.id] == null) measureSvgBudgets();
@@ -933,15 +1129,15 @@ function growOneRule(rule, index) {
     // not fired, or in a document that is not on screen (svgFitLaidOut). It asks the panel for
     // nothing: whatever it needs cannot be known yet, and it will be measured, and the panel
     // grown, on the pass that can see it.
-    if (svgFitRoom[el.id] == null) continue;
+    if (svgFitRoom[el.id] == null) { need = Math.max(need, 0); continue; }
     // A PENNED line is bounded by whatever is drawn beside it, not by the panel, so widening
     // the panel gives it nothing and it may not ask for any. Its own room already stops it
     // short of its neighbour; the fit answers the rest. The one exception is an end-anchored
     // line penned on its left alone (room.widens): the panel grows rightwards for a penned line
     // (svgGrowDir), its anchor travels with that edge, and the neighbour stays.
-    if (svgFitRoom[el.id].penned && !svgFitRoom[el.id].widens) continue;
+    if (svgFitRoom[el.id].penned && !svgFitRoom[el.id].widens) { need = Math.max(need, 0); continue; }
     // Nor does a wider panel give a line that runs down or up the screen any length.
-    if (svgRunsUpright(el)) continue;
+    if (svgRunsUpright(el)) { need = Math.max(need, 0); continue; }
     // EVERY TRACE OF THE LAST PASS COMES OFF FIRST, or the measurement compounds - the same rule
     // measureSvgBudgets keeps. A line left squeezed from a floored value answers
     // getComputedTextLength with the TEXTLENGTH it was given, so a short value arriving after a
@@ -964,7 +1160,26 @@ function growOneRule(rule, index) {
     var over = (widest - svgFitRoom[el.id].width) * svgUserScale(el);
     if (over > need) need = over;
   }
-  if (!(need > 0)) return;
+  if (!rule.hug) return need > 0 ? need : null;
+  // No line spoke. A panel whose words are all blank closes as far as it may, so clearing a field
+  // never opens its plate; any other keeps the width it was drawn at.
+  if (need === -Infinity) return svgBlankLines(panel).length ? -rest.hugRoom - 1 : 0;
+  return need;
+}
+
+/** The lines measured in this panel at rest that hold nothing now. */
+function svgBlankLines(panel) {
+  return svgFitNodes().filter(function (line) {
+    return svgFitPanelOf[line.id] === panel && !svgFitValue(line).trim();
+  });
+}
+
+function growOneRule(rule, index, need) {
+  var panel = svgLayoutEl(rule.el);
+  var art = document.querySelector('.__PREFIX__-art');
+  if (!art) return;
+  var rest = svgGrowRest[index];
+  var svgPanelTexts = rest.texts;
 
   // THE CAP: GROWTH IS SYMMETRICAL, and nothing may outgrow the screen (owner, 2026-08-26).
   // The margin the designer left on the side the panel is ANCHORED to is mirrored onto the side
@@ -975,7 +1190,9 @@ function growOneRule(rule, index) {
   // is what fitSvgText() answers by shrinking.
   var frame = art.getBoundingClientRect();
   var grant = Math.min(need, svgGrowRoom(rule, panel, frame, rest.dir, rest));
-  if (!(grant > 0)) return;
+  // CLOSING UP is the same step backwards, a pixel short so the text it is measured by never wraps.
+  if (need < 0) grant = Math.min(0, Math.max(need + 1, -rest.hugRoom));
+  if (!grant && !rule.hug) return;
 
   svgApplyGrowth(rule, panel, rest, grant);
   for (var k = 0; k < svgPanelTexts.length; k++) {
@@ -1035,7 +1252,11 @@ function svgCanGrow(rule, el) {
 
 function svgApplyGrowth(rule, el, rest, grant) {
   var dir = rest.dir == null ? 1 : rest.dir;
-  svgGrowElBy(rule, el, svgGrowBase(rule, el, dir), dir, grant / svgUserScale(el));
+  if (grant) svgGrowElBy(rule, el, svgGrowBase(rule, el, dir), dir, grant / svgUserScale(el));
+  // A panel widening from its MIDDLE spends half the grant on each side, so a layer drawn past one
+  // edge travels by half, on ITS OWN side - never on the rule's, which is zero here and would leave
+  // every follower standing where the panel used to end.
+  svgGrowPushes.push({ el: el, rest: rest, dir: dir, axis: rule.axis === 'y' ? 'y' : 'x', step: dir === 0 ? grant / 2 : grant });
   for (var c = 0; c < (rest.cuts || []).length; c++) svgCutApply(rest.cuts[c], rest.cutX, grant, dir);
   // A CUT WIDENING FROM ITS MIDDLE moves the left half too, so the box's own lines go with the
   // edge they fill from: a line set from the left travels left by half, one set from the right
@@ -1052,23 +1273,63 @@ function svgApplyGrowth(rule, el, rest, grant) {
   }
   for (var j = 0; j < rest.followers.length; j++) {
     var f = rest.followers[j];
-    // A panel widening from its MIDDLE spends half the grant on each side, so a layer past one
-    // edge travels by half, on its own side. A layer that STRETCHES with the panel takes the
-    // whole grant either way - it is the same shape change the panel made.
+    if (f.mode === 'grow' && rule.hug && rule.axis !== 'y') { svgStretchShared(rule, f, dir, grant); continue; }
+    if (!grant && f.mode === 'grow') continue;
+    // A layer that STRETCHES with the panel takes the whole grant whichever way it grew - it is the
+    // same shape change the panel made.
     if (f.mode === 'grow' && svgCanGrow(rule, f.el)) {
       // A background band behind a growing block, or a rail drawn down its edge, STRETCHES by
       // the same amount instead of sliding out from under it - the WHOLE grant, because that is
       // the shape change the panel itself just made, middle-growing or not.
       svgGrowElBy(rule, f.el, svgGrowBase(rule, f.el, dir), dir, grant / svgUserScale(f.el));
     } else {
-      // A panel widening from its MIDDLE spends half the grant on each side, so a layer drawn
-      // past one edge travels by half, on ITS OWN side - never on the rule's, which is zero
-      // here and would leave every follower standing where the panel used to end.
       var side = dir === 0 ? f.side || 1 : dir;
-      var step = (dir === 0 ? grant / 2 : grant) / svgUserScale(f.el);
-      svgTravel(f.el, rule.axis === 'y' ? 'y' : 'x', side * step, f.base);
+      var axis = rule.axis === 'y' ? 'y' : 'x';
+      svgTravel(f.el, axis, (side * svgPushed(f.el, axis, side, 0)) / svgUserScale(f.el), f.base);
     }
   }
+}
+
+/** A SHAPE MADE LONGER AND SHORTER WITH PLATES THAT FIT THEIR TEXT ends where the widest of them does: a
+ *  line drawn between a name plate and a role plate belongs to both. */
+function svgStretchShared(rule, f, dir, grant) {
+  var seen = svgGrowStretch.filter(function (g) { return g.el === f.el; })[0];
+  if (seen && seen.grant >= grant) return;
+  if (!seen) svgGrowStretch.push(seen = { el: f.el });
+  seen.grant = grant;
+  svgGrowSet(f.el, f.base);
+  if (grant) svgGrowElBy(rule, f.el, svgGrowBase(rule, f.el, dir), dir, grant / svgUserScale(f.el));
+}
+
+/** HOW FAR OUT EVERYTHING THAT GREW THIS PASS HAS PUSHED A LAYER, in screen px. Past one panel that
+ *  is what the panel gained. Past two in a row (a kicker, a title, then a logo) it is both, and past
+ *  two in a stack it is as far as the one now reaching furthest, from the one that did as drawn. */
+function svgPushed(el, axis, side, depth) {
+  var by = [];
+  var moves = false;
+  var near = false;
+  var far = -Infinity;
+  for (var i = 0; i < svgGrowPushes.length; i++) {
+    var p = svgGrowPushes[i];
+    if (p.axis !== axis || p.el === el || depth > NOACG_LAYOUT.rules.length) continue;
+    for (var j = 0; j < p.rest.followers.length; j++) {
+      var f = p.rest.followers[j];
+      if (!f.el.contains(el) || f.mode === 'grow') continue;
+      if ((p.dir === 0 ? f.side || 1 : p.dir) !== side) continue;
+      // A panel too far off to bring the layer in with it still stands in its way (svgRestHug).
+      if (p.step >= 0 || f.beside) moves = true;
+      if (f.beside) near = true;
+      by.push(p);
+      far = Math.max(far, p.rest.edges[side]);
+      break;
+    }
+  }
+  var most = -Infinity;
+  for (var k = 0; k < by.length; k++) {
+    most = Math.max(most, by[k].step + svgPushed(by[k].el, axis, side, depth + 1) - (far - by[k].rest.edges[side]));
+  }
+  // Nothing brings a layer in that no panel near it carries: it is only ever pushed on.
+  return !moves ? 0 : near ? most : Math.max(0, most);
 }
 
 // ── THE CUT LINE ──────────────────────────────────────────────────────────────
@@ -1263,8 +1524,16 @@ function svgCutApply(u, cutX, grant, dir) {
  *  designer wrote on it. The one limit worth knowing is the same one a follower has: a CSS
  *  transform beats an attribute, so a layer the timeline animates in its own right stays where
  *  its animation puts it. */
-function svgTravel(el, axis, step, base) {
-  var move = axis === 'y' ? '0,' + step.toFixed(2) : step.toFixed(2) + ',0';
+function svgTravel(el, way, step, base) {
+  var at = null;
+  for (var i = 0; i < svgGrowTravel.length; i++) if (svgGrowTravel[i].el === el) at = svgGrowTravel[i];
+  if (!at) {
+    if (!step) return;
+    svgGrowTravel.push(at = { el: el, x: 0, y: 0, stack: 0 });
+  }
+  at[way] = step;
+  var down = at.y + at.stack;
+  var move = (at.x ? at.x.toFixed(2) : '0') + ',' + (down ? down.toFixed(2) : '0');
   // A BOUND LINE TRAVELS TOO, and the fit leaves a style attribute on it that the rest keeps
   // (svgSetSize), so a transform the rest took off would come back AFTER it on the next pass and
   // before it on the first: the same value serialized two ways. The transform goes back in
@@ -1426,7 +1695,7 @@ function growSvgHeights() {
       var left = svgGrowShare(svgFitRoom[own.first.id], rest.dir) * (grant - own.total * share);
       var travel = own.running + left + svgGrowShare(svgFitRoom[line.id], rest.dir) * took;
       if (!svgFitPlaced(line) && travel > 0) {
-        svgTravel(line, 'y', (rest.dir * travel) / svgUserScale(line), rest.textBase[idx].base);
+        svgTravel(line, 'stack', (rest.dir * travel) / svgUserScale(line), rest.textBase[idx].base);
       }
       own.running += took;
       reach[idx] = own.running + left;
@@ -1434,7 +1703,7 @@ function growSvgHeights() {
     for (var c = 0; c < rest.chips.length; c++) {
       var way = 0;
       for (var u = 0; u < rest.chips[c].past.length; u++) way = Math.max(way, reach[rest.chips[c].past[u]]);
-      if (way > 0) svgTravel(rest.chips[c].el, 'y', (rest.dir * way) / svgUserScale(rest.chips[c].el), rest.chips[c].base);
+      if (way > 0) svgTravel(rest.chips[c].el, 'stack', (rest.dir * way) / svgUserScale(rest.chips[c].el), rest.chips[c].base);
     }
     svgApplyGrowth(rule, el, rest, grant);
   }
