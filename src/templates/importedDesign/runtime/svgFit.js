@@ -2608,6 +2608,37 @@ function svgBlockWidth(el) {
   return widest;
 }
 
+/** PAINT A VALUE AT ONE SIZE, on as many lines as the room holds there, and say how it came out:
+ *  its widest line, whether it stands taller than the ceiling, and the most lines the
+ *  room could have held. The size search (fitSvgText) asks this of every size it tries. */
+function svgPaintAt(el, value, size, budget, ceiling, lineHeight, room, hard, oneLine) {
+  svgSetSize(el, size === svgFitSizes[el.id] ? '' : size.toFixed(2) + 'px');
+  // HOW MANY LINES THE ROOM COULD HOLD - an upper bound the measured check below prunes,
+  // never the answer on its own. A block of n lines is (n-1) line STEPS plus one line's own
+  // box, not n steps: counting it as n steps loses the last line of every block that fills
+  // its room, which is exactly the block a designer drew to fill it. The question drawn on
+  // three lines was offered two, so it shrank to fit a room it already fitted.
+  var most = oneLine ? 1 : Math.max(1, 1 + Math.floor((ceiling - size) / (size * lineHeight)));
+  // HEIGHT IS CHECKED, NOT CALCULATED, and a block that does not fit loses a LINE rather
+  // than keeping one that prints through the layer below it. A wrapped block starts at the
+  // first line's baseline and grows down, so the line count is arithmetic with an ascender
+  // and a descender in it; measuring the painted block is exact. Falling back through the
+  // counts is what guarantees the last line stays inside the shape it was drawn in - at the
+  // floor this settles on one long line, which overruns sideways where somebody can see it
+  // rather than over somebody else's artwork.
+  var tall = false;
+  for (var n = Math.max(most, hard); n >= hard; n--) {
+    svgPaintLines(el, n > 1 ? svgWrapLines(el, value, budget, n) : [value], size, lineHeight, room);
+    // THE BLOCK'S OWN HEIGHT against the room, rather than where its bottom lands. The two
+    // were the same answer while every block grew downward from its drawn line; a block that
+    // rises to stay centred (svgRise) has a bottom that no longer moves with its height, and
+    // the room it is being checked against is symmetric about the drawn line.
+    tall = ceiling > 0 && !!el.getBBox && el.getBBox().height > ceiling + 0.5;
+    if (!tall) break;
+  }
+  return { width: svgBlockWidth(el), tall: tall, most: most };
+}
+
 // THE LADDER (owner-ruled 2026-08-23): fill the panel, then wrap inside the height the design
 // already has, then shrink to the readability floor, then say so. The artwork is never
 // reshaped to make copy fit - a panel grows only where the author opted into it (stretchSvgPanel
@@ -2675,36 +2706,14 @@ function fitSvgText() {
     // be reached by anything the second can hold - condensing to 70% fills the panel the designer
     // drew, where shrinking on past it leaves the growth unspent (measured: 16px of a lower
     // third's grown banner standing empty).
+    var paintAt = function (at) { return svgPaintAt(el, value, at, budget, ceiling, lineHeight, room, hard, oneLine); };
+    var fits = function (drawn) { return drawn.width <= budget + 0.5 && !drawn.tall; };
+    var tooBig = 0;                             // the smallest size tried that did not hold the value
     for (var attempt = 0; attempt < 2; attempt++) {
       var stopAt = attempt === 0 ? floor : hardFloor;
       for (var pass = 0; pass < 8; pass++) {
-      svgSetSize(el, size === drawnSize ? '' : size.toFixed(2) + 'px');
-      // HOW MANY LINES THE ROOM COULD HOLD - an upper bound the measured check below prunes,
-      // never the answer on its own. A block of n lines is (n-1) line STEPS plus one line's own
-      // box, not n steps: counting it as n steps loses the last line of every block that fills
-      // its room, which is exactly the block a designer drew to fill it. The question drawn on
-      // three lines was offered two, so it shrank to fit a room it already fitted.
-      var maxLines = oneLine ? 1 : Math.max(1, 1 + Math.floor((ceiling - size) / (size * lineHeight)));
-      // HEIGHT IS CHECKED, NOT CALCULATED, and a block that does not fit loses a LINE rather
-      // than keeping one that prints through the layer below it. A wrapped block starts at the
-      // first line's baseline and grows down, so the line count is arithmetic with an ascender
-      // and a descender in it; measuring the painted block is exact. Falling back through the
-      // counts is what guarantees the last line stays inside the shape it was drawn in - at the
-      // floor this settles on one long line, which overruns sideways where somebody can see it
-      // rather than over somebody else's artwork.
-      var width = 0;
-      var tall = false;
-      for (var n = Math.max(maxLines, hard); n >= hard; n--) {
-        svgPaintLines(el, n > 1 ? svgWrapLines(el, value, budget, n) : [value], size, lineHeight, room);
-        width = svgBlockWidth(el);
-        // THE BLOCK'S OWN HEIGHT against the room, rather than where its bottom lands. The two
-        // were the same answer while every block grew downward from its drawn line; a block that
-        // rises to stay centred (svgRise) has a bottom that no longer moves with its height, and
-        // the room it is being checked against is symmetric about the drawn line.
-        tall = ceiling > 0 && !!el.getBBox && el.getBBox().height > ceiling + 0.5;
-        if (!tall) break;
-      }
-      if (width <= budget + 0.5 && !tall) break;
+      var set = paintAt(size);
+      if (fits(set)) break;
       // TWO FLOORS, AND THEY ANSWER DIFFERENT QUESTIONS (owner ruling, 2026-09-05).
       //
       // 55% is where the value is REPORTED as too long - the operator's warning, unchanged, and
@@ -2724,22 +2733,36 @@ function fitSvgText() {
       // stood a corpus endboard's sign-off 354px outside its plate.
       if (size <= floor + 0.01) svgFitOver[el.id] = true;
       if (size <= stopAt + 0.01) break;
-      // COULD A SMALLER SIZE STILL BUY A LINE? Counted the SAME WAY as maxLines above, or the
+      tooBig = size;
+      // COULD A SMALLER SIZE STILL BUY A LINE? Counted the SAME WAY as svgPaintAt counts, or the
       // two disagree by one and the ladder takes the width-ratio jump past the very size at
       // which the extra line would have fitted.
       var atFloor = oneLine ? 1 : Math.max(1, 1 + Math.floor((ceiling - stopAt) / (stopAt * lineHeight)));
-      var canGrowLines = atFloor > maxLines;
-      var ratio = width > budget ? budget / width : 0.94;
-      size = Math.max(stopAt, canGrowLines || tall ? size * 0.9 : size * ratio);
+      var canGrowLines = atFloor > set.most;
+      var ratio = set.width > budget ? budget / set.width : 0.94;
+      size = Math.max(stopAt, canGrowLines || set.tall ? size * 0.9 : size * ratio);
+    }
+    // THE LARGEST SIZE THAT HOLDS THE VALUE, not the first one the steps landed on (#778). They
+    // are coarse: a tenth at a time while a line may still be won, and once none can be, the ratio
+    // of the widest line, which overshoots a wrapped block because a smaller face moves words off
+    // that line as well. So the gap between the size that fitted and the last one that did not is
+    // halved until it is under a fiftieth. Where the room holds one line, a full one is exact.
+    if (tooBig && fits(set) && !(set.most < 2 && set.width > budget * 0.98)) {
+      var tried = size;
+      while (tooBig > size * 1.02) {
+        tried = (size + tooBig) / 2;
+        if (fits(paintAt(tried))) size = tried; else tooBig = tried;
+      }
+      if (tried !== size) set = paintAt(size);
     }
     // Fitted without needing the last rungs at all - much the commonest case, and untouched.
     if (!svgFitOver[el.id]) break;
     // CONDENSE, bounded by legibility (svgSqueeze). Where that is enough the block fills the room
     // the design gave it, and the ladder is done. Condensing narrows a block and cannot make it
     // shorter, so a block too tall for its operator's own lines goes straight on to spend size.
-    if (attempt === 0 && tall && hard > 1) continue;
+    if (attempt === 0 && set.tall && hard > 1) continue;
     svgSqueeze(el, budget);
-    if (svgBlockWidth(el) <= budget + 0.5 && !(tall && hard > 1)) break;
+    if (svgBlockWidth(el) <= budget + 0.5 && !(set.tall && hard > 1)) break;
     // Not enough, and the alternative to shrinking further is words standing outside the panel.
     // Take the condensing off and let the second attempt spend size instead.
     if (attempt === 0) svgUnsqueeze(el);
@@ -2752,8 +2775,8 @@ function fitSvgText() {
     svgKeepFrame(el, room);
     // SMALLER THAN ANYONE CAN READ IS TOO LONG TOO, however large the type was drawn: a value the
     // fit had to shrink below the smallest size (SVG_FIT_SMALLEST, at the end) is reported.
-    var set = parseFloat(getComputedStyle(el).fontSize);
-    if (set < drawnSize - 0.05 && svgPaintedPx(el, set) < SVG_FIT_SMALLEST - 0.05) svgFitOver[el.id] = true;
+    var type = parseFloat(getComputedStyle(el).fontSize);
+    if (type < drawnSize - 0.05 && svgPaintedPx(el, type) < SVG_FIT_SMALLEST - 0.05) svgFitOver[el.id] = true;
     el.classList.toggle('__PREFIX__-overflow', !!svgFitOver[el.id]);
   }
   if (typeof growSvgHeights === 'function') growSvgHeights();
