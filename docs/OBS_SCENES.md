@@ -44,7 +44,8 @@ to, without anyone pressing Take or Out on a cut. The rest of this guide is that
 - A scene graphic is drawn settled: it appears at rest, with no entrance, on OBS preview and program
   alike. OBS's own cut, fade or stinger carries it on and off air. A clock or a rotation inside a
   graphic keeps running.
-- Take and Out work as usual. All out leaves scene graphics as they are.
+- Take and Out work as usual. All out leaves scene graphics as they are, and
+  the button says so when you hover over it.
 - Each scene graphic is **base** or **on demand**. A base graphic belongs in the scene's ready look
   (a scorebug, a logo); an on-demand one goes up only when you take it (a lower third, a poll).
   Graphics are base until you tick **On demand in its scene** in the cue's ⋯ menu. Changing it sends
