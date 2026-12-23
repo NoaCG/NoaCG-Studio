@@ -55,9 +55,12 @@ export class Thumbnails {
     this.#window.setContentSize(width, height);
     await this.#window.loadURL(url);
     await webContents.executeJavaScript(firstPlay());
-    await later(SETTLED);
-    const picture = await webContents.capturePage();
-    return picture.isEmpty() ? null : picture.resize({ width: WIDTH, quality: 'best' }).toDataURL();
+    // Some come in later than others, and a busy computer is slower.
+    for (let left = 3; ; left -= 1) {
+      await later(SETTLED);
+      const picture = (await webContents.capturePage()).resize({ width: WIDTH, quality: 'best' });
+      if (!left || picture.toBitmap().some((byte) => byte > 0)) return picture.isEmpty() ? null : picture.toDataURL();
+    }
   }
 
   #open(width, height) {
@@ -65,7 +68,7 @@ export class Thumbnails {
     closed(own);
     const window = new BrowserWindow({
       show: false, width, height, useContentSize: true, transparent: true, frame: false, enableLargerThanScreen: true,
-      webPreferences: { session: own, offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, disableDialogs: true },
+      webPreferences: { session: own, offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, disableDialogs: true, backgroundThrottling: false },
     });
     window.webContents.setAudioMuted(true);
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -74,8 +77,9 @@ export class Thumbnails {
   }
 }
 
-/** A graphic gets no camera, no notifications and no downloads. */
+/** A graphic gets no camera, no notifications and no downloads, and nothing fetches dictionaries. */
 export function closed(own) {
+  own.setSpellCheckerEnabled(false);
   own.setPermissionRequestHandler((_contents, _permission, done) => done(false));
   own.setPermissionCheckHandler(() => false);
   own.on('will-download', (event) => event.preventDefault());

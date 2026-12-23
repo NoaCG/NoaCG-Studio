@@ -63,6 +63,21 @@ export const panelLook = (files) => `(${panel})(${JSON.stringify(LOOK)}, ${JSON.
 /** A graphic without a panel yet, because it was never checked: it still shows itself. */
 export const firstPlay = () => '(() => { if (window.creatorPlayed) return; window.creatorPlayed = true; setTimeout(() => { if (typeof play === "function") play(); }, 200); })()';
 
+/** Clicks what a graphic shows at a place, and tells whether there is anything. Its wide empty boxes
+ *  let the click through to the graphic behind. */
+function click(x, y) {
+  const shows = (element) => {
+    if (element === document.documentElement || element === document.body) return false;
+    if (element.matches('img, video, canvas, svg *') || [...element.childNodes].some((node) => node.nodeType === 3 && node.data.trim())) return true;
+    const { backgroundColor, backgroundImage, borderTopWidth } = getComputedStyle(element);
+    return backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(backgroundColor) || Number.parseFloat(borderTopWidth) > 0;
+  };
+  const on = document.elementsFromPoint(x, y).find((element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && shows(element));
+  on?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y }));
+  return Boolean(on);
+}
+export const clickAt = (x, y) => `(${click})(${Number(x)}, ${Number(y)})`;
+
 /** The size and typeface of an element, at the graphic's own size. */
 function look(selector) {
   const element = document.querySelector(selector);

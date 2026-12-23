@@ -144,8 +144,26 @@ try {
   await window.click('#strip button:has-text("Strap")');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');
-  await until(() => window.evaluate(() => [...document.querySelectorAll('#strip img')].filter((one) => one.naturalWidth > 100).length), 2);
+  // Each small picture shows something, and the first one shows all graphics.
+  await until(() => window.evaluate(() => [...document.querySelectorAll('#strip img')].filter((one) => {
+    const pen = new OffscreenCanvas(one.naturalWidth, one.naturalHeight).getContext('2d');
+    pen.drawImage(one, 0, 0);
+    return pen.getImageData(0, 0, one.naturalWidth, one.naturalHeight).data.some((byte) => byte > 0);
+  }).length), 4);
   await see('4 again');
+
+  // All together: the one in front is clicked, and its own fields come.
+  await window.click('#strip button:has-text("All together")');
+  await until(() => window.locator('#picture iframe').count(), 2);
+  const front = window.frameLocator('#picture iframe[title="Strap"]').locator('#f0');
+  await until(() => front.evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);
+  await window.waitForTimeout(1500);
+  const spot = await front.evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [(x + width - 10) / innerWidth, (y + height / 2) / innerHeight]; });
+  const picture = await window.locator('#picture').boundingBox();
+  await window.mouse.click(picture.x + picture.width * spot[0], picture.y + picture.height * spot[1]);
+  await until(() => window.textContent('#whose'), 'Strap');
+  await window.waitForSelector('#bar');
+  await see('5 together');
   assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);
   await app.close();

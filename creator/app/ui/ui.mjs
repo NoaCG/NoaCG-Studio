@@ -22,7 +22,8 @@ const PEN = 'm3 13 .7-3L11 2.7 13.3 5 6 12.3Z';
 const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
 
 let view = null;
-let shown = null; // the graphic on the picture
+let shown = null; // the graphic on the picture, or the one whose fields are shown
+let together = false; // all graphics are on the picture
 let selected = null; // { graphic, selector, text, box }
 let own = null; // a notice of this page itself
 
@@ -140,74 +141,108 @@ function drawTalk() {
 
 // ── Picture ──
 
-let frame = null; // { graphic, element, src, ready }
-let panel = null;
+const frames = new Map(); // by graphic: { element, src, origin, ready }
+const panels = new Map();
 const current = () => view?.graphics.find((one) => one.name === shown) ?? null;
 
-function show(host, was, graphic, src) {
-  if (!src) { was?.element.remove(); return null; }
-  if (was?.graphic === graphic.name && was.src === src) return was;
-  let element = was?.element;
-  if (was?.graphic !== graphic.name) {
-    was?.element.remove();
-    element = make('iframe', { title: graphic.title });
-    element.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-    element.setAttribute('allow', 'autoplay');
-    host.append(element);
+/** Keeps one frame for each wanted page. A page whose address changed loads again in its frame. */
+function keep(host, kept, wanted) {
+  for (const [name, { element }] of kept) if (!wanted.some((one) => one.name === name)) { element.remove(); kept.delete(name); }
+  for (const { name, title, origin, src } of wanted) {
+    const was = kept.get(name);
+    if (was?.src === src) continue;
+    const element = was?.element ?? make('iframe', { title });
+    if (!was) {
+      element.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+      element.setAttribute('allow', 'autoplay');
+      host.append(element);
+    }
+    element.src = src;
+    kept.set(name, { element, src, origin, ready: false });
   }
-  element.src = src;
-  return { graphic: graphic.name, element, src, origin: graphic.origin };
+}
+
+function tile(title, pictures, pressed, onclick) {
+  const button = make('button', { onclick }, make('i', {}, pictures.filter(Boolean).map((src) => make('img', { src, alt: '' }))), make('span', {}, title));
+  button.setAttribute('aria-pressed', String(pressed));
+  return button;
 }
 
 function drawPicture() {
-  const names = view.graphics.map((one) => one.name);
-  if (!names.includes(shown)) { shown = names[0] ?? null; select(null); }
+  const { graphics } = view;
+  if (!graphics.some((one) => one.name === shown)) { shown = graphics[0]?.name ?? null; select(null); }
+  if (graphics.length < 2) together = false;
   const graphic = current();
   by('empty').hidden = Boolean(graphic);
   for (const id of ['strip', 'room', 'fields']) by(id).hidden = !graphic;
-  if (fresh('strip', shown, view.graphics)) by('strip').replaceChildren(...(names.length > 1 ? view.graphics : []).map((one) => {
-    const picture = make('i');
-    if (one.thumbnail) picture.append(make('img', { src: one.thumbnail, alt: '' }));
-    const button = make('button', { onclick: () => { shown = one.name; select(null); draw(); } }, picture, make('span', {}, one.title));
-    button.setAttribute('aria-pressed', String(one.name === shown));
-    return button;
-  }));
+  if (fresh('strip', !together && shown, together, graphics)) {
+    by('strip').replaceChildren(...(graphics.length < 2 ? [] : [
+      tile('All together', graphics.map((one) => one.thumbnail), together, () => { together = true; select(null); draw(); }),
+      ...graphics.map((one) => tile(one.title, [one.thumbnail], !together && one.name === shown, () => { together = false; shown = one.name; select(null); draw(); })),
+    ]));
+  }
+  const drawn = together ? graphics : graphics.filter((one) => one === graphic);
   // The part after the question mark only makes the frame load again when files changed.
-  frame = show(by('picture'), frame, graphic, graphic && `${graphic.origin}/${encodeURIComponent(graphic.entry)}?v=${graphic.stamp}`);
-  panel = show(by('fields'), panel, graphic, graphic?.panel && `${graphic.origin}/controlpanel.html?v=${graphic.panelStamp}`);
+  keep(by('picture'), frames, drawn.map((one) => ({ ...one, src: `${one.origin}/${encodeURIComponent(one.entry)}?v=${one.stamp}` })));
+  keep(by('panels'), panels, drawn.filter((one) => one.panel).map((one) => ({ ...one, src: `${one.origin}/controlpanel.html?v=${one.panelStamp}` })));
+  for (const [name, { element }] of panels) element.classList.toggle('behind', name !== shown);
+  by('whose').hidden = !together;
+  by('whose').textContent = graphic?.title ?? '';
+  by('glass').hidden = !together;
   fit();
 }
 
 let scale = 1;
 function fit() {
-  const graphic = current();
-  if (!graphic || !frame) return;
+  const drawn = view?.graphics.filter((one) => frames.has(one.name)) ?? [];
+  if (!drawn.length) return;
+  const [full, tall] = ['width', 'height'].map((side) => Math.max(...drawn.map((one) => one[side])));
   const { clientWidth, clientHeight } = by('room');
-  scale = Math.max(0.02, Math.min(clientWidth / graphic.width, clientHeight / graphic.height));
-  const [width, height] = [graphic.width * scale, graphic.height * scale];
+  scale = Math.max(0.02, Math.min(clientWidth / full, clientHeight / tall));
+  const [width, height] = [full * scale, tall * scale];
   Object.assign(by('picture').style, { width: `${width}px`, height: `${height}px`, left: `${(clientWidth - width) / 2}px`, top: `${(clientHeight - height) / 2}px` });
-  Object.assign(frame.element.style, { width: `${graphic.width}px`, height: `${graphic.height}px`, transform: `scale(${scale})` });
-  tell({ scale });
+  drawn.forEach((one, i) => {
+    // Never moved in the page to be in front: that would load it again.
+    Object.assign(frames.get(one.name).element.style, { width: `${one.width}px`, height: `${one.height}px`, transform: `scale(${scale})`, zIndex: i });
+    tell(one.name, { scale });
+  });
   placeBar();
 }
-const tell = (message) => frame?.ready && frame.element.contentWindow?.postMessage({ noacgPreview: 1, ...message }, frame.origin);
+function tell(name, message) {
+  const frame = frames.get(name);
+  if (frame?.ready) frame.element.contentWindow?.postMessage({ noacgPreview: 1, ...message }, frame.origin);
+}
 
 // The graphic's side of this is in the preview (cli/src/preview/frame.ts).
 window.addEventListener('message', ({ source, origin, data }) => {
-  if (!frame || source !== frame.element.contentWindow || origin !== frame.origin || data?.noacgPreview !== 1) return;
-  if (data.ready) { frame.ready = true; tell({ scale, select: selected?.graphic === frame.graphic ? selected.selector : null }); if (selected?.graphic === frame.graphic) void readAbout(); }
+  const [name, frame] = [...frames].find(([, one]) => one.element.contentWindow === source) ?? [];
+  if (!frame || origin !== frame.origin || data?.noacgPreview !== 1) return;
+  if (data.ready) {
+    frame.ready = true;
+    tell(name, { scale, select: selected?.graphic === name ? selected.selector : null });
+    if (selected?.graphic === name) void readAbout();
+  }
   if (!data.seen) return;
   const now = data.seen.selected;
   if (data.acted) {
     // So that Ctrl+Z after a click on the picture is Creator's undo.
     frame.element.blur();
     window.focus();
-    select(now && { graphic: frame.graphic, selector: String(now.selector), text: String(now.text), box: now.box });
-  } else if (now && selected && now.selector === selected.selector) {
+    if (now) select({ graphic: name, selector: String(now.selector), text: String(now.text), box: now.box });
+    else if (selected?.graphic === name) select(null);
+  } else if (now && selected?.graphic === name && now.selector === selected.selector) {
     Object.assign(selected, { box: now.box, text: String(now.text) });
     nameSelected();
     placeBar();
   }
+});
+
+// Several graphics lie on top of each other, each as large as the picture. The program finds the one
+// that shows something at this place, and clicks there.
+by('glass').addEventListener('click', async ({ offsetX, offsetY }) => {
+  const name = await act('click', view.graphics.map((one) => one.name).reverse(), offsetX / scale, offsetY / scale);
+  if (!name) return select(null);
+  if (name !== shown) { shown = name; draw(); }
 });
 
 // ── Selecting and editing by hand ──
@@ -215,6 +250,7 @@ window.addEventListener('message', ({ source, origin, data }) => {
 let about = null; // what can be edited of the selected part
 function select(next) {
   const same = next && selected && next.selector === selected.selector && next.graphic === selected.graphic;
+  if (selected && selected.graphic !== next?.graphic) tell(selected.graphic, { select: null });
   selected = next;
   if (!same) about = null;
   nameSelected();
@@ -276,7 +312,7 @@ for (const [id, step] of [['smaller', -1], ['larger', 1]]) by(id).addEventListen
   about.size = pixels;
   void edit('size', pixels);
 });
-by('pointed').addEventListener('click', () => { select(null); tell({ select: null }); });
+by('pointed').addEventListener('click', () => select(null));
 
 // ── The rest ──
 
@@ -305,10 +341,12 @@ function draw() {
   by('notice').textContent = notice ?? '';
   if (!project) {
     drawProjects();
-    if (frame) { frame.element.remove(); panel?.element.remove(); frame = panel = null; }
+    keep(null, frames, []);
+    keep(null, panels, []);
     drawn.clear();
     by('talk').replaceChildren();
     shown = null;
+    together = false;
     if (selected) select(null);
     return;
   }
@@ -325,7 +363,7 @@ let project = null;
 creator.onView((next) => {
   view = next;
   // Another project: nothing of the last one stays.
-  if (project !== view.project?.id) { project = view.project?.id; shown = null; selected = null; about = null; }
+  if (project !== view.project?.id) { project = view.project?.id; shown = null; together = false; selected = null; about = null; }
   draw();
 });
 new ResizeObserver(fit).observe(by('room'));

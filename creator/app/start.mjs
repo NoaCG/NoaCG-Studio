@@ -9,7 +9,7 @@ import { noacg } from '../src/check.mjs';
 import { connect, look } from '../src/connect.mjs';
 import { Stage } from '../src/stage.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { firstPlay, measure, panelLook } from './frames.mjs';
+import { clickAt, firstPlay, measure, panelLook } from './frames.mjs';
 import { closed, Thumbnails } from './thumbnails.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -113,6 +113,10 @@ export async function start(options = {}) {
     stop: () => bench.stop(),
     undo: () => bench.undo(),
     redo: () => bench.redo(),
+    /** Clicks the first of these graphics that shows something at this place. */
+    click: async (names, x, y) => {
+      for (const name of names) if (await run(frame(name), clickAt(x, y))) return name;
+    },
     /** What can be edited of the selected element, and how it looks now. */
     about: async (graphic, selector) => ({ ...await run(frame(graphic), measure(selector)), ...await bench.about(graphic, selector) }),
     text: (graphic, selector, text) => bench.setText({ graphic, selector, text: String(text) }),
