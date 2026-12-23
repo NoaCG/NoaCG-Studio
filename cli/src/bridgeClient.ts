@@ -180,7 +180,7 @@ export interface BridgeTypeSummary {
 
 /** A spreadsheet read as one graphic's cues (src/control/sheetCues.ts GraphicSheet). */
 export type SheetCues =
-  | { ok: true; cues: Array<{ label: string; values: Record<string, string> }>; ignored: string[] }
+  | { ok: true; cues: Array<{ label: string; values: Record<string, string> }>; ignored: string[]; note?: string }
   | { ok: false; error: string };
 
 /** One bundled face (src/bridge/bridgeApi.ts BridgeFontSummary). */

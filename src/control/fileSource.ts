@@ -19,11 +19,18 @@
 // zip of XML parts, and the first sheet's cells, its shared strings and its date formats are all a
 // broadcast list needs. No spreadsheet library is added.
 //
+// A file is another program's, so it can be met at a bad moment (issue #4059). A changed file is
+// used once its size and time have stopped moving, one written all the time is used between two
+// writes, and one found empty must still be empty at the next read before it clears anything. Text
+// is decoded by what the bytes are (../model/decodeText.ts). An Excel cell holding an error, or a
+// formula saved without its result, has no value: it is named, never shown.
+//
 // Pure and Node-importable: scripts/file-source.test.mjs drives it with fake handles and a fake
 // clock.
 
 import { detectSeparator, parseDelimited } from '../model/csv.js';
-import { createSheetReader, type SheetRead, type SheetReader, type SheetReaderOptions } from './sheetSource.js';
+import { decodeText } from '../model/decodeText.js';
+import { createSheetReader, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions } from './sheetSource.js';
 
 /** The largest file read, as the server reads at most this much of a Sheet tab (api/_lib/dataTick.ts READ_BYTES). */
 export const FILE_MAX_BYTES = 1_000_000;
@@ -32,6 +39,11 @@ export const FILE_MAX_BYTES = 1_000_000;
 export const XLSX_MAX_CELLS = 500_000;
 /** The most text a workbook may unpack to: a small zip can hold a very large sheet. */
 export const XLSX_MAX_CHARS = 20_000_000;
+
+/** How long a changed file's size and time must stay the same before it is used. */
+export const FILE_SETTLE_MS = 500;
+/** How many times one read looks again at a file that keeps changing. */
+const SETTLE_LOOKS = 5;
 
 export type FileFormat = 'csv' | 'xlsx';
 
@@ -58,7 +70,6 @@ export interface FileLike {
   name: string;
   size: number;
   lastModified: number;
-  text: () => Promise<string>;
   arrayBuffer: () => Promise<ArrayBuffer>;
 }
 
@@ -179,7 +190,7 @@ const NOT_A_WORKBOOK: SheetRead = { ok: false, error: 'can’t read it as an Exc
  * A workbook's first sheet as rows of text, as a Sheet's CSV export gives them: each cell as
  * Excel shows it plainly (shared and inline strings, numbers without float noise, TRUE/FALSE,
  * dates as 2026-11-06 and times as 19:30), missing rows and cells empty, every row as wide as
- * the widest.
+ * the widest. An error, and a formula saved without its result, is empty and named in `noValue`.
  */
 export async function parseXlsx(bytes: ArrayBuffer | Uint8Array): Promise<SheetRead> {
   const JSZip = (await import('jszip')).default;
@@ -216,6 +227,7 @@ export async function parseXlsx(bytes: ArrayBuffer | Uint8Array): Promise<SheetR
   // Only cells with text are kept while reading, so a formatting-only cell far to the right or a
   // value far down cannot make the grid; its size is checked before it is built.
   const filled = new Map<number, Map<number, string>>();
+  const noValue: NoValueCell[] = [];
   let width = 0;
   let height = 0;
   let nextRow = 0;
@@ -230,12 +242,18 @@ export async function parseXlsx(bytes: ArrayBuffer | Uint8Array): Promise<SheetR
       nextCol = col + 1;
       const inner = c[2] ?? '';
       const v = /<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v>/.exec(inner)?.[1];
+      // Excel marks a formula whose real result is an empty text `str`; any other has no result.
+      const unsaved = !v?.trim() && a.t !== 'str' && a.t !== 'inlineStr' && /<(?:\w+:)?f\b/.test(inner);
+      if (a.t === 'e' || unsaved) {
+        noValue.push({ row: at, col, why: unsaved ? 'no saved result' : xmlText(v ?? '').trim() });
+        continue;
+      }
       let text: string;
       if (a.t === 'inlineStr') text = runs(/<(?:\w+:)?is\b[^>]*>([\s\S]*?)<\/(?:\w+:)?is>/.exec(inner)?.[1] ?? '');
-      else if (v === undefined) text = '';
+      else if (!v?.trim()) text = v ?? '';
       else if (a.t === 's') text = shared[Number(v)] ?? '';
       else if (a.t === 'b') text = v.trim() === '1' ? 'TRUE' : 'FALSE';
-      else if (a.t === 'str' || a.t === 'e') text = xmlText(v);
+      else if (a.t === 'str') text = xmlText(v);
       else {
         const n = Number(v);
         const f = formats[Number(a.s ?? 0)];
@@ -255,7 +273,7 @@ export async function parseXlsx(bytes: ArrayBuffer | Uint8Array): Promise<SheetR
     const cells = filled.get(at);
     rows.push(Array.from({ length: width }, (_, col) => cells?.get(col) ?? ''));
   }
-  return { ok: true, rows };
+  return { ok: true, rows, ...(noValue.length > 0 ? { noValue } : {}) };
 }
 
 // ── One read ──────────────────────────────────────────────────────────────────
@@ -282,7 +300,15 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 const TIMED_OUT = { ok: false as const, error: 'the file did not open in 10 seconds', fix: 'Reading carries on by itself.' };
 
+const NOT_NOW = { ok: false as const, error: 'can’t read the file just now', fix: 'Reading carries on by itself.' };
+const STILL_WRITTEN = { ok: false as const, error: 'the file is still being written', fix: 'Reading carries on by itself.' };
+const EMPTY_NOW = { ok: false as const, error: 'the file is empty', fix: 'If it still is at the next read, its fields clear.' };
+const CUT_LETTER = { ok: false as const, error: 'the file ends in the middle of a letter', fix: 'If this stays, save it again as CSV UTF-8.' };
+
 const errorName = (error: unknown): string => (error && typeof error === 'object' && 'name' in error ? String((error as { name: unknown }).name) : '');
+
+type FileStamp = Pick<FileLike, 'lastModified' | 'size'>;
+const unmoved = (a: FileStamp, b: FileStamp): boolean => a.lastModified === b.lastModified && a.size === b.size;
 
 /**
  * The read a file source's reader runs every 5 s. It looks the handle up (this browser's), checks
@@ -290,15 +316,21 @@ const errorName = (error: unknown): string => (error && typeof error === 'object
  * reads and parses the file only when its lastModified or size moved; otherwise it answers the
  * rows it read last, which the reader's diff turns into no write at all.
  *
+ * `once` is a single read whose answer the operator looks at (the Connect review): an empty file is
+ * then said to be empty at once, with no second read to wait for. `wait` is the clock, for the test.
+ *
  * `parses` counts the file's real reads, for the test.
  */
-export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; format: FileFormat }): {
+export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; format: FileFormat; once?: boolean; wait?: (ms: number) => Promise<void> }): {
   read: (signal: AbortSignal) => Promise<SheetRead>;
   /** Why this page cannot read the file at all (no handle here, no permission yet), or null. */
   canRead: (signal: AbortSignal) => Promise<{ error: string; fix: string } | null>;
   parses: () => number;
 } {
-  let last: { lastModified: number; size: number; rows: string[][] } | null = null;
+  const wait = o.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let last: { stamp: FileStamp; read: SheetRead } | null = null;
+  /** The last read found the file empty and has not yet believed it. */
+  let foundEmpty = false;
   let parses = 0;
   /** Why this page cannot read the file at all: no handle here, or no permission yet. */
   const access = async (): Promise<{ handle: FileHandleLike } | { error: string; fix: string }> => {
@@ -307,6 +339,32 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     const state = handle.queryPermission ? await handle.queryPermission({ mode: 'read' }).catch(() => 'prompt' as const) : 'granted';
     if (state !== 'granted') return { error: FILE_PERMISSION, fix: 'Press Allow to go on reading it.' };
     return { handle };
+  };
+  /** The file as it is now, or why it cannot be had. */
+  const look = async (handle: FileHandleLike, signal: AbortSignal): Promise<{ file: FileLike } | (SheetRead & { ok: false })> => {
+    let file: FileLike;
+    try {
+      file = await untilAborted(handle.getFile(), signal);
+    } catch (error) {
+      const name = errorName(error);
+      if (name === 'TimeoutError') return TIMED_OUT;
+      if (name === 'NotFoundError') return { ok: false, error: FILE_GONE, fix: GONE_FIX };
+      if (name === 'NotAllowedError' || name === 'SecurityError') return { ok: false, error: FILE_PERMISSION, fix: 'Press Allow to go on reading it.' };
+      // Excel holds a file while it saves it: the next read finds it again.
+      return NOT_NOW;
+    }
+    if (file.size > FILE_MAX_BYTES) return { ok: false, error: 'the file is larger than 1 MB', fix: 'Keep it under 1 MB, or move older rows to another file.' };
+    return { file };
+  };
+  /** What a settled file's bytes hold. */
+  const parse = async (bytes: ArrayBuffer): Promise<SheetRead> => {
+    parses += 1;
+    if (o.format === 'xlsx') return parseXlsx(bytes);
+    const text = decodeText(bytes);
+    if (text === null) return CUT_LETTER;
+    const doubted = text.trim() === '' && !foundEmpty && !o.once;
+    foundEmpty = doubted;
+    return doubted ? EMPTY_NOW : { ok: true, rows: parseCsvFile(text) };
   };
   const read = async (signal: AbortSignal): Promise<SheetRead> => {
     let can: Awaited<ReturnType<typeof access>>;
@@ -317,35 +375,45 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     }
     if (!('handle' in can)) return { ok: false, ...can };
     const { handle } = can;
-    let file: FileLike;
-    try {
-      file = await untilAborted(handle.getFile(), signal);
-    } catch (error) {
-      const name = errorName(error);
-      if (name === 'TimeoutError') return TIMED_OUT;
-      if (name === 'NotFoundError') return { ok: false, error: FILE_GONE, fix: GONE_FIX };
-      if (name === 'NotAllowedError' || name === 'SecurityError') return { ok: false, error: FILE_PERMISSION, fix: 'Press Allow to go on reading it.' };
-      // Excel holds a file while it saves it: the next read finds it again.
-      return { ok: false, error: 'can’t read the file just now', fix: 'Reading carries on by itself.' };
+    const found = await look(handle, signal);
+    if (!('file' in found)) return found;
+    let { file } = found;
+    if (last && unmoved(last.stamp, file)) {
+      foundEmpty = false;
+      return last.read;
     }
-    if (file.size > FILE_MAX_BYTES) return { ok: false, error: 'the file is larger than 1 MB', fix: 'Keep it under 1 MB, or move older rows to another file.' };
-    if (last && last.lastModified === file.lastModified && last.size === file.size) return { ok: true, rows: last.rows };
-    parses += 1;
-    let rows: string[][];
     try {
-      if (o.format === 'xlsx') {
-        const parsed = await untilAborted(file.arrayBuffer().then(parseXlsx), signal);
-        if (!parsed.ok) return parsed;
-        rows = parsed.rows;
-      } else {
-        rows = parseCsvFile(await untilAborted(file.text(), signal));
+      for (let looks = 1; looks <= SETTLE_LOOKS; looks += 1) {
+        await untilAborted(wait(FILE_SETTLE_MS), signal);
+        const again = await look(handle, signal);
+        if (!('file' in again)) return again;
+        const settled = unmoved(file, again.file);
+        file = again.file;
+        // Still moving: looked at once more, then taken between two writes, so a file written all
+        // the time goes on updating. Never while it is empty, which is how many writes begin.
+        if (!settled && (looks === 1 || file.size === 0)) continue;
+        let bytes: ArrayBuffer;
+        try {
+          bytes = await untilAborted(file.arrayBuffer(), signal);
+        } catch (error) {
+          if (errorName(error) === 'TimeoutError') return TIMED_OUT;
+          // Chrome refuses the bytes of a file that changed since it was looked at.
+          continue;
+        }
+        const after = await look(handle, signal);
+        if (!('file' in after)) return after;
+        if (!unmoved(file, after.file)) {
+          file = after.file;
+          continue;
+        }
+        const answer = await untilAborted(parse(bytes), signal);
+        if (answer.ok) last = { stamp: { lastModified: file.lastModified, size: file.size }, read: answer };
+        return answer;
       }
     } catch (error) {
-      if (errorName(error) === 'TimeoutError') return TIMED_OUT;
-      return { ok: false, error: 'can’t read the file just now', fix: 'Reading carries on by itself.' };
+      return errorName(error) === 'TimeoutError' ? TIMED_OUT : NOT_NOW;
     }
-    last = { lastModified: file.lastModified, size: file.size, rows };
-    return { ok: true, rows };
+    return STILL_WRITTEN;
   };
   // A check that times out is a missed read at once, as a Sheet read that times out is: the data
   // goes stale on the Sheet's clock, and this page leaves the lease to one that can open the file.
@@ -372,6 +440,6 @@ export function createFileReader(
   o: Omit<SheetReaderOptions, 'link' | 'read'> & { handle: () => Promise<FileHandleLike | null>; format: FileFormat },
 ): SheetReader & { parses: () => number } {
   const { handle, format, ...rest } = o;
-  const file = fileRead({ handle, format });
+  const file = fileRead({ handle, format, wait: (ms) => new Promise((resolve) => void o.io.setTimer(resolve, ms)) });
   return { ...createSheetReader({ ...rest, read: file.read, canRead: file.canRead }), parses: file.parses };
 }

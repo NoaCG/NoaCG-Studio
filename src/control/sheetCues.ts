@@ -17,7 +17,8 @@ export interface RowCue {
   duration?: number;
 }
 
-export type GraphicSheet = { ok: true; cues: RowCue[]; ignored: string[] } | { ok: false; error: string };
+/** `note` names the cells that had no value and were left empty (./quizSheet.ts `readSheetFile`). */
+export type GraphicSheet = { ok: true; cues: RowCue[]; ignored: string[]; note?: string } | { ok: false; error: string };
 
 /** The file's rows as cues of this graphic, or the first thing wrong with it. */
 export function readGraphicSheet(rows: readonly (readonly string[])[], template: Pick<SpxTemplate, 'fields' | 'foreign' | 'assets'>): GraphicSheet {
@@ -38,6 +39,12 @@ export function readGraphicSheet(rows: readonly (readonly string[])[], template:
   return { ok: true, cues: sheet.cues.map(({ row: _row, ...cue }) => cue), ignored: sheet.ignored };
 }
 
+/** A sheet's answer with its file's note: a refused row may be refused because of such a cell. */
+export function withNote(sheet: GraphicSheet, note: string | undefined): GraphicSheet {
+  if (!note) return sheet;
+  return sheet.ok ? { ...sheet, note } : { ...sheet, error: `${sheet.error} ${note}` };
+}
+
 /** The longest cue label a delivery takes (api/_lib/me/packageShape.ts PACKAGE_LIMITS.cueLabel). */
 const DELIVERED_LABEL_MAX = 120;
 
@@ -55,9 +62,9 @@ export async function deliveredSheetCues(template: Parameters<typeof readGraphic
   const read = await readSheetFile(file);
   if (!read.ok) return read;
   const sheet = readGraphicSheet(read.rows, template);
-  if (!sheet.ok) return sheet;
+  if (!sheet.ok) return withNote(sheet, read.note);
   if (sheet.cues.some((c) => c.duration !== undefined)) {
     return { ok: false, error: 'Duration can only be set in the studio. Leave that column out here, or import the file from the cue\'s menu in the rundown.' };
   }
-  return { ...sheet, cues: sheet.cues.map((c) => ({ ...c, label: shortLabel(c.label) })) };
+  return withNote({ ...sheet, cues: sheet.cues.map((c) => ({ ...c, label: shortLabel(c.label) })) }, read.note);
 }

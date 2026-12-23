@@ -16,6 +16,8 @@
 import type { CueAuto } from '../model/shows';
 import type { SpxTemplate } from '../model/types';
 import { AFTER_MAX_S, AFTER_MIN_S, cleanAfter } from './cueAuto';
+import { CUT_FILE, decodeText } from '../model/decodeText.js';
+import { cellNames } from './sheetSource.js';
 import { FILE_MAX_BYTES, fileFormatOf, parseCsvFile, parseXlsx, type FileLike } from './fileSource.js';
 
 /** The most cues one file adds: a show's worth, and a bound on what one write puts in the rundown. */
@@ -194,17 +196,22 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
 }
 
 /** A spreadsheet file, as much of it as a read uses. */
-export type SheetFile = Pick<FileLike, 'name' | 'size' | 'text' | 'arrayBuffer'>;
+export type SheetFile = Pick<FileLike, 'name' | 'size' | 'arrayBuffer'>;
 
-/** Read a chosen file's cells: CSV (or TSV) and .xlsx, as a file source reads them. */
-export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: string[][] } | { ok: false; error: string }> {
+/** Read a chosen file's cells: CSV (or TSV) and .xlsx, as a file source reads them. `note` names the
+ *  cells that hold an error, or a formula saved without its result: they are read as empty. */
+export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: string[][]; note?: string } | { ok: false; error: string }> {
   const format = fileFormatOf(file.name);
   if (!format) return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
   if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1_000_000} MB.` };
   try {
-    if (format === 'csv') return { ok: true, rows: parseCsvFile(await file.text()) };
-    const read = await parseXlsx(await file.arrayBuffer());
-    return read.ok ? { ok: true, rows: read.rows } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
+    const bytes = await file.arrayBuffer();
+    if (format === 'csv') {
+      const text = decodeText(bytes);
+      return text === null ? { ok: false, error: CUT_FILE } : { ok: true, rows: parseCsvFile(text) };
+    }
+    const read = await parseXlsx(bytes);
+    return read.ok ? { ok: true, rows: read.rows, ...(read.noValue ? { note: `No value in ${cellNames(read.noValue)}, left empty.` } : {}) } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
   } catch {
     // A damaged workbook part, or a file changed or removed since it was chosen.
     return { ok: false, error: 'That file could not be read. Save it again as .xlsx or CSV.' };

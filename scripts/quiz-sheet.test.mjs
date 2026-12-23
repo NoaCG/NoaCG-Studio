@@ -169,7 +169,6 @@ test('a field bound to production data is named, so the import can refuse', () =
 const asFile = (name, data) => ({
   name,
   size: typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength,
-  text: async () => (typeof data === 'string' ? data : Buffer.from(data).toString('utf8')),
   arrayBuffer: async () => (typeof data === 'string' ? new TextEncoder().encode(data).buffer : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)),
 });
 
@@ -191,9 +190,17 @@ test('files: a CSV with Excel\'s BOM and semicolons, an .xlsx, and what is refus
   const sheet = readQuizSheet(xlsx.rows, show);
   assert.deepEqual(sheet.questions, [{ row: 3, question: 'Rich & plain', answers: ['1990', '2000'], correct: 'B' }]);
 
+  // Excel's plain CSV is Windows-1252, and a file cut inside a letter is refused (issue #4059).
+  assert.deepEqual((await readSheetFile(asFile('w.csv', new Uint8Array(Buffer.from('Name\nJärvinen\n', 'latin1'))))).rows, [['Name'], ['Järvinen']]);
+  assert.match((await readSheetFile(asFile('cut.csv', new TextEncoder().encode('Miljä').slice(0, -1)))).error, /middle of a letter/);
+  // An error cell is empty and named.
+  zip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" t="e"><v>#N/A</v></c></row></sheetData></worksheet>');
+  assert.deepEqual(await readSheetFile(asFile('quiz.xlsx', await zip.generateAsync({ type: 'uint8array' }))),
+    { ok: true, rows: [['1']], note: 'No value in B1 (#N/A), left empty.' });
+
   assert.deepEqual(await readSheetFile(asFile('quiz.xls', 'x')), { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' });
   assert.equal((await readSheetFile(asFile('quiz.xlsx', 'not a zip'))).ok, false);
-  assert.deepEqual(await readSheetFile({ ...asFile('gone.csv', 'x'), text: async () => { throw new Error('NotFoundError'); } }),
+  assert.deepEqual(await readSheetFile({ ...asFile('gone.csv', 'x'), arrayBuffer: async () => { throw new Error('NotFoundError'); } }),
     { ok: false, error: 'That file could not be read. Save it again as .xlsx or CSV.' });
   assert.deepEqual(await readSheetFile({ ...asFile('big.csv', 'x'), size: 2_000_000 }), { ok: false, error: 'That file is larger than 1 MB.' });
 });

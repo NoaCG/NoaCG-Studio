@@ -1,4 +1,4 @@
-// guards: src/control/fileSource.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
+// guards: src/control/fileSource.ts, src/model/decodeText.ts, src/control/sheetSource.ts, src/model/productionData.ts, src/model/shows.ts
 //
 // A LOCAL FILE AS A SOURCE (issue #2184), run in Node against the real module with fake file
 // handles, a fake clock and lease storage.
@@ -11,14 +11,18 @@
 // parses the file only when its lastModified or size moved, so a changed file writes once and an
 // unchanged one never; a file over 1 MB is refused and writes nothing; a reload's lost permission
 // and a computer without the file each say so, keep the values, and go stale after three reads.
+//
+// And that a bad moment never reaches air (issue #4059): any usual encoding reads right, a file
+// is used once it has settled or between two writes, an emptied one clears only when it stays
+// empty, and an Excel cell without a value is named, never shown.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import JSZip from 'jszip';
 import './lib/tsResolve.mjs';
 
-const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, createFileReader, fileAsk, fileFormatOf, fileRead, parseCsvFile, parseXlsx } = await import('../src/control/fileSource.ts');
-const { offeredValues, sheetContent, SHEET_READ_MS } = await import('../src/control/sheetSource.ts');
+const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, FILE_SETTLE_MS, createFileReader, fileAsk, fileFormatOf, fileRead, parseCsvFile, parseXlsx } = await import('../src/control/fileSource.ts');
+const { cellNames, offeredValues, sheetContent, SHEET_READ_MS } = await import('../src/control/sheetSource.ts');
 const { isSourcePath, proposeMapping, sourceIdOf, sourcePrefix } = await import('../src/model/productionData.ts');
 const { fillsFields, sourceKindWord } = await import('../src/model/shows.ts');
 
@@ -73,7 +77,6 @@ function fakeHandle(name, body, { lastModified = 1, permission = 'granted' } = {
         name,
         size: h.size ?? bytes.byteLength,
         lastModified: h.lastModified,
-        text: async () => new TextDecoder().decode(bytes),
         arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       };
     },
@@ -220,7 +223,7 @@ function reader(handle, { format = 'csv', shape = 'lines', paths = ['file.f1.lin
 test('a changed lastModified yields one new revision; an unchanged file yields none and is not parsed again', async () => {
   const handle = fakeHandle('ticker.csv', 'First\nSecond\n');
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.deepEqual(r.writes, [{ file: { f1: { lines: 'First\nSecond' } } }]);
   assert.equal(r.reader.parses(), 1);
 
@@ -253,7 +256,7 @@ test('an .xlsx file is read by the same reader', async () => {
   const r = reader(handle, { format: 'xlsx' });
   // Unzipping takes real turns of the event loop, not the fake clock's.
   const unzip = () => new Promise((resolve) => setTimeout(resolve, 50));
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   await unzip();
   assert.deepEqual(r.writes, [{ file: { f1: { lines: 'Breaking' } } }]);
   handle.save(await workbook('<row r="1"><c r="A1" t="inlineStr"><is><t>Update</t></is></c></row>'));
@@ -266,7 +269,7 @@ test('an .xlsx file is read by the same reader', async () => {
 test('a file over 1 MB is refused and writes nothing; the list holds and goes stale', async () => {
   const handle = fakeHandle('big.csv', 'One\n');
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 1);
   handle.save('Two\n');
   handle.size = FILE_MAX_BYTES + 1;
@@ -287,14 +290,14 @@ test('a file over 1 MB is refused and writes nothing; the list holds and goes st
 test('after a reload Chrome wants permission again: the read says so and writes nothing until it is allowed', async () => {
   const handle = fakeHandle('ticker.csv', 'One\n', { permission: 'prompt' });
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 0);
   assert.equal(handle.opened, 0);
   assert.equal(r.status().error, FILE_PERMISSION);
   assert.equal(fileAsk(r.status().error), 'allow');
   await handle.requestPermission({ mode: 'read' });
   r.reader.poke();
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.deepEqual(r.writes, [{ file: { f1: { lines: 'One' } } }]);
   assert.equal(r.status().state, 'ok');
   r.reader.stop();
@@ -304,12 +307,12 @@ test('a computer without the file, or a file gone from its folder, says so and k
   let have = null;
   const handle = fakeHandle('ticker.csv', 'One\n');
   const r = reader(handle, { have: () => have });
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.status().error, FILE_NOT_HERE);
   assert.equal(fileAsk(r.status().error), 'choose');
   have = handle;
   r.reader.poke();
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 1);
   handle.missing = true;
   await r.clock.advance(SHEET_READ_MS);
@@ -387,12 +390,12 @@ test('a sparse workbook cannot grow into a grid past the cell limit', async () =
 test('a file read that stalls past the timeout is a missed read, and reading carries on', async () => {
   const handle = fakeHandle('ticker.csv', 'One\n');
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 1);
   // The next save's text never arrives (a disk or a sync client that hangs).
   handle.save('Two\n');
   const getFile = handle.getFile;
-  handle.getFile = async () => ({ ...(await getFile()), text: () => new Promise(() => {}) });
+  handle.getFile = async () => ({ ...(await getFile()), arrayBuffer: () => new Promise(() => {}) });
   await r.clock.advance(SHEET_READ_MS + 10_000);
   assert.equal(r.status().state, 'failing');
   assert.match(r.status().error, /did not open in 10 seconds/);
@@ -408,7 +411,7 @@ test('a file read that stalls past the timeout is a missed read, and reading car
 test('a file whose opening hangs (a network share, a cloud placeholder) goes stale and reading carries on', async () => {
   const handle = fakeHandle('ticker.csv', 'One\n');
   const r = reader(handle);
-  await r.clock.advance(0);
+  await r.clock.advance(FILE_SETTLE_MS);
   assert.equal(r.writes.length, 1);
   const getFile = handle.getFile;
   handle.getFile = () => new Promise(() => {});
@@ -431,4 +434,163 @@ test('the review reads a file once, through the reader’s own read', async () =
   const handle = fakeHandle('a.csv', 'Name,Value\nHome,2\n');
   const read = await fileRead({ handle: async () => handle, format: 'csv' }).read(signal());
   assert.deepEqual(read, { ok: true, rows: [['Name', 'Value'], ['Home', '2']] });
+});
+
+// ── A bad moment never reaches air (issue #4059) ──────────────────────────────
+
+const utf16 = (text, big = false) => {
+  const b = Buffer.from(`\uFEFF${text}`, 'utf16le');
+  return new Uint8Array(big ? b.swap16() : b);
+};
+const latin = (text) => new Uint8Array(Buffer.from(text, 'latin1'));
+
+test('a name reads right in every usual encoding, and a cut last letter writes nothing', async () => {
+  const csv = 'Name;Value\nHome;Järvinen\n';
+  for (const [from, bytes] of Object.entries({ utf8: csv, marked: `\uFEFF${csv}`, utf16le: utf16(csv), utf16be: utf16(csv, true), windows1252: latin(csv) })) {
+    const r = reader(fakeHandle('a.csv', bytes), { shape: 'values', paths: ['file.f1.values.Home'] });
+    await r.clock.advance(FILE_SETTLE_MS);
+    assert.deepEqual(r.writes, [{ file: { f1: { values: { Home: 'Järvinen' } } } }], from);
+    r.reader.stop();
+  }
+  const whole = new TextEncoder().encode('One\nMiljä');
+  const handle = fakeHandle('a.csv', whole.slice(0, -1));
+  const r = reader(handle);
+  await r.clock.advance(FILE_SETTLE_MS);
+  assert.deepEqual(r.writes, []);
+  assert.match(r.status().error, /middle of a letter/);
+  handle.save(whole);
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: 'One\nMiljä' } } }]);
+  r.reader.stop();
+});
+
+test('a file emptied and then written keeps the last value; one that stays empty clears its list', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\nTwo\n');
+  const r = reader(handle);
+  await r.clock.advance(FILE_SETTLE_MS);
+  // Emptied when the read falls, written before it is looked at again.
+  await r.clock.advance(SHEET_READ_MS - FILE_SETTLE_MS - 100);
+  handle.save('');
+  await r.clock.advance(300);
+  handle.save('Three\n');
+  await r.clock.advance(SHEET_READ_MS + 400);
+  assert.deepEqual(r.writes.slice(1), [{ file: { f1: { lines: 'Three' } } }]);
+  // Empty for a whole read, then written: held, then followed.
+  handle.save('');
+  await r.clock.advance(SHEET_READ_MS);
+  assert.equal(r.writes.length, 2);
+  assert.match(r.status().error, /the file is empty/);
+  handle.save('Four\n');
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: 'Four' } } });
+  // Still empty at the next read: the operator emptied it.
+  handle.save('');
+  await r.clock.advance(SHEET_READ_MS);
+  assert.equal(r.writes.length, 3);
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: '' } } });
+  assert.equal(r.status().state, 'empty');
+  r.reader.stop();
+});
+
+test('a half-written file waits until it has settled', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\nTwo\nThree\n');
+  const r = reader(handle);
+  await r.clock.advance(FILE_SETTLE_MS);
+  await r.clock.advance(SHEET_READ_MS - FILE_SETTLE_MS - 100);
+  handle.save('Four\n');
+  await r.clock.advance(300);
+  handle.save('Four\nFive\nSix\n');
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes.slice(1), [{ file: { f1: { lines: 'Four\nFive\nSix' } } }]);
+  r.reader.stop();
+});
+
+test('a file rewritten every 200 ms still updates, and one always caught mid-write says so', async () => {
+  const handle = fakeHandle('clock.csv', 'Tick 0\n');
+  const r = reader(handle);
+  let on = true;
+  let tick = 0;
+  const rewrite = () => {
+    if (!on) return;
+    handle.save(`Tick ${(tick += 1)}\n`);
+    r.clock.setTimer(rewrite, 200);
+  };
+  r.clock.setTimer(rewrite, 200);
+  await r.clock.advance(4 * SHEET_READ_MS);
+  assert.ok(r.writes.length >= 3, `${r.writes.length} writes`);
+  assert.equal(r.status().state, 'ok');
+  on = false;
+  await r.clock.advance(2 * SHEET_READ_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: `Tick ${tick}` } } });
+
+  // Every look finds another size: nothing half written is used, and the line says why.
+  const before = r.writes.length;
+  const getFile = handle.getFile;
+  handle.getFile = async () => {
+    handle.save(`${handle.body}x`);
+    return getFile();
+  };
+  await r.clock.advance(SHEET_READ_MS + 10_000);
+  assert.equal(r.writes.length, before);
+  assert.match(r.status().error, /still being written/);
+  r.reader.stop();
+});
+
+/** Rows of a workbook: text, numbers, and cells with no value. */
+const T = (ref, text) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
+const ERR = (ref) => `<c r="${ref}" t="e"><f>1/0</f><v>#DIV/0!</v></c>`;
+const UNSAVED = (ref, v = '') => `<c r="${ref}"><f>A1</f>${v}</c>`;
+const row = (n, ...cells) => `<row r="${n}">${cells.join('')}</row>`;
+
+test('an Excel error and a formula with no saved result have no value; a real blank is one', async () => {
+  const read = await parseXlsx(await workbook(
+    row(1, T('A1', 'Home'), ERR('B1')) + row(2, UNSAVED('A2'), UNSAVED('B2', '<v></v>'), UNSAVED('C2', '<v/>')) +
+      row(3, T('A3', 'Away'), '<c r="B3" t="str"><f>A9</f><v></v></c>', '<c r="C3"><v></v></c>') + row(4, '<c r="A4"><f>1+1</f><v>2</v></c>')));
+  assert.deepEqual(read.rows, [['Home'], [''], ['Away'], ['2']]);
+  assert.deepEqual(read.noValue.map((c) => [c.row, c.col, c.why]), [[0, 1, '#DIV/0!'], [1, 0, 'no saved result'], [1, 1, 'no saved result'], [1, 2, 'no saved result']]);
+  assert.equal(cellNames(read.noValue), 'B1 (#DIV/0!), A2 (no saved result), B2 (no saved result) and C2 (no saved result)');
+  assert.equal(cellNames([...read.noValue, { row: 9, col: 27, why: '#N/A' }]), 'B1 (#DIV/0!), A2 (no saved result), B2 (no saved result) and 2 more');
+  assert.equal(cellNames([{ row: 9, col: 27, why: '#N/A' }]), 'AB10 (#N/A)');
+});
+
+test('a cell without a value holds its field, and its list’s other rows go on updating', async () => {
+  const unzip = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const good = await workbook(row(1, T('A1', 'Home'), '<c r="B1"><v>3</v></c>') + row(2, T('A2', 'Away'), '<c r="B2"><v>1</v></c>'));
+  const handle = fakeHandle('score.xlsx', good);
+  const r = reader(handle, { format: 'xlsx', shape: 'values', paths: ['file.f1.values.Home', 'file.f1.values.Away'] });
+  const next = async (rows) => {
+    handle.save(await workbook(rows));
+    await r.clock.advance(SHEET_READ_MS);
+    await unzip();
+  };
+  await r.clock.advance(FILE_SETTLE_MS);
+  await unzip();
+  assert.equal(r.writes.length, 1);
+  await next(row(1, T('A1', 'Home'), ERR('B1')) + row(2, T('A2', 'Away'), UNSAVED('B2')));
+  assert.equal(r.writes.length, 1);
+  assert.deepEqual(r.status().problems, ['No value in B1 (#DIV/0!) and B2 (no saved result), so their fields keep what they have']);
+  // A real blank clears its field, and only its field.
+  await next(row(1, T('A1', 'Home'), ERR('B1')) + row(2, T('A2', 'Away'), '<c r="B2" t="str"><f>A9</f><v></v></c>'));
+  assert.deepEqual(r.writes.slice(1), [{ file: { f1: { values: { Away: '' } } } }]);
+  r.reader.stop();
+
+  const lines = async (rows) => {
+    const read = await parseXlsx(await workbook(rows));
+    return sheetContent('lines', read.rows, read.noValue);
+  };
+  // The row left with nothing goes, so no blank line opens in the list.
+  const some = await lines(row(1, T('A1', 'One')) + row(2, ERR('A2')) + row(3, T('A3', 'Three'), ERR('B3')));
+  assert.deepEqual(some.leaves, { lines: 'One\nThree' });
+  assert.deepEqual(some.problems, ['No value in A2 (#DIV/0!) and B3 (#DIV/0!), left empty in the list']);
+  // Nothing left at all is not an empty list.
+  const none = await lines(row(1, ERR('A1')) + row(2, ERR('A2')));
+  assert.deepEqual([none.leaves, none.empty, none.held], [{}, false, ['lines']]);
+  // An error in a column the list never reads is nothing to it.
+  const beside = await lines(row(1, T('A1', 'One'), T('B1', 'Two'), ERR('C1')));
+  assert.deepEqual([beside.leaves, beside.problems], [{ lines: 'One\tTwo' }, []]);
+  // A standings header that is lost never makes the first team the header.
+  const table = await parseXlsx(await workbook(row(1, ERR('A1'), ERR('B1')) + row(2, T('A2', 'Ajax'), '<c r="B2"><v>9</v></c>')));
+  assert.deepEqual(sheetContent('standings', table.rows, table.noValue).leaves, {});
+  assert.deepEqual(offeredValues('f1', 'standings', sheetContent('standings', table.rows, table.noValue), 'file'), []);
 });

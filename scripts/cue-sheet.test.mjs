@@ -21,7 +21,7 @@ async function load(entry) {
   return import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
 }
 const { readCueSheet, sheetFields } = await load('src/control/cueSheet.ts');
-const { deliveredSheetCues } = await load('src/control/sheetCues.ts');
+const { deliveredSheetCues, withNote } = await load('src/control/sheetCues.ts');
 
 const field = (field, title, ftype = 'textfield', more = {}) => ({ field, ftype, title, value: '', ...more });
 const guest = sheetFields({ fields: [field('f0', 'Name'), field('f1', 'Title'), field('f9', 'Seconds', 'hidden')] });
@@ -108,5 +108,8 @@ test('a delivery takes a quiz as questions and anything else by its columns, and
   assert.equal((await deliver(strap, 'Name,Duration\nAnna,')).ok, true);
   assert.match((await deliver(strap, 'Name,Duration\nAnna,8')).error, /^Duration can only be set in the studio/);
   assert.match((await deliver([], 'Name\nAnna')).error, /no fields/);
+  // What the file could not give is said with the cues, and with a refusal it may have caused.
+  assert.equal(withNote({ ok: true, cues: [], ignored: [] }, 'No value in B2.').note, 'No value in B2.');
+  assert.equal(withNote({ ok: false, error: 'Row 2 has no question.' }, 'No value in B2.').error, 'Row 2 has no question. No value in B2.');
   assert.match((await deliver(strap, 'Name\nAnna', 'show.ods')).error, /CSV or Excel/);
 });

@@ -87,7 +87,7 @@ export async function readDeliveryRundown(file: string, packages: number): Promi
 export async function cuesFromSheet(sheet: RundownSheet, graphic: string, template: SpxTemplate, bridge: BridgeClient, log: (line: string) => void): Promise<RundownCue[] | string> {
   const read = await bridge.sheetCues(template, sheet.bytes, sheet.fileName);
   if (!read.ok) return `${sheet.fileName}: ${read.error}`;
-  log(`${sheet.fileName}: ${read.cues.length} cue${read.cues.length === 1 ? '' : 's'}.${read.ignored.length ? ` Ignored column${read.ignored.length === 1 ? '' : 's'}: ${read.ignored.join(', ')}.` : ''}`);
+  log(`${sheet.fileName}: ${read.cues.length} cue${read.cues.length === 1 ? '' : 's'}.${read.ignored.length ? ` Ignored column${read.ignored.length === 1 ? '' : 's'}: ${read.ignored.join(', ')}.` : ''}${read.note ? ` ${read.note}` : ''}`);
   return read.cues.map((c) => ({ graphic, label: c.label, values: c.values }));
 }
 
