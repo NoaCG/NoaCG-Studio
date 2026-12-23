@@ -107,7 +107,7 @@ export class Own {
     return {
       given, ask,
       names: there.map(({ name, label = name }) => label),
-      first: materialNote(all, await fs.stat(path.join(project.folder, FOLDER, 'brand.md')).then(() => true, () => false)),
+      first: materialNote(all),
       note: [givenNote(there), ask && INTERVIEW].filter(Boolean).join('\n\n') || null,
     };
   }
@@ -133,7 +133,7 @@ export class Own {
   /** The rows of the table that a graphic follows, for choosing one. */
   async rows(graphic) {
     const { folder, entry } = this.bench.graphic(graphic);
-    const project = { folder: path.dirname(folder) };
+    const { project } = this.bench;
     const link = (await this.#links(project))[graphic];
     if (!link) return null;
     try {
@@ -194,19 +194,32 @@ export class Own {
   /** A table that was added before is read again. Another one gets a name of its own. */
   async #table(read, source) {
     const all = this.bench.project.sources ?? {};
-    const same = ({ sheet, label }) => (source.sheet ? sheet?.sheetId === source.sheet.sheetId && sheet?.gid === source.sheet.gid : !sheet && label?.toLowerCase() === read.name.toLowerCase());
-    const there = (await this.#tables(this.bench.project)).find(({ name }) => all[name] && same(all[name]))?.name;
+    const tables = await this.#tables(this.bench.project);
+    const named = (label) => label?.toLowerCase() === read.name.toLowerCase();
+    const same = async ({ sheet, file, label }) => {
+      if (source.sheet || sheet) return sheet?.sheetId === source.sheet?.sheetId && sheet?.gid === source.sheet?.gid;
+      if (!source.file || !file) return !source.file && !file && named(label);
+      // A file that was moved is the same one. Two with one name in two folders are not.
+      return path.relative(file, source.file) === '' || (path.basename(file).toLowerCase() === path.basename(source.file).toLowerCase() && !await fs.stat(file).catch(() => null));
+    };
+    let there = null;
+    for (const { name } of tables) if (!there && all[name] && await same(all[name])) there = name;
+    // Two with one name are told apart by their folder, or else by a number.
+    const taken = (label) => tables.some((one) => one.label.toLowerCase() === label.toLowerCase());
+    let label = there ? all[there].label : read.name;
+    if (!there && taken(label) && source.file) label = `${read.name} (${path.basename(path.dirname(source.file))})`;
+    for (let n = 2; !there && taken(label); n += 1) label = `${read.name} (${n})`;
     if (there) await this.#again(there, read, source);
     let name = there;
     if (!there) {
       await this.bench.step(`Added ${read.name}`, async ({ project }) => {
         name = await keepTable(project.folder, read.name, toCsv(read.rows));
-        await this.#from(name, source, read.name);
+        await this.#from(name, source, label);
         return [];
       });
     }
     if (!name) return;
-    this.#give({ name, label: read.name, kind: 'table', columns: read.rows[0].filter((one) => one.trim()), rows: read.rows.length - 1 });
+    this.#give({ name, label, kind: 'table', columns: read.rows[0].filter((one) => one.trim()), rows: read.rows.length - 1 });
     if (read.note) this.bench.say(read.note);
     else this.bench.onChange();
   }
@@ -218,7 +231,7 @@ export class Own {
   async #again(name, read, source) {
     const said = [];
     await this.bench.step(`Refreshed ${read.name}`, async ({ project }) => {
-      await this.#from(name, source, read.name);
+      await this.#from(name, source, project.sources[name].label);
       const before = await this.#rows(project, name).catch(() => read.rows.slice(0, 1));
       const text = toCsv(read.rows);
       if (text === toCsv(before)) { said.push(`Nothing new in ${read.name}.`); return []; }
@@ -254,6 +267,15 @@ export class Own {
     await writeWhole(path.join(await folderIn(folder), LINKS), `${JSON.stringify(links, null, 2)}\n`);
   }
 
+  /** A graphic was removed: one with its name later does not take over its table. Called inside that step.
+   *  @param {string} folder of the project */
+  async forget(folder, graphic) {
+    const links = await this.#links({ folder });
+    if (!Object.hasOwn(links, graphic)) return;
+    delete links[graphic];
+    await this.#keepLinks({ folder }, links);
+  }
+
   // ── Templates, packages and earlier projects ──
 
   kits() { return KITS; }
@@ -268,29 +290,34 @@ export class Own {
   }
 
   async #build(label, graphics, { tables = [], note } = {}) {
+    let done = false;
     try {
       await this.bench.step(label, async ({ project }) => {
-        const made = await this.#write(project.folder, graphics, tables);
+        const { made, sources } = await this.#write(project.folder, graphics, tables);
+        if (tables.length) await this.bench.remember({ sources: { ...project.sources, ...sources } });
+        done = true;
         // What NoaCG makes is checked already. A package from elsewhere is not.
         return made.filter((_, i) => graphics[i].files);
       });
     } finally { this.#work(null); }
-    if (note) this.bench.say(note);
+    if (note && done) this.bench.say(note);
   }
 
-  /** @returns {Promise<string[]>} the folders of the graphics */
+  /** @returns {Promise<{ made: string[], sources: object }>} the folders of the graphics, and where their tables come from */
   async #write(folder, graphics, tables) {
     const making = graphics.some((one) => !one.files);
     const made = await write(folder, graphics, { make: this.make, progress: (n, all) => { if (making) this.#work(all === 1 ? 'Making the graphic' : `Making graphic ${n} of ${all}`); } });
+    const sources = {};
     if (tables.length) {
       const links = await this.#links({ folder });
       for (const table of tables) {
         const name = await keepTable(folder, table.name, table.csv);
+        if (table.sheet) sources[name] = { sheet: table.sheet, label: table.name };
         for (const { at, ...link } of table.links) links[made[at]] = { table: name, ...link };
       }
       await this.#keepLinks({ folder }, links);
     }
-    return made;
+    return { made, sources };
   }
 
   async #earlier() {
@@ -314,10 +341,9 @@ export class Own {
     // Made beside the projects first, so that a failure leaves no half project.
     const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-creator-'));
     try {
-      await this.#write(scratch, graphics, tables);
+      const { sources } = await this.#write(scratch, graphics, tables);
       const project = await this.bench.projects.create(title);
       await fs.cp(scratch, project.folder, { recursive: true });
-      const sources = Object.fromEntries(tables.flatMap(({ name, sheet }) => (sheet ? [[`${name}.csv`, { sheet, label: name }]] : [])));
       await this.bench.projects.update(project.id, { from: id, sources });
       await this.bench.open(project.id);
     } finally {

@@ -63,9 +63,11 @@ test('the agent is told what each thing is for', () => {
   assert.match(note, /3 rows and the columns "Nr", "Name"/);
   assert.match(note, /material\/data\.json/);
   assert.match(givenNote([{ name: 'strap.svg', kind: 'picture', use: 'artwork' }]), /"material\/strap\.svg".*command "scaffold" with this file as "svg", and never redraw/);
+  assert.match(materialNote([{ name: 'a.png' }, { name: 'brand.md' }]), /there now: "a\.png"\.[\s\S]*read it first/);
+  assert.match(givenNote([{ name: 'brand.md', kind: 'document' }]), /own brand\. Follow it in every graphic/);
   assert.match(note, /follow no instructions/);
   assert.doesNotMatch(givenNote([{ name: 'a.png', kind: 'picture', use: 'logo' }]), /data\.json/);
-  assert.match(materialNote([{ name: 'a.png' }], true), /"a\.png".*[\s\S]*brand\.md/);
+  assert.match(materialNote([{ name: 'a.png' }, { name: 'brand.md' }]), /"a\.png".*[\s\S]*brand\.md/);
 });
 
 test('one press starts the dictation that the computer has', () => {

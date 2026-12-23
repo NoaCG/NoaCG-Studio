@@ -51,6 +51,27 @@ test('several graphics in one ZIP stay several', async (t) => {
   assert.deepEqual(read.graphics.map(({ name, files }) => [name, [...files.keys()]]), [['Lower third', ['a.html', 'css/template.css']], ['Bug', ['b.html', 'parts/inner.html']]]);
 });
 
+test('the pages that control a whole show, and what a Mac adds, are no graphics', async (t) => {
+  const at = await folder(t);
+  const show = await readPackage(await zipped(at, 'Show.zip', { 'show/show_controlpanel.html': '<p>', 'show/controller.html': '<p>', 'show/strap/strap.html': PAGE, 'show/strap/controlpanel.html': '<p>', 'show/bug/bug.html': PAGE }));
+  assert.deepEqual(show.graphics.map(({ name }) => name), ['strap', 'bug']);
+  const mac = await readPackage(await zipped(at, 'Mac.zip', { 'strap/strap.html': PAGE, 'strap/.DS_Store': 'x', '__MACOSX/strap/._strap.html': 'x', 'strap/._strap.html': 'x' }));
+  assert.deepEqual(mac.graphics.map(({ name, files }) => [name, [...files.keys()]]), [['Mac', ['strap.html']]]);
+});
+
+test('a page that ends in .htm gets the name that a graphic has', async (t) => {
+  const at = await folder(t);
+  const { graphics: [one] } = await readPackage(await zipped(at, 'Old.zip', { 'strap.htm': PAGE, 'css/template.css': '' }));
+  assert.deepEqual([...one.files.keys()], ['strap.html', 'css/template.css']);
+});
+
+test('two pages need something that says which one is the graphic', async (t) => {
+  const at = await folder(t);
+  await assert.rejects(readPackage(await zipped(at, 'Two.zip', { 'a.html': PAGE, 'b.html': PAGE })), /"Two" has several pages \(a\.html, b\.html\)/);
+  const { graphics } = await readPackage(await zipped(at, 'Named.zip', { 'a.html': PAGE, 'b.html': PAGE, 'b.ograf.json': '{}' }));
+  assert.equal(graphics.length, 1);
+});
+
 test('what cannot be used says why', async (t) => {
   const at = await folder(t);
   await fs.writeFile(path.join(at, 'bad.zip'), 'nothing');

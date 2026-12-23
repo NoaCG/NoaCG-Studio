@@ -138,13 +138,21 @@ export function fill(rows, about, link = {}) {
   }
   const values = Object.fromEntries(Object.entries(link.lists ?? {}).filter(([field]) => about.fields.some((one) => one.field === field)).map(([field, line]) => [field, asLines(rows, line)]));
   const lists = Object.keys(values);
-  const title = (name) => {
-    const field = Object.entries(link.columns ?? {}).find(([, column]) => norm(column) === norm(name))?.[0];
-    return about.fields.find((one) => one.field === field)?.title ?? name;
-  };
-  const missing = Object.values(link.columns ?? {}).find((column) => !rows[0].some((name) => norm(name) === norm(column)));
-  if (missing) throw new Error(`The table has no column "${missing}" any more.`);
-  const sheet = readGraphicSheet([rows[0].map(title), ...rows.slice(1)], { fields: about.fields.filter((one) => !lists.includes(one.field)), assets: about.assets });
+  const at = (column) => rows[0].findIndex((name) => norm(name) === norm(column));
+  const linked = Object.entries(link.columns ?? {}).filter(([field]) => !lists.includes(field) && about.fields.some((one) => one.field === field));
+  const missing = linked.find(([, column]) => at(column) < 0);
+  if (missing) throw new Error(`The table has no column "${missing[1]}" any more.`);
+  // Studio reads a column by the title of its field. So each connected field gets a column of its own
+  // under that title, in place of one that has the title by chance.
+  const own = new Map(linked.map(([field]) => {
+    const { title } = about.fields.find((one) => one.field === field);
+    return [field, about.fields.some((one) => one.field !== field && norm(one.title) === norm(title)) ? `${title} ${field}` : title];
+  }));
+  const fields = about.fields.filter((one) => !lists.includes(one.field)).map((one) => ({ ...one, title: own.get(one.field) ?? one.title }));
+  const titles = [...own.values()].map(norm);
+  const others = rows[0].flatMap((name, i) => (titles.includes(norm(name)) ? [] : [i]));
+  const table = linked.length ? rows.map((row, i) => [...linked.map(([field, column]) => (i ? row[at(column)] ?? '' : own.get(field))), ...others.map((one) => row[one] ?? '')]) : rows;
+  const sheet = readGraphicSheet(table, { fields, assets: about.assets });
   if (!sheet.ok) {
     if (lists.length) return { values, rows: [] };
     throw new Error(sheet.error);

@@ -41,7 +41,8 @@ async function put(folder, files) {
 /** @returns {Promise<Map<string, Buffer>>} by name, without a folder that holds all of them */
 async function unpack(bytes) {
   const zip = await JSZip.loadAsync(bytes).catch(() => { throw new Error('This ZIP cannot be opened. It may be damaged.'); });
-  const entries = Object.values(zip.files).filter((one) => !one.dir).map((entry) => ({ entry, name: entry.unsafeOriginalName ?? entry.name }));
+  // A Mac puts notes of its own beside the files.
+  const entries = Object.values(zip.files).filter((one) => !one.dir).map((entry) => ({ entry, name: entry.unsafeOriginalName ?? entry.name })).filter(({ name }) => !/(^|[\\/])(__MACOSX[\\/]|\._|\.DS_Store$)/.test(name));
   const size = entries.reduce((sum, { entry }) => sum + Number(entry._data?.uncompressedSize ?? 0), 0);
   if (entries.length > MOST_FILES || size > MOST_BYTES) throw new Error('This ZIP is too large for one project.');
   const names = entries.map(({ name }) => name.replaceAll('\\', '/'));
@@ -112,13 +113,20 @@ export async function readPackage(file) {
   const files = await unpack(await fs.readFile(file));
   const names = [...files.keys()];
   // The page of a graphic is in the highest folder that has one. Several folders are several graphics.
-  const pages = names.filter((one) => /\.html?$/i.test(one) && !/(^|\/)controlpanel\.html$/i.test(one));
-  const folders = [...new Set(pages.map((one) => one.split('/').slice(0, -1).join('/')))].filter((one, _, all) => !all.some((other) => other !== one && (other === '' || one.startsWith(`${other}/`))));
+  // A whole show from NoaCG has pages to control it above its graphics, which are none.
+  const folderOf = (one) => one.split('/').slice(0, -1).join('/');
+  const shows = names.filter((one) => /(^|\/)show_controlpanel\.s?html$/i.test(one)).map(folderOf);
+  const pages = names.filter((one) => /\.html?$/i.test(one) && !/(^|\/)controlpanel\.html$/i.test(one) && !shows.includes(folderOf(one)));
+  const folders = [...new Set(pages.map(folderOf))].filter((one, _, every) => !every.some((other) => other !== one && (other === '' || one.startsWith(`${other}/`))));
   if (folders.length) {
-    return { title: name.replace(/\.zip$/i, ''), tables: [], graphics: folders.map((folder) => ({
-      name: folder.split('/').at(-1) || name.replace(/\.zip$/i, ''),
-      files: new Map(names.filter((one) => !folder || one.startsWith(`${folder}/`)).map((one) => [folder ? one.slice(folder.length + 1) : one, files.get(one)])),
-    })) };
+    return { title: name.replace(/\.zip$/i, ''), tables: [], graphics: folders.map((folder) => {
+      const title = folder.split('/').at(-1) || name.replace(/\.zip$/i, '');
+      const inside = names.filter((one) => !folder || one.startsWith(`${folder}/`)).map((one) => [folder ? one.slice(folder.length + 1) : one, files.get(one)]);
+      const top = inside.map(([one]) => one).filter((one) => /^[^/]+\.html?$/i.test(one) && one !== 'controlpanel.html');
+      const manifest = inside.map(([one]) => one).find((one) => /^[^/]+\.ograf\.json$/i.test(one))?.replace(/\.ograf\.json$/i, '');
+      if (top.length > 1 && !top.some((one) => one.replace(/\.html?$/i, '') === manifest)) throw new Error(`"${title}" has several pages (${top.join(', ')}), and nothing in it says which one is the graphic. Keep only that page and try again.`);
+      return { name: title, files: new Map(inside.map(([one, data]) => [/^[^/]+\.htm$/i.test(one) ? `${one}l` : one, data])) };
+    }) };
   }
   // Saved projects: the newest state of each.
   const saved = new Map();
