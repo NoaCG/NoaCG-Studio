@@ -35,7 +35,7 @@ test('a plain production shows Playout alone, and Setup holds every other door o
   await expect(page.getByTestId('export-production')).toHaveCount(0);
   await expect(page.getByTestId('panel-open')).toHaveCount(0);
 
-  // Setup, in its order: the panel, the production look, Export, then the two views, always.
+  // Setup, in its order: the panel, the production look, a new dashboard, Export, then the two views, always.
   // Playout settings join only while a playout system is on (#2302).
   const setup = page.getByTestId('production-setup');
   await setup.click();
@@ -44,6 +44,7 @@ test('a plain production shows Playout alone, and Setup holds every other door o
   await expect(menu.getByRole('menuitem')).toHaveText([
     /Stream Deck panel…\s*Off/,
     /Look…/,
+    'New dashboard',
     /Export…/,
     'Data…',
     'Interaction…',
