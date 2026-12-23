@@ -360,14 +360,17 @@ export class Workbench {
   /** Undo brings it back. */
   removeGraphic(graphic) {
     this.#stopCheck();
-    return this.#next(async ({ history, stage }) => {
+    return this.#next(async ({ history, stage, project }) => {
       const folder = this.#folder(graphic);
       if (graphic === '.') throw new Error('This graphic is the whole project. Take the project off the list instead.');
       const { title = graphic } = this.graphics.find((one) => one.name === graphic);
       // Its preview holds the folder open.
       await stage.follow(this.graphics.map((one) => one.name).filter((name) => name !== graphic));
       try {
-        await history.turn({ label: `Remove ${title}`, by: 'person' }, () => fs.rm(folder, { recursive: true, force: true, maxRetries: 5 }));
+        await history.turn({ label: `Remove ${title}`, by: 'person' }, async () => {
+          await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 });
+          await this.own.forget(project.folder, graphic);
+        });
       } finally { await this.#follow(); }
       this.#owed.delete(graphic);
       await this.remember({ unchecked: [...this.#owed] });
@@ -426,6 +429,7 @@ export class Workbench {
 
   /** The generated half of a graphic follows an edit by hand a moment later, as a part of that step. */
   #planCheck() {
+    if (!this.#open || this.#open.leaving) return;
     const stop = new AbortController();
     const wait = new Promise((resolve) => {
       const timer = setTimeout(resolve, this.checkAfter ?? CHECK_AFTER);

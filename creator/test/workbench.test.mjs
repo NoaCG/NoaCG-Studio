@@ -236,11 +236,13 @@ test('a message written while the agent works goes out afterwards, unless it is 
 });
 
 test('a message is not lost when its project is left just then, and a waiting one is sent by hand', async () => {
-  const id = await open();
+  const id = await open({ checkAfter: 1 });
   const edit = bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
   const left = bench.close();
   await bench.send('Do not lose me').catch(() => {});
   await Promise.all([edit, left]);
+  // The check after the edit has no project now. It comes when the project is opened again.
+  await wait(50);
   await bench.open(id);
   const { later } = await bench.view();
   assert.deepEqual(later.map(({ text }) => text), ['Do not lose me']);
