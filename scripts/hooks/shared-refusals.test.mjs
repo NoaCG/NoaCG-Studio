@@ -119,6 +119,7 @@ test('what a heredoc body or a here-string runs is judged as commands (#3995)', 
   assert.match(sharedCommandRefusal(`cd ${dir} && cat <<EOF\n$(node oneoff.mjs)\nEOF`, tmpdir()) ?? '', /#2560/);
   assert.match(sharedCommandRefusal('cat <<EOF\n$(node oneoff.mjs)\nEOF\ncd /', dir) ?? '', /#2560/);
   assert.match(sharedCommandRefusal('bash <<< "until docker info; do sleep 5; done"', dir) ?? '', /no time limit/);
+  assert.match(sharedCommandRefusal('timeout 7200 bash <<< "until docker info; do sleep 5; done"', dir) ?? '', /limit/);
   for (const command of [
     "cat <<'EOF'\n$(cat .env)\nEOF",
     'cat <<"EOF"\n`cat .env`\nEOF',
@@ -129,6 +130,8 @@ test('what a heredoc body or a here-string runs is judged as commands (#3995)', 
     'bash notes.sh <<< "cat .env"',
     'wc bash <<< "cat .env"',
     'grep bash <<< "git push origin main"',
+    "timeout 600 bash <<< 'until docker info; do sleep 5; done'",
+    `timeout 600 bash <<< "until docker info | grep 'x'; do sleep 5; done"`,
     'ls # bash <<< "cat .env"',
     'echo \'bash <<< "cat .env"\'',
     'bash <<< "ls"',

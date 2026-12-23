@@ -231,12 +231,19 @@ function fedCommands({ marked, plain, hereStrings }) {
   const fed = docs.flat().filter(({ quoted }) => !quoted).flatMap(({ body }) => substitutionsIn(body));
   // `2>&1` would end the command at its `&`.
   for (const { words, heredocs } of shellCommands(marked.replace(/\d*>&\d|&>/g, (at) => (at === '&>' ? '>' : ' ')))) {
-    const { program, script } = scriptOnStdin(words, hereStrings);
+    const { program, script, before } = scriptOnStdin(words, hereStrings);
     if (!program) continue;
+    const shell = SHELL_INTERPRETERS.includes(program);
+    const limited = before.includes('timeout');
+    const scripts = script === null ? [] : [script];
     // A here-string inside a script a shell reads from a heredoc is one more level down.
-    if (SHELL_INTERPRETERS.includes(program)) fed.push(...heredocs.map(({ body }) => body).filter((body) => body.includes('<<<')));
-    if (script === null) continue;
-    fed.push(SHELL_INTERPRETERS.includes(program) ? script : `${program} <<'NOACG_SCRIPT'\n${script}\nNOACG_SCRIPT`);
+    if (shell) scripts.push(...heredocs.map(({ body }) => body).filter((body) => body.includes('<<<')));
+    for (const text of scripts) {
+      if (shell && !limited) fed.push(text);
+      else fed.push(`${program} <<'NOACG_SCRIPT'\n${text}\nNOACG_SCRIPT`);
+      // A `timeout` in front limits every wait in the script, so it stays in front of it.
+      if (shell && limited && !text.includes("'")) fed.push(`${before.join(' ')} ${program} -c '${text}'`);
+    }
   }
   if (fed.length === 0) return null;
   const alone = fed.map(closeQuote).join('\n');
@@ -250,8 +257,8 @@ const FLAG_WITH_VALUE = /^(?:[-+]\w*o|-O|--rcfile|--init-file|--require|--import
 
 /**
  * The interpreter a simple command runs on what stands on its stdin, and the here-string it reads
- * there (Bash takes the last one): `{ program, script }`, with nulls for what there is none of. An
- * interpreter given a script file or inline code reads its stdin as data.
+ * there (Bash takes the last one): `{ program, script, before }`, where `before` is the words in front
+ * of the interpreter, with nulls for what there is none of. An interpreter given a script file or inline code reads its stdin as data.
  */
 function scriptOnStdin(all, hereStrings) {
   const words = [];
@@ -275,15 +282,16 @@ function scriptOnStdin(all, hereStrings) {
   const program = sources ? 'bash' : interpreterOf(words[at] ?? '');
   const none = { program: null, script: null };
   if (!program) return none;
+  const found = { program, script, before: words.slice(0, at) };
   const shell = SHELL_INTERPRETERS.includes(program);
   for (let i = at + 1; i < words.length; i += 1) {
     const word = words[i];
     if (shell ? /^-\w*c$/.test(word) : INLINE_CODE_FLAGS.includes(word)) return none;
-    if (word === '-' || (shell && /^-\w*s$/.test(word)) || /^\/dev\/(?:stdin|fd\/0)$/.test(word)) return { program, script };
+    if (word === '-' || (shell && /^-\w*s$/.test(word)) || /^\/dev\/(?:stdin|fd\/0)$/.test(word)) return found;
     if (FLAG_WITH_VALUE.test(word)) i += 1;
     else if (!word.startsWith('-')) return none;
   }
-  return sources ? none : { program, script };
+  return sources ? none : found;
 }
 
 /** The text with a quote it leaves open closed, so that it hides nothing after it. */
