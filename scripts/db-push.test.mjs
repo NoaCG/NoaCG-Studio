@@ -740,7 +740,8 @@ test('a graphic left on does not count while every output says OBS is not showin
   assert.match(sql, /bool_and\(o\.program = 'obs' and o\.page_visible is false and o\.source_active is false\s+and o\.obs_streaming is false and o\.obs_recording is false\)/, 'all four answers, and an unknown one (null) is not a no');
   assert.match(sql, /and max\(o\.last_seen_at\) >= s\.output_seen_at\s+from/, 'an output that only sends the old heartbeat counts');
   assert.match(sql, /o\.last_seen_at > now\(\) - interval '10 minutes'\), false\)/, 'no output on record counts');
-  assert.match(sql, /o\.started_at > now\(\) - interval '1 day'\) < 100 as off_screen/, 'so does one the daily cap left out');
+  assert.match(sql, /case when to_regclass\('public\.control_clients'\) is null then true\s+else xmlexists\([\s\S]*role = ''output''[\s\S]*is not true end as off_screen/, 'or whose newest heartbeat was not the last one, where the registry exists');
+  assert.match(sql, /o\.started_at > now\(\) - interval '1 day 10 minutes'\) < 100\n/, 'so does one the daily cap left out, until it has had time to ask again');
 });
 
 test('quiet: every pending migration applies, live-path included', async () => {
