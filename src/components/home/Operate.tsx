@@ -15,13 +15,15 @@ import './Operate.css';
  * rundown on the right. Props only: the page hands it what it shows and its own verbs, so nothing here
  * decides what airs. Preparing the show stays on the production page.
  */
-export default function Operate({ name, published, connection, monitors, scene, rundown, jump, cues, cueOnAir, takeRefusal, presses, onPress, selected, onSelect, ready, onReady, now, note, stillSending, onStopSending, onAllOut, allOutEnabled, clearing, productionHref }: {
+export default function Operate({ name, published, connection, monitors, text, scene, rundown, jump, cues, cueOnAir, takeRefusal, presses, onPress, selected, onSelect, ready, onReady, now, note, stillSending, onStopSending, onAllOut, allOutEnabled, clearing, productionHref }: {
   name: string;
   published: boolean;
   /** Why the page may not be showing what is on air, or null while it follows it. */
   connection: string | null;
   /** The scenes and PREVIEW (./PlayoutMonitors.tsx), placed by this page's grid. */
   monitors: ReactNode;
+  /** The text of the cue on PREVIEW (./OperateText.tsx). */
+  text: ReactNode;
   scene: SceneBeside | null;
   rundown: readonly RundownRun[];
   /** Counts the clicks on a picture. Only those bring its cues into view: nothing else moves a Take. */
@@ -83,6 +85,7 @@ export default function Operate({ name, published, connection, monitors, scene, 
       </header>
       <main className="operate-body">
         {monitors}
+        {text}
         <section className={`operate-cues${mark ? ` operate-cues--${mark}` : ''}`} data-testid="operate-cues" data-scene={scene?.id}>
           {scene && (
             <>

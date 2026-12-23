@@ -18,7 +18,7 @@
 // covers: src/model/obsScenes.ts, src/components/home/PlayoutPanel.tsx
 // covers: src/components/home/ObsScenesSettings.tsx, src/components/PlayoutSettingsDialog.tsx, src/control/obsSceneRows.ts
 // covers: src/components/home/LiveDock.tsx, src/control/liveDock.ts, src/app/router.ts
-// covers: src/components/home/Operate.tsx, src/control/operate.ts
+// covers: src/components/home/Operate.tsx, src/components/home/OperateText.tsx, src/control/operate.ts
 // covers: src/components/home/Multiview.tsx, src/control/multiview.ts, src/components/home/ProgramStage.tsx
 // covers: src/components/home/ProductionExportDialog.tsx, src/export/showExport.ts
 // covers: src/components/home/PinStrip.tsx, src/control/pinChips.ts, src/model/profile.ts
@@ -36,7 +36,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
-import { bootstrapGraphic } from './_create';
+import { addCatalogGraphic, bootstrapGraphic } from './_create';
 import { settleDurableWrites } from './_durable';
 import { armFirstPaint, firstPaintMs } from './_dock';
 import { evaluateInPage } from './_evaluate';
@@ -1098,6 +1098,100 @@ test('OBS scenes: Operate shows every scene with its Outs, and the rundown besid
   await beside.getByTestId('dock-cue-select').filter({ hasText: 'Score' }).click();
   await expect(operate.getByTestId('mv-card').nth(1)).toHaveAttribute('data-selected', 'true');
   await expect(beside.getByRole('heading', { level: 2 })).toHaveText('Desk');
+});
+
+test('OBS scenes: Operate corrects the text of the cue on PREVIEW and sends it with Update, and Take airs what was typed', async ({ page }) => {
+  const id = await production(page, [], {
+    graphics: [{ name: 'Score' }, { name: 'Hand' }],
+    folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }, { labels: ['Score'], name: 'Desk', scene: true }],
+    obsScenes: true,
+  });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate((showId) => (window.location.hash = `#/operate/${showId}`), id);
+  const operate = page.getByTestId('operate');
+  const text = operate.getByTestId('operate-text');
+  const program = operate.getByTestId('mv-card').nth(2);
+  await program.getByTestId('mv-select').click();
+  const row = operate.getByTestId('dock-cue').filter({ hasText: 'Hand' });
+  const input = text.locator('input, textarea').first();
+  const place = await row.boundingBox();
+  const onProgram = program.locator('[data-testid="mv-stage"] iframe[title="Hand"]').contentFrame().locator('body');
+
+  // Off air: Update and Next do nothing, and a correction goes up with the Take.
+  await expect(text).toHaveAttribute('data-live', 'false');
+  await expect(text.getByTestId('operate-update')).toBeDisabled();
+  await expect(text.getByTestId('operate-next')).toBeDisabled();
+  await input.fill('Anna Nurminen');
+  await row.getByTestId('dock-take').click();
+  await expect(text).toHaveAttribute('data-live', 'true');
+  await expect(onProgram).toContainText('Anna Nurminen');
+
+  // On air: typing changes nothing until Update, and neither moves the rundown.
+  await input.fill('Anna Nieminen');
+  await expect(text.getByTestId('operate-update')).toHaveClass(/primary/);
+  await expect(onProgram).toContainText('Anna Nurminen');
+  await text.getByTestId('operate-update').click();
+  await expect(onProgram).toContainText('Anna Nieminen');
+  await expect(text.getByTestId('operate-update')).not.toHaveClass(/primary/);
+  expect(await row.boundingBox()).toEqual(place);
+
+  // Kept: the production page has the same words.
+  await page.evaluate((showId) => (window.location.hash = `#/production/${showId}`), id);
+  await expect
+    .poll(() => page.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.cues?.some((c) => Object.values(c.values).includes('Anna Nieminen')), id))
+    .toBe(true);
+});
+
+test('OBS scenes: on Operate, Next plays the next step, a cue with more fields moves nothing, a live-data field is not typed, and a text lost to another page is said', async ({ page }) => {
+  const id = await production(page, [], {
+    graphics: [{ name: 'Hand' }],
+    folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }],
+    obsScenes: true,
+  });
+  await addCatalogGraphic(page, id, 'House Quiz');
+  await page.evaluate(async (showId) => {
+    (await __noacgImport('/src/model/shows.ts')).setFieldBinding(showId, 'Hand', 'f1', 'guest.title');
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, id);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate((showId) => (window.location.hash = `#/operate/${showId}`), id);
+  const operate = page.getByTestId('operate');
+  const text = operate.getByTestId('operate-text');
+  const hand = operate.getByTestId('dock-cue').filter({ hasText: 'Hand' });
+  const quiz = operate.getByTestId('dock-cue').filter({ hasText: 'House Quiz' });
+
+  // The bound field is named and has no box; the other is typed as before.
+  await hand.getByTestId('dock-cue-select').click();
+  await expect(text.getByTestId('operate-source-f1')).toContainText('live data');
+  await expect(text.getByTestId('operate-field-f1')).toHaveCount(0);
+  await expect(text.locator('input, textarea')).toHaveCount(1);
+  const [handAt, quizAt] = [await hand.boundingBox(), await quiz.boundingBox()];
+
+  // A quiz has many more fields, and no cue moves for them.
+  await quiz.getByTestId('dock-cue-select').click();
+  await expect.poll(() => text.locator('input, textarea, select').count()).toBeGreaterThan(3);
+  expect(await hand.boundingBox()).toEqual(handAt);
+  expect(await quiz.boundingBox()).toEqual(quizAt);
+
+  // Next reveals the answer on air.
+  await quiz.getByTestId('dock-take').click();
+  const aired = operate.locator('[data-testid="mv-stage"] iframe[title="House Quiz"]').contentFrame();
+  await expect(aired.locator('.quiz-correct')).toHaveCount(0);
+  await expect(text.getByTestId('operate-next')).toBeEnabled();
+  await text.getByTestId('operate-next').click();
+  await expect(aired.locator('.quiz-correct')).toHaveCount(1);
+
+  // Typed here and changed on another page before it was saved: theirs stands, and the page says so.
+  await hand.getByTestId('dock-cue-select').click();
+  await text.locator('input, textarea').first().fill('Typed here');
+  await page.evaluate(async (showId) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const cue = m.loadShows().find((s) => s.id === showId)!.cues!.find((c) => c.label === 'Hand')!;
+    m.updateShowCue(showId, cue.id, { values: { ...cue.values, f0: 'Theirs' } });
+  }, id);
+  await expect(text.locator('input, textarea').first()).toHaveValue('Theirs');
+  await expect(operate.getByTestId('production-note')).toContainText('what you typed was not kept');
 });
 
 test('a multiview card names its scene on one line that nothing covers, and the cards fill the space (#3379)', async ({ page }) => {
