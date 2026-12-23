@@ -20,6 +20,7 @@ import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent, openExp
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { relayServe, routeOrigin } from './_relay';
 import { quietRpcBody } from './_quietLog';
+import { letPass } from './_clock';
 
 // The production page's GRAPHIC ACTIONS block (docs/PLAYOUT_DASHBOARD.md §8): the machine's
 // ⚡ buttons rendered from the metadata that travels inside the template, greyed by the
@@ -222,7 +223,10 @@ test('published, a Take is pending until the command log answers, then logged, n
 // row id, where a send that commits late can air over a later Take. It used to go there for good
 // on any refused resolve, silently. Now a refusal is asked again, and a page that does end up
 // there (a server with no sequence road) says so under the on-air chip.
-async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown, body: unknown) => { status: number; body: unknown } | { delay: number } | null): Promise<{ sendsSeq: () => number; sendsById: () => number; numbered: { t: string; press: number }[] }> {
+//
+// The page runs on an installed clock, which keeps real time until a test moves it: a send window or
+// a re-ask is passed by moving it on, not by sitting through it.
+async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown, body: unknown) => { status: number; body: unknown } | { delay: number } | { until: Promise<void> } | null): Promise<{ sendsSeq: () => number; sendsById: () => number; numbered: { t: string; press: number }[] }> {
   const backend = await standInBackend(page);
   let fixture: unknown = null;
   let seq = 0;
@@ -234,7 +238,8 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const rpc = new URL(req.url()).pathname.split('/').pop() ?? '';
     const special = answer(rpc, fixture, rpc === 'control_send_seq' ? req.postDataJSON() : null);
-    if (special && 'delay' in special) await new Promise((r) => setTimeout(r, special.delay));
+    if (special && 'until' in special) await special.until;
+    else if (special && 'delay' in special) await new Promise((r) => setTimeout(r, special.delay));
     else if (special) return route.fulfill({ status: special.status, headers, body: JSON.stringify(special.body) });
     if (rpc === 'control_show_resolve') return route.fulfill({ status: 200, headers, body: JSON.stringify(fixture) });
     if (rpc === 'control_send_seq') {
@@ -246,6 +251,7 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
     if (rpc === 'control_send_many') byId += 1;
     return route.fulfill({ status: 200, headers, body: quietRpcBody(`/rpc/${rpc}`) });
   });
+  await page.clock.install();
   await page.goto('/app#/home');
   await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
   await awaitDurableReady(page);
@@ -258,6 +264,13 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
   return { sendsSeq: () => seq, sendsById: () => byId, numbered };
 }
 
+/** An answer the test holds back until it calls `release`. */
+function held(): { until: Promise<void>; release: () => void } {
+  let release!: () => void;
+  const until = new Promise<void>((resolve) => { release = resolve; });
+  return { until, release };
+}
+
 // #2655 R3, R6: a Take nobody answers is sent until it lands, says "still sending" with Stop
 // sending past the old 4 s window, and ends with its production: leaving the page sends nothing
 // more, so it can never air after the operator moved on.
@@ -265,9 +278,9 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
 // in place of four in the first 8 s.
 test('a Take nobody answers says "still sending", and leaving the production stops it (#2655)', async ({ page }) => {
   test.setTimeout(90_000);
-  const sends: number[] = [];
+  let sends = 0;
   page.on('request', (r) => {
-    if (r.url().includes('/rpc/control_send_seq')) sends.push(Date.now());
+    if (r.url().includes('/rpc/control_send_seq')) sends += 1;
   });
   await publishedPage(page, (rpc, fixture) =>
     rpc === 'control_show_resolve'
@@ -277,19 +290,26 @@ test('a Take nobody answers says "still sending", and leaving the production sto
         : null,
   );
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  const pressedAt = await page.evaluate(() => Date.now());
   await page.getByTestId('verb-take').click();
+  await expect.poll(() => sends).toBe(1);
   const air = page.getByTestId('program-air');
-  await expect(air).toHaveText(/still sending/, { timeout: 10_000 });
+  // Past the old 4 s window and held just short of 8 s after the press, in steps: a copy cut early
+  // would leave its next one here.
+  for (const at of [4_000, 5_000, 6_000, 7_000, 7_900]) await page.clock.pauseAt(pressedAt + at);
+  await expect(air).toHaveText(/still sending/);
   await expect(page.getByTestId('stop-sending')).toBeVisible();
   await expect(page.getByTestId('production-note')).toHaveCount(0);
-  await expect.poll(() => sends.length, { message: 'sent again past the old window', timeout: 15_000 }).toBeGreaterThanOrEqual(2);
   // One copy at a time (#2671 R2a): the second copy leaves only once the first was cut at 8 s.
-  expect(sends[1] - sends[0], 'no second copy while the first is out').toBeGreaterThanOrEqual(8_000);
+  expect(sends, 'no second copy while the first is out').toBe(1);
+  await page.clock.resume();
+  await expect.poll(() => sends, { message: 'sent again past the old window' }).toBe(2);
   await page.goto('/app#/home');
   await expect(page.getByTestId('home-page')).toBeVisible();
-  const left = sends.length;
-  await page.waitForTimeout(10_000);
-  expect(sends.length, 'nothing is sent after the production closed').toBe(left);
+  const left = sends;
+  await letPass(page, 15_000);
+  await page.waitForTimeout(500);
+  expect(sends, 'nothing is sent after the production closed').toBe(left);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
@@ -299,11 +319,11 @@ test('a Take nobody answers says "still sending", and leaving the production sto
 // ends it with words, and no copy leaves after.
 test('an All out nobody answers is sent until it lands, frees All out, and Stop sending ends it (#2656)', async ({ page }) => {
   test.setTimeout(90_000);
-  const allOuts: { at: number; held: boolean }[] = [];
+  const allOuts: { held: boolean }[] = [];
   page.on('request', (r) => {
     if (!r.url().includes('/rpc/control_send_seq') || r.method() !== 'POST') return;
     const sender = (r.postDataJSON() as { p_sender: { all_out?: true; held?: true } }).p_sender;
-    if (sender.all_out) allOuts.push({ at: Date.now(), held: sender.held === true });
+    if (sender.all_out) allOuts.push({ held: sender.held === true });
   });
   const epoch = '00000000-0000-4000-8000-00000000a656';
   await publishedPage(page, (rpc, fixture, body) =>
@@ -322,17 +342,21 @@ test('an All out nobody answers is sent until it lands, frees All out, and Stop 
   const allOut = page.getByTestId('verb-out-all');
   await allOut.click();
   await expect(allOut).toHaveText('Clearing…');
-  await expect(air).toHaveText(/still sending/, { timeout: 10_000 });
+  await expect.poll(() => allOuts.length).toBe(1);
+  await letPass(page, 4_000);
+  await expect(air).toHaveText(/still sending/, { timeout: 6_000 });
   await expect(page.getByTestId('stop-sending')).toBeVisible();
   await expect(allOut, 'the panic control is free again').toHaveText('■ All out');
   await expect(allOut).toBeEnabled();
-  await expect.poll(() => allOuts.length, { message: 'sent again past the old window', timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  await letPass(page, 4_000);
+  await expect.poll(() => allOuts.length, { message: 'sent again past the old window' }).toBeGreaterThanOrEqual(2);
   expect(allOuts.map((a) => a.held).slice(0, 2), 'the first copy goes unmarked, every later one `held`').toEqual([false, true]);
   await page.getByTestId('stop-sending').click();
   await expect(page.getByTestId('production-note')).toContainText('sending stopped');
   await expect(page.getByTestId('stop-sending')).toHaveCount(0);
   const left = allOuts.length;
-  await page.waitForTimeout(10_000);
+  await letPass(page, 15_000);
+  await page.waitForTimeout(500);
   expect(allOuts.length, 'nothing is sent after Stop sending').toBe(left);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
@@ -384,20 +408,26 @@ test('a press made before the resolve answers is not sent by row id (#1697)', as
   const { sendsSeq, sendsById } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? outage : null));
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await page.getByTestId('verb-take').click();
-  await expect(page.getByTestId('production-note')).toBeVisible({ timeout: 15_000 });
+  await letPass(page, 4_000);
+  await expect(page.getByTestId('production-note')).toBeVisible();
   expect(sendsById(), 'nothing left with no per-graphic order').toBe(0);
   expect(sendsSeq()).toBe(0);
 });
 
 test('a press made while the resolve is on its way waits for it and goes numbered (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
-  // Each resolve is held 3 s on its way; the reload's is in flight when the operator presses Take.
-  const { sendsSeq, sendsById } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? { delay: 3_000 } : null));
+  // The reload's resolves are held on their way: they are in flight when the operator presses Take.
+  let resolve: ReturnType<typeof held> | null = null;
+  const { sendsSeq, sendsById } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? resolve : null));
+  resolve = held();
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await page.getByTestId('verb-take').click();
-  await expect(page.getByTestId('program-air')).toHaveAttribute('data-state', 'logged', { timeout: 15_000 });
+  await expect(page.getByTestId('program-air')).toHaveAttribute('data-state', 'pending');
+  expect(sendsSeq() + sendsById(), 'the press waits for the resolve').toBe(0);
+  resolve.release();
+  await expect(page.getByTestId('program-air')).toHaveAttribute('data-state', 'logged');
   expect(sendsSeq(), 'it went numbered once the resolve answered').toBeGreaterThan(0);
   expect(sendsById()).toBe(0);
 });
@@ -408,7 +438,9 @@ test('a press made while the resolve is on its way waits for it and goes numbere
 // not an Out, since #2655 R7: an Out replaces the graphic and ends a Take it was pressed after.)
 test('two presses made while the resolve is on its way keep their order (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
-  const { numbered } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? { delay: 3_000 } : null));
+  let resolve: ReturnType<typeof held> | null = null;
+  const { numbered } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? resolve : null));
+  resolve = held();
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   const showId = page.url().split('/production/')[1];
@@ -416,8 +448,12 @@ test('two presses made while the resolve is on its way keep their order (#1697)'
     const { sendControlVerb } = await __noacgImport('/src/control/hostedControl.ts');
     const take = sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t: 'play' } }] });
     await new Promise((r) => setTimeout(r, 50));
-    await Promise.all([take, sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t: 'update', data: {} } }] })]);
+    const update = sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t: 'update', data: {} } }] });
+    (window as unknown as { presses: Promise<unknown> }).presses = Promise.all([take, update]);
   }, showId);
+  expect(numbered, 'both wait for the resolve').toEqual([]);
+  resolve.release();
+  await page.evaluate(() => (window as unknown as { presses: Promise<unknown> }).presses);
   const take = numbered.find((n) => n.t === 'play');
   const update = numbered.find((n) => n.t === 'update');
   expect(take && update, 'both went numbered').toBeTruthy();
@@ -429,17 +465,24 @@ test('two presses made while the resolve is on its way keep their order (#1697)'
 // R7a it ends that Take first: the Take is never sent, so it can never air after the All out.
 test('All out pressed as the resolve lands is numbered after an older waiting Take (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
-  const { numbered } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? { delay: 3_000 } : null));
+  let resolve: ReturnType<typeof held> | null = null;
+  const { numbered } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? resolve : null));
+  resolve = held();
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   const showId = page.url().split('/production/')[1];
   await page.evaluate(async (showId) => {
     const { sendControlVerb, sendControlVerbs, sendsInOrder } = await __noacgImport('/src/control/hostedControl.ts');
     const take = sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t: 'play' } }] });
-    while (!sendsInOrder('status-slug')) await new Promise((r) => setTimeout(r, 2));
-    const allOut = sendControlVerbs({ slug: 'status-slug', showId, batches: [[{ graphic: 'Guest Strap', msg: { t: 'stop' } }]], allOut: true });
-    await Promise.all([take.catch(() => null), allOut]);
+    const pressAllOut = async () => {
+      while (!sendsInOrder('status-slug')) await new Promise((r) => setTimeout(r, 2));
+      await sendControlVerbs({ slug: 'status-slug', showId, batches: [[{ graphic: 'Guest Strap', msg: { t: 'stop' } }]], allOut: true });
+    };
+    (window as unknown as { presses: Promise<unknown> }).presses = Promise.all([take.catch(() => null), pressAllOut()]);
   }, showId);
+  expect(numbered, 'the Take waits for the resolve').toEqual([]);
+  resolve.release();
+  await page.evaluate(() => (window as unknown as { presses: Promise<unknown> }).presses);
   const take = numbered.find((n) => n.t === 'play');
   const out = numbered.find((n) => n.t === 'stop');
   expect(out, 'the All out went numbered').toBeTruthy();
@@ -464,14 +507,20 @@ test('a press on a production the resolve called missing asks again, and goes nu
 
 test('a Take whose resolve answers after its resend window is not sent late (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
-  const { sendsSeq, sendsById } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? { delay: 6_000 } : null));
+  let resolve: ReturnType<typeof held> | null = null;
+  const { sendsSeq, sendsById } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? resolve : null));
+  resolve = held();
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await page.getByTestId('verb-take').click();
-  await expect(page.getByTestId('production-note')).toBeVisible({ timeout: 15_000 });
-  // Past the resolve's answer: nothing left, numbered or not.
-  await page.waitForTimeout(4_000);
+  await letPass(page, 4_000);
+  await expect(page.getByTestId('production-note')).toBeVisible();
+  // Past the resolve's answer, read by the page: nothing left, numbered or not.
+  resolve.release();
+  await page.waitForFunction(async () => (await __noacgImport('/src/control/hostedControl.ts')).sendsInOrder('status-slug'));
+  await letPass(page, 4_000);
+  await page.waitForTimeout(500);
   expect(sendsSeq(), 'the press did not air seconds after its window').toBe(0);
   expect(sendsById()).toBe(0);
 });
@@ -484,12 +533,15 @@ test('a stalled re-ask of a production called missing does not hold the press pa
   );
   stall = true;
   const showId = page.url().split('/production/')[1];
-  const settledIn = await page.evaluate(async (showId) => {
+  await page.evaluate(async (showId) => {
     const { sendControlVerb } = await __noacgImport('/src/control/hostedControl.ts');
     const started = Date.now();
-    await sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t: 'play' } }] }).catch(() => null);
-    return Date.now() - started;
+    (window as unknown as { settledIn: Promise<number> }).settledIn = sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t: 'play' } }] })
+      .catch(() => null)
+      .then(() => Date.now() - started);
   }, showId);
+  await letPass(page, 4_000);
+  const settledIn = await page.evaluate(() => (window as unknown as { settledIn: Promise<number> }).settledIn);
   expect(settledIn, 'the press ended within its resend window').toBeLessThan(6_000);
   expect(sendsSeq()).toBe(0);
   expect(sendsById(), 'nothing went by row id').toBe(0);
@@ -505,16 +557,18 @@ test('a press left without a road when its wait ends never retries by row id (#1
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   const showId = page.url().split('/production/')[1];
-  await page.evaluate(async (showId) => {
-    const { sendControlVerb } = await __noacgImport('/src/control/hostedControl.ts');
-    const press = (t: 'play' | 'stop') => sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t } }] }).catch(() => null);
-    const w = window as unknown as { presses: Promise<unknown>[] };
-    w.presses = [press('play')];
-    await new Promise((r) => setTimeout(r, 3_400));
-    w.presses.push(press('stop'));
-  }, showId);
+  const press = (t: 'play' | 'stop') =>
+    page.evaluate(async ({ showId, t }) => {
+      const { sendControlVerb } = await __noacgImport('/src/control/hostedControl.ts');
+      const w = window as unknown as { presses?: Promise<unknown>[] };
+      (w.presses ??= []).push(sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t } }] }).catch(() => null));
+    }, { showId, t });
+  await press('play');
+  await letPass(page, 2_000);
+  await press('stop');
   // The wait ends near 3.75 s; the ordered road then answers, with the second press's window open.
-  await page.waitForTimeout(800);
+  await letPass(page, 2_000);
+  await page.evaluate(() => (window as unknown as { presses: Promise<unknown>[] }).presses[0]);
   slow = false;
   await page.evaluate(async () => {
     const { controlShowBySlug } = await __noacgImport('/src/control/hostedControl.ts');
@@ -550,15 +604,19 @@ test('a re-ask nobody answered leaves the production to be asked again (#1697)',
     page.evaluate(
       async ({ showId, t }) => {
         const { sendControlVerb } = await __noacgImport('/src/control/hostedControl.ts');
-        await sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t } }] }).catch(() => null);
+        (window as unknown as { press: Promise<unknown> }).press = sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t } }] }).catch(() => null);
       },
       { showId, t },
     );
   answer = 'stall';
+  const pressEnded = () => page.evaluate(() => (window as unknown as { press: Promise<unknown> }).press);
   await press('play');
-  expect(stalled, 'the press asked again and nobody answered').toBeGreaterThan(0);
+  await expect.poll(() => stalled, { message: 'the press asked again and nobody answered' }).toBeGreaterThan(0);
+  await letPass(page, 4_000);
+  await pressEnded();
   answer = 'exists';
   await press('stop');
+  await pressEnded();
   expect(sendsSeq(), 'the next press asked again and went numbered').toBeGreaterThan(0);
   expect(sendsById()).toBe(0);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -1250,6 +1308,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
 
 test('the EXPORTED controller editor presses through the live-press rule: counted from air, kept only when the relay takes them, held in order (#1727)', async ({ page, context }) => {
   test.setTimeout(120_000);
+  // Every page below runs on an installed clock, in real time until the silent press moves it on.
+  await page.clock.install();
   await page.goto('/app');
   await page.keyboard.press('Escape');
   const b64 = await page.evaluate(async () => {
@@ -1354,7 +1414,8 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await goalA.click();
   await expect.poll(() => silent.length).toBe(1);
   await expect(f1).toHaveValue('5');
-  await expect(f1).toHaveValue('4', { timeout: 10_000 });
+  await letPass(ctl, 7_000);
+  await expect(f1).toHaveValue('4', { timeout: 3_000 });
   before = rows.length;
   await ctl.locator('#v-update').click();
   await expect.poll(() => program(before).length).toBe(1);
