@@ -1412,6 +1412,24 @@ test('an unbound bump counts from what air was sent, sends that one field at onc
   assert.deepEqual(r.log.filter(([k]) => k === 'writeCue'), [['writeCue', 'c1', '{"f3":"8"}']]);
 });
 
+test('a ± press or a Next of an adjusted cue on air carries no appearance: a place still being prepared stays off air (rule 1)', async () => {
+  const r = rig({ aired: { Strap: { f3: '7' } } });
+  const prepared = { v: 1, frame: { dx: 10, dy: 0, s: 1, ox: 0, oy: 0 } };
+  r.page.appearanceOf = () => prepared;
+  r.page.takeAppearanceOf = () => ({ appearance: prepared });
+  const view = sel({ editingCue: graphicCue('c1', 'Strap', { f3: '7' }), selectedGraphic: 'Strap', editingIsLive: true, selectedLayerLive: true });
+  for (const [press, msg] of [
+    [() => r.verbs.bump(view, 'f3', 1), { t: 'update', data: { f3: '8' } }],
+    [() => r.verbs.next(view), { t: 'next' }],
+  ]) {
+    const pressing = press();
+    await settle();
+    assert.deepEqual(sentAs(r.sends.at(-1).batches), [[{ graphic: 'Strap', msg }]]);
+    r.sends.at(-1).answer.resolve({ ...noneLeft });
+    await pressing;
+  }
+});
+
 test('W1: two fast unbound +1s with every save held: the second goes once the first is answered, never waiting for its save, and both count', async () => {
   const r = rig({ flushHeld: true, aired: { Strap: { f3: '7' } } });
   const cue = graphicCue('c1', 'Strap', { f3: '7' });

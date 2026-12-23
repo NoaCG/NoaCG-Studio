@@ -80,7 +80,7 @@ import { readPublishedViaWorker } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
 import { PROBE_MS, reloadWhenClear, within } from './reload';
 import { FRAME_LOAD_MS, createOutputStage, heldLine } from './stage';
-import { reportedLook } from '../control/cueAdjust';
+import { lookOfOlderDesign, placedAppearance, reportedLook, type AppliedAppearance } from '../control/cueAdjust';
 import { createSwapper } from './swap';
 import { ENTRANCE_MS, HELD_PER_GRAPHIC, HELD_PER_OUTPUT, afterOutcome, compact, demandFor, giveUp, heldLate, isCancelled, isTake, liveStep, quietEntrances, releaseMode, type Failure, type HeldRow, type HoldFailure } from './hold';
 import { epochTag, listed, type HeldEntry, type RunReport } from '../control/runReport';
@@ -941,7 +941,9 @@ async function boot(): Promise<void> {
           // as sent, so no migration): what a boot restores, never newer preparation (rule 4).
           const machine = stage.states.get(graphic) ?? null;
           const look = stage.appearances.get(graphic);
-          const withLook = look ? { ...(machine ?? {}), appearance: look } : machine;
+          // The design it is applied to goes with it, for a restart on a newer one (`replaced`).
+          const design = look?.from ? swapper.design(graphic) : '';
+          const withLook = look ? { ...(machine ?? {}), appearance: look, ...(design ? { design } : {}) } : machine;
           const typedState = airingTyped ? { ...(withLook ?? {}), typed: typedEnvelope.get(graphic), steps: stepsSince.get(graphic) ?? 0, on: liveGraphics.has(graphic) } : withLook;
           // AN IMPORTED OGRAF PACKAGE reports what its Graphic answered (E3.2a, control/ografOutcome.ts):
           // the instance, its last call and where it is. This is the output's word, the only one the
@@ -1954,6 +1956,22 @@ async function boot(): Promise<void> {
   }
 
   // ── Boot recovery, per graphic: the data half, then the visual half (snap arms timers). ──
+  // A GRAPHIC PUBLISHED AGAIN WHILE IT WAS ON AIR kept its old design here (per-graphic replacement
+  // G1), and this restart builds it from the new one: its preset or size is resolved again, against
+  // the new design's box, before anything of it shows. What was applied stays what is restored (rule
+  // 4), only its box is the new one; not measured in time, it goes back as it was. Typed data is
+  // left as it was: a measurement takes native values.
+  const replaced = new Map<string, AppliedAppearance | null>();
+  await Promise.all(
+    recoverable.map(async (key) => {
+      const mine = resolved.live[key];
+      const look = lookOfOlderDesign(mine, payload.ver?.g[key]);
+      const spec = payload.graphics.find((g) => g.key === key);
+      if (!look || !spec || reportedTyped(mine)) return;
+      const from = { ...look.from, frame: spec.resolution, stage: payload.resolution };
+      replaced.set(key, placedAppearance({ ...look, from }, from, await stage.measure(key, mine?.data ?? {}, look)));
+    }),
+  );
   /** The newest data of a graphic rebuilt with a held credits list, restated after its entrance. */
   const heldRestates = new Map<string, ControlMessage>();
   for (const key of recoverable) {
@@ -1961,7 +1979,7 @@ async function boot(): Promise<void> {
     if (!mine) continue;
     if (mine.data || mine.state?.groups) touched.add(key);
     // Its place and size first, with the data half: the frame takes them before anything shows.
-    const look = reportedLook(mine);
+    const look = replaced.get(key) ?? reportedLook(mine);
     // TYPED DATA'S BASELINE (E1.2b): the envelope the report banks goes through the same gate as a
     // command carrying it, with its place and size, so one this build cannot read is refused and
     // held with its reason, never aired as anything else. Its native data is empty by design.

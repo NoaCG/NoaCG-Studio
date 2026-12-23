@@ -70,6 +70,11 @@ export interface AppliedAppearance {
   frame?: AppearanceFrame;
   vars?: Record<string, string>;
   fonts?: FontDeclaration[];
+  /** What `frame` was resolved from, on a Take's or an Update's appearance whose preset or size is
+   *  tied to the graphic's box (`withSource`). An output that restarts on a newer design of the
+   *  graphic resolves it again against that design's box (output/main.ts); otherwise it moves
+   *  nothing, and an older output ignores it. */
+  from?: PlaceHint;
 }
 
 export const IDENTITY: AppliedAppearance = { v: 1 };
@@ -320,17 +325,24 @@ function readFontsOf(raw: unknown): FontDeclaration[] | undefined | null {
  *  malformed frame), which a receiver then ignores (rule 1 holds what was applied). */
 export function readAppearance(raw: unknown): AppliedAppearance | null {
   if (!raw || typeof raw !== 'object') return null;
-  const a = raw as { v?: unknown; frame?: unknown; vars?: unknown; fonts?: unknown };
+  const a = raw as { v?: unknown; frame?: unknown; vars?: unknown; fonts?: unknown; from?: unknown };
   if (a.v !== 1) return null;
   const vars = readVarsOf(a.vars);
   const fonts = readFontsOf(a.fonts);
   if (vars === null || fonts === null) return null;
   const style = { vars, fonts };
-  if (a.frame === undefined) return appearanceOf(null, style);
+  // One this build cannot read is dropped, as any member it does not know.
+  const from = a.from === undefined ? null : readPlaceHint(a.from);
+  if (a.frame === undefined) return withSource(appearanceOf(null, style), from);
   const f = a.frame as Record<string, unknown>;
   const ok = ['dx', 'dy', 's', 'ox', 'oy'].every((k) => typeof f?.[k] === 'number' && Number.isFinite(f[k] as number));
   if (!ok || (f.s as number) <= 0) return null;
-  return appearanceOf({ dx: f.dx as number, dy: f.dy as number, s: f.s as number, ox: f.ox as number, oy: f.oy as number }, style);
+  return withSource(appearanceOf({ dx: f.dx as number, dy: f.dy as number, s: f.s as number, ox: f.ox as number, oy: f.oy as number }, style), from);
+}
+
+/** An appearance with what its frame was resolved from beside it; the same one when nothing is. */
+export function withSource(a: AppliedAppearance, from: PlaceHint | null | undefined): AppliedAppearance {
+  return from ? { ...a, from } : a;
 }
 
 /**
@@ -398,7 +410,7 @@ export function readPlaceHint(raw: unknown): PlaceHint | null {
 export function placedAppearance(sent: AppliedAppearance | null, hint: PlaceHint, m: Measurement | null): AppliedAppearance | null {
   if (!m) return sent;
   const eff: EffectiveAdjust = { place: hint.place, x: hint.x, y: hint.y, scale: hint.scale, anchor: hint.anchor, own: [], readOnly: false, any: true };
-  return appearanceOf(resolveFrame(eff, m, hint.frame, hint.stage), sent);
+  return withSource(appearanceOf(resolveFrame(eff, m, hint.frame, hint.stage), sent), sent?.from);
 }
 
 export function isIdentity(a: AppliedAppearance | null | undefined): boolean {
@@ -466,7 +478,7 @@ export function lookAfter(looks: AppliedLooks, graphic: string, msg: { t: string
     delete next[graphic];
     return next;
   }
-  if (appearanceEquals(looks[graphic], read)) return looks;
+  if (appearanceEquals(looks[graphic], read) && JSON.stringify(looks[graphic]?.from) === JSON.stringify(read.from)) return looks;
   return { ...looks, [graphic]: read };
 }
 
@@ -475,6 +487,16 @@ export function lookAfter(looks: AppliedLooks, graphic: string, msg: { t: string
 export function reportedLook(report: { state?: unknown } | null | undefined): AppliedAppearance | null {
   const look = readAppearance((report?.state as { appearance?: unknown } | null | undefined)?.appearance);
   return look && !isIdentity(look) ? look : null;
+}
+
+/** The appearance a report holds that was resolved for another design of its graphic than the one
+ *  published now (`digest`), and can be resolved again (`AppliedAppearance.from`); else null: a
+ *  publish while the graphic was on air left it in its old design here, and a restart takes the new. */
+export function lookOfOlderDesign(report: { state?: unknown } | null | undefined, digest: string | undefined): (AppliedAppearance & { from: PlaceHint }) | null {
+  const design = (report?.state as { design?: unknown } | null | undefined)?.design;
+  if (typeof design !== 'string' || !design || !digest || design === digest) return null;
+  const look = reportedLook(report);
+  return look?.from ? { ...look, from: look.from } : null;
 }
 
 /** Where a box lands once the frame transform applies (production px). */
