@@ -108,9 +108,11 @@ reports only stretches that limit, so a cut has a road of its own.
   pages on the production's live topic. The database stays the only broadcaster (migration 0171).
 - F2. Presence carries the same position in its ordinary turn, at most one call in 10 s, and no
   longer goes ahead of a confirmation. A page that joins later or misses a broadcast reads it there.
-- F3. The newest position wins by the link's own rising time, so a late or repeated message never
-  moves a mark back, and a reloaded link starts again.
-- F4. A send that fails, or a server without the function, falls back to what F1 replaces.
+- F3. Within one load of a link, its latest change wins, so a late or repeated message never moves a
+  mark back. A reloaded link starts again.
+- F4. A send that fails, a broadcast the server could not write, and a server without the function
+  fall back to an urgent Presence call, which F1 replaces. So does an open operator page from before
+  the broadcast, for as long as it is open.
 - F5. Nothing here changes what is on air, the log or how a command is sent.
 
 - [ ] AC-8. In a signed-in browser with two scene links, nine cuts 1.7 s apart each move the Program

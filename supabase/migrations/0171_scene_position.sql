@@ -18,14 +18,15 @@
 -- has a link, they can already do with a Presence entry. Each value is checked against a fixed
 -- shape, nothing is stored in a table of ours, and nothing here reaches the log or the picture.
 --
--- OLD PAGES do not listen for `scene` and read the Presence entry as before. A new link on a server
--- without this function reports through Presence alone, as before.
+-- OLD PAGES do not listen for `scene`. While an old operator page is open, a link also goes on
+-- saying each change through Presence at once, as before (src/output/obsRoad.ts). A new link on a
+-- server without this function reports through Presence alone, as before.
 --
 -- Revert: drop the function; links go back to Presence by themselves.
 --
 -- LOCKS. `create function`, `grant` and `revoke` only. A call reads one control_shows row without a
 -- lock and waits at most 250 ms to broadcast.
-set lock_timeout = '500ms';
+set lock_timeout = '100ms';
 set statement_timeout = '5s';
 
 create or replace function public.control_output_scene(p_output_slug text, p_report jsonb)
@@ -33,26 +34,35 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_show uuid;
   v_r    jsonb := case when jsonb_typeof(p_report) = 'object' then p_report else '{}'::jsonb end;
+  v_msg  jsonb;
 begin
   if coalesce(v_r->>'id', '') !~ '^[a-z0-9]{8,32}$'
      or coalesce(v_r->>'scene', '') !~ '^.{1,80}$'
      or coalesce(v_r->>'obs', '') not in ('program', 'preview', 'hidden')
-     or jsonb_typeof(v_r->'t') is distinct from 'number'
-     or v_r->>'t' !~ '^[0-9]{1,15}$' then
+     or coalesce(v_r->>'l', '') !~ '^[A-Za-z0-9_-]{1,16}$'
+     or jsonb_typeof(v_r->'n') is distinct from 'number'
+     or v_r->>'n' !~ '^[0-9]{1,9}$' then
     return null;
   end if;
   select s.id into v_show from public.control_shows s
    where s.output_slug = p_output_slug and p_output_slug is not null;
   if v_show is null then return null; end if;
+  v_msg := jsonb_build_object('id', v_r->>'id', 'scene', v_r->>'scene', 'obs', v_r->>'obs',
+                              'l', v_r->>'l', 'n', (v_r->>'n')::bigint);
   perform set_config('lock_timeout', '250ms', true);
   begin
-    perform realtime.send(
-      jsonb_build_object('id', v_r->>'id', 'scene', v_r->>'scene', 'obs', v_r->>'obs', 't', (v_r->>'t')::bigint),
-      'scene', 'live-' || v_show::text, true);
+    perform realtime.send(v_msg, 'scene', 'live-' || v_show::text, true);
+    -- realtime.send turns its own failure into a warning, so the row is what says it was sent.
+    -- Bounded to this minute, the partition key.
+    if exists (select 1 from realtime.messages m
+                where m.inserted_at >= now() - interval '1 minute'
+                  and m.topic = 'live-' || v_show::text and m.event = 'scene' and m.payload @> v_msg) then
+      return jsonb_build_object('ok', true);
+    end if;
   exception when others then
-    return null; -- the link then says it through Presence at once
+    null;
   end;
-  return jsonb_build_object('ok', true);
+  return null; -- the link then says it through Presence at once
 end $$;
 revoke all on function public.control_output_scene(text, jsonb) from public, anon, authenticated;
 grant execute on function public.control_output_scene(text, jsonb) to anon, authenticated;
@@ -65,9 +75,10 @@ declare
   v_owner uuid;
   v_show  uuid := gen_random_uuid();
   v_slug  text := 'selfcheck-0171-' || replace(gen_random_uuid()::text, '-', '');
-  v_good  jsonb := '{"id":"abcdefgh1234","scene":"fold1","obs":"program","t":1766500000000}';
+  v_good  jsonb := '{"id":"abcdefgh1234","scene":"fold1","obs":"program","l":"aB3","n":7}';
   v_bad   jsonb;
   v_msg   jsonb;
+  v_sent  jsonb;
 begin
   if not has_function_privilege('anon', 'public.control_output_scene(text,jsonb)', 'execute')
      or not has_function_privilege('authenticated', 'public.control_output_scene(text,jsonb)', 'execute') then
@@ -86,22 +97,28 @@ begin
        or public.control_output_scene(null, v_good) is not null then
       raise exception '0171 self-check failed: something other than an output slug was answered';
     end if;
-    foreach v_bad in array array[null, '[]'::jsonb, v_good - 'id', v_good - 'scene', v_good - 't',
-                                 v_good || '{"obs":"sideways"}', v_good || '{"t":"1"}', v_good || '{"t":1.5}', v_good || '{"id":"<b>"}'] loop
+    foreach v_bad in array array[null, '[]'::jsonb, v_good - 'id', v_good - 'scene', v_good - 'l', v_good - 'n',
+                                 v_good || '{"obs":"sideways"}', v_good || '{"n":"1"}', v_good || '{"n":1.5}', v_good || '{"id":"<b>"}'] loop
       if public.control_output_scene(v_slug || '-out', v_bad) is not null then
         raise exception '0171 self-check failed: a malformed report was sent (%)', v_bad;
       end if;
     end loop;
-    if public.control_output_scene(v_slug || '-out', v_good || '{"more":"x"}') is distinct from '{"ok":true}'::jsonb then
-      raise exception '0171 self-check failed: a good report was refused';
-    end if;
+    v_sent := public.control_output_scene(v_slug || '-out', v_good || '{"more":"x"}');
     -- Asserted where Realtime can write at all: a stack whose realtime.messages has no partition for
     -- today cannot (0109).
+    perform realtime.send('{"probe":1}'::jsonb, 'probe', 'live-' || v_show::text, true);
+    if not exists (select 1 from realtime.messages m where m.inserted_at >= now() - interval '1 minute'
+                    and m.topic = 'live-' || v_show::text and m.event = 'probe') then
+      if v_sent is not null then raise exception '0171 self-check failed: a report nothing carried was answered ok'; end if;
+      raise notice '0171 self-check: realtime.messages took no row on this instance; the broadcast is not asserted';
+      raise exception '0171 self-check passed';
+    end if;
+    if v_sent is distinct from '{"ok":true}'::jsonb then
+      raise exception '0171 self-check failed: a good report was refused';
+    end if;
     select m.payload into v_msg from realtime.messages m
      where m.inserted_at >= now() - interval '1 minute' and m.topic = 'live-' || v_show::text and m.event = 'scene';
-    if v_msg is null then
-      raise notice '0171 self-check: realtime.messages took no row on this instance; the broadcast is not asserted';
-    elsif not v_msg @> v_good or v_msg ? 'more' then
+    if v_msg is null or not v_msg @> v_good or v_msg ? 'more' then
       raise exception '0171 self-check failed: the frame carries %', v_msg;
     end if;
     raise exception '0171 self-check passed';

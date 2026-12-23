@@ -186,10 +186,10 @@ export function createObsReport(io: {
   setTimer: (run: () => void, ms: number) => unknown;
   clearTimer: (timer: unknown) => void;
   onHeard?: (where: ObsWhere) => void;
-}): { heard: (event: Parameters<typeof obsEvent>[1]) => void; where: () => ObsWhere; since: () => number } {
+}): { heard: (event: Parameters<typeof obsEvent>[1]) => void; where: () => ObsWhere; changes: () => number } {
   let where: ObsWhere = {};
-  /** When where OBS has the source last changed (`SceneReport.t`): rising, whatever the clock does. */
-  let since = io.now();
+  /** How many times where OBS has the source has changed (`SceneReport.n`). */
+  let changes = 0;
   let arrivalTick: unknown;
   let sharedTick: unknown;
   /** A `visible` waiting for the `active` OBS sends right after it on a plain cut. */
@@ -197,7 +197,7 @@ export function createObsReport(io: {
   const heard = (event: Parameters<typeof obsEvent>[1]) => {
     const before = where;
     where = obsEvent(where, event, io.now());
-    if (obsState(before) !== obsState(where)) since = Math.max(since + 1, io.now());
+    if (obsState(before) !== obsState(where)) changes += 1;
     io.onHeard?.(where);
     const timing = obsReportTiming(before, where, event);
     if (timing === 'now') {
@@ -217,5 +217,5 @@ export function createObsReport(io: {
       sharedTick = io.setTimer(() => heard({ type: 'tick' }), OBS_SHARED_MS + 50);
     }
   };
-  return { heard, where: () => where, since: () => since };
+  return { heard, where: () => where, changes: () => changes };
 }

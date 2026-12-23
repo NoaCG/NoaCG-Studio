@@ -12,7 +12,7 @@ const { obsScenesOf, sceneLink } = await import('../src/model/obsScenes.ts');
 const { sceneParam, scopePayload, obsEvent, obsState, createObsReport } = await import('../src/output/sceneScope.ts');
 const { createPresenceGate } = await import('../src/control/presenceGate.ts');
 const { outputReadiness, outputStateWords, readOutputReady } = await import('../src/control/readiness.ts');
-const { readLiveEntry, readScenePosition, withPosition } = await import('../src/control/livePath.ts');
+const { createPositions, POSITIONS_MAX, readLiveEntry, readScenePosition, withPosition } = await import('../src/control/livePath.ts');
 const { createObsRoad } = await import('../src/output/obsRoad.ts');
 
 const pool = (id, name) => ({ id, name, template: {} });
@@ -298,7 +298,7 @@ test('#3364: Studio Mode preview, alone, still reads Preview, and a cut storm ne
 
 /** A page showing the marks and scene links in one OBS, each with its own gate and road: what the
  *  page reads is the Presence entry it last got, under the newest broadcast (livePath.ts). */
-function marksRig(send) {
+function marksRig(send, heardByAll = () => true) {
   let clock = 0;
   let timers = [];
   const setTimer = (run, ms) => {
@@ -323,13 +323,13 @@ function marksRig(send) {
   const link = (id) => {
     const gate = createPresenceGate({ now: () => clock, setTimer, clearTimer });
     const calls = [];
-    let entry = { kind: 'output', id, scene: { id: `s-${id}`, known: true, t: 0 } };
-    let heard;
+    let entry = { kind: 'output', id, scene: { id: `s-${id}`, known: true, l: 'one', n: 0 } };
+    const positions = createPositions();
     let ran = 0;
     let last = '';
     const track = () => {
       const obs = obsState(report.where());
-      const next = { kind: 'output', id, ran, scene: { id: `s-${id}`, known: true, ...(obs ? { obs } : {}), t: report.since() } };
+      const next = { kind: 'output', id, ran, scene: { id: `s-${id}`, known: true, ...(obs ? { obs } : {}), l: 'one', n: report.changes() } };
       if (JSON.stringify(next) === last) return false;
       last = JSON.stringify(next);
       entry = next;
@@ -339,19 +339,20 @@ function marksRig(send) {
     const touch = (urgent) => gate.request('live', track, urgent);
     const road = createObsRoad({
       send: () => {
-        const frame = { id, scene: `s-${id}`, obs: obsState(report.where()), t: report.since() };
+        const frame = { id, scene: `s-${id}`, obs: obsState(report.where()), l: 'one', n: report.changes() };
         return send({ clock, setTimer }).then((answer) => {
-          if (answer === 'ok' && !(heard?.t >= frame.t)) heard = frame;
+          if (answer === 'ok') positions.hear(frame);
           return answer;
         });
       },
-      touch, now: () => clock, setTimer, clearTimer,
+      touch, heardByAll, now: () => clock, setTimer, clearTimer,
     });
     const report = createObsReport({ now: () => clock, touch: (urgent) => (urgent ? road.changed() : touch(false)), setTimer, clearTimer });
     touch(false);
     return {
       obs: (...events) => events.forEach((e) => report.heard(e)),
-      mark: () => withPosition(entry, heard).scene.obs,
+      mark: () => positions.over(entry).scene.obs,
+      presence: () => entry.scene.obs,
       ran: () => entry.ran ?? 0,
       run: () => { ran += 1; touch(false); },
       calls,
@@ -417,17 +418,64 @@ test('a cut storm on a slow server sends one at a time and ends on the last posi
   assert.equal(desk.mark(), 'program');
 });
 
-test('a broadcast position counts only while it is newer than the entry, for the same scene, and well formed', () => {
-  const entry = readLiveEntry({ kind: 'output', id: 'o1', scene: { id: 'a', known: true, obs: 'hidden', last: 'Desk', t: 5 } });
-  const at = (t, scene = 'a') => readScenePosition({ id: 'o1', scene, obs: 'program', t });
-  assert.deepEqual(withPosition(entry, at(6)).scene, { id: 'a', known: true, obs: 'program', last: 'Desk', t: 6 });
-  assert.equal(withPosition(entry, at(5)), entry);
-  assert.equal(withPosition(entry, at(6, 'b')), entry);
-  assert.equal(withPosition(entry, undefined), entry);
-  // A link built before the broadcast says no `t`, and never sends one either.
-  const old = readLiveEntry({ kind: 'output', id: 'o1', scene: { id: 'a', known: true, obs: 'hidden' } });
-  assert.equal(withPosition(old, at(6)), old);
-  for (const bad of [null, 3, {}, { id: 'o1', scene: 'a', obs: 'sideways', t: 1 }, { id: 'o1', scene: 'a', obs: 'program', t: '1' }]) assert.equal(readScenePosition(bad), null);
+test('an operator page from before the broadcast is open: Presence still says a cut at once', async () => {
+  const { link, advance } = marksRig(answered('ok', 100), () => false);
+  const desk = link('desk');
+  await advance(31_000);
+  desk.run();
+  await advance(1_000);
+  desk.obs(...arrive('Desk'));
+  await advance(200);
+  assert.equal(desk.presence(), 'program');
+});
+
+test('a send that never answers with a cut behind it: the cut is sent as soon as the wait ends', async () => {
+  let sends = 0;
+  const { link, advance } = marksRig(({ setTimer }) => {
+    sends += 1;
+    return sends === 5 ? new Promise(() => {}) : new Promise((resolve) => setTimer(() => resolve('ok'), 50));
+  });
+  const desk = link('desk');
+  await advance(31_000);
+  // Presence's three calls are spent on earlier cuts, so only the road can say the last one soon.
+  for (const cut of [arrive('Desk'), leave('Scores'), arrive('Desk'), leave('Scores'), arrive('Desk')]) {
+    desk.obs(...cut);
+    await advance(500);
+  }
+  desk.obs(...leave('Scores'));
+  await advance(4_000);
+  assert.equal(sends, 6);
+  assert.equal(desk.mark(), 'hidden');
+});
+
+test('a broadcast position counts only as a later change of the same load and scene, and one before its entry waits', () => {
+  const read = (scene) => readLiveEntry({ kind: 'output', id: 'o1', scene });
+  const entry = read({ id: 'a', known: true, obs: 'hidden', last: 'Desk', l: 'one', n: 5 });
+  const at = (n, over) => ({ id: 'o1', scene: 'a', obs: 'program', l: 'one', n, ...over });
+  const over = (e, ...frames) => {
+    const positions = createPositions();
+    frames.forEach((f) => positions.hear(f));
+    return positions.over(e);
+  };
+  assert.deepEqual(over(entry, at(6)).scene, { id: 'a', known: true, obs: 'program', last: 'Desk', l: 'one', n: 6 });
+  assert.equal(over(entry, at(5)), entry);
+  assert.equal(over(entry, at(6, { scene: 'b' })), entry);
+  assert.equal(over(entry), entry);
+  assert.equal(over(entry, at(7), at(6, { obs: 'preview' })).scene.obs, 'program', 'a late frame never moves it back');
+  // Loaded again under the same id: the last load's frames say nothing, however far it had counted.
+  const reloaded = read({ id: 'a', known: true, l: 'two', n: 0 });
+  assert.equal(over(reloaded, at(900)), reloaded);
+  assert.equal(over(reloaded, at(900), at(1, { l: 'two', obs: 'preview' })).scene.obs, 'preview');
+  // A link built before the broadcast.
+  const old = read({ id: 'a', known: true, obs: 'hidden' });
+  assert.equal(over(old, at(6)), old);
+  assert.equal(withPosition(old, undefined), old);
+  for (const bad of [null, 3, {}, at('1'), at(1, { obs: 'sideways' }), at(1, { l: 4 })]) assert.equal(readScenePosition(bad), null);
+  // The list is bounded, the oldest dropped first.
+  const positions = createPositions();
+  positions.hear(at(6));
+  for (let i = 0; i < POSITIONS_MAX; i++) positions.hear(at(1, { id: `p${i}` }));
+  assert.equal(positions.over(entry), entry);
 });
 
 test('R8: a Presence entry carries the scene report, read back like any other input', () => {
