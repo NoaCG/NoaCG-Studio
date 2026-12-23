@@ -560,7 +560,7 @@ the error says so. Paths below are under that root:
 `...` is `/renderers/{rendererId}/target/graphicInstance`. A renderer reports only the render
 targets in use, so the `targets` of an idle one come from its schema: one per value, where that is
 a single list to pick from. A take of a graphic the server does not have is refused before
-anything is cleared, so what is on air stays. The adapter keeps nothing: a take
+anything is cleared, so what is on air stays; that look has 1.5 s of its own. The adapter keeps nothing: a take
 replaces what the render target holds, the way a CasparCG take replaces its layer, and later verbs
 read the target for its graphic instance rather than remembering an id, so a Bridge restart or a
 second controller strands nothing; update, next and out act on whatever graphic the target holds,

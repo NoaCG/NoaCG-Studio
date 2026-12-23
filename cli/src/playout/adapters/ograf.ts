@@ -36,6 +36,8 @@ export const OGRAF_API_PATH = '/ograf/v1';
  *  its answer - even an uncertain one - before then; a list and its renderers stay inside the
  *  page's 16 s the same way. */
 export const OGRAF_TIMEOUT_MS = 7_000;
+/** How much of it a take may spend finding out whether the server has its graphic. */
+const OGRAF_LOOK_MS = 1_500;
 
 /** The API root for a target's base URL, or a UsageError naming what is wrong with it. */
 export function ografApiBase(baseUrl: string): string {
@@ -253,10 +255,20 @@ const notOgraf = (api: string, route: string): AgentError => ({
   detail: `${api} answered ${route}, but not the way an OGraf server does. Is that the Server API's address?`,
 });
 
+/** A route every OGraf server has answered 404: the address is not the API's. Any other error stays. */
+const noApi = (api: string, error: AgentError): { ok: false; error: AgentError } => ({
+  ok: false,
+  error:
+    error.code === 'not-found'
+      ? { ...error, detail: `There is no OGraf Server API at ${api}. If the server keeps it under a path of its own, put that in the address: SuperFly.tv's ograf-server is http://<address>/api.` }
+      : error,
+});
+
 // --- The adapter ------------------------------------------------------------------------------
 
 export function createOgrafAdapter(options: { timeoutMs?: number } = {}): PlayoutAdapter<OgrafTarget> {
   const timeoutMs = options.timeoutMs ?? OGRAF_TIMEOUT_MS;
+  const lookMs = Math.min(OGRAF_LOOK_MS, timeoutMs);
   const start = (): Budget => ({ until: Date.now() + timeoutMs, ms: timeoutMs });
   const usage = (e: unknown): { ok: false; error: AgentError } => {
     if (e instanceof UsageError) return { ok: false, error: { hop: 'agent', code: 'usage', detail: e.message } };
@@ -307,11 +319,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       if (!('api' in root)) return root;
       const { api } = root;
       const r = await call(api, { method: 'GET', path: '/' }, start(), false);
-      if (!r.ok && r.error.code === 'not-found') {
-        const detail = `There is no OGraf Server API at ${api}. If the server keeps it under a path of its own, put that in the address: SuperFly.tv's ograf-server is http://<address>/api.`;
-        return { ok: false, error: { ...r.error, detail } };
-      }
-      if (!r.ok) return r;
+      if (!r.ok) return noApi(api, r.error);
       if (!isRecord(r.body) || !str(r.body.name)) return { ok: false, error: notOgraf(api, 'GET /') };
       const version = [str(r.body.name), str(r.body.version)].filter(Boolean).join(' ');
       return { ok: true, value: { version }, raw: `${r.status}` };
@@ -325,7 +333,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       if (!('api' in root)) return root;
       const { api } = root;
       const r = await call(api, { method: 'GET', path: '/graphics' }, start(), false);
-      if (!r.ok) return r;
+      if (!r.ok) return noApi(api, r.error);
       const graphics = isRecord(r.body) && Array.isArray(r.body.graphics) ? r.body.graphics : undefined;
       if (!graphics) return { ok: false, error: notOgraf(api, 'GET /graphics') };
       const items = graphics
@@ -413,9 +421,14 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       if (action.verb === 'take') {
         // Look for the graphic, replace, then load, then play - and stop at the first step that
         // does not go through, saying what state it leaves behind. Nothing is retried.
-        const known = await call(api, graphicRequest(action.item.name), budget, false);
+        // The look has a short time of its own: a server too slow to answer it must not leave the
+        // clear done and no time for the load.
+        const look = { until: Date.now() + lookMs, ms: lookMs };
+        const known = await call(api, graphicRequest(action.item.name), look, false);
         if (!known.ok) {
           if (known.error.code !== 'not-found') return known;
+          const server = await call(api, { method: 'GET', path: '/' }, look, false);
+          if (!server.ok && server.error.code === 'not-found') return noApi(api, server.error);
           return { ok: false, error: { ...known.error, detail: `The OGraf server has no graphic "${action.item.name}". Nothing was sent to the renderer.` } };
         }
         const cleared = await call(api, clearRequest(slot), budget, true);

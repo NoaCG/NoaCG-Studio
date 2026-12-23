@@ -232,7 +232,16 @@ test('a take of a graphic the server does not have leaves what is on air alone',
     server.requests.length = 0;
     const missing = await ograf.act(target, { verb: 'take', item: { kind: 'template', name: 'gone' }, slot });
     assert.match(missing.error.detail, /has no graphic "gone"\. Nothing was sent/);
-    assert.deepEqual(server.requests, [{ method: 'GET', path: '/graphics/gone' }]);
+    // Two reads: the graphic, and whether this address is the API's at all.
+    assert.deepEqual(server.requests, [{ method: 'GET', path: '/graphics/gone' }, { method: 'GET', path: '/' }]);
+    assert.equal(server.instances.length, 1);
+    // A server too slow to say is not cleared either, and answers well inside the take's own time.
+    server.fault('graphic', 'hang');
+    server.requests.length = 0;
+    const began = Date.now();
+    assert.equal((await ograf.act(target, { verb: 'take', item: graphic, slot })).error.code, 'unreachable');
+    assert.ok(Date.now() - began < 3_000, `took ${Date.now() - began} ms`);
+    assert.equal(server.requests.length, 1);
     assert.equal(server.instances.length, 1);
   }));
 
@@ -274,9 +283,11 @@ test('silence says what to look at: the address, the path the API is under, or t
     const ograf = createOgrafAdapter({ timeoutMs: 300 });
     server.fault('target', 'hang');
     assert.match((await ograf.act(target, { verb: 'out', slot })).error.detail, /is its renderer open and awake\?/);
-    const elsewhere = await ograf.status({ ...target, baseUrl: `${server.url}/other` });
-    assert.equal(elsewhere.error.code, 'not-found');
-    assert.match(elsewhere.error.detail, /no OGraf Server API at .*\/other\/ograf\/v1.*put that in the address/);
+    const other = { ...target, baseUrl: `${server.url}/other` };
+    for (const elsewhere of [await ograf.status(other), await ograf.list(other, 'template'), await ograf.act(other, { verb: 'take', item: graphic, slot })]) {
+      assert.equal(elsewhere.error.code, 'not-found');
+      assert.match(elsewhere.error.detail, /no OGraf Server API at .*\/other\/ograf\/v1.*put that in the address/);
+    }
   }));
 
 test('out stops whatever the render target holds, even a graphic another controller put there', () =>
