@@ -46,7 +46,9 @@ An operator who connects a field to a JSON source cannot say how a number or a t
   same text. A saved format that is none of the offered choices is offered as it is, and stays
   offered while others are tried.
 - **R6. What is offered.** A format is offered for a finite JSON number or a time with its zone
-  and nothing else; text that looks like a number stays text. A list's columns wait for phase 3. A
+  and nothing else; text that looks like a number stays text. A list's column follows the same
+  rules by its key: offered when every record the list shows holds one kind of value there (one that
+  does not fit holds the whole list), and started when the list did not read it before. A
   bracket (`config.adapter`) has no recipe outputs, so nothing is offered while one is on.
 - **R7. Same words before and after.** The review's PREVIEW is the shared evaluator's own output,
   so what is confirmed is what each later read writes. A browser language the evaluator does not
@@ -124,7 +126,8 @@ Layer: `scripts/value-formats.test.mjs`, and the journey in `e2e/production-api-
 ### AC-7: A list's column takes a format
 
 A schedule's start-time column shows `20:14`; the other columns, the filter, the sort and the limit
-stay as they are.
+stay as they are. Layer: `scripts/value-formats.test.mjs`, and the journey in
+`e2e/production-api-mapping.spec.ts`.
 
 ## Not part of this work
 
@@ -142,6 +145,10 @@ changed format on air at once (#1679).
   the value as sent would clear or show it. The evaluator already works so for every format; a
   source NoaCG reads names the value and the reason on its line, an agent gets them in its answer.
 
+- One record of a list whose time becomes empty or `TBD` after it was formatted holds the whole
+  list at its last rows, and the source's line says which value. A list as sent would show it.
+- The end credits design that reads a schedule's times (`cr05`) knows `20:14` and `20.14`, not
+  `8:14 PM`: it takes `PM` as part of the item. PREVIEW shows it.
 - An imported graphic can hold a field in a visible-looking element inside a hidden one, or format
   the text in its own script. The review cannot see that; PREVIEW shows the result before Connect.
 

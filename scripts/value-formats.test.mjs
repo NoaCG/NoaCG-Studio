@@ -222,6 +222,67 @@ test('one format per value, over every field in the production that is on it', (
   assert.equal(run('Strap', {}, { Strap: { f0: 'external.e1.constructor' } }).byLeaf.get('constructor').value, 5);
 });
 
+describe('the columns of a list', () => {
+  const programme = [{ id: 1, start: RAW, title: 'News', watched: 1200, live: true }, { id: 2, start: '2026-12-23T19:00:00Z', title: 'Weather', watched: 90, live: false }];
+  const cols = (over = {}) => formats.reviewColumns({ columns: ['start', 'title'], from: 'programme', stored: undefined, wasBound: false, sample: { programme }, picked: undefined, zone: ZONE, ...over });
+  const time = { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' };
+
+  test('a raw time in a new list starts 20:14, a number is offered as sent, text is offered nothing', () => {
+    const by = cols({ columns: ['start', 'title', 'watched'] });
+    assert.deepEqual([...by].map(([key, r]) => [key, r.offered, r.format, r.sets]), [['start', true, time, true], ['title', false, undefined, false], ['watched', true, undefined, false]]);
+    assert.deepEqual(formats.formatsSet(by), { start: time });
+  });
+
+  test('a list read before keeps every column; only one it did not read starts', () => {
+    const stored = { from: 'programme', id: 'id', columns: [{ from: 'start' }, { from: 'title' }] };
+    assert.deepEqual(formats.formatsSet(cols({ stored, wasBound: true })), {});
+    assert.deepEqual(formats.formatsSet(cols({ wasBound: true })), {}, 'read before without a mapping');
+    const titles = { from: 'programme', columns: [{ from: 'title' }] };
+    assert.deepEqual(formats.formatsSet(cols({ stored: titles, wasBound: true })), { start: time });
+    const saved = { from: 'programme', columns: [{ from: 'start', format: { ...time, locale: 'fi-FI' } }] };
+    assert.equal(cols({ stored: saved, wasBound: true }).get('start').format.locale, 'fi-FI');
+    assert.deepEqual(formats.formatsSet(cols({ stored: saved, wasBound: true, picked: { start: null } })), { start: null });
+  });
+
+  test('a column one shown record of which is no time is offered nothing: it would hold the list', () => {
+    const late = [...programme, { id: 3, start: 'TBD', title: 'Film' }];
+    assert.equal(cols({ sample: { programme: late } }).get('start').offered, false);
+    const stored = { from: 'programme', id: 'id', where: { path: 'title', equals: 'News' }, columns: [{ from: 'start' }] };
+    assert.equal(cols({ sample: { programme: late }, stored, wasBound: true }).get('start').offered, true, 'the filter leaves it out');
+    for (const sample of [{ programme: [] }, {}, { programme: 'x' }]) assert.equal(cols({ sample }).get('start').offered, false);
+  });
+
+  test('the plan formats the column, and its filter, sort, limit and the other columns stay', () => {
+    const list = { from: 'programme', id: 'id', where: { path: 'live', equals: true }, sort: { by: 'start', order: 'desc' }, limit: 5, columns: [{ from: 'start', fallback: '-' }, { from: 'title' }] };
+    const path = 'external.e1.programme';
+    const plan = (mappingOf, columnFormats) =>
+      connectorPlan({
+        graphic: 'G',
+        bindings: mappingOf ? { G: { f0: path } } : {},
+        source: { id: 'e1', label: 'R', endpoint: 'https://r.example/x', ...(mappingOf ? { config: { v: 1, configRevision: 1, endpoint: 'https://r.example/x', lists: { programme: 'schedule' }, mapping: { v: 1, sourceId: 'e1', configRevision: 1, outputs: { programme: mappingOf } } } } : {}) },
+        rows: [{ fieldId: 'f0', label: 'Rows', status: 'name', path, candidates: [], current: mappingOf ? path : null }],
+        choices: {},
+        collections: [{ path, from: 'programme', label: 'programme', keys: ['id', 'start', 'title'], id: 'id' }],
+        adapters: { f0: 'schedule' },
+        columns: {},
+        columnFormats,
+      }).source.config;
+    assert.deepEqual(plan(list, {}).mapping.outputs.programme, list);
+    assert.deepEqual(plan(list, { f0: { start: time } }).mapping.outputs.programme, { ...list, columns: [{ from: 'start', fallback: '-', format: time }, { from: 'title' }] });
+    const fresh = plan(undefined, { f0: formats.formatsSet(cols()) });
+    const { writes } = mapping.projectSource({
+      sourceId: 'e1',
+      payload: { programme },
+      bindings: { G: { f0: path } },
+      fieldsOf: () => [{ key: 'f0', kind: 'lines', label: 'Rows', defaultValue: '' }],
+      lists: fresh.lists,
+      mapping: fresh.mapping,
+      configRevision: 1,
+    });
+    assert.equal(writes[path], '20:14 | News\n21:00 | Weather');
+  });
+});
+
 test('an adapter the source keeps is planned also where the review does not offer it', () => {
   const stored = { read: { everyMs: 30000 }, adapter: { kind: 'x' } };
   assert.equal(plannedRead(stored, {}).shaped, true);
