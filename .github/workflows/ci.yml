@@ -107,21 +107,43 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # the merge-group run's Build on this commit, below
     steps:
       - uses: actions/checkout@v5
         with:
           # The E2E protection check below diffs against the change's base.
           fetch-depth: 0
 
+      # BUILD REUSE ON MAIN, an A/B experiment (scripts/ci-build-reuse.mjs; the Rules are in
+      # docs/work-specs/cicd-followup/evidence/build-reuse-experiment.md). For an even SHA on a push
+      # to main, a passed Build in the merge-group run on that exact SHA stands in for this one. The
+      # step cannot fail the job, and each later step's condition names the main push itself, so no
+      # output can skip a pull request, merge group or dispatch Build.
+      - name: Reuse the merge group's Build on this commit
+        id: reuse
+        continue-on-error: true
+        # Each API call (the runs query, then the jobs of each candidate run) stops after 30 s, and a
+        # step that still hangs is stopped here; either way the job builds.
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REUSE_SWITCH: ${{ vars.CI_REUSE_MAIN_BUILD }}
+        run: node scripts/ci-build-reuse.mjs
+
       # Node 24 (LTS) is the version the project is developed on, so npm validates the
       # lockfile exactly the way the machine that wrote it does.
       - uses: actions/setup-node@v5
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
         with:
           node-version: 24
           cache: npm
 
       # node_modules from cache, or `npm ci` on a miss - the action carries the measurement.
       - uses: ./.github/actions/node-modules
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
 
       # PROTECTION LEAVES THE GATE ON PURPOSE OR NOT AT ALL. A pull request or merge group that
       # deletes a spec, removes tests, adds an unconditional skip or raises a per-test timeout past
@@ -134,12 +156,13 @@ jobs:
       # HEAD^1, the main this run's merge ref was built on: the event's recorded base sha can be
       # older, and a diff from it would charge main's own later removals to the pull request.
       - name: E2E protection check
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         env:
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: node scripts/check-e2e-protection.mjs --changed "${MERGE_GROUP_BASE:-HEAD^1}"
 
       - name: Build (typecheck + lint + bundle)
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
         run: npm run build
 
   # Did Vercel even accept this commit? On main only, and deliberately outside the gate below.
@@ -1376,39 +1399,33 @@ jobs:
           cache: npm
       - uses: ./.github/actions/node-modules
       - uses: ./.github/actions/playwright-chromium
+      # As configured-suite.yml: two stacks when the plan gave this runner two bins of files.
+      - name: How many stacks this runner needs
+        id: lanes
+        env:
+          SHARD_SPECS: ${{ needs.plan.outputs.configuredShardSpecs }}
+          SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
+        run: node scripts/configured-lanes.mjs count
       - uses: ./.github/actions/configured-stack
-      # This shard's files, as anchored filters; an empty list is refused (no filter is EVERY test).
-      # NOACG_E2E_EXPECTED_SPECS makes the run-integrity reporter fail a listed file that planned no
-      # test (ci05). The outcome is read from the merged report in `configured-verdict`.
+        with:
+          lane: '1'
+      - uses: ./.github/actions/configured-stack
+        if: ${{ steps.lanes.outputs.lanes == '2' }}
+        with:
+          lane: '2'
+      # This shard's files, one Playwright run per stack (scripts/configured-lanes.mjs); an empty list is
+      # refused (no filter is EVERY test). Each run's NOACG_E2E_EXPECTED_SPECS makes the run-integrity
+      # reporter fail a listed file that planned no test (ci05). The outcome is read from the merged report in `configured-verdict`.
       - name: Configured E2E (selected)
         id: suite
         env:
           SHARD_SPECS: ${{ needs.plan.outputs.configuredShardSpecs }}
           SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
           TMPDIR: ${{ runner.temp }}
-        run: |
-          # Line 1: this shard's file names; line 2: their anchored filters.
-          OUT="$(node --input-type=module -e '
-            import { specFilterArg } from "./scripts/e2e-affected.mjs";
-            const mine = JSON.parse(process.env.SHARD_SPECS ?? "[]")[Number(process.env.SHARD_INDEX) - 1];
-            if (!Array.isArray(mine) || mine.length === 0) {
-              console.error(`shard ${process.env.SHARD_INDEX} has no spec files in the plan`);
-              process.exit(1);
-            }
-            console.log(`${mine.join(" ")}\n${mine.map(specFilterArg).join(" ")}`);
-          ')" || exit 1
-          MINE="$(sed -n 1p <<<"$OUT")"
-          SPECS="$(sed -n 2p <<<"$OUT")"
-          export NOACG_E2E_EXPECTED_SPECS="$(printf 'e2e/configured/%s ' $MINE)"
-          echo "::notice title=Configured E2E ${SHARD_INDEX}::$(echo "$MINE" | wc -w) spec file(s): ${MINE}"
-          code=0
-          # The config's run-integrity reporter is named again: a CLI --reporter replaces the config's list.
-          npm run test:e2e:live -- --global-timeout=1500000 --reporter=list,blob,./scripts/e2e-run-integrity.mjs $SPECS || code=$?
-          echo "exit=${code}" >> "$GITHUB_OUTPUT"
-          for blob in blob-report/*.zip; do
-            [ -f "$blob" ] && mv "$blob" "blob-report/report-${SHARD_INDEX}.zip"
-          done
-          true
+        # The config's run-integrity reporter is named again: a CLI --reporter replaces the config's list.
+        run: node scripts/configured-lanes.mjs run --global-timeout=1500000 --reporter=list,blob,./scripts/e2e-run-integrity.mjs
       - name: Supabase container logs (on failure)
         if: ${{ failure() || steps.suite.outputs.exit != '0' }}
         run: |
@@ -1476,15 +1493,15 @@ jobs:
         id: merge
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: configured-report.json
-          MATRIX: ${{ needs.plan.outputs.configuredMatrix }}
+          SHARD_SPECS: ${{ needs.plan.outputs.configuredShardSpecs }}
           SELECTED: ${{ needs.plan.outputs.configuredSpecs }}
         run: |
           missing="$(node --input-type=module -e '
             import { existsSync, readdirSync } from "node:fs";
             import { missingShards } from "./scripts/nightly-triage.mjs";
             const names = existsSync("all-blob-reports") ? readdirSync("all-blob-reports") : [];
-            const shards = JSON.parse(process.env.MATRIX || "{}").shardTotal?.[0] ?? 0;
-            console.log(missingShards(names, shards).join(" "));
+            // One report per bin of files, so per stack rather than per runner.
+            console.log(missingShards(names, JSON.parse(process.env.SHARD_SPECS || "[]").length).join(" "));
           ')"
           if [ -n "$missing" ]; then
             echo "::error title=A shard sent no report::Shard(s) ${missing} uploaded no blob report, so their tests are not in this verdict."

@@ -275,6 +275,8 @@ show." So:
     itself (`panel_seen`), and `last_used_at` already marks an older one, which reads as unknown.
     Blind, and named: two modules sharing one key (a copied configuration) read as the one that
     reports.
+  - Also blind: a page open on a production that was never published. It holds no slug to report by,
+    and its first call to a removed publishing function would fail.
   - `legacy_seen_at` is a row (role `output`, client `legacy`, build `unknown`), not a column, so
     `control_shows` is not altered.
   - The build is part of a row's key: a duplicated tab has the same id, and a newer build must not

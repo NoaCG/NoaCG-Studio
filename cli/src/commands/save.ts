@@ -13,7 +13,7 @@
 // first delivery's links and never saves a second copy. One graphic takes the same path; a
 // deployment too old for the set door gets it through the single save door it always had.
 //
-// A PRODUCTION AS WELL (§11): `--production <name>` (with `--rundown cues.json` and `--layer`) makes
+// A PRODUCTION AS WELL (§11): `--production <name>` (with `--rundown cues.json|guests.csv` and `--layer`) makes
 // the same delivery also create a new production of the set - its layers and ordered rundown -
 // ready to open, with no Install step. It needs a key consented to make productions (`noacg login`
 // asks for it); a graphics-only key is refused before anything is saved and told so.
@@ -45,7 +45,7 @@ import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { ApiError, explainFailure, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type ProductionRequest } from '../auth.js';
 import { sourceDigest } from '../digest.js';
-import { readRundown } from '../rundown.js';
+import { cuesFromSheet, readDeliveryRundown, type RundownSheet } from '../rundown.js';
 import { handoverProblem } from '../handover.js';
 import { forgetOperation, operationFor, setFingerprint } from '../operations.js';
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
@@ -92,7 +92,7 @@ export interface SaveOutcome {
   error?: string;
   /** For an agent reading `--json`: which of the documented refusals this was. `unverified`: no
    *  answer came and a readback did not find it - run the same command again, it resumes. */
-  reason?: 'not-logged-in' | 'invalid' | 'refused' | 'not-a-noacg-package' | 'unverified' | 'too-large' | 'conflict' | 'deleted' | 'no-production' | 'no-replace';
+  reason?: 'not-logged-in' | 'invalid' | 'bad-rundown' | 'refused' | 'not-a-noacg-package' | 'unverified' | 'too-large' | 'conflict' | 'deleted' | 'no-production' | 'no-replace';
   /** With `--replace`: the graphic got a new version (`id` is the graphic's own), and these are the
    *  account's productions whose copies now hold it. */
   replaced?: { productions: Array<{ id: string; name: string; url: string }>; dropped: string[] };
@@ -109,6 +109,8 @@ export interface SaveOptions {
   houseContract?: boolean;
   /** Also add the set to an existing production of the account's, or make a new one (§11). */
   production?: ProductionRequest;
+  /** The production's rundown as a spreadsheet for the one graphic given: a cue per row. */
+  sheet?: RundownSheet;
   /** The player the production goes to air in, for the next steps; every route when absent. */
   player?: Player;
   /** Save the one graphic as a new version of this library graphic, instead of a new copy. */
@@ -167,13 +169,18 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
       return { ok: false, reason: 'not-a-noacg-package', error: `${input}: only a NoaCG/SPX package can be saved to the library (a third-party OGraf Graphic has no NoaCG sources yet - docs/AGENT_CLI.md "Future").` };
     }
     const template = (await bridge.normalize(pkg.imported.template)).template;
+    const name = (inputs.length === 1 && opts.name?.trim()) || template.name || path.basename(input).replace(/\.zip$/i, '');
+    if (opts.sheet && opts.production) {
+      const cues = await cuesFromSheet(opts.sheet, name, template, bridge, log);
+      if (typeof cues === 'string') return { ok: false, reason: 'bad-rundown', error: `Not saved - ${cues}` };
+      opts = { ...opts, production: { ...opts.production, cues } };
+    }
     log(`Validating "${template.name}"…`);
     const validation = await bridge.validate(template, { bench: opts.bench ?? true, houseContract: opts.houseContract ?? true });
     if (!validation.ok) {
       failures.push({ input, validation });
       continue;
     }
-    const name = (inputs.length === 1 && opts.name?.trim()) || template.name || path.basename(input).replace(/\.zip$/i, '');
     const origin = { tool: 'noacg-cli', version: cliVersion(), item: itemIdentity(template) };
     const doc = await bridge.graphicDoc(template, { name, ...(opts.folder ? { folder: opts.folder } : {}), origin });
     prepared.push({ input, name, doc, validation });
@@ -483,6 +490,7 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
   const listed = flagList(args, 'layer').flatMap((v) => v.split(',')).map((n) => Number(n));
   const layers = listed.length === 1 ? inputs.map((_, i) => listed[0] + i) : listed;
   if ((rundownFile || layers.length || playerName !== undefined || first) && productionName === undefined) throw new UsageError('--rundown, --layer, --player and --first describe a production: add --production "<its name or id>".');
+  const given = rundownFile ? await readDeliveryRundown(rundownFile, inputs.length) : undefined;
   const opts: SaveOptions = {
     name: flagString(args, 'name'),
     folder: flagString(args, 'folder'),
@@ -492,8 +500,9 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     ...(briefFile !== undefined ? { brief: await readBrief(briefFile) } : {}),
     ...(playerName !== undefined ? { player: parsePlayer(playerName) } : {}),
     ...(productionName !== undefined
-      ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? await readRundown(rundownFile) : {}), ...(first ? { first: true as const } : {}) } }
+      ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(given && 'rundown' in given ? given.rundown : {}), ...(first ? { first: true as const } : {}) } }
       : {}),
+    ...(given && 'sheet' in given ? { sheet: given.sheet } : {}),
   };
   // Every input must exist BEFORE the browser starts. `save` takes several packages, so a stray
   // word cannot be refused by count - an unquoted `--name Football scoreboard` hands it

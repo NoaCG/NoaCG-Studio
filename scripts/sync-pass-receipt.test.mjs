@@ -24,7 +24,10 @@ function load(file, stubs, window = new EventTarget(), timers = [], browser = {}
   setTimeout: (fn, ms) => { const timer = Object.assign(() => { timer.fired = true; fn(); }, { ms }); return timers.push(timer); }, clearTimeout: (id) => { if (id) timers[id - 1].cleared = true; } });
   return exports;
 }
+let tabs = 0;
 function controller(timers = [], browser = { navigator: {} }) {
+  const tab = `tab-${++tabs}`;
+  const writes = {};
   const window = new EventTarget(), passes = [];
   let user = 'owner', auth;
   const noop = () => {};
@@ -36,8 +39,10 @@ function controller(timers = [], browser = { navigator: {} }) {
     './accountLibrary': { followLibraryChangesInOtherTabs: noop, bindLibraryToAccount: async () => 'ready' },
     '../model/durableStore': { libraryInUse: () => 'owner', canAuthorAccount: () => true,
       commitDurableWrites: async () => null, markOwnWritesSynced: noop, setAccountAuthoringEnabled: noop,
-      changeSyncedElsewhere: (event) => event.adopted === true, changeTeamOnly: () => false },
+      changeSyncedElsewhere: (event) => event.adopted === true, changeTeamOnly: () => false,
+      changeWrote: (event) => event.wrote, ownWrites: () => ({ ...writes }) },
     './storage': { LocalStorageProvider: class {} },
+    '../model/keptWrite': {},
     './supabaseProvider': { SupabaseProvider: class { async purgeTombstones() {} } },
     './sync': { libraryHasArrived: () => true, runSync: () => { const pass = deferred(); passes.push(pass); return pass.promise; } },
     '../model/packets': { purgeOldTombstones: noop },
@@ -48,8 +53,10 @@ function controller(timers = [], browser = { navigator: {} }) {
   };
   const api = load('syncController', stubs, window, timers, browser);
   api.startAutoSync();
-  return { api, passes, timers, edit: () => window.dispatchEvent(new Event('spx-data-changed')),
-    adopt: () => window.dispatchEvent(Object.assign(new Event('spx-data-changed'), { adopted: true })),
+  return { api, passes, timers, wrote: (key) => ({ [`${tab}/${key}`]: writes[`${tab}/${key}`] }),
+    edit: (key = 'graphics') => { writes[`${tab}/${key}`] = (writes[`${tab}/${key}`] ?? 0) + 1; window.dispatchEvent(new Event('spx-data-changed')); },
+    // Another tab's latest write reaches this one. Without `writer`, from a build that names none.
+    adopt: (writer, key = 'graphics') => window.dispatchEvent(Object.assign(new Event('spx-data-changed'), { adopted: true, wrote: writer?.wrote(key) })),
     loseSession() { user = null; },
     signIn(expiresAt) { auth({ status: 'signed-in', user: { id: user }, expiresAt }); },
     signOut() { user = null; auth({ status: 'signed-out' }); } };
@@ -251,7 +258,7 @@ test('own edit pushed, adopted change confirmed during the pass: the pass ends s
 test('a pass that ends pending tells no other tab it confirmed anything', async () => {
   const browser = browserTabs(), a = browser.tab(), b = browser.tab(), c = browser.tab();
   a.edit(); debounceOf(a)[0](); await tick();     // a's own edit, its pass running
-  b.edit(); a.adopt(); c.adopt();                 // b's edit reaches a and c; b has not synced it
+  b.edit(); a.adopt(b); c.adopt(b);               // b's edit reaches a and c; b has not synced it
   a.passes[0].resolve(result()); await settle();
   assert.equal(a.api.getSyncState().phase, 'pending');
   assert.equal(c.api.getSyncState().phase, 'pending', 'b\'s edit is not in the cloud yet');
@@ -259,20 +266,88 @@ test('a pass that ends pending tells no other tab it confirmed anything', async 
 
 const settleOf = (h) => h.timers.filter((fn) => fn.ms === 30_000 && !fn.cleared && !fn.fired);
 
-test('two tabs that each adopted the other\'s edit during their passes do not wait on each other for ever', async () => {
+test('two tabs that each adopted the other\'s edit during their passes confirm each other', async () => {
   const browser = browserTabs(), a = browser.tab(), b = browser.tab();
   a.edit(); b.edit(); debounceOf(a)[0](); debounceOf(b)[0](); await tick();
-  a.adopt(); b.adopt();                           // each tab's edit reaches the other mid-pass
-  a.passes[0].resolve(result()); b.passes[0].resolve(result()); await settle();
-  assert.equal(a.api.getSyncState().phase, 'pending');
-  assert.equal(b.api.getSyncState().phase, 'pending');
+  a.adopt(b); b.adopt(a);                         // each tab's edit reaches the other mid-pass
+  a.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'pending', 'b has not confirmed its edit yet');
+  b.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'synced');
+  assert.equal(b.api.getSyncState().phase, 'synced');
+  assert.equal(settleOf(a).length + settleOf(b).length, 0, 'neither owes a pass of its own');
+});
+
+test('a tab whose adopted change is never confirmed by its writer runs one settle pass, which confirms it for every tab', async () => {
+  const browser = browserTabs(), a = browser.tab(), b = browser.tab(), c = browser.tab();
+  a.edit(); debounceOf(a)[0](); await tick();
+  b.edit(); a.adopt(b); c.adopt(b);               // b is killed before its pass
+  a.passes[0].resolve(result()); await settle();
   assert.equal(settleOf(a).length, 1, 'one settle pass armed, not an immediate re-run');
   assert.equal(a.passes.length, 1);
   settleOf(a)[0](); await tick(); a.passes[1].resolve(result()); await settle();
   assert.equal(a.api.getSyncState().phase, 'synced');
-  assert.equal(b.api.getSyncState().phase, 'synced', 'a\'s whole-library confirmation settles b');
-  assert.equal(settleOf(b).length, 0, 'and cancels b\'s own settle pass');
-  assert.equal(b.passes.length, 1);
+  assert.equal(c.api.getSyncState().phase, 'synced', 'a\'s pass had b\'s change in it');
+});
+
+// A confirmation covers what its writer had, and nothing else (#2499).
+test('with two tabs writing, a third is synced only when both changes are confirmed', async () => {
+  const browser = browserTabs(), a = browser.tab(), b = browser.tab(), c = browser.tab();
+  b.edit(); a.adopt(b);
+  c.edit(); a.adopt(c);
+  debounceOf(c)[0](); await tick(); c.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'pending', 'c never had b\'s change, which is not in the cloud yet');
+  debounceOf(b)[0](); await tick(); b.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'synced');
+  assert.equal(a.passes.length, 0, 'with no pass of its own');
+});
+
+test('a tab waiting for a writer that was reloaded settles by itself, with one pass however many tabs wait', async () => {
+  const browser = browserTabs(), a = browser.tab(), b = browser.tab(), c = browser.tab();
+  b.edit(); a.adopt(b); c.adopt(b);               // b goes before its pass
+  const again = browser.tab();                    // and the page opened in its place pushes the edit
+  void again.api.syncNow(); await tick(); again.passes[0].resolve(result()); await settle();
+  assert.equal(settleOf(a).length, 1); assert.equal(settleOf(c).length, 1);
+  settleOf(a)[0](); settleOf(c)[0](); await settle();
+  assert.equal(a.passes.length + c.passes.length, 1);
+  a.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'synced');
+  assert.equal(c.api.getSyncState().phase, 'synced');
+  assert.equal(settleOf(a).length + settleOf(c).length, 0);
+  assert.equal(browser.held.size, 0);
+});
+
+test('a confirmation does not cover a later change of the same tab', async () => {
+  const browser = browserTabs(), a = browser.tab(), b = browser.tab();
+  b.edit(); a.adopt(b);
+  debounceOf(b)[0](); await tick();
+  b.edit(); a.adopt(b);                           // during b's pass
+  b.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'pending');
+  debounceOf(b)[0](); await tick(); b.passes[1].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'synced');
+});
+
+test('having one write of a tab says nothing of its earlier write to another list', async () => {
+  const browser = browserTabs(), a = browser.tab(), b = browser.tab(), c = browser.tab();
+  b.edit('graphics'); b.edit('shows');
+  c.adopt(b, 'graphics'); c.adopt(b, 'shows');
+  a.adopt(b, 'shows');                            // its read of the graphics is still out
+  void a.api.syncNow(); await tick();
+  a.adopt(b, 'graphics');
+  a.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'pending');
+  assert.equal(c.api.getSyncState().phase, 'pending');
+  debounceOf(b)[0](); await tick(); b.passes[0].resolve(result()); await settle();
+  assert.equal(a.api.getSyncState().phase, 'synced');
+  assert.equal(c.api.getSyncState().phase, 'synced');
+});
+
+test('a change adopted after its confirmation was heard is synced at once', async () => {
+  const browser = browserTabs(), a = browser.tab(), b = browser.tab();
+  b.edit(); debounceOf(b)[0](); await tick(); b.passes[0].resolve(result()); await settle();
+  a.adopt(b);                                     // read from the database late
+  assert.equal(a.api.getSyncState().phase, 'synced');
 });
 
 test('a confirmation that arrives first cancels the settle pass', async () => {

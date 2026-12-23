@@ -1459,6 +1459,32 @@ async function productionWorld(t, origin) {
 
 const NEWS = { name: 'News', cues: [{ graphic: 'N1', label: 'Score' }, { graphic: 'N0', label: 'Anna', values: { f0: 'Anna' } }] };
 
+test('a spreadsheet rundown becomes the one graphic\'s cues, and a wrong one sends nothing', async (t) => {
+  const { savePackages } = await import('../dist/commands/save.js');
+  const { readDeliveryRundown, readRundown } = await import('../dist/rundown.js');
+  const d = await productionDeployment();
+  t.after(() => d.server.close());
+  const [input] = await productionWorld(t, d.origin);
+  const file = path.join(path.dirname(input), 'guests.csv');
+  await fs.writeFile(file, 'Name\nAnna\n');
+  const { sheet } = await readDeliveryRundown(file, 1);
+  assert.deepEqual([sheet.fileName, Buffer.from(sheet.bytes).toString()], ['guests.csv', 'Name\nAnna\n']);
+  await assert.rejects(readDeliveryRundown(file, 2), /fills the cues of one graphic/);
+  await assert.rejects(readRundown(file), /only save and pack read a spreadsheet/);
+
+  const opts = { name: 'Guest', bench: false, production: { name: 'News' }, sheet };
+  const wrong = await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => ({ ok: false, error: 'Row 2 has nothing for this graphic.' }) }, () => undefined);
+  assert.deepEqual([wrong.ok, wrong.reason, wrong.error], [false, 'bad-rundown', 'Not saved - guests.csv: Row 2 has nothing for this graphic.']);
+  assert.equal(d.seen.bodies.length, 0);
+
+  const said = [];
+  const read = { ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' } }], ignored: ['Phone'] };
+  await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => read }, (line) => said.push(line));
+  // The cue names the graphic as it is saved, its --name included.
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'News', cues: [{ graphic: 'Guest', label: 'Anna', values: { f0: 'Anna' } }] });
+  assert.ok(said.includes('guests.csv: 1 cue. Ignored column: Phone.'));
+});
+
 test('save with a production sends it in the same delivery, stamped with item identities, and names the production', async (t) => {
   const { savePackages, describeSave, itemIdentity } = await import('../dist/commands/save.js');
   const d = await productionDeployment();
@@ -2073,6 +2099,9 @@ test('scaffold --svg reads the artwork file into the request, and refuses a seco
   // --fill asks the mapping step's Fill them in; it means nothing without artwork.
   assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--fill', '--out', 'x'])), { svg: markup, fileName: 'board.svg', fill: true });
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--fields', 'A:text', '--fill'])), /--fill belongs to --svg/);
+  // --as says what the artwork is; it means nothing without artwork either.
+  assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--as', 'vote', '--out', 'x'])), { svg: markup, fileName: 'board.svg', as: 'vote' });
+  assert.throws(() => scaffoldRequestFrom(parseArgs(['--fields', 'A:text', '--as', 'vote'])), /--as belongs to --svg/);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--type', 'scoreboard'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--set', 'question=Hi'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', path.join(dir, 'missing.svg')])), /cannot read/);
@@ -2174,6 +2203,14 @@ test('validate names the line behind an engine requirement, not only the engines
   });
   const why = text.split('\n').filter((l) => l.includes('inset'));
   assert.deepEqual(why, ['           inset (Chromium 87) in the CSS: inset: 0;'], 'each cause once, under the headline');
+});
+
+test('validate says how much text each line takes, and nothing where the deployment does not measure it', async () => {
+  const { describeValidation } = await import('../dist/commands/validate.js');
+  const base = { ok: true, merged: { errors: [], warnings: [] }, text: '', readiness: [], unclaimed: [], benchSkipped: null, engineHeadline: '', engines: [] };
+  const lines = describeValidation({ ...base, textRoomLines: ['Name: 120 characters or more', 'Title: up to about 24 characters'] }).split('\n');
+  assert.deepEqual(lines.filter((l) => l.includes('characters')), ['Text:      Name: 120 characters or more', '           Title: up to about 24 characters']);
+  assert.doesNotMatch(describeValidation(base), /Text:/);
 });
 
 test('save --replace sends one new version to its own door, says where it shows, and never falls back to a copy (#3432)', async (t) => {

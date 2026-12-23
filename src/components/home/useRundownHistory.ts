@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { beginTeamRundownEdit, bindTeamCueDraft, commitTeamRundownEdit, restoreTeamRundown, subscribeTeamState, getTeamState, confirmedTeamCueText, type TeamRundownReceipt } from '../../backend/teamProductions';
 import { canAuthorAccount, commitDurableReceipt, captureDurableWrites, libraryInUse, isDurableStoreActive, unsettledWrites, type DurableWriteReceipt } from '../../model/durableStore';
 import { loadEditableShow, loadShows, recoverPersonalCueDraft, restorePersonalRundown, type CueDraftWriteOptions, type Show } from '../../model/shows';
-import { heldReader } from '../../model/heldRecords';
+import { heldReader, type DurableValue } from '../../model/heldRecords';
 import { ownTeamEditIn } from '../../model/teamOutbox';
 import type { CueFields, CueRecord, OwedEdit } from '../../control/cueDraft';
 import type { DraftCommitId } from '../../model/cueDraftCommit';
@@ -24,9 +24,9 @@ type ObserveCue = (cue: CueRecord) => void;
 type DraftWrite = (expectedText: string, options?: CueDraftWriteOptions) => WriteResult;
 type DraftSave = { typing: Typing; confirm?: ObserveCue; commit?: DraftCommitId };
 
-function receiptCue(bytes: string | null, show: Show, cueId: string): CueRecord | undefined {
+function receiptCue(bytes: DurableValue | null, show: Show, cueId: string): CueRecord | undefined {
   try {
-    const value = show.teamId ? JSON.parse(bytes ?? 'null') : heldReader('spx-gfx-shows')<Show[] | null>(bytes ?? 'null');
+    const value = show.teamId ? JSON.parse(bytes as string | null ?? 'null') : heldReader('spx-gfx-shows')<Show[] | null>(bytes ?? 'null');
     const stored: Show | undefined = show.teamId
       ? ownTeamEditIn(value, show.id)?.local : value?.find((candidate: Show) => candidate.id === show.id);
     if (stored?.id === show.id && stored.teamId === show.teamId) return stored.cues?.find(cue => cue.id === cueId);

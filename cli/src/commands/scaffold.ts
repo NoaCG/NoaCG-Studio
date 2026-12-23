@@ -121,6 +121,7 @@ export function scaffoldRequestFrom(args: ParsedArgs): ScaffoldRequest {
     throw new UsageError('Use one of --type (a registered graphic type), --fields (a typeless graphic) or --svg (your own artwork).');
   }
   const fill = flagBool(args, 'fill', false);
+  const as = flagString(args, 'as');
   if (svg) {
     if (flagString(args, 'design') || flagList(args, 'set').length) {
       throw new UsageError('--svg takes your artwork as it is: --design and --set belong to --type.');
@@ -129,11 +130,13 @@ export function scaffoldRequestFrom(args: ParsedArgs): ScaffoldRequest {
       svg: readSvg(svg),
       fileName: path.basename(svg),
       ...(fill ? { fill } : {}),
+      ...(as ? { as } : {}),
       ...(name ? { name } : {}),
       ...(style ? { style } : {}),
     };
   }
   if (fill) throw new UsageError('--fill belongs to --svg: it fills the boxes your layer names left empty.');
+  if (as) throw new UsageError('--as belongs to --svg: it says what kind of graphic your artwork is.');
   if (fields) return { fields: parseFieldList(fields), ...(name ? { name } : {}), ...(style ? { style } : {}) };
   if (!type) throw new UsageError('scaffold needs --type <id> (see `noacg types`), --fields "Label:kind[=value],..." or --svg <file.svg>.');
   const values: Record<string, string> = {};
@@ -168,6 +171,10 @@ export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
   const bridge = await BridgeClient.connect();
   try {
     const { template, notes, mapping } = await bridge.scaffold(req);
+    // A deployment older than --as ignores it, and would hand back its own guess as if told.
+    if ('as' in req && req.as && mapping?.from !== 'told') {
+      throw new UsageError('This NoaCG does not know --as yet. Leave it out, or name the layers as https://noacg.studio/docs#svg-layers says.');
+    }
     const zip = await bridge.exportPackage(template);
     const files = await unzipTo(zip, outDir);
     const fieldList = flagString(args, 'fields');

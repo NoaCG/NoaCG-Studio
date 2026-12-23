@@ -16,7 +16,7 @@ import {
   type ControlSendItem,
   type OutputPayload,
 } from '../../control/hostedControl';
-import { multiviewCards, poseClock, publishedMoved } from '../../control/multiview';
+import { multiviewCards, poseClock } from '../../control/multiview';
 import { notReadyWords, sceneReadyViews } from '../../control/sceneReady';
 import { EMPTY_WATCH, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
 import { createPlayoutSession, type AirPart } from '../../control/playoutSession';
@@ -30,6 +30,7 @@ import BrandLogo from '../BrandLogo';
 import { useLivePresence } from '../control/OutputHealth';
 import Multiview, { type MultiviewHandle } from './Multiview';
 import { useClientReport } from './useClientReport';
+import { usePublishedMoved } from './usePublishedMoved';
 import { useStorePart } from './useStorePart';
 
 /**
@@ -240,33 +241,21 @@ export default function MultiviewPage({ id }: { id: string }) {
   // reaches the tab when the topic says the stored version moved: the published output is read
   // again, once for each version said, and the cards draw it. A failed read is asked again a few
   // seconds later. A read: the tab still writes nothing.
-  const moved = output && joined ? publishedMoved(presence, output.ver ?? null) : [];
-  const readFor = useRef(new Set<string>());
-  const reading = useRef(false);
-  const [retry, setRetry] = useState(0);
-  const unread = moved.filter((k) => !readFor.current.has(k));
-  const unreadKey = unread.join(' ');
   const viewing = useRef(id);
   viewing.current = id;
-  useEffect(() => {
-    if (!unreadKey || !slug || reading.current) return;
-    const keys = unreadKey.split(' ');
-    const at = id;
-    reading.current = true;
-    void controlShowBySlug(slug).then((answer) => {
-      reading.current = false;
-      if (viewing.current !== at) return;
+  usePublishedMoved({
+    id,
+    topic: presence,
+    held: output?.ver ?? null,
+    active: !!slug && !!output && joined,
+    read: async () => {
+      const answer = await controlShowBySlug(slug!);
       const next = answer.ok ? answer.value?.output : null;
-      if (!next) {
-        setTimeout(() => setRetry((n) => n + 1), 5_000);
-        return;
-      }
-      for (const k of keys) readFor.current.add(k);
+      if (!next || viewing.current !== id) return false;
       draw(next);
-      // A version said while this read was out is read for next.
-      setRetry((n) => n + 1);
-    });
-  }, [unreadKey, slug, id, retry]);
+      return true;
+    },
+  });
 
   const scenes = useMemo(() => output?.scenes ?? [], [output]);
   const publishedScenes = useMemo(() => (output?.ver ? { v: output.ver, list: scenes } : null), [output, scenes]);

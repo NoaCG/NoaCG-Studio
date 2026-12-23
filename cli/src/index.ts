@@ -55,9 +55,10 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Kinds: text lines number color select toggle image hidden.
                                  A select lists its options: "Pick:select=|A|B" (leading | = none).
                                  A comma inside a value is written \\, ("Role:text=Chair\\, Board").
-  scaffold --svg <file.svg> [--fill] [--name N] --out <dir>
-                                 Your artwork as it is: layer names decide fields and behaviour;
-                                 prints the mapping. --fill fills empty boxes from layer positions.
+  scaffold --svg <file.svg> [--as <type>] [--fill] [--name N] --out <dir>
+                                 Your artwork as it is: layer names, then the drawing itself, decide
+                                 fields and behaviour; prints the mapping. --as says what it is
+                                 (quiz, score, vote, none...) when you know. --fill fills empty boxes from layer positions.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
@@ -100,6 +101,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
                                  or {"folder": name}]} to hand the operator folders and pins as well.
+                                 With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
+                                 its first row naming the graphic's fields by their labels.
   docs [skill|contract|package|validator|control|preview|setup|critique|hand-in|share|design-notes]
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).

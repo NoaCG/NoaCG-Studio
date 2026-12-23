@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { holding, isStackProcess, pinImages, readClaims, parseRanges, projectIdOf, REALTIME_VERSION, realtimeImageProblem, reservedValue, setTomlKey, slotConfig, slotPorts, socketsOn, SLOTS } from './configured-stack.mjs';
 import { splitStatements } from './db-push.mjs';
-import { copyWithLedgerRoom, startArgs } from './local-stack.mjs';
+import { copyWithLedgerRoom, SESSION_TIMEOUTS_RESET, startArgs } from './local-stack.mjs';
 
 test('slot 0 is the CLI default block and every slot block is disjoint', () => {
   const p = slotPorts(0);
@@ -125,10 +125,13 @@ test('a local stack applies the repository\'s migrations, with only a last state
     assert.deepEqual(readdirSync(join(target, 'migrations')), names);
     const changed = [];
     for (const name of names) {
-      const [before, after] = [new URL(name, source), join(target, 'migrations', name)].map((p) => readFileSync(p, 'utf8'));
+      const [before, copied] = [new URL(name, source), join(target, 'migrations', name)].map((p) => readFileSync(p, 'utf8'));
+      const newest = name === names.at(-1);
+      assert.equal(copied.endsWith(SESSION_TIMEOUTS_RESET), newest, name);
+      const after = newest ? copied.slice(0, -SESSION_TIMEOUTS_RESET.length) : copied;
       if (after === before) continue;
       changed.push(name.slice(0, 4));
-      const [was, is] = [before, after].map((t) => splitStatements(t).map((s) => s.code));
+      const [was, is] = [before, after].map((t) => splitStatements(t).map((s) => s.raw));
       assert.deepEqual(is.slice(0, -1), was, name);
       assert.match(after.slice(before.length), /^\nset statement_timeout = '1000ms';\n$/, name);
     }
@@ -138,6 +141,21 @@ test('a local stack applies the repository\'s migrations, with only a last state
     for (const version of ['0141', '0155', '0163', '0164', '0165']) assert.ok(!changed.includes(version), version);
     assert.ok(existsSync(join(target, 'config.toml')));
     assert.ok(!existsSync(join(target, '.temp')), 'the CLI\'s own state stays with its checkout');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the seed step does not run under a short timeout the newest migration ends on (#3314, #3688)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stack-seed-'));
+  try {
+    const live = "set lock_timeout = '2s';\nset statement_timeout = '30s';\nselect 1;\nset statement_timeout = '20ms';\n";
+    mkdirSync(join(root, 'from', 'migrations'), { recursive: true });
+    for (const name of ['0001_live.sql', '0002_live.sql']) writeFileSync(join(root, 'from', 'migrations', name), live);
+    copyWithLedgerRoom(join(root, 'from'), join(root, 'to'));
+    const copied = (name) => readFileSync(join(root, 'to', 'migrations', name), 'utf8');
+    assert.equal(copied('0001_live.sql'), live, 'an earlier file ends as it does in production');
+    assert.deepEqual(splitStatements(copied('0002_live.sql')).slice(-2).map((s) => s.raw.trim()), ['reset statement_timeout', 'reset lock_timeout']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

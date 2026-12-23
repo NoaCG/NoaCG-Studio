@@ -141,6 +141,17 @@ test('stale throws the plain sentence and still teaches the page what is on air 
   assert.doesNotMatch(staleNotice(['A', 'B', 'C']), /—/);
 });
 
+test('a page that follows the log learns another screen\'s change from the log, never from a refusal', () => {
+  const s = createSeqSession('E1', { A: { rev: 1, on: true }, B: { rev: 1 } });
+  const raw = { ok: false, refused: 'stale', epoch: 'E1', graphics: { A: { rev: 4, on: true, by: 'other', press: 1 }, B: { rev: 2, by: 'me', press: 3 } }, stale: ['A'] };
+  assert.throws(() => settleAnswer(s, readSendAnswer(raw), ['A', 'B'], 'me', undefined, true), (e) => isStale(e));
+  assert.equal(s.revs.get('A'), 1, 'an Out pressed again before the replacement is drawn is still refused');
+  assert.equal(s.revs.get('B'), 2, 'its own write is learnt');
+  // The log's rows arrive, and the head with them: the press goes now.
+  learnHead(s, 'E1', { A: { rev: 4, on: true } });
+  assert.equal(senderBody(s, 'me', 9, ['A'], false).base.A, 4);
+});
+
 test('the sentence names only the graphics another screen changed, not every one in the press', () => {
   const s = createSeqSession('E1', {});
   const thrown = staleThrown(s, { ok: false, refused: 'stale', epoch: 'E1', graphics: {}, stale: ['A'] }, ['A', 'B']);

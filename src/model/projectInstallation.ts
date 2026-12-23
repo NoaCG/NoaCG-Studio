@@ -2,6 +2,7 @@ import { nextFreeLayer, readShape, seedValues, type Show } from './shows';
 import type { GraphicDoc } from './library';
 import { uuid } from './id';
 import { conditionalDurableWrite } from './durableStore';
+import { heldReader, writeHeld } from './heldRecords.ts';
 import { teamShowIds } from './teamShows';
 
 export interface ProjectInstallation {
@@ -51,8 +52,9 @@ export function planProjectRollback(plan: ProjectInstallation): ProjectInstallat
 export async function reconcileProjectTarget(plan: ProjectInstallation, rollback = false) {
   rollback = rollback || !!plan.rollback;
   if (plan.v !== 1 || plan.target !== plan.before.id || plan.target !== plan.after.id || rollback && (!plan.rollback || plan.rollback.id !== plan.target)) throw new Error('This installation receipt cannot be read safely.');
-  return conditionalDurableWrite('spx-gfx-shows', text => {
-    const shows = JSON.parse(text ?? '[]') as Show[];
+  const read = heldReader('spx-gfx-shows');
+  return conditionalDurableWrite('spx-gfx-shows', list => {
+    const shows = read<Show[]>(list ?? '[]');
     if (!Array.isArray(shows)) return { refused: 'The productions could not be read safely.' };
     const index = shows.findIndex(s => s.id === plan.target), stored = shows[index];
     if (stored && (stored.version !== undefined && stored.version !== 2 || stored.updatedAt !== undefined && (typeof stored.updatedAt !== 'string' || !stored.updatedAt))) return { refused: 'The production format could not be read safely.' };
@@ -65,6 +67,6 @@ export async function reconcileProjectTarget(plan: ProjectInstallation, rollback
       if (!sameInstallationTarget(current, expected)) return { refused: 'Installation conflict: newer production edits were preserved. Inspect the production before continuing.' };
       shows[index] = structuredClone(wanted);
     }
-    return { value: JSON.stringify(shows) };
+    return { value: writeHeld('spx-gfx-shows', shows) };
   }, () => !teamShowIds().has(plan.target));
 }

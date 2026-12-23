@@ -25,7 +25,7 @@ import {
   PrepareDesignStep,
   PlaceFieldsStep,
   MapSvgFieldsStep,
-  useSvgClockFold,
+  useSvgImport,
   artDropPatch,
   clearSvgPatch,
   svgDropPatch,
@@ -71,9 +71,9 @@ import { saveTemplateSetToProduction, setPoolItems } from '../../model/templateS
 import { dropsOnAdd } from '../../control/addAgainDrops';
 import { createShowNamedChecked, loadShows, setShowLook, type Show } from '../../model/shows';
 import { newestFirst } from '../../model/newestFirst';
-import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
+import { productionWrites } from './shell/productionWrites';
 import { publishGate } from '../../validation/publishGate';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { raiseStorageAlert } from '../../store/storageAlert';
 import type { ProductionDest } from './steps/FinishStep';
 import {
@@ -129,7 +129,7 @@ const STUDIO_DOOR_IO = {
   requestProductionExport: (showId: string) => useTemplateStore.setState({ pendingProductionExport: showId }),
   navigate: (route: Route) => useRouter.getState().navigate(route),
   replace: (route: Route) => useRouter.getState().replace(route),
-  raiseStorageAlert, publishGate, loadShows, createShowNamedChecked, commitDurableWrites, addGraphicToShow,
+  raiseStorageAlert, publishGate, loadShows, ...productionWrites,
   setShowLook, captureLookFromTemplate, saveTemplateSetToProduction, trackEvent,
 };
 /** Entry offers direct blank authoring or the existing guided creation walks. */
@@ -457,7 +457,7 @@ export default function CreationWizard() {
   const finishMadeId = memory.current.made?.graphicId ?? null;
   // #1898: an undated clock target that has passed into a DST fold is asked on Finish, and no
   // door builds while it is (applyDraftProject).
-  const clockFold = useSvgClockFold(draft, (p) => dispatch({ type: 'patch', patch: p }));
+  const clockFold = useSvgImport(draft, (p) => dispatch({ type: 'patch', patch: p }));
 
   if (!open) return null;
 
@@ -1006,8 +1006,8 @@ export default function CreationWizard() {
                   // write says so and lands on the list, which shows what is actually saved.
                   if (creatingProduction.current) return;
                   creatingProduction.current = true;
-                  const { show, error: written } = createShowNamedChecked('');
-                  const error = written ?? (await commitDurableWrites());
+                  const { show, kept } = keptWrite(() => createShowNamedChecked(''));
+                  const error = await kept;
                   creatingProduction.current = false;
                   if (error) {
                     raiseStorageAlert({

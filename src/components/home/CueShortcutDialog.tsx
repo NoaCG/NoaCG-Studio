@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { setCueShortcut, type Show, type ShowCue } from '../../model/shows';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { cueShortcutHolders, cueShortcutParts, normalizeCueShortcut, shortcutFromPress } from '../../model/cueShortcuts';
 import { VERB_KEYS } from '../playoutKeys';
 import { useModalGate } from '../spaceKey';
@@ -23,9 +23,8 @@ export default function CueShortcutDialog({ show, cue, onClose, setShows }: { sh
   const save = async (value: string | null, move = false) => {
     setBusy(true);
     try {
-      const result = setCueShortcut(show.id, cue.id, value, { move });
-      if (result.error) throw new Error(result.error);
-      const failure = await commitDurableWrites();
+      const result = keptWrite(() => setCueShortcut(show.id, cue.id, value, { move }));
+      const failure = await result.kept;
       if (failure) throw new Error(failure);
       setShows(result.shows);
       setKey(value);

@@ -1,0 +1,63 @@
+// ONE SPREADSHEET, ONE GRAPHIC'S CUES (issue #764): the import both the studio's rundown and the
+// `noacg` command line run, so a file reads the same through either. A quiz board takes the quiz
+// reader (./quizSheet.ts), any other graphic the title-matched one (./cueSheet.ts).
+//
+// Pure, so scripts/cue-sheet.test.mjs runs it in Node.
+
+import { isImageAsset } from '../assets/assetUtils';
+import type { SpxTemplate } from '../model/types';
+import { readCueSheet, sheetFields } from './cueSheet';
+import { quizCueValues, quizFields, readQuizSheet, readSheetFile, type SheetFile } from './quizSheet';
+
+/** One cue a row makes: only the values the file sets, to lay over the cue or the graphic's defaults. */
+export interface RowCue {
+  label: string;
+  values: Record<string, string>;
+  /** Seconds on air, from a filled Duration cell. */
+  duration?: number;
+}
+
+export type GraphicSheet = { ok: true; cues: RowCue[]; ignored: string[] } | { ok: false; error: string };
+
+/** The file's rows as cues of this graphic, or the first thing wrong with it. */
+export function readGraphicSheet(rows: readonly (readonly string[])[], template: Pick<SpxTemplate, 'fields' | 'foreign' | 'assets'>): GraphicSheet {
+  const quiz = quizFields(template);
+  if (quiz) {
+    const sheet = readQuizSheet(rows, quiz);
+    if (!sheet.ok) return sheet;
+    return {
+      ok: true,
+      cues: sheet.questions.map((q, i) => ({ label: `${i + 1}. ${q.question}`, values: quizCueValues({}, quiz, q), ...(q.duration === undefined ? {} : { duration: q.duration }) })),
+      ignored: sheet.ignored,
+    };
+  }
+  const fields = sheetFields(template);
+  if (!fields.length) return { ok: false, error: 'This graphic has no fields a file can fill.' };
+  const sheet = readCueSheet(rows, fields, template.assets.map((a) => a.path).filter(isImageAsset));
+  if (!sheet.ok) return sheet;
+  return { ok: true, cues: sheet.cues.map(({ row: _row, ...cue }) => cue), ignored: sheet.ignored };
+}
+
+/** The longest cue label a delivery takes (api/_lib/me/packageShape.ts PACKAGE_LIMITS.cueLabel). */
+const DELIVERED_LABEL_MAX = 120;
+
+/** Cut to fit, never through an emoji: the database refuses half a character. */
+function shortLabel(label: string): string {
+  if (label.length <= DELIVERED_LABEL_MAX) return label;
+  return `${label.slice(0, DELIVERED_LABEL_MAX - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…`;
+}
+
+/**
+ * A file's cues for a delivery (`--rundown guests.csv` on `noacg save` and `noacg pack`). A
+ * delivered cue has no timing, so a file that sets one is refused rather than losing it.
+ */
+export async function deliveredSheetCues(template: Parameters<typeof readGraphicSheet>[1], file: SheetFile): Promise<GraphicSheet> {
+  const read = await readSheetFile(file);
+  if (!read.ok) return read;
+  const sheet = readGraphicSheet(read.rows, template);
+  if (!sheet.ok) return sheet;
+  if (sheet.cues.some((c) => c.duration !== undefined)) {
+    return { ok: false, error: 'Duration can only be set in the studio. Leave that column out here, or import the file from the cue\'s menu in the rundown.' };
+  }
+  return { ...sheet, cues: sheet.cues.map((c) => ({ ...c, label: shortLabel(c.label) })) };
+}

@@ -378,9 +378,9 @@ export function applyVmixReading(
   // An Out's fade is off air here as on CasparCG. Given up, the next reading shows the cue again.
   if (!holdsSomething(reading) || reading.playerLeaving) return applyClearedSlot(parts, { slot });
 
-  const cue = reading.instance && reading.cueId
-    ? ctx.cues.find(c => vmixCueIdentity(ctx.showId, c.id, c.sourceId) === reading.cueId)
-    : undefined;
+  const cueNamed = (identity: string | undefined) =>
+    identity ? ctx.cues.find(c => vmixCueIdentity(ctx.showId, c.id, c.sourceId) === identity) : undefined;
+  const cue = reading.instance ? cueNamed(reading.cueId) : undefined;
   const item = vmixCueItem(cue, ctx.items);
   const sameOwner = mine && reading.instance === mine[1].instance && cue?.id === mine[1].cueId && item?.id === mine[0];
   const attested = item && item.name === reading.playerSource;
@@ -388,21 +388,52 @@ export function applyVmixReading(
     ...timing,
     [address]: timingOf(reading, sameInstance ? timing[address] : undefined, ctx.now, reading.playerCompleted === true),
   });
+  // What the Bridge still plays after the file on air, each entry naming this rundown's cue again.
+  const { [address]: _before, ...elsewhere } = ownership.sequences;
+  const sequences: ServerOwnership['sequences'] = !reading.sequence ? elsewhere : {
+    ...elsewhere,
+    [address]: {
+      next: reading.sequence.next.map(({ cueId, ...entry }) => {
+        const named = cueNamed(cueId);
+        return named ? { ...entry, cueId: named.id } : entry;
+      }),
+      ...(reading.sequence.loop ? { loop: true } : {}),
+    },
+  };
   if (sameOwner && (attested || (reading.playerSource === undefined && item?.name === reading.file))) {
-    return { ownership, timing: nextTiming(true) };
+    return { ownership: settle(ownership, { ...ownership, sequences }), timing: nextTiming(true) };
   }
   // A staged Bridge's existing instance can update this page's clock on an exact path.
   // Without lexical attestation it cannot recover a cue or disprove that its alias still plays.
   if (sameOwner && reading.playerSource === undefined) return parts;
 
+  const recovered = cue && item && attested && slotAddress(ctx.slotOf(item)) === address;
+  // One Take, whose sequence moved on to its next file: ON AIR follows it. A file whose cue has left
+  // the rundown keeps the last cue on air, so Out still reaches the player.
+  if (mine && reading.instance && reading.instance === mine[1].instance
+    && reading.cueId !== vmixCueIdentity(ctx.showId, mine[1].cueId, mine[0])) {
+    const { [mine[0]]: held, ...others } = ownership.onAir;
+    const sent = recovered ? ownership.sequences[address]?.next.find(entry => entry.cueId === cue.id) : undefined;
+    const onAir = recovered ? {
+      ...others,
+      [item.id]: {
+        cueId: cue.id, slot, instance: reading.instance,
+        ...(held.takenAt !== undefined ? { takenAt: held.takenAt } : {}),
+        // The ending the Take sent for it, when the page still knows; an entry that names none holds.
+        ...(sent ? { end: sent.playback?.end ?? 'hold' } : {}),
+      },
+    } : ownership.onAir;
+    return { ownership: settle(ownership, { ...ownership, onAir, sequences }), timing: nextTiming(!recovered) };
+  }
+
   const cleared = applyClearedSlot(parts, { slot });
-  if (cue && item && attested && slotAddress(ctx.slotOf(item)) === address) {
+  if (recovered) {
     const onAir = withTaken(cleared.ownership.onAir, item.id, cue.id, slot, {
       instance: reading.instance,
       takenAt: ctx.now,
       ...(reading.loop ? { end: 'loop' as const } : {}),
     });
-    return { ownership: settle(ownership, { ...cleared.ownership, onAir }), timing: nextTiming(false) };
+    return { ownership: settle(ownership, { ...cleared.ownership, onAir, sequences }), timing: nextTiming(false) };
   }
 
   const replaced = mine && mine[1].instance?.startsWith(session + '.')
@@ -480,6 +511,8 @@ export function applyAccepted(
     };
   } else if (a.verb === 'out') {
     onAir = withoutItem(onAir, a.itemId);
+    // An Out empties the whole vMix player, whichever file of a sequence it had reached by then.
+    if (a.slot.adapter === 'vmix') onAir = Object.fromEntries(Object.entries(onAir).filter(([, live]) => slotAddress(live.slot) !== at));
     delete nextTiming[at];
   } else if ((a.verb === 'pause' || a.verb === 'resume') && nextTiming[at]) {
     const t = nextTiming[at];
@@ -677,15 +710,17 @@ function entrySeconds(e: SequenceEntry): number | null {
 /**
  * TO STUDIO (plan §6.4): the clip's remaining time, then each entry still to play less the MIX it
  * comes in on, since that many frames of it overlap the clip before - three 10-second clips joined
- * by two 1-second fades end after 28 seconds, not 30. Null when any length is unknown.
+ * by two 1-second fades end after 28 seconds, not 30. A vMix player shows one file at a time, so
+ * there a fade in starts after the clip before it and nothing `overlaps`. Null when any length is
+ * unknown.
  */
-export function toStudioSeconds(remaining: number | null, next: readonly SequenceEntry[]): number | null {
+export function toStudioSeconds(remaining: number | null, next: readonly SequenceEntry[], overlaps = true): number | null {
   if (remaining === null) return null;
   let total = remaining;
   for (const e of next) {
     const length = entrySeconds(e);
     if (length === null) return null;
-    total += length - Math.min(length, e.playback?.fadeIn ?? 0);
+    total += length - (overlaps ? Math.min(length, e.playback?.fadeIn ?? 0) : 0);
   }
   return Math.max(0, total);
 }
@@ -760,7 +795,7 @@ export function clipClock(
         : Math.max(0, p - t.segment.length)
       : 0;
   // A clip follows: the warning is on TO STUDIO, and there is none when the sequence ends looping.
-  const toStudio = following.length && sequenceEnd !== 'loop' ? toStudioSeconds(remaining, following) : undefined;
+  const toStudio = following.length && sequenceEnd !== 'loop' ? toStudioSeconds(remaining, following, best.live.slot.adapter !== 'vmix') : undefined;
   const counted = following.length ? toStudio : remaining;
   // PAUSED first: a paused loop has to say so as plainly as a paused clip does.
   const phase: ClipClock['phase'] = t?.paused

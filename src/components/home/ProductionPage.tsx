@@ -47,7 +47,8 @@ import {
 } from '../../model/shows';
 import { folderMode } from '../../model/showFolders';
 import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
-import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
+import { canAuthorAccount, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { TeamProductionEdits } from './useDeferredEdits';
 import { uuid } from '../../model/id';
 import { accountCasparDefault, cueColor, destinationUrl, graphicsRouteColor, readOutputSetup, routeColor, wantsAccountOutputDefault, withCasparSwitch, withPlayoutSystem } from '../../model/outputSetup';
@@ -188,7 +189,7 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { adjustScopes, effectiveAdjust, keptStyleWords, keptWords, measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, effectiveAdjust, keptStyleWords, keptWords, measureId, nudgeRange, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, liveInstanceId } from '../../control/livePath';
@@ -200,7 +201,7 @@ import { getCssVariable } from '../../model/cssVars';
 import type { PreviewStyle } from './measureCue';
 import { measureCue } from './measureCue';
 import { clearCueAdjustRow, clearStyleExceptions, editShowLook, promoteCueAdjust, setCueAdjust, setGraphicAdjust, setShowLookApplied, stepAdjust } from '../../model/shows';
-import { ADJUST_ROWS, type AdjustPatch, type AdjustRow, type FontRef } from '../../model/adjust';
+import { ADJUST_ROWS, patchWithin, type AdjustPatch, type AdjustRow, type FontRef } from '../../model/adjust';
 import CueAdjust from './CueAdjust';
 import ProductionLook from './ProductionLook';
 import { publishedAdjustOf } from '../../control/hostedAdjust';
@@ -254,6 +255,7 @@ import {
   controlPingSeq,
   outputPageUrl,
   publishedLeaseDoor,
+  publishedScenesNow,
   firstPublishedSources,
   sendControlVerbs,
   sendStopGeneration,
@@ -359,6 +361,7 @@ import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepa
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
+import { usePublishedMoved } from './usePublishedMoved';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
@@ -845,7 +848,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    *  never this. */
   const [designLibraryRev, setDesignLibraryRev] = useState(0);
   /** The stored library as `designLibrary` read it, by reference. */
-  const libraryText = useRef<string | null>(null);
+  const libraryText = useRef<ReturnType<typeof libraryStoreText>>(null);
   useEffect(() => {
     // The library is read again only when it moved (by reference, no parse), so a cue save costs
     // nothing here and a library edit reaches "Newer design in library" (live-publishing O4).
@@ -1461,6 +1464,26 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   useEffect(() => {
     if (watchingScenes) setSceneWatch((w) => watchScenes(w, livePresence.peers, Date.now()));
   }, [watchingScenes, livePresence.peers]);
+  // Another operator's publish: the scenes and the version it stored, or this page's multiview and
+  // Ready would go on judging the scenes by what this page last read or published itself.
+  const heldStamp = useRef({ id, stamp: publishedStamp });
+  heldStamp.current = { id, stamp: publishedStamp };
+  usePublishedMoved({
+    id,
+    topic: livePresence,
+    held: publishedVer,
+    active: watchingScenes && !!publishedVer,
+    read: async () => {
+      const from = heldStamp.current.stamp;
+      const stored = await publishedScenesNow(id);
+      if (!stored || heldStamp.current.id !== id) return false;
+      // A publish of this page's own that landed meanwhile stands over an older read.
+      if (stampAfterAdd(heldStamp.current.stamp, stored.ver, from) !== stored.ver) return true;
+      setPublishedStamp(stored.ver);
+      setPublishedScenes(stored.scenes);
+      return true;
+    },
+  });
   /** PREPARE FOR LIVE (components/control/PrepareForLive.tsx): the last stamp, kept per production
    *  in this browser, and the request to the outputs while a run is out. Both are announced. */
   const [readyStamp, setReadyStamp] = useState<ReadyStamp | null>(null);
@@ -2521,9 +2544,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       note: typedNote?.cueId === cue.id ? typedNote.note : null,
       toggle: async (on) => {
         if (!show || !(await flushDraft())) return;
-        const result = setCueTyped(show.id, cue.id, on, templateOgrafOf(graphic!));
+        const result = keptWrite(() => setCueTyped(show.id, cue.id, on, templateOgrafOf(graphic!)));
         setShows(result.shows);
-        const failure = result.error ?? (await commitDurableWrites());
+        const failure = await result.kept;
         setTypedNote(failure ? { cueId: cue.id, note: failure } : null);
         // The form now shows what is stored, so an earlier failed typed edit no longer stands.
         if (!failure) typedSaves.current.landed(cue.id, TYPED_VALUES_PART, true);
@@ -4371,7 +4394,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     send: sendVerb,
     cueView,
     withBoundValues,
-    appearanceOf: (cue) => adjustStateOf(cue)?.send,
+    takeAppearanceOf: (cue, graphic) => verbPage.current?.takeAppearanceOf?.(cue, graphic) ?? {},
+    placeTaken: (...taken) => verbPage.current?.placeTaken?.(...taken),
+    lookStands: verbs.lookStands,
     graphicOf: cueGraphicName,
     layerPeers: (graphic) => layerPeersOf(graphic),
     liveCueOf: () => liveCueRef.current,
@@ -4419,20 +4444,25 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         if (!show) return 'This production is no longer open.';
         const fresh = resolveSavedGraphicDoc(graphic, loadGraphics());
         const plan = ownReaderRemoval({ library: !!fresh });
+        let librarySave: Promise<string | null> | null = null;
         if (plan.library && fresh && hasLiveData(fresh.template.js)) {
-          const saved = updateGraphic(fresh.id, { template: { ...fresh.template, js: stripLiveData(fresh.template.js) } });
+          const saved = keptWrite(() => updateGraphic(fresh.id, { template: { ...fresh.template, js: stripLiveData(fresh.template.js) } }), ['spx-gfx-graphics']);
           if (saved.error) return saved.error;
+          librarySave = saved.kept;
         }
         let refused: string | null = null;
+        let copySave: Promise<string | null> | null = null;
         if (plan.copy && hasLiveData(graphic.template.js)) {
-          const copied = setGraphicCopyScript(show.id, graphic.id, graphic.template.js, stripLiveData(graphic.template.js));
+          const copied = keptWrite(() => setGraphicCopyScript(show.id, graphic.id, graphic.template.js, stripLiveData(graphic.template.js)));
           setShows(copied.shows);
           refused = copied.error;
+          copySave = copied.kept;
         }
         // The library write above stands whether or not the copy's did: land it and show it, so
         // the gate and the monitors read the design as it now is.
-        const failure = await commitDurableWrites();
+        const [libraryFailure, copyFailure] = await Promise.all([librarySave, copySave]);
         setLibraryRev((n) => n + 1);
+        const failure = libraryFailure ?? (refused ? null : copyFailure);
         return failure ? `Not saved: ${failure}` : refused;
       },
     };
@@ -4774,7 +4804,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // the refresh. Nothing there airs; a removal takes its graphic or server cue off through these verbs. ──
   const {
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, editIds, removeCues, cutIds,
-    newFolder, newEmptyFolder, duplicateCues, importQuestions, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
+    newFolder, newEmptyFolder, duplicateCues, importSheet, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
     id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
@@ -5359,9 +5389,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const productionNote = note && <p className={note.startsWith('✓') ? 'status-ok' : 'status-bad'} title={note} data-testid="production-note">{note}</p>;
   /** The CasparCG switch (AC-4): display metadata only, nothing airs or stops. */
   const setCaspar = async (on: boolean) => {
-    const result = setShowOutputSetup(show.id, withCasparSwitch(show.outputSetup, on));
+    const result = keptWrite(() => setShowOutputSetup(show.id, withCasparSwitch(show.outputSetup, on)));
     setShows(result.shows);
-    const failure = result.error ?? (await commitDurableWrites());
+    const failure = await result.kept;
     if (failure) setNote(`The CasparCG switch was not saved: ${failure}`);
     if (!on) setReplaceAsk(false);
     if (on) setVmixReplace(undefined);
@@ -5495,17 +5525,17 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     : null;
   /** The OBS scenes switch (obs-scenes OS1a R2): folders may be OBS scenes, each with its own link. */
   const setObsScenes = async (on: boolean) => {
-    const result = setShowObsScenes(show.id, on);
+    const result = keptWrite(() => setShowObsScenes(show.id, on));
     setShows(result.shows);
-    const failure = result.error ?? (await commitDurableWrites());
+    const failure = await result.kept;
     if (failure) setNote(`The OBS scenes switch was not saved: ${failure}`);
   };
   const setVmix = async (on: boolean) => {
-    const result = setShowOutputSetup(show.id, withPlayoutSystem(show.outputSetup, on ? 'vmix' : null));
+    const result = keptWrite(() => setShowOutputSetup(show.id, withPlayoutSystem(show.outputSetup, on ? 'vmix' : null)));
     setShows(result.shows);
     setReplaceAsk(false);
     setVmixReplace(undefined);
-    const failure = result.error ?? (await commitDurableWrites());
+    const failure = await result.kept;
     if (failure) setNote('The vMix switch was not saved: ' + failure);
   };
 
@@ -6290,9 +6320,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                 const anchorOf = scopes.place === 'cue' ? now.eff : effectiveAdjust(latestShow.current?.graphics.find((x) => x.id === g.id)?.adjust, undefined);
                 return withAnchor(anchorOf, now.m, frameOf(g), patch);
               };
+              const nudges = () => {
+                const now = adjustStateOf(editingCue) ?? state;
+                return nudgeRange(now.eff, now.m, frameOf(g), stage);
+              };
               const write = (patch: AdjustPatch, row: AdjustRow) => {
                 const scope = scopes[row];
-                const sent = row === 'place' ? anchorFor(patch) : patch;
+                const sent = row === 'place' ? patchWithin(anchorFor(patch), nudges()) : patch;
                 writeAdjust(
                   () => (scope === 'cue' ? setCueAdjust(show.id, editingCue.id, sent) : setGraphicAdjust(show.id, g.id, sent)),
                   `Adjust ${g.name}`,
@@ -6318,7 +6352,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                   write={write}
                   step={(by) => {
                     const anchored = anchorFor({});
-                    writeAdjust(() => stepAdjust(show.id, editingCue.id, scopes.place, by, anchored), `Adjust ${g.name}`);
+                    writeAdjust(() => stepAdjust(show.id, editingCue.id, scopes.place, by, anchored, nudges()), `Adjust ${g.name}`);
                   }}
                   reset={() => writeAdjust(() => setGraphicAdjust(show.id, g.id, null), `Reset ${g.name}`)}
                   stop={(row) => {
@@ -6397,9 +6431,9 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                   const current = loadShows().find(s=>s.id === show.id)?.graphics.find(g=>g.id === poolGraphic.id);
                   const template = current?.template;
                   if (!current || !template || template.js !== source.js || soundTopology(template) !== source.topology) throw new Error('The visual changed while the sound was preparing. Choose the trigger again.');
-                  const result = setGraphicSounds(show.id,poolGraphic.id,config,expected);
+                  const result = keptWrite(() => setGraphicSounds(show.id,poolGraphic.id,config,expected));
                   setShows(result.shows);
-                  const failure = result.error ?? await commitDurableWrites();
+                  const failure = await result.kept;
                   if (failure) throw new Error(failure);
                 }}
               />
@@ -6552,7 +6586,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         newFolder={newFolder}
         newEmptyFolder={newEmptyFolder}
         duplicateCues={duplicateCues}
-        importQuestions={importQuestions}
+        importSheet={importSheet}
         takeOutOfFolders={takeOutOfFolders}
         removeFolder={removeFolderOf}
         obsScenes={

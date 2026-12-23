@@ -82,7 +82,7 @@ function studio(script = {}) {
       productions.push(show);
       return { show, error: script.createError ?? null };
     },
-    commitDurableWrites: () => {
+    commitProductionWrite: () => {
       commits += 1;
       const which = commits === 1 && script.createsFirst ? 'create' : 'pool';
       log.push(`commit ${which}`);
@@ -240,6 +240,7 @@ test('production door, refused by the publish gate: before any rundown write, th
   assert.deepEqual(s.alerts[0], {
     action: 'Adding “Guest Strap” to a production',
     error: 'Built is broken.',
+    refused: true,
     outcome: 'The graphic is preserved in your library. Correct it before adding it to the rundown.',
   });
   assert.equal(s.productions.length, 0);

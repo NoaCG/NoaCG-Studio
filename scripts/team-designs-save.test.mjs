@@ -87,7 +87,7 @@ function harness({ state, inParts = false }) {
     '../model/rundownHistory': history,
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (g) => ({ graphics: g, changed: false }) },
-    '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => false, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
+    '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => false, libraryInUse: () => 'owner', commitDurableKey: async () => null },
     '../model/teamOutbox': { retainTeamEdit: () => {}, takeOverTeamEdit: async () => null, pendingTeamEdits: () => ({}), acknowledgeTeamEdit: () => {} },
   };
   const setup = `

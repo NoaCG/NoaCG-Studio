@@ -24,7 +24,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { bootstrapGraphic, openProductionWithCurrent, openWorkingGraphicInEditor } from './_create';
 import { settleDurableWrites } from './_durable';
-import { armStorageFailure, fillStorage, freeStorage } from './_storage';
+import { armStorageFailure, fillStorage, freeStorage, refuseNextProductionSave } from './_storage';
 import { outputEmbedFileName, outputEmbedHtml } from '../src/export/outputEmbed';
 import { installDoor } from './_door';
 import { fakeBridge, seedSettings } from './_fakeBridge';
@@ -1440,6 +1440,31 @@ test('pictures that do not save are said as not added, never with a tick, and ad
   await page.getByTestId('add-pictures-input').setInputFiles([pictureFile('Opening slide.png')]);
   await expect(page.getByTestId('production-note')).toContainText('✓ 1 picture added');
   await expect(pictures).toHaveCount(1);
+});
+
+test('Home says so when storage refuses a new production or a new name, even while another save is still landing', async ({ page }) => {
+  await page.goto('/app#/home/productions');
+  await page.getByTestId('new-production-name').fill('Friday Show');
+  await refuseNextProductionSave(page);
+  await page.getByTestId('new-production').click();
+  await expect(page.getByTestId('storage-alert-action')).toContainText('Creating the production “Friday Show”');
+  await expect(page.getByTestId('production-page')).toHaveCount(0);
+  await page.getByTestId('storage-alert-close').click();
+
+  // The typed name is still there, so the retry is one press.
+  await page.getByTestId('new-production').click();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await settleDurableWrites(page);
+
+  await page.goto('/app#/home/productions');
+  const card = page.locator('[data-testid^="production-row-"]');
+  await card.getByTestId('row-menu').click();
+  await card.getByTestId('rename-production').click();
+  await refuseNextProductionSave(page);
+  await page.getByTestId('rename-production-input').fill('Saturday Show');
+  await page.getByTestId('rename-production-input').press('Enter');
+  await expect(card.getByRole('alert')).toBeVisible();
+  await expect(card.getByTestId('open-production-name')).toHaveText('Friday Show');
 });
 
 test('an empty production reads as a start: its empty line sits like a row, and Start production waits for a cue', async ({

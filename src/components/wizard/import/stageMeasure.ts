@@ -25,8 +25,9 @@
 import { parseCssColor } from '../../../model/cssVars';
 import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
-import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
-import { drawnStep, roomAlignOf, roomsOf, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
+import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, isHiddenNode, type SvgImportResult } from '../../../assets/svgImport';
+import { drawnStep, emTrim, lineSitsIn, roomAlignOf, roomsOf, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
+import { CREDITS_RENDERED, creditsPreview, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
 import type { PreviewBoxOverlay } from '../WizardPreview';
@@ -34,6 +35,7 @@ import type { SvgFontDraft, SvgOutlineDraft } from './draft';
 import { svgFontCss } from '../../../templates/importedDesign/svgFonts';
 import type { DesignSvg } from '../../../model/wizard';
 import type { FillLayer } from './fieldAutoMap';
+import { readGraphicType, type TypeReading } from './typeReading';
 
 /**
  * THE FACES THE STAGE LAYS ITS TEXT OUT IN: the template's own `@font-face` rules (`svgFontCss`),
@@ -168,6 +170,38 @@ export function measureBoxes(stage: HTMLElement, ids: string[]): Map<string, Fil
  *  answer row is its correct look, a red one its wrong look. */
 export function measureLayers(stage: HTMLElement, ids: string[]): Map<string, Pick<FillLayer, 'box' | 'color'>> {
   return measureStage(stage, ids, true);
+}
+
+/**
+ * WHAT KIND OF GRAPHIC THE DRAWING READS AS (typeReading.ts), over what a viewer sees: the ticked
+ * text and the shapes, never a layer exported hidden, which is a moment or a draft.
+ */
+export function readStageType(stage: HTMLElement, svg: SvgImportResult, onTextIds: string[]): TypeReading[] {
+  const root = stage.querySelector('svg');
+  if (!root) return [];
+  const frame = root.getBoundingClientRect();
+  if (!(frame.width > 0) || !(frame.height > 0)) return [];
+  const seen = (id: string) => {
+    const el = markerEl(stage, id);
+    if (!el) return null;
+    for (let n: Element | null = el; n && n !== root; n = n.parentElement) if (isHiddenNode(n, root)) return null;
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) return null;
+    const box = { left: r.left - frame.left, right: r.right - frame.left, top: r.top - frame.top, bottom: r.bottom - frame.top };
+    return { el, box };
+  };
+  const texts = onTextIds.flatMap((id) => {
+    const at = seen(id);
+    const text = (at?.el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!at || !text) return [];
+    const m = at.el instanceof SVGGraphicsElement ? at.el.getScreenCTM() : null;
+    return [{ id, text, box: at.box, size: parseFloat(getComputedStyle(at.el).fontSize) * (m ? Math.hypot(m.c, m.d) : 1) }];
+  });
+  const shapes = svg.shapes.flatMap((s) => {
+    const at = seen(s.id);
+    return at ? [{ id: s.id, box: at.box }] : [];
+  });
+  return readGraphicType(texts, shapes, { width: frame.width, height: frame.height });
 }
 
 /**
@@ -497,33 +531,6 @@ export function panelsHoldingText(
     .map((s) => s.id);
 }
 
-/** Is this line held by that shape? The runtime's own containment test (`svgLinesInside`,
- *  importedDesign/svg.ts) - the rows the shape spans, entered from inside its left edge - and
- *  the ONE place the step spells it, because two spellings of it is how the shapes offered as
- *  growable and the plates named per layer drift into two different answers. */
-function lineSitsIn(line: { top: number; bottom: number; left: number }, box: { top: number; bottom: number; left: number; right: number }): boolean {
-  // The runtime's sitting-on test word for word (`svgSitsOnOf`, runtime/svgFit.js): the shape
-  // covers at least half the line's height, and the line starts inside it, within half its own
-  // height of its left edge. A shape that only grazes the line is not where it sits.
-  const h = line.bottom - line.top;
-  const cover = Math.min(line.bottom, box.bottom) - Math.max(line.top, box.top);
-  const tol = Math.max(1, h / 2);
-  return cover >= h / 2 && line.left >= box.left - tol && line.left < box.right;
-}
-
-/** How far a line's box overhangs its EM box at top and bottom, in screen px - the runtime's
- *  `svgEmTrim` (runtime/svgFit.js), spelled for the step's stage. Zero where it cannot be read. */
-function emTrim(el: Element): number {
-  if (!(el instanceof SVGTextContentElement)) return 0;
-  let run: Element = el;
-  while (run.firstElementChild) run = run.firstElementChild;
-  const size = parseFloat(getComputedStyle(run).fontSize) || 0;
-  const cell = el.getNumberOfChars() > 0 ? el.getExtentOfChar(0).height : 0;
-  const ctm = el.getScreenCTM();
-  const scale = ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1;
-  return Math.max(0, (cell - size) / 2) * (scale || 1);
-}
-
 /**
  * WHICH PLATE EACH BOUND LINE SITS ON, so the step can offer that line its own too-long answer
  * (owner walk, 2026-09-03: "What if you want it to react differently between the question and
@@ -547,45 +554,55 @@ export function panelOfEachLine(
   markerIds: string[],
 ): Record<string, string> {
   const out: Record<string, string> = {};
-  const plates = svg.shapes
-    .map((s) => ({ id: s.id, box: markerEl(stage, s.id)?.getBoundingClientRect() }))
-    .filter((s): s is { id: string; box: DOMRect } => !!s.box && s.box.width > 0 && s.box.height > 0);
+  const plateId = new Map(svg.shapes.flatMap((s) => {
+    const el = markerEl(stage, s.id);
+    return el ? [[el, s.id] as const] : [];
+  }));
+  const frame = stage.querySelector('svg')?.getBoundingClientRect();
+  const frameArea = frame ? frame.width * frame.height : 0;
   for (const id of markerIds) {
     const node = markerEl(stage, id);
-    const r = node?.getBoundingClientRect();
-    if (!node || !r || !(r.width > 0) || !(r.height > 0)) continue;
-    // Held by its EM box vertically, as the runtime holds it (`svgEmTrim`): a line box pokes
-    // past a snug plate that the type itself sits inside.
-    const trim = emTrim(node);
-    // THE RUNTIME'S ORDER (`svgFitContainer`), so the checklist and the fit name one box: a
-    // plate that holds the line outright, then one it sits on (the one covering most of it, then
-    // the smallest), and a FRAME-SIZED shape last - an unfilled artboard rectangle holds every
-    // line, and asked first it beat the bar a tall name sits on.
-    const frame = stage.querySelector('svg')?.getBoundingClientRect();
-    const frameArea = frame ? frame.width * frame.height : 0;
-    const isBig = (b: DOMRect) => frameArea > 0 && b.width * b.height >= frameArea * SVG_BACKPLATE_SHARE;
-    const bigger = (b: DOMRect) => b.width * b.height > r.width * r.height;
-    const holds = (b: DOMRect) =>
-      r.left >= b.left - 1 && r.right <= b.right + 1 && r.top + trim >= b.top - 1 && r.bottom - trim <= b.bottom + 1;
-    const cover = (b: DOMRect) => Math.min(1, (Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)) / r.height);
-    const area = (b: DOMRect) => b.width * b.height;
-    const pick = (cands: { id: string; box: DOMRect }[], byCover: boolean) =>
-      cands.reduce<{ id: string; box: DOMRect } | null>((best, c) => {
-        if (!best) return c;
-        if (byCover) {
-          const d = cover(c.box) - cover(best.box);
-          if (d > 0.01) return c;
-          if (d < -0.01) return best;
-        }
-        return area(c.box) < area(best.box) ? c : best;
-      }, null);
-    const best =
-      pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && holds(p.box)), false) ??
-      pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && lineSitsIn(r, p.box)), true) ??
-      pick(plates.filter((p) => isBig(p.box) && bigger(p.box) && holds(p.box)), false);
-    if (best) out[id] = best.id;
+    const best = node && panelOf(node, [...plateId.keys()], frameArea);
+    if (best) out[id] = plateId.get(best)!;
   }
   return out;
+}
+
+/** The one of `shapes` a line sits in, or null: the runtime's `svgFitPanel`. */
+function panelOf(node: Element, shapes: Element[], frameArea: number): Element | null {
+  const r = node.getBoundingClientRect();
+  if (!(r.width > 0) || !(r.height > 0)) return null;
+  const plates = shapes
+    .map((el) => ({ el, box: el.getBoundingClientRect() }))
+    .filter((s) => s.box.width > 0 && s.box.height > 0);
+  // Held by its EM box vertically, as the runtime holds it (`svgEmTrim`): a line box pokes
+  // past a snug plate that the type itself sits inside.
+  const trim = emTrim(node);
+  // THE RUNTIME'S ORDER (`svgFitContainer`), so the checklist and the fit name one box: a
+  // plate that holds the line outright, then one it sits on (the one covering most of it, then
+  // the smallest), and a FRAME-SIZED shape last - an unfilled artboard rectangle holds every
+  // line, and asked first it beat the bar a tall name sits on.
+  const isBig = (b: DOMRect) => frameArea > 0 && b.width * b.height >= frameArea * SVG_BACKPLATE_SHARE;
+  const bigger = (b: DOMRect) => b.width * b.height > r.width * r.height;
+  const holds = (b: DOMRect) =>
+    r.left >= b.left - 1 && r.right <= b.right + 1 && r.top + trim >= b.top - 1 && r.bottom - trim <= b.bottom + 1;
+  const cover = (b: DOMRect) => Math.min(1, (Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)) / r.height);
+  const area = (b: DOMRect) => b.width * b.height;
+  const pick = (cands: { el: Element; box: DOMRect }[], byCover: boolean) =>
+    cands.reduce<{ el: Element; box: DOMRect } | null>((best, c) => {
+      if (!best) return c;
+      if (byCover) {
+        const d = cover(c.box) - cover(best.box);
+        if (d > 0.01) return c;
+        if (d < -0.01) return best;
+      }
+      return area(c.box) < area(best.box) ? c : best;
+    }, null);
+  const best =
+    pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && holds(p.box)), false) ??
+    pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && lineSitsIn(r, p.box)), true) ??
+    pick(plates.filter((p) => isBig(p.box) && bigger(p.box) && holds(p.box)), false);
+  return best?.el ?? null;
 }
 
 /**
@@ -631,9 +648,10 @@ export function panelOfEachLine(
  * space above it is margin exactly as it looks.
  *
  * THE ALIGNMENT IS THE RUNTIME'S RULE, read here: a stated `text-anchor` is believed, otherwise
- * the block is centred when its centre sits within `SVG_ALIGN_TOL` of the box's centre and
- * aligned to the side it was drawn nearer. The tolerance is imported rather than repeated, so
- * the word the overlay shows and the anchor the template emits cannot drift apart.
+ * the block is centred when its centre sits within `SVG_ALIGN_TOL` of the box's centre, unless
+ * another line in the box starts on the same edge (`startsWithAnother`), and aligned to the side
+ * it was drawn nearer. The tolerance is imported rather than repeated, so the word the overlay
+ * shows and the anchor the template emits cannot drift apart.
  */
 /**
  * What the step measured about a line and its box: the overlay's own fields, plus what the
@@ -654,6 +672,12 @@ export type BoxFit = Pick<PreviewBoxOverlay, 'box' | 'insetX' | 'insetY' | 'room
    *  against. */
   type: number;
 };
+
+/** A line's drawn type size and the room it airs with, in its own units. */
+export interface LineFit {
+  type: number;
+  room: { width: number; height: number };
+}
 
 export const ALIGN_H = ['start', 'middle', 'end'] as const;
 export const ALIGN_V = ['top', 'middle', 'bottom'] as const;
@@ -748,6 +772,34 @@ function ownBandOf(
   return band;
 }
 
+/** The left end of a line's letters as they are set, through a matrix (the runtime's `svgTextEdge`). */
+function textEdge(o: SVGTextContentElement, m: DOMMatrix): number {
+  const last = o.getEndPositionOfChar(o.getNumberOfChars() - 1).matrixTransform(m).x;
+  return Math.min(o.getStartPositionOfChar(0).matrixTransform(m).x, last);
+}
+
+/** DOES ANOTHER LINE IN THE SAME BOX START WHERE THIS ONE DOES - the runtime's
+ *  `svgStartsWithAnother` (runtime/svgFit.js), which says why it reads as set from the left. */
+function startsWithAnother(textEl: SVGGraphicsElement, boxEl: SVGGraphicsElement, own: DOMRect): boolean {
+  const toText = textEl.getScreenCTM();
+  if (!toText || !(textEl instanceof SVGTextContentElement) || !textEl.getNumberOfChars() || getComputedStyle(textEl).textAnchor !== 'start') return false;
+  const edge = textEdge(textEl, toText.inverse().multiply(toText));
+  const plates = [...(boxEl.ownerSVGElement?.querySelectorAll('rect:not([data-noacg-area]), path, polygon, ellipse, circle') ?? [])];
+  const frame = boxEl.ownerSVGElement?.getBoundingClientRect();
+  const frameArea = frame ? frame.width * frame.height : 0;
+  const others = boxEl.ownerSVGElement?.querySelectorAll<SVGTextContentElement>('text, tspan[id], tspan[data-noacg-candidate]') ?? [];
+  return [...others].some((o) => {
+    if (o === textEl || o.contains(textEl) || textEl.contains(o) || !o.getNumberOfChars() || getComputedStyle(o).textAnchor !== 'start') return false;
+    const ctm = o.getScreenCTM();
+    if (!ctm) return false;
+    const intoText = toText.inverse().multiply(ctm);
+    const at = transformedBox(o.getBBox(), intoText);
+    const near = Math.min(own.height, at.height) * 0.015;
+    return Math.abs(textEdge(o, intoText) - edge) <= near && Math.abs(at.x + at.width / 2 - own.x - own.width / 2) >= near * 10
+      && panelOf(o, plates, frameArea) === boxEl;
+  });
+}
+
 /** What `boxFitsOf` measures before the room: the fit as the drawing gives it, the line as the
  *  room port needs it, and the mirrored vertical margin `growCapOf` counts lines in. */
 interface FitParts {
@@ -757,9 +809,9 @@ interface FitParts {
   mirrorInsetY: number;
 }
 
-function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: SaidAlign, setBox = false): FitParts | null {
+function fitParts(stage: HTMLElement, textId: string, holder: string | Element, said?: SaidAlign, setBox = false): FitParts | null {
   const textEl = markerEl(stage, textId) as SVGGraphicsElement | null;
-  const boxEl = markerEl(stage, boxId) as SVGGraphicsElement | null;
+  const boxEl = (typeof holder === 'string' ? markerEl(stage, holder) : holder) as SVGGraphicsElement | null;
   if (!textEl?.getBBox || !textEl.getScreenCTM || !boxEl?.getBBox || !boxEl.getScreenCTM) return null;
   const toText = textEl.getScreenCTM();
   const fromBox = boxEl.getScreenCTM();
@@ -774,15 +826,18 @@ function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: Said
   const cx = own.x + own.width / 2;
   const cy = own.y + own.height / 2;
   const boxCx = box.x + box.width / 2;
-  const placed = Math.abs(cx - boxCx) <= box.width * SVG_ALIGN_TOL ? 'centred' : cx < boxCx ? 'left' : 'right';
+  const placed = Math.abs(cx - boxCx) <= box.width * SVG_ALIGN_TOL
+    ? 'centred'
+    : cx < boxCx ? 'left' : 'right';
+  const shared = placed === 'centred' && startsWithAnother(textEl, boxEl, own);
   // The vertical half is read in the band the line owns, exactly as the runtime reads it.
-  const band = ownBandOf(textEl, boxEl, own, box, placed === 'centred');
+  const band = ownBandOf(textEl, boxEl, own, box, placed === 'centred' && !shared);
   const bandH = band.bottom - band.top;
   const boxCy = band.top + bandH / 2;
   const anchorAttr = textEl.getAttribute('text-anchor');
   const stated = anchorAttr === 'middle' || anchorAttr === 'end' || anchorAttr === 'start' ? anchorAttr : null;
   const align = {
-    h: (stated ? SVG_ALIGN_WORD[stated] : placed) as
+    h: (stated ? SVG_ALIGN_WORD[stated] : shared ? 'left' : placed) as
       'left' | 'centred' | 'right',
     v: (Math.abs(cy - boxCy) <= bandH * SVG_ALIGN_TOL ? 'middle' : cy < boxCy ? 'top' : 'bottom') as
       'top' | 'middle' | 'bottom',
@@ -807,6 +862,7 @@ function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: Said
   const roomAlign = roomAlignOf({
     stated,
     placed: word[placed],
+    shared,
     placedV: align.v,
     own,
     box: { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height },
@@ -854,6 +910,42 @@ function svgFitValueOf(el: Element): string {
   return el.textContent ?? '';
 }
 
+interface RoomOptions {
+  /** Layers the built graphic will not draw, so they bound nothing. */
+  skip?: (o: Element) => boolean;
+  /** What the author declared per line on the grid, which the runtime aligns by. */
+  said?: Record<string, SaidAlign>;
+  /** Lines whose box the author set rather than the geometry found. */
+  setBoxes?: Set<string>;
+}
+
+/** Every line's room, those in `pairs` in their box and the `bareIds` ones outside any the step
+ *  offers. The runtime measures in a circle or an ellipse too, which the step names no box for, so
+ *  a line one holds outright is measured there and only the rest are bare. */
+function measureRooms(stage: HTMLElement, pairs: [string, string][], boundIds: string[], opts: RoomOptions, bareIds: string[] = []) {
+  const parts = new Map<string, FitParts>();
+  for (const [lineId, boxId] of pairs) {
+    const p = fitParts(stage, lineId, boxId, opts.said?.[lineId], opts.setBoxes?.has(lineId) ?? false);
+    if (p) parts.set(lineId, p);
+  }
+  const bare: SVGGraphicsElement[] = [];
+  const rounds = bareIds.length ? [...stage.querySelectorAll('svg ellipse, svg circle')].filter((o) => !opts.skip?.(o)) : [];
+  for (const id of bareIds) {
+    const el = markerEl(stage, id);
+    if (!el || !isFitLine(el)) continue;
+    const round = panelOf(el, rounds, 0);
+    const p = round && fitParts(stage, id, round, opts.said?.[id]);
+    if (p && !p.line.align.loose) parts.set(id, p);
+    else bare.push(el);
+  }
+  // Curved text is no line of the runtime's (`svgFitNodes`), so it bounds others only as artwork.
+  const bound = boundIds.map((id) => markerEl(stage, id)).filter((el): el is Element => !!el && el.tagName !== 'textPath');
+  return { parts, rooms: roomsOf(stage, [...parts.values()].map((p) => p.line), bound, opts.skip, bare) };
+}
+
+/** A drawn line the runtime fits (`svgFitNodes`): a `<text>` or `<tspan>`, never curved text. */
+const isFitLine = (el: Element): el is SVGTextContentElement => /^(text|tspan)$/.test(el.tagName);
+
 /**
  * THE ROOM ROUND EACH LINE, AND HOW IT WAS ALIGNED, for every line and the box it is measured in.
  *
@@ -867,22 +959,9 @@ export function boxFitsOf(
   stage: HTMLElement,
   pairs: [string, string][],
   boundIds: string[],
-  opts: {
-    /** Layers the built graphic will not draw, so they bound nothing. */
-    skip?: (o: Element) => boolean;
-    /** What the author declared per line on the grid, which the runtime aligns by. */
-    said?: Record<string, SaidAlign>;
-    /** Lines whose box the author set rather than the geometry found. */
-    setBoxes?: Set<string>;
-  } = {},
+  opts: RoomOptions = {},
 ): Record<string, BoxFit> {
-  const parts = new Map<string, FitParts>();
-  for (const [lineId, boxId] of pairs) {
-    const p = fitParts(stage, lineId, boxId, opts.said?.[lineId], opts.setBoxes?.has(lineId) ?? false);
-    if (p) parts.set(lineId, p);
-  }
-  const bound = boundIds.map((id) => markerEl(stage, id)).filter((el): el is Element => !!el);
-  const rooms = roomsOf(stage, [...parts.values()].map((p) => p.line), bound, opts.skip);
+  const { parts, rooms } = measureRooms(stage, pairs, boundIds, opts);
   const out: Record<string, BoxFit> = {};
   for (const [lineId, p] of parts) {
     const room = rooms.get(p.line.el);
@@ -910,6 +989,26 @@ export function boxFitsOf(
       room: { x, y, width: W, height: H },
       ...(room.held ? { held: true } : {}),
     };
+  }
+  return out;
+}
+
+/** THE ROOM OF EACH LINE THE STEP FINDS NO BOX FOR (`stageRoom.bareRoom`), beside the boxed ones in
+ *  `pairs`, whose blocks bound it too. */
+export function bareFitsOf(
+  stage: HTMLElement,
+  lineIds: string[],
+  pairs: [string, string][],
+  boundIds: string[],
+  opts: RoomOptions = {},
+): Record<string, LineFit> {
+  if (!lineIds.length) return {};
+  const { rooms } = measureRooms(stage, pairs, boundIds, opts, lineIds);
+  const out: Record<string, LineFit> = {};
+  for (const id of lineIds) {
+    const el = markerEl(stage, id) as SVGGraphicsElement | null;
+    const room = el && rooms.get(el);
+    if (room) out[id] = { type: parseFloat(getComputedStyle(el).fontSize) || el.getBBox().height, room };
   }
   return out;
 }
@@ -1133,75 +1232,20 @@ export const WRAP_REPORT_FLOOR = 0.55;
  * The runtime wraps a line into the room drawn below it, and a line with a title drawn right
  * under it has none: there both answers paint the same one line, and offering the choice would
  * be a control that does nothing (`wizard/offer-control-can-change-graphic-front`, review of
- * 2026-11-20). A boxed line uses the room already measured for the preview. That ceiling looks
- * under the whole run the block can fill, even where an obstacle misses the drawn text (#3669).
- * Without a measured box, the drawn artwork still gives a line somewhere to wrap. In both cases
- * the room must hold two lines at the size where a value starts being reported too long.
- * Curved text (a textPath) never wraps: the fitter leaves it alone.
+ * 2026-11-20). `fit` is the room the step measured for the line, in its box (`boxFitsOf`) or with
+ * none (`bareFitsOf`): both look under the whole run the block can fill, even where an obstacle
+ * misses the drawn text (#3669). It must hold two lines at the size where a value starts being
+ * reported too long. Curved text (a textPath) never wraps: the fitter leaves it alone.
  */
-export function lineCanWrap(stage: HTMLElement, lineId: string, boxId: string | null, lineIds: string[], fit?: BoxFit): boolean {
+export function lineCanWrap(stage: HTMLElement, lineId: string, fit: LineFit | undefined): boolean {
   const node = markerEl(stage, lineId);
-  if (!(node instanceof SVGTextContentElement) || node.querySelector('textPath') || node.closest('textPath')) return false;
-  if (fit?.room) {
-    const first = node.firstElementChild;
-    const line = first instanceof SVGGraphicsElement && first.hasAttribute(SVG_WRAPPED_LINE_ATTR) ? first : node;
-    // Use the line's own units and its drawn leading, as the runtime's `svgLineHeight` does.
-    const leading = drawnStep(node) / fit.type;
-    const step = leading >= 0.8 && leading <= 3 ? leading : SVG_LINE_HEIGHT;
-    return WRAP_REPORT_FLOOR * (fit.type * step + line.getBBox().height) <= fit.room.height + 0.5;
-  }
-  const root = stage.querySelector('svg');
-  const frame = root?.getBoundingClientRect();
-  const r = node.getBoundingClientRect();
-  if (!frame || !(r.width > 0) || !(r.height > 0)) return false;
-  let run: Element = node;
-  while (run.firstElementChild) run = run.firstElementChild;
-  const ctm = node.getScreenCTM();
-  const k = ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1;
-  const size = (parseFloat(getComputedStyle(run).fontSize) || 0) * k;
-  if (!(size > 0)) return false;
-  const frameArea = frame.width * frame.height;
-  const drawn = Array.from(root!.querySelectorAll('rect:not([data-noacg-area]), path, polygon, ellipse, circle, image, use, line, polyline, text, tspan'))
-    .filter((o) => o !== node && !o.contains(node) && !node.contains(o))
-    .map((o) => o.getBoundingClientRect())
-    .filter((b) => b.width > 0 && b.height > 0);
-  let room: { top: number; bottom: number; left: number; right: number };
-  const plate = boxId ? markerEl(stage, boxId)?.getBoundingClientRect() : undefined;
-  if (plate && plate.width > 0) room = plate;
-  else {
-    room = { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
-    for (const b of drawn) {
-      if (b.width * b.height >= frameArea * SVG_BACKPLATE_SHARE) continue;
-      room = { top: Math.min(room.top, b.top), bottom: Math.max(room.bottom, b.bottom), left: Math.min(room.left, b.left), right: Math.max(room.right, b.right) };
-    }
-    room = { top: Math.max(room.top, frame.top), bottom: Math.min(room.bottom, frame.bottom), left: Math.max(room.left, frame.left), right: Math.min(room.right, frame.right) };
-  }
-  const roomArea = (room.right - room.left) * (room.bottom - room.top);
-  const inside = (b: DOMRect) => b.left >= room.left - 1 && b.right <= room.right + 1 && b.top >= room.top - 1 && b.bottom <= room.bottom + 1;
-  // The top padding mirrored: the gap above the first bound line drawn in the room.
-  let first: number | null = null;
-  for (const id of lineIds) {
-    const b = markerEl(stage, id)?.getBoundingClientRect();
-    if (!b || !(b.width > 0) || b.left < room.left - 1 || b.left >= room.right || b.top < room.top - 1 || b.top >= room.bottom) continue;
-    if (first === null || b.top < first) first = b.top;
-  }
-  let ceiling = room.bottom - (first === null ? 0 : Math.max(0, first - room.top));
-  let under = false;
-  for (const b of drawn) {
-    if (b.width * b.height >= roomArea - 1 || !inside(b)) continue;
-    if (b.right < r.left + 1 || b.left > r.right - 1 || b.top < r.bottom - 1) continue;
-    under = true;
-    ceiling = Math.min(ceiling, r.bottom);
-  }
-  let height = Math.max(r.height, ceiling - r.top);
-  // A block centred in its box with nothing under it grows both ways (the runtime's band).
-  const centred = Math.abs((r.top + r.bottom) / 2 - (room.top + room.bottom) / 2) <= (room.bottom - room.top) * SVG_ALIGN_TOL;
-  if (plate && centred && !under) height = Math.max(height, room.bottom - room.top - size * SVG_LINE_HEIGHT);
-  // Two lines are one line STEP plus one line's own box, both at the smaller size - and the box is
-  // the face's own (a serif's runs a third taller than its size), because the runtime checks the
-  // painted block's height rather than counting steps.
-  const at = size * WRAP_REPORT_FLOOR;
-  return at * (SVG_LINE_HEIGHT + r.height / size) <= height + 0.5;
+  if (!fit || !(node instanceof SVGTextContentElement) || node.querySelector('textPath') || node.closest('textPath')) return false;
+  const first = node.firstElementChild;
+  const line = first instanceof SVGGraphicsElement && first.hasAttribute(SVG_WRAPPED_LINE_ATTR) ? first : node;
+  // Use the line's own units and its drawn leading, as the runtime's `svgLineHeight` does.
+  const leading = drawnStep(node) / fit.type;
+  const step = leading >= 0.8 && leading <= 3 ? leading : SVG_LINE_HEIGHT;
+  return WRAP_REPORT_FLOOR * (fit.type * step + line.getBBox().height) <= fit.room.height + 0.5;
 }
 
 /**
@@ -1346,4 +1390,19 @@ export function measureOutline(
     color,
     looksLikeText,
   };
+}
+
+/** Whether a credits reading is the editable list in the drawn styling. */
+export const readsAsStyledList = (p: CreditsPreview): p is Extract<CreditsPreview, { styled: true }> =>
+  p.styled && CREDITS_RENDERED[p.layout].includes('roll');
+
+/** The layer Credits start from: the only ticked text whatever it is called, or the first that
+ *  reads as the styled list, as the preview reads it (either column answer counts). */
+export function creditsListLayer(root: Element | null | undefined, ids: readonly string[], onIds: string[]): string | undefined {
+  if (onIds.length === 1) return onIds[0];
+  if (!root) return undefined;
+  return onIds.find((id) => {
+    const read = creditsPreview(root, ids, id);
+    return readsAsStyledList(read) || (read.ambiguous && readsAsStyledList(creditsPreview(root, ids, id, { swap: true })));
+  });
 }

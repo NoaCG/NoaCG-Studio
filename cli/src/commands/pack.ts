@@ -32,7 +32,7 @@ import { readPackageInput } from '../workspace.js';
 import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { handoverProblem, type Handover } from '../handover.js';
-import { readRundown, type RundownCue } from '../rundown.js';
+import { cuesFromSheet, readDeliveryRundown, type RundownCue, type RundownSheet } from '../rundown.js';
 
 export interface PackOptions {
   name: string;
@@ -40,6 +40,8 @@ export interface PackOptions {
   /** One number = the first graphic's layer, the rest counting up; several = one per graphic. */
   layers?: number[];
   rundown?: RundownCue[];
+  /** The rundown as a spreadsheet for the one graphic given: a cue per row. */
+  sheet?: RundownSheet;
   /** Folders and pins over the rundown by cue label (cli/src/handover.ts, show-control-surfaces AC-6). */
   folders?: Handover['folders'];
   pins?: Handover['pins'];
@@ -125,6 +127,11 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
       return { ...base, reason: 'not-a-noacg-package', error: `${input}: only NoaCG/SPX packages can join a package (a third-party OGraf Graphic has no NoaCG sources).` };
     }
     let template = pkg.imported.template;
+    if (opts.sheet) {
+      const cues = await cuesFromSheet(opts.sheet, template.name, template, bridge, log);
+      if (typeof cues === 'string') return { ...base, reason: 'bad-rundown', error: cues };
+      opts = { ...opts, rundown: cues };
+    }
     if (opts.save) {
       // The gate `noacg save` runs, per graphic, before anything is sent.
       template = (await bridge.normalize(template)).template;
@@ -302,7 +309,8 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
   const name = named ?? (outFile ? path.basename(outFile).replace(/\.noacgpack\.json$/i, '').replace(/\.json$/i, '') : undefined);
   if (!name) throw new UsageError('pack --save needs --name "<the production\'s name>".');
   const rundownFile = flagString(args, 'rundown');
-  const { cues: rundown, ...handover } = rundownFile ? await readRundown(rundownFile) : { cues: undefined };
+  const given = rundownFile ? await readDeliveryRundown(rundownFile, inputs.length) : undefined;
+  const { cues: rundown, ...handover } = given && 'rundown' in given ? given.rundown : { cues: undefined };
   // Everything a share needs is the user's own words, so it is refused before any browser starts.
   const problem = share ? shareProblem(share, save, name) : null;
   if (problem) throw new UsageError(problem);
@@ -337,6 +345,7 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
         layers: flagList(args, 'layer').flatMap((v) => v.split(',')).map((n) => Number(n)),
         rundown,
         ...handover,
+        ...(given && 'sheet' in given ? { sheet: given.sheet } : {}),
         save,
         outFile,
         bench: flagBool(args, 'bench', true),

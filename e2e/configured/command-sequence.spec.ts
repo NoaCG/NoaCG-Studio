@@ -297,6 +297,62 @@ test('a press another screen overtook is refused, writes nothing, and the operat
   await wipeMyGraphics(page);
 });
 
+test('an Out refused as overtaken stays refused until the page has drawn what overtook it', async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  test.skip(!(await hasSequenceRoad(page)), 'this server has not applied 0071 (the sequence road); see expected-run.json');
+  await clearPublishedShows(page);
+  const { showId, hosted } = await publishScorebug(page, `Unseen Retake ${Date.now()}`);
+  const a = await openOperator(page, showId);
+  // B's log can be cut off: its live frames and its tail reads wait until `resume`.
+  let cut = false;
+  const waiting: (() => void)[] = [];
+  const whenOpen = (run: () => void) => (cut ? void waiting.push(run) : run());
+  const b = await openOperator(page, showId, async (tab) => {
+    await tab.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((m) => server.send(m));
+      server.onMessage((m) => whenOpen(() => ws.send(m)));
+    });
+    await tab.route('**/rpc/control_tail_seq*', (route) => whenOpen(() => void route.fallback()));
+  });
+  await a.getByTestId('verb-take').click();
+  await expect(b.getByTestId('live-cue-chip')).toContainText('on air:', { timeout: 30_000 });
+  const answers: { ok?: boolean; refused?: string }[] = [];
+  b.on('response', (r) => {
+    if (r.url().includes('/rpc/control_send_seq')) void r.json().then((j) => answers.push(j), () => {});
+  });
+
+  // A takes it again while B cannot hear the log. B's Out is refused, and so is the next one: what is
+  // on air is not what B has on screen.
+  cut = true;
+  const before = await head(page, hosted);
+  await a.getByTestId('verb-retake').click();
+  await expect.poll(async () => (await head(page, hosted)).seq, { timeout: 30_000 }).toBeGreaterThan(before.seq);
+  for (const count of [1, 2]) {
+    await b.getByTestId('verb-out').click();
+    await expect.poll(() => answers.length, { timeout: 15_000 }).toBe(count);
+    expect(answers[count - 1]).toMatchObject({ ok: false, refused: 'stale' });
+  }
+  await expect(b.getByTestId('production-note')).toContainText('air did not change');
+  expect((await head(page, hosted)).on).toBe(true);
+
+  // B hears the log again: the Out is made on what B now sees, and goes.
+  cut = false;
+  for (const run of waiting.splice(0)) run();
+  await expect
+    .poll(async () => {
+      await b.getByTestId('verb-out').click({ timeout: 2_000 }).catch(() => {});
+      return (await head(page, hosted)).on;
+    }, { timeout: 30_000 })
+    .toBe(false);
+
+  await Promise.all([a.close(), b.close()]);
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+});
+
 test('a Take held on its way arrives after the Out, is left out, and never airs', async ({ page }) => {
   test.setTimeout(360_000);
   await signIn(page);

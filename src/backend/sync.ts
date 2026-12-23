@@ -57,7 +57,8 @@
 // every open page. So a tab notes each version it is about to push (`noteSent`) before it goes, and
 // a pass reads the notes after it lists the cloud: a listed version found there came from this
 // library, so the pass reads its own side of that record again, and an edit newer than that version
-// is simply the next edit. A push that joined a save made elsewhere is not noted. Anything the dates
+// is simply the next edit. A push that joined a save made elsewhere is not noted, nor is a later one
+// of that record while it is still owed (pendingJoined). Anything the dates
 // cannot tell, two clocks that disagree included, is left to the rules above, which lose nothing.
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
@@ -96,7 +97,7 @@ export const SYNC_KINDS: SyncKind[] = ['look', 'brand', 'project', 'show', 'vide
 /** Per account (model/accountScope.ts): each library carries its own bookmark and debts, so one
  *  account's history never shapes another's merges and survives the other signing in. */
 const SYNC_META_KEY = 'spx-gfx-sync';
-/** The versions this browser's tabs pushed lately, per account as the meta is (header). */
+/** The versions this browser's tabs pushed lately, per account as the meta is (header, `sentKeys`). */
 const SENT_KEY = 'spx-gfx-sync-sent';
 /** Long past any overlap of two passes, and short enough that the notes stay few. */
 const SENT_KEEP_MS = 24 * 3_600_000;
@@ -358,6 +359,7 @@ export async function runSync(
   const remoteRecs = (await Promise.all(SYNC_KINDS.map((k) => remote.list(k)))).flat();
   // Read after the listing: a version it shows was noted before it was pushed.
   const sent = sentVersions();
+  dropOldSent();
   // The library was listed first, so where another tab pushed since the meta was read, it may hold a
   // newer version than that listing (header). Each kind is listed again once, however many moved.
   const pushedMeanwhile = new Map(
@@ -401,13 +403,22 @@ export async function runSync(
   let silent: unknown = null;
   const askCloud = <T>(ask: () => Promise<T>): Promise<T> => (silent === null ? ask() : Promise.reject(silent));
   // A record joined with the cloud's version is not noted (header): it holds a save made elsewhere,
-  // which a page that has not seen it would lack. Nor is one whose last push failed: it may be such a
-  // record, or an edit of one.
+  // which a page that has not seen it would lack. Nor is one still owed from an earlier pass, or an
+  // edit of it. Any other push is noted, one the cloud refused before included: two tabs that edit one
+  // record at once refuse each other's pushes, and the next one read as a save made elsewhere would
+  // win over the edits made here since.
   const joined = new Set<StoredRecord>();
-  const retried = new Set(meta.pendingPush);
+  const joinedBefore = new Set(meta.pendingJoined);
+  const pendingJoined = new Set<string>();
+  const holdsSaveElsewhere = (r: StoredRecord): boolean => joined.has(r) || joinedBefore.has(recordKey(r));
+  /** The push of `r` did not land: the next pass owes it. */
+  const owePush = (r: StoredRecord): void => {
+    pendingPush.add(recordKey(r));
+    if (holdsSaveElsewhere(r)) pendingJoined.add(recordKey(r));
+  };
   const send = (r: StoredRecord, over?: string): Promise<void> =>
     askCloud(() => {
-      if (!joined.has(r) && !retried.has(recordKey(r))) noteSent(recordKey(r), r.updatedAt);
+      if (!holdsSaveElsewhere(r)) noteSent(recordKey(r), r.updatedAt);
       return remote.put(r, over);
     });
   const fail = (op: SyncFailure['op'], r: StoredRecord, e: unknown): void => {
@@ -624,7 +635,7 @@ export async function runSync(
           const current = await local.get(l.kind, l.id);
           sameWorkspace();
           if (JSON.stringify(current ?? undefined) !== JSON.stringify(pending)) {
-            pendingPush.add(recordKey(pending));
+            owePush(pending);
             pendingLocal[recordKey(pending)] = [leftInCloud.get(recordKey(pending)) ?? '', pending.updatedAt];
             continue;
           }
@@ -648,7 +659,7 @@ export async function runSync(
       pushed += 1;
     } catch (e) {
       if (isPutDenied(e) && l.deleted) continue; // a tombstone for a foreign row - nothing of ours to delete
-      pendingPush.add(recordKey(l));
+      owePush(l);
       // A kind this cloud does not hold yet (its migration not applied): the record stays here and
       // goes up on a later pass, and nothing is reported, because nothing is wrong on this side.
       if ((e as { putDeferred?: unknown } | null)?.putDeferred === true) continue;
@@ -712,6 +723,7 @@ export async function runSync(
   saveSyncMeta({
     lastSyncedAt: bookmark,
     pendingPush: [...pendingPush],
+    pendingJoined: [...pendingJoined],
     pendingConflict: [...pendingConflict],
     pendingPull: [...pendingPull],
     pendingLocal,
@@ -755,7 +767,8 @@ function settledForSend(r: StoredRecord, base: StoredRecord | null): StoredRecor
   return { ...r, updatedAt: now, body: { ...body, graphics, updatedAt: now } };
 }
 
-function makeConflictCopy(r: StoredRecord): StoredRecord {
+/** Also what a list written by an older build is merged with (model/durableStore.ts). */
+export function makeConflictCopy(r: StoredRecord): StoredRecord {
   const id = uuid();
   const now = new Date().toISOString();
   const src = r.body as Record<string, unknown>;
@@ -782,6 +795,8 @@ function makeConflictCopy(r: StoredRecord): StoredRecord {
 interface SyncMeta {
   lastSyncedAt: string;
   pendingPush: string[];
+  /** Of those, the ones that hold a save made elsewhere (header). Without it, from an older build, all do. */
+  pendingJoined: string[];
   pendingConflict: string[];
   pendingPull: string[];
   /** Record key -> the cloud `updatedAt`s the last pass may have left, for records whose local
@@ -809,6 +824,7 @@ function loadSyncMeta(): SyncMeta {
     return {
       lastSyncedAt: typeof m.lastSyncedAt === 'string' && m.lastSyncedAt ? m.lastSyncedAt : EPOCH,
       pendingPush: strings(m.pendingPush),
+      pendingJoined: strings(m.pendingJoined ?? m.pendingPush),
       pendingConflict: strings(m.pendingConflict),
       pendingPull: strings(m.pendingPull),
       pendingLocal: Object.fromEntries(
@@ -821,7 +837,7 @@ function loadSyncMeta(): SyncMeta {
       cloud: stringMap(m.cloud),
     };
   } catch {
-    return { lastSyncedAt: EPOCH, pendingPush: [], pendingConflict: [], pendingPull: [], pendingLocal: {}, pullsOwed: false, bases: {}, cloud: {} };
+    return { lastSyncedAt: EPOCH, pendingPush: [], pendingJoined: [], pendingConflict: [], pendingPull: [], pendingLocal: {}, pullsOwed: false, bases: {}, cloud: {} };
   }
 }
 
@@ -839,10 +855,13 @@ function saveSyncMeta(meta: SyncMeta): void {
   }
 }
 
-/** Record key -> version -> when a tab of this browser pushed it, the last `SENT_KEEP_MS` only. */
-function loadSent(): Record<string, Record<string, number>> {
+type Sent = Record<string, Record<string, number>>;
+
+/** The notes under one localStorage key: record key -> version -> when it was pushed, the last
+ *  `SENT_KEEP_MS` only. */
+function loadSent(name: string): Sent {
   try {
-    const kept = JSON.parse(localStorage.getItem(accountKey(SENT_KEY)) ?? '{}') as Record<string, Record<string, number>>;
+    const kept = JSON.parse(localStorage.getItem(name) ?? '{}') as Sent;
     const oldest = Date.now() - SENT_KEEP_MS;
     return Object.fromEntries(
       Object.entries(kept)
@@ -854,17 +873,51 @@ function loadSent(): Record<string, Record<string, number>> {
   }
 }
 
-const sentVersions = (): Map<string, string[]> =>
-  new Map(Object.entries(loadSent()).map(([key, versions]) => [key, Object.keys(versions)]));
-
-function noteSent(key: string, version: string): void {
-  const sent = loadSent();
-  sent[key] = { ...sent[key], [version]: Date.now() };
+/** Where this browser's tabs keep their notes for the library in use. EACH TAB WRITES A KEY OF ITS OWN:
+ *  tabs do not take turns in localStorage, so of two that added to one value at the same moment the
+ *  later write dropped the other's note, and that push read as a save made elsewhere. */
+function sentKeys(): string[] {
+  const own: string[] = [];
   try {
-    localStorage.setItem(accountKey(SENT_KEY), JSON.stringify(sent));
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i);
+      if (name?.startsWith(`${SENT_KEY}-`) && name === accountKey(name.split('@')[0])) own.push(name);
+    }
   } catch {
-    // Non-fatal: another tab's overlapping pass may make a false conflict of this push.
+    // Storage is blocked: no tab has notes.
   }
+  return [accountKey(SENT_KEY), ...own];
+}
+
+/** Record key -> the versions any tab of this browser pushed lately. */
+function sentVersions(): Map<string, string[]> {
+  const sent = new Map<string, string[]>();
+  for (const name of sentKeys()) {
+    for (const [key, versions] of Object.entries(loadSent(name))) sent.set(key, [...(sent.get(key) ?? []), ...Object.keys(versions)]);
+  }
+  return sent;
+}
+
+let tabId = uuid();
+function noteSent(key: string, version: string): void {
+  // A key whose notes are all old may be dropped by any tab (`dropOldSent`) at any moment, so it is
+  // never written again.
+  if (Object.keys(loadSent(accountKey(`${SENT_KEY}-${tabId}`))).length === 0) tabId = uuid();
+  // The shared key as well: it is the one a tab still open on an older build reads.
+  for (const name of [accountKey(`${SENT_KEY}-${tabId}`), accountKey(SENT_KEY)]) {
+    const sent = loadSent(name);
+    sent[key] = { ...sent[key], [version]: Date.now() };
+    try {
+      localStorage.setItem(name, JSON.stringify(sent));
+    } catch {
+      // Non-fatal: another tab's overlapping pass may make a false conflict of this push.
+    }
+  }
+}
+
+/** Forget the notes of tabs that pushed nothing for `SENT_KEEP_MS`. */
+function dropOldSent(): void {
+  for (const name of sentKeys().slice(1)) if (Object.keys(loadSent(name)).length === 0) localStorage.removeItem(name);
 }
 
 function arrived(meta: SyncMeta): boolean {

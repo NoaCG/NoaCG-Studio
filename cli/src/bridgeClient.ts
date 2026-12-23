@@ -41,6 +41,8 @@ export interface BridgeValidation {
   merged: ValidationResult;
   readiness: ReadinessRow[];
   unclaimed: ValidationIssue[];
+  /** How much text each field takes, one line a field; absent from an older deployment. */
+  textRoomLines?: string[];
   /** Per playout engine (src/validation/engineSupport.ts EngineReport): `missing` is what that
    *  engine cannot render, each with the line it was found on. */
   engines: Array<{ engine: { label: string }; verdict: string; missing?: Array<{ feature: { label: string; since: number; where: string }; line: number; source: string }> }>;
@@ -120,7 +122,7 @@ export interface NeutralFieldSpec {
 export type ScaffoldRequest =
   | { type: string; design?: string; name?: string; values?: Record<string, string>; style?: ScaffoldStyle }
   | { fields: NeutralFieldSpec[]; name?: string; style?: ScaffoldStyle }
-  | { svg: string; fileName?: string; fill?: boolean; name?: string; style?: ScaffoldStyle };
+  | { svg: string; fileName?: string; fill?: boolean; as?: string; name?: string; style?: ScaffoldStyle };
 /** The SVG import's mapping step as data (src/components/wizard/import/svgDefault.ts). */
 export interface SvgMapping {
   behaviour: string | null;
@@ -129,6 +131,8 @@ export interface SvgMapping {
   empty: number;
   spare: number;
   filled?: number;
+  from?: 'names' | 'drawing' | 'told';
+  looksLike?: string[];
 }
 export interface ScaffoldResult {
   template: SpxTemplate;
@@ -173,6 +177,11 @@ export interface BridgeTypeSummary {
   neutral: boolean;
   capabilities: { maxLines: number; logo: string; defaultZone: string; defaultSteps: boolean };
 }
+
+/** A spreadsheet read as one graphic's cues (src/control/sheetCues.ts GraphicSheet). */
+export type SheetCues =
+  | { ok: true; cues: Array<{ label: string; values: Record<string, string> }>; ignored: string[] }
+  | { ok: false; error: string };
 
 /** One bundled face (src/bridge/bridgeApi.ts BridgeFontSummary). */
 export interface BridgeFontSummary {
@@ -357,6 +366,19 @@ export class BridgeClient {
 
   graphicDoc(template: SpxTemplate, opts: { name: string; folder?: string; origin?: { tool: string; version?: string } }): Promise<Record<string, unknown>> {
     return this.call('graphicDoc', template, opts);
+  }
+
+  /** A spreadsheet's rows as this graphic's cues. A deployment from before the import says so. */
+  async sheetCues(template: SpxTemplate, bytes: Uint8Array, fileName: string): Promise<SheetCues> {
+    const read = await this.page.evaluate(
+      async ({ template, base64, fileName }) => {
+        const bridge = (window as unknown as { noacgBridge: { sheetCues?(t: unknown, b: Uint8Array, n: string): Promise<unknown> } }).noacgBridge;
+        if (!bridge.sheetCues) return null;
+        return bridge.sheetCues(template, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)), fileName);
+      },
+      { template, base64: Buffer.from(bytes).toString('base64'), fileName },
+    );
+    return (read as SheetCues | null) ?? { ok: false, error: `The NoaCG at ${this.origin} cannot read a spreadsheet here yet. Give the cues as JSON.` };
   }
 
   ografHost(opts: { packageBase: string; main: string; tag: string; width: number; height: number }): Promise<string> {

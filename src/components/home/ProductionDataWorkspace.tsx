@@ -16,7 +16,7 @@ import {
   type Show,
   type ShowDataset,
 } from '../../model/shows';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import { parseTableFile, serializeCsv } from '../../model/csv';
 import type { JsonObject, ResolvedValues } from '../../model/productionData';
 import ProductionDataPanel from './ProductionDataPanel';
@@ -112,17 +112,17 @@ export default function ProductionDataWorkspace({
       return;
     }
     const name = file.name.replace(/\.[^.]+$/, '');
-    const { datasetId, error } = importShowDataset(show.id, parsed, { name });
+    const { datasetId, kept } = keptWrite(() => importShowDataset(show.id, parsed, { name }));
     // The durable store answers a refusal after the call returns (model/durableStore.ts), so
     // this waits for it before claiming the table is in. There is deliberately no link back to
     // the file, so an import that quietly did not persist would have to be done again from
     // scratch - and the operator would only find out at the moment they needed the rows.
-    const failure = error ?? (await commitDurableWrites());
+    const failure = await kept;
     if (failure || !datasetId) {
       setImportNote(failure ?? 'The table could not be imported.');
       return;
     }
-    // Read back rather than `shows`: the commit above can land a cell another table was holding.
+    // Read back rather than `shows`: another edit can land while this one is awaited.
     setShows(loadShows());
     // Say what BOUND, not just what arrived. A table whose columns match no field on any of
     // this production's graphics imports perfectly and does nothing, and an import that only

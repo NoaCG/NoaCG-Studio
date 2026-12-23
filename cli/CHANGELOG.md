@@ -12,6 +12,23 @@ internal names.
 
 ## Unreleased
 
+- `noacg scaffold --svg` recognises a scoreboard, a quiz or a live vote from the drawing itself, so
+  artwork whose layers have no useful names no longer comes out as plain text. When the drawing
+  could be more than one thing, the notes say which, and the new `--as <type>` settles it: `--as
+  quiz`, `--as score`, `--as none` for plain artwork.
+
+- `noacg validate` says how much text each line of a graphic takes, and what happens to longer text:
+  it gets wider, takes more rows, gets smaller, or is lost. A new warning, `text-room`, names a line
+  that loses text, or sets it too small to read, at a length an operator is likely to type. A
+  package that passed still passes. A panel of fixed width and one that follows its text are both
+  fine, so neither is warned about.
+
+- A graphic whose text names a font that is not in its package is now pointed out. Before, the text
+  was drawn in another font on any machine without that font installed, and nothing said so.
+  `noacg scaffold --svg` lists each missing font and `noacg validate` warns about it, both with how
+  to supply it. It is a warning, so a package that passed still passes. If you see it, add the font
+  and validate again, because the text widths change with it.
+
 - In `noacg preview`, a number typed in the Tune panel straight after another change could come out
   wrong: typing 2 over 1 could give 12, because the panel redrew itself as the earlier change was
   saved. What you type now stays as you typed it. Nothing to do.
@@ -152,6 +169,13 @@ internal names.
 - `noacg preview`: on the Tune tab, a small value (a grain of `0.035`, a letter-spacing of
   `-0.02em`) gets a slider of its own size. It used to get the same slider as a value near 1,
   which passed it in two steps and could not hold its third decimal.
+
+- `noacg save` and `noacg pack` can make a cue per row of a spreadsheet, so a list of guests or quiz
+  questions no longer has to be typed or turned into JSON first: `noacg save ./guest --production
+  "Friday show" --rundown guests.xlsx`. It takes one graphic and a `.csv`, `.tsv` or `.xlsx` whose
+  first row names the graphic's fields; a quiz takes Question, Answer A, Answer B and Correct. A wrong
+  row refuses the whole file and says which row. A Duration column is refused, because timing is set
+  in the studio.
 
 ## 0.13.0 - 2026-12-12
 

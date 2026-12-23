@@ -3,7 +3,9 @@ import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows,
 import { forgetKeptAudience, noteProductionDeleted } from '../../../audience/localAudience';
 import { isBackendConfigured } from '../../../backend/config';
 import { destinationUrl } from '../../../model/outputSetup';
-import { commitDurableWrites, flushDurableStore, libraryInUse } from '../../../model/durableStore';
+import { flushDurableStore, libraryInUse } from '../../../model/durableStore';
+import { keptWrite } from '../../../model/keptWrite';
+import { raiseStorageAlert } from '../../../store/storageAlert';
 import { outputPageUrl, unpublishControlShow } from '../../../control/hostedControl';
 import { lastCommandAt, publishedRows, stopPublishing, type PublishedRow } from '../../../control/publishedTidy';
 import { isUnused, lastUse, lastUseText } from '../../../control/publishedUse';
@@ -267,20 +269,34 @@ export default function ProductionsSection({
       // The links stay on the server (migration 0040); this record stops claiming a publication.
       // The audience pair stays on it, as every unpublish leaves it: the join and presenter links
       // are the same ones the next publish reads back.
-      setShowHostedSlug(r.id, undefined);
-      setShowOutputSlug(r.id, undefined);
+      const { kept } = keptWrite(() => {
+        setShowHostedSlug(r.id, undefined);
+        return { shows: setShowOutputSlug(r.id, undefined), error: null };
+      });
       setPublished((m) => { if (!m) return m; const next = new Map(m); next.delete(r.id); return next; });
-      const failure = await commitDurableWrites();
+      const failure = await kept;
       setStopping(null);
       if (failure) setStopError({ id: r.id, message: failure });
       onChanged();
     })();
   };
 
-  const create = () => {
-    const { show, error } = createShowNamedChecked(newName);
+  const creating = useRef(false);
+  const create = async () => {
+    if (creating.current) return;
+    creating.current = true;
+    const { show, kept } = keptWrite(() => createShowNamedChecked(newName));
+    const error = await kept;
+    creating.current = false;
     onChanged();
-    if (error) return;
+    if (error) {
+      raiseStorageAlert({
+        action: `Creating the production “${show.name}”`,
+        error,
+        outcome: 'Nothing was added. Free some room, then press Create again.',
+      });
+      return;
+    }
     setNewName('');
     onOpen(show);
   };
@@ -484,10 +500,11 @@ export default function ProductionsSection({
     const next = text.trim();
     const stored = productions.find((p) => p.id === id);
     if (!stored || !next || next === stored.name) return;
-    const result = renameShowChecked(id, next);
-    if (closing) return;
+    // Closing, nothing here is left to say a refusal: the app's own notice says it.
+    if (closing) return void renameShowChecked(id, next);
+    const { kept } = keptWrite(() => renameShowChecked(id, next));
     void (async () => {
-      const failure = result.error ?? await commitDurableWrites();
+      const failure = await kept;
       if (failure) setRenameError({ id, message: failure });
       onChanged();
     })();
@@ -613,8 +630,8 @@ export default function ProductionsSection({
               // where Delete is, once the server says the production is published.
               ...(row && canDelete && stopping !== r.id ? [{ label: 'Stop publishing', icon: <IconStop />, testid: 'stop-publishing', onClick: () => stopPublishingPress(r) }] : []),
               { label: 'Duplicate production', icon: <IconCopy />, testid: 'duplicate-production', onClick: () => { void (async () => {
-                const result = duplicateShowChecked(r.id);
-                const failure = result.error ?? await commitDurableWrites();
+                const result = keptWrite(() => duplicateShowChecked(r.id));
+                const failure = await result.kept;
                 if (failure || !result.show) { setDuplicateError(failure ?? 'Duplication failed.'); return; }
                 onChanged();
                 onOpen(result.show);
@@ -844,13 +861,13 @@ export default function ProductionsSection({
             value={newName}
             placeholder="Production name…"
             onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && newName.trim()) create(); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && newName.trim()) void create(); }}
             data-testid="new-production-name"
           />
           <button
             className="primary"
             disabled={!newName.trim()}
-            onClick={create}
+            onClick={() => void create()}
             data-testid="new-production"
           >
             ＋ Create
@@ -884,6 +901,7 @@ export default function ProductionsSection({
             >
               <IconUpload /> Import a package file…
             </button>
+            <p className="hint" data-testid="import-pack-adjust">Cue adjustments are not in a package.</p>
             {packNote && <p className="status-bad">{packNote}</p>}
           </div>
         )}

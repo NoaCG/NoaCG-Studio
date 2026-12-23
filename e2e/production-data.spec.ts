@@ -19,7 +19,7 @@ import { openDataPanel, openWorkspace } from './_workspace';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { parkFocusOffControls } from './_keys';
 import { PRODUCTION_DATA_KEY } from '../src/model/productionState';
-import { armStorageFailure, fillStorage, freeStorage } from './_storage';
+import { armStorageFailure, fillStorage, freeStorage, refuseNextProductionSave } from './_storage';
 import { quietRpcBody } from './_quietLog';
 
 // The production DATA workspace (docs/INTERACTIVE_PLAYOUT_PLAN.md D3/D6): the show's own
@@ -2489,6 +2489,11 @@ test('Connect closes only once the save landed, and a changed link needs a fresh
   // only write in the window is Connect's: the setup leaves no autosave pending (#1603).
   await expect(page.getByTestId('storage-alert')).toHaveCount(0);
   await freeStorage(page);
+  // The same with a slower save of something else beside it: the answer is still Connect's own (#1360).
+  await refuseNextProductionSave(page);
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(review.getByTestId('cue-connect-save-error')).toContainText('Not saved');
+  await expect(page.getByTestId('storage-alert')).toHaveCount(0);
   await review.getByTestId('cue-connect-confirm').click();
   await expect(review).toBeHidden();
   await expect(page.getByTestId('cue-bound-f0')).toContainText('Sheet: Hairline');

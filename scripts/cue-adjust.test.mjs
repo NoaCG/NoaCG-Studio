@@ -44,6 +44,37 @@ const right = (r) => r.x + r.w;
 const bottom = (r) => r.y + r.h;
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) <= 1, `${msg}: ${a} vs ${b}`);
 
+describe('the nudge range and the rundown mark', () => {
+  test('a nudge ends where the picture stops, with and without a preset', () => {
+    for (const e of [eff({ v: 1 }), eff({ v: 1, place: 'br' }), eff({ v: 1, place: 'tl' })]) {
+      const range = A.nudgeRange(e, strap(), HD, HD);
+      const at = (x, y) => A.resolveFrame({ ...e, x, y }, strap(), HD, HD);
+      for (const end of [0, 1]) {
+        const inward = end ? -1 : 1;
+        const edge = at(range.x[end], range.y[end]);
+        const past = at(range.x[end] - 5 * inward, range.y[end] - 5 * inward);
+        const back = at(range.x[end] + inward, range.y[end] + inward);
+        near(past.dx, edge.dx, 'past the edge x stays');
+        near(past.dy, edge.dy, 'past the edge y stays');
+        assert.equal(back.dx, edge.dx + inward, 'the first nudge back moves x');
+        assert.equal(back.dy, edge.dy + inward, 'the first nudge back moves y');
+      }
+    }
+    assert.deepEqual(A.nudgeRange(eff({ v: 1, place: 'br' }), null, HD, HD).x, [-4000, 4000], 'a preset still to be measured narrows nothing');
+    assert.deepEqual(A.nudgeRange(eff({ v: 1 }), null, HD, HD), { x: [-1912, 1912], y: [-1072, 1072] });
+    assert.deepEqual(adjust.patchWithin({ x: 5000, anchor: 'bl' }, { x: [-1912, 1912], y: [-1072, 1072] }), { x: 1912, anchor: 'bl' });
+  });
+
+  test('the mark says what the fold changes, and nothing for a cue that airs as designed', () => {
+    assert.equal(A.adjustedSays(undefined, undefined), '');
+    assert.equal(A.adjustedSays({ v: 1, place: 'br', scale: 0.95 }, undefined), 'Adjusted: bottom-right, 95 %');
+    assert.equal(A.adjustedSays({ v: 1, x: 12 }, { v: 1, x: 0 }), '', 'the cue puts its graphic’s nudge back');
+    assert.equal(A.adjustedSays({ v: 1, font: { fontId: 'inter' } }, { v: 1, vars: { accent: '#fff' } }), 'Adjusted: typeface, colour');
+    assert.equal(A.adjustedSays({ v: 1, vars: { accent: '#fff' } }, { v: 1, vars: { accent: '' } }), '', 'as designed on the cue');
+    assert.equal(A.adjustedSays({ v: 2 }, undefined), 'Adjusted by a later version of NoaCG');
+  });
+});
+
 describe('the record and its reader', () => {
   test('absent, this version, and a later one kept read-only', () => {
     assert.deepEqual(adjust.readAdjust(undefined), { status: 'none' });
@@ -661,6 +692,12 @@ test('the doors: graphic default, cue exception, promotion in one write, reset, 
     for (let i = 0; i < 3; i++) shows.stepAdjust(show.id, c1.id, 'cue', { x: -1 });
     shows.stepAdjust(show.id, c1.id, 'cue', { scale: -0.05 });
     assert.deepEqual(read().cues[0].adjust, { v: 1, y: -20, x: 7, scale: 0.85 });
+    // With a range, a step that starts past the edge starts from it, and none ends past it.
+    shows.setCueAdjust(show.id, c1.id, { x: 4000 });
+    shows.stepAdjust(show.id, c1.id, 'cue', { x: -1 }, {}, { x: [-1912, 1912], y: [-1072, 1072] });
+    assert.equal(read().cues[0].adjust.x, 1911);
+    shows.stepAdjust(show.id, c1.id, 'cue', { x: 10 }, {}, { x: [-1912, 1912], y: [-1072, 1072] });
+    assert.equal(read().cues[0].adjust.x, 1912);
     shows.setCueAdjust(show.id, c1.id, { x: null, scale: null });
 
     // Reset at the graphic reveals as designed; the cue's own stays.

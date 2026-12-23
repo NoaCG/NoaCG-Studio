@@ -4,7 +4,7 @@ import { applySound } from '../../blocks/soundEdit';
 import { saveAs } from 'file-saver';
 import { useRouter } from '../../app/router';
 import { graphicById, newEntry, updateGraphic, type ControlEntry, type GraphicDoc } from '../../model/library';
-import { commitDurableWrites } from '../../model/durableStore';
+import { keptWrite } from '../../model/keptWrite';
 import {
   adjustWords as adjustWordsFor,
   controlName,
@@ -395,14 +395,13 @@ export default function GraphicControlPage({ id }: { id: string }) {
   const patch = (make: (cur: GraphicDoc) => Parameters<typeof updateGraphic>[1]) => {
     const cur = graphicById(doc.id);
     if (!cur) return;
-    const { doc: next, error } = updateGraphic(cur.id, make(cur));
+    const { doc: next, error, kept } = keptWrite(() => updateGraphic(cur.id, make(cur)), ['spx-gfx-graphics']);
     if (next) setDoc(next);
-    if (error) setNote(error);
-    // A refusal arrives after the call returns (model/durableStore.ts), so the note has to wait
+    // A refusal arrives after the call returns (model/keptWrite.ts), so the note has to wait
     // for it. Entries are typed-in operator data with no undo behind them - a rename or a new
     // row that silently did not persist is exactly what this surface must not do.
-    else void commitDurableWrites().then((failure) => failure && setNote(failure));
-    return { doc: next, error };
+    void kept.then((failure) => failure && setNote(failure));
+    return { doc: next, error, kept };
   };
 
   /** The values a push sends: the graphic's own defaults underlie the entry, exactly as
@@ -604,12 +603,13 @@ export default function GraphicControlPage({ id }: { id: string }) {
    *  row's: a production holds a COPY with a graphicId back-link (docs/SAVED_CONTENT_MODEL.md §1),
    *  so adding from here is the same operation, not a second one. */
   const addToProduction = async (showId: string, showName: string): Promise<boolean> => {
-    const { error: written } = addGraphicToShow(showId, doc.template, { graphicId: doc.id });
-    const error = written ?? (await commitDurableWrites());
+    const { kept, refused } = keptWrite(() => addGraphicToShow(showId, doc.template, { graphicId: doc.id }));
+    const error = await kept;
     if (error) {
       raiseStorageAlert({
         action: `Adding “${doc.name}” to “${showName}”`,
         error,
+        refused,
         outcome: 'The graphic itself is unchanged in your library.',
       });
       return false;
@@ -619,8 +619,8 @@ export default function GraphicControlPage({ id }: { id: string }) {
   };
 
   const addToNewProduction = async (rawName: string): Promise<boolean> => {
-    const { show, error: written } = createShowNamedChecked(rawName);
-    const error = written ?? (await commitDurableWrites());
+    const { show, kept } = keptWrite(() => createShowNamedChecked(rawName));
+    const error = await kept;
     if (error) {
       raiseStorageAlert({
         action: `Creating the production “${show.name}”`,
@@ -919,7 +919,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
               return { template: applySound(cur.template, operation) };
             });
             if (!result?.doc || result.error) throw new Error(result?.error ?? 'This graphic is no longer available.');
-            const failure = await commitDurableWrites(); if (failure) throw new Error(failure);
+            const failure = await result.kept; if (failure) throw new Error(failure);
           }} />}
           {/* LANGUAGE (#3489): what the graphic's document declares in <html lang>, which a staged vote
               result words its count line in (control/voteCountWords.ts). One choice writes that
