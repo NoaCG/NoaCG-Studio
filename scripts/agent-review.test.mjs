@@ -4,7 +4,7 @@
 // What a reviewer reads of a graphic (consent-and-review AC-4), over rows as `agent_review_item`
 // answers them, and the two promises around it: nothing lands in this public checkout, and the
 // database is the only way to an item. The stamping itself is proven where there is a database:
-// 0175's self-check and e2e/configured/agent-access.spec.ts.
+// 0175's self-check and e2e/configured/account.spec.ts.
 
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
@@ -67,10 +67,14 @@ test('an item is never written into this checkout, a link to it included', async
 });
 
 test('stored files come back into the template, and a missing one is said rather than drawn without', async () => {
-  const template = { html: '', assets: [{ path: 'a.png', data: 'spx-storage:k/1' }, { path: 'b.svg', data: 'data:image/svg+xml,x' }] };
-  const filled = await withAssets(template, async (key) => (key === 'k/1' ? 'data:image/png;base64,AA' : null));
+  const template = { html: '', assets: [{ path: 'a.png', data: 'spx-storage:me/1' }, { path: 'b.svg', data: 'data:image/svg+xml,x' }] };
+  const filled = await withAssets(template, 'me', async (key) => (key === 'me/1' ? 'data:image/png;base64,AA' : null));
   assert.deepEqual(filled.assets.map((a) => a.data), ['data:image/png;base64,AA', 'data:image/svg+xml,x']);
-  await assert.rejects(withAssets(template, async () => null), /not in storage/);
+  await assert.rejects(withAssets(template, 'me', async () => null), /not in storage/);
+  // A record naming another account's file: refused without asking for it.
+  await assert.rejects(withAssets(template, 'someone', async () => assert.fail('asked')), /not in storage/);
+  const climbing = { assets: [{ path: 'a', data: 'spx-storage:someone/../me/1' }] };
+  await assert.rejects(withAssets(climbing, 'someone', async () => assert.fail('asked')), /not in storage/);
 });
 
 test('the reviewer check and the log are in front of every read, and the command has no other way in', async () => {

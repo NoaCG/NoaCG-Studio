@@ -10,8 +10,8 @@
 // text, and its buttons as `noacg inspect` reads them.
 //
 // WHO MAY. `--as` names an account in `admin_users` (docs/ADMIN.md §3). The database checks it and
-// logs the read (migration 0175, D8), so there is no other way in from here: this script holds the
-// service key but never reads the tables itself.
+// logs the read (migration 0175, D8). This script holds the service key but never reads the tables
+// itself. It fetches only files stored under the item's own account.
 //
 // WHAT NEVER HAPPENS. Nothing of an item is printed but its outcome, and none of it may be written
 // into this checkout: the repository is public (D7). A folder made here is the reviewer's to delete.
@@ -35,10 +35,11 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /**
  * What became of one graphic, each fact with its time (AC-4, D5):
  *   kept       in the account's library; `at` is when it was deleted, for one that is not
- *   edited     the library record changed after the delivery that made it; null once it is deleted,
- *              because the record is what says so
+ *   edited     the library record changed after the delivery that made it, by its owner or by a new
+ *              version from an agent; null once it is deleted, because the record is what says so
  *   installed  the delivery's receipt names a production
- *   aired      the first Take in NoaCG. The item remembers it (0175), so it outlives the command log
+ *   aired      the first Take in NoaCG. The item remembers it (0175), so it outlives the command log.
+ *              0175's header says when this can be wrong
  */
 export function outcomeOf(graphic) {
   const { record, outcome, delivery } = graphic;
@@ -63,7 +64,7 @@ export function outcomeLines(graphic) {
     o.kept.yes ? 'Kept: yes' : `Kept: no, deleted ${minute(o.kept.at)}`,
     o.edited.yes === null ? 'Edited: not known, the graphic is deleted' : o.edited.yes ? `Edited: yes, last ${minute(o.edited.at)}` : 'Edited: no',
     o.installed.yes ? `In a production: yes, ${minute(o.installed.at)}` : 'In a production: not by the agent',
-    o.aired.yes ? `Aired: yes, first ${minute(o.aired.at)}` : 'Aired: not in NoaCG',
+    o.aired.yes ? `Aired: yes, first ${minute(o.aired.at)}` : 'Aired: not seen in NoaCG',
   ];
 }
 
@@ -83,11 +84,13 @@ export function outsideCheckout(folder, root = ROOT) {
   return real;
 }
 
-/** The template with its stored files back in place, as the studio opens it. */
-export async function withAssets(template, download) {
+/** The template with its stored files back in place, as the studio opens it. The record is the
+ *  user's to write, so a file that is not under their own folder is never fetched. */
+export async function withAssets(template, owner, download) {
   const assets = await Promise.all((template.assets ?? []).map(async (asset) => {
     if (typeof asset?.data !== 'string' || !asset.data.startsWith(STORAGE_SENTINEL)) return asset;
-    const data = await download(asset.data.slice(STORAGE_SENTINEL.length));
+    const key = asset.data.slice(STORAGE_SENTINEL.length);
+    const data = key.startsWith(`${owner}/`) && !key.includes('..') ? await download(key) : null;
     if (!data) throw new Error('a file of this graphic is not in storage');
     return { ...asset, data };
   }));
@@ -118,7 +121,7 @@ async function reviewerId(sb, email) {
 }
 
 function noacg(...args) {
-  const run = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', timeout: 120_000, env: { ...process.env, SUPABASE_SECRET_KEY: '', SUPABASE_SERVICE_ROLE_KEY: '' } });
+  const run = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', timeout: 120_000, windowsHide: true, env: { ...process.env, SUPABASE_SECRET_KEY: '', SUPABASE_SERVICE_ROLE_KEY: '' } });
   return { ok: run.status === 0, text: `${run.stdout ?? ''}${run.stderr ?? ''}` };
 }
 
@@ -156,10 +159,12 @@ async function show(sb, itemId, as, outFlag) {
       const dir = join(place, 'package');
       try {
         bridge ??= await BridgeClient.connect();
-        await unzipTo(await bridge.exportPackage(await withAssets(graphic.record.template, download)), dir);
+        await unzipTo(await bridge.exportPackage(await withAssets(graphic.record.template, item.owner, download)), dir);
       } catch (e) {
         failed = true;
-        summary.push(`  Not packaged: ${e instanceof Error ? e.message : String(e)}`);
+        await mkdir(place, { recursive: true });
+        await writeFile(join(place, 'errors.txt'), `${e instanceof Error ? e.message : String(e)}\n`);
+        summary.push('  Not packaged: see errors.txt');
         continue;
       }
       const inspected = noacg('inspect', dir);

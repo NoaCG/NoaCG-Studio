@@ -23,7 +23,6 @@ import {
   SUPABASE_URL,
   wipeMyGraphics,
 } from './_helpers';
-import { isLocalStack } from './_five';
 import { ANON_KEY } from './_panel';
 
 // Account essentials (docs/GOALS_ARCHIVE.md "Student release" step 9), against the real backend:
@@ -320,10 +319,8 @@ test.describe('improve-NoaCG setting', () => {
   });
 
   // consent-and-review AC-4: a Take is a row of the command log, pruned after 14 days, so the review
-  // item has to remember it. Local stack only: it lists a reviewer and writes the audit log, which
-  // nothing can delete from.
+  // item has to remember it. The reviewer it lists is this describe's own throwaway account.
   test('a review item still reads as aired once the command log is pruned, for a listed reviewer only', async () => {
-    test.skip(!isLocalStack(), 'lists a reviewer: local stack only');
     const [graphic, production] = [crypto.randomUUID(), crypto.randomUUID()];
     const made = '2026-12-01T10:00:00.000Z';
     const must = <T,>(r: { data: T; error: { message: string } | null }) => {
