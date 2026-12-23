@@ -147,8 +147,9 @@ changed format on air at once (#1679).
 
 - One record of a list whose time becomes empty or `TBD` after it was formatted holds the whole
   list at its last rows, and the source's line says which value. A list as sent would show it.
-- The end credits design that reads a schedule's times (`cr05`) knows `20:14` and `20.14`, not
-  `8:14 PM`: it takes `PM` as part of the item. PREVIEW shows it. Other end
+- The end credits design that reads a schedule's times (`cr05`) knows `20:14`, `20.14`
+  and `8:14 PM` (#4008). It takes a 12-hour mark in another script (`8:14 μ.μ.`) as part of the
+  item, and a graphic made before #4008 takes `PM` so too. PREVIEW shows it. Other end
   credits split names at commas, so `225,000` or `23/12/2026, 20:14` beside a name draws as two; PREVIEW shows that too.
 - An imported graphic can hold a field in a visible-looking element inside a hidden one, or format
   the text in its own script. The review cannot see that; PREVIEW shows the result before Connect.

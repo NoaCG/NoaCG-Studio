@@ -100,6 +100,9 @@ export const cr05: TemplateVariant = defineCreditsVariant(
 
 /* The time — right-aligned tabular figures, which is what makes the column an edge. */
 .credits-role {
+  justify-self: end;               /* a wide time, "10:45 PM" in large text, reaches out to the left */
+  width: max-content;              /* as wide as the time, so it stays on one line */
+  max-width: calc(240px * var(--scale));  /* the time column plus most of the board's padding */
   text-align: right;               /* every time ends on the same vertical line */
   font-size: calc(35px * var(--scale) * var(--type-scale));  /* level with the item it belongs to */
   font-weight: 500;                /* medium: the time is data, the item is the message */
