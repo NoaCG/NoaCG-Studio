@@ -1199,7 +1199,11 @@ function svgFitCeiling(el, panel, pad, spans, nodes) {
     if (!(r.width > 0) || !(r.height > 0)) continue;
     if (r.width * r.height >= panel.width * panel.height) continue;   // that IS the panel
     if (!svgInsidePanel(r, panel, svgFitLoose[el.id] ? o : null)) continue;                          // drawn outside this box
-    if (r.top < box.bottom - 1) continue;                             // not below this line
+    // Not below this line. Two lines of type are told apart by their EM boxes (svgEmTrim): a tall
+    // face's line boxes overlap, and a role drawn close under a name was read as beside it, so a
+    // wrapped name was painted over the role.
+    var text = o.closest('text');
+    if (r.top + (text ? svgEmTrim(text) : 0) < box.bottom - (text ? svgEmTrim(el) : 0) - 1) continue;
     // Under the run this line's block may fill, which a bound line below fills too (#3652).
     var run = svgRunOf(o, r, spans, nodes);
     if (run.right < mine.left + 1 || run.left > mine.right - 1) continue;   // no horizontal overlap
@@ -1538,6 +1542,25 @@ function svgFitNeighbour(el, panel, dir) {
     }
   }
   return { edge: edge, cap: cap, near: cap ? null : near };
+}
+
+/** THE MARGIN A LINE'S ROW KEEPS ON ITS LEFT, in screen px: the inset of the first text standing before
+ *  the line on its own row in the panel, else the line's own `inset`. A row is told by the em boxes
+ *  (svgEmTrim), so a label in a tall face on the row above is not one of them. */
+function svgRowInset(el, panel, inset) {
+  var box = el.getBoundingClientRect();
+  var trim = svgEmTrim(el);
+  var texts = document.querySelectorAll('.__PREFIX__-art text');
+  for (var i = 0; i < texts.length; i++) {
+    var o = texts[i];
+    if (o === el || o.contains(el)) continue;
+    var r = o.getBoundingClientRect();
+    if (!(r.width > 0) || !svgInsidePanel(r, panel, null) || r.right > box.left + 1) continue;
+    var own = svgEmTrim(o);
+    if (r.bottom - own < box.top + trim + 1 || r.top + own > box.bottom - trim - 1) continue;
+    inset = Math.min(inset, r.left - panel.left);
+  }
+  return inset;
 }
 
 /** HOW TALL ONE BOXED LINE'S BLOCK MAY RUN (measureSvgRoom), once every line's width is known:
@@ -1916,8 +1939,11 @@ function measureSvgRoom() {
       // bound.
       var gap = ((svgFitSizes[el.id] || 0) * 0.5) / scale;
       // A line drawn hanging off its bar's left edge (svgFitContainer's loose test) has no left
-      // margin to mirror, so it keeps half its type off the far edge instead.
-      var pad = room.penned || inset < 0 || (align.open && gap < inset) ? gap : inset;
+      // margin to mirror, so it keeps half its type off the far edge instead. Nor is the whole distance
+      // a margin where another text stands before the line on its row: the row's own is
+      // (svgRowInset). Mirroring all of it left the away team of a fixture row only its drawn width.
+      var margin = align.h === 'start' && !room.penned ? svgRowInset(el, panel, inset) : inset;
+      var pad = room.penned || inset < 0 || (align.open && gap < inset) ? gap : Math.min(inset, Math.max(gap, margin));
       room.width = Math.max(svgFitWidths[el.id], (edge - pad - box.left) * scale);
       // A START-anchored TURNED line runs along its own length, which the screen reads across
       // (svgTurnedReach). A centred or end-anchored one reads its room off the box below.
