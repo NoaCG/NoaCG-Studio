@@ -612,3 +612,66 @@ stay as ordinary library records and copies.
 | 403 | `forbidden` | the key lacks `graphics:update` |
 | 404 | `not_found` | the deployment has no route or no 0145 yet: nothing was saved |
 | 409 | `conflict` | the operation was used for something else, or by another credential |
+
+## 13. What a save would do, saving it again, shared data and large files
+
+### The plan: `POST /api/me/delivery-plan`
+
+`noacg save ... --production N --plan` (MCP: `repeat: "plan"`) says what the save would do and
+writes nothing. Body `{ graphics: [{ name, type, item?, fields? }], production, repeat?, files? }`,
+with the save's own credential lines and refusals. The answer names the production (new or there,
+a team's, published), each graphic with its layer and what happens to it, the new cues in order and
+the cue they stand beside, folders, pins and shared data, what only a new production can take
+(`onlyForNew`), and the account's storage with at most what this set adds. The rules are pure, in
+`src/model/deliveryPlan.ts`. A deployment without the route answers 404: `--plan` then says so, and a
+plain save goes on as it did before.
+
+### The same graphic again
+
+A save asks the plan first. A graphic an earlier delivery put in the production is recognised by its
+library record: the same name, or the same item identity (`origin.item`). It is then never
+added a second time unasked: the save stops with `already-there` and names two answers.
+
+- `--update` brings those graphics to this version, each through §12 (cues keep their text, layer and
+  place), leaves alone the ones that have it, and adds only what is new.
+- `--again` adds all of them as new graphics with new cues.
+
+An update never replaces work done by hand. A delivery stamps the design it wrote on the record
+(`origin.design`: a hash of the code and the content names of the files, `api/_lib/me/designStamp.ts`),
+and a graphic whose library record or production copy no longer matches it is `blocked`, with the
+reason. A lost answer is not a repeat: the same command resumes its operation (§10) without asking.
+
+### Shared data
+
+A `--rundown` file may also carry `data`, values several graphics share, and `bindings`, which field
+follows which value: `{ cues, data: { match: { score: 0 } }, bindings: { "Scorebug": { "f1": "match.score" } } }`.
+They become the new production's seed and links (`Show.data`, `Show.bindings`,
+docs/PRODUCTION_DATA_PLAN.md). A graphic, field or path that does not exist, and a graphic that reads a
+Sheet in its own code, are refused by name before anything is written (`src/model/deliveredData.ts`).
+As folders and pins, they come with a new production only, and the request hashes as before without
+them. An unpublished production that a browser has not opened yet starts from its seed. The first
+publish does not send those values: until someone changes or resets the data, a linked field on a
+published output keeps what its cue holds, as for every production made in the studio.
+
+### Large files: `POST /api/me/media`
+
+When the records do not fit one request, the CLI sends their files over 64 KB to the account's storage
+first, and the records carry `spx-storage:<user>/s256-<sha-256 of the data URL>` in place of the data:
+the reference the studio's own sync writes. A set that fits goes as it always did.
+
+1. `{ files: [{ file, type, bytes }] }` answers each file's reference, the parts still to send
+   (none for a file the account has) and the storage used.
+2. Each part is a raw body of at most 4 MB, `?file=&type=&bytes=&part=`. The part that completes a file
+   puts it together, and it is stored only when its content hash is its name.
+
+No limit moved: one request 4 MB, one file 20 MB, one account what `storage_quotas` says, one team
+200 MB, and the save's own rate limits. Storage policies do not hold the service role, so the route
+measures the folder before each write and refuses when it cannot. The ceiling of the whole bucket is not
+checked here. A record may refer only to the caller's own stored files. A team production gets
+copies in the team's folder.
+
+Parts wait as `part-<file>-<n>`. They go when the file is whole, and a day later when nobody finished
+it, at the account's next upload. No other file is ever removed here.
+
+**Rollback.** Revert the code: both routes answer 404, and the CLI saves what fits one request.
+Records with references stay readable, since the studio has always read them.

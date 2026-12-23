@@ -61,6 +61,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  fields and behaviour; prints the mapping. --as says what it is
                                  (quiz, score, vote, none...) when you know. --fill fills empty boxes from layer positions.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
+                                 [--zip <file.zip>], the checked package as one file: an OGraf Graphic
+                                 for any OGraf renderer, and a NoaCG package.
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.

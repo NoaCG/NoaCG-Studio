@@ -84,7 +84,7 @@ export async function regenerateInPlace(
   dir: string,
   template: SpxTemplate,
   opts: { thumbnail?: Thumbnail; before: Record<string, string | null>; normalized: Pick<NormalizeResult, 'converted' | 'stepsRewritten'> },
-): Promise<string[]> {
+): Promise<{ changes: string[]; zip: Uint8Array }> {
   let thumbnail = opts.thumbnail;
   // A validate without screenshots keeps the thumbnail an earlier one wrote: the manifest's
   // `thumbnails` points at thumbnail.png, and regenerating without it would drop the entry
@@ -112,7 +112,7 @@ export async function regenerateInPlace(
   for (const [file, text] of Object.entries(after)) {
     if (opts.before[file] !== null && opts.before[file] !== undefined && text !== opts.before[file]) changes.push(`${file} (${why(file)})`);
   }
-  return changes;
+  return { changes, zip };
 }
 
 /** What `validate --rundown` says of the rundown, and its part of the --json result. `alongside`
@@ -152,7 +152,8 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
   const houseContract = flagBool(args, 'house-contract', true);
   const shotsDir = flagString(args, 'screenshots');
   const background = await resolveBackground(flagString(args, 'background'));
-  refuseBareFlags(args, ['screenshots', 'background']);
+  const zipFile = flagString(args, 'zip');
+  refuseBareFlags(args, ['screenshots', 'background', 'zip']);
   if (background && !shotsDir) throw new UsageError('--background goes with --screenshots <dir>.');
   // BEFORE the package is read: a frames folder inside the package has to be marked while the
   // folder is still being zipped, or the last run's frames go in as the graphic's assets.
@@ -172,6 +173,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
 
     // ── A third-party OGraf Graphic ───────────────────────────────────────────
     if (!pkg.imported) {
+      if (zipFile) throw new UsageError('--zip writes a NoaCG graphic as a package, and this is an OGraf Graphic made elsewhere: it is one already.');
       const read = pkg.ograf!;
       out.log(`${input}: a third-party OGraf Graphic (${String(read.manifest.id ?? '?')}) - manifest conformance + host bench`);
       const files = await packageEntries(bytes);
@@ -231,9 +233,14 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       if (shot.failure) report.screenshotsFailed = shot.failure;
     }
 
-    const changes = isDirectory
+    const { changes, zip } = isDirectory
       ? await regenerateInPlace(bridge, path.resolve(input), template, { thumbnail, before, normalized })
-      : [];
+      : { changes: [], zip: zipFile ? await bridge.exportPackage(template, thumbnail ? { thumbnail } : {}) : undefined };
+    // The package as one file to hand over: the same bytes the folder now holds, and only when it passed.
+    if (zipFile && zip && validation.ok && !rundownFailed) {
+      await fs.writeFile(path.resolve(zipFile), zip);
+      report.zip = path.resolve(zipFile);
+    }
     if (isDirectory) {
       report.regenerated = true;
       report.sourceChanges = changes;
@@ -254,6 +261,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       out.say(`Regenerated the package in ${path.resolve(input)}${pkg.imported.noacg?.stale ? ': the OGraf files now match your edited sources' : ''}.`);
       for (const c of changes) out.say(`  changed: ${c}`);
     }
+    if (zipFile) out.say(report.zip ? `Package: ${report.zip as string}, an OGraf Graphic and a NoaCG package in one.` : 'Package: not written, because the graphic did not pass.');
     // Findings come first (exit 1); frames that could not be shot are otherwise an IO failure (exit
     // 2), said after the report it kept.
     if (!validation.ok || rundownFailed) return EXIT_FINDINGS;

@@ -199,10 +199,19 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
   "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }] }`: labels must be unique (a label two cues
   share is refused, naming both), `mode` is `manual` (One by one, the default) or `together`, and pins
   show in that order above the live controls. `noacg validate --rundown` checks it; `pack` takes it too.
+- Values several graphics share (a score, a team name) go in the same object, for `save` and a new
+  production only: `"data": { "match": { "home": 0 } }`, and which field follows which value,
+  `"bindings": { "Scorebug": { "f1": "match.home" }, "Result": { "f0": "match.home" } }`.
 - `--layer 10` puts the first graphic on playout layer 10 and counts up (back to front, so list
   full-frame backgrounds first and bugs and tickers last), or give each one: `--layer 10,12,20`.
 - `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
   that player (every route without it), and `--json` carries them as `nextSteps`.
+- `--plan` (MCP `"repeat": "plan"`) says what the save would do and saves nothing: the layers, where
+  the new cues go, what is there already and the storage used. Show it to the user before adding to
+  a production they run.
+- `already-there` in `--json`: an earlier save put this graphic in the production. Ask the user, then
+  run the save again with `--update` (the one there gets this version, its cues stay) or `--again` (a
+  second one, as new). `blocked` means someone changed it in the studio: never work around that.
 - As the MCP tool: `{ "command": "save", "paths": [ … ], "production": "…", "rundown": [ … ] }`.
   It adds to an existing rundown at the end only; `--first` is the terminal's.
   It takes no player: its steps name every route, and your report keeps the user's.

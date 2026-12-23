@@ -12,6 +12,25 @@ internal names.
 
 ## Unreleased
 
+- You can see what a save would do before it does it. `noacg save ./strap --production "Evening news"
+  --plan` names the production, the layer each graphic gets, where the new cues go and how much of
+  your account's storage is used, and saves nothing.
+
+- Saving a graphic into a production that already has it no longer adds a second copy without a
+  word. The save stops and asks: `--update` gives the one that is there this version and keeps its
+  cues, `--again` adds it as a new graphic. A graphic that someone changed by hand in the studio is
+  not replaced. If a script of yours relied on saving the same graphic twice, add `--again`.
+
+- A save can carry large pictures and video. What does not fit one delivery goes to your account's
+  storage first, in parts, and an upload that was interrupted goes on where it stopped. One file may
+  be 20 MB, and your account's storage limit still counts.
+
+- A rundown file can bring shared data along: values several graphics show, such as a score, and the
+  fields that follow them. `noacg docs skill` shows the format. It comes with a new production.
+
+- `noacg validate ./graphic --zip graphic.zip` writes the checked graphic as one file that any OGraf
+  renderer and NoaCG Studio both open.
+
 - `noacg preview` takes several graphics. `noacg preview ./background ./scorebug ./name-strap` shows
   them on one page, side by side or on top of each other in the order you name them, back to front,
   so you see what goes together and what covers what. Each keeps its own controls and sliders, and an
