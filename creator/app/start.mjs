@@ -11,6 +11,7 @@ import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { clickAt, firstPlay, measure, panelLook } from './frames.mjs';
+import { materialActions } from './material.mjs';
 import { closed, Thumbnails } from './thumbnails.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -84,7 +85,7 @@ export async function start(options = {}) {
   });
   const view = async () => {
     const now = await bench.view();
-    return { ...now, choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
+    return { ...now, ...material.also(now), choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
   };
 
   const frame = (name) => {
@@ -93,7 +94,9 @@ export async function start(options = {}) {
   };
   const run = (child, code) => child?.executeJavaScript(code).catch(() => null) ?? null;
 
+  const material = materialActions({ bench, window, ...options.material });
   const actions = {
+    ...material.actions,
     view,
     create: (name) => bench.create(String(name)),
     open: (id) => bench.open(String(id)),
@@ -110,7 +113,10 @@ export async function start(options = {}) {
     agent: (id) => bench.pickAgent(String(id)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
-    send: (text, selected) => bench.send(String(text), selected && { graphic: String(selected.graphic), selector: String(selected.selector), text: String(selected.text) }),
+    send: async (text, selected) => {
+      await bench.send(String(text), selected && { graphic: String(selected.graphic), selector: String(selected.selector), text: String(selected.text) });
+      return true;
+    },
     answer: (id, yes) => bench.answer(String(id), yes === true ? 'allow' : 'refuse'),
     stop: () => bench.stop(),
     undo: () => bench.undo(),
@@ -125,11 +131,13 @@ export async function start(options = {}) {
     typeface: (graphic, selector, family) => bench.setTypeface({ graphic, selector, family: String(family) }),
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };
-  ipcMain.handle('do', async (event, name, ...args) => {
+  const answer = async (event, work, ...args) => {
     // Only the page itself, never a graphic in one of its frames.
-    if (event.senderFrame !== webContents.mainFrame || !Object.hasOwn(actions, name)) throw new Error('Refused');
-    try { return { value: await actions[name](...args) ?? null }; } catch (error) { return { error: error.message }; }
-  });
+    if (event.senderFrame !== webContents.mainFrame || !work) throw new Error('Refused');
+    try { return { value: await work(...args) ?? null }; } catch (error) { return { error: error.message }; }
+  };
+  ipcMain.handle('do', (event, name, ...args) => answer(event, Object.hasOwn(actions, name) && actions[name], ...args));
+  ipcMain.handle('take', (event, files) => answer(event, material.take, files));
 
   // The graphic loads again whenever its files change, by an edit, an undo or an agent. Its panel then
   // hears which values the files hold now.
@@ -147,9 +155,10 @@ export async function start(options = {}) {
     if (closing) return;
     event.preventDefault();
     closing = true;
+    window.hide();
     thumbnails.close();
-    // An agent that does not answer must not keep the window open.
-    const patience = new Promise((resolve) => setTimeout(resolve, 10_000));
+    // What an agent changed is still kept, but it cannot hold this up for ever.
+    const patience = new Promise((resolve) => setTimeout(resolve, 30_000));
     void Promise.race([bench.close().catch(() => {}), patience]).finally(() => window.destroy());
   });
   app.on('second-instance', () => { if (window.isMinimized()) window.restore(); window.focus(); });

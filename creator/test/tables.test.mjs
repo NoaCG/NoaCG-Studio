@@ -88,11 +88,14 @@ test('the row is found again when the table was sorted anew, and not guessed whe
   const link = { row: { column: 'Nr', value: '9' } };
   const sorted = [PLAYERS[0], ['9', 'Lee Taylor-Jones', 'Forward'], PLAYERS[1], PLAYERS[3]];
   assert.deepEqual(valuesFrom(sorted, STRAP, link), { f0: 'Lee Taylor-Jones', f1: 'Forward' });
-  // The role stays as it is in the graphic, also when it was changed by hand.
-  assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, link), { f0: 'Lee Taylor-Jones' });
-  assert.deepEqual(changedValues(PLAYERS, PLAYERS, STRAP, link), {});
-  assert.throws(() => changedValues(PLAYERS, [PLAYERS[0], PLAYERS[1]], STRAP, link), /"9" is not one row/);
-  assert.throws(() => changedValues(PLAYERS, [...PLAYERS, ['9', 'Another', 'Coach']], STRAP, link), /"9" is not one row/);
+  const held = { f0: 'Lee Taylor', f1: 'Forward' };
+  assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, link, held), { values: { f0: 'Lee Taylor-Jones' }, kept: [] });
+  assert.deepEqual(changedValues(PLAYERS, PLAYERS, STRAP, link, held), { values: {}, kept: [] });
+  // What a person wrote in the graphic stays, whether the table changed there or not.
+  assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, link, { ...held, f1: 'Captain' }), { values: { f0: 'Lee Taylor-Jones' }, kept: [] });
+  assert.deepEqual(changedValues(PLAYERS, sorted, STRAP, link, { ...held, f0: 'LEE' }), { values: {}, kept: ['Name'] });
+  assert.throws(() => changedValues(PLAYERS, [PLAYERS[0], PLAYERS[1]], STRAP, link, held), /"9" is not one row/);
+  assert.throws(() => changedValues(PLAYERS, [...PLAYERS, ['9', 'Another', 'Coach']], STRAP, link, held), /"9" is not one row/);
 });
 
 test('rows that no column tells apart are known by all their cells', () => {

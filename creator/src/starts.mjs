@@ -134,13 +134,13 @@ export async function readPackage(file) {
 
 /** Opens NoaCG's own maker once for several graphics. */
 export async function maker() {
-  const { BridgeClient } = await import('@noacg/cli/dist/bridgeClient.js');
-  const bridge = await BridgeClient.connect().catch(() => { throw new Error('NoaCG could not be reached. Making graphics from templates and packages needs the internet and a browser.'); });
+  const [{ BridgeClient }, { closeBrowser }] = await Promise.all([import('@noacg/cli/dist/bridgeClient.js'), import('@noacg/cli/dist/browser.js')]);
+  const bridge = await BridgeClient.connect().catch(async () => { await closeBrowser(); throw new Error('NoaCG could not be reached. Making graphics from templates and packages needs the internet and a browser.'); });
   return {
     /** @param {{ type: string, design: string, name: string, palette?: string }} one */
     scaffold: async ({ type, design, name, palette }) => (await bridge.scaffold({ type, design, name, ...(palette && { style: { palette } }) })).template,
     files: async (template) => unpack(await bridge.exportPackage(template)),
-    close: () => bridge.close(),
+    close: async () => { await bridge.close(); await closeBrowser(); },
   };
 }
 

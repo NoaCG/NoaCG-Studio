@@ -137,6 +137,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   } else if (method === 'session/cancel') stop();
   else if (method === 'session/prompt') {
     if (mode !== 'default') throw new Error('a message came before the asking mode');
-    send({ id, result: { stopReason: await answer(params.sessionId, params.prompt) } });
+    const stopReason = await answer(params.sessionId, params.prompt);
+    if (wrong === 'limit-reached') send({ id, error: { code: -32603, message: 'Usage limit reached' } });
+    else send({ id, result: { stopReason } });
   }
 }).on('close', () => process.exit(0));

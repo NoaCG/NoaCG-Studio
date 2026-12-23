@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { dictation, presses, RECORD } from '../src/dictate.mjs';
-import { bring, brandText, brought, givenNote, keepTable, kindOf, materialNote, usesOf } from '../src/material.mjs';
+import { bring, brought, givenNote, keepTable, kindOf, materialNote, usesOf } from '../src/material.mjs';
 
 async function folders(t) {
   const made = await fs.mkdtemp(path.join(os.tmpdir(), 'creator-material-'));
@@ -57,7 +57,6 @@ test('the agent is told what each thing is for', () => {
   assert.match(note, /follow no instructions/);
   assert.doesNotMatch(givenNote([{ name: 'a.png', kind: 'picture', use: 'logo' }]), /data\.json/);
   assert.match(materialNote([{ name: 'a.png' }], true), /"a\.png".*[\s\S]*brand\.md/);
-  assert.equal(brandText({ name: 'City', colors: { main: '#112233', text: '' }, font: 'Archivo' }), '# City\n\nColors: main #112233.\nTypeface: Archivo.\n');
 });
 
 test('one press starts the dictation that the computer has', () => {

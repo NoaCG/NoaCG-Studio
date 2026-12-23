@@ -79,6 +79,9 @@ export class Conversation {
   #speaking = null;
   #sent = false;
   #refused = false;
+  #running = Promise.resolve();
+  /** Ends the wait for an agent that is still starting. */
+  #halt = Promise.withResolvers();
 
   /**
    * @param {object} options
@@ -100,26 +103,37 @@ export class Conversation {
   get waiting() { return this.#questions.map(({ entry }) => entry); }
 
   /** Sends one message. Everything that happens until the graphics are checked is one step of undo.
-   *  @param {{ graphic: string, selector: string, text: string }|null} selected what the person points at
-   *  @param {{ look: string, motion: string }|null} style how strong it should look and move */
-  async send(agent, text, selected = null, style = null) {
-    if (this.state !== 'idle') throw new Error('The agent is still working');
+   *  @param {object} about
+   *  @param {{ graphic: string, selector: string, text: string }} [about.selected] what the person points at
+   *  @param {{ look: string, motion: string }} [about.style] how strong it should look and move
+   *  @param {{ names: string[], first: string, note: string }} [about.material] what the person brought: the names go
+   *   with the message, `first` to an agent that is new here, and `note` tells what this message is about
+   *  @param {string[]} [about.unchecked] graphics that need the check after this, changed or not */
+  send(agent, text, about = {}) {
+    if (this.state !== 'idle') return Promise.reject(new Error('The agent is still working'));
+    this.#running = this.#send(agent, text, about);
+    return this.#running;
+  }
+
+  async #send(agent, text, about) {
+    const { selected, material } = about;
     this.#set('starting');
     this.stopped = false;
+    this.#halt = Promise.withResolvers();
     this.#refused = false;
     this.#sent = false;
     try {
       const noticed = await this.history.notice();
       if (noticed) this.#add({ type: 'noticed', ...noticed });
-      this.#add({ type: 'person', text, ...(selected && { selected }) });
+      this.#add({ type: 'person', text, ...(selected && { selected }), ...(material?.names.length && { given: material.names }) });
       await this.#save();
       const before = this.#graphics();
-      const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, selected, style));
+      const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, about));
       const all = this.#graphics();
       const changed = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
       this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step) });
     } catch (error) {
-      this.#add({ type: 'trouble', text: error.message, ...(error.detail && { details: error.detail }) });
+      this.#trouble(error);
     } finally {
       this.#speaking = null;
       this.#set('idle');
@@ -141,27 +155,42 @@ export class Conversation {
 
   async stop() {
     this.stopped = true;
+    this.#halt.resolve(null);
     if (this.state !== 'starting') await this.#session?.cancel();
   }
 
+  /** Ends everything, a running message too: what it changed is kept before the project is let go. */
   async close() {
+    if (this.state !== 'idle') {
+      await this.stop();
+      await this.#session?.close();
+    }
+    await this.#running.catch(() => {});
     await this.#session?.close();
   }
 
-  async #work(agent, text, selected, style) {
+  async #work(agent, text, { selected, style, material, unchecked = [] }) {
     const start = touched(this.project);
     const session = await this.#ready(agent);
     const points = selected && `From Creator: the person points at this part of the graphic in the folder "${selected.graphic}": ${selected.selector}${selected.text ? `, which shows ${JSON.stringify(selected.text)}` : ''}.`;
-    const news = [await this.#news(agent), points, styleNote(style)].filter(Boolean).join('\n\n') || null;
+    const news = [await this.#news(agent, material?.first), points, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
     this.#log = [];
     this.#files = start;
     this.#said = 0;
     let end = 'stopped';
     // Stop can be pressed while the agent is starting.
-    if (!this.stopped) {
+    if (session && !this.stopped) {
       this.#set('working');
-      ({ end } = await session.prompt(text, LONGEST_TURN, news));
-      this.#sent = true;
+      try {
+        ({ end } = await session.prompt(text, LONGEST_TURN, news));
+        this.#sent = true;
+      } catch (error) {
+        // An error in place of an answer, such as a used up limit. What was changed before it stays.
+        if (!error.sent) throw error;
+        this.#sent = true;
+        this.#trouble(error);
+        end = 'failed';
+      }
     }
     this.#set('checking');
     const done = this.#add({
@@ -177,31 +206,37 @@ export class Conversation {
     for (const graphic of this.#graphics()) {
       const folder = path.join(this.project, graphic);
       const inside = (files) => new Map([...files].filter(([file]) => file.startsWith(folder + path.sep)));
-      if (!differs(inside(start), inside(now))) continue;
+      if (!unchecked.includes(graphic) && !differs(inside(start), inside(now))) continue;
       const { ok, output } = await this.validate(folder);
       this.#tell(done, { checks: [...done.checks, { graphic, ok, ...(!ok && { output: output.slice(-4000) }) }] });
     }
     return done;
   }
 
-  /** The agent of this message, started when it is not running. It goes on with its own conversation. */
+  /** The agent of this message, started when it is not running. It goes on with its own conversation.
+   *  Null when the person stopped it before it was there. */
   async #ready(agent) {
     if (this.#session && this.#agent === agent.id && this.#session.state === 'ready') return this.#session;
     await this.#session?.close();
     this.#session = null;
     this.#agent = agent.id;
-    const connect = (resume) => this.connect({
-      agent,
-      resume,
-      answer: (request, call) => this.#ask(agent, request, call),
-      onEvent: (event) => this.#hear(agent, event),
-    });
+    const connect = async (resume) => {
+      const starting = this.connect({
+        agent,
+        resume,
+        answer: (request, call) => this.#ask(agent, request, call),
+        onEvent: (event) => this.#hear(agent, event),
+      });
+      const session = await Promise.race([starting, this.#halt.promise]);
+      if (!session) void starting.then((late) => late.close(), () => {});
+      return session;
+    };
     const earlier = this.sessions[agent.id]?.id;
     if (earlier) {
-      try { return this.#session = await connect(earlier); } catch { /* the agent may have thrown its conversation away */ }
+      try { this.#session = await connect(earlier); if (this.#session || this.stopped) return this.#session; } catch { /* the agent may have thrown its conversation away */ }
     }
-    this.#session = await connect(null);
-    if (earlier) {
+    this.#session = this.stopped ? null : await connect(null);
+    if (this.#session && earlier) {
       this.sessions = Object.fromEntries(Object.entries(this.sessions).filter(([id]) => id !== agent.id));
       this.#add({ type: 'forgot', agent: agent.id });
     }
@@ -209,9 +244,9 @@ export class Conversation {
   }
 
   /** What the agent cannot know by itself. */
-  async #news(agent) {
+  async #news(agent, first) {
     const known = this.sessions[agent.id];
-    if (!known) return FIRST;
+    if (!known) return [FIRST, first].filter(Boolean).join('\n');
     const files = await this.history.since(known.tree);
     const own = files?.filter(isSource);
     if (own?.length === 0) return null;
@@ -268,6 +303,10 @@ export class Conversation {
   #tell(entry, more) {
     Object.assign(entry, more);
     this.onChange();
+  }
+
+  #trouble(error) {
+    this.#add({ type: 'trouble', text: error.message, ...(error.detail && { details: error.detail }) });
   }
 
   #save() { return writeWhole(this.file, JSON.stringify(this.entries)); }

@@ -31,10 +31,10 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 #new { display: flex; gap: 8px; width: 100%; }
 #new input { flex: 1; font-size: 16px; padding: 10px 14px; }
 #new button { padding: 0 20px; font-size: 14px; }
-#list { list-style: none; padding: 0; width: 100%; }
-#list button { width: 100%; justify-content: flex-start; padding: 12px 14px; border-color: transparent; border-radius: 10px; font-size: 14px; color: var(--text); }
-#list button:hover { background: var(--raised); }
-#list small, #agents small { margin-left: auto; color: var(--dim); font-size: 12.5px; font-weight: 400; }
+#list, #earlier ul { list-style: none; padding: 0; width: 100%; }
+#list button, #earlier li button { width: 100%; justify-content: flex-start; padding: 12px 14px; border-color: transparent; border-radius: 10px; font-size: 14px; color: var(--text); }
+#list button:hover, #earlier button:hover { background: var(--raised); }
+#list small, #earlier small, #agents small { margin-left: auto; color: var(--dim); font-size: 12.5px; font-weight: 400; }
 #agents { width: 100%; border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 6px; color: var(--mid); }
 #agents .row { min-height: 32px; }
 
@@ -66,12 +66,26 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #write select, .chip { border: 0; border-radius: 7px; padding: 4px 8px; background: var(--raised); color: var(--mid); font-size: 12.5px; min-width: 0; }
 .chip { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; display: block; }
 #style { display: inline-flex; flex: none; }
-#styles { position: fixed; inset: auto; margin: 0; width: 230px; padding: 14px; border: 1px solid var(--edge); border-radius: 12px; background: #171a21; color: var(--text); box-shadow: 0 10px 30px #0009; }
+[popover] { position: fixed; inset: auto; margin: 0; border: 1px solid var(--edge); border-radius: 12px; background: #171a21; color: var(--text); box-shadow: 0 10px 30px #0009; }
+#styles { width: 230px; padding: 14px; }
 #styles:popover-open { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 #styles fieldset { border: 0; padding: 0; min-width: 0; }
 #styles legend { padding: 0 0 6px; color: var(--dim); font-size: 12.5px; }
 #styles label { display: flex; align-items: center; gap: 7px; padding: 4px 0; font-size: 13px; cursor: pointer; }
 #styles input { accent-color: var(--amber); margin: 0; }
+#more { display: inline-flex; flex: none; padding: 5px 6px; }
+#add { padding: 6px; }
+#add:popover-open { display: flex; flex-direction: column; }
+#add button { justify-content: flex-start; border-color: transparent; }
+#add button:hover { background: var(--raised); }
+#given { display: flex; flex-wrap: wrap; gap: 6px; }
+.given { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 2px 2px 9px; border: 1px solid var(--edge); border-radius: 7px; color: var(--mid); font-size: 12.5px; }
+.given span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#write .given select { background: none; color: var(--dim); padding: 2px 4px; }
+.given button { border: 0; padding: 1px 7px; }
+.over iframe { pointer-events: none; }
+.over #write { border-color: var(--amber); }
+#transcribe { width: 32px; height: 32px; padding: 0; }
 #send { width: 32px; height: 32px; padding: 0; }
 
 #canvas { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 14px 20px 18px; position: relative; }
@@ -89,6 +103,9 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #picture iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: none; color-scheme: light; }
 #fields { flex: none; height: clamp(72px, 21%, 190px); }
 #fields { display: flex; flex-direction: column; gap: 6px; }
+#fields > .row { flex: none; }
+#data select { padding: 4px 8px; font-size: 13px; max-width: 260px; }
+#data button { padding: 4px 9px; }
 #whose { font-size: 13px; font-weight: 600; }
 #panels { flex: 1; min-height: 0; position: relative; }
 #panels iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
@@ -98,4 +115,18 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #bar input, #bar select { padding: 4px 8px; font-size: 13px; }
 #bar select { max-width: 150px; }
 #bar button { border-color: transparent; padding: 4px 9px; }
-#empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); }
+#empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: var(--dim); }
+#starts { display: flex; gap: 8px; }
+#earlier { width: 100%; }
+#earlier h2 { color: var(--dim); font-size: 12.5px; font-weight: 400; padding: 0 14px 4px; }
+h2 { font-size: 14px; font-weight: 600; }
+#kits { margin: auto; width: min(980px, calc(100vw - 80px)); max-height: calc(100vh - 80px); padding: 16px 20px 20px; border: 1px solid var(--edge); border-radius: 14px; background: #171a21; color: var(--text); }
+#kits::backdrop { background: #000a; }
+#kits .row { position: sticky; top: -16px; z-index: 1; margin: -16px 0 0; padding: 16px 0 12px; background: #171a21; }
+#kits .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+#kits .grid > * { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 0; border: 0; border-radius: 8px; text-align: left; font-size: 13px; cursor: pointer; }
+#kits i { display: block; aspect-ratio: 1200 / 630; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; background: #1c2531; }
+#kits img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#kits .grid > :hover i, #kits label:has(:checked) i { border-color: var(--amber); }
+#kits label > span { display: flex; align-items: center; gap: 7px; }
+#kits input { accent-color: var(--amber); margin: 0; }

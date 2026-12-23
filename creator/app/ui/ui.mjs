@@ -1,22 +1,9 @@
 // Draws what the program tells, and passes on what a person does. It keeps only what belongs to this
 // window: which graphic is on the picture and which part of it is selected.
+import { above, by, fresh, icon, make } from './dom.mjs';
+import { drawMaterial, startMaterial } from './material.mjs';
+
 const { creator } = window;
-const by = (id) => document.getElementById(id);
-const make = (tag, props = {}, ...children) => {
-  const { class: name, ...rest } = props;
-  const element = Object.assign(document.createElement(tag), rest);
-  if (name) element.className = name;
-  element.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
-  return element;
-};
-const icon = (path) => {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  line.setAttribute('d', path);
-  svg.append(line);
-  return svg;
-};
 const EYE = 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z';
 const PEN = 'm3 13 .7-3L11 2.7 13.3 5 6 12.3Z';
 const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
@@ -27,20 +14,12 @@ let together = false; // all graphics are on the picture
 let selected = null; // { graphic, selector, text, box }
 let own = null; // a notice of this page itself
 
-const last = {};
-/** Whether something is new since it was drawn. What did not change is not drawn again: that would
- *  close an open list and take the focus away. */
-function fresh(name, ...what) {
-  const now = JSON.stringify(what);
-  if (last[name] === now) return false;
-  last[name] = now;
-  return true;
-}
-
-async function act(name, ...args) {
+const act = (name, ...args) => told(() => creator.do(name, ...args));
+/** Does something, and shows what went wrong. */
+async function told(work) {
   try {
     own = null;
-    return await creator.do(name, ...args);
+    return await work();
   } catch (error) {
     own = error.message;
     draw();
@@ -83,7 +62,8 @@ function done(entry, open, last) {
   const { changed = [], untouched = [], gone = [], checks = [] } = entry;
   const bad = checks.filter((check) => !check.ok);
   const lines = [];
-  if (entry.end !== 'end_turn') lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
+  // What failed is told just above.
+  if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
   if (changed.length) lines.push(did(PEN, `Changed ${listOf(changed.map(titleOf))}.${untouched.length ? ` Untouched: ${listOf(untouched.map(titleOf))}.` : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${listOf(gone)}.`));
   if (changed.length && entry.looked === 'after') lines.push(did(EYE, 'Looked at the result'));
@@ -96,7 +76,7 @@ function done(entry, open, last) {
 const more = (text) => make('details', {}, make('summary', {}, 'Details'), make('pre', {}, text));
 
 const DRAW = {
-  person: (entry) => make('div', { class: 'person' }, entry.selected && make('small', {}, entry.selected.text || titleOf(entry.selected.graphic)), entry.text),
+  person: (entry) => make('div', { class: 'person' }, entry.selected && make('small', {}, entry.selected.text || titleOf(entry.selected.graphic)), entry.given && make('small', {}, entry.given.join(', ')), entry.text),
   agent: (entry) => make('div', { class: 'agent' }, formatted(entry.text)),
   question: (entry, open) => make('div', { class: open ? 'question open' : 'question' },
     open && make('strong', {}, 'Waiting for your answer'),
@@ -329,11 +309,7 @@ function drawStyle() {
   by('styles').append(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, NAMES[name]),
     values.map((value) => make('label', {}, make('input', { type: 'radio', name, value, checked: view.style[name] === value, onchange: () => act('style', name, value) }), value)))));
 }
-by('styles').addEventListener('toggle', ({ newState }) => {
-  if (newState !== 'open') return;
-  const { left, top } = by('style').getBoundingClientRect();
-  Object.assign(by('styles').style, { left: `${left}px`, bottom: `${innerHeight - top + 8}px` });
-});
+above(by('style'), by('styles'));
 
 // ── The rest ──
 
@@ -357,11 +333,12 @@ function draw() {
     by(id).disabled = !view[id];
     by(id).title = view[id] ?? '';
   }
-  const notice = own ?? view.notice;
+  const notice = own ?? view.busy ?? view.notice;
   by('notice').hidden = !notice;
   by('notice').textContent = notice ?? '';
   if (!project) {
     drawProjects();
+    drawMaterial(view, null);
     keep(null, frames, []);
     keep(null, panels, []);
     drawn.clear();
@@ -374,6 +351,7 @@ function draw() {
   drawTalk();
   drawPicture();
   drawStyle();
+  drawMaterial(view, current());
   if (fresh('agent', view.agents, view.agent)) by('agent').replaceChildren(...view.agents.map((one) => make('option', { value: one.id, selected: one.id === view.agent, disabled: Boolean(one.problem), title: one.problem ?? '' }, one.name)));
   by('agent').disabled = state !== 'idle';
   by('send').disabled = !view.agent;
@@ -392,15 +370,17 @@ creator.onView((next) => {
 });
 new ResizeObserver(fit).observe(by('room'));
 
-const send = () => {
+const send = async () => {
   const text = by('message').value;
-  if (!text.trim() || view.state !== 'idle') return;
+  if (!text.trim() || view.state !== 'idle' || !view.agent) return;
   by('message').value = '';
   by('talk').scrollTop = by('talk').scrollHeight;
-  void act('send', text, selected && { graphic: selected.graphic, selector: selected.selector, text: selected.text });
+  const sent = await act('send', text, selected && { graphic: selected.graphic, selector: selected.selector, text: selected.text });
+  // It was refused before it was sent: the words are not lost.
+  if (sent !== true && !by('message').value) by('message').value = text;
 };
-by('write').addEventListener('submit', (event) => { event.preventDefault(); send(); });
-by('message').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
+by('write').addEventListener('submit', (event) => { event.preventDefault(); void send(); });
+by('message').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } });
 by('stop').addEventListener('click', () => act('stop'));
 by('agent').addEventListener('change', () => act('agent', by('agent').value));
 by('undo').addEventListener('click', () => act('undo'));
@@ -418,6 +398,7 @@ window.addEventListener('keydown', (event) => {
   void act(key === 'y' || event.shiftKey ? 'redo' : 'undo');
 });
 
+startMaterial(act, (files) => told(() => creator.add(files)));
 view = await act('view');
 project = view?.project?.id;
 draw();

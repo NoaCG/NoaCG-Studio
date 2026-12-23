@@ -116,9 +116,3 @@ export function materialNote(all, brand) {
 }
 
 export const INTERVIEW = 'From Creator: the person wants to be asked before you make anything. Ask one short question at a time, at most five in all, in their language: only what changes the result, such as the show, what goes on air, what the operator changes live, the look and the names. Offer two or three answers to choose from where that helps. Then say in two or three lines what you will make, and start when they agree.';
-
-/** A brand from the person's NoaCG profile as the project's brand file. */
-export function brandText({ name, colors = {}, font, notes }) {
-  const list = Object.entries(colors).filter(([, value]) => value).map(([what, value]) => `${what} ${value}`);
-  return [`# ${name}`, '', ...(list.length ? [`Colors: ${list.join(', ')}.`] : []), ...(font ? [`Typeface: ${font}.`] : []), ...(notes ? [`Notes: ${notes}`] : []), ''].join('\n');
-}

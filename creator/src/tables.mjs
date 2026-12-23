@@ -164,13 +164,19 @@ export function valuesFrom(rows, about, link) {
   return { ...values, ...row.values };
 }
 
-/** What a new reading of the table changes in a graphic. A field whose cells stayed the same keeps
- *  what it holds, also when a person changed it by hand. */
-export function changedValues(before, after, about, link) {
+/**
+ * What a new reading of the table changes in a graphic.
+ * @param {Record<string, string>} values what the graphic holds now
+ * @returns {{ values: Record<string, string>, kept: string[] }} `kept` names the fields that changed in the
+ *   table and that a person had changed by hand: what a person wrote stays
+ */
+export function changedValues(before, after, about, link, values) {
   const now = valuesFrom(after, about, link);
   let old = {};
   try { old = valuesFrom(before, about, link); } catch { /* it had no values, so all are new */ }
-  return Object.fromEntries(Object.entries(now).filter(([field, value]) => old[field] !== value));
+  const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && values[field] !== value);
+  const byHand = ([field]) => old[field] !== undefined && values[field] !== old[field];
+  return { values: Object.fromEntries(changed.filter((one) => !byHand(one))), kept: changed.filter(byHand).map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field) };
 }
 
 /** The project's own note of which graphic takes its values from which table. An agent may write it. */

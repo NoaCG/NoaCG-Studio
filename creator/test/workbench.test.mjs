@@ -156,3 +156,56 @@ test('look and motion guide the agent, and "Auto" says nothing', async () => {
   await bench.open(id);
   assert.deepEqual((await bench.view()).style, { look: 'Super Hot', motion: 'Auto' });
 });
+
+test('a check that did not run before the project was left runs when it is opened', async () => {
+  const id = await open({ checkAfter: 5000 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.close();
+  assert.deepEqual(checked, []);
+  bench.checkAfter = 10;
+  await bench.open(id);
+  await bench.settled();
+  assert.deepEqual(checked, ['strap']);
+  assert.equal((await bench.view()).undo, 'Text: Anna');
+});
+
+test('a message right after an edit by hand also brings its check', async () => {
+  await open({ checkAfter: 5000 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.send('Hello');
+  assert.deepEqual(checked, ['strap']);
+});
+
+test('opening twice at once opens once, and each project keeps the agent it was used with', async () => {
+  const other = { ...agent, id: 'other', name: 'Other' };
+  const id = await open({ agents: [other, agent] });
+  await bench.pickAgent('stand-in');
+  await bench.create('Second');
+  await bench.send('Hello');
+  const { project: { id: second } } = await bench.view();
+  await bench.close();
+  let stages = 0;
+  const { stage } = bench;
+  bench = make({ agents: [other, agent], stage: (options) => { stages += 1; return stage(options); } });
+  await Promise.all([bench.open(second), bench.open(second)]);
+  assert.equal(stages, 1);
+  // The agents are found a moment after the project was opened.
+  await bench.findAgents();
+  assert.equal((await bench.view()).agent, 'stand-in');
+  await bench.open(id);
+  assert.equal((await bench.view()).agent, 'stand-in');
+});
+
+test('a message without a usable agent is refused, not lost', async () => {
+  await open({ look: async () => ({ version: null, problem: 'not installed', help: '' }) });
+  await assert.rejects(bench.send('A long description'), /No agent/);
+});
+
+test('a page in an old encoding is not touched', async () => {
+  await open();
+  const old = Buffer.from(PAGE.replace('Anchor', 'J\u00e4rvi'), 'latin1');
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), old);
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  assert.match((await bench.view()).notice, /old text format/);
+  assert.deepEqual(fs.readFileSync(path.join(project, 'strap', 'index.html')), old);
+});
