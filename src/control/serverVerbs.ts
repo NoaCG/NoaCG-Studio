@@ -402,11 +402,15 @@ async function sendEnding(
   const settings = io.loadSettings();
   let members: SequenceMember[] | undefined;
   if (end === 'next') {
-    // vMix has no file waiting behind the clip on air, so a run starts with a Take (cli/src/playout/
-    // vmixPlayers.ts refuses the change). One already running is left as it is.
-    if (live.slot.adapter === 'vmix') return ownership.sequences[at]?.next.length ? null : refused('vMix starts Play next with a Take.');
     const chain = sequenceMembers(cues, items, cue.id, (i) => slotAddress(slots.itemSlot(settings, i)), folders);
     if (!chain.ok) return refused(`${chain.reason}.`);
+    if (live.slot.adapter === 'vmix') {
+      // vMix has no file waiting behind the clip on air, so a run starts with a Take (cli/src/playout/
+      // vmixPlayers.ts refuses the change). One already playing these same clips is left as it is.
+      const running = ownership.sequences[at]?.next ?? [];
+      const asked = chain.members.slice(1);
+      return running.length === asked.length && running.every((entry, i) => entry.cueId === asked[i].cue.id) ? null : refused('vMix starts Play next with a Take.');
+    }
     const blocked = followerBlocker(chain.members, ability);
     if (blocked) return refused(blocked);
     members = chain.members;
@@ -415,7 +419,15 @@ async function sendEnding(
   if (!action) return null;
   const result = await io.act(settings, action);
   if (result.uncertain || result.unknownAction) return { ok: false, note: `${label}: the new ending was sent but not confirmed: ${result.detail}`, accepted: [], uncertain: true, sentTo: live.slot };
-  if (result.state !== 'ok') return refused(result.detail);
+  if (result.state !== 'ok') {
+    // The Bridge ends a vMix run on any ending it is sent, one it then refuses too (cli/src/playout/
+    // adapters/vmix.ts). `config`: this page sent nothing.
+    if (live.slot.adapter === 'vmix' && result.state !== 'config' && ownership.sequences[at]?.next.length) {
+      io.wake();
+      return { ok: false, note: `${label}: the ending on air was not changed, and Play next may have stopped: ${result.detail}`, accepted: [] };
+    }
+    return refused(result.detail);
+  }
   // A warning means a line after the first did not go. Loop's first line turns the loop on, so the
   // clip loops; every other ending's last line turns it off, so the clip still loops.
   const kept = !result.warning || end === 'loop';

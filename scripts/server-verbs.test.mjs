@@ -645,6 +645,21 @@ test('a playing vMix clip changed to Play next is told nothing, and the operator
   assert.deepEqual(r.sent.map(a => a.verb), ['sequence', 'ending']);
 });
 
+test('a vMix run that no longer matches the rundown, or that a refused ending may have stopped, says so', async () => {
+  const ability = { ...TIMED, features: [...TIMED.features, 'sequence'], capabilities: [...TIMED.capabilities, 'sequence'] };
+  const change = (r, end) => changeVmixEnding(r.h.store, r.h.io, { cue: { ...r.cues[0], playback: { end } }, item: r.items[0], label: 'CLIP', rundown: r.rundown, ability }, () => true);
+  const moved = await vmixSequence();
+  moved.rundown.cues = [moved.cues[0], moved.cues[2], moved.cues[1]];
+  assert.match((await change(moved, 'next')).note, /applies at the next Take: vMix starts Play next with a Take\.$/);
+  assert.deepEqual(moved.sent.map(a => a.verb), ['sequence']);
+
+  const late = await vmixSequence();
+  late.h.io.act = async () => ({ state: 'refused', detail: 'Another file plays.' });
+  late.h.log.length = 0;
+  assert.equal((await change(late, 'clear')).note, 'CLIP: the ending on air was not changed, and Play next may have stopped: Another file plays.');
+  assert.ok(late.h.log.includes('wake'), 'the player is read again');
+});
+
 test('a vMix ending sends nothing once its clip was replaced or its production moved on', async () => {
   for (const change of ['replaced', 'moved on', 'paired anew']) {
     const { r, actions, ending } = await vmixOnAir();
