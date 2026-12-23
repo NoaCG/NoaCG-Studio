@@ -5,12 +5,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import './lib/tsResolve.mjs';
+
+const { stageFitRuntimeJs } = await import('../src/templates/shared/stageFit.ts');
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 test('every stage-fit runtime function is allowed as insert scaffold', () => {
-  const stageFit = read('../src/templates/shared/stageFit.ts');
-  const runtime = [...stageFit.matchAll(/^function\s+([A-Za-z_$][\w$]*)\s*\(/gm)].map((m) => m[1]);
+  // The emitted code, read as the insert reads it (outsideRegionFunctions): a named function inside a
+  // call counts too.
+  const runtime = [...stageFitRuntimeJs('board').matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]);
   assert.ok(runtime.length > 5, 'found the stage-fit runtime functions');
   const insert = read('../src/blocks/templateInsert.ts');
   const set = insert.match(/const SCAFFOLD_FUNCTIONS = new Set\(\[([\s\S]*?)\]\)/);

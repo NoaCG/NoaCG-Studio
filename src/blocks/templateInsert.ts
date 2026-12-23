@@ -74,7 +74,7 @@ const SCAFFOLD_FUNCTIONS = new Set([
   'stageFitBoxes', 'stagedLines', 'stageLineHeight', 'stageFaceHeight', 'stageTextWidth',
   'stageContentWidth', 'stageLayoutHeight', 'fitStagedText', 'fitOneStagedLine', 'stageUnpin',
   'holdStageHeight', 'holdOneStageBox', 'drawnBoxOf', 'stageIsFigure', 'stageRowCount', 'stageForgetLateFaces',
-  'stageOnPage', 'stageSwapContent', 'stageHoldForPage', 'stageStillHeld',
+  'stageOnPage', 'stageCalibrate', 'stageSwapContent', 'stageHoldForPage', 'stageStillHeld',
 ]);
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
