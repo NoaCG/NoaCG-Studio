@@ -87,7 +87,7 @@ const EXPECTED_ARGUMENTS = {
   zone: ['scaffold'],
   bench: ['validate', 'save', 'pack'],
   houseContract: ['validate', 'save', 'pack'],
-  screenshots: ['validate'],
+  screenshots: ['types', 'validate'],
   state: ['screenshot'],
   data: ['screenshot'],
   events: ['screenshot'],
@@ -324,6 +324,7 @@ test('the state-render arguments are checked before any bridge is reached', asyn
     [{ command: 'screenshot', path: fixture, state: 'off', events: ['reveal'] }, /start from a Take/],
     [{ command: 'screenshot', path: fixture, at: 'soon' }, /"at" expects a duration/],
     [{ command: 'screenshot', path: fixture, background: 'red;x' }, /^"background" is transparent, checker, video/],
+    [{ command: 'types', screenshots: true }, /"screenshots" only with "type"/],
     [{ command: 'validate', path: fixture, background: 'video' }, /"background" only with "screenshots"/],
   ];
   await withServer(async (client) => {

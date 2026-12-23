@@ -12,6 +12,11 @@ internal names.
 
 ## Unreleased
 
+- `noacg types <id> --sheet designs.jpg` draws every catalog design of a type side by side, on air
+  with its sample text and its id under it, close enough to read, so you or your agent can pick a design by its look
+  instead of scaffolding them one by one. The MCP tool returns the same picture for `types` with a
+  `type` and `screenshots`.
+
 - `noacg scaffold --svg` recognises a scoreboard, a quiz or a live vote from the drawing itself, so
   artwork whose layers have no useful names no longer comes out as plain text. When the drawing
   could be more than one thing, the notes say which, and the new `--as <type>` settles it: `--as

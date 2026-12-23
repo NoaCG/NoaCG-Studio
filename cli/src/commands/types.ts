@@ -1,7 +1,10 @@
 // `noacg types` - the graphic types the deployment knows, with what each brings.
 
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { BridgeClient, type BridgeTypeSummary } from '../bridgeClient.js';
-import { EXIT_OK, refuseStrayArgs, table, UsageError, type Out, type ParsedArgs } from '../output.js';
+import { EXIT_OK, flagString, refuseStrayArgs, table, UsageError, type Out, type ParsedArgs } from '../output.js';
+import { shootDesigns } from '../screenshot.js';
 
 /** Keep whole list items: a partial field or design id cannot be used to scaffold anything. */
 function elideItems(cell: string, width: number): string {
@@ -139,16 +142,32 @@ export function findType(types: BridgeTypeSummary[], id: string): BridgeTypeSumm
   throw new UsageError(`No type "${id}". Types like it: ${(near.length ? near : types.map((t) => t.id)).join(', ')}.`);
 }
 
+/** `--sheet <file.jpg>`: where the picture of one type's designs goes. */
+function sheetPath(args: ParsedArgs, id: string | undefined): string | undefined {
+  if (args.flags.sheet === undefined) return undefined;
+  const file = flagString(args, 'sheet');
+  if (!file || !/\.jpe?g$/i.test(file)) throw new UsageError('--sheet takes the .jpg file to write, e.g. --sheet designs.jpg.');
+  if (id === undefined) throw new UsageError('--sheet shows the designs of one type: noacg types <id> --sheet designs.jpg.');
+  return path.resolve(file);
+}
+
 export async function runTypes(args: ParsedArgs, out: Out): Promise<number> {
   refuseStrayArgs(args, 1);
   const id = args._[1];
+  const sheet = sheetPath(args, id);
   const bridge = await BridgeClient.connect();
   try {
     const types = await bridge.types();
     if (id !== undefined) {
       const type = findType(types, id);
-      out.result({ ok: true, type });
+      if (sheet) {
+        const image = await shootDesigns(bridge, type);
+        await fs.mkdir(path.dirname(sheet), { recursive: true });
+        await fs.writeFile(sheet, image);
+      }
+      out.result({ ok: true, type, ...(sheet ? { sheet } : {}) });
       if (!out.json) out.say(typeDetail(type));
+      if (sheet) out.say(`\nWrote ${sheet}: the ${type.designs.length} designs side by side, each with its id.`);
       return EXIT_OK;
     }
     out.result({ ok: true, types });
@@ -158,7 +177,7 @@ export async function runTypes(args: ParsedArgs, out: Out): Promise<number> {
     out.say('');
     // A pipe has no width, so it gets the full table - see typesTable's note.
     out.say(typesTable(types, process.stdout.columns));
-    out.say('`noacg types <id>` shows one type in full; --json carries every field, event and design.');
+    out.say('`noacg types <id>` shows one type in full, and --sheet designs.jpg its designs as a picture; --json carries every field, event and design.');
     return EXIT_OK;
   } finally {
     await bridge.close();
