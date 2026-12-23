@@ -20,6 +20,7 @@
 
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import JSZip from 'jszip';
@@ -1612,10 +1613,66 @@ test('save --plan says where the graphics would go and that nothing is on air, a
   assert.match(saveArgsProblem(['a'], { repeat: 'update' }), /add --production.*use --replace/);
 });
 
+test('large files go to the storage in parts, a busy or silent door is asked again, and small ones stay in the record', async () => {
+  const { fitsOneRequest, MAX_SET_BYTES, sendLargeFiles } = await import('../dist/media.js');
+  const url = (bytes, type) => `data:${type};base64,${bytes.toString('base64')}`;
+  const video = Buffer.alloc(9_000_000, 'abc1');
+  const small = url(Buffer.from('logo'), 'image/png');
+  const file = createHash('sha256').update(url(video, 'video/mp4')).digest('hex');
+  const asset = { path: 'videos/a.mp4', data: url(video, 'video/mp4') };
+  const docs = [{ template: { assets: [asset, { path: 'img/l.png', data: small }] }, baseline: { assets: [{ ...asset }] } }];
+  assert.ok(!fitsOneRequest(docs, { graphics: docs }));
+
+  const parts = new Map();
+  const lines = [];
+  let asks = 0;
+  let trouble = ['429', 'lost'];
+  let door = true;
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks);
+    const answer = (status, value, headers = {}) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(value));
+    if (!door) return answer(404, { error: { code: 'not_found', message: 'Not found' } });
+    const query = new URL(req.url, 'http://x').searchParams;
+    if (!query.has('part')) {
+      asks += 1;
+      assert.deepEqual(JSON.parse(body), { files: [{ file, type: 'video/mp4', bytes: video.length }] });
+      return answer(200, { files: [{ file, data: `spx-storage:u/s256-${file}`, missing: [0, 1, 2].filter((n) => !parts.has(n)) }], partBytes: MAX_SET_BYTES });
+    }
+    const now = trouble.shift();
+    if (now === '429') return answer(429, { error: { code: 'rate_limited', message: 'slow down' } }, { 'retry-after': '1' });
+    if (now === 'lost') return req.socket.destroy();
+    if (now === 'refused') return answer(413, { error: { code: 'quota', message: 'No room. Nothing was saved.' } });
+    parts.set(Number(query.get('part')), body);
+    return answer(200, { stored: parts.size === 3 });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const sent = await sendLargeFiles(origin, 'k', docs, (l) => lines.push(l));
+    assert.ok(Buffer.concat([parts.get(0), parts.get(1), parts.get(2)]).equals(video));
+    assert.deepEqual(sent[0].template.assets.map((a) => a.data), [`spx-storage:u/s256-${file}`, small]);
+    assert.equal(sent[0].baseline.assets[0].data, `spx-storage:u/s256-${file}`);
+    assert.equal(docs[0].template.assets[0].data, asset.data, 'the caller\'s records are left as they were');
+    assert.ok(fitsOneRequest(sent, { graphics: sent }));
+    assert.match(lines.join(), /9\.0 MB in 3 parts/);
+    await sendLargeFiles(origin, 'k', docs, (l) => lines.push(l));
+    assert.deepEqual([asks, lines.length, parts.size], [2, 1, 3], 'a file that is there is not sent again');
+    parts.delete(1);
+    trouble = ['refused'];
+    await assert.rejects(sendLargeFiles(origin, 'k', docs, () => undefined), /No room/);
+    door = false;
+    assert.equal(await sendLargeFiles(origin, 'k', docs, () => undefined), null);
+  } finally {
+    server.close();
+  }
+});
+
 test('a rundown file carries shared data to save, sends the field ids it is checked against, and a package refuses it', async (t) => {
   const { savePackages, describeSave } = await import('../dist/commands/save.js');
   const { readRundown, refuseSharedData, describeRundown } = await import('../dist/rundown.js');
-  const d = await productionDeployment({ plan: planOf({}, { bound: { fields: 1, graphics: 1 } }) });
+  const d = await productionDeployment({ plan: planOf({}, { bound: { fields: 1, graphics: 1 }, storage: { used: 10 * 1024 ** 2, limit: 50 * 1024 ** 2, adds: 45 * 1024 ** 2 } }) });
   t.after(() => d.server.close());
   const inputs = await productionWorld(t, d.origin);
   const file = path.join(path.dirname(inputs[0]), 'show.json');
@@ -1627,7 +1684,7 @@ test('a rundown file carries shared data to save, sends the field ids it is chec
   assert.throws(() => refuseSharedData(rundown, '--rundown show.json'), /a package cannot carry them/);
   const outcome = await savePackages(inputs, { bench: false, plan: true, production: { name: 'Match', ...rundown } }, fakeBridge, () => undefined);
   assert.deepEqual(d.seen.plans[0].graphics[0].fields, []);
-  assert.match(describeSave(outcome).join('\n'), /Shared data fills 1 field on 1 graphic\./);
+  assert.match(describeSave(outcome).join('\n'), /Shared data fills 1 field on 1 graphic\.\nStorage: 10\.0 of 50\.0 MB used, and this adds at most 45\.0 MB\. That does not fit/);
   await fs.writeFile(file, JSON.stringify({ cues: [], data: [1] }));
   await assert.rejects(readRundown(file), /"data" must be an object/);
 });

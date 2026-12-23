@@ -219,6 +219,7 @@ export interface ProductionMatches {
 
 /** A team production the caller is in the team of, as stored. */
 export interface StoredTeamProduction extends StoredProduction {
+  teamId: string;
   /** The row's compare-and-swap token (`updated_at`), as the database answered it. */
   token: string;
 }
@@ -777,7 +778,7 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       if (!member.data) return null;
       const body = row.doc as Record<string, unknown>;
       // The token stays the text the database answered: a Date would drop its microseconds.
-      return { id: row.id, name: typeof body.name === 'string' ? body.name : '', body, token: row.updated_at };
+      return { id: row.id, teamId: row.team_id, name: typeof body.name === 'string' ? body.name : '', body, token: row.updated_at };
     },
     async deliverIntoTeamProduction(set) {
       return deliverIntoRpc('agent_deliver_into_team_production', set, set.into);
@@ -1136,7 +1137,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     async readTeamProduction(userId, id) {
       const t = store.teamProductions.find((x) => x.id === id && x.members.includes(userId));
       if (!t || !t.body) return null;
-      return { id: t.id, name: t.name, body: structuredCopy(t.body) as unknown as Record<string, unknown>, token: t.token ?? '' };
+      return { id: t.id, teamId: t.id, name: t.name, body: structuredCopy(t.body) as unknown as Record<string, unknown>, token: t.token ?? '' };
     },
     async deliverIntoTeamProduction(set) {
       if (store.noTeamAddFunction) throw new SetDoorUnavailable('Could not find the function public.agent_deliver_into_team_production');

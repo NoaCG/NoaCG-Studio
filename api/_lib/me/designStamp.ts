@@ -26,7 +26,7 @@ const files = (template: Design): Array<{ path: string; data: string }> =>
 const codeOf = (template: Design): string => sha256(JSON.stringify([template.html ?? '', template.css ?? '', template.js ?? '']));
 
 /** src/backend/assets.ts `contentHash`, repeated: that file needs a browser. */
-function shortHash(s: string): string {
+export function shortHash(s: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -35,8 +35,16 @@ function shortHash(s: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-export function designStamp(template: Design): DesignStamp {
-  return { code: codeOf(template), files: files(template).map(({ path, data }) => [path, ...namesOf(data)]) };
+/** `shorts`: the 32-bit name of each stored file the template refers to, by its reference (media.ts):
+ *  a reference alone names its file by one hash, and the studio may store it under the other. */
+export function designStamp(template: Design, shorts?: Map<string, string>): DesignStamp {
+  return {
+    code: codeOf(template),
+    files: files(template).map(({ path, data }) => {
+      const [strong, short] = namesOf(data);
+      return [path, strong, short || (shorts?.get(data) ?? '')];
+    }),
+  };
 }
 
 const REFERENCE = /^spx-storage:.*\/(?:s256-([0-9a-f]{64})|([0-9a-f]{8}))$/;

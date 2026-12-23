@@ -26,14 +26,15 @@ export function methodGuard(req: Request, method: string): Response | null {
   return req.method === method ? null : apiError('invalid', `${req.method} not allowed`, 405);
 }
 
-export async function readJson<T>(req: Request, maxBytes: number): Promise<T> {
+/** The raw body, refused (`code: 'too_large'`) as soon as it is over `maxBytes`. */
+export async function readBody(req: Request, maxBytes: number): Promise<Uint8Array> {
   const tooLarge = (): Error =>
     Object.assign(new Error(`request body exceeds ${Math.round(maxBytes / 1e6)} MB`), { code: 'too_large' });
   const declaredLength = Number(req.headers.get('content-length'));
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw tooLarge();
 
   const reader = req.body?.getReader();
-  if (!reader) return JSON.parse('') as T;
+  if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
@@ -56,7 +57,11 @@ export async function readJson<T>(req: Request, maxBytes: number): Promise<T> {
     body.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return JSON.parse(new TextDecoder().decode(body)) as T;
+  return body;
+}
+
+export async function readJson<T>(req: Request, maxBytes: number): Promise<T> {
+  return JSON.parse(new TextDecoder().decode(await readBody(req, maxBytes))) as T;
 }
 
 export function bearerToken(req: Request): string | null {

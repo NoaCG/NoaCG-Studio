@@ -56,14 +56,13 @@ import { cuesFromSheet, readDeliveryRundown, type RundownSheet } from '../rundow
 import { handoverProblem } from '../handover.js';
 import { forgetOperation, knownOperation, operationFor, setFingerprint } from '../operations.js';
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
+import { filesOf, fitsOneRequest, MAX_SET_BYTES, sendLargeFiles } from '../media.js';
 import { readPackageInput } from '../workspace.js';
 import { describeValidation } from './validate.js';
 import { describeOnAir, onAirSteps, parsePlayer, type OnAirSteps, type Player } from './onAir.js';
 
 /** At most this many graphics in one delivery - the set door's cap, a pack's own. */
 export const MAX_SET_GRAPHICS = 40;
-/** The set door reads at most this much (api/_lib/me/graphics.ts MAX_SAVE_BODY_BYTES). */
-export const MAX_SET_BYTES = 4_000_000;
 
 export interface SavedGraphic {
   input: string;
@@ -232,7 +231,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item, ...(opts.production!.bindings ? { fields: p.fields } : {}) }));
   const ask = async (): Promise<DeliveryPlan | SaveOutcome | null> => {
     try {
-      return await planDelivery(origin, found.key, planned, opts.production!, opts.repeat);
+      return await planDelivery(origin, found.key, planned, opts.production!, opts.repeat, filesOf(docs));
     } catch (e) {
       const why = isRefusal(e) ? explainFailure(e.failure) : `what is in the production could not be read (${e instanceof Error ? e.message : String(e)}). Nothing was saved. Try again.`;
       return { ok: false, reason: 'refused', error: `Not saved: ${why}`, ...reports };
@@ -302,26 +301,44 @@ async function updateSet(session: Session, prepared: Prepared[], opts: SaveOptio
   return { ...outcome, updated, kept };
 }
 
+/** The records as one request can carry them: as they are when they fit, else with their large files
+ *  sent to the account's storage first - or why not. Nothing of the delivery itself is written yet. */
+async function fitted(
+  origin: string,
+  key: string,
+  docs: Array<Record<string, unknown>>,
+  body: (docs: Array<Record<string, unknown>>) => unknown,
+  log: (line: string) => void,
+): Promise<{ docs: Array<Record<string, unknown>> } | SaveOutcome> {
+  if (fitsOneRequest(docs, body(docs))) return { docs };
+  try {
+    const sent = await sendLargeFiles(origin, key, docs, log);
+    if (sent && fitsOneRequest(sent, body(sent))) return { docs: sent };
+    const bytes = Buffer.byteLength(JSON.stringify(body(sent ?? docs)));
+    const advice = sent
+      ? 'Save them in smaller groups.'
+      : `The NoaCG at ${origin} takes no larger files yet: save in smaller groups, and keep pictures small.`;
+    return { ok: false, reason: 'too-large', error: `Not saved: ${docs.length === 1 ? 'the graphic comes' : 'these graphics come'} to ${(bytes / 1e6).toFixed(1)} MB and one delivery holds ${MAX_SET_BYTES / 1e6} MB. ${advice}` };
+  } catch (e) {
+    if (isRefusal(e)) return { ok: false, reason: e.failure.status === 413 ? 'too-large' : 'refused', error: `Not saved: ${explainFailure(e.failure)}` };
+    return { ok: false, reason: 'refused', error: `Not saved: a file could not be sent (${e instanceof Error ? e.message : String(e)}). Run the same command again: it goes on where it stopped.` };
+  }
+}
+
 /** Send a set, with its production when it has one, as one operation. */
 async function deliverSet({ origin, key, log }: Session, prepared: Prepared[], opts: SaveOptions, reports: Reports): Promise<SaveOutcome> {
   const docs = prepared.map((p) => p.doc);
   const names = prepared.map((p) => p.name);
   const inputs = prepared.map((p) => p.input);
   const again = opts.repeat === 'add';
-  const bytes = Buffer.byteLength(JSON.stringify({ graphics: docs, ...(opts.production ? { production: opts.production } : {}), ...(opts.brief ? { brief: opts.brief } : {}) }));
-  if (bytes > MAX_SET_BYTES) {
-    return {
-      ok: false,
-      reason: 'too-large',
-      error: `Not saved - these graphics come to ${(bytes / 1e6).toFixed(1)} MB and one delivery holds ${MAX_SET_BYTES / 1e6} MB. Save them in smaller groups, and keep inline assets small (a logo, not a video).`,
-    };
-  }
+  const sending = await fitted(origin, key, docs, (graphics) => ({ graphics, ...(opts.production ? { production: opts.production } : {}), ...(opts.brief ? { brief: opts.brief } : {}) }), log);
+  if ('ok' in sending) return { ...sending, ...reports };
 
   const fingerprint = setFingerprint(origin, key, docs, opts.production, undefined, again);
   const { operationId, resumed } = await operationFor(fingerprint);
   const what = `${docs.length === 1 ? `"${prepared[0].name}"` : `${docs.length} graphics`}${opts.production ? ` and the production "${opts.production.name}"` : ''}`;
   log(`${resumed ? 'Resuming' : 'Saving'} ${what} under operation ${operationId}…`);
-  const sent = await deliverSetAndConfirm(origin, key, operationId, names, () => saveGraphicSet(origin, key, docs, operationId, opts.production, opts.brief), undefined, opts.production?.name);
+  const sent = await deliverSetAndConfirm(origin, key, operationId, names, () => saveGraphicSet(origin, key, sending.docs, operationId, opts.production, opts.brief), undefined, opts.production?.name);
   // The single door saves a graphic, never a production: a deployment without the production
   // destination is told as such, not silently given the library half.
   if (!sent.ok && sent.reason === 'unsupported' && opts.production) {
@@ -402,9 +419,8 @@ export async function replaceOne(
   log: (line: string) => void,
   delays = REPLACE_RETRY_MS,
 ): Promise<SaveOutcome> {
-  if (Buffer.byteLength(JSON.stringify({ replace: graphicId, graphic: doc })) > MAX_SET_BYTES) {
-    return { ok: false, reason: 'too-large', error: `Not saved - the graphic is over ${MAX_SET_BYTES / 1e6} MB. Keep inline assets small (a logo, not a video).`, ...reports };
-  }
+  const sending = await fitted(origin, key, [doc], ([graphic]) => ({ replace: graphicId, graphic }), log);
+  if ('ok' in sending) return { ...sending, ...reports };
   const fingerprint = setFingerprint(origin, key, [doc], undefined, graphicId);
   const { operationId, resumed } = await operationFor(fingerprint);
   log(`${resumed ? 'Resuming' : 'Saving'} a new version of graphic ${graphicId} under operation ${operationId}…`);
@@ -412,7 +428,7 @@ export async function replaceOne(
   for (let attempt = 0; attempt <= delays.length; attempt += 1) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, delays[attempt - 1]));
     try {
-      const done = await replaceGraphic(origin, key, graphicId, doc, operationId);
+      const done = await replaceGraphic(origin, key, graphicId, sending.docs[0], operationId);
       const g = done.graphic;
       // Landed: forgotten, so the same content sent later (an undo to this version) is a new
       // version, not this operation's replay. An answer to this run's own resend is this run's write.
@@ -566,6 +582,11 @@ export function describePlan(plan: DeliveryPlan): string[] {
   if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);
   if (plan.pins.length) lines.push(`${count(plan.pins.length, 'pin')}: ${plan.pins.map((p) => `"${'cue' in p ? p.cue : p.folder}"`).join(', ')}`);
   if (plan.bound) lines.push(`Shared data fills ${count(plan.bound.fields, 'field')} on ${count(plan.bound.graphics, 'graphic')}.`);
+  if (plan.storage) {
+    const { used, limit, adds } = plan.storage;
+    const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
+    lines.push(`Storage: ${mb(used)} of ${mb(limit)} MB used, and this adds ${adds ? `at most ${mb(adds)} MB` : 'nothing'}.${used + adds > limit ? ' That does not fit: make the files smaller, or delete graphics you no longer need in the studio.' : ''}`);
+  }
   if (!plan.refused) lines.push('Off air: a save takes nothing, stops nothing and publishes nothing.');
   return lines;
 }

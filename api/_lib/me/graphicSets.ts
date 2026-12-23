@@ -58,6 +58,8 @@ import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../
 import { agentAccessConfigured, MAX_BRIEF_CHARS, NotTeamMember, ProductionMissing, ProductionMoved, SetDoorUnavailable, supabaseAgentAccessStore, TeamRecordUnwritable, type AgentAccessStore, type StoredProduction, type StoredTeamProduction } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { graphicSaveShape } from './graphicShape.js';
+import { ownFile, referencedFiles, teamCopies } from './media.js';
+import { supabaseMediaStore } from './mediaStore.js';
 import { libraryRecord, stampedOrigin, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
 import { accountFor } from './deliveries.js';
 import { buildReceipt, graphicLink, isUuid, productionLink, type DeliveryReceipt } from './deliveryReceipt.js';
@@ -179,6 +181,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         if (!principal.userId) {
           return apiError('unauthorized', 'Not signed in - run `noacg login`, or set NOACG_AGENT_KEY.', 401);
         }
+        const { userId } = principal;
         if (!permits(principal, 'graphics:create')) {
           return apiError('forbidden', 'This credential may not create graphics in the library.', 403);
         }
@@ -207,7 +210,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         const at = now().toISOString();
         const docs: GraphicDocBase[] = [];
         for (const [i, record] of sent.entries()) {
-          const shaped = graphicSaveShape(record);
+          const shaped = graphicSaveShape(record, (data) => ownFile(data, userId) !== null);
           if (!shaped.ok) {
             const name = (record as { name?: unknown } | null)?.name;
             return refusedSet(`Graphic ${i + 1}${typeof name === 'string' && name.trim() ? ` ("${name.trim().slice(0, 120)}")` : ''}: ${shaped.reason}`);
@@ -226,12 +229,15 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           wantsProduction = true;
         }
         const mint = deps.uuid ?? randomUUID;
-        const delivering = docs.map((d) => ({ id: d.id, name: d.name, template: d.template }));
+        const mediaOf = () => deps.media ?? supabaseMediaStore();
+        const files = await referencedFiles(mediaOf, docs);
+        if (typeof files === 'string') return refusedSet(files);
+        let delivering = docs.map((d) => ({ id: d.id, name: d.name, template: d.template }));
         const store = storeOf();
         const keyId = principal.keyId ?? null;
         const hash = payloadHash(docs, request);
         // After the hash, so an operation journaled before the stamp existed still replays.
-        for (const doc of docs) doc.origin = stampedOrigin(doc);
+        for (const doc of docs) doc.origin = stampedOrigin(doc, files);
         const set = { userId: principal.userId, keyId, operationId, payloadHash: hash, docs };
 
         // Which production, and how: an operation that already delivered says so itself (replayed
@@ -248,6 +254,11 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
             if ('refused' in found) return found.refused;
             team = found.team;
             target = team ?? found.personal;
+            if (team) {
+              const copied = await teamCopies(mediaOf, userId, team.teamId, delivering);
+              if (typeof copied === 'string') return refusedSet(copied);
+              delivering = copied;
+            }
           }
         }
         const adding = replayAdd || target !== null;

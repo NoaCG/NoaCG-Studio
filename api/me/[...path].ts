@@ -23,6 +23,7 @@
 // `graphic-sets` the same for several graphics as one idempotent operation (§10),
 // `graphic-replace` a new version of one library graphic (§12),
 // `delivery-plan` what a save with a production would do, writing nothing (§13),
+// `media` a large file of a graphic, in parts (§13),
 // `packages` its whole-package sibling (a package waits on Home for Install), `deliveries` reads
 // back what a key delivered and settles a package on Install (docs/AGENT_SAVE.md §9), and
 // `community-packs` sends a pack for review to Community packs when the user asks - all of these
@@ -49,6 +50,7 @@ import communityPacks from '../_lib/me/communityPacks.js';
 import deliveries from '../_lib/me/deliveries.js';
 import graphicSets from '../_lib/me/graphicSets.js';
 import graphicReplace from '../_lib/me/graphicReplace.js';
+import media from '../_lib/me/media.js';
 import deliveryPlan from '../_lib/me/deliveryPlan.js';
 import mcp, { MCP_PATH, PROTECTED_RESOURCE_PATH, protectedResource } from '../_lib/me/mcp.js';
 import connectors from '../_lib/me/connectors.js';
@@ -69,6 +71,7 @@ const ROUTES: Record<string, Handler> = {
   'graphic-sets': graphicSets,
   'graphic-replace': graphicReplace,
   'delivery-plan': deliveryPlan,
+  media,
   mcp,
   'oauth-protected-resource': protectedResource,
   connectors,

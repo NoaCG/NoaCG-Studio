@@ -23,6 +23,8 @@ import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../
 import { agentAccessConfigured, GraphicLocked, GraphicMissing, GraphicTypeChanged, SetDoorUnavailable, supabaseAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { graphicSaveShape } from './graphicShape.js';
+import { ownFile, referencedFiles } from './media.js';
+import { supabaseMediaStore } from './mediaStore.js';
 import { libraryRecord, stampedOrigin, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
 import { graphicLink, isUuid, productionLink } from './deliveryReceipt.js';
 import { canonicalJson } from './graphicSets.js';
@@ -68,6 +70,7 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
         if (!principal.userId) {
           return apiError('unauthorized', 'Not signed in - run `noacg login`, or set NOACG_AGENT_KEY.', 401);
         }
+        const { userId } = principal;
         if (!permits(principal, 'graphics:create')) {
           return apiError('forbidden', 'This credential may not create graphics in the library.', 403);
         }
@@ -90,8 +93,10 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
         const b = (body && typeof body === 'object' ? body : {}) as { replace?: unknown; graphic?: unknown };
         const graphicId = typeof b.replace === 'string' ? b.replace.trim().toLowerCase() : '';
         if (!isUuid(graphicId)) return refused('`replace` must be the id of the library graphic to save a new version of.');
-        const shaped = graphicSaveShape(b.graphic);
+        const shaped = graphicSaveShape(b.graphic, (data) => ownFile(data, userId) !== null);
         if (!shaped.ok) return refused(`The new version: ${shaped.reason}`);
+        const files = await referencedFiles(() => deps.media ?? supabaseMediaStore(), [shaped.doc]);
+        if (typeof files === 'string') return refused(files);
         // The record as the library stores a save (its template, baseline and provenance); id, name,
         // entries and stamps are the stored graphic's own.
         const record = libraryRecord(shaped.doc, now().toISOString());
@@ -109,7 +114,7 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
           payloadHash,
           graphicId,
           // After the hash, as the set door stamps it.
-          design: { ...design, origin: stampedOrigin(record) },
+          design: { ...design, origin: stampedOrigin(record, files) },
           at: now().toISOString(),
         });
         if (answer.outcome === 'conflict') {

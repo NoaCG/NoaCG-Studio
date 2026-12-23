@@ -41,6 +41,7 @@ const sources = [
   'api/_lib/me/graphicSets.test.ts',
   'api/_lib/me/graphicReplace.test.ts',
   'api/_lib/me/deliveryPlan.test.ts',
+  'api/_lib/me/media.test.ts',
   'api/_lib/me/communityPacks.test.ts',
   'api/_lib/me/mcp.test.ts',
   'api/_lib/me/profile.test.ts',

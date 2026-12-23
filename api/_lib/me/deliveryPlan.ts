@@ -2,7 +2,7 @@
 // (docs/AGENT_SAVE.md §13). `noacg save a b --production <name> --plan` prints it, and a plain save
 // asks it first so a graphic that is there already is never added a second time unasked.
 //
-//   { graphics: [{ name, type, item?, fields? }], production: { ...as the set door takes it }, repeat? }
+//   { graphics: [{ name, type, item?, fields? }], production: { ...as the set door takes it }, repeat?, files?: [{ file, bytes }] }
 //
 // No code is sent: the plan reads names, types and item identities (src/model/deliveryPlan.ts).
 //
@@ -23,6 +23,8 @@ import { MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
 import { findDestination, MAX_SET_GRAPHICS, NO_EDIT_SCOPE, NO_PRODUCTION_SCOPE } from './graphicSets.js';
 import { graphicLink, isUuid, productionLink } from './deliveryReceipt.js';
 import { productionRequestShape } from './packageShape.js';
+import { accountStorage, addedBytes, type AccountStorage } from './media.js';
+import { supabaseMediaStore } from './mediaStore.js';
 import { readDesignStamp, sameDesign } from './designStamp.js';
 import { SHAPE_LIMITS } from './graphicShape.js';
 import { permits } from '../../../src/entitlements/permissions.js';
@@ -42,6 +44,9 @@ export interface PlanResponse extends Omit<DeliveryPlan, 'graphics'> {
     published?: true;
   };
   graphics: Array<PlannedAction & { url?: string }>;
+  /** Only when the graphics' files were named: what the account holds and may hold, and at most how
+   *  many bytes these files add. Left out when the storage could not be read. */
+  storage?: AccountStorage & { adds: number };
 }
 
 const refused = (reason: string, status = 400, code: Parameters<typeof apiError>[0] = 'invalid'): Response => apiError(code, `${reason} Nothing was saved.`, status);
@@ -74,6 +79,19 @@ function editedSince(record: LibraryRecordFacts, copy: unknown): boolean {
 export function createDeliveryPlanHandler(deps: GraphicsDeps = {}): { fetch(req: Request): Promise<Response> } {
   const configured = deps.configured ?? agentAccessConfigured;
   const storeOf = (): AgentAccessStore => deps.store ?? supabaseAgentAccessStore();
+  const storageOf = async (userId: string, sent: unknown[]): Promise<PlanResponse['storage']> => {
+    const files = sent.slice(0, MAX_SET_GRAPHICS * SHAPE_LIMITS.assetCount).flatMap((raw) => {
+      const f = (raw ?? {}) as { file?: unknown; bytes?: unknown };
+      return typeof f.file === 'string' && Number.isInteger(f.bytes) && (f.bytes as number) > 0 ? [{ file: f.file, bytes: f.bytes as number }] : [];
+    });
+    try {
+      const { files: held, ...storage } = await accountStorage(deps.media ?? supabaseMediaStore(), userId);
+      return { ...storage, adds: addedBytes(held, files) };
+    } catch (e) {
+      console.error('[delivery-plan] storage', e instanceof Error ? e.message : e);
+      return undefined;
+    }
+  };
 
   return {
     async fetch(req: Request): Promise<Response> {
@@ -91,7 +109,7 @@ export function createDeliveryPlanHandler(deps: GraphicsDeps = {}): { fetch(req:
         if (!permits(principal, 'graphics:create')) return apiError('forbidden', 'This credential may not create graphics in the library.', 403);
         if (!permits(principal, 'productions:create') && !permits(principal, 'productions:edit')) return apiError('forbidden', NO_PRODUCTION_SCOPE, 403);
 
-        let body: { graphics?: unknown; production?: unknown; repeat?: unknown };
+        let body: { graphics?: unknown; production?: unknown; repeat?: unknown; files?: unknown };
         try {
           const read = await readJson<unknown>(req, MAX_SAVE_BODY_BYTES);
           body = read && typeof read === 'object' ? read : {};
@@ -133,8 +151,10 @@ export function createDeliveryPlanHandler(deps: GraphicsDeps = {}): { fetch(req:
           ...(body.repeat ? { repeat: body.repeat } : {}),
         });
         const origin = new URL(req.url).origin;
+        const storage = Array.isArray(body.files) ? await storageOf(principal.userId, body.files) : undefined;
         const response: PlanResponse = {
           ...plan,
+          ...(storage ? { storage } : {}),
           production: {
             ...(target ? { id: target.id, url: productionLink(origin, target.id) } : {}),
             name: target?.name || shaped.request.name,
