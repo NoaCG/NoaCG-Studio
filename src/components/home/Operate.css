@@ -1,4 +1,4 @@
-/* OPERATE (#/operate/<id>): the scenes on the left, PREVIEW and the shown scene's cues on the right.
+/* OPERATE (#/operate/<id>): the scenes on the left, PREVIEW and the rundown on the right.
    The window never scrolls: the scenes and the cue list each scroll in their own place, so no Take
    and no Out is ever moved by the other. */
 .operate {
@@ -49,6 +49,10 @@
 .operate-cues--program .operate-obs { color: #ef4444; }
 .operate-cues--preview .operate-obs { color: #4ade80; }
 .operate-cue-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: 4px; }
+.operate-run { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.operate-run h3 { margin: 6px 0 0; font-size: 12px; font-weight: 600; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.operate-run[data-in-scene] h3 { color: var(--accent); }
+.operate-run--folder .live-dock-cue { margin-left: 8px; }
 .operate .live-dock-cue { min-height: 40px; box-sizing: border-box; grid-template-columns: minmax(0, 1fr) auto 64px 52px; }
 .operate .live-dock-cue > button:not(.live-dock-cue-select) { height: 32px; }
 .live-dock-cue-select { height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

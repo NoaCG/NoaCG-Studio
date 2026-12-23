@@ -436,7 +436,7 @@ test('Operate beside the production page: Take and Out from the scenes reach bot
   // Desk's cues beside the pictures: a click previews one, and Take puts it on for both.
   await card(desk).getByTestId('mv-select').click();
   const beside = operate.getByTestId('operate-cues');
-  await expect(beside.getByTestId('dock-cue')).toHaveCount(2);
+  await expect(beside.getByTestId('dock-cue')).toHaveCount(3);
   const row = (cueId: string) => beside.locator(`[data-testid="dock-cue"][data-cue="${cueId}"]`);
   await row(other).getByTestId('dock-cue-select').click();
   await expect(operate.getByTestId('preview-what')).toHaveText('Second name');

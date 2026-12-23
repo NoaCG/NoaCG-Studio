@@ -312,7 +312,7 @@ import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import Operate from './Operate';
-import { sceneBeside } from '../../control/operate';
+import { rundownRuns, sceneBeside } from '../../control/operate';
 import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
@@ -988,6 +988,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const spaceMode = operate ? 'take' : chosenSpaceMode;
   /** Operate's picked scene, or the Program card. */
   const [operateSceneId, setOperateSceneId] = useState<string | null>(null);
+  const [operateJump, setOperateJump] = useState(0);
   /** Which cue the editor is pointed at: the one on PREVIEW (the default — edits air on Take),
    *  or the one already ON AIR on that layer, where ✎ Update pushes edits live (§2). */
   const [editTarget, setEditTarget] = useState<'preview' | 'air'>('preview');
@@ -5563,6 +5564,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         onSelect: (sceneId: string) => {
           if (operate) {
             setOperateSceneId(sceneId);
+            setOperateJump((n) => n + 1);
             const first = sceneBeside(show, cards, sceneId)?.cues[0];
             if (first) selectCue(first.id);
             return;
@@ -5785,13 +5787,19 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
         monitors={<PanelBoundary name="monitors">{monitors}</PanelBoundary>}
         scene={operateScene}
+        rundown={rundownRuns(show)}
+        jump={operateJump}
         cues={cues}
         cueOnAir={cueOnAirNow}
         takeRefusal={ownTakeRefusal}
         presses={dockPresses}
         onPress={pressBoundCue}
         selected={selectedCue?.id ?? null}
-        onSelect={selectCue}
+        onSelect={(cueId) => {
+          // A cue of another scene brings its own scene along, so the marked picture and PREVIEW agree.
+          if (!operateScene?.cues.some((c) => c.id === cueId)) setOperateSceneId(null);
+          selectCue(cueId);
+        }}
         ready={readyViews ?? undefined}
         onReady={sendSceneReadyNow}
         now={now}

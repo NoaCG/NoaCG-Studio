@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { sceneBeside } = await import('../src/control/operate.ts');
+const { rundownRuns, sceneBeside } = await import('../src/control/operate.ts');
 const { PROGRAM_CARD } = await import('../src/control/multiview.ts');
 
 const graphic = (name) => ({ id: `g-${name}`, name, template: {} });
@@ -45,4 +45,12 @@ test('the Program card shows the graphic cues no scene has, so every graphic has
 
 test('with no OBS scene, every graphic cue of the rundown', () => {
   assert.deepEqual(ids(sceneBeside(show, null, null)), ['anna', 'ben', 'score', 'bug']);
+});
+
+test('the rundown beside the pictures: every graphic cue in order, cut where the folder changes', () => {
+  const runs = (s) => rundownRuns(s).map((r) => [r.folder, r.cues.map((c) => c.id)]);
+  assert.deepEqual(runs(show), [['Desk', ['anna', 'ben']], ['Game', ['score']], [null, ['bug']]]);
+  // A folder split by a loose cue shows twice, in its real order; a folder that is gone names nothing.
+  const [anna, ben, score, bug] = show.cues;
+  assert.deepEqual(runs({ ...show, cues: [anna, bug, ben, { ...score, folderId: 'gone' }] }), [['Desk', ['anna']], [null, ['bug']], ['Desk', ['ben']], [null, ['score']]]);
 });

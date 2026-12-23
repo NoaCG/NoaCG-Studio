@@ -1,8 +1,8 @@
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { ShowCue } from '../../model/shows';
 import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
 import { liveArm, type ReadyView } from '../../control/sceneReady';
-import type { SceneBeside } from '../../control/operate';
+import type { RundownRun, SceneBeside } from '../../control/operate';
 import { obsWords } from '../../control/obsSceneRows';
 import BrandLogo from '../BrandLogo';
 import { DockCue, ReadyLine, useReadyPresses } from './LiveDock';
@@ -11,11 +11,11 @@ import './Operate.css';
 
 /**
  * OPERATE, `#/operate/<id>`: the production page drawn for running a show from its scenes. Every
- * scene's picture with its graphics' Outs on the left (./Multiview.tsx), PREVIEW and the shown scene's
- * cues on the right. Props only: the page hands it what it shows and its own verbs, so nothing here
+ * scene's picture with its graphics' Outs on the left (./Multiview.tsx), PREVIEW and the
+ * rundown on the right. Props only: the page hands it what it shows and its own verbs, so nothing here
  * decides what airs. Preparing the show stays on the production page.
  */
-export default function Operate({ name, published, connection, monitors, scene, cues, cueOnAir, takeRefusal, presses, onPress, selected, onSelect, ready, onReady, now, note, stillSending, onStopSending, onAllOut, allOutEnabled, clearing, productionHref }: {
+export default function Operate({ name, published, connection, monitors, scene, rundown, jump, cues, cueOnAir, takeRefusal, presses, onPress, selected, onSelect, ready, onReady, now, note, stillSending, onStopSending, onAllOut, allOutEnabled, clearing, productionHref }: {
   name: string;
   published: boolean;
   /** Why the page may not be showing what is on air, or null while it follows it. */
@@ -23,6 +23,9 @@ export default function Operate({ name, published, connection, monitors, scene, 
   /** The scenes and PREVIEW (./PlayoutMonitors.tsx), placed by this page's grid. */
   monitors: ReactNode;
   scene: SceneBeside | null;
+  rundown: readonly RundownRun[];
+  /** Counts the clicks on a picture. Only those bring its cues into view: nothing else moves a Take. */
+  jump: number;
   /** Every cue of the rundown: a press is followed whichever scene is on show. */
   cues: readonly ShowCue[];
   cueOnAir: (cue: ShowCue) => boolean;
@@ -52,6 +55,11 @@ export default function Operate({ name, published, connection, monitors, scene, 
       return cue ? cueOnAir(cue) : null;
     });
   });
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    list.current?.querySelector('[data-in-scene]')?.scrollIntoView({ block: 'start' });
+  }, [jump]);
+  const inScene = new Set(scene?.cues.map((c) => c.id));
   const view = scene ? ready?.get(scene.id) : undefined;
   const mark = scene?.obs === 'program' || scene?.obs === 'preview' ? scene.obs : null;
   return (
@@ -83,9 +91,14 @@ export default function Operate({ name, published, connection, monitors, scene, 
                 {scene.obs && <span className="operate-obs">{obsWords(scene.obs)}</span>}
               </div>
               {view && <ReadyLine view={view} armed={!!liveArm(arm, scene.id, view.key)} sending={readying.has(scene.id)} onPress={() => pressReady(scene.id, view)} />}
-              <div className="operate-cue-list">
-                {scene.cues.length === 0 && <p className="hint">No graphics here.</p>}
-                {scene.cues.map((cue) => {
+            </>
+          )}
+          <div ref={list} className="operate-cue-list" data-testid="operate-rundown">
+            {rundown.length === 0 && <p className="hint">No graphics in the rundown.</p>}
+            {rundown.map((run) => (
+              <div key={run.cues[0].id} className={run.folder ? 'operate-run operate-run--folder' : 'operate-run'} data-in-scene={run.cues.some((c) => inScene.has(c.id)) || undefined}>
+                {run.folder && <h3 title={run.folder}>{run.folder}</h3>}
+                {run.cues.map((cue) => {
                   const onAir = cueOnAir(cue);
                   return (
                     <DockCue
@@ -101,8 +114,8 @@ export default function Operate({ name, published, connection, monitors, scene, 
                   );
                 })}
               </div>
-            </>
-          )}
+            ))}
+          </div>
         </section>
       </main>
     </div>

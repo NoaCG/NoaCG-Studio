@@ -1049,7 +1049,7 @@ function overlap(a: { x: number; y: number; width: number; height: number }, b: 
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-test('OBS scenes: Operate shows every scene with its Outs, and the picked one\'s cues beside PREVIEW', async ({ page }) => {
+test('OBS scenes: Operate shows every scene with its Outs, and the rundown beside PREVIEW', async ({ page }) => {
   const id = await production(page, [], {
     graphics: [{ name: 'Score' }, { name: 'Hand' }],
     folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }, { labels: ['Score'], name: 'Desk', scene: true }],
@@ -1067,14 +1067,15 @@ test('OBS scenes: Operate shows every scene with its Outs, and the picked one\'s
   await expect(page.getByTestId('production-page')).toHaveCount(0);
   const beside = operate.getByTestId('operate-cues');
   await expect(operate.getByTestId('mv-card')).toHaveCount(3);
-  await expect(beside.getByTestId('dock-cue')).toHaveCount(1);
-  await expect(beside).toContainText('Gameplay');
+  await expect(beside.getByTestId('dock-cue')).toHaveCount(3);
+  await expect(beside.getByRole('heading', { level: 2 })).toHaveText('Gameplay');
   // The window itself never scrolls, so no press moves under the pointer.
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
 
   // Picking the Program card puts its cue beside the pictures and on PREVIEW; nothing airs by it.
   await operate.getByTestId('mv-card').nth(2).getByTestId('mv-select').click();
-  const row = beside.getByTestId('dock-cue');
+  const row = beside.getByTestId('dock-cue').filter({ hasText: 'Hand' });
+  await expect(row).toBeInViewport();
   await expect(row).toContainText('Hand');
   await expect(operate.getByTestId('preview-what')).toHaveText('Hand');
   await expect(operate.getByTestId('production-preview')).toBeVisible();
@@ -1095,6 +1096,10 @@ test('OBS scenes: Operate shows every scene with its Outs, and the picked one\'s
   await expect(row).toHaveAttribute('data-on', 'true');
   await card.getByTestId('mv-out').click();
   await expect(row).toHaveAttribute('data-on', 'false');
+  // A cue of another scene, picked in the rundown, brings its scene along.
+  await beside.getByTestId('dock-cue-select').filter({ hasText: 'Score' }).click();
+  await expect(operate.getByTestId('mv-card').nth(1)).toHaveAttribute('data-selected', 'true');
+  await expect(beside.getByRole('heading', { level: 2 })).toHaveText('Desk');
 });
 
 test('a multiview card names its scene on one line that nothing covers, and the cards fill the space (#3379)', async ({ page }) => {
