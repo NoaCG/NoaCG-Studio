@@ -24,6 +24,7 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
 import type { BridgeClient, BridgeTypeSummary, ControlButton, SpxTemplate } from './bridgeClient.js';
+import { mustBeInside } from './folderGuard.js';
 import { UsageError } from './output.js';
 import { readStandings, standingsProblem } from './standings.js';
 
@@ -107,6 +108,9 @@ export const BUSY_PLATE = [
 
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
+/** Does a `--background` name an image file, rather than a ground or a colour? */
+export const isImageFile = (spec: string): boolean => path.extname(spec.trim()).toLowerCase() in IMAGE_TYPES;
+
 /** The named grounds: `--background video|light|busy`, and the grounds `noacg coverage` shoots on. */
 export const GROUND_PLATES = { video: VIDEO_PLATE, light: LIGHT_PLATE, busy: BUSY_PLATE } as const;
 
@@ -129,6 +133,7 @@ export async function resolveBackground(spec: string | undefined, arg = TERMINAL
   if (Object.hasOwn(GROUND_PLATES, s)) return GROUND_PLATES[s as keyof typeof GROUND_PLATES];
   const type = IMAGE_TYPES[path.extname(s).toLowerCase()];
   if (type) {
+    await mustBeInside(s);
     const bytes = await fs.readFile(path.resolve(s)).catch(() => null);
     if (!bytes) throw new UsageError(`${arg}: no image at ${path.resolve(s)}.`);
     return `url("data:${type};base64,${bytes.toString('base64')}") center / cover no-repeat`;
@@ -330,6 +335,35 @@ export interface SequenceOptions extends ShotOptions {
   settleAt?: number;
 }
 
+/** What one op of a sequence did, and the frame once it had settled. */
+export interface Press {
+  /** The op, as `describeOp` writes it. */
+  op: string;
+  /** The machine's groups this op moved: from and to. */
+  moved: Array<{ group: string; from: string; to: string }>;
+  /** An event the graphic has no arrow for where it stands, so the press did nothing and what it
+   *  carried was dropped. Known only from a graphic that runs NoaCG's machine. */
+  refused: boolean;
+  /** The field values it changed: what a press carries, or an update. */
+  values: Array<{ key: string; from: string; to: string }>;
+  /** What the graphic's own code threw. */
+  threw: string[];
+  /** The settled frame is the one before it, pixel for pixel. An effect that plays and ends, such
+   *  as a flash, looks like this too. */
+  unchanged: boolean;
+  image: Uint8Array;
+}
+
+/** `shootPresses`: a frame after EVERY op instead of one after the last. */
+interface EachPress {
+  /** Filled as the run goes, so a run that dies keeps what came before. */
+  presses: Press[];
+  /** Given the frame before the Take: the ground alone. */
+  before?: Uint8Array;
+  /** Press nothing more after this time (`Date.now()`). */
+  until?: number;
+}
+
 export interface SequenceShot {
   sponsorStripProblem?: string | null;
   standingsProblem?: string | null;
@@ -455,10 +489,9 @@ export async function shootSequence(appOrigin: string, html: string, outPath: st
   }
 }
 
-async function runSequence(own: BenchContext, appOrigin: string, html: string, outPath: string | undefined, opts: SequenceOptions): Promise<SequenceShot> {
+/** Open the bare document on a clock only the run moves, with its fonts and load-time timers done. */
+async function openPaused(own: BenchContext, appOrigin: string, html: string, opts: ShotOptions): Promise<Page> {
   const page = await own.newPage();
-  const notes: string[] = [];
-  const unmoved: SequenceShot['unmoved'] = [];
   // The clock goes in, paused, before the document, so its timers, Date and frames are the
   // clock's and time moves only when the run moves it.
   await page.clock.install();
@@ -471,9 +504,117 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   ]);
   // A document is loaded a moment before anyone takes it: let its load-time timers run.
   await advance(page, 500);
+  return page;
+}
 
+/** The last frame before the shutter, where a paused clock drives no frames of its own. */
+const rasterPausedFrame = (page: Page) =>
+  rasterSettledFrame(page, async () => {
+    await page.evaluate(() => document.body.getBoundingClientRect());
+    await page.waitForTimeout(50);
+  });
+
+/** Do one op as the studio's renderer does it, and return what the graphic threw. `data` is what is
+ *  on air: an update and what a press carries are written into it, as every control surface does,
+ *  so the next press counts from it (two goals make 2). `carried` says the press carried values,
+ *  `answered` whether the machine had an arrow for it (null: this graphic cannot tell). */
+async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: Record<string, string>, buttons: ControlButton[]): Promise<{ threw: string[]; carried: boolean; answered: boolean | null }> {
+  let payload: Record<string, string> | undefined;
+  if (op.kind === 'set') data[op.key] = op.value;
+  if (op.kind === 'event') {
+    const button = buttons.find((b) => b.event === op.event);
+    payload = button ? eventPayload(button, (key) => data[key]) : undefined;
+    Object.assign(data, payload ?? {});
+  }
+  // Each call is caught, as the studio's own command channel catches it (composeDocument.ts),
+  // and what it threw is said: the frame then shows what air would show after the throw.
+  const { errors: threw, answered } = await page.evaluate(
+    ({ op, data, payload }) => {
+      const w = window as unknown as Record<string, ((...a: unknown[]) => unknown) | unknown>;
+      const errors: string[] = [];
+      let answered: boolean | null = null;
+      const call = (fn: string, ...args: unknown[]) => {
+        const f = w[fn];
+        try {
+          if (typeof f === 'function') f(...args);
+        } catch (e) {
+          errors.push(`${fn}() threw: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      };
+      if (op.kind === 'take') {
+        call('update', JSON.stringify(data));
+        call('play');
+      } else if (op.kind === 'set') call('update', JSON.stringify(data));
+      else if (op.kind === 'next') call('next');
+      else if (op.kind === 'out') call('stop');
+      else if (op.kind === 'event') {
+        // As the studio's renderer does: no event instant, so a clock reads the page's own time.
+        w.noacgEventAt = null;
+        // The machine fires an arrow through this one function, and only when it has one.
+        const fire = w.noacgFire;
+        if (typeof fire === 'function') {
+          answered = false;
+          w.noacgFire = (...args: unknown[]) => {
+            answered = true;
+            return fire(...args);
+          };
+        }
+        call('noacgDispatch', op.event, payload);
+        if (typeof fire === 'function') w.noacgFire = fire;
+      }
+      return { errors, answered };
+    },
+    { op, data, payload },
+  );
+  return { threw, carried: Boolean(payload), answered };
+}
+
+/** The ops with the Take they start from. */
+const fromTake = (ops: FrameOp[]): FrameOp[] => (ops[0]?.kind === 'take' ? ops : [{ kind: 'take' }, ...ops]);
+
+/** Drive the bare document through `ops` as `runSequence` does, and keep a settled frame and what
+ *  changed for every one of them. */
+async function runPresses(own: BenchContext, appOrigin: string, html: string, opts: SequenceOptions, run: EachPress): Promise<void> {
+  const page = await openPaused(own, appOrigin, html, opts);
   const data = { ...opts.data };
-  const ops: FrameOp[] = opts.ops[0]?.kind === 'take' ? opts.ops : [{ kind: 'take' }, ...opts.ops];
+  let groups: Record<string, string> = (await machineState(page))?.groups ?? {};
+  await rasterPausedFrame(page);
+  let image = await capture(page, undefined, opts);
+  run.before = image;
+  for (const op of fromTake(opts.ops)) {
+    if (run.until !== undefined && Date.now() > run.until) return;
+    const before = { ...data };
+    let threw: string[] = [];
+    let answered: boolean | null = null;
+    if (op.kind === 'wait') await advance(page, op.ms);
+    else {
+      ({ threw, answered } = await runOp(page, op, data, opts.buttons));
+      await advance(page, Math.max(STEP_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
+    }
+    await rasterPausedFrame(page);
+    const frame = await capture(page, undefined, opts);
+    const now = (await machineState(page))?.groups ?? {};
+    const refused = answered === false;
+    run.presses.push({
+      op: describeOp(op),
+      moved: Object.keys(now).filter((g) => now[g] !== groups[g]).map((g) => ({ group: g, from: groups[g] ?? '', to: now[g] })),
+      refused,
+      values: refused ? [] : Object.keys(data).filter((k) => data[k] !== before[k]).map((k) => ({ key: k, from: before[k] ?? '', to: data[k] })),
+      threw,
+      unchanged: Buffer.from(frame).equals(image),
+      image: frame,
+    });
+    groups = now;
+    image = frame;
+  }
+}
+
+async function runSequence(own: BenchContext, appOrigin: string, html: string, outPath: string | undefined, opts: SequenceOptions): Promise<SequenceShot> {
+  const page = await openPaused(own, appOrigin, html, opts);
+  const notes: string[] = [];
+  const unmoved: SequenceShot['unmoved'] = [];
+  const data = { ...opts.data };
+  const ops = fromTake(opts.ops);
   // At least a frame, even for --at 0: a dispatched event lands a frame later.
   const shutters = (list: number[]) => [...new Set(list.map((ms) => Math.max(ms, 20)))].sort((a, b) => a - b);
   let offsets = shutters(opts.offsets?.length ? opts.offsets : [opts.atMs ?? STEP_MS]);
@@ -486,44 +627,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       continue;
     }
     const before = op.kind === 'event' ? await machineState(page) : null;
-    let payload: Record<string, string> | undefined;
-    if (op.kind === 'set') data[op.key] = op.value;
-    if (op.kind === 'event') {
-      const button = opts.buttons.find((b) => b.event === op.event);
-      payload = button ? eventPayload(button, (key) => data[key]) : undefined;
-      // What the press moved is written back, as every control surface does, so the next
-      // press counts from it (two goals make 2).
-      Object.assign(data, payload ?? {});
-    }
-    // Each call is caught, as the studio's own command channel catches it (composeDocument.ts),
-    // and what it threw is said: the frame then shows what air would show after the throw.
-    const threw = await page.evaluate(
-      ({ op, data, payload }) => {
-        const w = window as unknown as Record<string, ((...a: unknown[]) => unknown) | unknown>;
-        const errors: string[] = [];
-        const call = (fn: string, ...args: unknown[]) => {
-          const f = w[fn];
-          try {
-            if (typeof f === 'function') f(...args);
-          } catch (e) {
-            errors.push(`${fn}() threw: ${e instanceof Error ? e.message : String(e)}`);
-          }
-        };
-        if (op.kind === 'take') {
-          call('update', JSON.stringify(data));
-          call('play');
-        } else if (op.kind === 'set') call('update', JSON.stringify(data));
-        else if (op.kind === 'next') call('next');
-        else if (op.kind === 'out') call('stop');
-        else if (op.kind === 'event') {
-          // As the studio's renderer does: no event instant, so a clock reads the page's own time.
-          w.noacgEventAt = null;
-          call('noacgDispatch', op.event, payload);
-        }
-        return errors;
-      },
-      { op, data, payload },
-    );
+    const { threw, carried } = await runOp(page, op, data, opts.buttons);
     for (const message of threw) notes.push(`${describeOp(op)}: ${message}`);
     const endsIn = opts.settleAt === undefined ? 0 : Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
     if (last && opts.settleAt !== undefined) {
@@ -531,7 +635,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       atMs = offsets[0];
     }
     await advance(page, last ? atMs : Math.max(STEP_MS, endsIn));
-    if (op.kind === 'event' && !payload) {
+    if (op.kind === 'event' && !carried) {
       const after = await machineState(page);
       if (before && after && JSON.stringify(before.groups) === JSON.stringify(after.groups)) {
         const where = Object.entries(after.groups).map(([g, s]) => `${g}=${s}`).join(', ');
@@ -549,10 +653,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       await advance(page, offsets[k] - at);
       at = offsets[k];
     }
-    await rasterSettledFrame(page, async () => {
-      await page.evaluate(() => document.body.getBoundingClientRect());
-      await page.waitForTimeout(50);
-    });
+    await rasterPausedFrame(page);
     strip.push({ atMs: at, image: await capture(page, k === offsets.length - 1 ? outPath : undefined, opts) });
   }
   const tickerLabels = opts.readTickerLabel ? await page.evaluate(visibleTickerLabels) : undefined;
@@ -686,7 +787,7 @@ function composeTiles(frames: Array<{ label: string; image: Uint8Array }>, size:
   const tiles = frames
     .map((f) => `<figure><div><img src="data:${mimeTypeOf(f.image)};base64,${Buffer.from(f.image).toString('base64')}"></div><figcaption>${escapeHtml(f.label)}</figcaption></figure>`)
     .join('');
-  const html = `<!doctype html><style>*{margin:0;box-sizing:border-box}body{background:#000;display:grid;grid-template-columns:repeat(${STRIP_COLUMNS},${tileW}px);width:${tileW * STRIP_COLUMNS}px}figure{width:${tileW}px;height:${tileH + label}px;border:1px solid #444}div{height:${tileH}px;overflow:hidden}img{display:block;width:${size.width * zoom}px;height:${size.height * zoom}px;margin:${-crop.y * zoom}px 0 0 ${-crop.x * zoom}px}figcaption{height:${label}px;font:600 20px/30px sans-serif;color:#fff;padding-left:8px}</style>${tiles}`;
+  const html = `<!doctype html><style>*{margin:0;box-sizing:border-box}body{background:#000;display:grid;grid-template-columns:repeat(${STRIP_COLUMNS},${tileW}px);width:${tileW * STRIP_COLUMNS}px}figure{width:${tileW}px;height:${tileH + label}px;border:1px solid #444}div{height:${tileH}px;overflow:hidden;background:#777}img{display:block;width:${size.width * zoom}px;height:${size.height * zoom}px;margin:${-crop.y * zoom}px 0 0 ${-crop.x * zoom}px}figcaption{height:${label}px;font:600 20px/30px sans-serif;color:#fff;padding-left:8px}</style>${tiles}`;
   return picturePage(html, { width: tileW * STRIP_COLUMNS, height: rows * (tileH + label) });
 }
 
@@ -751,8 +852,8 @@ async function drawnBox(ground: Uint8Array, frames: Uint8Array[]): Promise<Box |
         for (const src of frames) {
           const { data } = await pixels(src);
           for (let i = 0; i < data.length; i += 4) {
-            // 24 is above JPEG noise, as in changedShare.
-            if (Math.abs(data[i] - base.data[i]) <= 24 && Math.abs(data[i + 1] - base.data[i + 1]) <= 24 && Math.abs(data[i + 2] - base.data[i + 2]) <= 24) continue;
+            // 24 is above JPEG noise, as in changedShare. Alpha counts: a black plate on no ground is drawn.
+            if (Math.abs(data[i + 3] - base.data[i + 3]) <= 24 && Math.abs(data[i] - base.data[i]) <= 24 && Math.abs(data[i + 1] - base.data[i + 1]) <= 24 && Math.abs(data[i + 2] - base.data[i + 2]) <= 24) continue;
             const x = (i / 4) % base.width;
             const y = Math.floor(i / 4 / base.width);
             left = Math.min(left, x);
@@ -993,6 +1094,8 @@ export interface ValidateFrames {
   thumbnail?: Thumbnail;
   /** Declared states with no frame, and the caller's limit that left them so (`walkStates`). */
   unshot: string[];
+  /** The graphic's buttons that no state frame shows pressed: one that only moves a number, say. */
+  unpressed?: string[];
   stopped?: StateWalk['stopped'];
   /** Why shooting stopped part way, when it did. The frames shot before it are kept. */
   failure?: string;
@@ -1044,6 +1147,7 @@ export async function shootValidateFrames(
       out.frames.push({ name: f.name, image: f.image, state: { shows, via: f.via, reached: f.reached } });
     }
     out.unshot = walk.unshot;
+    out.unpressed = notPressed(inspection.buttons, walk.frames.flatMap((f) => f.via));
     out.stopped = walk.stopped;
     out.failure = walk.failure;
   } catch (e) {
@@ -1082,4 +1186,100 @@ export async function shootEvents(
     ops,
     buttons: inspection.buttons,
   });
+}
+
+// ── Every action, pressed ─────────────────────────────────────────────────────
+
+/** The declared events that are not among `ran`. */
+const notPressed = (buttons: ControlButton[], ran: string[]): string[] => buttons.map((b) => b.event).filter((e) => !ran.includes(e));
+
+/** The line that names buttons the state frames do not show, and how to see them. */
+export const describeUnpressed = (events: string[], remedy: string): string => `Buttons no frame above shows pressed: ${events.join(', ')}. ${remedy}`;
+
+/** The pressed ops on one picture: three across, three down, so each stays readable. */
+const PRESSES_PER_SHEET = 9;
+/** What each press adds to the longest a run without a caller's limit may take. */
+const PRESS_MS = 5000;
+/** A long value (a paragraph, a picture as a data URL) cut for a line or a caption. */
+const short = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
+
+export interface PressedShots {
+  presses: Press[];
+  /** The frames side by side, in order, `PRESSES_PER_SHEET` to a picture, all cropped alike. */
+  sheets: Uint8Array[];
+  /** Ops asked for and not done, and why: `time`, or what failed. */
+  notRun: string[];
+  stopped?: string;
+  /** The graphic's own actions that were not asked for. */
+  notAsked: string[];
+}
+
+/**
+ * Press everything in `events`, in order from one Take, and show what each press did: a frame, the
+ * machine's move, the values it changed. What was not pressed is always named: an op the time or a
+ * failure cut off, and every action of the graphic the caller left out.
+ */
+export async function shootPresses(
+  bridge: BridgeClient,
+  template: SpxTemplate,
+  opts: ShotOptions & { state: 'onair' | 'stress'; values: Record<string, string> | null; events: string[]; args: ArgNames; until?: number },
+): Promise<PressedShots> {
+  const inspection = await bridge.inspect({ template });
+  const asked = parseOps(opts.events, inspection.buttons, template.fields.map((f) => f.field), opts.args.event);
+  const size = { width: template.resolution.width, height: template.resolution.height };
+  const frame: SequenceOptions = {
+    ...opts,
+    ...size,
+    backgroundArg: opts.args.background,
+    data: { ...(await bridge.stateData(template, opts.state)), ...(opts.values ?? {}) },
+    ops: asked,
+    buttons: inspection.buttons,
+  };
+  const html = await bridge.compose(template, 'off');
+  const run: EachPress = { presses: [], until: opts.until };
+  let failure: string | undefined;
+  const own = await newBenchContext(await launchBrowser(), bridge.origin);
+  try {
+    const deadline = opts.until === undefined ? SEQUENCE_DEADLINE_MS + asked.length * PRESS_MS : Math.max(0, opts.until - Date.now()) + UNTIL_GRACE_MS;
+    await withTimeout(runPresses(own, bridge.origin, html, frame, run), deadline, 'pressing the actions', () => own.close());
+  } catch (e) {
+    if (e instanceof UsageError) throw e;
+    failure = e instanceof Error ? e.message : String(e);
+  } finally {
+    await own.close();
+  }
+  const ran = [...run.presses]; // a run that timed out may still be adding to its own list
+  const all = fromTake(asked).map(describeOp);
+  const notRun = all.slice(ran.length);
+  const sheets: Uint8Array[] = [];
+  if (ran.length && run.before) {
+    const crop = cropAround(await drawnBox(run.before, ran.map((p) => p.image)), size);
+    for (let i = 0; i < ran.length; i += PRESSES_PER_SHEET) {
+      sheets.push(await composeTiles(ran.slice(i, i + PRESSES_PER_SHEET).map((p, j) => ({ label: short(`${i + j + 1}. ${p.op}`, 44), image: p.image })), size, crop));
+    }
+  }
+  const steps = inspection.steps.count > 1 || inspection.steps.count === -1;
+  return {
+    presses: ran,
+    sheets,
+    notRun,
+    ...(notRun.length ? { stopped: failure ?? 'time' } : {}),
+    notAsked: [...notPressed(inspection.buttons, all), ...(steps && !all.includes('next') ? ['next'] : [])],
+  };
+}
+
+/** One line per press, then what was not pressed. */
+export function describePresses(shot: PressedShots, more: string): string[] {
+  const lines = shot.presses.map((p, i) => {
+    const did = [
+      ...p.moved.map((m) => `${m.group} ${m.from || 'off'} > ${m.to}`),
+      ...p.values.map((v) => `${v.key} ${JSON.stringify(short(v.from, 80))} > ${JSON.stringify(short(v.to, 80))}`),
+      ...p.threw,
+      ...(p.refused ? ['REFUSED, the graphic does not take this press where it stands'] : p.unchanged ? ['looks the same as before once settled'] : []),
+    ];
+    return `${i + 1}. ${short(p.op, 80)}${did.length ? `: ${did.join('; ')}` : ''}`;
+  });
+  if (shot.notRun.length) lines.push(`NOT TESTED, ${shot.stopped === 'time' ? 'the time for one answer ran out' : shot.stopped}: ${shot.notRun.map((op) => short(op, 80)).join(', ')}. ${more}`);
+  if (shot.notAsked.length) lines.push(`Not asked for, so not tested: ${shot.notAsked.join(', ')}.`);
+  return lines;
 }

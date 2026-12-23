@@ -1,0 +1,232 @@
+// `noacg mcp --root <dir>` and `--no-save`: a server held to one folder, and one that never sends.
+//
+// An MCP server runs outside the agent's own sandbox, so `--root` is the only thing between a path
+// the agent writes and the rest of the disk. Every verb that takes a path is tried here against
+// every way out of a folder (`..`, an absolute path, a link on the way, a link inside the package,
+// a link to nothing). All of it is offline: NOACG_URL is a closed port, so a refusal that names the
+// folder can only have come before the bridge. The last test makes a graphic with both options on
+// a live bridge, and skips itself when none answers.
+//
+// Run `npm run build` first - this drives the built `dist/`.
+
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { after, before, test } from 'node:test';
+
+import JSZip from 'jszip';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+import { mustBeInside, stayInside } from '../dist/folderGuard.js';
+import { unzipTo } from '../dist/workspace.js';
+
+const exec = promisify(execFile);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const cli = path.join(here, '..', 'dist', 'index.js');
+const fixture = path.join(here, 'fixtures', 'state-timer');
+
+/** A link to a folder: a junction on Windows, which needs no special rights. */
+const linkDir = (target, at) => fs.symlink(target, at, 'junction');
+
+let base; // holds the project and, beside it, what must stay out of reach
+let project;
+let outside;
+before(async () => {
+  base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-root-')));
+  project = path.join(base, 'show');
+  outside = path.join(base, 'show-private'); // begins with the project's name on purpose
+  await fs.cp(fixture, path.join(project, 'pkg'), { recursive: true });
+  await fs.cp(fixture, path.join(outside, 'pkg'), { recursive: true });
+  await fs.writeFile(path.join(outside, 'photo.png'), 'not yours');
+  // A way out on the path itself, and one inside a package.
+  await linkDir(outside, path.join(project, 'way-out'));
+  if (process.platform !== 'win32') await fs.symlink(path.join(outside, 'photo.png'), path.join(project, 'photo.png'));
+  await fs.cp(fixture, path.join(project, 'leaky'), { recursive: true });
+  await fs.rm(path.join(project, 'leaky', 'css'), { recursive: true });
+  await linkDir(path.join(outside, 'pkg', 'css'), path.join(project, 'leaky', 'css'));
+  // The same, one link further away: a shared folder in the project that itself leads out.
+  await fs.cp(fixture, path.join(project, 'leaky-far'), { recursive: true });
+  await fs.mkdir(path.join(project, 'shared'));
+  await linkDir(outside, path.join(project, 'shared', 'art'));
+  await linkDir(path.join(project, 'shared'), path.join(project, 'leaky-far', 'images'));
+  // A link whose target does not exist yet: a write through it would create the target.
+  await linkDir(path.join(outside, 'not-there'), path.join(project, 'nowhere'));
+});
+after(() => fs.rm(base, { recursive: true, force: true }));
+
+async function withServer(flags, fn, url = 'http://127.0.0.1:1', key = '') {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [cli, 'mcp', ...flags],
+    cwd: os.tmpdir(), // never the project: a relative path has to start at --root by itself
+    env: { ...process.env, NOACG_URL: url, NOACG_AGENT_KEY: key },
+    stderr: 'ignore',
+  });
+  const client = new Client({ name: 'noacg-cli-test', version: '0' });
+  await client.connect(transport);
+  try {
+    return await fn((args) => client.callTool({ name: 'noacg', arguments: args }), client);
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+}
+const said = (result) => result.content.map((c) => c.text ?? '').join('\n');
+const REFUSED = /the only folder this server works in/;
+
+/** Every argument that carries a path, on every verb that reads it. */
+const CALLS = {
+  'scaffold out': (p) => ({ command: 'scaffold', type: 'scoreboard', out: p }),
+  'validate path': (p) => ({ command: 'validate', path: p }),
+  'inspect path': (p) => ({ command: 'inspect', path: p }),
+  'screenshot path': (p) => ({ command: 'screenshot', path: p }),
+  'save path': (p) => ({ command: 'save', path: p }),
+  'save paths': (p) => ({ command: 'save', paths: ['pkg', p] }),
+  'pack paths': (p) => ({ command: 'pack', name: 'Show', paths: ['pkg', p], out: 'show.noacgpack.json' }),
+  'pack out': (p) => ({ command: 'pack', name: 'Show', paths: ['pkg'], out: p }),
+};
+const IMAGE_CALLS = {
+  'validate background': (p) => ({ command: 'validate', path: 'pkg', screenshots: true, background: p }),
+  'screenshot background': (p) => ({ command: 'screenshot', path: 'pkg', background: p }),
+};
+
+test('--root refuses every way out of the folder, for every argument that takes a path', async () => {
+  const waysOut = {
+    'up with ..': '../show-private/pkg',
+    'up from inside': 'pkg/../../show-private/pkg',
+    'an absolute path': path.join(outside, 'pkg'),
+    'through a link': 'way-out/pkg',
+    'through a link, not there yet': 'way-out/new/pkg',
+    'a link to nothing': 'nowhere',
+    'the folder above': '..',
+  };
+  await withServer(['--root', project], async (call) => {
+    for (const [argument, args] of Object.entries(CALLS)) {
+      for (const [how, p] of Object.entries(waysOut)) {
+        const result = await call(args(p));
+        assert.equal(result.isError, true, `${argument}, ${how}: went through`);
+        assert.match(said(result), REFUSED, `${argument}, ${how}: ${said(result)}`);
+      }
+    }
+    for (const [argument, args] of Object.entries(IMAGE_CALLS)) {
+      for (const p of ['../show-private/photo.png', path.join(outside, 'photo.png'), 'way-out/photo.png', 'way-out/photo.png ', ...(process.platform === 'win32' ? [] : ['photo.png', ' photo.png '])]) {
+        assert.match(said(await call(args(p))), REFUSED, `${argument}, ${p}`);
+      }
+    }
+  });
+  assert.deepEqual((await fs.readdir(outside)).sort(), ['photo.png', 'pkg'], 'something was written outside');
+});
+
+test('--root refuses a package that holds a link out of the folder, even one link further away', async () => {
+  await withServer(['--root', project], async (call) => {
+    for (const verb of ['validate', 'inspect', 'screenshot', 'save']) {
+      for (const pkg of ['leaky', 'leaky-far']) {
+        assert.match(said(await call({ command: verb, path: pkg })), REFUSED, `${verb} ${pkg}`);
+      }
+    }
+    assert.match(said(await call({ command: 'pack', name: 'Show', paths: ['leaky'], out: 'x.json' })), REFUSED);
+  });
+});
+
+test('--root lets every path inside through, relative ones starting at the folder', async () => {
+  await withServer(['--root', project], async (call) => {
+    for (const [argument, args] of Object.entries(CALLS)) {
+      for (const p of ['./pkg', path.join(project, 'pkg'), '..dots/new']) {
+        // What stops it next is the missing bridge, key or package, or the full folder: never the root.
+        const result = await call(args(p));
+        assert.equal(result.isError, true);
+        assert.doesNotMatch(said(result), REFUSED, `${argument} ${p}: ${said(result)}`);
+      }
+    }
+    assert.match(said(await call({ command: 'scaffold', type: 'scoreboard', out: 'pkg' })), /is not empty/, 'a relative path starts at the root');
+    // A colour or a named ground is not a path.
+    assert.doesNotMatch(said(await call({ command: 'screenshot', path: 'pkg', background: 'video' })), REFUSED);
+  });
+});
+
+test('a value that looks like a flag stays a value: a name cannot name a file to read', async () => {
+  await withServer(['--root', project], async (call) => {
+    const secret = path.join(outside, 'photo.png');
+    for (const key of ['name', 'palette', 'font', 'zone', 'design']) {
+      const text = said(await call({ command: 'scaffold', out: 'fresh', [key]: `--svg=${secret}` }));
+      assert.match(text, /scaffold needs --type/, `${key}: ${text}`);
+    }
+  });
+});
+
+test('a link made while a verb runs is still refused at the write', async () => {
+  await stayInside(project);
+  const zip = new JSZip();
+  zip.file('g/css/template.css', 'body{}');
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  const late = path.join(project, 'late');
+  await fs.mkdir(late);
+  await linkDir(path.join(outside, 'pkg', 'js'), path.join(late, 'css'));
+  // One more file, so the shared top folder is stripped to g/ and css/ is the link.
+  zip.file('g/a.html', '');
+  await assert.rejects(unzipTo(await zip.generateAsync({ type: 'uint8array' }), late), REFUSED);
+  await assert.rejects(unzipTo(bytes, path.join(outside, 'new')), REFUSED);
+  assert.ok(!(await fs.readdir(path.join(outside, 'pkg', 'js'))).includes('template.css'));
+  await mustBeInside(path.join(project, 'deep', 'and', 'new'));
+});
+
+test('--root needs one folder that exists, and a flag the server does not know is refused', async () => {
+  const start = (...flags) => exec(process.execPath, [cli, 'mcp', ...flags], { timeout: 10_000 }).then(() => 'started', (e) => `${e.code} ${e.stderr}`);
+  assert.match(await start('--root', path.join(base, 'missing')), /^2 .*no such folder/s);
+  assert.match(await start('--root', path.join(outside, 'photo.png')), /^2 .*no such folder/s);
+  assert.match(await start('--root'), /^2 .*--root needs one folder/s);
+  assert.match(await start('--root='), /^2 .*--root needs one folder/s);
+  assert.match(await start('--root', project, '--root', outside), /^2 .*--root needs one folder/s);
+  assert.match(await start('--rot', project), /^2 .*mcp does not take --rot/s);
+});
+
+test('--no-save offers no save verb or argument, and pack only writes its file, whatever key there is', async () => {
+  // The key is held, so only the option stands between this server and the account.
+  await withServer(['--no-save'], async (call, client) => {
+    const [tool] = (await client.listTools()).tools;
+    const { properties } = tool.inputSchema;
+    assert.deepEqual(properties.command.enum, ['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'pack']);
+    for (const gone of ['folder', 'production', 'replace', 'share']) assert.ok(!(gone in properties), `${gone} is still offered`);
+    assert.doesNotMatch(JSON.stringify(tool.inputSchema), /\bsave\b/, 'the schema still speaks of save');
+    assert.match(tool.description, /Cannot save to NoaCG/);
+    assert.equal((await call({ command: 'save', path: 'pkg' })).isError, true);
+    assert.match(said(await call({ command: 'pack', name: 'Show', paths: ['pkg'] })), /needs "out"/);
+  }, undefined, 'noacg_ak_held');
+});
+
+test('the tool says which folder it is held to', async () => {
+  await withServer(['--root', project], async (_call, client) => {
+    const [tool] = (await client.listTools()).tools;
+    assert.ok(tool.description.includes(`Works only inside ${project}`), tool.description);
+  });
+});
+
+// ------------------------------------------------------------------ live
+
+const liveUrl = process.env.NOACG_URL?.replace(/\/+$/, '');
+const live = await (async () => {
+  try {
+    if (liveUrl && (await fetch(`${liveUrl}/bridge`, { signal: AbortSignal.timeout(5000) })).ok) return false;
+  } catch {
+    /* no bridge */
+  }
+  return `no NoaCG bridge at NOACG_URL=${liveUrl ?? '(unset)'} - start a dev server and set NOACG_URL`;
+})();
+
+test('a graphic is made, checked and packed inside the folder with both options on', { skip: live }, async () => {
+  await withServer(['--root', project, '--no-save'], async (call) => {
+    const made = await call({ command: 'scaffold', type: 'scoreboard', design: 'neutral', name: '--Late', out: 'board' });
+    assert.notEqual(made.isError, true, said(made));
+    assert.match(said(made), /Scaffolded "--Late"/);
+    const checked = await call({ command: 'validate', path: 'board', bench: false });
+    assert.match(said(checked), /Regenerated the package in/);
+    const packed = await call({ command: 'pack', name: 'Show', paths: ['board'], out: 'out/show.noacgpack.json' });
+    assert.notEqual(packed.isError, true, said(packed));
+    assert.doesNotMatch(said(packed), /Sent/);
+    assert.equal(JSON.parse(await fs.readFile(path.join(project, 'out', 'show.noacgpack.json'), 'utf8')).graphics.length, 1);
+  }, liveUrl, 'noacg_ak_held');
+});

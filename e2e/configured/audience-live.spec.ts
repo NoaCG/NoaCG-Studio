@@ -3,6 +3,7 @@
 // covers: supabase/migrations/0111_audience_questions.sql
 // covers: supabase/migrations/0150_host_page.sql, supabase/migrations/0151_host_view_newest_fields.sql, supabase/migrations/0167_host_view_round.sql, supabase/migrations/0168_host_chosen_graphics.sql, src/components/home/ProductionHostWorkspace.tsx, src/control/hostGraphics.ts
 // covers: src/join/**, join.html, scripts/app-clean-url.mjs, src/control/joinLogo.ts
+// covers: supabase/migrations/0172_audience_upvotes_schema.sql, supabase/migrations/0173_audience_questions_and_upvotes.sql
 // covers: supabase/migrations/0112_join_logos.sql
 // covers: supabase/migrations/0113_audience_chat_votes.sql
 // covers: src/control/additivePublish.ts, src/control/publishNewGraphics.ts, src/components/home/usePublishNewGraphics.ts

@@ -10,13 +10,14 @@ while Claude Code is open.
 | Routine | Cadence | Task id | Reaches the owner |
 |---|---|---|---|
 | Morning brief | daily 07:00, before the wave is planned | `daily-morning-brief` | only when something needs him |
-| Delegation tooling update | daily 09:17 | `codex-update-check` | only when an update broke |
-| **Weekly owner session** | **Tuesdays 09:15** | `weekly-owner-session` | **every week - this is his gate** |
+| Delegation tooling update | Tuesdays, when switched on | `codex-update-check` | only when an update broke |
 | Competitor review | 1st of the month, 10:00 | `monthly-competitor-review` | monthly |
 | Quality / refactor review | 15th of the month, 10:00 | `monthly-quality-review` | monthly |
 
-These five Claude Code routines remain. The owner session is the one he attends. That is the shape
-to keep. The What's new update is no longer one of them (see "Every few days" below).
+These four Claude Code routines remain. The delegation tooling update runs only once the owner
+switches it on in the scheduler. Two former routines are now part of the ongoing work: the What's new
+update (see "Every few days" below) and, from 2026-12-29, the weekly owner session (see "Weekly - the
+owner's part of the Tuesday report").
 
 ## Product information after dashboard retirement
 
@@ -27,7 +28,7 @@ project, so it does not depend on an open Claude Code window or a surviving loca
 
 It covers new/existing users, activity, spend, failures, feedback and relevant new models for the
 NoaCG graphics harness. The existing Agent Harness Weekly concerns orchestration tooling and
-is a different report. The Claude owner session may reference the product brief rather than
+is a different report. The Tuesday report may reference the product brief rather than
 repeat its counts; the alignment and daily incident routines continue. Missing data is reported
 as missing. Weekly reporting does not promise immediate outage detection.
 
@@ -96,7 +97,10 @@ block, quoting the block with its evidence lines: a wave routing on a claim that
 is something this morning needs the owner or the orchestrator to know. With no such block it says
 nothing about it. The scheduled task was edited to say so on 2026-10-01 with the owner's approval.
 
-## Daily - delegation tooling
+## Weekly - delegation tooling
+
+Weekly on Tuesdays (owner, 2026-12-23), instead of daily at 09:17. The owner switches the task on by
+hand, so this page does not say whether it is running.
 
 `codex-update-check` upgrades the Codex CLI, the Codex plugin and the Antigravity `agy` CLI on
 sight, verifies each one, and rolls back automatically if verification fails. **It is the only
@@ -113,9 +117,9 @@ now unverified. It never re-probes and never edits that file: the freshness rule
 check REPORTS and nothing auto-upgrades.
 
 The cadence argument is the measurement. **The CLIs update daily and the observations were
-re-probed never** - the first full re-probe, on 2026-09-09, found five of eleven false. The weekly
-owner session already asks "which capability observation lapsed?", but weekly is up to seven
-upgrades behind, so the report belongs where the invalidation happens.
+re-probed never** - the first full re-probe, on 2026-09-09, found five of eleven false. The report
+belongs where the invalidation happens, so it comes with the upgrade itself. On a weekly cadence one
+run can cover several releases, and an upgrade made by hand between runs is reported at the next one.
 
 **`--landed` is not optional there.** Without it the report describes whatever commit the checkout
 sits on: measured the same day, this repo's orchestrator worktree was eight commits behind and
@@ -133,56 +137,36 @@ the ledger: a re-probe that failed on the installed build prints first as `FAILE
 held counts as backed, and the rest show their last re-probe. The morning brief now reads that block
 (see "Daily - the morning brief"); neither routine runs the re-probe itself.
 
-## Weekly - the owner session
+## Weekly - the owner's part of the Tuesday report
 
-`weekly-owner-session`, Tuesdays 09:15. It runs `.agent-workflows/orchestrator-week.md`, which is
-the canonical procedure, shared with the `/orchestrator-week` command and the Codex skill of the
-same name.
+From 2026-12-29 this is not a scheduled task. The scheduled task that did it, `weekly-owner-session`
+(Tuesdays 09:15), is retired. The project's morning report on Tuesdays carries the part that is still
+useful:
 
-**This is the only standing gate that needs the owner**, and it exists because of his ruling on
-2026-09-05: *"We need to have the agents aligned with my thoughts about NoaCG and we could have
-weekly alignment checks so we make sure that we have the same plan and vision. The rest we can
-automate."* The same ruling removed him from every technical and design question. So the session's
-first half is the alignment check - the week's plan in five minutes, and at most three questions.
+- **The week's plan**, in four or five sentences, the last one saying what is not being started.
+- **At most three questions about direction.**
+- **The owner's own requests that nobody has started.**
+- **Feedback counts.** Counts travel and words do not: `--count` never asks the database for the
+  message column, so what a person wrote stays behind the private operator access.
+- **Freshness**: what `docs/STACK_FRESHNESS.md` tracks and has aged. Nothing auto-upgrades.
+
+It leaves out alarms, failed checks and unfinished work, because the ongoing work follows those every
+day, and usage numbers, because the owner watches those directly.
 
 **The questions use the ask-test the repo already has, not a second one.** The invariant
-`root/question-owner-names-reason-own-text` gives a question to the owner five reasons - account,
-money, identity, harness, alignment - and this page owns `alignment` alone; the other four reach him
-when they arise and never wait for Tuesday. Narrowed to that reason the test reads: *would his
-answer change what we build or in which order, in a way no model can derive from the docs?* A
-technical question, a merge conflict, a "which first" the plan already answers, and anything of the
-form "is this okay?" all fail it and are decided by the strongest available model, recorded where he
-can revert them.
+`root/question-owner-names-reason-own-text` names when a question is the owner's. For this report the
+test reads: *would the answer change what we build or in which order, in a way no model can derive
+from the docs?* A technical question, a merge conflict, a "which first" the plan already answers, and
+anything of the form "is this okay?" all fail it and are decided without asking, recorded where
+the owner can revert them.
 
-**Unanswered is not a stop.** If he does not answer, the plan stands and the queue keeps working
-toward it. Nothing in NoaCG waits on this page. That is the property that makes "the rest we can
-automate" safe rather than merely optimistic.
+**Unanswered is not a stop.** Without an answer, the plan stands and the work goes on.
 
-**What he answers gets recorded, and not by remembering to.** An answer that stays in a chat window
-is a ruling the repository never learned. So when he answers, the session ends with one prompt for
-his next wave holding each question, his answer in his own words, and where it belongs. The wave
-records it: direction in `docs/GOALS.md`, a rule or a plan in its scoped doc, private context in
-`docs/private/`. No file holds the answers in between, and no script has to parse one.
+**Answers get recorded** by the ongoing work: direction in `docs/GOALS.md`, a rule or a plan
+in its scoped doc, private context in `docs/private/`.
 
-Feedback and freshness ride here too, and they used to be their own Monday routine. Feedback,
-because feedback once depended on visiting an inbox - the owner's ruling,
-2026-08-26: *"I will not remember to go to the admin page."* Counts travel and words do not:
-`--count` never asks the database for the message column, so what a person wrote stays behind the
-private operator access as a property of the query rather than of the printing. Freshness, because
-`docs/STACK_FRESHNESS.md` is time-driven and nothing else mentions it; it reports weekly and nothing
-auto-upgrades.
-
-**It also shows him the week** (owner, 2026-10-08): anything serious - red on `main`, a `P1` bug,
-an ask waiting three weeks, a routine missing from the scheduler - and at most three numbers about
-how the week went, each kept only because it suggests something he would do. Token totals and
-session counts usually do not, so they stay out. Fixing the machine itself is each wave's retro.
-
-**It writes no file** and prints only the owner-facing sections in chat, ending with one prompt for
-his next wave: his answers to record and at most three pieces of work the week turned up.
-
-Tuesday and not Monday, by his ruling (2026-09-03): his weekly allowance can be spent by Monday, and
-he reads the weekly percentage off his account page himself, so the routine never computes or asks
-for it.
+`.agent-workflows/orchestrator-week.md` stays as the procedure of the `/orchestrator-week` command,
+for a full session on demand.
 
 ## Monthly - competitor review
 
@@ -238,8 +222,8 @@ against the scheduler is worse than no table: it reads as a verified inventory.
   called it weekly while this file called it monthly. It had been running four times a month. Now
   `0 10 15 * *`, as documented.
 
-The check that catches this next time is cheap and belongs to the weekly owner session: list the
-scheduler, compare it to this table, and say which side is wrong.
+The check that catches this next time is cheap: list the scheduler on the owner's computer, compare it
+to this table, and say which side is wrong. `/orchestrator-week` includes it when run by hand.
 
 The three superseded tasks - `nightly-ci-morning-report`, `weekly-feedback-and-freshness`,
 `weekly-orchestrator-review` - are **disabled, not deleted**, and their descriptions say what

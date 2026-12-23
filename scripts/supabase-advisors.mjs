@@ -158,6 +158,9 @@ const ACCEPTED_CLASSES = {
     'same output_seen_at and writes only that page\'s own session row, each value checked against a ' +
     'fixed shape (else stored as unknown), at most 100 new rows a production a day. It reaches ' +
     'no page, topic or log and answers only ok, or null for an unknown slug. ' +
+    'control_output_scene (0171) takes the output slug and broadcasts where OBS has that scene link on ' +
+    'the production\'s own live topic, each value checked against a fixed shape; it writes no table ' +
+    'of ours, and says nothing a Presence entry on that topic (0068) could not. ' +
     'control_client_seen (0170) takes the control slug an operator page already holds and writes only ' +
     'that page\'s own rows in control_clients, each value checked against a fixed shape (else stored as ' +
     'unknown), at most 100 new rows a production a day. It reaches no page, topic or log and answers ' +
@@ -216,7 +219,12 @@ const ACCEPTED_CLASSES = {
     'join slug, checks the kill switch, refuses unless the production asks for nicknames, and inserts ' +
     'one submission under the guard trigger\'s caps. audience_quiz_points (0159) is a control-slug ' +
     'read like audience_votes_export: it answers only approved nicknames and their points, never a ' +
-    'device token, and stores nothing.',
+    'device token, and stores nothing. ' +
+    'audience_upvote (0173, questions and answers) is a phone door like audience_vote: it takes the ' +
+    'join slug, checks the kill switch, and stores one upvote per phone on an approved question of ' +
+    'that production\'s open round, under a burst cap. audience_set_upvotes and ' +
+    'audience_question_upvotes (0173) are the control-slug door of audience_go_live: one sets a ' +
+    'round\'s Upvotes switch, the other answers message ids and counts, never a device token.',
   authenticated_security_definer_function_executable:
     'Signed-in callers reaching the same control and entitlement helpers. The definer rights ' +
     'are what let a policy read a table the caller cannot. The community_pack_* functions (0079, ' +
@@ -227,6 +235,7 @@ const ACCEPTED_CLASSES = {
     'host_view_by_slug (0150) is the anon presenter-slug read of the same name, reached by a signed-in caller. ' +
     'host_set (0150) is the anon control-slug write of the same name, reached by a signed-in operator. ' +
     'control_output_checkin (0140) is the anon output-slug heartbeat of the same name, reached by a signed-in caller. ' +
+    'control_output_scene (0171) is the anon output-slug report of the same name, reached by a signed-in caller. ' +
     'control_client_seen (0170) is the anon control-slug report of the same name, reached by a signed-in operator. ' +
     'audience_operator_add (0095) and audience_operator_settle (0098) are the anon control-slug ' +
     'doors above, reached by a signed-in operator, and so is control_data_pause_by_slug (0100). ' +

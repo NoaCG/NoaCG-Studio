@@ -26,7 +26,7 @@ import { parseCssColor } from '../../../model/cssVars';
 import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
 import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, isHiddenNode, type SvgImportResult } from '../../../assets/svgImport';
-import { drawnStep, emTrim, lineSitsIn, roomAlignOf, roomsOf, stackSide, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
+import { drawnStep, emTrim, figureTurn, lineSitsIn, oneDigitMore, roomAlignOf, roomsOf, stackSide, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
 import { CREDITS_RENDERED, creditsPreview, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
@@ -867,7 +867,7 @@ interface FitParts {
   mirrorInsetY: number;
 }
 
-function fitParts(stage: HTMLElement, textId: string, holder: string | Element, said?: SaidAlign, setBox = false): FitParts | null {
+function fitParts(stage: HTMLElement, textId: string, holder: string | Element, said?: SaidAlign, setBox = false, skip?: (o: Element) => boolean): FitParts | null {
   const textEl = markerEl(stage, textId) as SVGGraphicsElement | null;
   const boxEl = (typeof holder === 'string' ? markerEl(stage, holder) : holder) as SVGGraphicsElement | null;
   if (!textEl?.getBBox || !textEl.getScreenCTM || !boxEl?.getBBox || !boxEl.getScreenCTM) return null;
@@ -884,7 +884,9 @@ function fitParts(stage: HTMLElement, textId: string, holder: string | Element, 
   const cx = own.x + own.width / 2;
   const cy = own.y + own.height / 2;
   const boxCx = box.x + box.width / 2;
-  const placed = Math.abs(cx - boxCx) <= box.width * SVG_ALIGN_TOL
+  // A figure standing wholly beside the middle was put beside it (the runtime's `beside`).
+  const beside = isSvgFigure(svgFitValueOf(textEl)) && (own.x > boxCx || own.x + own.width < boxCx);
+  const placed = !beside && Math.abs(cx - boxCx) <= box.width * SVG_ALIGN_TOL
     ? 'centred'
     : cx < boxCx ? 'left' : 'right';
   const shared = placed === 'centred' && startsWithAnother(textEl, boxEl, own);
@@ -894,8 +896,19 @@ function fitParts(stage: HTMLElement, textId: string, holder: string | Element, 
   const boxCy = band.top + bandH / 2;
   const anchorAttr = textEl.getAttribute('text-anchor');
   const stated = anchorAttr === 'middle' || anchorAttr === 'end' || anchorAttr === 'start' ? anchorAttr : null;
+  const word = { left: 'start', centred: 'middle', right: 'end' } as const;
+  // HELD OUTRIGHT, or only sat on (`svgFitPanel`'s loose test, `svgFitLoose`): a line hanging
+  // over its bar's edge counts text sitting on the bar the same way as furniture, and keeps the
+  // height it was drawn at.
+  const r = textEl.getBoundingClientRect();
+  const b = boxEl.getBoundingClientRect();
+  const trim = emTrim(textEl);
+  const loose = !setBox && !(b.left <= r.left + 1 && b.right >= r.right - 1 && b.top <= r.top + trim + 1 && b.bottom >= r.bottom - trim - 1
+    && b.width * b.height > r.width * r.height);
+  const drawnTo = stated ?? (shared ? 'start' : word[placed]);
+  const turn = stated ? null : figureTurn(textEl, boxEl, drawnTo, loose, skip);
   const align = {
-    h: (stated ? SVG_ALIGN_WORD[stated] : shared ? 'left' : placed) as
+    h: SVG_ALIGN_WORD[turn?.h ?? drawnTo] as
       'left' | 'centred' | 'right',
     v: (Math.abs(cy - boxCy) <= bandH * SVG_ALIGN_TOL ? 'middle' : cy < boxCy ? 'top' : 'bottom') as
       'top' | 'middle' | 'bottom',
@@ -906,21 +919,14 @@ function fitParts(stage: HTMLElement, textId: string, holder: string | Element, 
   // The block's own height stands in where the file styles the type some other way, which is the
   // runtime's own fallback.
   const type = parseFloat(getComputedStyle(textEl).fontSize) || own.height;
-  // HELD OUTRIGHT, or only sat on (`svgFitPanel`'s loose test, `svgFitLoose`): a line hanging
-  // over its bar's edge counts text sitting on the bar the same way as furniture, and keeps the
-  // height it was drawn at.
-  const r = textEl.getBoundingClientRect();
-  const b = boxEl.getBoundingClientRect();
-  const trim = emTrim(textEl);
-  const loose = !setBox && !(b.left <= r.left + 1 && b.right >= r.right - 1 && b.top <= r.top + trim + 1 && b.bottom >= r.bottom - trim - 1
-    && b.width * b.height > r.width * r.height);
   // How the runtime aligns it and where it grows from, the author's own answer included
   // (`svgAlignOf`), so the room drawn is the room that airs whatever the grid says.
-  const word = { left: 'start', centred: 'middle', right: 'end' } as const;
   const roomAlign = roomAlignOf({
     stated,
     placed: word[placed],
     shared,
+    turn: said?.h === drawnTo ? null : turn,
+    oneMore: oneDigitMore(textEl),
     placedV: align.v,
     own,
     box: { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height },
@@ -983,7 +989,7 @@ interface RoomOptions {
 function measureRooms(stage: HTMLElement, pairs: [string, string][], boundIds: string[], opts: RoomOptions, bareIds: string[] = []) {
   const parts = new Map<string, FitParts>();
   for (const [lineId, boxId] of pairs) {
-    const p = fitParts(stage, lineId, boxId, opts.said?.[lineId], opts.setBoxes?.has(lineId) ?? false);
+    const p = fitParts(stage, lineId, boxId, opts.said?.[lineId], opts.setBoxes?.has(lineId) ?? false, opts.skip);
     if (p) parts.set(lineId, p);
   }
   const bare: SVGGraphicsElement[] = [];
@@ -992,7 +998,7 @@ function measureRooms(stage: HTMLElement, pairs: [string, string][], boundIds: s
     const el = markerEl(stage, id);
     if (!el || !isFitLine(el)) continue;
     const round = panelOf(el, rounds, 0);
-    const p = round && fitParts(stage, id, round, opts.said?.[id]);
+    const p = round && fitParts(stage, id, round, opts.said?.[id], false, opts.skip);
     if (p && !p.line.align.loose) parts.set(id, p);
     else bare.push(el);
   }

@@ -198,6 +198,11 @@ jobs:
           # The list endpoint, not the combined one: it is documented as reverse chronological,
           # so element 0 is the CURRENT verdict. Vercel posts pending first and then the result,
           # and reading the wrong one of those would either alarm early or miss the refusal.
+          #
+          # "Waiting for checks to complete" is an acceptance: the deployment exists and is built,
+          # and Vercel holds it for `Main green`, which comes from this same run
+          # (docs/DEPLOYMENT.md, "Deploy on green"). Waiting for `success` as well would always
+          # use up the five minutes and never read a verdict.
           for i in $(seq 1 20); do
             # `|| true`: the step runs under `bash -e`, and a transient API failure must not be
             # reported as Vercel refusing the commit. No answer simply means keep waiting.
@@ -213,6 +218,12 @@ jobs:
                 ;;
               success)
                 echo "Vercel accepted $SHA."
+                exit 0
+                ;;
+            esac
+            case "$VERDICT" in
+              "pending Waiting for checks to complete "*)
+                echo "Vercel built $SHA and holds it until main's checks pass."
                 exit 0
                 ;;
             esac
@@ -1399,70 +1410,19 @@ jobs:
           cache: npm
       - uses: ./.github/actions/node-modules
       - uses: ./.github/actions/playwright-chromium
-      # As configured-suite.yml: two stacks when the plan gave this runner two bins of files.
-      - name: How many stacks this runner needs
-        id: lanes
-        env:
-          SHARD_SPECS: ${{ needs.plan.outputs.configuredShardSpecs }}
-          SHARD_INDEX: ${{ matrix.shardIndex }}
-          SHARD_TOTAL: ${{ matrix.shardTotal }}
-        run: node scripts/configured-lanes.mjs count
-      - uses: ./.github/actions/configured-stack
+      # The shard itself is configured-suite.yml's too. The outcome is read from the merged report in
+      # `configured-verdict`.
+      - uses: ./.github/actions/configured-shard
         with:
-          lane: '1'
-      - uses: ./.github/actions/configured-stack
-        if: ${{ steps.lanes.outputs.lanes == '2' }}
-        with:
-          lane: '2'
-      # This shard's files, one Playwright run per stack (scripts/configured-lanes.mjs); an empty list is
-      # refused (no filter is EVERY test). Each run's NOACG_E2E_EXPECTED_SPECS makes the run-integrity
-      # reporter fail a listed file that planned no test (ci05). The outcome is read from the merged report in `configured-verdict`.
-      - name: Configured E2E (selected)
-        id: suite
-        env:
-          SHARD_SPECS: ${{ needs.plan.outputs.configuredShardSpecs }}
-          SHARD_INDEX: ${{ matrix.shardIndex }}
-          SHARD_TOTAL: ${{ matrix.shardTotal }}
-          TMPDIR: ${{ runner.temp }}
-        # The config's run-integrity reporter is named again: a CLI --reporter replaces the config's list.
-        run: node scripts/configured-lanes.mjs run --global-timeout=1500000 --reporter=list,blob,./scripts/e2e-run-integrity.mjs
-      - name: Supabase container logs (on failure)
-        if: ${{ failure() || steps.suite.outputs.exit != '0' }}
-        run: |
-          for c in $(docker ps -a --filter 'name=supabase_' --format '{{.Names}}'); do
-            echo "===== $c ====="
-            docker logs --tail 60 "$c" 2>&1 || true
-          done
-      # As the offline shards check: a spec that writes into the repository fails here.
-      - name: Tests left the tree clean
-        run: |
-          DIRTY="$(git status --porcelain --untracked-files=all)"
-          if [ -n "$DIRTY" ]; then
-            echo "::error title=E2E wrote into the repository::A configured spec in this shard changed or created files git does not ignore. Write test output to testInfo.outputPath() instead."
-            echo "$DIRTY"
-            exit 1
-          fi
+          shard-specs: ${{ needs.plan.outputs.configuredShardSpecs }}
+          shard-index: ${{ matrix.shardIndex }}
+          shard-total: ${{ matrix.shardTotal }}
+          artifact: configured-selected
       # After a failure or a cancellation too: stop this job's stack and prove nothing is left of it
       # (no container, volume, network or process of it, no port of its block held). cf04.
       - name: Take the local stack down and prove it gone
         if: always()
         run: '[ ! -f scripts/configured-stack.mjs ] || node scripts/configured-stack.mjs down'
-      - name: Upload shard report
-        uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: configured-selected-blob-${{ matrix.shardIndex }}
-          path: blob-report/
-          retention-days: 14
-          if-no-files-found: ignore
-      - name: Upload failure evidence
-        uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: configured-selected-results-${{ matrix.shardIndex }}
-          path: test-results/
-          retention-days: 14
-          if-no-files-found: ignore
 
   # The selected configured VERDICT: every shard's report merged and judged against the manifest,
   # exactly (scripts/configured-verdict.mjs `--manifest`): the selected specs, every test a
@@ -1484,42 +1444,22 @@ jobs:
           node-version: 24
           cache: npm
       - uses: ./.github/actions/node-modules
-      - uses: actions/download-artifact@v4
-        with:
-          path: all-blob-reports
-          pattern: configured-selected-blob-*
-          merge-multiple: true
-      - name: Merge the shard reports and list the selected tests
+      - name: Merge the shard reports
         id: merge
+        uses: ./.github/actions/configured-merge
+        with:
+          shard-specs: ${{ needs.plan.outputs.configuredShardSpecs }}
+          artifact: configured-selected
+      - name: List the selected tests
         env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: configured-report.json
-          SHARD_SPECS: ${{ needs.plan.outputs.configuredShardSpecs }}
           SELECTED: ${{ needs.plan.outputs.configuredSpecs }}
         run: |
-          missing="$(node --input-type=module -e '
-            import { existsSync, readdirSync } from "node:fs";
-            import { missingShards } from "./scripts/nightly-triage.mjs";
-            const names = existsSync("all-blob-reports") ? readdirSync("all-blob-reports") : [];
-            // One report per bin of files, so per stack rather than per runner.
-            console.log(missingShards(names, JSON.parse(process.env.SHARD_SPECS || "[]").length).join(" "));
-          ')"
-          if [ -n "$missing" ]; then
-            echo "::error title=A shard sent no report::Shard(s) ${missing} uploaded no blob report, so their tests are not in this verdict."
-            echo "missing=${missing}" >> "$GITHUB_OUTPUT"
-          fi
-          if ls all-blob-reports/*.zip > /dev/null 2>&1; then
-            npx --no-install playwright merge-reports --reporter=json all-blob-reports
-          else
-            echo "::error title=No shard reported::No shard uploaded a blob report."
-          fi
           # The manifest's cases: every test the selected files hold under the same config, listed
           # from this checkout. The run must report exactly these.
           FILTERS="$(node --input-type=module -e '
             import { specFilterArg } from "./scripts/e2e-affected.mjs";
             console.log(process.argv.slice(1).map(specFilterArg).join(" "));
           ' $SELECTED)"
-          # Its own JSON file: the step's PLAYWRIGHT_JSON_OUTPUT_NAME would otherwise send the listing
-          # over the merged report.
           CI=1 PLAYWRIGHT_JSON_OUTPUT_NAME=configured-manifest.json \
             npx --no-install playwright test -c playwright.live.config.ts --list --reporter=json $FILTERS > /dev/null
           [ -s configured-manifest.json ] || echo "::error title=No selected manifest::Listing the selected files wrote no configured-manifest.json."

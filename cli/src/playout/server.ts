@@ -150,17 +150,25 @@ export interface BridgeOptions {
 
 const MAX_BODY_BYTES = 64_000;
 
-function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+/** Exported for its test. */
+export function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     let raw = '';
+    let refused = false;
     // A letter can be cut between two chunks: the request's own decoder holds its first bytes until
     // the rest arrives, where decoding each chunk alone put replacement characters on air (#3982).
     req.setEncoding('utf8');
     req.on('data', (c: string) => {
+      // The rest is read and dropped, not cut off: the sender still gets its answer.
+      if (refused) return;
       raw += c;
-      if (raw.length > MAX_BODY_BYTES) reject(new UsageError('Request body too large.'));
+      if (raw.length <= MAX_BODY_BYTES) return;
+      refused = true;
+      raw = '';
+      reject(new UsageError('Request body too large.'));
     });
     req.on('end', () => {
+      if (refused) return;
       if (!raw.trim()) return resolve({});
       try {
         const parsed: unknown = JSON.parse(raw);

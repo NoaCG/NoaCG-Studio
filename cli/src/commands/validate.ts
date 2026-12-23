@@ -18,7 +18,7 @@ import { BridgeClient, type BridgeValidation, type NormalizeResult, type SpxTemp
 import { sourceDigest } from '../digest.js';
 import { ografBench } from '../ografBench.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { describeShotFailure, describeUnreached, resolveBackground, shootValidateFrames, type Thumbnail } from '../screenshot.js';
+import { describeShotFailure, describeUnpressed, describeUnreached, resolveBackground, shootValidateFrames, type Thumbnail } from '../screenshot.js';
 import { markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo } from '../workspace.js';
 import { readRundown, rundownProblem, type RundownInput } from '../rundown.js';
 
@@ -227,6 +227,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       report.screenshots = shots;
       report.stateFrames = stateFrames;
       if (shot.unshot.length) report.unshotStates = shot.unshot;
+      if (shot.unpressed?.length) report.unpressedEvents = shot.unpressed;
       if (shot.failure) report.screenshotsFailed = shot.failure;
     }
 
@@ -245,6 +246,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     if (report.screenshots) out.say(`Screenshots: ${Object.values(report.screenshots as Record<string, string>).join(', ')}`);
     if (stateLines.length) out.say(['States the events reach, one frame each:', ...stateLines].join('\n'));
     if (report.unshotStates && !shotFailure) out.say(describeUnreached(report.unshotStates as string[], 'Shoot one with `noacg screenshot --event ...`.'));
+    if (report.unpressedEvents) out.say(describeUnpressed(report.unpressedEvents as string[], 'Press them with `noacg screenshot --event ... --screenshots <dir>`.'));
     if (shotFailure) out.say(describeShotFailure(shotFailure, (report.unshotStates as string[] | undefined) ?? []));
     if (isDirectory) {
       // After an edit the generated half always predates the sources: that is what regenerating

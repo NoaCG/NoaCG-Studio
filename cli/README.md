@@ -114,10 +114,11 @@ npx @noacg/cli save ./football-scoreboard
 | `validate <dir\|zip> [--no-bench] [--no-house-contract] [--screenshots <dir>]` | The static gate + the live runtime bench, every finding as a teaching line, readiness rows, how much text each line takes, optional off/on-air/stress frames - and the package's generated half regenerated from the sources. Third-party OGraf packages: manifest conformance + a host-driven lifecycle check. |
 | `inspect <dir\|zip>` | The operator surface NoaCG derives from the graphic's own contract (inputs, buttons, steps). |
 | `screenshot <dir\|zip> --state off\|onair\|stress --out <png>` | One transparent frame. |
-| `preview <dir> [--open] [--port N] [--foreground]` | The graphic playing on a local page with its own control panel beside it, following every edit to the folder. Prints the address and returns; `--open` also opens it in your browser. No account and no network. The Tune tab has a slider or colour picker for each value in the stylesheet's `:root` block, for where the graphic sits and for the motion speed; a change shows at once and is written to the file when you let go, with Undo. Click any part of the graphic to select it, then tell your agent what to change: `noacg preview status <dir>` tells the agent what you selected and what you tuned. A second run for the same folder prints the same address. It stops with `preview stop <dir>`, or by itself after 30 minutes with no page open. |
+| `screenshot <dir\|zip> --event <op>... --screenshots <dir>` | Press several actions in order and get a frame after each, side by side in `presses.jpg` and one by one, with what each press moved. It names a press the graphic refused and every action of the graphic you did not press. |
+| `preview <dir>... [--open] [--port N] [--foreground]` | The graphic playing on a local page with its own control panel beside it, following every edit to the folder. Several folders share one page, side by side or on top of each other, named back to front. Prints the address and returns; `--open` also opens it in your browser. No account and no network. The Tune tab has a slider or colour picker for each value in the stylesheet's `:root` block, for where the graphic sits and for the motion speed; a change shows at once and is written to the file when you let go, with Undo. Click any part of the graphic to select it, then tell your agent what to change: `noacg preview status <dir>` tells the agent what you selected and what you tuned. A second run for the same folder prints the same address. It stops with `preview stop <dir>`, or by itself after 30 minutes with no page open. |
 | `pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...` | Several graphics as ONE package - layers plus an optional rundown of cues. With one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`) makes a cue per row. `--save` validates them and sends the package to your NoaCG Home, where it waits on Home → Productions with an Install button that creates the production; `--out` writes it as a file for the Import a package card. With `--save`, `--share --license cc-by-4.0 --shown-as S --description D` also sends it for review to Community packs, without cues, when you want it shared. |
 | `docs [topic]` | The skill's reference texts. |
-| `mcp` | The same verbs as an MCP server over stdio. |
+| `mcp [--root <dir>] [--no-save]` | The same verbs as an MCP server over stdio, held to one folder and without `save` if you ask for it ([MCP](#mcp)). |
 | `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The key can only create graphics in your library; revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
 | `logout [--local]` / `whoami` | Revoke + forget this machine's key / show which key is held and whether it is still valid. |
 | `save <dir\|zip>... [--name N] [--folder F] [--no-bench]` | Validate (gate + bench), refuse on errors, then put the graphics in your NoaCG library in one delivery and print each `#/graphic/<id>` link. All of them arrive or none; running the same command again after an interruption resumes it and never saves a second copy. Save = the library, never a production. |
@@ -156,6 +157,15 @@ terminal's grammar: `command` is the verb (`types`, `scaffold`, `validate`, `ins
 verb's flags, so `{ "command": "validate", "path": "./my-graphic", "screenshots": true }` returns
 the frames as images. The skill's references are also resources (`noacg://docs/<topic>`). The
 `noacg-graphic` skill ships under `skill/`.
+
+An MCP server runs outside the sandbox your agent has for its own commands, so by default it can
+read and write packages wherever your account can. Two options narrow that:
+
+- `noacg mcp --root <dir>` works in that folder only. A path that leaves it, by `..`, by an absolute
+  path or through a link, is refused, and a relative path starts there. It guards against a path
+  that leads out, not against another program on your computer that swaps files while it works.
+- `noacg mcp --no-save` leaves out `save` and sends nothing to your NoaCG, also when this computer is
+  logged in. `pack` still writes its file, and you put it in NoaCG yourself.
 
 One tool rather than seven because an MCP client puts every tool's schema into the model's
 context in every session where the server is configured, whether or not that session is about

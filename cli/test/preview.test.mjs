@@ -951,10 +951,22 @@ test('status tells what the page saw and what was tuned since the last read, to 
   assert.deepEqual([odd.selected, odd.onAir, odd.state, odd.fields], [null, null, null, null]);
   assert.equal((await fetch(`${running.url}seen`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
   assert.equal((await post('seen', JSON.stringify({ selected: null, live: {}, pad: 'x'.repeat(20000) }))).status, 400);
+  // A letter cut between two pieces of a request arrives whole.
+  const name = 'Häkkinen 日本 🎉';
+  const said = Buffer.from(JSON.stringify({ page: 'a', acted: false, selected: null, live: { onAir: true, state: null, fields: { f0: name } } }));
+  for (const cut of [...said.keys()].filter((i) => (said[i] & 0xc0) === 0x80)) {
+    await new Promise((resolve, reject) => {
+      const req = http.request(`${running.url}seen`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-noacg-tune-token': token, 'content-length': said.length } }, (res) => res.resume().on('end', resolve));
+      req.on('error', reject);
+      req.setNoDelay(true);
+      req.write(said.subarray(0, cut), () => setTimeout(() => req.end(said.subarray(cut)), 20));
+    });
+    assert.equal((await status()).fields.f0, name, `cut at byte ${cut}`);
+  }
 
   // The selection is drawn again by a page that loads later.
   await post('seen', seen);
-  assert.match(await (await fetch(running.url)).text(), /"selected":"#f0"/);
+  assert.match(await (await fetch(running.url)).text(), /"selected":\{"at":0,"selector":"#f0"\}/);
 
   // The page closed: the selection is kept for the next one, what the graphic showed is not now.
   page.abort();
@@ -1540,5 +1552,261 @@ test('in a browser: the position pair moves the graphic the way its anchor says,
     await until(async () => (await where()).x === start.x, 'undo did not move it back right');
   } finally {
     await page.close();
+  }
+});
+
+// ── Several graphics in one preview ───────────────────────────────────────────
+
+/** Three packages made from one name, as an agent's set often is: they share a title AND the name
+ *  of the channel their panels speak on. Each stands somewhere else in the frame. */
+async function writeSet() {
+  const dirs = [];
+  for (const [i, name] of ['back', 'middle', 'front'].entries()) {
+    const dir = path.join(path.dirname(await writePackage()), 'mini');
+    const to = path.join(path.dirname(dir), name);
+    await fs.rename(dir, to);
+    await fs.writeFile(path.join(to, 'css', 'template.css'), CSS.replace('left: 80px; bottom: 80px', `left: ${80 + i * 40}px; bottom: ${80 + i * 20}px`));
+    dirs.push(to);
+  }
+  return dirs;
+}
+
+/** The first of `count` free ports in a row, below the range the system hands out for port 0: the
+ *  other test files take those all the time, and a preview whose next port is taken uses another. */
+async function freeBlock(count) {
+  const free = (port) =>
+    new Promise((resolve) => {
+      const probe = http.createServer().once('error', () => resolve(false));
+      probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+    });
+  for (let first = 21_000; first < 22_000; first += count) {
+    const ports = Array.from({ length: count }, (_, i) => first + i);
+    if ((await Promise.all(ports.map(free))).every(Boolean)) return first;
+  }
+  throw new Error(`no ${count} free ports in a row`);
+}
+
+test('several graphics share one page, each on an origin of its own, and a change names the one it is about', async () => {
+  const dirs = await writeSet();
+  const running = await preview(dirs);
+  const res = await fetch(running.url);
+  const html = await res.text();
+  assert.equal(new Set(running.contentUrls).size, 3);
+  for (const url of running.contentUrls) {
+    assert.ok(html.includes(`src="${url}mini.html"`), url);
+    assert.ok(res.headers.get('content-security-policy').includes(url.replace(/\/$/, '')), 'the page may frame it');
+    assert.ok((await fetch(`${url}css/template.css`)).headers.get('content-security-policy').includes("connect-src 'self'"));
+  }
+  assert.ok(html.includes('Mini strap (middle)'), 'graphics of one title are told apart by their folders');
+
+  let wait = nextChange(running.url);
+  await wait.listening;
+  await fs.appendFile(path.join(dirs[1], 'css', 'template.css'), '\n/* edit */\n');
+  assert.deepEqual(await wait.change, { graphic: true, panel: false, edited: false, page: false, tuned: false, at: 1 });
+  // A new size comes with what the page needs to put that one graphic in place.
+  wait = nextChange(running.url);
+  await wait.listening;
+  await fs.writeFile(path.join(dirs[2], 'mini.html'), GRAPHIC.replace('width=1280;height=720', 'width=1920;height=1080'));
+  const sized = await wait.change;
+  assert.deepEqual([sized.at, sized.page, sized.is.width, sized.is.height], [2, true, 1920, 1080]);
+
+  // A tuned value goes to the files of the graphic it names, and undo is that graphic's own.
+  const { post } = await tuneAccess(running);
+  const css = (i) => fs.readFile(path.join(dirs[i], 'css', 'template.css'), 'utf8');
+  assert.equal((await post('tune?at=1', { name: 'gap', value: '30px' })).status, 200);
+  assert.deepEqual([(await css(0)).includes('--gap: 12px'), (await css(1)).includes('--gap: 30px'), (await css(2)).includes('--gap: 12px')], [true, true, true]);
+  assert.equal((await post('tune/undo?at=2', {})).status, 400, 'nothing was tuned in that one');
+  for (const at of ['3', '-1', 'x', '']) assert.equal((await post(`tune?at=${at}`, { name: 'gap', value: '31px' })).status, 400, `at=${at}`);
+
+  // One selection for the whole preview, reported on the graphic it is in.
+  const seen = (selector) => ({ page: 'a', acted: true, selected: { selector, tag: 'span', text: 'x' }, live: { onAir: true, state: null, fields: {} } });
+  await post('seen?at=0', seen('#f0'));
+  await post('seen?at=1', seen('#f0'));
+  const status = await previewStatus(running.record);
+  assert.deepEqual(status.graphics.map((g) => [g.dir, g.selected?.selector ?? null, g.tuned.length]), [[dirs[0], null, 0], [dirs[1], '#f0', 1], [dirs[2], null, 0]]);
+
+  // One folder going away leaves the others on show, and one made again is followed again.
+  await fs.rename(dirs[0], `${dirs[0]}-old`);
+  assert.equal((await fetch(`${running.url}hello`)).status, 200);
+  wait = nextChange(running.url);
+  await wait.listening;
+  await fs.cp(`${dirs[0]}-old`, dirs[0], { recursive: true });
+  const back = await wait.change;
+  assert.deepEqual([back.at, back.graphic, back.panel], [0, true, true]);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  wait = nextChange(running.url);
+  await wait.listening;
+  await fs.appendFile(path.join(dirs[0], 'css', 'template.css'), '\n/* new folder */\n');
+  assert.deepEqual([(await wait.change).at], [0]);
+
+  // Stopped and started in another order, each graphic keeps its address: its panel's values are there.
+  const port = await freeBlock(1 + dirs.length);
+  const there = await preview(dirs, { port });
+  await there.close();
+  const turned = await preview([...dirs].reverse(), { port });
+  assert.deepEqual([...turned.contentUrls].reverse(), there.contentUrls);
+});
+
+test('the command shows several folders, finds them again in any order, and restacks them at the same address', async () => {
+  const dirs = await writeSet();
+  const config = await tempDir('noacg-preview-config-');
+  const env = { ...process.env, APPDATA: config, XDG_CONFIG_HOME: config, HOME: config, USERPROFILE: config };
+  const noacg = async (...args) => JSON.parse((await run(process.execPath, [CLI, ...args, '--json'], { env })).stdout);
+  const first = await noacg('preview', ...dirs, '--port', '0');
+  try {
+    assert.deepEqual([first.ok, first.reused, first.dirs], [true, false, dirs]);
+    const again = await noacg('preview', ...dirs);
+    assert.deepEqual([again.url, again.reused, again.pid], [first.url, true, first.pid]);
+    const turned = [...dirs].reverse();
+    assert.deepEqual((await noacg('preview', 'status', ...turned)).graphics.map((g) => g.dir), dirs);
+    const restacked = await noacg('preview', ...turned);
+    assert.deepEqual([restacked.url, restacked.pid, restacked.dirs], [first.url, first.pid, turned]);
+    assert.deepEqual((await noacg('preview', 'status', ...dirs)).graphics.map((g) => g.dir), turned);
+    const text = await run(process.execPath, [CLI, 'preview', 'status', ...dirs], { env });
+    assert.match(text.stdout, /Mini strap \(.*back\)\nSelected: nothing/);
+    const twice = await run(process.execPath, [CLI, 'preview', dirs[0], dirs[0], '--json'], { env }).catch((e) => e);
+    assert.match(JSON.parse(twice.stdout).error, /named twice/);
+    // A folder read as a flag's value would leave that graphic out without a word.
+    const swallowed = await run(process.execPath, [CLI, 'preview', '--open', ...dirs, '--json'], { env }).catch((e) => e);
+    assert.match(JSON.parse(swallowed.stdout).error, /Put --open after the folders/);
+    // One folder of a set on show: the answer names the preview that has it.
+    const part = await run(process.execPath, [CLI, 'preview', 'status', dirs[1], '--json'], { env }).catch((e) => e);
+    assert.deepEqual(JSON.parse(part.stdout).also, [first.url]);
+    // A graphic that was removed does not keep the preview from being read or stopped.
+    await fs.rm(dirs[0], { recursive: true });
+    assert.equal((await noacg('preview', 'status', ...dirs)).ok, true);
+  } finally {
+    assert.equal((await noacg('preview', 'stop', ...dirs)).stopped, true);
+  }
+});
+
+test('in a browser: three graphics play side by side and in layers, and an edit to one reloads only that one', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const dirs = await writeSet();
+  await fs.rm(path.join(dirs[2], 'controlpanel.html'));
+  const running = await preview(dirs);
+  const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
+  try {
+    await page.goto(running.url);
+    const suffix = (i) => (i ? `-${i}` : '');
+    const graphic = (i) => page.frameLocator(`#graphic${suffix(i)}`);
+    const panel = (i) => page.frameLocator(`#panel${suffix(i)}`);
+    const onAir = (i) => graphic(i).locator('body').getAttribute('data-state');
+    const box = (i) => page.locator(`#holder${suffix(i)}`).boundingBox();
+    const pick = (i) => page.locator(`[data-pick="${i}"]`).click();
+
+    // Side by side: no two overlap, and each is in the stage.
+    const boxes = [await box(0), await box(1), await box(2)];
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, 'two graphics overlap');
+
+    // Play in one graphic's panel plays that one alone, although all three speak on one channel name.
+    await panel(0).locator('#name').fill('Back');
+    await panel(0).locator('#play').click();
+    await graphic(0).locator('body[data-state="on"]').waitFor();
+    assert.equal(await onAir(1), null);
+    await pick(1);
+    await panel(1).locator('#name').fill('Middle');
+    await panel(1).locator('#play').click();
+    await graphic(1).locator('body[data-state="on"]').waitFor();
+    assert.equal(await graphic(0).locator('#f0').textContent(), 'Back');
+
+    // Layers: one place for all, and the last one named is in front.
+    for (const i of [0, 1, 2]) await graphic(i).locator('body').evaluate(() => (window.stillHere = true));
+    await page.locator('[data-view="layers"]').click();
+    assert.deepEqual([await box(1), await box(2)], [await box(0), await box(0)]);
+    const front = await page.evaluate(() => {
+      for (const holder of document.querySelectorAll('.holder')) holder.style.pointerEvents = 'auto';
+      const r = document.getElementById('holder').getBoundingClientRect();
+      const id = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).filter((e) => e.tagName === 'IFRAME').map((e) => e.id);
+      for (const holder of document.querySelectorAll('.holder')) holder.style.pointerEvents = '';
+      return id;
+    });
+    assert.deepEqual(front, ['graphic-2', 'graphic-1', 'graphic']);
+    assert.equal(await page.locator('#ground-1').isVisible(), false, 'only the back graphic has a ground');
+
+    // The picked graphic takes the click, also from behind the others.
+    await pick(0);
+    await graphic(0).locator('#f0').click();
+    await page.locator('#selected').waitFor({ state: 'visible' });
+    await until(async () => (await previewStatus(running.record)).graphics[0].selected?.selector === '#f0', 'the click was not the back graphic\'s');
+    await pick(1);
+    await graphic(1).locator('#f0').click();
+    await until(async () => (await previewStatus(running.record)).graphics.map((g) => g.selected?.selector ?? null).join() === ',#f0,', 'the selection did not move to the middle graphic');
+    assert.equal(await graphic(0).locator('[data-noacg-preview]').first().isVisible(), false, 'the back graphic still draws the old selection');
+
+    // An edit, a new size and a first panel: that graphic changes and the other two are never reloaded.
+    await fs.appendFile(path.join(dirs[1], 'css', 'template.css'), '\n.graphic { letter-spacing: 7px; }\n');
+    await until(() => graphic(1).locator('.graphic').evaluate((el) => getComputedStyle(el).letterSpacing === '7px'), 'the edit is not showing');
+    await graphic(1).locator('body[data-state="on"]').waitFor();
+    assert.equal(await graphic(1).locator('#f0').textContent(), 'Middle', 'its values came back');
+    await fs.writeFile(path.join(dirs[1], 'mini.html'), GRAPHIC.replace('width=1280;height=720', 'width=720;height=1280').replace('Mini strap', 'Tall strap'));
+    await until(async () => (await box(1)).height > (await box(1)).width, 'the new size is not showing');
+    assert.equal(await page.locator('[data-pick="1"]').textContent(), 'Tall strap');
+    await fs.writeFile(path.join(dirs[2], 'controlpanel.html'), PANEL);
+    await pick(2);
+    await panel(2).locator('#play').click();
+    await graphic(2).locator('body[data-state="on"]').waitFor();
+    assert.deepEqual([await graphic(0).locator('body').evaluate(() => window.stillHere), await graphic(2).locator('body').evaluate(() => window.stillHere)], [true, true], 'a graphic nobody edited was loaded again');
+    assert.equal(await onAir(0), 'on');
+
+    // Tune is about the picked graphic: the picture and the file of that one, and Undo with it.
+    await page.locator('[data-tab="tune"]').click();
+    const gap = page.locator('input[data-key="gap:box"]');
+    await gap.fill('40');
+    await gap.press('Enter');
+    await until(async () => (await fs.readFile(path.join(dirs[2], 'css', 'template.css'), 'utf8')).includes('--gap: 40px'), 'the value was not written');
+    assert.ok((await fs.readFile(path.join(dirs[0], 'css', 'template.css'), 'utf8')).includes('--gap: 12px'));
+    await pick(0);
+    await until(async () => (await gap.inputValue()) === '12', 'the rows are still the other graphic\'s');
+    assert.equal(await page.locator('#undo').isDisabled(), true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('in a browser: an open page follows when its graphics are stacked in another order', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const dirs = await writeSet();
+  const config = await tempDir('noacg-preview-config-');
+  const env = { ...process.env, APPDATA: config, XDG_CONFIG_HOME: config, HOME: config, USERPROFILE: config };
+  const noacg = async (...args) => JSON.parse((await run(process.execPath, [CLI, ...args, '--json'], { env })).stdout);
+  const first = await noacg('preview', ...dirs, '--port', '0');
+  const page = await browser.newPage();
+  try {
+    await page.goto(first.url);
+    const names = () => page.locator('[data-pick]').allTextContents();
+    assert.match((await names()).join(), /back.*middle.*front/);
+    await page.locator('[data-view="layers"]').click();
+    await page.frameLocator('#panel').locator('#name').fill('Kept');
+    await page.frameLocator('#panel').locator('#play').click();
+    await page.frameLocator('#graphic').locator('body[data-state="on"]').waitFor();
+    await page.frameLocator('#graphic').locator('#f0').click();
+    await page.locator('#selected').waitFor({ state: 'visible' });
+    await noacg('preview', ...[...dirs].reverse());
+    await until(async () => /front.*middle.*back/.test((await names()).join()), 'the page is still in the old order');
+    const depth = (id) => page.locator(id).evaluate((el) => Number(getComputedStyle(el).zIndex));
+    assert.ok((await depth('#holder')) > (await depth('#holder-1')) && (await depth('#holder-1')) > (await depth('#holder-2')));
+    assert.deepEqual([await page.locator('#ground').isVisible(), await page.locator('#ground-2').isVisible()], [false, true]);
+    // Restacking is not a reload: what is on air, typed and selected stays.
+    assert.equal(await page.frameLocator('#graphic').locator('#f0').textContent(), 'Kept');
+    assert.equal((await noacg('preview', 'status', ...dirs)).graphics[2].selected.selector, '#f0');
+    // An edit that removes the selected element does not turn the side away from another graphic.
+    await page.locator('[data-pick="1"]').click();
+    await fs.writeFile(path.join(dirs[0], 'mini.html'), GRAPHIC.replace('id="f0"', 'id="f9"'));
+    await page.locator('#selected').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('[data-pick="1"]').getAttribute('aria-pressed'), 'true');
+  } finally {
+    await page.close();
+    await noacg('preview', 'stop', ...dirs);
   }
 });

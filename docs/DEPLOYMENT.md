@@ -110,7 +110,8 @@ The cost and capacity policy for the Pro account is
    hours after it started, because it runs four times a day and GitHub dispatches a schedule
    1-2 h late. So CI's **`Vercel accepted the commit`** job (`ci.yml`, `main` only) asks the
    same question in the run that is already happening: it polls the `Vercel` commit status for
-   up to five minutes and reds the run with the refusal's own words. A missing verdict is not a
+   up to five minutes and reds the run with the refusal's own words. It stops as soon as Vercel
+   has built the commit and is waiting for `main`'s checks. A missing verdict is not a
    refusal - it says so and leaves the case to the drift belt. It is deliberately **outside the
    CI gate**: a deploy fault is not a code fault, and the production rolling issue belongs to
    deploy-verify.

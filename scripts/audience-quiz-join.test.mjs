@@ -36,13 +36,13 @@ test('the join resolve hands a phone the live round without its answer key', asy
   const round = /'round',\s*case[\s\S]*?jsonb_build_object\(([\s\S]*?)\)\s*end/i.exec(body);
   assert.ok(round, `${file}: the join resolve's round object was not found`);
   const keys = [...round[1].matchAll(/'([A-Za-z]+)'/g)].map((m) => m[1]);
-  assert.deepEqual(keys, ['id', 'kind', 'question', 'options', 'openedAt', 'revision', 'allowChange']);
+  assert.deepEqual(keys, ['id', 'kind', 'question', 'options', 'openedAt', 'revision', 'allowChange', 'upvotes']);
 });
 
 test('Go live stores no correct option from what it is sent', async () => {
   const { file, body } = await newest('audience_go_live');
   assert.doesNotMatch(body, /correct/i, `${file}: Go live reads or writes a correct option`);
-  assert.match(body, /insert into public\.audience_rounds \(show_id, kind, question, options, question_id, allow_change\)/);
+  assert.match(body, /insert into public\.audience_rounds \(show_id, kind, question, options, question_id, allow_change, upvotes\)/);
 });
 
 test('the client sends Go live only the question’s id, type, words, options and vote policy', async () => {
