@@ -94,6 +94,7 @@ export interface ShapedPackage {
   /** Folders and pins over the rundown by cue label (src/model/productionHandover.ts, AC-6). */
   folders?: Handover['folders'];
   pins?: Handover['pins'];
+  dashboards?: Handover['dashboards'];
   brand?: ShapedBrand;
 }
 

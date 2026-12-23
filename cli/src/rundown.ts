@@ -43,7 +43,7 @@ function rundownFrom(raw: unknown, source: string): RundownCue[] {
 /** Check the folders and pins given beside a rundown: their shape only (whether every name finds
  *  one cue is answered once the graphics are read, `handoverProblem`). `source` names where they
  *  came from in the refusal. */
-function handoverFrom(raw: { folders?: unknown; pins?: unknown }, source: string): Handover {
+function handoverFrom(raw: { folders?: unknown; pins?: unknown; dashboards?: unknown }, source: string): Handover {
   const read = readHandover(raw);
   if (typeof read === 'string') throw new UsageError(`${source}: ${read}`);
   return read;
@@ -59,8 +59,8 @@ export interface RundownInput extends Handover {
  *  refusal (`--rundown`, or the MCP argument). */
 export function rundownInput(raw: unknown, source: string): RundownInput {
   if (Array.isArray(raw)) return { cues: rundownFrom(raw, source) };
-  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...] }.`);
-  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown };
+  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...], "dashboards"?: [...] }.`);
+  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown; dashboards?: unknown };
   return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source) };
 }
 
@@ -112,7 +112,11 @@ export async function readRundown(file: string): Promise<RundownInput> {
 export function rundownProblem(rundown: RundownInput, alongside: readonly string[] = []): { problem: string | null; unresolved: string[] } {
   const named = new Set([...rundown.cues.map((c) => c.graphic), ...alongside]);
   const labels = new Set(rundown.cues.map((c) => c.label.trim() || c.graphic));
-  const asked = [...(rundown.folders ?? []).flatMap((f) => f.cues), ...(rundown.pins ?? []).flatMap((p) => ('cue' in p ? [p.cue] : []))];
+  const tiles = (rundown.dashboards ?? []).flatMap((d) => d.groups.flatMap((g) => g.tiles));
+  const asked = [
+    ...(rundown.folders ?? []).flatMap((f) => f.cues),
+    ...[...(rundown.pins ?? []), ...tiles].flatMap((p) => ('cue' in p ? [p.cue] : 'choice' in p ? p.choice : 'live' in p ? [p.live] : [])),
+  ];
   const unresolved = [...new Set(asked.filter((l) => !labels.has(l) && !named.has(l)))];
   return { problem: handoverProblem(rundown, rundown.cues, [...alongside, ...unresolved]), unresolved };
 }
@@ -129,5 +133,11 @@ export function describeRundown(rundown: RundownInput): string {
   lines.push('', `Pins (${pins.length})`);
   if (!pins.length) lines.push('  (none)');
   pins.forEach((p, i) => lines.push(`  ${i + 1}. ${'cue' in p ? `cue "${p.cue}"` : `folder "${p.folder}"`}`));
+  for (const d of rundown.dashboards ?? []) {
+    lines.push('', `Dashboard ${d.name}`);
+    for (const g of d.groups) {
+      lines.push(`  ${g.name || '(no name)'}: ${g.tiles.map((t) => ('cue' in t ? t.cue : 'folder' in t ? `folder "${t.folder}"` : 'live' in t ? `live controls of ${t.live}` : `choice for ${t.choice.join(' + ')}`)).join(', ')}`);
+    }
+  }
   return lines.join('\n');
 }

@@ -10,7 +10,7 @@ const SETTLE_MS = 700;
 const FIND_ABOVE = 16;
 
 export type TileView =
-  | { kind: 'key'; tile: DashboardTile; key: TileKey; mark: string; shortcut: string | null; canOpen: boolean }
+  | { kind: 'key'; tile: DashboardTile; key: TileKey; mark: string; shortcut: string | null; canOpen: boolean; /** Up on this page only: the production is not published. */ here: boolean }
   | { kind: 'live'; tile: DashboardTile; name: string; gone: string | null; block: ReactNode }
   | { kind: 'choice'; tile: DashboardTile; name: string; choice: ChoiceTile };
 
@@ -201,7 +201,7 @@ function Key({ view, still, onPress, onOpen }: { view: Extract<TileView, { kind:
     shown.current = action;
   }, [action]);
   return (
-    <div className={`pd-key${chip.live ? ' live' : ''}${chip.gone ? ' gone' : ''}${note && !chip.gone ? ' noted' : ''}`} data-live={chip.live || undefined}>
+    <div className={`pd-key${chip.live ? (view.here ? ' here' : ' live') : ''}${chip.gone ? ' gone' : ''}${note && !chip.gone ? ' noted' : ''}`} data-live={chip.live || undefined}>
       <button
         type="button"
         className="pd-key-press"
@@ -219,7 +219,7 @@ function Key({ view, still, onPress, onOpen }: { view: Extract<TileView, { kind:
         <span className="pd-key-name">{chip.name}</span>
         <span className="pd-key-foot">
           <span className="pd-key-word">{note && !action ? note : word}</span>
-          {chip.live ? <span className="pd-key-air">ON AIR</span> : view.shortcut ? <kbd>{view.shortcut}</kbd> : <span className="pd-key-mark">{view.mark}</span>}
+          {chip.live ? <span className="pd-key-air">{view.here ? 'UP' : 'ON AIR'}</span> : view.shortcut ? <kbd>{view.shortcut}</kbd> : <span className="pd-key-mark">{view.mark}</span>}
         </span>
       </button>
       {onOpen && !chip.gone && !still && (

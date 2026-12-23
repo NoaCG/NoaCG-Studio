@@ -149,7 +149,7 @@ export function saveArgsProblem(
       return `${names.layer} gives each graphic's layer, a whole number from 1 to 100, in the order the packages are given.`;
     }
     // `first` places cues in an existing production, and an existing one keeps its own set-up.
-    if (production.first && (production.folders?.length || production.pins?.length)) return 'Folders and pins come with a new production, and --first adds to an existing one.';
+    if (production.first && (production.folders?.length || production.pins?.length || production.dashboards?.length)) return 'Folders and pins come with a new production, and --first adds to an existing one.';
   }
   return null;
 }

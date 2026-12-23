@@ -5621,6 +5621,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       mark: cue ? cueKind(cue) : `${count} cue${count === 1 ? '' : 's'}`,
       shortcut: cue?.hotkey ? cueShortcutLabel(cue.hotkey) : null,
       canOpen: !!cue,
+      // Not published, a graphic plays on this page only; a server cue airs either way.
+      here: !started && (cue ? isGraphicCue(cue) : (rundown.members.get(tile.id) ?? []).filter(cueOnAirNow).every(isGraphicCue)),
     };
   };
   const pressTile = (tile: DashboardTile, action: DockAction) => {

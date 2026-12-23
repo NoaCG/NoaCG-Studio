@@ -245,7 +245,7 @@ export default function ProductionShell({
           </nav>
         )}
         {dashboardView && (
-          <div className="pd-look" role="group" aria-label="View">
+          <div className="pd-views" role="group" aria-label="View">
             {DASHBOARD_VIEWS.map((view) => (
               <button key={view} type="button" aria-pressed={view === dashboardView.view} onClick={() => dashboardView.onView(view)} data-testid={`look-${view}`}>
                 {view === 'rundown' ? 'Rundown' : view === 'both' ? 'Both' : 'Dashboard'}

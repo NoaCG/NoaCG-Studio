@@ -61,6 +61,13 @@ export function electionCandidates() {
   return people;
 }
 
+/** What the shows are set up with, from WALKTHROUGH_SETUP: nothing (the phase A receipts), `spare` (the
+ *  election's rundown also ends in one cue for any candidate, which today's page can use too), or
+ *  `dashboard` (that spare cue and an operator dashboard, docs/work-specs/operator-dashboards/spec.md). */
+export const SETUP = (process.env.WALKTHROUGH_SETUP ?? '') as '' | 'spare' | 'dashboard';
+export const SPARE = 'Any candidate';
+const BOARD = SETUP === 'dashboard';
+
 /** The election show: the rehearsal pack with 120 candidates and a 60-cue rundown (three standing
  *  cues, then the 57 candidates the night is planned around, district by district). */
 export const ELECTION = { cues: 60, standing: ['Party totals', 'Count status', 'Headlines'] };
@@ -81,7 +88,10 @@ function electionPack() {
   pack.cues = [
     ...ELECTION.standing.map((label) => ({ graphic: graphics[label], label })),
     ...plannedCandidates().map((p) => ({ graphic: 'Candidate card', label: candidateLabel(p), selection: { v: 1, recipe: 'candidates', key: [p.district, p.candidate] } })),
+    ...(SETUP ? [{ graphic: 'Candidate card', label: SPARE, selection: { v: 1, recipe: 'candidates', key: ['10', 112] } }] : []),
   ];
+  // Handed over with the pack, by name, as an agent that builds the show would.
+  if (BOARD) pack.dashboards = [{ name: 'Results', groups: [{ tiles: [...ELECTION.standing, SPARE].map((cue) => ({ cue })) }, { name: 'Candidates', tiles: [{ choice: [SPARE] }] }] }];
   return pack;
 }
 
@@ -90,6 +100,7 @@ function newsPack() {
   pack.name = NEWS.name;
   for (const g of pack.graphics) delete g.cues;
   pack.cues = NEWS.cues.map(([graphic, label, values]) => ({ graphic, label, values: { ...values } }));
+  if (BOARD) pack.dashboards = [{ name: 'Show', groups: [{ tiles: NEWS.cues.map(([, label]) => ({ cue: label })) }] }];
   return pack;
 }
 
@@ -107,6 +118,14 @@ async function importPack(page: Page, file: string): Promise<void> {
   await page.getByTestId('import-pack-card').getByTestId('import-pack-file').setInputFiles(file);
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('select-cue').first()).toBeVisible();
+  await openBoard(page);
+}
+
+/** The set-up operator's uncounted press: the dashboard beside the rundown. */
+async function openBoard(page: Page): Promise<void> {
+  if (!BOARD) return;
+  await page.getByTestId('look-both').click();
+  await expect(page.getByTestId('dashboard')).toBeVisible();
 }
 
 export async function openNews(page: Page, dir: string) {
@@ -152,7 +171,7 @@ export async function openSports(page: Page): Promise<void> {
     const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
     const { formatTemplate } = await __noacgImport('/src/format/formatCode.ts');
     const m = await __noacgImport('/src/model/shows.ts');
-    const { withPinnedGraphic } = await __noacgImport('/src/model/profile.ts');
+    const { withDashboards, withPinnedGraphic } = await __noacgImport('/src/model/profile.ts');
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
     const { useRouter } = await __noacgImport('/src/app/router.ts');
     const { show, error } = m.createShowNamedChecked(spec.name);
@@ -189,11 +208,20 @@ export async function openSports(page: Page): Promise<void> {
     }
     const pool = current().graphics.map((g) => g.name);
     m.setShowProfile(show.id, withPinnedGraphic(current().profile, names.scorebug, true, pool));
+    if (spec.board) {
+      const id = (label: string) => current().cues!.find((c) => c.label === label)!.id;
+      const cue = (label: string) => ({ kind: 'cue' as const, id: id(label) });
+      m.setShowProfile(show.id, withDashboards(current().profile, [{ id: 'board', name: 'Match', groups: [
+        { name: '', tiles: [{ kind: 'live', id: sourceOf('scorebug') }] },
+        { name: '', tiles: spec.board.map(cue) },
+      ] }]));
+    }
     const failure = await commitDurableWrites();
     if (failure) throw new Error(failure);
     useRouter.getState().navigate({ view: 'production', id: show.id });
     await new Promise((resolve) => setTimeout(resolve));
-  }, { name: SPORTS.name, graphics: SPORTS.graphics, cues: SPORTS.cues as unknown as [string, string, string?, string?][], shortcuts: SPORTS.shortcuts });
+  }, { name: SPORTS.name, graphics: SPORTS.graphics, cues: SPORTS.cues as unknown as [string, string, string?, string?][], shortcuts: SPORTS.shortcuts, board: BOARD ? ['Scorebug', 'Sponsor: first half', 'Halftime stats', 'Sponsor: second half', 'Goal scorer', 'Full time'] : null });
   await expect(page.getByTestId('production-page')).toBeVisible();
   await expect(page.getByTestId('select-cue')).toHaveCount(SPORTS.cues.length);
+  await openBoard(page);
 }

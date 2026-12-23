@@ -27,11 +27,13 @@
 .pd-key-mark { flex: none; }
 .pd-key.live .pd-key-press { background: #b91c1c; border-color: #ef4444; }
 .pd-key.live .pd-key-foot { color: #fff; }
+.pd-key.here .pd-key-press { background: #353c4b; border-color: #f1f5f9; }
+.pd-key.here .pd-key-foot { color: var(--text); }
 .pd-key-air { font-weight: 800; font-size: 10.5px; flex: none; }
 .pd-key.noted .pd-key-word { color: var(--amber, #f6a623); }
 .pd-key.live.noted .pd-key-word { color: #fff; }
 .pd-key-press:disabled { opacity: 0.6; }
-.pd-key.live .pd-key-press:disabled { opacity: 1; }
+.pd-key.live .pd-key-press:disabled, .pd-key.here .pd-key-press:disabled { opacity: 1; }
 .pd-key-open { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; padding: 0; line-height: 1; font-size: 12px; background: transparent; border-color: transparent; color: var(--text-dim); }
 .pd-key-open:hover { color: var(--text); border-color: var(--border); }
 .pd-key.live .pd-key-open { color: #fff; }
@@ -43,7 +45,7 @@
 .pd-choice-head input { width: 180px; font-size: 13px; padding: 5px 9px; }
 .pd-choice-update { min-width: 116px; min-height: 34px; font-weight: 650; }
 .pd-choice-update.due { background: var(--amber, #f6a623); border-color: var(--amber, #f6a623); color: #16181d; }
-.pd-choice-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; max-height: 216px; overflow-y: auto; overscroll-behavior: contain; }
+.pd-choice-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; max-height: max(216px, 34vh); overflow-y: auto; overscroll-behavior: contain; }
 .pd-choice-item { min-height: 40px; padding: 4px 8px; font-size: 12.5px; line-height: 1.2; text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .pd-choice-item.staged { border-color: var(--amber, #f6a623); box-shadow: inset 0 0 0 1px var(--amber, #f6a623); }
 .pd-choice-item.aired::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-right: 6px; vertical-align: 1px; }
@@ -75,13 +77,16 @@
 
 /* THE THREE LOOKS. The monitors and the rundown stay mounted in every one, so changing the look never
    reloads a graphic that is on air. */
-.pd-look { display: inline-flex; flex: none; }
-.pd-look button { font-size: 12px; padding: 5px 9px; border-radius: 0; margin-left: -1px; }
-.pd-look button:first-child { border-radius: 6px 0 0 6px; }
-.pd-look button:last-child { border-radius: 0 6px 6px 0; }
-.pd-look button[aria-pressed='true'] { background: rgba(207, 216, 230, 0.16); color: var(--text); }
+.pd-views { display: inline-flex; flex: none; }
+.pd-views button { font-size: 12px; padding: 5px 9px; border-radius: 0; margin-left: -1px; }
+.pd-views button:first-child { border-radius: 6px 0 0 6px; }
+.pd-views button:last-child { border-radius: 0 6px 6px 0; }
+.pd-views button[aria-pressed='true'] { background: rgba(207, 216, 230, 0.16); color: var(--text); }
 .pd-control-area > .pd-board { flex: none; border: 1px solid var(--border); border-radius: 8px; max-height: 58vh; }
 @media (min-width: 900px) {
+  /* What is on air on one line: a second line would move the board under the operator's hand. */
+  .pd-body:is([data-look='both'], [data-look='dashboard']) .pd-verb-aside { max-width: 100%; min-width: 0; }
+  .pd-body:is([data-look='both'], [data-look='dashboard']) .pd-stagehead .pd-onair-line { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .pd-body[data-look='dashboard'] { grid-template-columns: minmax(0, 41fr) minmax(0, 59fr); }
   .pd-body[data-look='dashboard'] > .pd-rail, .pd-body[data-look='dashboard'] > .pd-rail-resizer { display: none; }
   /* The pictures side by side with the verbs in one row beneath them. */
@@ -89,6 +94,7 @@
   .pd-body[data-look='dashboard'] .pd-stagehead .pd-verbs { max-width: none; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; }
   .pd-body[data-look='dashboard'] .pd-stagehead .pd-verb-take { grid-area: auto / span 1; }
   .pd-body[data-look='dashboard'] .pd-stagehead .pd-verb { min-height: 44px; }
+  .pd-body[data-look='dashboard'] .pd-stagehead .pd-verb[data-testid='verb-out'] { grid-column: span 2; }
 }
 @media (max-width: 899px) {
   .pd-key { height: 84px; }

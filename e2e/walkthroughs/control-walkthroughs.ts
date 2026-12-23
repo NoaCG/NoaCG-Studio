@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { settleDurableWrites, awaitDurableReady } from '../_durable';
 import { Operator, expectDown, expectUp, rowOf, selectOf, selectedLabel, type TaskResult } from './_operator';
-import { NEWS, SPORTS, electionCandidates, electionLabels, openElection, openNews, openSports } from './_shows';
+import { NEWS, SETUP, SPARE, SPORTS, electionCandidates, electionLabels, openElection, openNews, openSports } from './_shows';
 
 const OUT = process.env.WALKTHROUGH_OUT ?? fileURLToPath(new URL('../../walkthrough-output/', import.meta.url));
 const SIZES = [
@@ -67,6 +67,8 @@ test.beforeEach(async ({ page }) => {
 const chip = (page: Page, label: string) => page.getByTestId('pin-strip').getByTestId('pin-chip').filter({ hasText: label });
 const findBox = (page: Page) => page.getByTestId('rundown-find');
 const blockOut = (page: Page, graphic: string) => page.locator(`[data-testid="live-block"][data-graphic="${graphic}"]`).getByTestId('live-block-out');
+/** A dashboard's key for a cue: one button that takes it or takes it off. */
+const boardKey = (page: Page, label: string) => page.getByTestId('dashboard').locator('.pd-key').filter({ hasText: label }).getByTestId('dashboard-key');
 const offered = async (locator: Locator) => (await locator.count()) > 0;
 
 /** A set-up act, uncounted: pin a cue from its ⋯ menu. Says whether the page offered "Pin cue". */
@@ -114,7 +116,10 @@ async function select(op: Operator, page: Page, plan: Plan, label: string, query
 /** Put a cue on air: its pinned chip, the operator's shortcut, or select it and Take. */
 async function air(op: Operator, page: Page, plan: Plan, label: string, slips: string[], opts: { query?: string; shortcut?: string } = {}) {
   op.decide();
-  if (await offered(chip(page, label))) {
+  if (await offered(boardKey(page, label))) {
+    op.way('dashboard key');
+    await op.click(boardKey(page, label));
+  } else if (await offered(chip(page, label))) {
     op.way('pin chip');
     await op.click(chip(page, label).getByTestId('pin-play'));
   } else if (opts.shortcut && !op.pointerOnly) {
@@ -135,6 +140,9 @@ async function off(op: Operator, page: Page, plan: Plan, label: string, slips: s
   if (opts.graphic && (await offered(blockOut(page, opts.graphic)))) {
     op.way('pinned block Out');
     await op.click(blockOut(page, opts.graphic));
+  } else if (await offered(boardKey(page, label))) {
+    op.way('dashboard key');
+    await op.click(boardKey(page, label));
   } else if (await offered(chip(page, label))) {
     op.way('pin chip');
     await op.click(chip(page, label).getByTestId('pin-out'));
@@ -144,6 +152,22 @@ async function off(op: Operator, page: Page, plan: Plan, label: string, slips: s
     else await op.key('0');
   }
   await expectDown(page, label);
+}
+
+/** Put one candidate on air from the dashboard: pick them from its list (which stages), then the spare
+ *  candidate cue's key. The planned cue is not touched. */
+async function airChoice(op: Operator, page: Page, who: { name: string; district: string; candidate: number }) {
+  const item = page.getByTestId('choice-item').filter({ hasText: `${who.name} · ${who.district} ${who.candidate}` });
+  op.way('dashboard choice');
+  op.decide(2);
+  if (!(await op.inView(item))) {
+    await op.click(page.getByTestId('choice-find'));
+    await op.typeKeys(who.name.toLowerCase());
+  }
+  await op.click(item);
+  await op.click(boardKey(page, SPARE));
+  await expectUp(page, SPARE);
+  await expect(item).toHaveAttribute('data-aired', /.*/);
 }
 
 /** Back to the planned cue, if the selection left it. */
@@ -285,7 +309,10 @@ for (const size of SIZES) {
       await op.rest();
 
       const far = cues[51];
-      await op.task(`Unexpected request: a planned candidate far down (cue 52, ${far})`, (slips) => air(op, page, plan, far, slips, { query: 'aino example' }));
+      await op.task(`Unexpected request: a planned candidate far down (cue 52, ${far})`, async (slips) => {
+        if (SETUP === 'dashboard') await airChoice(op, page, people.filter((p) => p.candidate <= 106)[48]);
+        else await air(op, page, plan, far, slips, { query: 'aino example' });
+      });
       await op.task('Return to the planned candidate', (slips) => back(op, page, plan, slips, 'leo virta'));
 
       const pick = page.getByTestId('cue-candidate-pick');
@@ -294,6 +321,9 @@ for (const size of SIZES) {
       const plannedRow = page.getByTestId('select-cue').nth(10);
       const stranger = people.find((p) => p.district === '05' && p.candidate === 109)!;
       await op.task(`Unexpected request: a candidate in no cue (${stranger.name}, district 05)`, async (slips) => {
+        if (SETUP === 'dashboard') return airChoice(op, page, stranger);
+        // With a spare candidate cue the planned one is left alone, but the operator must go there.
+        if (SETUP === 'spare') await select(op, page, plan, SPARE, 'any cand', slips);
         op.decide(2);
         // Today the only way is a candidate cue's menu: the planned cue is the one selected.
         await op.choose(pick, (t) => t.includes(stranger.name) && t.includes('05 109'));
@@ -309,9 +339,14 @@ for (const size of SIZES) {
         }
         if (op.pointerOnly || inMenu) await op.click(page.getByTestId('verb-take'));
         await expectUp(page, label);
-        if (label !== planned) slips.push(`the planned cue ${planned} was rewritten to ${label} to air them`);
+        if (!SETUP) slips.push(`the planned cue ${planned} was rewritten to ${label} to air them`);
       });
       await op.task('Return to the planned candidate, as planned', async (slips) => {
+        if (SETUP) {
+          await back(op, page, plan, slips, 'leo virta');
+          expect(await pick.locator('option:checked').textContent()).toBe(original);
+          return;
+        }
         // Another row and back: what the planned cue now holds is what the operator finds.
         op.decide();
         await op.click(selectOf(page, cues[9]));

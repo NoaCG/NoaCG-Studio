@@ -64,8 +64,8 @@ import { publishGate } from '../validation/publishGate';
 import { readCollectionRecipe, selectionCheck, selectionWriteError } from '../control/sourceMapping';
 import type { CollectionRecipe, CueSelection, JsonObject, ProductionBindings } from '../model/productionData';
 import { clearLiveData, saveLiveData } from '../model/productionState';
-import { HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
-import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
+import { builtDashboards, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverDashboard, type HandoverFolder, type HandoverPin, type HandoverTile } from '../model/productionHandover';
+import { dashboardsOf, pinnedItemsOf, withDashboards, withPinnedItem, type ShowProfile } from '../model/profile';
 
 /** A prepared cue shipped with a pack graphic — label + field values, ready to Take. */
 export interface PackCue {
@@ -186,6 +186,7 @@ export interface GraphicsPack {
    */
   folders?: Handover['folders'];
   pins?: Handover['pins'];
+  dashboards?: Handover['dashboards'];
   brand?: PackBrand;
   /**
    * The production's DATA (format v3, docs/work-specs/playout-election-package/spec.md E7.2a):
@@ -799,12 +800,19 @@ function installHandover(pack: GraphicsPack, showId: string): void {
     }
     folderIds.push(made.folderId);
   }
-  if (!resolved.pins.length) return;
-  const profile = resolved.pins.reduce<ShowProfile | undefined>(
+  if (!resolved.pins.length && !resolved.dashboards.length) return;
+  const pinned = resolved.pins.reduce<ShowProfile | undefined>(
     (p, pin) => withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: cues[pin.row].id } : { kind: 'folder', id: folderIds[pin.folder] }, true),
     show?.profile,
   );
-  if (profile && setShowProfile(showId, profile).refused) throw new Error('The pack’s pins could not be saved.');
+  const dashboards = builtDashboards(resolved, {
+    cue: (r) => cues[r].id,
+    folder: (f) => folderIds[f],
+    graphic: (name) => show?.graphics.find((g) => g.name === name)?.id ?? '',
+    mint: () => crypto.randomUUID(),
+  });
+  const profile = dashboards.length ? withDashboards(pinned, dashboards) : pinned;
+  if (profile && setShowProfile(showId, profile).refused) throw new Error('The pack’s pins and dashboards could not be saved.');
 }
 
 /** An asset stored as a Blob has no JSON form — embed it, the way every export does. */
@@ -929,10 +937,44 @@ export function packHandover(
     }
     pins.push(pin);
   }
-  const handover: Handover = { ...(folders.length ? { folders } : {}), ...(pins.length ? { pins } : {}) };
+  // Dashboards travel tile by tile, by the pins' rule; one with no tile left has nothing to carry.
+  const dashboards: HandoverDashboard[] = [];
+  for (const d of dashboardsOf(show.profile)) {
+    const name = d.name.trim();
+    const cueLabel = (id: string): string | null => {
+      const i = exported.findIndex((c) => c.id === id);
+      return i < 0 ? null : labelOf(i);
+    };
+    let dropped = 0;
+    const groups = d.groups.map((g) => ({
+      name: g.name.trim(),
+      tiles: g.tiles.flatMap((t): HandoverTile[] => {
+        let tile: HandoverTile | null = null;
+        if (t.kind === 'choice') {
+          const labels = t.cues.map(cueLabel);
+          if (!labels.includes(null)) tile = { choice: labels as string[] };
+        } else if (t.kind === 'live') {
+          const graphic = show.graphics.find((x) => x.id === t.id);
+          if (graphic) tile = { live: graphic.name };
+        } else {
+          const target = t.kind === 'cue' ? cueLabel(t.id) : (written.get(t.id) ?? null);
+          if (target) tile = t.kind === 'cue' ? { cue: target } : { folder: target };
+        }
+        if (!tile) dropped += 1;
+        return tile ? [tile] : [];
+      }),
+    }));
+    const empty = !groups.some((g) => g.tiles.length);
+    if (empty || !name || dashboards.some((o) => o.name === name)) leftOut.push(`dashboard “${name || d.name}”`);
+    else {
+      dashboards.push({ name, groups });
+      if (dropped) leftOut.push(`${dropped} of dashboard “${name}”’s tiles`);
+    }
+  }
+  const handover: Handover = { ...(folders.length ? { folders } : {}), ...(pins.length ? { pins } : {}), ...(dashboards.length ? { dashboards } : {}) };
   // The import's own check, last: should it still refuse, the file carries neither.
   if (hasHandover(handover) && handoverProblem(handover, cues, show.graphics.map((g) => g.name))) {
-    return { handover: {}, leftOut: [...leftOut, ...folders.map((f) => `folder “${f.name}”`), ...pins.map((p) => `pin “${'cue' in p ? p.cue : p.folder}”`)] };
+    return { handover: {}, leftOut: [...leftOut, ...folders.map((f) => `folder “${f.name}”`), ...pins.map((p) => `pin “${'cue' in p ? p.cue : p.folder}”`), ...dashboards.map((d) => `dashboard “${d.name}”`)] };
   }
   return { handover, leftOut };
 }

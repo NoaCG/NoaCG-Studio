@@ -23,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { cliVersion, credentialsDir, noacgUrl } from './config.js';
+import type { HandoverDashboard } from './handover.js';
 import type { DeliveryReceipt } from './receipt.js';
 
 const execFileAsync = promisify(execFile);
@@ -264,6 +265,7 @@ export interface ProductionRequest {
    *  only when given, so every request journaled before them keeps its fingerprint. */
   folders?: Array<{ name: string; cues: string[]; mode?: 'manual' | 'together' }>;
   pins?: Array<{ cue: string } | { folder: string }>;
+  dashboards?: HandoverDashboard[];
   /** Added to an existing production: the new cues go at the top. Present only when true, so the
    *  fingerprint of every request journaled before it existed stays the same. */
   first?: true;

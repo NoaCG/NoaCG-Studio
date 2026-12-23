@@ -15,6 +15,7 @@ import './lib/tsResolve.mjs';
 // Dynamic, after the resolver: these modules name their siblings by `.js`, as the server's emit needs.
 const { gatheredOrder, handoverProblem, handoverRows, readHandover, resolveHandover } = await import('../src/model/productionHandover.ts');
 const { foldSelection } = await import('../src/model/showFolders.ts');
+const { serializeShowProfile } = await import('../src/model/profile.ts');
 const { addedToProduction, deliveredProduction } = await import('../src/model/productionDelivery.ts');
 const cli = await import('../cli/src/handover.ts');
 
@@ -60,6 +61,7 @@ test('every label and folder name resolves to exactly one, in pin order', () => 
   assert.deepEqual(resolveHandover(rows, h), {
     folders: [{ name: 'Straps', mode: 'manual', rows: [0, 4] }, { name: 'Breaks', mode: 'together', rows: [1, 3] }],
     pins: [{ kind: 'cue', row: 3 }, { kind: 'folder', folder: 0 }, { kind: 'cue', row: 5 }],
+    dashboards: [],
   });
 });
 
@@ -84,7 +86,7 @@ test('each folder gathers its cues where the first of them stands, in rundown or
   const h = resolveHandover(rows, readHandover({ folders: [{ name: 'Straps', cues: ['Reporter', 'Host', 'Guest'] }, { name: 'Breaks', cues: ['Halftime', 'Clock'] }] }));
   // Host Sponsor Guest Halftime Reporter Clock -> [Host Guest Reporter] Sponsor [Halftime Clock]
   assert.deepEqual(gatheredOrder(rows.length, h), [0, 2, 4, 1, 3, 5]);
-  assert.deepEqual(gatheredOrder(3, { folders: [], pins: [] }), [0, 1, 2]);
+  assert.deepEqual(gatheredOrder(3, { folders: [], pins: [], dashboards: [] }), [0, 1, 2]);
   // The studio's New folder from selection, folder by folder, puts every cue in the same place.
   let cues = rows.map((_, i) => ({ id: `c${i}` }));
   for (const [j, f] of h.folders.entries()) cues = foldSelection(cues, new Set(f.rows.map((r) => `c${r}`)), `f${j}`);
@@ -115,6 +117,43 @@ test('a delivered production opens with its folders and pins, and no folder is c
   assert.deepEqual(show.profile, { v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: byLabel('Sponsor') }, { kind: 'folder', id: breaks.id }, { kind: 'cue', id: byLabel('Clock') }] });
 });
 
+const BOARD = {
+  name: 'Show',
+  groups: [
+    { name: 'Anytime', tiles: [{ cue: 'Sponsor' }, { folder: 'Straps' }, { live: 'Clock' }] },
+    { tiles: [{ choice: ['Guest', 'Reporter'] }] },
+  ],
+};
+
+test('a handed-over dashboard is stored by id, in the record a person arranges by hand', () => {
+  const request = { name: 'Match night', cues: RUNDOWN, folders: [{ name: 'Straps', cues: ['Host', 'Guest', 'Reporter'] }], pins: [{ cue: 'Halftime' }], dashboards: [BOARD, { name: 'Late', groups: [{ tiles: [{ cue: 'Clock' }] }] }] };
+  const show = deliveredProduction({ id: 'p', at: '2026-12-15T10:00:00.000Z', request, graphics: delivering, mintId: minted() });
+  const cue = (label) => show.cues.find((c) => c.label === label).id;
+  const { dashboards, pinnedItems } = show.profile;
+  assert.equal(new Set(dashboards.map((d) => d.id)).size, 2);
+  assert.deepEqual(dashboards.map((d) => d.name), ['Show', 'Late'], 'in the order given, which is the switcher’s');
+  assert.deepEqual(dashboards[0].groups, [
+    { name: 'Anytime', tiles: [{ kind: 'cue', id: cue('Sponsor') }, { kind: 'folder', id: show.folders[0].id }, { kind: 'live', id: show.graphics.find((g) => g.name === 'Clock').id }] },
+    { name: '', tiles: [{ kind: 'choice', cues: [cue('Guest'), cue('Reporter')] }] },
+  ]);
+  assert.deepEqual(pinnedItems, [{ kind: 'cue', id: cue('Halftime') }], 'the pins stay beside it');
+  // The studio's own writer finds nothing to change: one format, whoever made it.
+  assert.deepEqual(serializeShowProfile(show.profile), show.profile);
+});
+
+test('a dashboard that names nothing, or two things, is refused whole and by name', () => {
+  const at = (tile) => resolveHandover(rows, readHandover({ dashboards: [{ name: 'Show', groups: [{ tiles: [tile] }] }] }));
+  assert.equal(at({ cue: 'Weather' }), 'Dashboard "Show" names the cue "Weather", and no cue is labelled that.');
+  assert.equal(at({ choice: ['Host', 'Weather'] }), 'Dashboard "Show" names the cue "Weather", and no cue is labelled that.');
+  assert.equal(at({ folder: 'Breaks' }), 'Dashboard "Show" names the folder "Breaks", and no folder is named that.');
+  assert.equal(at({ live: 'Map' }), 'Dashboard "Show" names the graphic "Map", and no graphic is named that.');
+  for (const tile of [{ cue: 'Host', folder: 'A' }, { choice: [] }, { button: 'Host' }, 'Host', { cue: 'Host', script: 'x' }]) {
+    assert.match(readHandover({ dashboards: [{ name: 'Show', groups: [{ tiles: [tile] }] }] }), /^Dashboard "Show": a tile is/);
+  }
+  assert.match(readHandover({ dashboards: {} }), /`dashboards` must be a list/);
+  assert.match(readHandover({ dashboards: [{ name: 'Show', groups: [{ tiles: [] }] }] }), /has no tiles/);
+});
+
 test('a delivery without folders or pins builds exactly the record it always did', () => {
   const show = deliveredProduction({ id: 'p', at: '2026-12-15T10:00:00.000Z', request: { name: 'Plain', cues: RUNDOWN }, graphics: delivering, mintId: minted() });
   assert.equal('folders' in show, false);
@@ -142,6 +181,11 @@ test('the CLI copy gives the same answers as the studio and the server', () => {
     { folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] },
     { folders: [{ name: 'A', cues: [] }] },
     { pins: 'x' },
+    { dashboards: [{ name: 'A', groups: [{ name: 'G', tiles: [{ cue: 'Host' }, { live: 'Strap' }, { choice: ['Sponsor'] }] }] }] },
+    { dashboards: [{ name: 'A', groups: [{ tiles: [{ live: 'Nope' }] }] }] },
+    { dashboards: [{ name: 'A', groups: [{ tiles: [{ cue: 'Host', live: 'Strap' }] }] }] },
+    { dashboards: [{ name: 'A', groups: [{ tiles: [{ cue: 'Host' }] }] }, { name: 'A', groups: [{ tiles: [{ cue: 'Host' }] }] }] },
+    { dashboards: 'x' },
   ];
   const shared = [{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Bug', label: 'Sponsor' }];
   for (const [rundown, graphics] of [[RUNDOWN, GRAPHICS], [shared, ['Strap', 'Bug']]]) {
@@ -207,7 +251,7 @@ async function packStore() {
   const entry = path.join(dir, 'store-entry.ts');
   writeFileSync(entry, [
     `export * from ${JSON.stringify(path.join(root, 'src/model/shows.ts'))};`,
-    `export { withPinnedItem } from ${JSON.stringify(path.join(root, 'src/model/profile.ts'))};`,
+    `export { withDashboards, withPinnedItem } from ${JSON.stringify(path.join(root, 'src/model/profile.ts'))};`,
     `export { buildPack, parsePack, packLeftOutNote } from ${JSON.stringify(path.join(root, 'src/packs/graphicsPack.ts'))};`,
   ].join('\n'));
   const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
@@ -284,6 +328,23 @@ test('folders and pins naming a shared label are left out and named, so the expo
   assert.equal(store.packLeftOutNote(left), 'Left out: folder “Hosts” (shared cue label) and pin “Host” (shared cue label).');
   assert.equal(store.packLeftOutNote(['a', 'b', 'c', 'd']), 'Left out: a, b and 2 more.');
   assert.equal(store.packLeftOutNote([]), '');
+});
+
+test('a dashboard goes out in a pack by name and comes back by id; a tile the pack cannot name is reported', async () => {
+  const store = await packStore();
+  const show = production(store, 'Boards', ['Open', 'Host', 'Host', 'Score'], [{ name: 'End', labels: ['Score'] }]);
+  const cue = (label) => show.cues.find((c) => c.label === label).id;
+  const dashboards = [{ id: 'd1', name: 'Show', groups: [{ name: 'Main', tiles: [
+    { kind: 'cue', id: cue('Open') }, { kind: 'folder', id: show.folders[0].id }, { kind: 'live', id: show.graphics[1].id }, { kind: 'choice', cues: [cue('Score')] }, { kind: 'cue', id: cue('Host') },
+  ] }] }];
+  assert.equal(store.setShowProfile(show.id, store.withDashboards(show.profile, dashboards)).refused, false);
+  const left = [];
+  const file = await store.buildPack(store.loadShows().find((s) => s.id === show.id), (lines) => left.push(...lines));
+  assert.deepEqual(file.dashboards, [{ name: 'Show', groups: [{ name: 'Main', tiles: [{ cue: 'Open' }, { folder: 'End' }, { live: 'Bug' }, { choice: ['Score'] }] }] }]);
+  assert.deepEqual(left, ['1 of dashboard “Show”’s tiles']);
+  const { pack, error } = store.parsePack(JSON.stringify(file));
+  assert.equal(error, null);
+  assert.deepEqual(pack.dashboards, file.dashboards);
 });
 
 test('a production without folders or pins exports exactly the file it always did', async () => {

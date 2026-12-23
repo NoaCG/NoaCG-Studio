@@ -46,6 +46,7 @@ export interface PackOptions {
   /** Folders and pins over the rundown by cue label (cli/src/handover.ts, show-control-surfaces AC-6). */
   folders?: Handover['folders'];
   pins?: Handover['pins'];
+  dashboards?: Handover['dashboards'];
   /** Send the package to the user's Home. */
   save?: boolean;
   /** Also (or only) write the pack file here. */
@@ -171,6 +172,7 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
     ...(opts.rundown?.length ? { cues: opts.rundown } : {}),
     ...(opts.folders?.length ? { folders: opts.folders } : {}),
     ...(opts.pins?.length ? { pins: opts.pins } : {}),
+    ...(opts.dashboards?.length ? { dashboards: opts.dashboards } : {}),
   };
 
   // The local file first: it sends nothing, and a write that fails then stops the run before

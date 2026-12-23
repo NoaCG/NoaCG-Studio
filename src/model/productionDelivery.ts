@@ -22,9 +22,9 @@
 
 import type { SpxTemplate, TemplateType } from './types';
 // Pure and import-free (./productionHandover.ts), so the server still typechecks this file alone.
-import { gatheredOrder, handoverRows, hasHandover, resolveHandover, type HandoverMode, type HandoverFolder, type HandoverPin } from './productionHandover.js';
+import { builtDashboards, gatheredOrder, handoverRows, hasHandover, resolveHandover, type HandoverDashboard, type HandoverMode, type HandoverFolder, type HandoverPin } from './productionHandover.js';
 // Imports nothing at runtime either: the pins go into the profile's own canonical form.
-import { withPinnedItem, type ShowProfile } from './profile.js';
+import { withDashboards, withPinnedItem, type ShowProfile } from './profile.js';
 
 // The record's shapes, written out: model/shows.ts `Show`, `ShowCue` and packets.ts `SavedGraphic`,
 // narrowed to what this record holds. They are not imported because the server typechecks this
@@ -101,6 +101,7 @@ export interface ProductionRequest {
    *  production and only when given, so every request made before them hashes the same. */
   folders?: HandoverFolder[];
   pins?: HandoverPin[];
+  dashboards?: HandoverDashboard[];
 }
 
 /** A library record the same delivery saves: its id, name and template. */
@@ -190,7 +191,7 @@ export function deliveredProduction(input: {
 
   const rows = rundownCues(pool, graphics, request, mintId);
   if (typeof rows === 'string') throw new Error(rows);
-  const { cues, folders, profile } = handedOver(rows, graphics, request, mintId);
+  const { cues, folders, profile } = handedOver(rows, pool, graphics, request, mintId);
 
   return {
     id: input.id,
@@ -211,17 +212,24 @@ export function deliveredProduction(input: {
  * install makes them (packs/graphicsPack.ts). `request` was shape-checked, so a handover that does
  * not resolve here is a bug, thrown.
  */
-function handedOver(rows: DeliveredCueRow[], graphics: DeliveredGraphic[], request: ProductionRequest, mintId: () => string): Pick<DeliveredShow, 'cues' | 'folders' | 'profile'> {
+function handedOver(rows: DeliveredCueRow[], pool: DeliveredPoolEntry[], graphics: DeliveredGraphic[], request: ProductionRequest, mintId: () => string): Pick<DeliveredShow, 'cues' | 'folders' | 'profile'> {
   if (!hasHandover(request)) return { cues: rows };
   const resolved = resolveHandover(handoverRows(request.cues ?? [], graphics.map((g) => g.name)), request);
   if (typeof resolved === 'string') throw new Error(resolved);
   const folders: DeliveredFolder[] = resolved.folders.map((f) => ({ id: mintId(), name: f.name, mode: f.mode }));
   const folderOf = new Map(resolved.folders.flatMap((f, j) => f.rows.map((r) => [r, folders[j].id] as const)));
   const cues = gatheredOrder(rows.length, resolved).map((r) => (folderOf.has(r) ? { ...rows[r], folderId: folderOf.get(r)! } : rows[r]));
-  const profile = resolved.pins.reduce<ShowProfile | undefined>(
+  const pinned = resolved.pins.reduce<ShowProfile | undefined>(
     (p, pin) => withPinnedItem(p, pin.kind === 'cue' ? { kind: 'cue', id: rows[pin.row].id } : { kind: 'folder', id: folders[pin.folder].id }, true),
     undefined,
   );
+  const dashboards = builtDashboards(resolved, {
+    cue: (r) => rows[r].id,
+    folder: (f) => folders[f].id,
+    graphic: (name) => pool[graphics.findIndex((g) => g.name === name)].id,
+    mint: mintId,
+  });
+  const profile = dashboards.length ? withDashboards(pinned, dashboards) : pinned;
   return { cues, ...(folders.length ? { folders } : {}), ...(profile ? { profile } : {}) };
 }
 

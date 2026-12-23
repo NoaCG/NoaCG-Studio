@@ -20,9 +20,19 @@ export interface HandoverFolder {
 
 export type HandoverPin = { cue: string } | { folder: string };
 
+/** One tile of a handed-over dashboard: a cue or a folder, a graphic's live controls (by the graphic's
+ *  name), or one choice for the cues that pick from the same list. */
+export type HandoverTile = HandoverPin | { live: string } | { choice: string[] };
+
+export interface HandoverDashboard {
+  name: string;
+  groups: Array<{ name: string; tiles: HandoverTile[] }>;
+}
+
 export interface Handover {
   folders?: HandoverFolder[];
   pins?: HandoverPin[];
+  dashboards?: HandoverDashboard[];
 }
 
 /** One cue of the production as built: the label it is stored under and its graphic's name. */
@@ -35,10 +45,13 @@ export interface HandoverRow {
 export interface ResolvedHandover {
   folders: Array<{ name: string; mode: HandoverMode; rows: number[] }>;
   pins: Array<{ kind: 'cue'; row: number } | { kind: 'folder'; folder: number }>;
+  dashboards: Array<{ name: string; groups: Array<{ name: string; tiles: ResolvedTile[] }> }>;
 }
 
+export type ResolvedTile = { kind: 'cue'; row: number } | { kind: 'folder'; folder: number } | { kind: 'live'; graphic: string } | { kind: 'choice'; rows: number[] };
+
 /** The most folders and pins one handover carries (a pack carries at most 400 cues). */
-export const HANDOVER_LIMITS = { folders: 100, pins: 100, name: 120 };
+export const HANDOVER_LIMITS = { folders: 100, pins: 100, dashboards: 20, tiles: 200, name: 120 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -49,7 +62,7 @@ const quoted = (s: string): string => `"${s}"`;
  * folder names twice kept once, a pin given twice kept once (the profile keeps one of each), and a
  * field with nothing in it left out. Or the reason, as a sentence naming what is wrong.
  */
-export function readHandover(raw: { folders?: unknown; pins?: unknown }): Handover | string {
+export function readHandover(raw: { folders?: unknown; pins?: unknown; dashboards?: unknown }): Handover | string {
   const out: Handover = {};
   if (raw.folders !== undefined) {
     const bad = '`folders` must be a list of { name, cues: [cue labels], mode? }.';
@@ -90,12 +103,69 @@ export function readHandover(raw: { folders?: unknown; pins?: unknown }): Handov
     }
     if (pins.length) out.pins = pins;
   }
+  if (raw.dashboards !== undefined) {
+    const dashboards = readDashboards(raw.dashboards);
+    if (typeof dashboards === 'string') return dashboards;
+    if (dashboards.length) out.dashboards = dashboards;
+  }
   return out;
+}
+
+const TILE_SHAPE = 'a tile is { cue: "<label>" }, { folder: "<name>" }, { live: "<graphic>" } or { choice: ["<cue label>"] }.';
+
+function readDashboards(raw: unknown): HandoverDashboard[] | string {
+  const bad = '`dashboards` must be a list of { name, groups: [{ name?, tiles }] }.';
+  if (!Array.isArray(raw)) return bad;
+  if (raw.length > HANDOVER_LIMITS.dashboards) return `At most ${HANDOVER_LIMITS.dashboards} dashboards.`;
+  const out: HandoverDashboard[] = [];
+  for (const [i, d] of raw.entries()) {
+    if (!isRecord(d)) return bad;
+    const name = text(d.name);
+    if (!name || name.length > HANDOVER_LIMITS.name) return `Dashboard ${i + 1} needs a name of 1-${HANDOVER_LIMITS.name} characters.`;
+    const by = `Dashboard ${quoted(name)}`;
+    if (!Array.isArray(d.groups) || !d.groups.length) return `${by} needs \`groups\`: a list of { name?, tiles }.`;
+    const groups: HandoverDashboard['groups'] = [];
+    let count = 0;
+    for (const g of d.groups) {
+      if (!isRecord(g) || !Array.isArray(g.tiles)) return `${by} needs \`groups\`: a list of { name?, tiles }.`;
+      const label = text(g.name);
+      if (label.length > HANDOVER_LIMITS.name) return `${by}: a group name has at most ${HANDOVER_LIMITS.name} characters.`;
+      const tiles: HandoverTile[] = [];
+      const seen = new Set<string>();
+      for (const t of g.tiles) {
+        const tile = readTile(t);
+        if (!tile) return `${by}: ${TILE_SHAPE}`;
+        const key = JSON.stringify(tile);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        tiles.push(tile);
+      }
+      count += tiles.length;
+      groups.push({ name: label, tiles });
+    }
+    if (!count) return `${by} has no tiles.`;
+    if (count > HANDOVER_LIMITS.tiles) return `${by} has more than ${HANDOVER_LIMITS.tiles} tiles.`;
+    out.push({ name, groups });
+  }
+  return out;
+}
+
+/** One tile, trimmed, or null when it is not exactly one of the four kinds. */
+function readTile(t: unknown): HandoverTile | null {
+  if (!isRecord(t) || Object.keys(t).length !== 1) return null;
+  if (Array.isArray(t.choice)) {
+    const choice = [...new Set(t.choice.map(text))];
+    return choice.length && !choice.includes('') ? { choice } : null;
+  }
+  const cue = text(t.cue);
+  const folder = text(t.folder);
+  const live = text(t.live);
+  return cue ? { cue } : folder ? { folder } : live ? { live } : null;
 }
 
 /** Whether a handover carries anything. */
 export function hasHandover(h: Handover | undefined): boolean {
-  return Boolean(h?.folders?.length || h?.pins?.length);
+  return Boolean(h?.folders?.length || h?.pins?.length || h?.dashboards?.length);
 }
 
 /**
@@ -138,33 +208,64 @@ export function resolveHandover(rows: readonly HandoverRow[], h: Handover): Reso
     }
     folders.push({ name: f.name, mode: f.mode ?? 'manual', rows: picked.sort((a, b) => a - b) });
   }
+  const targetOf = (p: HandoverPin, by: string): ResolvedHandover['pins'][number] | string => {
+    if ('cue' in p) {
+      const row = rowOf(p.cue, by);
+      return typeof row === 'string' ? row : { kind: 'cue', row };
+    }
+    const folder = folders.findIndex((f) => f.name === p.folder);
+    return folder < 0 ? `${by} names the folder ${quoted(p.folder)}, and no folder is named that.` : { kind: 'folder', folder };
+  };
   const pins: ResolvedHandover['pins'] = [];
   for (const p of h.pins ?? []) {
-    if ('cue' in p) {
-      const row = rowOf(p.cue, 'A pin');
-      if (typeof row === 'string') return row;
-      pins.push({ kind: 'cue', row });
-    } else {
-      const folder = folders.findIndex((f) => f.name === p.folder);
-      if (folder < 0) return `A pin names the folder ${quoted(p.folder)}, and no folder is named that.`;
-      pins.push({ kind: 'folder', folder });
-    }
+    const pin = targetOf(p, 'A pin');
+    if (typeof pin === 'string') return pin;
+    pins.push(pin);
   }
-  return { folders, pins };
+  const dashboards: ResolvedHandover['dashboards'] = [];
+  for (const d of h.dashboards ?? []) {
+    if (dashboards.some((o) => o.name === d.name)) return `Two dashboards are both named ${quoted(d.name)}. Give each its own name.`;
+    const by = `Dashboard ${quoted(d.name)}`;
+    const groups: ResolvedHandover['dashboards'][number]['groups'] = [];
+    for (const g of d.groups) {
+      const tiles: ResolvedTile[] = [];
+      for (const t of g.tiles) {
+        if ('live' in t) {
+          if (!rows.some((r) => r.graphic === t.live)) return `${by} names the graphic ${quoted(t.live)}, and no graphic is named that.`;
+          tiles.push({ kind: 'live', graphic: t.live });
+        } else if ('choice' in t) {
+          const picked: number[] = [];
+          for (const label of t.choice) {
+            const row = rowOf(label, by);
+            if (typeof row === 'string') return row;
+            picked.push(row);
+          }
+          tiles.push({ kind: 'choice', rows: picked });
+        } else {
+          const tile = targetOf(t, by);
+          if (typeof tile === 'string') return tile;
+          tiles.push(tile);
+        }
+      }
+      groups.push({ name: g.name, tiles });
+    }
+    dashboards.push({ name: d.name, groups });
+  }
+  return { folders, pins, dashboards };
 }
 
 /** Why a handover beside this rundown cannot be made, or null: its shape, that it has the rundown
  *  it names, then every label and folder name against the cues the production is built with. The
  *  one check every door runs (the CLI's copy included) before it writes anything. */
 export function handoverProblem(
-  raw: { folders?: unknown; pins?: unknown },
+  raw: { folders?: unknown; pins?: unknown; dashboards?: unknown },
   rundown: ReadonlyArray<{ graphic: string; label?: string }> | undefined,
   graphics: readonly string[],
 ): string | null {
   const read = readHandover(raw);
   if (typeof read === 'string') return read;
   if (!hasHandover(read)) return null;
-  if (!rundown?.length) return 'Folders and pins name the rundown\'s cues, so they need the rundown (`cues`).';
+  if (!rundown?.length) return `${read.folders || read.pins ? 'Folders and pins' : 'Dashboards'} name the rundown's cues, so they need the rundown (\`cues\`).`;
   const resolved = resolveHandover(handoverRows(rundown, graphics), read);
   return typeof resolved === 'string' ? resolved : null;
 }
