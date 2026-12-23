@@ -186,7 +186,7 @@ function pollDonutPaint() {
 // pollLayout(): the row count, on the rows and on the board, for the stylesheet (two columns,
 // one-line names, a smaller ring), and the ring. Called inside every rebuild, before update()
 // fits the text, so the fit measures the layout the rows will have.
-var pollLayoutAwaitsFonts = false;
+var pollLayoutAwaitsFonts = false, pollLayoutAwaitsPage = null;
 function pollLayout() {
   var host = document.getElementById('poll-rows');
   if (!host) return;
@@ -208,6 +208,15 @@ function pollLayout() {
   for (var w = 0; w < values.length; w++) values[w].textContent = shown[w];
   if (widest > 0) host.style.setProperty('--poll-fig-w', Math.ceil(widest) + 'px');
   pollDonutPaint();
+  // A graphic loaded before it is shown has no widths to measure yet: lay out again once the rows
+  // are on the page.
+  if (widest > 0 && pollLayoutAwaitsPage) {
+    pollLayoutAwaitsPage.disconnect();
+    pollLayoutAwaitsPage = null;
+  } else if (figures.length && !widest && !pollLayoutAwaitsPage && typeof ResizeObserver === 'function') {
+    pollLayoutAwaitsPage = new ResizeObserver(pollLayout);
+    pollLayoutAwaitsPage.observe(host);
+  }
   // A face still loading measured the fallback's figures, so the column, and every track with
   // it, would depend on how fast the face arrived: lay out again once it is in. An old player
   // whose font set has no ready promise keeps the first measure.
