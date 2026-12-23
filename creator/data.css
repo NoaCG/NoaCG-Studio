@@ -67,3 +67,7 @@
 }
 .cd-data .cd-links label { display: grid; align-items: center; grid-template-columns: 1fr 1fr; gap: 6px; }
 .cd-data .cd-links span { overflow-wrap: anywhere; }
+.cd-data .cd-review { overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
+.cd-data .cd-review summary { cursor: pointer; color: var(--gold); padding-block: 4px; }
+.cd-data .cd-review .cd-row { padding-block: 6px; border-bottom: 1px solid var(--stroke); }
+.cd-data .cd-review .cd-row > div { flex: 1 1 180px; min-width: 0; white-space: pre-wrap; }

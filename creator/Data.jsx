@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { checkedBoard, projectTour } from './delivery';
 import { allowFile, canPickFiles, loadFileHandle, pickFile, saveFileHandle } from '../src/control/fileHandles';
 import {
   applyTables,
@@ -7,6 +8,7 @@ import {
   importedTable,
   newTable,
   readLocal,
+  readJsonFile,
   rowLimit,
   sheetTable,
   suggestLinks,
@@ -15,6 +17,36 @@ import './data.css';
 
 const pageSize = 4;
 const pageOf = (table) => Math.max(0, Math.floor(table.rows.findIndex((r) => r.id === table.selected) / pageSize));
+
+function reviewData(project, tables) {
+  try {
+    const next = applyTables(project, tables);
+    if (next.board) checkedBoard(next);
+    if (next.tour && !projectTour(next))
+      throw Error('Keep tournament fields on their dashboard. Unlink the conflicting columns.');
+    const changes = next.graphics.flatMap((graphic, i) => {
+      const before = project.graphics[i];
+      if (graphic === before) return [];
+      return graphic.template.fields.flatMap((field, j) => {
+        const original = before.template.fields[j];
+        if (field === original || String(original.value ?? '') === field.value) return [];
+        return [
+          {
+            graphic: graphic.id,
+            name: graphic.template.name,
+            field: field.field,
+            label: field.title || field.field,
+            before: String(original.value ?? ''),
+            after: field.value,
+          },
+        ];
+      });
+    });
+    return { next, changes };
+  } catch (e) {
+    return { error: e.message, changes: [] };
+  }
+}
 
 // This entire dialog is a candidate. Refreshing a file, selecting a row or
 // editing a cell never writes to the project until the operator explicitly saves.
@@ -38,6 +70,7 @@ export default function Data({ project, onSave, onClose, graphicId }) {
   const pendingHandles = useRef(new Map());
   const fields = bindable(graphic);
   const start = page * pageSize;
+  const review = useMemo(() => reviewData(project, tables), [project, tables]);
 
   function select(t) {
     setCurrent(t.id);
@@ -61,12 +94,12 @@ export default function Data({ project, onSave, onClose, graphicId }) {
     else stage([...others, graphic ? suggestLinks(next, graphic, others) : next]);
     select(next);
   }
-  function assign(field, column) {
+  function assign(field, column, graphicId = graphic.id) {
     // A field follows exactly one table, even when the user changes its source.
     stage(
       tables.map((t) => {
-        const links = t.links.filter((l) => l.graphicId !== graphic.id || l.field !== field);
-        if (column && table === t) links.push({ graphicId: graphic.id, field, column });
+        const links = t.links.filter((l) => l.graphicId !== graphicId || l.field !== field);
+        if (column && table === t) links.push({ graphicId, field, column });
         return { ...t, links };
       }),
     );
@@ -107,8 +140,10 @@ export default function Data({ project, onSave, onClose, graphicId }) {
     }
   }
   async function load(handle, refresh, handleId) {
-    const read = await readLocal(handle);
-    const next = importedTable(read, handle.name, refresh ? table : undefined, handleId);
+    const previous = refresh ? table : undefined;
+    const next = /\.json$/i.test(handle.name)
+      ? await readJsonFile(handle, previous)
+      : importedTable(await readLocal(handle), handle.name, previous, handleId);
     if (handleId) pendingHandles.current.set(handleId, handle);
     insert(next, refresh);
   }
@@ -138,7 +173,8 @@ export default function Data({ project, onSave, onClose, graphicId }) {
   }
   function save() {
     return attempt(async () => {
-      const result = await onSave(applyTables(project, tables));
+      if (review.error) throw Error(review.error);
+      const result = await onSave(review.next);
       if (result === false) return;
       for (const { source } of tables) {
         const handle = pendingHandles.current.get(source?.handleId);
@@ -170,7 +206,7 @@ export default function Data({ project, onSave, onClose, graphicId }) {
           ref={fileInput}
           aria-label="Import data file"
           type="file"
-          accept=".csv,.tsv,.xlsx"
+          accept=".csv,.tsv,.xlsx,.json"
           onChange={(e) => {
             const file = e.target.files[0];
             e.target.value = '';
@@ -178,7 +214,7 @@ export default function Data({ project, onSave, onClose, graphicId }) {
           }}
         />
         <button type="button" onClick={() => choose(false)}>
-          Import CSV / Excel
+          Import CSV / Excel / JSON
         </button>
         {canPickFiles() && (
           <button type="button" onClick={() => attempt(() => link(false))}>
@@ -266,12 +302,33 @@ export default function Data({ project, onSave, onClose, graphicId }) {
               Reload file
             </button>
           )}
-          <button type="button" onClick={() => patch({ source: undefined })}>
-            Detach to edit
+          <button type="button" onClick={() => patch({ source: undefined, keyColumn: undefined })}>
+            {table.source.studio ? 'Convert to local table' : 'Detach to edit'}
           </button>
         </div>
       )}
-      {table.source && <small>Rows are read-only. Refresh never edits the original spreadsheet.</small>}
+      {table.source?.studio ? (
+        <small>Linked values keep their Studio paths. Converting to a local table gives them new paths.</small>
+      ) : (
+        table.source && (
+          <div className="cd-row">
+            <label htmlFor="cd-key">Match rows on refresh</label>
+            <select
+              id="cd-key"
+              value={table.keyColumn ?? ''}
+              onChange={(e) => patch({ keyColumn: e.target.value || undefined })}
+            >
+              <option value="">Entire row</option>
+              {table.columns.map((c) => (
+                <option key={c.key} value={c.key}>
+                  By {c.label}
+                </option>
+              ))}
+            </select>
+            <small>{table.keyColumn ? 'Use a unique, permanent ID.' : 'Changed rows need a new selection.'}</small>
+          </div>
+        )
+      )}
       <div className="cd-grid">
         <table>
           <thead>
@@ -432,17 +489,39 @@ export default function Data({ project, onSave, onClose, graphicId }) {
         </>
       )}
 
-      <small>Only linked cells in selected rows go to Studio. Refresh external data here before exporting again.</small>
-      {error && (
+      {review.changes.length > 0 && (
+        <details className="cd-review">
+          <summary>
+            Review {review.changes.length} field {review.changes.length === 1 ? 'change' : 'changes'}
+          </summary>
+          {review.changes.map((change) => (
+            <div className="cd-row" key={change.graphic + '/' + change.field}>
+              <div>
+                <small>
+                  {change.name} · {change.label}
+                </small>
+                <div>
+                  {change.before || '(empty)'} → {change.after || '(empty)'}
+                </div>
+              </div>
+              <button type="button" onClick={() => assign(change.field, '', change.graphic)}>
+                Keep current and unlink
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+      <small>Only linked cells in selected rows go to Studio. Saving changes this draft only.</small>
+      {(error || review.error) && (
         <div role="alert" className="cd-warn">
-          {error}
+          {error || review.error}
         </div>
       )}
       <div className="cd-row cd-end">
         <button type="button" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className="cd-save" onClick={save}>
+        <button type="button" className="cd-save" disabled={!!review.error} onClick={save}>
           {busy ? 'Working…' : 'Save data'}
         </button>
       </div>
