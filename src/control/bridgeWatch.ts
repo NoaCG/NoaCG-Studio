@@ -902,8 +902,11 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     const current = () => alive && inputs?.showId === production && inputs.vmixOn
       && inputs.vmixPairing === i.vmixPairing && inputs.mediaRev === i.mediaRev
       && currentMediaSource(i.vmixPairing, i.mediaRev ?? 0);
+    // A page that has read neither player yet asks for both: what plays there may be this production's
+    // with no cue left to say so (serverState.ts `vmixUnnamed`).
+    let answered = false;
     const playersUsed = (rundown: NonNullable<ReturnType<BridgeWatchAdapters['vmixRundown']>>) => {
-      const players = new Set<VmixPlayer>();
+      const players = new Set<VmixPlayer>(answered ? [] : ['clips', 'audio']);
       const refs = new Set(rundown.cues.filter(c => isServerCue(c)).map(c => c.sourceId));
       for (const item of rundown.playoutItems) {
         if (item.adapter !== 'vmix' || item.kind !== 'media' || !refs.has(item.id)) continue;
@@ -914,6 +917,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       for (const live of Object.values(ownership.onAir)) {
         if (live.slot.adapter === 'vmix' && 'player' in live.slot) players.add(live.slot.player);
       }
+      for (const held of Object.values(ownership.vmixUnnamed ?? {})) players.add(held.slot.player);
       return players;
     };
     return followState(pollServerState({
@@ -921,7 +925,10 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         const rundown = current() && adapters.vmixRundown(production);
         return rundown && playersUsed(rundown).size ? ['vmix'] : [];
       },
-      busy: () => Object.values(store.ownership.get().onAir).some(live => live.slot.adapter === 'vmix'),
+      busy: () => {
+        const { onAir, vmixUnnamed } = store.ownership.get();
+        return !!vmixUnnamed || Object.values(onAir).some(live => live.slot.adapter === 'vmix');
+      },
       read: async () => {
         const admit = store.observeVmix();
         const { result, reply } = await io.readVmixPlayers(settings, contract);
@@ -933,6 +940,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         const used = playersUsed(rundown);
         const rows = reply.admit(reply.session, reply.observedAt, reply.players.filter(row => row.player && used.has(row.player)));
         if (!rows.length || !current() || !reply.current()) return;
+        answered = true;
         const context = { showId: production, now, cues: rundown.cues, items: rundown.playoutItems, slotOf: (item: PlayoutItem) => adapters.slots.itemSlot(settings, item) };
         store.apply(parts => rows.reduce((next, row) => applyVmixReading(next, row, reply.session, context), parts));
       },

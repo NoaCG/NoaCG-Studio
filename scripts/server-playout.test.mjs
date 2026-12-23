@@ -41,6 +41,12 @@ test('vMix observations recover an exact production, cue and full selected file'
   const gone = read(base, row, { cues: [duplicate] });
   assert.deepEqual(gone.ownership, unnamed);
   assert.equal(read(gone, { ...row, position: 4 }, { cues: [duplicate] }).ownership, gone.ownership);
+  // A run on a file with no cue keeps the last cue on air only while that cue is in the rundown.
+  const running = { ...row, cueId: 'vmix:["show-A","removed","other"]' };
+  const held = read(read(base, row), running);
+  assert.deepEqual([Object.keys(held.ownership.onAir), held.ownership.vmixUnnamed], [['media'], undefined]);
+  const lost = read(held, running, { cues: [duplicate] });
+  assert.deepEqual([lost.ownership.onAir, lost.ownership.vmixUnnamed], [{}, unnamed.vmixUnnamed]);
   assert.equal(read(gone, row).ownership.vmixUnnamed, undefined, 'the cue back in the rundown names it again');
   assert.deepEqual(read(gone, { player: 'clips', producer: 'empty' }).ownership, NO_OWNERSHIP);
   const staged = { ...row, file: movie.name, playerSource: undefined, position: 5 };

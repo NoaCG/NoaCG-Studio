@@ -86,6 +86,11 @@ export async function finishVmixAllOut(
   const stop = watchPairing(() => { paired = false; });
   // At once, on its own: a graphic's clear below may wait for the network.
   const unnamed = pairing && cutUnnamed ? Object.values(vmixUnnamed ?? {}).map(held => cutUnnamed(held, { settings, pairing, current: () => paired })) : [];
+  const said = Promise.all(unnamed).then(notes => {
+    const failed = notes.filter(Boolean).join(' ');
+    if (failed) report?.(failed);
+    return failed;
+  });
   try {
     await allOut(async cue => {
       const owner = original[cue.sourceId];
@@ -95,9 +100,9 @@ export async function finishVmixAllOut(
       return result ?? { ok: false, note: 'All out: The vMix connection or playback instance changed before the cut.', accepted: [] };
     });
   } finally {
-    const failed = (await Promise.all(unnamed)).filter(Boolean).join(' ');
+    const failed = await said;
     stop();
-    // Last, so what All out says of its cues does not cover it.
+    // Again, so what All out said of its cues meanwhile does not cover it.
     if (failed) report?.(failed);
   }
 }
@@ -115,6 +120,8 @@ export function outVmixUnnamed(
   const binding = store.vmixBinding();
   const failed = (why: string) => `All out: ${slotAddress(slot)} did not clear: ${why}`;
   return store.runVmix(slot.player, async (accept) => {
+    // An earlier press or a Take ended it while this waited its turn.
+    if (store.ownership.get().vmixUnnamed?.[slotAddress(slot)]?.instance !== instance && !vmixPlaybackNow(store, held)) return null;
     const result = await io.act(io.loadSettings(), { verb: 'out', slot, item: { kind: 'media', name: file }, expectedPlayerInstance: instance }, current);
     if (store.vmixBinding() !== binding) return failed('the vMix connection changed.');
     if (result.state !== 'ok') return failed(result.detail);

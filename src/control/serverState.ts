@@ -430,8 +430,8 @@ export function applyVmixReading(
 
   const recovered = cue && item && attested && slotAddress(ctx.slotOf(item)) === address;
   // One Take, whose sequence moved on to its next file: ON AIR follows it. A file whose cue has left
-  // the rundown keeps the last cue on air, so Out still reaches the player.
-  if (mine && reading.instance && reading.instance === mine[1].instance
+  // the rundown keeps the last cue on air, so Out still reaches the player, while that cue is there.
+  if (mine && (recovered || ctx.cues.some(c => c.id === mine[1].cueId)) && reading.instance && reading.instance === mine[1].instance
     && reading.cueId !== vmixCueIdentity(ctx.showId, mine[1].cueId, mine[0])) {
     const { [mine[0]]: held, ...others } = ownership.onAir;
     const sent = recovered ? ownership.sequences[address]?.next.find(entry => entry.cueId === cue.id) : undefined;

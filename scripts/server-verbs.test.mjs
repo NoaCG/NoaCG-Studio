@@ -663,9 +663,15 @@ test('All out cuts a vMix playback whose cue has left the rundown, by its instan
   assert.deepEqual(await allOut(r), []);
   assert.deepEqual([r.sent.at(-1).verb, r.sent.at(-1).expectedPlayerInstance, r.own().vmixUnnamed], ['out', 'mix.1', undefined]);
 
+  // Pressed twice: the second finds it gone, and neither sends again nor says that it failed.
+  const twice = await orphaned();
+  assert.deepEqual(await Promise.all([allOut(twice), allOut(twice)]), [[], []]);
+  assert.deepEqual(twice.sent.map(a => a.verb), ['sequence', 'out']);
+
   const refused = await orphaned();
   refused.h.io.act = async () => ({ state: 'refused', detail: 'The playback instance changed.' });
-  assert.deepEqual(await allOut(refused), ['All out: NoaCG Clips did not clear: The playback instance changed.']);
+  const why = 'All out: NoaCG Clips did not clear: The playback instance changed.';
+  assert.deepEqual(await allOut(refused), [why, why], 'at once, and again after what All out says of its cues');
   assert.ok(refused.own().vmixUnnamed, 'still there until the player is read again');
 });
 

@@ -1777,7 +1777,7 @@ test('Play through on vMix: the folder plays on its clips\' player, starts over,
   await page.reload();
   await expect(page.getByTestId('playout-on-air')).toContainText('BRAVO.mp4 (NoaCG Clips)');
   await expect(folder(page, 'Folder 1').getByTestId('folder-air')).toHaveCount(0);
-  await page.getByTestId('all-out').click();
+  await page.getByTestId('verb-out-all').click();
   await expect.poll(() => media.actions.length).toBe(2);
   expect(media.actions[1].action).toMatchObject({ verb: 'out-player-held', slot: { adapter: 'vmix', player: 'clips' }, expectedPlayerInstance: expect.any(String) });
   await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
