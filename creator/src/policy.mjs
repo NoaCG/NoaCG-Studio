@@ -57,6 +57,11 @@ export const savesToLibrary = (command) => /noacg/i.test(command) && /\b(save|pa
 /** The command that a call runs, as the agent told it. */
 export const commandOf = ({ command, cmd } = {}) => [command, cmd].flat().filter((part) => typeof part === 'string').join(' ');
 
+/** An agent makes a new picture with its own image model, on the person's subscription. Codex reports
+ *  this under a fixed title, Antigravity under its tool's name. */
+export const makesPicture = (call) => call.name === 'generate_image'
+  || (call.kind === 'other' && call.title === 'Image generation' && !call.name && !call._meta?.claudeCode && !call.rawInput?.server);
+
 const list = (value) => (Array.isArray(value) ? value : []);
 
 /** Every file a call names. */
@@ -71,7 +76,7 @@ export function pathsOf(call) {
   return [...new Set(paths.filter((file) => typeof file === 'string' && file))];
 }
 
-/** @returns {{ allow: boolean, what: 'noacg'|'edit'|'read'|'command'|'other', why: string }} */
+/** @returns {{ allow: boolean, what: 'noacg'|'picture'|'edit'|'read'|'command'|'other', why: string }} */
 export function decide(call, project) {
   const args = noacgCall(call);
   if (args) {
@@ -82,6 +87,12 @@ export function decide(call, project) {
     const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
     const outside = [args.path, args.out, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
     return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
+  }
+  if (makesPicture(call)) {
+    const from = list(call.rawInput?.ImagePaths);
+    return from.every((file) => insideProject(project, file))
+      ? { allow: true, what: 'picture', why: 'a new picture' }
+      : { allow: false, what: 'picture', why: 'it uses a picture outside the project' };
   }
   const what = { edit: 'edit', delete: 'edit', move: 'edit', read: 'read', search: 'read', execute: 'command' }[call.kind] ?? 'other';
   if (what !== 'edit' && what !== 'read') return { allow: false, what, why: what === 'command' ? 'a command' : 'something else than a file' };

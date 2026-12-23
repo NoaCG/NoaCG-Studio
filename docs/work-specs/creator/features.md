@@ -14,6 +14,7 @@ the plan until this comparison.
 | Text, typeface and size by hand; pointing at a part | 3 |
 | Look: Auto, Minimal, Clean, Balanced, Bold, Super Hot. Motion: Auto, Static, Essential, Alive, Cinematic | 3 |
 | Permission questions in plain words, shown as waiting | 3 |
+| Everything the agent's own program offers, with short instructions and no design rules | 3 |
 | The agent tests long, empty and multilingual text and presses every action, two repair rounds, a fresh reviewer | 4 |
 | Spreadsheets, refresh, brand, logo, reference, template, whole kit, interview, projects from earlier versions, Transcribe | 5 |
 | Add to Studio with a summary, off air, update or add as new; large media; Export OGraf | 6 |
@@ -26,6 +27,7 @@ the plan until this comparison.
 | --- | --- | --- |
 | What the agent may do is always visible, and that commands run on this computer | 3 | brief |
 | "Allow until done": one yes for the commands of one message | 3 | agent test |
+| Pictures made by the agent's own image model, put into the graphic without a question | 3 | reference, owner |
 | The agent's own questions in the chat, with answer buttons | 3 | reference, Gui |
 | Choice of model, sign-in from the window, a fresh conversation | 3 | reference (sign-in), Gui |
 | A message that waits while the agent works | 3 | Gui |
@@ -61,11 +63,25 @@ the plan until this comparison.
 
 ## Later, with a decision of its own
 
-- Pictures made by an image model. They cost money for each picture and no agent subscription covers them.
+- Pictures that NoaCG would pay for, for people whose agent has no image model.
 - Several versions of a design to step through and choose from, as in Gui. Until then the agent can make
   them as separate graphics.
 - "Undo to here" on an older message, as in Gui. The steps for it are already kept.
 - A card for Creator on the wizard page.
+
+## Pictures by the agent itself
+
+Checked on 2026-12-23. An earlier version of this page said that no subscription covers them. That was
+wrong.
+
+| Agent | Own image model | On the subscription |
+| --- | --- | --- |
+| Codex | Yes, switched on by default | Yes, except on the Free plan. A picture uses 3 to 5 times as much of the limit as a similar turn without one ([OpenAI](https://learn.chatgpt.com/docs/pricing)) |
+| Antigravity | Yes, and the agent decides itself when to use it ([Google](https://antigravity.google/blog/nano-banana-pro)) | Google gives no separate price or limit. Users report a small limit of its own |
+| Claude Code | None in its [list of tools](https://code.claude.com/docs/en/tools-reference) | It draws vector art and graphics in code, and can use pictures that the person adds |
+
+After the limit, both companies can use credits that the person bought. That is a setting of the person's
+own account, and Creator does not change it. Not tried yet with a real account in Creator.
 
 ## Parts of Gui worth reading before building the same
 

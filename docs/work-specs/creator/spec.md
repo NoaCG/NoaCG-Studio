@@ -24,7 +24,11 @@ Antigravity. It works with its own tools on real files.
 - All three agents are supported from the first release, as unmodified official programs that the
   person installed and signed in to. Creator never reads, stores or passes on a credential, and
   never moves a person to a paid service by itself.
-- The agent has real freedom: its own tools, planning and pictures. Templates are an optional start.
+- The agent has real freedom: its own tools, skills, planning and pictures. Templates are an optional
+  start. Whatever the person's own agent program offers on the subscription may be used, its image model
+  included. Creator switches nothing of it off. Only what NoaCG would pay for, or what needs a paid key,
+  stays out.
+- What Creator tells the agent stays short: the goal, the NoaCG format and the checks. No design rules.
 - The agent edits freely inside the project folder and uses the NoaCG tools. It asks before anything
   else. The whole project can always be undone, also after a restart.
 - A question about a command has three answers: allow once, allow until done, don't allow. "Until done"
@@ -123,6 +127,12 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
   session declines such questions.
 - The agent choice also holds the agent's own models, with its default first. It has a way to sign in,
   through the official program, and a fresh conversation in the same project.
+- A picture that the agent makes with its own image model goes into a graphic without a question about
+  copying it. The program keeps such a picture in a folder of its own, outside the project, so the shared
+  NoaCG tool puts it into the package. It takes files only from the project and that one folder.
+- Making a picture is never counted as looking at the graphic.
+- The agent is told that setup, sign-in to NoaCG and saving are not its task in Creator, so that it does
+  not stop to ask about them. A question about the web says so in plain words.
 - A message written while the agent works waits and goes out afterwards. The person can take it back.
 - Several parts, also of different graphics, can be pointed at in one message.
 - The color of a selected text can be changed by hand, beside the text, typeface and size.
@@ -143,6 +153,8 @@ owner agrees before the trial.
 - At most two repair rounds, then the better version stays. One failed graphic does not discard the
   others. Zero false "done".
 - A short brief still gives a finished, restrained result.
+- One brief needs a photo-like picture. Codex and Antigravity make it themselves. Claude Code has no image
+  model and says so, or draws it as vector art or in code.
 - Two briefs are fixed cases, because earlier agents failed them: a basketball board (a clock that runs
   down, +1, +2, +3, fouls, timeouts, undo) and a quiz (each answer revealed alone, the right answer,
   next question with the scores kept, full reset).
