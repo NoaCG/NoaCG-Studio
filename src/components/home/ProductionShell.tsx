@@ -57,6 +57,7 @@ export default function ProductionShell({
   onRename,
   onKey,
   onEditKey,
+  dashboardRail,
   renders,
   bring,
   children,
@@ -99,6 +100,7 @@ export default function ProductionShell({
    *  save made while the page goes away, which cannot wait for anything. */
   onRename?: (name: string, closing: boolean) => void;
   onKey: (key: PlayoutVerb, press?: VerbPress) => void;
+  dashboardRail: boolean;
   onEditKey: (key: RundownEditKey) => boolean;
   /** The page's render count, for the spec that proves a clip's clock does not re-render it. */
   renders?: number;
@@ -118,7 +120,7 @@ export default function ProductionShell({
   // from a screen showing neither monitor. The hosted page has no workspaces and passes nothing.
   const shortcuts = useCueShortcutSet(show.cues ?? NO_CUES);
   usePlayoutVerbKeys(onKey, sub === null, shortcuts.bindings);
-  useRundownEditKeys(onEditKey, sub === null);
+  useRundownEditKeys(onEditKey, sub === null && !dashboardRail);
   const teamsAvailable = useTeamsAvailable();
   const openShare = useTeamsUi((s) => s.openShare);
   const openTeam = useTeamsUi((s) => s.openTeam);
@@ -380,7 +382,7 @@ export default function ProductionShell({
         {children}
         {/* Only beside the playout surface: Data and Audience take the whole body and have no
             rundown to resize. The phone hides it, where the rundown is a row of the one column. */}
-        {sub === null && <RailResizer {...rail} />}
+        {sub === null && <RailResizer {...rail} dashboard={dashboardRail} />}
       </main>
     </div>
   );

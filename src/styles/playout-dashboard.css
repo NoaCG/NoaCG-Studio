@@ -3370,3 +3370,71 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
   font-size: 13px;
 }
 .panel-fault button { flex: none; margin-left: auto; }
+
+/* Mapped productions only. Reserve the right part of the existing feedback slot
+   for the layout switch so neither the monitors nor the verb bar ever move. */
+.pd-desk-selector {
+  display: flex;
+  position: absolute;
+  right: 0;
+  top: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+  background: var(--bg-2);
+}
+.pd-desk-selector button {
+  min-height: 26px;
+  border: none;
+  padding: 3px 9px;
+  font-size: 12px;
+  border-radius: 5px;
+  color: var(--text-dim);
+  background: transparent;
+}
+.pd-desk-selector button:hover { color: var(--text); }
+.pd-desk-selector button[aria-pressed='true'] {
+  color: var(--text);
+  background: #354251;
+}
+.pd-main[data-desk] .pd-status-msgs { right: 248px; }
+
+/* The rundown still needs staging, correction and explicit Update all. Hide
+   only the shortcuts that duplicate the pin strip and rundown in this view. */
+.pd-main[data-desk='rundown'] .production-board :is(.pb-map, .pb-group) { display: none; }
+.pd-main[data-desk='rundown'] .production-board .pb-body { grid-template-columns: minmax(0, 1fr); }
+
+@media (min-width: 901px) {
+  /* Dock the SAME board in the space the rundown gives back. The containing
+     block is .pd-body. Its width and resizer still follow the operator's choice.
+     Scrolling long cue fields now leaves the dashboard within reach. */
+  .pd-main[data-desk='dashboard'] .production-board {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: calc(var(--pd-rail-w, 380px) - 24px);
+    max-height: calc(100% - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+  .pd-main[data-desk='dashboard'] .pb-head strong { flex-basis: 100%; }
+  .pd-main[data-desk='dashboard'] .pb-control {
+    grid-template-columns: minmax(0, 1fr) 64px;
+  }
+  .pd-main[data-desk='dashboard'] .pb-control button { min-height: 44px; }
+  .pd-main[data-desk='dashboard'] .pb-grid { grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr)); }
+}
+@media (max-width: 900px) {
+  .pd-main[data-desk] .pd-status-slot { height: 88px; }
+  .pd-main[data-desk] .pd-status-msgs { right: 0; top: 48px; }
+  .pd-desk-selector { inset: 0 0 auto; }
+  .pd-desk-selector button { flex: 1; min-height: 40px; }
+  .pd-main[data-desk] :is(.production-board, .pd-pin-strip) {
+    order: 2;
+    flex: none;
+    margin: 8px 12px 0;
+  }
+  .pd-main[data-desk] .production-board button { min-height: 40px; }
+}

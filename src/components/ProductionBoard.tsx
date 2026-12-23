@@ -3,6 +3,7 @@ import { readShowBoard, type ShowBoard } from '../control/showBoard';
 import './productionBoard.css';
 
 type Props = {
+  id?: string;
   board: ShowBoard;
   active: string | null;
   live: string[];
@@ -117,6 +118,7 @@ function RecordMap({
 }
 
 export function ProductionBoard({
+  id,
   board,
   active,
   live,
@@ -165,6 +167,7 @@ export function ProductionBoard({
   }
   return (
     <section
+      id={id}
       className="production-board"
       aria-label={board.title}
       onKeyDown={(event) => {

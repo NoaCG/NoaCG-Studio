@@ -102,7 +102,7 @@ export function useRailWidth(body: RefObject<HTMLElement | null>): RailWidth {
  * (`right: var(--pd-rail-w)` inside `.pd-body`), so dragging it LEFT widens the rundown, and the
  * arrow keys move it the same way the pointer does.
  */
-export default function RailResizer({ width, max, preview, commit }: RailWidth) {
+export default function RailResizer({ width, max, preview, commit, dashboard }: RailWidth & { dashboard: boolean }) {
   /** Where the drag began: the pointer's x and the width it started from. */
   const drag = useRef<{ x: number; width: number; last: number } | null>(null);
   // DRAGGING wears the app's one resize state (styles/brand-mark.css, shared with the editor's
@@ -119,14 +119,14 @@ export default function RailResizer({ width, max, preview, commit }: RailWidth) 
       className="pd-rail-resizer"
       role="separator"
       aria-orientation="vertical"
-      aria-controls="pd-rundown"
-      aria-label="Rundown width"
+      aria-controls={dashboard ? 'pd-dashboard' : 'pd-rundown'}
+      aria-label={dashboard ? 'Dashboard width' : 'Rundown width'}
       aria-valuemin={RAIL_MIN}
       aria-valuemax={max}
       aria-valuenow={width}
       aria-valuetext={`${width} pixels`}
       tabIndex={0}
-      title="Drag to resize the rundown. Arrow keys move it too. Double-click for the default width."
+      title={`Drag to resize the ${dashboard ? 'dashboard' : 'rundown'}. Arrow keys move it too. Double-click for the default width.`}
       data-testid="rail-resizer"
       onPointerDown={(e) => {
         if (e.button !== 0) return;

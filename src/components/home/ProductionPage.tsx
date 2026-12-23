@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { routeHash, useRouter, type ProductionSub } from '../../app/router';
 import { holdReload } from '../../app/deploySkew';
+import { loadPrefs, savePrefs, type UserPrefs } from '../../model/prefs';
 import { ProductionBoard } from '../ProductionBoard';
 import { boardUpdates, planBoardStage, readBoardProduction } from '../../control/boardProduction';
 import { TourDesk } from '../TourDesk';
@@ -3083,6 +3084,17 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const tournament = useMemo(() => localDashboard && localDashboard.data?.noacgBoard == null
     ? readTourProduction(localDashboard) : null, [localDashboard]);
   const productionBoard = useMemo(() => localDashboard && readBoardProduction(localDashboard), [localDashboard]);
+  // The layout belongs to this device. Keep the same monitors, controls, staged
+  // changes and review dialog mounted while the operator rearranges the desk.
+  const [desk, setDesk] = useState(() => {
+    const saved = loadPrefs().boardLayout;
+    return saved === 'dashboard' || saved === 'rundown' ? saved : 'split' as const;
+  });
+  const layout = productionBoard && !dock ? desk : undefined;
+  const chooseLayout = (next: UserPrefs['boardLayout']) => {
+    setDesk(next);
+    savePrefs({ boardLayout: next });
+  };
   const matchBoard = useMemo(() => editorTemplate
     ? readMatchBoard(editorTemplate.js, editorTemplate.fields) : null, [editorTemplate]);
   const events = useMemo(() => (editorTemplate ? graphicButtons(eventButtons(editorTemplate.js), editorTemplate) : []), [editorTemplate]);
@@ -4936,11 +4948,25 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const onVerb = (key: PlayoutVerb, press?: VerbPress) => {
     // `/` or Ctrl+K: the rundown's find box (CueRundown), which airs nothing.
     if (key === 'find') {
+      if (layout === 'dashboard') {
+        // Reveal the input before focusing. Searching is temporary, so it
+        // does not change the default for the next production.
+        setDesk('split');
+        requestAnimationFrame(() => document.getElementById('rundown-find')?.focus());
+        return;
+      }
       const box = document.getElementById('rundown-find');
       if (box instanceof HTMLInputElement) { box.focus(); box.select(); }
       return;
     }
     // Editing the rundown (docs/CLIP_PLAYBACK_PLAN.md §20.2): its keys are the editor's, and air nothing.
+    if (layout === 'dashboard') {
+      if (['cut', 'copy', 'paste', 'folder-new', 'folder-toggle', 'extend-next', 'extend-prev'].includes(key)) {
+        setNote('Switch to Split or Rundown to edit the cue list.');
+        return;
+      }
+      if (key === 'select-prev' || key === 'select-next') setDesk('split');
+    }
     if (editVerb(key)) return;
     const decision = decideVerb(key, press, {
       ...view,
@@ -5601,6 +5627,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const faultKey = editingCue?.id ?? selectedFolder?.id ?? null;
   return withTeamEdits(
     <ProductionShell
+      dashboardRail={layout === 'dashboard'}
       show={show}
       data={<PanelBoundary name="data-indicator"><DataIndicator show={show} setShows={setShows} store={sourceStatus} ownReaders={ownReaders} currentMatch={currentMatch} /></PanelBoundary>}
       status={
@@ -5826,7 +5853,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
           restart a graphic that is on air. `display: none` costs the monitors their measured
           width while they are away, which the ResizeObserver hands straight back. */}
       {keepPlayout && (<>
-      <section className={`pd-main${sub ? ' pd-offstage' : ''}`}>
+      <section className={`pd-main${sub ? ' pd-offstage' : ''}`} data-desk={layout}>
         {/* `--pd-ar` is the PREVIEW graphic's aspect ratio as a bare number. The monitor cap is
             a height and CSS cannot derive a width from `aspect-ratio`, so the grid turns the cap
             into a track width with this (docs/PLAYOUT_DASHBOARD.md §2). A portrait graphic
@@ -6111,6 +6138,17 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
             {!sub && productionNote}
             <div ref={rundownFeedback} className="pd-rundown-feedback" />
           </div>
+          {layout && (
+            <div className="pd-desk-selector" role="group" aria-label="Playout layout">
+              {(['rundown', 'split', 'dashboard'] as const).map(mode => (
+                <button key={mode} type="button" onClick={() => chooseLayout(mode)}
+                  aria-pressed={layout === mode}
+                  title={mode === 'split' ? 'Dashboard and cue rundown' : mode === 'rundown' ? 'Cue rundown with shared data' : 'Use the dashboard in the cue rail'}>
+                  {mode === 'split' ? 'Split' : mode === 'rundown' ? 'Rundown' : 'Dashboard'}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* THE CONTROL AREA, the ONE scroll container on this page (docs/PLAYOUT_DASHBOARD.md
@@ -6123,6 +6161,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         <PanelBoundary name="control" resetKey={faultKey}>
         {productionBoard && !readOnlyProfile && <ProductionBoard
           key={show.id}
+          id="pd-dashboard"
           board={productionBoard.state}
           active={productionBoard.rows.find(({ cue }) => cue.id === previewCue?.id)?.graphic ?? null}
           changed={productionBoard.rows.filter(({ cue }) => unsentOnAir.has(cue.id)).map(row => row.graphic)}
@@ -6560,7 +6599,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         feedbackTarget={rundownFeedback}
         clashes={clashes}
         sceneClash={scenesOfGraphic.size > 0 ? (graphic) => (scenesOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => scenesOfGraphic.get(g) ?? null) : []) : undefined}
-        offstage={!!sub}
+        offstage={!!sub || layout === 'dashboard'}
         draft={cueDraft}
         cueGraphicName={cueGraphicName}
         playoutItemFor={playoutItemFor}

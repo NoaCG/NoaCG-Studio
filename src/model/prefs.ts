@@ -46,6 +46,8 @@ export interface UserPrefs {
    *  and a production opened on a 1366 laptop and on a 1920 monitor wants two different answers.
    *  The page clamps it to 320px and 60% of the window whatever is stored. */
   rundownWidth: number | null;
+  /** How to share the cue rail with a mapped dashboard on this device. */
+  boardLayout: 'rundown' | 'split' | 'dashboard';
 }
 
 /** The two SPACE modes. One word with a safe default; `control/spaceMode.ts` normalises it. */
@@ -61,6 +63,7 @@ const DEFAULTS: UserPrefs = {
   libraryView: 'grid',
   spaceMode: 'take',
   rundownWidth: null,
+  boardLayout: 'split',
 };
 
 /** What the stored record turned out to be. `writable` is false only for a newer build's record. */
