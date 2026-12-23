@@ -541,6 +541,17 @@ Four rules make it safe, and each is a test:
    Update's appearance carries what its frame was resolved from (`from`), and the report the digest
    of the design it was applied to.
 
+An output can also run an older design than the page resolved against: the publish has not reached
+it yet, or waits for the graphic to clear. `from.design` names the design the frame is for. An output
+that runs another one resolves the preset and size at once, with no measurement and no wait, against
+the box its own published cue has for exactly these values and type (a running clock's time does not
+count). A publish marks the boxes it measured for the cue's own values (`box.exact`), and only those
+count. With no such cue the frame applies as sent. A new style under a place already sent keeps the
+place it has. When the waiting design takes over, the frame is resolved again for it by the same
+rule, and with no such cue it stays. The output reports the look as sent, with the design it was sent
+for: the page draws that design, and a restart builds it. A place the output measured itself is
+reported as measured.
+
 What each surface must do (none of it is free; each is a named integration with its own test):
 
 | Surface | Integration | Phase |

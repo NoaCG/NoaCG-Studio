@@ -49,6 +49,14 @@ test('a hinted Take waits for this output\'s measurement and lands at the preset
   assert.notDeepEqual(placed, sent);
 });
 
+test('a place measured here names the design it was measured on, not the one the page resolved against', async () => {
+  const applied = [];
+  const placer = createPlacer({ apply: (g, msg) => applied.push(msg), canPlace: () => true, measure: async () => box(520), design: () => 'a1', defer: (run) => run() });
+  placer.apply('G', { t: 'update', data: {}, appearance: { ...sent, from: { ...hint, design: 'a2' } }, place: hint });
+  await tick();
+  assert.equal(applied[0].appearance.from.design, 'a1');
+});
+
 test('no measurement (failed or capped): the place as sent, which an older output applies too', async () => {
   const h = harness();
   h.placer.apply('G', { t: 'update', data: {}, appearance: sent, place: hint });

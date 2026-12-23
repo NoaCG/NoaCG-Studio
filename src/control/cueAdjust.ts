@@ -363,7 +363,14 @@ export interface PlaceHint {
   /** The graphic's own resolution, and the production's. */
   frame: Size;
   stage: Size;
+  /** On an appearance's `from`: the digest of the design its frame is for (`placedDesign`). An
+   *  output running another design resolves it against that design's published box
+   *  (`placeOnDesign`). Absent from an older page. */
+  design?: string;
 }
+
+/** Longer than any digest a stamp holds. */
+const DESIGN_MAX = 64;
 
 /** The hint a Take carries for the fold `eff` (nudge, size and pivot members only). */
 export function placeHintOf(eff: Pick<EffectiveAdjust, 'place' | 'x' | 'y' | 'scale' | 'anchor'>, frame: Size, stage: Size): PlaceHint {
@@ -400,6 +407,7 @@ export function readPlaceHint(raw: unknown): PlaceHint | null {
     ...(h.y !== undefined ? { y: h.y as number } : {}),
     ...(h.scale !== undefined ? { scale: h.scale as number } : {}),
     ...(h.anchor ? { anchor: h.anchor as Zone9 } : {}),
+    ...(typeof h.design === 'string' && h.design && h.design.length <= DESIGN_MAX ? { design: h.design } : {}),
     frame: { width: f.width, height: f.height },
     stage: { width: st.width, height: st.height },
   };
@@ -407,10 +415,11 @@ export function readPlaceHint(raw: unknown): PlaceHint | null {
 
 /** The appearance an output applies once it has measured the values itself: `sent` with its frame
  *  resolved from the hint and `m`, its style kept. No measurement keeps `sent` as it came. */
-export function placedAppearance(sent: AppliedAppearance | null, hint: PlaceHint, m: Measurement | null): AppliedAppearance | null {
+export function placedAppearance(sent: AppliedAppearance | null, hint: PlaceHint, m: Measurement | null, design?: string): AppliedAppearance | null {
   if (!m) return sent;
   const eff: EffectiveAdjust = { place: hint.place, x: hint.x, y: hint.y, scale: hint.scale, anchor: hint.anchor, own: [], readOnly: false, any: true };
-  return withSource(appearanceOf(resolveFrame(eff, m, hint.frame, hint.stage), sent), sent?.from);
+  const from = design && sent?.from?.design ? { ...sent.from, design } : sent?.from;
+  return withSource(appearanceOf(resolveFrame(eff, m, hint.frame, hint.stage), sent), from);
 }
 
 export function isIdentity(a: AppliedAppearance | null | undefined): boolean {
@@ -502,6 +511,56 @@ export function lookOfOlderDesign(report: { state?: unknown } | null | undefined
   if (typeof design !== 'string' || !design || !digest || design === digest) return null;
   const look = reportedLook(report);
   return look?.from ? { ...look, from: look.from } : null;
+}
+
+/** The design a page's frame is for when that design is not the published one: no output holds it. */
+export const UNPUBLISHED_DESIGN = '-';
+
+/** The design a page resolves `graphic` against, as its place names it (`PlaceHint.design`): the
+ *  digest in the published stamp while the page's copy is the one published, else
+ *  `UNPUBLISHED_DESIGN`. Undefined when the stamp does not say. */
+export function placedDesign(stamp: { g: Record<string, string>; t?: Record<string, string> } | null | undefined, graphic: string, editedAt: string): string | undefined {
+  const published = stamp?.t?.[graphic];
+  if (!published || !stamp?.g[graphic]) return undefined;
+  return Date.parse(published) === Date.parse(editedAt) ? stamp.g[graphic] : UNPUBLISHED_DESIGN;
+}
+
+/** A box as a publish carries it: `exact` when it was measured for this cue's own `values`, in the
+ *  type of its `appearance`. A publish also carries a box of older values or of another cue of the
+ *  graphic (./adjustGeometry.ts `geometryOf`), a start for a page that adjusts it and nothing more. */
+export type PublishedMeasurement = Measurement & { exact?: true };
+
+/** A published cue as a place reads it (./hostedControl.ts `OutputCue`). */
+export interface BoxedCue {
+  graphic: string;
+  values: Record<string, string>;
+  appearance?: AppliedAppearance;
+  adjust?: { box?: PublishedMeasurement; frame: Size; stage: Size };
+}
+
+/**
+ * THE PLACE A LOOK TAKES ON ANOTHER DESIGN THAN IT WAS RESOLVED FOR. A page resolves a Take against
+ * the design it holds, and an output may still run an older one (a publish it has not taken yet, or
+ * whose design failed to load). `cues` are the graphic's cues as published with `design`: the one of
+ * exactly these values, in this type, says what box they have on it, so the preset and size resolve
+ * at once, with no measurement. `clocks` are fields that run on their own: the time on air is not
+ * the cue's, and does not decide. Null when no cue says; the look then stays as sent.
+ */
+export function placeOnDesign(
+  look: AppliedAppearance,
+  design: string,
+  values: Readonly<Record<string, string>>,
+  cues: readonly BoxedCue[],
+  clocks: readonly string[] = [],
+): AppliedAppearance | null {
+  if (!look.from) return null;
+  const said = (v: Readonly<Record<string, string>>) => Object.keys(v).filter((k) => !clocks.includes(k));
+  const keys = said(values);
+  const style = measureStyleKey(look);
+  const cue = cues.find((c) => c.adjust?.box?.exact && said(c.values).length === keys.length && keys.every((k) => c.values[k] === values[k]) && measureStyleKey(c.appearance) === style);
+  if (!cue?.adjust?.box) return null;
+  const from = { ...look.from, design, frame: cue.adjust.frame, stage: cue.adjust.stage };
+  return placedAppearance({ ...look, from }, from, cue.adjust.box);
 }
 
 /** Where a box lands once the frame transform applies (production px). */

@@ -13,7 +13,7 @@
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic } from '../_create';
-import { clearPublishedShows, haveCreds, readyOf, signIn, wipeMyGraphics, unpublishForCleanup, type ReadyWindow } from './_helpers';
+import { clearPublishedShows, haveCreds, readyOf, receivedOf, signIn, wipeMyGraphics, unpublishForCleanup, type ReadyWindow } from './_helpers';
 import { installDoor } from '../_door';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
@@ -41,23 +41,23 @@ async function libraryGraphic(page: Page, name: string): Promise<void> {
 
 /** Edit a production graphic's design in the library, as the editor's save does, then take it
  *  into the production with Update (live-publishing O4): the copy is what publishes. */
-async function editInLibrary(page: Page, showId: string, graphic: string, note: string): Promise<void> {
+async function editInLibrary(page: Page, showId: string, graphic: string, css: string): Promise<void> {
   const edited = await page.evaluate(
-    async ([id, name, comment]) => {
+    async ([id, name, added]) => {
       const { loadShows, updateCopyFromLibrary } = await __noacgImport('/src/model/shows.ts');
       const { loadGraphics, newerLibraryDesign, resolveSavedGraphicDoc, updateGraphic } = await __noacgImport('/src/model/library.ts');
       const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
       const pooled = loadShows().find((s) => s.id === id)?.graphics.find((g) => g.name === name);
       const doc = pooled ? resolveSavedGraphicDoc(pooled, loadGraphics()) : undefined;
       if (!pooled || !doc) return false;
-      const { error } = updateGraphic(doc.id, { template: { ...doc.template, css: `${doc.template.css}\n/* ${comment} */` } });
+      const { error } = updateGraphic(doc.id, { template: { ...doc.template, css: `${doc.template.css}\n${added}` } });
       if (error) return false;
       const newer = newerLibraryDesign(pooled, loadGraphics());
       if (!newer) return false;
       const updated = updateCopyFromLibrary(id, pooled.id, newer, pooled.savedAt);
       return !updated.error && !(await commitDurableWrites());
     },
-    [showId, graphic, note] as [string, string, string],
+    [showId, graphic, css] as [string, string, string],
   );
   expect(edited, `${graphic} is a library graphic of the production`).toBe(true);
 }
@@ -65,6 +65,9 @@ async function editInLibrary(page: Page, showId: string, graphic: string, note: 
 /** The frame on air for a graphic on an output (not one prepared beside it). */
 const frameOf = (air: Page, graphic: string) => air.locator(`iframe[title="${graphic}"]:not([data-prepared])`);
 const mark = (air: Page, graphic: string) => frameOf(air, graphic).evaluate((el) => el.setAttribute('data-probe', 'before'));
+/** The place a graphic holds on an output. */
+const placeOf = async (air: Page, graphic: string) =>
+  JSON.parse((await frameOf(air, graphic).getAttribute('data-appearance')) ?? 'null') as { frame: { dx: number } } | null;
 const marked = (air: Page, graphic: string) => frameOf(air, graphic).evaluate((el) => el.getAttribute('data-probe'));
 
 test('two outputs each swap a changed graphic in place, and hold one on air until it is cleared', async ({ page, browser }) => {
@@ -77,7 +80,7 @@ test('two outputs each swap a changed graphic in place, and hold one on air unti
   await libraryGraphic(page, STRAP);
   const showId = await page.evaluate(
     async ([showName, names]) => {
-      const { createShowNamedChecked, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+      const { createShowNamedChecked, addGraphicToShow, loadShows, setGraphicAdjust } = await __noacgImport('/src/model/shows.ts');
       const { loadGraphics } = await __noacgImport('/src/model/library.ts');
       const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
       const { useRouter } = await __noacgImport('/src/app/router.ts');
@@ -89,6 +92,10 @@ test('two outputs each swap a changed graphic in place, and hold one on air unti
         const { error } = addGraphicToShow(show.id, doc.template, { graphicId: doc.id });
         if (error) throw new Error(error);
       }
+      // The scorebug moved to the bottom right on the playout page.
+      const bug = loadShows().find((s) => s.id === show.id)?.graphics.find((g) => g.name === names[0]);
+      const { error: notMoved } = setGraphicAdjust(show.id, bug?.id ?? '', { place: 'br' });
+      if (notMoved) throw new Error(notMoved);
       const failure = await commitDurableWrites();
       if (failure) throw new Error(failure);
       useRouter.getState().navigate({ view: 'production', id: show.id });
@@ -141,7 +148,7 @@ test('two outputs each swap a changed graphic in place, and hold one on air unti
   await expect(page.getByTestId('program-air')).toHaveAttribute('title', /A browser cannot prove the broadcast picture/);
 
   // ── AC-1: the lower third changes while the scorebug is up. Each output swaps it on its own. ──
-  await editInLibrary(page, showId, STRAP, 'first change');
+  await editInLibrary(page, showId, STRAP, '/* first change */');
   await expect(page.getByTestId('production-publish-changes')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('production-publish-changes').click();
   for (const { page: air } of outputs) {
@@ -153,7 +160,7 @@ test('two outputs each swap a changed graphic in place, and hold one on air unti
   }
 
   // ── AC-2: the scorebug itself changes while on air. Both outputs keep it and say so. ──
-  await editInLibrary(page, showId, SCOREBUG, 'second change');
+  await editInLibrary(page, showId, SCOREBUG, '.scoreboard-box { padding-left: 260px !important; }');
   await expect(page.getByTestId('production-publish-changes')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('production-publish-changes').click();
   for (const { page: air } of outputs) {
@@ -170,6 +177,18 @@ test('two outputs each swap a changed graphic in place, and hold one on air unti
   await page.screenshot({ path: test.info().outputPath('waiting-for-clear.png') });
   await page.keyboard.press('Escape');
 
+  // Update pressed now: the page resolves the bottom right for the wider design it published, and
+  // both outputs still run the narrower one, so each keeps the scorebug where its own design ends (#1733).
+  const taken = await Promise.all(outputs.map(({ page: air }) => placeOf(air, SCOREBUG)));
+  for (const place of taken) expect(place?.frame.dx, 'the scorebug was taken at the bottom right').toBeTruthy();
+  await page.getByTestId('select-cue').filter({ hasText: SCOREBUG }).first().click();
+  const before = await Promise.all(outputs.map(({ page: air }) => receivedOf(air)));
+  await page.getByTestId('verb-update').click();
+  for (const [i, { page: air }] of outputs.entries()) {
+    await expect.poll(() => receivedOf(air), { timeout: 30_000 }).toBeGreaterThan(before[i]);
+    expect(await placeOf(air, SCOREBUG)).toEqual(taken[i]);
+  }
+
   // Out: both outputs take the new scorebug once it has cleared.
   await page.getByTestId('select-cue').filter({ hasText: SCOREBUG }).first().click();
   await page.getByTestId('verb-out').click();
@@ -177,6 +196,7 @@ test('two outputs each swap a changed graphic in place, and hold one on air unti
     await expect.poll(async () => (await readyOf(air))?.v?.n ?? 0, { timeout: 60_000 }).toBe(3);
     expect((await readyOf(air))?.chg).toBeUndefined();
     expect(await marked(air, SCOREBUG)).toBeNull();
+    expect((await placeOf(air, SCOREBUG))?.frame.dx, 'the wider design keeps the bottom right').toBeLessThan(taken[0]!.frame.dx - 100);
     expect(reloads, 'no output reloaded for a graphic change').toBe(0);
   }
   await expect(page.getByTestId('production-status')).not.toContainText('new design at next Take', { timeout: 30_000 });

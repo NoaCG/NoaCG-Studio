@@ -118,8 +118,9 @@ export function createSwapper(opts: SwapperOptions): Swapper {
     if (!entry) return;
     settling.delete(graphic);
     ready.delete(graphic);
-    entry.frame.swapIn(opts.data(graphic));
+    // The digest first: the graphic's place is resolved for its new design as the frame swaps in.
     held[graphic] = entry.digest;
+    entry.frame.swapIn(opts.data(graphic));
     opts.onSwapped(graphic, entry.frame.spec, entry.check);
     opts.changed();
   };
