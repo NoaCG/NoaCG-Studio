@@ -397,3 +397,37 @@ function audienceRankPaint() {
   }
   if (root) root.classList.toggle('audience-board-empty', shown === 0);
 }`;
+
+/**
+ * The audience-questions runtime (topQuestions.ts): what an empty field leaves out. Data, never a
+ * state, like the attribution marks. The rows keep the order they were written in: the upvotes order
+ * and the operator's own are both decided where the questions are staged.
+ */
+export const AUDIENCE_QUESTIONS_JS = `// ---- Audience questions and their upvotes ----
+
+// audienceQuestionsPaint(): take out the rows with no question and the counts with no number, and
+// mark the most upvoted.
+function audienceQuestionsPaint() {
+  var root = document.querySelector('.audience');
+  if (!root) return;
+  var counts = document.querySelectorAll('.audience-votes-count');
+  for (var i = 0; i < counts.length; i++) {
+    counts[i].parentNode.classList.toggle('audience-votes-empty', counts[i].textContent.trim() === '');
+  }
+  var question = document.querySelector('.audience-question');
+  if (question) root.classList.toggle('audience-question-empty', question.textContent.trim() === '');
+  var rows = document.querySelectorAll('.audience-top');
+  var most = 0;
+  var shown = 0;
+  var values = [];
+  for (var j = 0; j < rows.length; j++) {
+    var filled = rows[j].querySelector('.audience-top-question').textContent.trim() !== '';
+    var value = filled ? parseFloat(rows[j].querySelector('.audience-votes-count').textContent) || 0 : 0;
+    rows[j].classList.toggle('audience-top-empty', !filled);
+    values.push(value);
+    if (value > most) most = value;
+    if (filled) shown++;
+  }
+  for (var k = 0; k < rows.length; k++) rows[k].classList.toggle('audience-top-most', most > 0 && values[k] === most);
+  root.classList.toggle('audience-board-empty', rows.length > 0 && shown === 0);
+}`;

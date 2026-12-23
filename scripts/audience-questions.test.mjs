@@ -2,11 +2,14 @@
 // guards: src/model/questions.ts
 // guards: src/audience/localAudience.ts
 // guards: src/control/hiddenQuestions.ts
+// guards: src/control/questionStaging.ts
+// guards: src/model/questionRows.ts
 //
 // QUESTIONS AND ANSWERS (docs/work-specs/audience-question-types/spec.md AC-5), in Node: the result
 // is the approved questions by upvotes, or in the operator's order with upvotes off; the switch is
 // stored only when off and survives an older build; the rehearsal provider answers as migration 0173
 // does, so a waiting or hidden question never reaches a phone and one phone upvotes a question once.
+// On air (AC-6): the board's fields are filled by title, best first, and a hidden question leaves its rows.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,6 +19,17 @@ const { movedOrder, rankQuestions } = await import('../src/model/questionOrder.t
 const { duplicateQuestion, editQuestion, makeQuestion, readQuestions, setQuestionOrder, setUpvotes, toLive } = await import('../src/model/questions.ts');
 const { stillHidden } = await import('../src/control/hiddenQuestions.ts');
 const { createLocalAudience } = await import('../src/audience/localAudience.ts');
+
+const { boardFields, boardHolds, boardKey, boardValues, stageQuestionBoard, takesQuestion } = await import('../src/control/questionStaging.ts');
+const { stripValues, upvotesField } = await import('../src/control/answerStaging.ts');
+const { dropRows, rewordRow } = await import('../src/model/questionRows.ts');
+const { planResultCue } = await import('../src/model/resultCues.ts');
+
+/** A graphic's fields from their titles, f0 on. */
+const titled = (...titles) => titles.map((title, i) => ({ field: `f${i}`, title }));
+const BOARD = titled('Label', 'Heading', 'Question 1', 'Upvotes 1', 'Question 2', 'Upvotes 2', 'Question 3', 'Upvotes 3');
+const LOWER = titled('Label', 'Question', 'Asked by', 'Upvotes');
+const asked = (id, body, upvotes = '1') => ({ id, body, upvotes });
 
 const row = (id, minute, status = 'approved', roundId = 'r1') => ({ id, roundId, status, createdAt: `2026-12-23T10:0${minute}:00.000Z` });
 const ids = (rows) => rows.map((r) => r.id);
@@ -125,4 +139,85 @@ test('an ordinary Open question shows phones nothing anyone sent, approved or no
   assert.equal((await room.joinView('phone-ben')).state.questions, undefined);
   assert.equal((await room.upvote('phone-ben', answer.id)).ok, false);
   await assert.rejects(room.setUpvotes(round.id, true));
+});
+
+test('the board is filled by title: best first, as many as it has rows, the rest empty', () => {
+  assert.deepEqual(boardValues(BOARD, 'Ask her', [asked('a', 'One\nline', '9'), asked('b', '  '), asked('c', 'Two', '')]), {
+    f1: 'Ask her', f2: 'One line', f3: '9', f4: 'Two', f5: '', f6: '', f7: '',
+  });
+  const four = boardValues(BOARD, 'H', ['a', 'b', 'c', 'd'].map((id) => asked(id, id)));
+  assert.deepEqual([four.f2, four.f4, four.f6], ['a', 'b', 'c']);
+  assert.equal(boardFields(LOWER), null);
+  assert.equal(boardFields(titled('Question 1', 'Votes 1')), null);
+});
+
+test('the lower third takes a question and its upvotes, and only a graphic that shows them is offered', () => {
+  assert.equal(takesQuestion(LOWER), true);
+  assert.equal(takesQuestion(titled('Label', 'Question', 'Asked by', 'Source')), false);
+  assert.equal(takesQuestion(BOARD), false);
+  assert.equal(upvotesField(LOWER), 'f3');
+  const air = { author: 'Ana', body: 'Why?' };
+  const values = stripValues(LOWER, air, '12');
+  assert.deepEqual([values.f1, values.f2, values.f3], ['Why?', 'Ana', '12']);
+  // None yet, or upvotes off: the count is written empty, never left at the graphic's sample.
+  assert.deepEqual([stripValues(LOWER, null).f1, stripValues(LOWER, null).f3, stripValues(LOWER, air).f3], ['', '', '']);
+});
+
+test('one question keeps one board cue, which records the message behind each row', async () => {
+  const show = { id: 's', graphics: [{ id: 'g', name: 'Top', template: { fields: BOARD } }], cues: [], resultCues: {} };
+  const deps = {
+    stage: (_id, key, opts) => {
+      const plan = planResultCue(show, key, (fields) => opts.valuesFor(fields) !== null, opts.chosen, opts.target);
+      if (plan.kind === 'choose') return { shows: [show], error: null, outcome: () => ({ plan, cueId: null }) };
+      let cue = show.cues.find((c) => c.id === plan.cueId);
+      if (!cue) show.cues.push((cue = { id: `c${show.cues.length}`, sourceId: 'g', label: opts.label, values: {} }));
+      Object.assign(cue.values, opts.valuesFor(BOARD));
+      cue.stagedFrom = opts.stagedFrom(BOARD);
+      show.resultCues[key] = cue.id;
+      show[opts.target] = plan.graphicId;
+      return { shows: [show], error: null, outcome: () => ({ plan, cueId: cue.id }) };
+    },
+    commit: async () => null,
+    reread: () => [show],
+    setShows: () => {},
+  };
+  const press = (questions, chosen) => stageQuestionBoard(show, { questionId: 'q1', roundId: 'r1', heading: 'Ask', questions, label: 'Top', at: 'now', chosen }, deps);
+  assert.equal((await press([])).choose, true, 'the first press asks where');
+  const empty = await press([], 'g');
+  assert.equal(empty.kind, 'added');
+  assert.match(empty.message, /no questions yet/);
+  const filled = await press(['a', 'b', 'c', 'd'].map((id) => asked(id, id)));
+  assert.equal(filled.kind, 'updated');
+  assert.match(filled.message, /holds 3 questions/);
+  assert.equal(show.cues.length, 1);
+  assert.deepEqual(boardHolds(show, 'q1'), { roundId: 'r1', ids: ['a', 'b', 'c'] });
+  assert.equal(boardHolds(show, 'q2'), null);
+  assert.deepEqual(Object.keys(show.resultCues), [boardKey('q1')]);
+});
+
+test('a hidden question leaves its row and the rows below move up; a reworded one is reworded once', () => {
+  const cue = () => ({
+    values: { f1: 'Ask', f2: 'A', f3: '3', f4: 'B', f5: '2', f6: 'C', f7: '1' },
+    stagedFrom: { candidateId: 'k', fields: ['f2', 'f3', 'f4', 'f5', 'f6', 'f7'], at: 'now', rows: ['A', 'B', 'C'].map((text) => ({ id: text.toLowerCase(), text })) },
+  });
+  const one = cue();
+  assert.equal(dropRows(one, new Set(['b'])), true);
+  assert.deepEqual(one.values, { f1: 'Ask', f2: 'A', f3: '3', f4: 'C', f5: '1', f6: '', f7: '' });
+  assert.equal(dropRows(one, new Set(['b'])), false, 'already gone');
+  assert.equal(dropRows(one, new Set(['a', 'c'])), true);
+  assert.deepEqual(one.values, { f1: 'Ask', f2: '', f3: '', f4: '', f5: '', f6: '', f7: '' });
+
+  // The operator swapped the first two and typed over the third: each still leaves by its message.
+  const moved = cue();
+  Object.assign(moved.values, { f2: 'B', f3: '2', f4: 'A', f5: '3', f6: 'C, tidied' });
+  dropRows(moved, new Set(['b', 'c']));
+  assert.deepEqual([moved.values.f2, moved.values.f3, moved.values.f4, moved.values.f6], ['A', '3', '', '']);
+
+  const worded = cue();
+  assert.equal(rewordRow(worded, 'b', 'B, better'), true);
+  assert.equal(worded.values.f4, 'B, better');
+  worded.values.f4 = 'Typed on the cue';
+  assert.equal(rewordRow(worded, 'b', 'Again'), false, "the operator's own words stay");
+  assert.equal(dropRows(worded, new Set(['b'])), true);
+  assert.equal(worded.values.f4, 'C');
 });
