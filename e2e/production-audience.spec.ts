@@ -528,7 +528,6 @@ test('a result cue is prepared before the question goes live, and its counts fol
   await expect(operate.getByTestId('operate-source-f1')).toBeVisible();
   await expect(operate.getByTestId('operate-source-f2')).toBeVisible();
   await expect(operate.getByTestId('operate-field-f0')).toBeVisible();
-  await operate.close();
 
   // Closing leaves the final counts in the cue, as before, and only the board's presses move it.
   await stopLive(audience, 'Who scores first?');
@@ -537,6 +536,7 @@ test('a result cue is prepared before the question goes live, and its counts fol
   expect((await staged())!.count).toBe(1);
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('8 votes · voting closed', { timeout: 10_000 });
   await expect(chip).toHaveText(onAir ?? '');
+  await expect(operate.getByTestId('operate-field-f2')).toHaveValue('8 votes · voting closed', { timeout: 10_000 });
 });
 
 test('a rating is asked on one row of numbers, and its result airs with its average on a rating board that a vote is never offered (audience-question-types AC-1, AC-2)', async ({ page }) => {

@@ -1192,6 +1192,21 @@ test('OBS scenes: on Operate, Next plays the next step, a cue with more fields m
   }, id);
   await expect(text.locator('input, textarea').first()).toHaveValue('Theirs');
   await expect(operate.getByTestId('production-note')).toContainText('what you typed was not kept');
+
+  // A cue whose live candidate a later version set up is read-only, with the reason.
+  await settleDurableWrites(page);
+  await page.evaluate(async (showId) => {
+    const { durable, commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const all = JSON.parse(durable.getItem('spx-gfx-shows') ?? '[]') as { id: string; cues: { label: string; selection?: unknown }[] }[];
+    all.find((s) => s.id === showId)!.cues.find((c) => c.label === 'Hand')!.selection = { v: 2, recipe: 'later' };
+    durable.setItem('spx-gfx-shows', JSON.stringify(all));
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, id);
+  await page.reload();
+  await hand.getByTestId('dock-cue-select').click();
+  await expect(text.getByTestId('operate-text-locked')).toContainText('later version of NoaCG');
+  await expect(text.locator('input, textarea')).toHaveCount(0);
 });
 
 test('a multiview card names its scene on one line that nothing covers, and the cards fill the space (#3379)', async ({ page }) => {
