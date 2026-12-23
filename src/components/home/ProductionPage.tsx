@@ -5829,13 +5829,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 editingCue && poolGraphic
                   ? fieldGroups.flatMap((g) => g.keys).map((key) => ({
                       descriptor: descriptorByKey.get(key)!,
-                      source: !!boundFields(poolGraphic.name)[key] || candidateFields(editingCue).includes(key),
+                      source: !!boundFields(poolGraphic.name)[key] || !!candidateOf(editingCue)?.fields.has(key),
                     }))
                   : []
               }
               images={cueImages}
               locked={
-                !authoringAllowed ? 'You cannot change this production.' : editingCue?.typed !== undefined ? 'Change this text on the production page.' : null
+                !authoringAllowed ? 'You cannot change this production.' : editingCue?.typed !== undefined ? 'Change this text on the production page.' : (candidateOf(editingCue)?.readOnly ?? null)
               }
               onEdit={(values) => editDraft({ values })}
               onBlur={() => cueDraft.blurred(() => { void flushDraft(); void history.closeGroup(); })}

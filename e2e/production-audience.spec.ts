@@ -521,6 +521,14 @@ test('a result cue is prepared before the question goes live, and its counts fol
   await expect(log).toHaveCount(taken + 1);
   expect((await staged())!.values.f2).toBe('0 votes');
 
+  // On Operate too, the vote's figures are named and only the question's own words are typed.
+  const operate = await page.context().newPage();
+  await operate.goto(page.url().replace('#/production/', '#/operate/'));
+  await operate.getByTestId('dock-cue').filter({ hasText: 'Who scores first?' }).getByTestId('dock-cue-select').click();
+  await expect(operate.getByTestId('operate-source-f1')).toBeVisible();
+  await expect(operate.getByTestId('operate-source-f2')).toBeVisible();
+  await expect(operate.getByTestId('operate-field-f0')).toBeVisible();
+
   // Closing leaves the final counts in the cue, as before, and only the board's presses move it.
   await stopLive(audience, 'Who scores first?');
   await expect(audience.getByTestId('audience-note')).toContainText('now carries the final counts');
@@ -528,6 +536,7 @@ test('a result cue is prepared before the question goes live, and its counts fol
   expect((await staged())!.count).toBe(1);
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('8 votes · voting closed', { timeout: 10_000 });
   await expect(chip).toHaveText(onAir ?? '');
+  await expect(operate.getByTestId('operate-field-f2')).toHaveValue('8 votes · voting closed', { timeout: 10_000 });
 });
 
 test('a rating is asked on one row of numbers, and its result airs with its average on a rating board that a vote is never offered (audience-question-types AC-1, AC-2)', async ({ page }) => {
