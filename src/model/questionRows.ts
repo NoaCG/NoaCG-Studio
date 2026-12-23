@@ -53,7 +53,8 @@ export function dropRows(cue: RowsCue, ids: ReadonlySet<string>): boolean {
   const receipt = cue.stagedFrom;
   if (!receipt?.rows?.some((r) => ids.has(r.id))) return false;
   const slots = slotsOf(cue);
-  const lost = receipt.rows.some((r) => ids.has(r.id) && !slots.some((s) => s.id === r.id));
+  const untold = receipt.rows.filter((r) => r.id && !slots.some((s) => s.id === r.id));
+  const lost = untold.some((r) => ids.has(r.id));
   const left = slots.filter((s) => s.question.trim() !== '' && !ids.has(s.id) && !(lost && !s.id));
   const values = { ...cue.values };
   for (let i = 0; i < receipt.fields.length; i += 2) {
@@ -62,7 +63,11 @@ export function dropRows(cue: RowsCue, ids: ReadonlySet<string>): boolean {
   }
   cue.values = values;
   const written = new Map(receipt.rows.map((r) => [r.id, r.text]));
-  cue.stagedFrom = { ...receipt, rows: left.map((s) => ({ id: s.id, text: written.get(s.id) ?? s.question })) };
+  // A message whose row cannot be told stays on record past the last row, so hiding it later still
+  // works, and its place is never read as another row's.
+  const kept = untold.filter((r) => !ids.has(r.id));
+  const row = (s?: { id: string; question: string }) => ({ id: s?.id ?? '', text: s ? written.get(s.id) ?? s.question : '' });
+  cue.stagedFrom = { ...receipt, rows: [...(kept.length ? slots.map((_, i) => row(left[i])) : left.map(row)), ...kept] };
   return true;
 }
 

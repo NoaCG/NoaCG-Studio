@@ -224,6 +224,14 @@ test('a hidden question leaves its row and the rows below move up; a reworded on
   assert.equal(dropRows(guessed, new Set(['a'])), true);
   assert.deepEqual([guessed.values.f2, guessed.values.f4, guessed.values.f6], ['B', 'C', '']);
 
+  // Hiding another question first does not forget it.
+  const twice = cue();
+  Object.assign(twice.values, { f2: 'B', f3: '2', f4: 'A tidied', f5: '3' });
+  dropRows(twice, new Set(['b']));
+  assert.deepEqual([twice.values.f2, twice.values.f4, twice.values.f6], ['A tidied', 'C', '']);
+  assert.equal(dropRows(twice, new Set(['a'])), true);
+  assert.deepEqual([twice.values.f2, twice.values.f4], ['C', '']);
+
   const worded = cue();
   assert.equal(rewordRow(worded, 'b', 'B, better'), true);
   assert.equal(worded.values.f4, 'B, better');
