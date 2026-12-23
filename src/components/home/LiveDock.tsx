@@ -567,7 +567,7 @@ export function DockCue({ cue, home, onAir, takeRefusal, row, onPress, selected 
       <span className={`live-dock-cue-state${state ? ` live-dock-cue-state--${state}` : ''}`} data-testid="dock-cue-state">
         {state ? STATE_WORDS[state] : onAir ? 'On' : ''}
       </span>
-      <button type="button" className="primary" onClick={() => onPress(cue.id, 'take')} disabled={row.action !== 'take' || !!takeRefusal} title={takeRefusal ?? undefined} data-testid="dock-take">
+      <button type="button" className="primary" onClick={() => onPress(cue.id, 'take')} disabled={row.action !== 'take' || !!takeRefusal} title={takeRefusal ?? undefined} data-testid="dock-take" data-sends-first>
         Take
       </button>
       <button type="button" onClick={() => onPress(cue.id, 'out')} disabled={row.action !== 'out'} data-testid="dock-out">

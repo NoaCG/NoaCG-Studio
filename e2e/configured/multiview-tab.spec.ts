@@ -374,7 +374,7 @@ test('the multiview draws the published scene, and its tab follows air and sends
   }
 });
 
-test('Operate beside the production page: Take and Out from the scenes reach both, an Out pressed as another cue went on air is not sent, and it publishes and claims nothing', async ({ page, context }) => {
+test('Operate beside the production page: Take and Out from the scenes reach both, an Out pressed as another cue went on air is not sent, and it publishes and claims nothing', async ({ page, browser }) => {
   test.setTimeout(240_000);
   await signIn(page);
   await page.keyboard.press('Escape');
@@ -413,7 +413,10 @@ test('Operate beside the production page: Take and Out from the scenes reach bot
   await expect(op(desk).getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 60_000 });
   await expect(op(game).getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 60_000 });
 
-  const tab = await context.newPage();
+  // The second operator is at another computer: a browser of its own, signed in to the account.
+  const device = await browser.newContext();
+  const tab = await device.newPage();
+  await signIn(tab);
   const said = writesOf(tab);
   await tab.goto(`/app#/operate/${encodeURIComponent(id)}`);
   const operate = tab.getByTestId('operate');
@@ -496,5 +499,5 @@ test('Operate beside the production page: Take and Out from the scenes reach bot
   // Only commands left this page: no publish, and no claim on the panels and Stream Decks.
   expect(said.filter((w) => /control_send/.test(w)).length, 'the recorder saw its commands').toBeGreaterThan(0);
   expect(said.filter((w) => /panel_relay|documents_show|\/api\/publish|control_shows/.test(w)), said.join(', ')).toEqual([]);
-  await tab.close();
+  await device.close();
 });

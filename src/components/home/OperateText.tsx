@@ -41,7 +41,7 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
         <button type="button" className={unsent ? 'primary' : undefined} onClick={onUpdate} disabled={!live || !!locked} data-testid="operate-update">
           Update
         </button>
-        <button type="button" onClick={onNext} disabled={!next} title={next ?? undefined} data-testid="operate-next">
+        <button type="button" onClick={onNext} disabled={!next} title={next ?? undefined} data-testid="operate-next" data-sends-first>
           Next
         </button>
       </div>

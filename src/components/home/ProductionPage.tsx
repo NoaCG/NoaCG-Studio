@@ -170,7 +170,7 @@ import {
   type VerbPress,
 } from '../playoutKeys';
 import { useRundownHistory } from './useRundownHistory';
-import { liveRundownRefusal, type RundownSlice } from '../../model/rundownHistory';
+import { liveRundownRefusal, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 import { foreignTakeRefusal, isForeignGraphic, productionStage } from '../../model/foreignPackage';
 import { acceptOutcome, confirmedLines, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
 import { SpaceModeToggle } from '../SpaceModeToggle';
@@ -878,8 +878,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const backendConfigured = isBackendConfigured();
   const { needsSignIn, status: authStatus, user } = useAuthState();
   // The Live dock runs in OBS's own browser: an edit saved from another browser reaches it only
-  // from the server, so it follows its record there (#3377), and so does Operate, which edits
-  // nothing. The re-read above draws what arrives.
+  // from the server, so it follows its record there (#3377), and so does Operate, whose operator
+  // may sit at another computer. The re-read above draws what arrives.
   // Signed in only: the saved record is the account's, and a signed-out dock reads nothing an
   // account alone may read (e2e/configured/anonymous.spec.ts). One follow per account.
   const followAs = (dock || operate) && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
@@ -2170,7 +2170,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return typedWrites.current.then(() => native);
   }, [flushCueDraft]);
   const drawnDraft = useDrawnDraft(cueDraft.part, session.geometry as StorePart<unknown>);
-  const history = useRundownHistory(show ?? null, setShows, setRundownNote, (a, b) => historySafety.current(a, b), cancelDraft, cueDraft.rebased);
+  // Operate has no Undo, so a change elsewhere is said there only when it dropped typed text.
+  const typedDropped = useRef(false);
+  const history = useRundownHistory(
+    show ?? null,
+    setShows,
+    (said) => {
+      const dropped = typedDropped.current;
+      typedDropped.current = false;
+      setRundownNote(operate && said === RUNDOWN_CHANGED ? (dropped ? 'This text was changed on another page, so what you typed was not kept.' : null) : said);
+    },
+    (a, b) => historySafety.current(a, b),
+    () => {
+      typedDropped.current = cueDraft.part.get() !== null;
+      cancelDraft();
+    },
+    cueDraft.rebased,
+  );
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);
   // An edit recorded when a page of this production last went (control/cueDraft.ts `recover`),
@@ -5833,7 +5849,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         ready={readyViews ?? undefined}
         onReady={sendSceneReadyNow}
         now={now}
-        note={note}
+        note={[rundownNote, note].filter(Boolean).join(' · ') || null}
         stillSending={stillSending}
         onStopSending={stopEverySend}
         onAllOut={() => void outAll()}
