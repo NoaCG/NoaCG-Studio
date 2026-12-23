@@ -42,6 +42,8 @@ import { uuid } from './id';
 import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
+import { dropRows, rewordRow, UPVOTES_TITLE } from './questionRows';
+import { lastTitled } from './wordCloud';
 import { scrubAudienceCues } from './quizCues';
 import { planResultCue, readResultCues, type ResultPlan, type ResultTargetKey } from './resultCues';
 import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
@@ -186,6 +188,9 @@ export interface MessageReceipt {
   /** An answer wall only: the answer each card line was written from and the card its words made
    *  then, in line order, so a rewrite can tell a card the operator retyped (control/answerStaging.ts). */
   cards?: { id: string; card: string }[];
+  /** A Questions and answers' top list only: the message each row was written from and its words then,
+   *  in row order. `fields` is then each row's question and upvotes in turn (model/questionRows.ts). */
+  rows?: { id: string; text: string }[];
 }
 
 /** What a timed cue does when its time is up: play its layer off, take the next graphic cue in the
@@ -656,6 +661,15 @@ export interface Show {
    *  rundown", remembered like `wordTarget` (control/answerStaging.ts, issue #3425). ADDITIVE
    *  OPTIONAL; absent = not chosen yet. */
   wallTarget?: string;
+  /** Where a Questions and answers' chosen question goes, and its top list (control/questionStaging.ts,
+   *  audience-question-types AC-6): apart from `messageTarget`, so a question never lands on a card
+   *  with no upvotes nor a message on the questions' own. ADDITIVE optional, kept off the published
+   *  record like `wallTarget`. */
+  questionTarget?: string;
+  questionBoardTarget?: string;
+  /** The rounds of deleted Questions and answers. Their messages stay under Earlier questions, and one
+   *  rejected there still has to leave its cues. ADDITIVE optional, kept off the published record. */
+  pastQaRounds?: string[];
   /** Which Join card "Add Join card to rundown" fills: the pool graphic id the operator chose when
    *  the production had several, or picked from the Join picker (control/audiencePickers.ts
    *  `planJoinCue`). ADDITIVE OPTIONAL; absent = not chosen, and a production with one Join card
@@ -3274,11 +3288,14 @@ export function showQuestions(show: Pick<Show, 'questions'>): ShowQuestion[] {
 export function setShowQuestions(
   showId: string,
   edit: (list: ShowQuestion[]) => ShowQuestion[] | string,
+  /** The round of a Questions and answers this edit deletes, kept in `pastQaRounds`. */
+  pastQaRound?: string,
 ): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     const next = edit(readQuestions(show.questions));
     if (typeof next === 'string') return next;
     if (JSON.stringify(next) === JSON.stringify(readQuestions(show.questions))) return false;
+    if (pastQaRound) show.pastQaRounds = [...new Set([...(show.pastQaRounds ?? []), pastQaRound])];
     if (next.length > 0) show.questions = next;
     else delete show.questions;
     return true;
@@ -3305,18 +3322,31 @@ export function setShowWordHidden(showId: string, questionId: string, key: strin
 
 /**
  * Take these audience messages off every cue filled from one, in ONE rebased write: the fields the
- * message filled are emptied and the cue no longer names it. What hiding a Questions and answers'
- * question does (audience-question-types AC-5). A cue on air keeps what it showed until Update.
+ * message filled are emptied, its upvotes with them, and the cue no longer names it; a top list loses
+ * the row and closes up. What hiding a Questions and answers' question does (audience-question-types
+ * AC-5, AC-6). A cue on air keeps what it showed until Update.
  */
 export function emptyMessageCues(showId: string, messageIds: ReadonlySet<string>): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     let changed = false;
     for (const cue of show.cues ?? []) {
+      if (dropRows(cue, messageIds)) changed = true;
       if (!cue.stagedFrom || !messageIds.has(cue.stagedFrom.candidateId)) continue;
-      cue.values = { ...cue.values, ...Object.fromEntries(cue.stagedFrom.fields.map((f) => [f, ''])) };
+      const count = lastTitled(show.graphics.find((g) => g.id === cue.sourceId)?.template.fields ?? [], [UPVOTES_TITLE]);
+      cue.values = { ...cue.values, ...Object.fromEntries([...cue.stagedFrom.fields, ...(count ? [count] : [])].map((f) => [f, ''])) };
       delete cue.stagedFrom;
       changed = true;
     }
+    return changed;
+  }, true);
+}
+
+/** Write these messages' new words (by id) on every top list row still holding the old ones, in ONE
+ *  rebased write (model/questionRows.ts). A record write; nothing airs. */
+export function rewordQuestionRows(showId: string, bodies: ReadonlyMap<string, string>): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    let changed = false;
+    for (const cue of show.cues ?? []) for (const [id, body] of bodies) if (rewordRow(cue, id, body)) changed = true;
     return changed;
   }, true);
 }

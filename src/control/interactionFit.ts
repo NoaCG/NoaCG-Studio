@@ -7,7 +7,7 @@
 // scripts/interaction-fit.test.mjs fails when the skill's table and this list drift apart.
 //
 // A NEAR MISS is a picker the graphic lacks a needed field for while it carries one of the picker's
-// OWN fields (`signal`: Options, Vote status, Live figures, Words, Answer cards), usually because
+// OWN fields (`signal`: Options, Vote status, Live figures, Words, Answer cards, Upvotes), usually because
 // the missing title was written in the on-air language. A shared or everyday title is no evidence:
 // a quiz's Question, a lower third's Heading or a card's Name says nothing about a vote.
 //
@@ -21,6 +21,7 @@ import { QUIZ_CORRECT_TITLE, QUIZ_RIGHT_TITLE } from '../model/quizCues';
 const VOTE_KINDS: readonly VoteKind[] = ['choice', 'rating', 'quiz'];
 import { WALL_CARDS_TITLE, WALL_HEADING_TITLE } from './answerStaging';
 import { JOIN_LINK_TITLE } from '../model/joinCues';
+import { UPVOTES_TITLE } from '../model/questionRows';
 import { POLL_LIVE_TITLE, POLL_STATUS_TITLE } from '../model/voteFields';
 import { WORD_QUESTION_TITLES, WORD_WORDS_TITLES } from '../model/wordCloud';
 
@@ -84,6 +85,26 @@ export const INTERACTION_PICKERS: readonly InteractionPicker[] = [
     fields: [
       { titles: ['name 1'], needed: true, signal: true },
       { titles: ['points 1'], needed: true },
+    ],
+  },
+  // A Questions and answers (AC-6): one question with its upvotes, and the top of the list as rows from
+  // 1, as many as have both fields.
+  {
+    kind: 'question',
+    name: 'Audience question',
+    fields: [
+      { titles: BODY_TITLES, needed: true },
+      { titles: NAME_TITLES, needed: false },
+      { titles: [UPVOTES_TITLE], needed: true, signal: true },
+    ],
+  },
+  {
+    kind: 'questions',
+    name: 'Top questions',
+    fields: [
+      { titles: ['heading'], needed: false },
+      { titles: ['question 1'], needed: true },
+      { titles: ['upvotes 1'], needed: true, signal: true },
     ],
   },
   {

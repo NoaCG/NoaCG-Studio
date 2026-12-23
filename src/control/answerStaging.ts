@@ -22,6 +22,8 @@
 
 import type { MessageReceipt, Show } from '../model/shows';
 import { planResultCue, type ResultPlan } from '../model/resultCues';
+import { UPVOTES_TITLE } from '../model/questionRows';
+import { lastTitled } from '../model/wordCloud';
 import { COMPANION_TITLES, isQuizBoard, messageFields } from './messageStaging';
 
 type Field = { field: string; title?: string };
@@ -130,9 +132,13 @@ export function stripFields(fields: readonly Field[]): { body: string; name: str
   return isQuizBoard(fields) ? null : messageFields(fields);
 }
 
+/** The field a Questions and answers' question shows its upvotes in, or null. */
+export const upvotesField = (fields: readonly Field[]): string | null => lastTitled(fields, [UPVOTES_TITLE]);
+
 /** The values the answer fills on a graphic, or null when it takes no message. With no answer
- *  (`air` null) the body and the name are emptied: nothing that is no longer approved stays. */
-export function stripValues(fields: readonly Field[], air: AnswerAir | null): Record<string, string> | null {
+ *  (`air` null) the body and the name are emptied: nothing that is no longer approved stays.
+ *  `upvotes` fills an Upvotes field, which is emptied without it. */
+export function stripValues(fields: readonly Field[], air: AnswerAir | null, upvotes = ''): Record<string, string> | null {
   const at = stripFields(fields);
   if (!at) return null;
   const values: Record<string, string> = {};
@@ -141,6 +147,8 @@ export function stripValues(fields: readonly Field[], air: AnswerAir | null): Re
   }
   values[at.body] = air?.body ?? '';
   if (at.name) values[at.name] = air?.author ?? '';
+  const count = upvotesField(fields);
+  if (count && air) values[count] = upvotes;
   return values;
 }
 
@@ -148,10 +156,12 @@ export function stripValues(fields: readonly Field[], air: AnswerAir | null): Re
  *  graphic while that takes messages, else where messages go, else null (the press asks). The
  *  planner the write uses, so the button never names one graphic and writes another. */
 export function stripDestinationOf(
-  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'wordTarget' | 'messageTarget' | 'wallTarget'>,
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'wordTarget' | 'messageTarget' | 'wallTarget' | 'questionTarget'>,
   questionId: string,
+  /** A Questions and answers: its graphic also needs an Upvotes field. */
+  qa = false,
 ): { graphicId: string; name: string } | null {
-  const plan = planResultCue(show, stripKey(questionId), (fields) => stripFields(fields) !== null, null, 'messageTarget');
+  const plan = planResultCue(show, stripKey(questionId), (fields) => stripFields(fields) !== null && (!qa || upvotesField(fields) !== null), null, qa ? 'questionTarget' : 'messageTarget');
   if (plan.kind === 'choose') return null;
   const g = show.graphics.find((x) => x.id === plan.graphicId);
   return g ? { graphicId: g.id, name: g.name } : null;
@@ -168,7 +178,7 @@ export interface AnswerStagingDeps {
       chosen?: string | null;
       adopt?: string | null;
       closeOnly?: boolean;
-      target: 'messageTarget';
+      target: 'messageTarget' | 'questionTarget';
       stagedFrom: (fields: readonly Field[]) => MessageReceipt | null;
       holding?: string;
     },
@@ -200,17 +210,28 @@ export async function stageAnswerStrip(
     closeOnly?: boolean;
     /** Write only while the cue still holds this answer (a rewrite after a reject or anonymise). */
     holding?: string;
+    /** A Questions and answers' question: its upvotes, empty while they are switched off. Its graphic
+     *  must have an Upvotes field, and is remembered apart from where messages go. */
+    qa?: { upvotes: string };
   },
   deps: AnswerStagingDeps,
 ): Promise<AnswerOutcome> {
-  const { answer } = input;
+  const { answer, qa } = input;
+  const noun = qa ? 'question' : 'answer';
   const made = deps.stage(show.id, stripKey(input.questionId), {
-    valuesFor: (fields) => stripValues(fields, answer?.air ?? null),
+    valuesFor: (fields) => {
+      const count = upvotesField(fields);
+      if (qa && !count) return null;
+      const values = stripValues(fields, answer?.air ?? null, qa?.upvotes);
+      // A rewrite follows the words and the name; the count stays the one it was shown with.
+      if (values && count && answer && input.closeOnly) delete values[count];
+      return values;
+    },
     label: input.label,
     chosen: input.chosen,
     adopt: input.adopt,
     closeOnly: input.closeOnly,
-    target: 'messageTarget',
+    target: qa ? 'questionTarget' : 'messageTarget',
     holding: input.holding,
     stagedFrom: (fields) => {
       const at = stripFields(fields);
@@ -220,24 +241,28 @@ export async function stageAnswerStrip(
   deps.setShows(made.shows);
   if (made.error) return { ok: false, choose: false, message: `The lower third was not written: ${made.error}` };
   const asked = made.outcome().plan;
-  if (!input.closeOnly && (!asked || asked.kind === 'choose')) return { ok: false, choose: true, message: 'Choose where the answer goes.' };
+  const choose: AnswerOutcome = { ok: false, choose: true, message: `Choose where the ${noun} goes.` };
+  if (!input.closeOnly && (!asked || asked.kind === 'choose')) return choose;
   const failure = await deps.commit();
   const stored = deps.reread();
   deps.setShows(stored);
   const after = stored.find((s) => s.id === show.id) ?? show;
   const { plan: landed, cueId } = made.outcome();
   if (!failure && input.closeOnly && (!landed || landed.kind !== 'update' || !cueId)) return { ok: true, kind: 'none', cueId: null, graphic: '', message: '' };
-  if (!failure && (!landed || landed.kind === 'choose' || !cueId)) return { ok: false, choose: true, message: 'Choose where the answer goes.' };
+  if (!failure && (!landed || landed.kind === 'choose' || !cueId)) return choose;
   const plan = landed && landed.kind !== 'choose' ? landed : asked && asked.kind !== 'choose' ? asked : null;
   const graphic = (plan && after.graphics.find((g) => g.id === plan.graphicId)?.name) ?? 'the graphic';
   if (failure || !plan) return { ok: false, choose: false, message: `The lower third on “${graphic}” was not written: ${failure}` };
+  if (!answer && !input.closeOnly) {
+    return { ok: true, kind: plan.kind === 'update' ? 'updated' : 'added', cueId, graphic, message: `✓ The lower third cue on “${graphic}” is ready and empty. Press Show on an approved ${noun} to fill it.` };
+  }
   if (!answer) {
     return { ok: true, kind: 'updated', cueId, graphic, message: `The answer is off the lower third cue on “${graphic}”, which is empty now. If it is on air, press Update.` };
   }
   if (plan.kind === 'update') {
-    return { ok: true, kind: 'updated', cueId, graphic, message: `✓ The lower third cue on “${graphic}” shows this answer. Take it, or Update it if it is on air.` };
+    return { ok: true, kind: 'updated', cueId, graphic, message: `✓ The lower third cue on “${graphic}” shows this ${noun}. Take it, or Update it if it is on air.` };
   }
-  return { ok: true, kind: 'added', cueId, graphic, message: `✓ Added a lower third cue on “${graphic}” with this answer. It airs when you Take it.` };
+  return { ok: true, kind: 'added', cueId, graphic, message: `✓ Added a lower third cue on “${graphic}” with this ${noun}. It airs when you Take it.` };
 }
 
 // ── The answer wall ──────────────────────────────────────────────────────────

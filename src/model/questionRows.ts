@@ -1,0 +1,77 @@
+// THE QUESTIONS A CUE HOLDS AS ROWS (docs/work-specs/audience-question-types/spec.md, AC-5 and AC-6).
+//
+// A Questions and answers' top list is one cue with a pair of fields per question: its words and its
+// upvotes. The cue's receipt (`MessageReceipt.rows`) records which message each row was written from,
+// so a question the operator hides later comes off every cue holding it, copies of the cue included,
+// and the rows below it move up. A question reworded in Messages is reworded on the row too, unless
+// the operator typed over that row.
+//
+// Pure and Node-runnable (scripts/audience-questions.test.mjs): it works on the cue it is handed, and
+// model/shows.ts `emptyMessageCues` and `rewordQuestionRows` make the write.
+
+import type { MessageReceipt } from './shows';
+
+/** The title of the field a question's upvotes go in. */
+export const UPVOTES_TITLE = 'upvotes';
+
+/** The part of a cue this reads and writes. */
+interface RowsCue {
+  values: Record<string, string>;
+  stagedFrom?: MessageReceipt;
+}
+
+/** A question's words as a row holds them: one line. */
+export const rowText = (body: string): string => body.replace(/\s*\n\s*/g, ' ').trim();
+
+/** The message ids a cue's rows were written from. */
+export const rowIds = (cue: RowsCue): string[] => (cue.stagedFrom?.rows ?? []).map((r) => r.id).filter(Boolean);
+
+/** Every filled row as the cue holds it now, with the message it is. Matched by its words first, so a
+ *  row the operator moved keeps its message; a row whose words were typed over is the message written
+ *  in that place. */
+function held(cue: RowsCue): { question: string; upvotes: string; id: string }[] {
+  const receipt = cue.stagedFrom!;
+  const rows = receipt.rows ?? [];
+  const slots: { question: string; upvotes: string; id: string }[] = [];
+  for (let i = 0; i < receipt.fields.length; i += 2) {
+    slots.push({ question: String(cue.values[receipt.fields[i]] ?? ''), upvotes: String(cue.values[receipt.fields[i + 1]] ?? ''), id: '' });
+  }
+  const loose = rows.map((row, i) => ({ ...row, i })).filter((row) => {
+    if (!row.id) return false;
+    const slot = slots.find((s) => !s.id && s.question === row.text);
+    if (slot) slot.id = row.id;
+    return !slot;
+  });
+  for (const row of loose) if (slots[row.i] && !slots[row.i].id) slots[row.i].id = row.id;
+  return slots.filter((s) => s.question.trim() !== '');
+}
+
+/** Take these messages off the cue's rows and close the gap. True when a row went. */
+export function dropRows(cue: RowsCue, ids: ReadonlySet<string>): boolean {
+  const receipt = cue.stagedFrom;
+  if (!receipt?.rows?.some((r) => ids.has(r.id))) return false;
+  const left = held(cue).filter((s) => !ids.has(s.id));
+  const values = { ...cue.values };
+  for (let i = 0; i < receipt.fields.length; i += 2) {
+    values[receipt.fields[i]] = left[i / 2]?.question ?? '';
+    values[receipt.fields[i + 1]] = left[i / 2]?.upvotes ?? '';
+  }
+  cue.values = values;
+  const written = new Map(receipt.rows.map((r) => [r.id, r.text]));
+  cue.stagedFrom = { ...receipt, rows: left.map((s) => ({ id: s.id, text: written.get(s.id) ?? s.question })) };
+  return true;
+}
+
+/** Write a message's new words on the row still holding the words it was written with. True when one
+ *  changed. */
+export function rewordRow(cue: RowsCue, id: string, body: string): boolean {
+  const receipt = cue.stagedFrom;
+  const row = receipt?.rows?.find((r) => r.id === id);
+  const text = rowText(body);
+  if (!receipt || !row || !text || row.text === text) return false;
+  const field = receipt.fields.find((f, i) => i % 2 === 0 && cue.values[f] === row.text);
+  if (!field) return false;
+  cue.values = { ...cue.values, [field]: text };
+  cue.stagedFrom = { ...receipt, rows: receipt.rows!.map((r) => (r.id === id ? { ...r, text } : r)) };
+  return true;
+}

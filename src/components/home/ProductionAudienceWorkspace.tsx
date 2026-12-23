@@ -17,6 +17,7 @@ import {
   stageShowResult,
   setShowWordHidden,
   emptyMessageCues,
+  rewordQuestionRows,
   setShowQuizRevealed,
   updateShowCueChecked,
   type SheetShowSource,
@@ -60,6 +61,8 @@ import AudienceQuestions from './AudienceQuestions';
 import { stillHidden, type Prepares } from '../../control/hiddenQuestions';
 import { movedOrder, rankQuestions } from '../../model/questionOrder';
 import { approvedAnswers, clearedQuestions, stageAnswerStrip, stageAnswerWall, staleStrips, staleWalls, stepAnswer, wallRewrite, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
+import { boardDestinationOf, boardHolds, stageQuestionBoard } from '../../control/questionStaging';
+import { rowIds } from '../../model/questionRows';
 import { teamShowIds } from '../../model/teamShows';
 import { flushTeamProduction } from '../../backend/teamProductions';
 import { rehearsalPageUrl } from '../../audience/localAudience';
@@ -223,6 +226,9 @@ const voteFitOf = (q: ShowQuestion): VoteFit => {
 const wordCloudLabel = (question: string) => `Words: ${question.slice(0, 32)}`;
 /** The name an Open question's lower-third cue is added under (control/answerStaging.ts). */
 const answerLabel = (question: string) => `Answer: ${question.slice(0, 32)}`;
+/** The names a Questions and answers' two cues are added under (control/questionStaging.ts). */
+const questionLabel = (question: string) => `Question: ${question.slice(0, 32)}`;
+const topQuestionsLabel = (question: string) => `Top questions: ${question.slice(0, 32)}`;
 /** The name an Open question's answer wall cue is added under. */
 const wallLabel = (question: string) => `Answers: ${question.slice(0, 32)}`;
 
@@ -284,6 +290,8 @@ const PICKER_WORDS: Record<PickerKind, { here: string; empty: string; builtIn: s
   words: { here: 'Word cloud on:', empty: 'No graphic here can show words.', builtIn: 'Add a word cloud:', prefix: 'word', builtInTestid: 'word-choose-board' },
   join: { here: 'Join card on:', empty: 'No Join card here yet.', builtIn: 'Add a Join card:', prefix: 'join', builtInTestid: 'join-choose-board' },
   wall: { here: 'Answer wall on:', empty: 'No answer wall here yet.', builtIn: 'Add an answer wall:', prefix: 'wall', builtInTestid: 'wall-choose-board' },
+  question: { here: 'Question on:', empty: 'No graphic here shows a question with its upvotes.', builtIn: 'Add a lower third:', prefix: 'question', builtInTestid: 'question-choose-board' },
+  questions: { here: 'Top questions on:', empty: 'No top questions board here yet.', builtIn: 'Add a board:', prefix: 'questions', builtInTestid: 'questions-choose-board' },
   leaderboard: { here: 'Leaderboard on:', empty: 'No leaderboard here yet.', builtIn: 'Add a leaderboard:', prefix: 'leaderboard', builtInTestid: 'leaderboard-choose-board' },
 };
 const GROUP_ORDER: PickerGroup[] = ['production', 'saved', 'built-in'];
@@ -348,7 +356,7 @@ function blobId(blob: Blob): number {
 
 /** Whether a stored cue is filled from one of these messages. */
 const cueHolds = (showId: string, messageIds: ReadonlySet<string>) =>
-  (loadShows().find((x) => x.id === showId)?.cues ?? []).some((c) => c.stagedFrom && messageIds.has(c.stagedFrom.candidateId));
+  (loadShows().find((x) => x.id === showId)?.cues ?? []).some((c) => c.stagedFrom && [c.stagedFrom.candidateId, ...rowIds(c)].some((id) => messageIds.has(id)));
 
 /** Save a file the browser made. */
 function saveFile(blob: Blob, name: string): void {
@@ -1292,8 +1300,8 @@ export default function ProductionAudienceWorkspace({
   const runQuestion = runChoice ? questions.find((q) => q.id === runChoice.id) ?? null : null;
 
   /** Write the list through one of model/questions.ts's edits; said only once it has landed. */
-  const editList = async (edit: (list: ShowQuestion[]) => ShowQuestion[] | string, failed: string): Promise<boolean> => {
-    const { shows, kept } = keptWrite(() => setShowQuestions(show.id, edit));
+  const editList = async (edit: (list: ShowQuestion[]) => ShowQuestion[] | string, failed: string, pastQaRound?: string): Promise<boolean> => {
+    const { shows, kept } = keptWrite(() => setShowQuestions(show.id, edit, pastQaRound));
     setShows(shows);
     const failure = await kept;
     if (failure) setNote(`${failed}: ${failure}`);
@@ -1516,8 +1524,11 @@ export default function ProductionAudienceWorkspace({
     }
   };
 
-  /** The rounds of the listed Questions and answers. */
-  const qaRounds = useMemo(() => new Set(questions.filter((q) => q.type === 'qa').flatMap((q) => roundOf.get(q.id)?.id ?? [])), [questions, roundOf]);
+  /** The rounds of the Questions and answers, the deleted ones' included. */
+  const qaRounds = useMemo(
+    () => new Set([...(show.pastQaRounds ?? []), ...questions.filter((q) => q.type === 'qa').flatMap((q) => roundOf.get(q.id)?.id ?? [])]),
+    [questions, roundOf, show.pastQaRounds],
+  );
   const isQaRow = (row: AudienceSubmission | undefined) => Boolean(row?.roundId && qaRounds.has(row.roundId));
 
   /** Empty every cue filled from these hidden questions, copies of a cue included. */
@@ -1527,6 +1538,25 @@ export default function ProductionAudienceWorkspace({
     setShows(shows);
     const failure = await kept;
     setNote(failure ? `The hidden question is still in a cue: ${failure}` : 'Hidden, and taken off its cue. If it is on air, press Update to take it off air too.');
+  };
+  /** Take every question off a question's board, copies included: its results were cleared. The note
+   *  when that failed. */
+  const emptyBoard = async (questionId: string): Promise<string | null> => {
+    const ids = boardHolds(loadShows().find((x) => x.id === show.id) ?? show, questionId)?.ids ?? [];
+    if (!ids.length) return null;
+    const { shows, kept } = keptWrite(() => emptyMessageCues(show.id, new Set(ids)));
+    setShows(shows);
+    const failure = await kept;
+    return failure && `The top questions cue was not emptied: ${failure}`;
+  };
+  /** Questions reworded in Messages, written on every board still holding the old words. */
+  const rewordRows = async (changed: readonly AudienceSubmission[]) => {
+    const bodies = new Map(changed.filter((r) => r.status === 'approved' && cueHolds(show.id, new Set([r.id]))).map((r) => [r.id, broadcastValues(r).body]));
+    if (!bodies.size) return;
+    const { shows, kept } = keptWrite(() => rewordQuestionRows(show.id, bodies));
+    setShows(shows);
+    const failure = await kept;
+    if (failure) setNote(`The top questions cue was not updated: ${failure}`);
   };
   const prepares = useRef<Prepares>({ now: null, done: 0 });
 
@@ -1660,7 +1690,8 @@ export default function ProductionAudienceWorkspace({
       const stored = loadShows().find((x) => x.id === show.id) ?? show;
       const emptied = stripAnswerId(stored, q.id) ? await rewriteStrip(q.id, null) : null;
       const walled = wallRoundOf(stored, q.id) ? await rewriteWall(q.id, { keep: () => false }) : null;
-      setNote(unrevealed ? `The answer was not taken off its result cue: ${unrevealed}` : emptied ?? walled ?? `✓ Cleared the answers and votes of “${q.text}”.`);
+      const top = await emptyBoard(q.id);
+      setNote(unrevealed ? `The answer was not taken off its result cue: ${unrevealed}` : emptied ?? walled ?? top ?? `✓ Cleared the answers and votes of “${q.text}”.`);
     } catch (err) {
       setNote(`The results were not cleared: ${(err as Error).message}`);
     } finally {
@@ -1699,7 +1730,8 @@ export default function ProductionAudienceWorkspace({
       const after = await backend.rounds().catch(() => null);
       if (!after || after.some((r) => r.id === open.id && !r.closedAt)) return;
     }
-    if (await editList((list) => removeQuestion(list, q.id), 'The question was not deleted')) {
+    const qaRound = q.type === 'qa' ? now.find((r) => r.questionId === q.id)?.id : undefined;
+    if (await editList((list) => removeQuestion(list, q.id), 'The question was not deleted', qaRound)) {
       // A deleted quiz's points leave every leaderboard cue (AC-8).
       if (q.type === 'quiz' && q.revealed) followAndSay();
       if (selectedId === q.id) setSelectedId(null);
@@ -1723,11 +1755,11 @@ export default function ProductionAudienceWorkspace({
    * AN OPEN QUESTION'S ANSWERS ON AIR (issue #3425; control/answerStaging.ts). Only an approved
    * answer is written, read from the provider at the press, never from this page's copy.
    */
-  const [choosingStrip, setChoosingStrip] = useState<{ questionId: string; answerId: string } | null>(null);
-  const writeStrip = (questionId: string, answer: AudienceSubmission | null, question: string, opts: { chosen?: string | null; adopt?: string | null; closeOnly?: boolean; holding?: string } = {}) =>
+  const [choosingStrip, setChoosingStrip] = useState<{ questionId: string; answerId: string | null } | null>(null);
+  const writeStrip = (questionId: string, answer: AudienceSubmission | null, question: string, opts: { chosen?: string | null; adopt?: string | null; closeOnly?: boolean; holding?: string; qa?: { upvotes: string } } = {}) =>
     stageAnswerStrip(
       show,
-      { questionId, answer: answer ? { id: answer.id, air: broadcastValues(answer) } : null, label: answerLabel(question), at: new Date().toISOString(), ...opts },
+      { questionId, answer: answer ? { id: answer.id, air: broadcastValues(answer) } : null, label: opts.qa ? questionLabel(question) : answerLabel(question), at: new Date().toISOString(), ...opts },
       resultDeps(setShows),
     );
 
@@ -1783,6 +1815,7 @@ export default function ProductionAudienceWorkspace({
   };
   const followAnswerNow = async (id: string) => {
     const said = await followStrips(id);
+    if (cueHolds(show.id, new Set([id]))) await rewordRows(((await backend.list().catch(() => null)) ?? []).filter((r) => r.id === id));
     // The wall written from this answer's round follows, when the answer was approved (so it could
     // be on it): written again from that round's approved answers now.
     const row = rows.find((x) => x.id === id);
@@ -1844,6 +1877,7 @@ export default function ProductionAudienceWorkspace({
     // The key holds the cue's staging, so showing the answer again (a re-approve, then Show) is a
     // new attempt.
     const typing = new Set([...editTimers.current.keys(), ...following.current]);
+    void rewordRows(rows.filter((r) => !typing.has(r.id) && before?.some((b) => b.id === r.id && b.broadcastBody !== r.broadcastBody)));
     const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), typing).filter((s) => {
       if (stripTried.current.get(s.questionId) === s.key) return false;
       stripTried.current.set(s.questionId, s.key);
@@ -1887,6 +1921,7 @@ export default function ProductionAudienceWorkspace({
         return [
           held && (!heldRound || heldRound === c.roundId) ? rewriteStrip(c.questionId, null).catch((err: Error) => `The lower third was not written: ${err.message}`) : null,
           wallRoundOf(current, c.questionId) === c.roundId ? rewriteWall(c.questionId, { keep: () => false }).catch((err: Error) => `The answer wall was not written: ${err.message}`) : null,
+          boardHolds(current, c.questionId)?.roundId === c.roundId ? emptyBoard(c.questionId) : null,
         ];
       }),
     ).then((said) => {
@@ -2049,18 +2084,23 @@ export default function ProductionAudienceWorkspace({
   };
 
   /** Put one approved answer on the question's lower-third cue: the first press asks where (the
-   *  graphics that take a message, or a Q&A card), and the pick is remembered as where messages go. */
-  const showAnswer = async (q: ShowQuestion, round: AudienceRound, answerId: string, on: PickOn = {}) => {
+   *  graphics that take a message, or a Q&A card), and the pick is remembered as where messages go.
+   *  A Questions and answers' question goes with its upvotes, on a graphic that shows them, and
+   *  `answerId` is null to prepare its cue before any is approved. */
+  const showAnswer = async (q: ShowQuestion, asked: AudienceRound | undefined, answerId: string | null, on: PickOn = {}) => {
     if (!takeTurn()) return;
     try {
-      const fresh = await backend.list().catch(() => null);
+      const isQa = q.type === 'qa';
+      const top = isQa ? await topQuestions(q) : null;
+      const fresh = isQa ? top?.ranked ?? null : await backend.list().catch(() => null);
       if (!fresh) {
-        setNote('The answers could not be read, so nothing was written. Try again.');
+        setNote(`The ${isQa ? 'questions' : 'answers'} could not be read, so nothing was written. Try again.`);
         return;
       }
-      const answer = approvedAnswers(fresh, round.id).find((a) => a.id === answerId && a.broadcastBody.trim());
-      if (!answer) {
-        setNote('That answer is not approved now, so nothing was written.');
+      const roundId = top ? top.roundId : asked?.id;
+      const answer = answerId ? approvedAnswers(fresh, roundId).find((a) => a.id === answerId && a.broadcastBody.trim()) ?? null : null;
+      if (answerId ? !answer : !isQa || fresh.length > 0) {
+        setNote(answerId ? `That ${isQa ? 'question' : 'answer'} is not approved now, so nothing was written.` : 'A question was approved meanwhile, so nothing was written. Press again.');
         return;
       }
       let chosen = on.graphicId ?? null;
@@ -2074,16 +2114,16 @@ export default function ProductionAudienceWorkspace({
         }
         chosen = made.graphicId;
         adopt = made.cueId;
-      } else adopt = storedSeededCue(show, stripDestinationOf(show, q.id)?.graphicId);
+      } else adopt = storedSeededCue(show, stripDestinationOf(show, q.id, isQa)?.graphicId);
       const base = made?.shows?.find((x) => x.id === show.id) ?? show;
-      const dest = chosen ?? stripDestinationOf(base, q.id)?.graphicId ?? null;
+      const dest = chosen ?? stripDestinationOf(base, q.id, isQa)?.graphicId ?? null;
       const refused = dest ? destinationRefusal(base, dest) : null;
       if (refused) {
         setChoosingStrip({ questionId: q.id, answerId });
         setNote(refused);
         return;
       }
-      const result = await writeStrip(q.id, answer, round.question, { chosen, adopt });
+      const result = await writeStrip(q.id, answer, asked?.question ?? q.text, { chosen, adopt, ...(top ? { qa: { upvotes: answer ? top.count(answer.id) : '' } } : {}) });
       if (!result.ok && result.choose) {
         setChoosingStrip({ questionId: q.id, answerId });
         setNote(null);
@@ -2093,12 +2133,74 @@ export default function ProductionAudienceWorkspace({
       setNote(result.message);
       // A reject that landed while this press was writing found no cue holding the answer yet:
       // read it once more now the cue holds it, and empty the cue if it is no longer approved.
-      if (result.ok) {
+      if (result.ok && answerId) {
         const again = await backend.list().catch(() => null);
-        if (!again || !approvedAnswers(again, round.id).some((a) => a.id === answerId)) {
+        if (!again || !approvedAnswers(again, roundId).some((a) => a.id === answerId)) {
           const said = await rewriteStrip(q.id, answerId);
           if (said) setNote(said);
         }
+      }
+    } finally {
+      endTurn();
+    }
+  };
+
+  /** A Questions and answers as the provider and the stored production have it now: its approved
+   *  questions in result order and each one's upvotes as the graphic shows them (empty while they are
+   *  switched off). Null when it cannot be read. No round yet, before Go live, is no questions. */
+  const topQuestions = async (q: ShowQuestion): Promise<{ roundId: string; ranked: AudienceSubmission[]; count: (id: string) => string } | null> => {
+    const [latest, fresh] = await Promise.all([latestRoundOf(q), backend.list().catch(() => null)]);
+    // A question this page has seen asked and the provider now reports never asked is a failed read.
+    if (!latest || !fresh || (!latest.round && roundOf.has(q.id))) return null;
+    const roundId = latest.round?.id ?? '';
+    const now = showQuestions(loadShows().find((x) => x.id === show.id) ?? show).find((x) => x.id === q.id) ?? q;
+    const upvotes = now.upvotes !== false;
+    const counts = upvotes && roundId ? await backend.questionUpvotes(roundId).catch(() => null) : {};
+    if (!counts) return null;
+    return { roundId, ranked: rankQuestions(fresh, roundId, { upvotes, counts, order: now.order }), count: (id) => (upvotes ? String(counts[id] ?? 0) : '') };
+  };
+
+  /** "Add top questions to rundown" (AC-6): the first approved questions, as many as the graphic has
+   *  rows, onto the question's one board cue. Nothing airs. */
+  const [choosingTop, setChoosingTop] = useState<string | null>(null);
+  const addTopQuestions = async (q: ShowQuestion, on: PickOn = {}) => {
+    if (!takeTurn()) return;
+    try {
+      // Read first: a design brought in with nothing to write would leave its sample questions behind.
+      const top = await topQuestions(q);
+      if (!top) {
+        setNote('The questions could not be read, so nothing was written. Try again.');
+        return;
+      }
+      const made = await bringIn(show, on);
+      if (made?.shows) setShows(made.shows);
+      if (made && (made.error || !made.graphicId)) {
+        setNote(`The board was not added: ${made.error}`);
+        return;
+      }
+      const written = top.ranked.map((r) => ({ id: r.id, body: broadcastValues(r).body, upvotes: top.count(r.id) }));
+      const result = await stageQuestionBoard(
+        show,
+        {
+          questionId: q.id,
+          roundId: top.roundId,
+          heading: q.text,
+          questions: written,
+          label: topQuestionsLabel(q.text),
+          at: new Date().toISOString(),
+          chosen: made?.graphicId ?? on.graphicId ?? null,
+          adopt: made ? made.cueId : storedSeededCue(show, boardDestinationOf(show, q.id)?.graphicId),
+        },
+        resultDeps(setShows),
+      );
+      setChoosingTop(!result.ok && result.choose ? q.id : null);
+      setNote(!result.ok && result.choose ? null : result.message);
+      // One hidden while this press was writing found no row of it yet: read once more, and take off
+      // every question that is not approved now (all of them when that cannot be read).
+      if (result.ok && written.length) {
+        const again = await backend.list().catch(() => null);
+        const ok = new Set((again ?? []).filter((r) => r.status === 'approved').map((r) => r.id));
+        await emptyHidden(new Set(written.map((w) => w.id).filter((id) => !ok.has(id))));
       }
     } finally {
       endTurn();
@@ -2932,6 +3034,39 @@ export default function ProductionAudienceWorkspace({
                   onHide={(id) => void answerChanged(id, { status: 'rejected' })}
                   onMove={(id, by) => void editList((list) => setQuestionOrder(list, selected.id, movedOrder(rankedQuestions, id, by)), 'The order was not changed')}
                   onUpvotes={(on) => void switchUpvotes(selected, on)}
+                  onStrip={stripAnswerId(show, selected.id)}
+                  destination={stripDestinationOf(show, selected.id, true)?.name ?? null}
+                  onShow={(id) => void showAnswer(selected, selectedRound, id)}
+                  onStep={(by) => {
+                    const next = stepAnswer(rankedQuestions, stripAnswerId(show, selected.id), by);
+                    if (next) void showAnswer(selected, selectedRound, next.id);
+                  }}
+                  onChange={stripDestinationOf(show, selected.id, true) ? () => setChoosingStrip({ questionId: selected.id, answerId: stripAnswerId(show, selected.id) }) : null}
+                  picker={
+                    choosingStrip?.questionId === selected.id ? (
+                      <DesignPicker
+                        kind="question"
+                        items={pickerItems(show, library, 'question')}
+                        busy={busy}
+                        onPick={(on) => void showAnswer(selected, selectedRound, choosingStrip.answerId ?? rankedQuestions[0]?.id ?? null, on)}
+                        onCancel={() => setChoosingStrip(null)}
+                      />
+                    ) : null
+                  }
+                  boardDestination={boardDestinationOf(show, selected.id)?.name ?? null}
+                  onBoard={() => void addTopQuestions(selected)}
+                  onBoardChange={boardDestinationOf(show, selected.id) ? () => setChoosingTop(selected.id) : null}
+                  boardPicker={
+                    choosingTop === selected.id ? (
+                      <DesignPicker
+                        kind="questions"
+                        items={pickerItems(show, library, 'questions')}
+                        busy={busy}
+                        onPick={(on) => void addTopQuestions(selected, on)}
+                        onCancel={() => setChoosingTop(null)}
+                      />
+                    ) : null
+                  }
                 />
               )}
               {selected.type === 'open' && (
@@ -2947,7 +3082,7 @@ export default function ProductionAudienceWorkspace({
                     const next = stepAnswer(approvedAnswers(rows, selectedRound?.id), stripAnswerId(show, selected.id), by);
                     if (next && selectedRound) void showAnswer(selected, selectedRound, next.id);
                   }}
-                  onChange={stripDestinationOf(show, selected.id) ? () => setChoosingStrip({ questionId: selected.id, answerId: stripAnswerId(show, selected.id) ?? '' }) : null}
+                  onChange={stripDestinationOf(show, selected.id) ? () => setChoosingStrip({ questionId: selected.id, answerId: stripAnswerId(show, selected.id) }) : null}
                   wallDestination={wallDestinationOf(show, selected.id)?.name ?? null}
                   onWall={() => selectedRound && void addWall(selected, selectedRound)}
                   onWallChange={wallDestinationOf(show, selected.id) ? () => setChoosingWall(selected.id) : null}
