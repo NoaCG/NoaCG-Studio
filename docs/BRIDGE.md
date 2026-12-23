@@ -540,7 +540,8 @@ one nobody reads stops trying after ten minutes.
 An error names its hop: `{ hop: 'agent' | 'target', code, detail, raw? }` with `code` one of
 `no-media-scanner`, `refused`, `unreachable`, `not-found`, `unsupported`, `usage`, `uncertain`.
 `uncertain` means the command was sent and no clear answer came back, so it may have happened:
-look at the output before repeating it. The Bridge never retries one.
+look at the output before repeating it. The Bridge never retries one. From an OGraf server any 5xx to a
+command is `uncertain` but 550, the graphic's own error.
 
 **The OGraf adapter** (`adapters/ograf.ts`) speaks the EBU OGraf Server API, with every route and
 body taken from the pinned OpenAPI (`ebu/ograf` at `c821671`, `v1/specification/open-api/server-api.yaml`).
@@ -585,9 +586,11 @@ and whether it was stopped, and `/state` answers both side by side:
   loaded there), `generation` and, while the Bridge's own instance is still there, `instance`,
   `graphic`, `cueId`, `step`, `ended`, `stopped` and `unconfirmed` (a play that failed, or a play, next
   or out with no clear answer).
-- A 404 for a renderer or a place is an answer: nothing is there, and the take is forgotten. Silence, a
-  server error or an address where `GET /` is a 404 too is `read: false` with an `error`, and forgets
-  nothing. A reading gives up after 1.5 s.
+- The take is forgotten once a place reads without its instance. A 404 for a renderer or a place reads
+  as nothing there but forgets nothing: ograf-server answers it as soon as a renderer page loses its
+  connection, while the page still shows the graphic and comes back with the same instance. Update, next
+  and out are then `not-found`, and nothing was sent. Silence, a server error or an address where
+  `GET /` is a 404 too is `read: false` with an `error`. A reading gives up after 1.5 s.
 - `update` and `next` go to the instance the Bridge loaded or nowhere (`not-found`). `next` is refused
   for a graphic that was stopped or has ended, or was sent an `out` with no clear answer, since it would put it back on air. `out` stops that
   instance; when the Bridge holds none, as after a restart, it stops the graphic its `item` names. When

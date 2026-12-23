@@ -61,8 +61,8 @@ export interface OgrafHeld {
   at?: number;
   /** The step it named with its last play. */
   step?: number;
-  /** It named another step than 0 for its first, so what it names is not its step: ograf-server answers
-   *  1 for a graphic that said nothing. */
+  /** What it names cannot be trusted to be its step: it named another than 0 for its first, or its
+   *  first play did not answer. ograf-server answers 1 for a graphic that said nothing. */
   misnamed?: true;
   ended?: true;
   stopped?: true;
@@ -629,9 +629,11 @@ export class SlotMemoryBank {
   }
 
   /**
-   * OGraf places as read, with what only this Bridge knows added. The take is forgotten once a
-   * reading shows its instance gone; a place that could not be read says nothing about it, and
-   * neither does a reading from before an action (`before`, from `ografBefore`).
+   * OGraf places as read, with what only this Bridge knows added. The take is forgotten once the
+   * place itself reads without its instance. A renderer the server does not know now shows no take, and
+   * forgets none: one that only lost its connection keeps its graphic on air and comes back with the
+   * same instance. A place that could not be read says nothing, and neither does a reading from before
+   * an action (`before`, from `ografBefore`).
    */
   annotateOgraf(target: OgrafTarget, slots: OgrafSlot[], readings: OgrafReading[], before: ReadingBefore): OgrafPlaceState[] {
     return slots.map((slot, i) => {
@@ -641,7 +643,7 @@ export class SlotMemoryBank {
       const stale = !!m && (m.generation !== then.generation || then.reading !== then.generation || m.inFlight > 0);
       const held = m?.instance?.ograf;
       const gone = !!held && 'loaded' in reading && !reading.loaded.some((l) => holdsInstance(held, l));
-      if (m && gone && !stale) forget(m);
+      if (m && gone && !stale && !('missing' in reading)) forget(m);
       return {
         slot,
         ...('loaded' in reading ? { read: true, graphics: reading.loaded } : { read: false, error: reading.error }),

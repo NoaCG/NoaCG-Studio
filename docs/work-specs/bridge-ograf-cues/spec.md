@@ -276,7 +276,11 @@ uploading a package; several servers; another controller driving NoaCG's output 
 - Send `item` with Next and Out. After a Bridge restart Out has only the graphic's id to go by.
 - `expectedInstance` on Update, Next and Out keeps a press off a graphic another browser took a moment
   before.
-- Out to a renderer that is gone answers `not-found`: nothing is there, so the row is off.
+- A 404 is not proof that a graphic is off air. `ograf-server` answers it as soon as a renderer page
+  loses its connection, while the page still shows the graphic and soon returns with the same instance.
+  The place then reads empty, so the row leaves ON AIR, and goes back when a reading carries the
+  instance again. Out, Update and Next to it answer `not-found` and send nothing: show the message and
+  let the next reading decide.
 - `ograf-server` numbers its instances from 0 again when the renderer page reloads. An instance id alone
   never says a graphic is the same one.
 - `ograf-server` answers step 1 for a graphic whose `playAction` returned nothing. The steps of a graphic

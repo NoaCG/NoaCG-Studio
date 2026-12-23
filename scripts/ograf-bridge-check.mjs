@@ -6,7 +6,7 @@
 // graphics on ograf-server, with the server's renderer page read after every verb. A NoaCG export
 // with one step, one with several, and two packages in other tools' shapes go through it, one of
 // them with a table of rows, whose data has to arrive typed. After every verb the Bridge's own reading
-// of the place is compared with what was done, through a renderer page that is reloaded and then closed,
+// of the place is compared with what was done, through a renderer page that is reloaded, cut off and then closed,
 // and at the end through a restart of the Bridge.
 //
 // The server and the CLI are built first: scripts/ograf-reference-server.mjs says how for the
@@ -61,6 +61,15 @@ async function drive(p, origin, call, restarted) {
     const page = await context.newPage();
     const pixels = await context.newPage();
     await page.addInitScript(GRAPHIC_BODY_SCRIPT);
+    // The page's connection to the server, passed through untouched, so the check can cut it.
+    let cut;
+    await page.routeWebSocket(/.*/, (socket) => {
+      const server = socket.connectToServer();
+      cut = async () => {
+        await server.close();
+        await socket.close();
+      };
+    });
     // An id of its own: without one the server numbers the page, and again at every reload.
     await page.goto(`${origin}/renderer/default/?id=${p.name}&name=${p.name}`);
     await page.bringToFront();
@@ -165,6 +174,16 @@ async function drive(p, origin, call, restarted) {
     seen = await look();
     check(`${p.name}: a take after the reload is on air`, retake.ok && seen.drawn && has(seen, 'Bridge Again'), { retake, seen });
 
+    // The page loses its connection and makes it again: the graphic stays up, and the Bridge still knows it.
+    await cut();
+    await waitUntil(async () => (await reading()).loaded === 0);
+    await reads('empty while the renderer is not connected', { read: true, loaded: 0, instance: undefined });
+    await waitUntil(async () => (await reading()).loaded === 1);
+    await reads('as taken once it is back', { ...own, instance: retake.instance, step: retake.step });
+    const back = await act({ verb: 'update', data: { ...data, [field]: 'Bridge Back' } });
+    seen = await look();
+    check(`${p.name}: an update reaches the graphic after the connection is back`, back.ok && seen.drawn && has(seen, 'Bridge Back'), { back, seen });
+
     // Past its last step a graphic takes itself off, and the reading says so.
     if (steps > 0) {
       let past;
@@ -190,7 +209,7 @@ async function drive(p, origin, call, restarted) {
     await waitUntil(async () => !(await fetch(`${origin}/api/ograf/v1/renderers`).then((r) => r.json())).renderers.some((r) => r.id === rendererId));
     await reads('empty once the renderer page is closed', { read: true, loaded: 0, instance: undefined });
     const gone = await act({ verb: 'out', item });
-    check(`${p.name}: a closed renderer page is named`, gone.error?.code === 'not-found' && /Renderer not found/.test(gone.error.raw), gone);
+    check(`${p.name}: a closed renderer page is named`, gone.error?.code === 'not-found' && /not connected/.test(gone.error.detail), gone);
   } finally {
     await browser.close();
   }

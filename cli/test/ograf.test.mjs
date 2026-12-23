@@ -559,6 +559,28 @@ test('a renderer that is gone is an answer; silence, a server error and a wrong 
     assert.deepEqual([(await place()).read, (await place()).instance], [true, undefined]);
   }));
 
+test('a renderer that lost its connection for a moment comes back with the take still known', () =>
+  withBridge(async ({ server, call, act, take, place }) => {
+    const { instance } = await take();
+    server.fault('target', { status: 404, body: { error: 'Renderer not found' } });
+    assert.deepEqual((await place()).graphics, []);
+    // Also when no page asked for the place.
+    assert.deepEqual((await call('/state', { slots: [] })).places.map((p) => p.graphics), [[]]);
+    const before = server.requests.filter((r) => r.method === 'POST').length;
+    for (const [verb, extra] of [['out', { item: graphic }], ['update', { data: {} }], ['next', { item: graphic }]]) {
+      const { error } = await act(verb, extra);
+      assert.equal(error.code, 'not-found');
+      assert.match(error.detail, /not connected .* nothing was sent/);
+    }
+    assert.equal(server.requests.filter((r) => r.method === 'POST').length, before);
+    server.clearFaults();
+    const back = await place();
+    assert.deepEqual([back.instance, back.cueId, back.step], [instance, 'cue-1', 0]);
+    assert.equal((await act('update', { data: { f0: 'B' } })).ok, true);
+    assert.equal((await act('out', { item: graphic })).ok, true);
+    assert.equal(server.instances[0].step, -1);
+  }));
+
 test('a stepped graphic says its step, ends past the last one, and next never puts it back on air', () =>
   withBridge(async ({ server, act, take, place }) => {
     assert.equal((await take()).step, 0);
@@ -615,6 +637,13 @@ test('a missing or impossible step number ends nothing but the last press of a f
     server.fault('playAction', answer(undefined));
     for (let i = 0; i < 3; i++) assert.equal((await act('next', { item: graphic })).ended, undefined);
   }, stepped(3));
+  // After a first play with no answer, a made-up step 1 cannot be told from a real one.
+  await withBridge(async ({ server, act, take }) => {
+    server.fault('playAction', 'drop');
+    await take();
+    server.fault('playAction', answer(1));
+    assert.equal((await act('next', { item: graphic })).step, undefined);
+  }, stepped(2));
 });
 
 test('a failed take says what it left: nothing changed, an empty place, or a loaded graphic', () =>
@@ -626,10 +655,12 @@ test('a failed take says what it left: nothing changed, an empty place, or a loa
     const missing = await take({ kind: 'template', name: 'nope' });
     assert.deepEqual(left(missing), ['not-found', undefined, undefined]);
     assert.ok(missing.generation > first.generation && missing.session, 'a failed press says its generation');
-    server.fault('clear', { status: 500, body: {} });
+    server.fault('clear', { status: 400, body: {} });
     assert.deepEqual(left(await take(strap)), ['refused', undefined, undefined]);
-    server.fault('clear', 'drop');
-    assert.deepEqual(left(await take(strap)), ['uncertain', undefined, undefined]);
+    for (const fault of [{ status: 500, body: {} }, 'drop']) {
+      server.fault('clear', fault);
+      assert.deepEqual(left(await take(strap)), ['uncertain', undefined, undefined]);
+    }
     assert.equal((await place()).instance, first.instance);
 
     // Failed at the load: the place is empty.
@@ -662,11 +693,16 @@ test('an out or a next with no clear answer leaves the graphic unconfirmed until
     server.clearFaults();
     assert.equal((await act('next', { item: graphic })).step, 1);
     assert.equal((await place()).unconfirmed, undefined);
-    server.fault('stopAction', 'drop');
-    assert.equal((await act('out', { item: graphic })).error.code, 'uncertain');
-    assert.deepEqual([(await place()).unconfirmed, (await place()).stopped], [true, undefined]);
-    // It may be off air already, and Next would put it back on.
-    assert.equal((await act('next', { item: graphic })).error.code, 'refused');
+    // ograf-server answers 500 when the renderer's connection closes in the middle of a command.
+    for (const fault of ['drop', { status: 500, body: {} }]) {
+      server.clearFaults();
+      await take();
+      server.fault('stopAction', fault);
+      assert.equal((await act('out', { item: graphic })).error.code, 'uncertain');
+      assert.deepEqual([(await place()).unconfirmed, (await place()).stopped], [true, undefined]);
+      // It may be off air already, and Next would put it back on.
+      assert.equal((await act('next', { item: graphic })).error.code, 'refused');
+    }
     // A graphic that refuses to stop is still on air, and nothing about it is in doubt.
     await act('clear');
     server.clearFaults();

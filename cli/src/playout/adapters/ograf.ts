@@ -194,8 +194,10 @@ async function call(api: string, req: OgrafRequest, budget: Budget, act: boolean
   // ograf-server says what it did not find in an `error` of its own.
   const problem = isRecord(body) ? [str(body.title) ?? str(body.error), str(body.detail)].filter(Boolean).join(': ') : '';
   const raw = `${res.status}${problem ? ` ${problem}` : ''}`;
-  if (act && (res.status === 502 || res.status === 504)) {
-    return { ok: false, error: { hop: 'target', code: 'uncertain', detail: `A gateway in front of the OGraf server answered ${label} with ${res.status}; the server may still have acted on it.`, raw } };
+  // ograf-server answers 500 when the renderer's connection closes in the middle of a command, and a
+  // gateway 502 or 504 when the server is slow: either may have acted. 550 is the graphic's own error.
+  if (act && res.status >= 500 && res.status !== 550) {
+    return { ok: false, error: { hop: 'target', code: 'uncertain', detail: `The OGraf server failed at ${label} (${raw}) and may still have acted on it. Look at the output before repeating it.`, raw } };
   }
   if (res.status === 404) return { ok: false, error: { hop: 'target', code: 'not-found', detail: `The OGraf server has no such thing: ${label} answered ${raw}.`, raw } };
   if (res.status === 550) return { ok: false, error: { hop: 'target', code: 'refused', detail: `The graphic itself failed ${label}: ${problem || 'no reason given'}.`, raw } };
@@ -327,6 +329,13 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
     return root.ok ? undefined : noApi(api, root.error).error;
   }
 
+  /** A press the server had no renderer or place for. The Bridge forgets nothing: a renderer page that
+   *  only lost its connection still shows its graphic, and comes back holding it. */
+  async function notConnected(api: string, error: AgentError, budget: Budget): Promise<{ ok: false; error: AgentError }> {
+    const problem = await apiProblem(api, budget);
+    return { ok: false, error: problem ?? { ...error, detail: 'The renderer is not connected to the OGraf server, so nothing was sent. If its page is still open, it may still show the graphic.' } };
+  }
+
   /** One instance call, read to the graphic's own answer. */
   async function instanceCall(api: string, req: OgrafRequest, route: string, budget: Budget): Promise<AdapterResult<{ step?: number }>> {
     const r = await call(api, req, budget, true);
@@ -356,10 +365,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
     };
     const found = await instancesOn(api, slot, start(Math.min(readMs, budget.until - Date.now())));
     if (!found.ok) {
-      if (found.error.code === 'not-found') {
-        const problem = await apiProblem(api, budget);
-        return problem ? { ok: false, error: problem } : { ok: false, error: found.error, ...(held ? { ograf: null } : {}) };
-      }
+      if (found.error.code === 'not-found') return notConnected(api, found.error, budget);
       if (held) {
         const r = await stop(held.graphicInstanceId);
         return r.ok ? { ok: true, value: after(r), raw: `target not read; ${r.raw}` } : { ...r, ...after(r) };
@@ -481,7 +487,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
           if (r.ok) return { loaded: r.value };
           if (r.error.code !== 'not-found') return { error: r.error };
           const problem = await (asked ??= apiProblem(api, budget));
-          return problem ? { error: problem } : { loaded: [] };
+          return problem ? { error: problem } : { loaded: [], missing: true };
         } catch (e) {
           return usage(e);
         }
@@ -566,7 +572,8 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
         if (!play.ok) {
           return {
             ok: false,
-            ograf: { ...held, unconfirmed: true },
+            // Whether it names its steps right is told by its first play, which did not answer.
+            ograf: { ...held, misnamed: true, unconfirmed: true },
             error: { ...play.error, cleared: true, loaded: true, detail: `"${action.item.name}" is loaded (${instanceId}) but did not play: ${play.error.detail}` },
           };
         }
@@ -585,12 +592,9 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
         return { ok: false, error: { hop: 'agent', code: 'refused', detail: `${why} Take it again.` } };
       }
       const found = await instancesOn(api, slot, budget);
-      if (!found.ok) {
-        const problem = found.error.code === 'not-found' ? await apiProblem(api, budget) : found.error;
-        if (problem) return { ok: false, error: problem };
-      }
-      if (!held || !found.ok || !found.value.some((l) => holdsInstance(held, l))) {
-        const others = found.ok && found.value.length > 0;
+      if (!found.ok) return found.error.code === 'not-found' ? notConnected(api, found.error, budget) : found;
+      if (!held || !found.value.some((l) => holdsInstance(held, l))) {
+        const others = found.value.length > 0;
         return {
           ok: false,
           ...(held ? { ograf: null } : {}),
@@ -598,7 +602,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
             hop: 'target',
             code: 'not-found',
             detail: held || !others ? 'This graphic is no longer on the server. Take it again.' : 'NoaCG Bridge did not load the graphic that is there now. Take the cue again.',
-            raw: found.ok ? found.raw : found.error.raw,
+            raw: found.raw,
           },
         };
       }

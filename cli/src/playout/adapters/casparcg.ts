@@ -79,8 +79,9 @@ export interface ActDone {
  *  action can still have changed what the place holds. */
 export type ActResult = { ok: true; value: ActDone; raw: string } | { ok: false; error: AgentError; follower?: null; ograf?: OgrafHeld | null };
 
-/** What a place on an OGraf server holds, or why it could not be read. */
-export type OgrafReading = { loaded: OgrafLoaded[] } | { error: AgentError };
+/** What a place on an OGraf server holds, or why it could not be read. `missing`: the server knows no
+ *  such renderer or place now. */
+export type OgrafReading = { loaded: OgrafLoaded[]; missing?: true } | { error: AgentError };
 
 /** What the sequence runner queues behind the entry on air: the next entry (`last` when nothing
  *  follows it, so its own Loop applies), or the last entry's own Clear with the fade it ends on. */
