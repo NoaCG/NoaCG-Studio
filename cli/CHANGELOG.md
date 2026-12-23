@@ -12,6 +12,14 @@ internal names.
 
 ## Unreleased
 
+- `noacg coverage` no longer reports a button as dead because it leaves the graphic in the same state,
+  such as +1 min on a timer. It looks at the picture instead: a press that changes something passes,
+  and one that changes nothing is named. It also finds buttons that need two others first, such as
+  Resume after Start and Pause.
+
+- `noacg scaffold --help` lists `--font`, and `noacg coverage --help` says how to give a stand-in
+  picture with `--stress`, and that the Take and each button are also shot at 10 seconds.
+
 - `noacg preview` takes several graphics. `noacg preview ./background ./scorebug ./name-strap` shows
   them on one page, side by side or on top of each other in the order you name them, back to front,
   so you see what goes together and what covers what. Each keeps its own controls and sliders, and an

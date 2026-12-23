@@ -345,7 +345,8 @@ if (${codexSession} && args[0] === 'coverage' && digest) {
     fs.cpSync(source, new URL('../passes/' + started + '/', import.meta.url), { recursive: true, errorOnExist: true, force: false });
   }
 }
-process.exit(r.status ?? 1);
+// Never process.exit: it drops what a pipe has not taken yet, past the first 64 KB.
+process.exitCode = r.status ?? 1;
 `);
   writeFileSync(path.join(binDir, 'noacg'), `#!/bin/sh\nexec "${node.replace(/\\/g, '/')}" "${js.replace(/\\/g, '/')}" "$@"\n`);
   try {

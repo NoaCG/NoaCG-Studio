@@ -166,29 +166,40 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     }
 
     // An event that does not move the machine from the settled Take may undo another (Clear flag
-    // after Flag). It is pressed once more after each event that did move it, and it is a finding
-    // only when it moves the machine from none of those states; the strip that shows it working
-    // is kept as `event-<it>-after-<other>`.
+    // after Flag), or need two before it (Resume after Start and Pause). It is pressed again after
+    // each event that did move it, then after each pair found that way, and it is a finding only
+    // when it moves the machine from none of those states; the strip that shows it working is kept
+    // as `event-<it>-after-<others>`.
     const eventRender = (event: string) => plan.renders.find((r) => r.ops.length === 1 && r.ops[0].kind === 'event' && r.ops[0].event === event);
     const moved = inspection.buttons.filter((b) => {
       const shot = results.get(eventRender(b.event)?.name ?? '');
       return shot && !stillAfter(shot, b.event);
     });
+    type Press = (typeof inspection.buttons)[number];
+    const pairs: Press[][] = [];
+    const pressAfter = async (button: Press, starts: Press[][]) => {
+      const first = eventRender(button.event)!;
+      for (const start of starts.slice(0, PARALLEL)) {
+        const retry: CoverageRender = { ...first, name: `${first.name}-after-${start.map((b) => safe(b.event, 'x')).join('-')}`, state: `${first.state}, after ${start.map((b) => b.label || b.event).join(' and ')}`, ops: [...start, button].map((b) => ({ kind: 'event', event: b.event })) };
+        const again = await renderOne(retry).catch(() => null);
+        if (!again || stillAfter(again, button.event)) continue;
+        await keep(retry, again);
+        if (start.length === 1) pairs.push([...start, button]);
+        return true;
+      }
+      return false;
+    };
+    const waiting: Press[] = [];
     for (const button of inspection.buttons) {
       const first = eventRender(button.event);
       const shot = results.get(first?.name ?? '');
       if (!first || !shot || !stillAfter(shot, button.event)) continue;
-      let answered = false;
-      for (const other of moved.filter((b) => b.event !== button.event).slice(0, PARALLEL)) {
-        const retry: CoverageRender = { ...first, name: `${first.name}-after-${safe(other.event, 'x')}`, state: `${first.state}, after ${other.label || other.event}`, ops: [{ kind: 'event', event: other.event }, { kind: 'event', event: button.event }] };
-        const again = await renderOne(retry).catch(() => null);
-        if (again && !stillAfter(again, button.event)) {
-          await keep(retry, again);
-          answered = true;
-          break;
-        }
-      }
-      if (!answered) findings.push(`${first.name}: ${shot.unmoved.find((u) => u.event === button.event)?.note}${moved.length ? ' It did not move it after any other event either.' : ''}`);
+      if (!(await pressAfter(button, moved.filter((b) => b.event !== button.event).map((b) => [b])))) waiting.push(button);
+    }
+    for (const button of waiting) {
+      const first = eventRender(button.event)!;
+      const shot = results.get(first.name)!;
+      if (!(await pressAfter(button, pairs.filter((pair) => !pair.includes(button))))) findings.push(`${first.name}: ${shot.unmoved.find((u) => u.event === button.event)?.note}${moved.length ? ' It did not move it after any other event either.' : ''}`);
     }
     for (const [name, shot] of results) {
       for (const note of shot.notes) if (!shot.unmoved.some((u) => u.note === note)) findings.push(`${name}: ${note}`);
@@ -241,7 +252,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       const first = eventRender(button.event);
       const shot = results.get(first?.name ?? '');
       if (!first || !shot) continue;
-      if (await drawsNothing(button, first, shot, unpressed).catch(() => false)) findings.push(`${first.name}: ${button.label || button.event} shows no change on screen. It moves the machine, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
+      if (await drawsNothing(button, first, shot, unpressed).catch(() => false)) findings.push(`${first.name}: ${button.label || button.event} shows no change on screen. The machine answers it, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
     }
 
     findings.push(...tickerLabelProblems, ...sponsorStripProblems, ...standingsProblems);

@@ -290,6 +290,49 @@ test('coverage settles a step after its own timeline, and shoots the end of the 
   assert.deepEqual(frames.find((f) => f.render === 'take-2').ops, ['take', 'next', 'out', 'take'], 'the second Take follows the path and its Out');
 });
 
+test('coverage finds the start each action needs, and judges a press that keeps its state by what it draws', { skip }, async () => {
+  const pkg = path.join(dir, 'press-starts');
+  const out = path.join(dir, 'press-starts-coverage');
+  await fs.cp(fixture, pkg, { recursive: true });
+  const file = path.join(pkg, 'js', 'template.js');
+  const swap = (text, from, to) => {
+    assert.ok(text.includes(from), `the fixture still holds ${from}`);
+    return text.replace(from, to);
+  };
+  let js = (await fs.readFile(file, 'utf8')).replace(/\r\n/g, '\n');
+  // Continue needs Start timer, then Hold. Longer and Idle press return to the state they left.
+  js = swap(js, '"event": "hideTimer" }\n', `"event": "hideTimer" },
+          { "from": "running", "to": "held", "trigger": "operator", "event": "hold" },
+          { "from": "held", "to": "running", "trigger": "operator", "event": "goOn" }
+`);
+  js = swap(js, '"id": "timer",\n        "initial": "hidden",\n        "states": [', '"id": "timer",\n        "initial": "hidden",\n        "states": [\n          { "id": "held", "name": "Timer held" },');
+  const loop = (id, call) => `{ "id": "${id}", "initial": "idle",
+        "states": [{ "id": "idle", "name": "${id}"${call ? `, "timeline": { "name": "${id}", "duration": 0.1, "ease": "none", "calls": [{ "time": 0, "call": "${call}" }], "layers": {} }` : ''} }],
+        "transitions": [{ "from": "idle", "to": "idle", "trigger": "operator", "event": "${id}" }] },
+      `;
+  js = swap(js, '{\n        "id": "score",', `${loop('mark', 'markFixture')}${loop('nothing')}{\n        "id": "score",`);
+  js = swap(js, '"controls": [', `"controls": [
+      { "event": "hold", "label": "Hold", "order": 5, "section": "Timer" },
+      { "event": "goOn", "label": "Continue", "order": 6, "section": "Timer" },
+      { "event": "mark", "label": "Mark", "order": 7, "section": "Timer" },
+      { "event": "nothing", "label": "Nothing", "order": 8, "section": "Timer" },`);
+  js = swap(js, 'function startFixtureTimer() {', `function markFixture() {
+  var box = document.createElement('div');
+  box.style.cssText = 'position:absolute;left:200px;top:200px;width:300px;height:300px;background:#fff';
+  document.body.appendChild(box);
+}
+function startFixtureTimer() {`);
+  await fs.writeFile(file, js);
+
+  const r = await run(['coverage', pkg, '--out', out, '--json']);
+  assert.ok(r.code === 0 || r.code === 1, r.stderr);
+  const { frames, findings } = JSON.parse(await fs.readFile(path.join(out, 'coverage.json'), 'utf8'));
+  assert.deepEqual(findings.filter((f) => /did not move the machine/.test(f)), [], 'every action has an arrow somewhere');
+  assert.ok(frames.some((f) => f.render === 'event-goon-after-starttimer-hold'), `Continue is pressed after Start timer and Hold (${[...new Set(frames.map((f) => f.render))].join(', ')})`);
+  assert.ok(!findings.some((f) => /^event-mark:/.test(f)), 'a press that draws is no finding, though its state stays');
+  assert.ok(findings.some((f) => /^event-nothing: Nothing shows no change on screen/.test(f)), 'a press that draws nothing is');
+});
+
 test('standings coverage catches promotions, misplaced figures and a visible empty shell', async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const { shootSequence, GROUND_PLATES } = await import('../dist/screenshot.js');

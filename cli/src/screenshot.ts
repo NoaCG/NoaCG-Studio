@@ -627,7 +627,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       continue;
     }
     const before = op.kind === 'event' ? await machineState(page) : null;
-    const { threw, carried } = await runOp(page, op, data, opts.buttons);
+    const { threw, carried, answered } = await runOp(page, op, data, opts.buttons);
     for (const message of threw) notes.push(`${describeOp(op)}: ${message}`);
     const endsIn = opts.settleAt === undefined ? 0 : Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
     if (last && opts.settleAt !== undefined) {
@@ -635,7 +635,9 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       atMs = offsets[0];
     }
     await advance(page, last ? atMs : Math.max(STEP_MS, endsIn));
-    if (op.kind === 'event' && !carried) {
+    // An arrow back to its own state answers the press and leaves the state as it was (+1 min in the
+    // contract's "press in every state" group): that is no refusal.
+    if (op.kind === 'event' && !carried && !answered) {
       const after = await machineState(page);
       if (before && after && JSON.stringify(before.groups) === JSON.stringify(after.groups)) {
         const where = Object.entries(after.groups).map(([g, s]) => `${g}=${s}`).join(', ');
