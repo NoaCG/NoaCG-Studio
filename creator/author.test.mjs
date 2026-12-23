@@ -66,8 +66,20 @@ async function main(){
       assert((await call('play',{events:['out']})).content[1].type==='image');
     }else{
       assert(css.includes('New visual rule'));
+      if(prompt.endsWith('inspect the show\n')){
+        assert((await call('edit',{file:'css',content:'body{}'})).isError);
+        const first=await call('check');
+        assert.equal(first.content.filter(i=>i.text?.startsWith('Dashboard record ')).length,2);
+        assert((await call('edit',{file:'js',content:''})).isError);
+        assert((await call('edit',{file:'html',content:''})).isError);
+      }
       assert(!(await call('edit',{file:'css',before:'1px; }',content:'3px; }'})).isError);
       assert(!fs.existsSync(tools[2]+'/checked.json'));
+      if(prompt.endsWith('inspect the show\n')){
+        const second=await call('check');
+        assert(JSON.parse(second.content[0].text).ok);
+        assert.equal(second.content.filter(i=>i.text?.startsWith('Dashboard record ')).length,2);
+      }
       if(prompt.endsWith('recover\n')){
         const result=await call('check');
         assert(!result.isError && JSON.parse(result.content[0].text).ok);
@@ -111,29 +123,7 @@ test(
   'A source agent can revise and inspect an isolated, unsaved graphic via the local Studio bridge',
   { timeout: 140000 },
   async (t) => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'creator-author test-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    await scriptCli(t, dir);
-    const { server, origin } = await serve({ dir: path.join(dir, 'projects') });
-    t.after(() => server.close());
-    const html = await (await fetch(origin)).text();
-    const token = html.match(/creator-token" content="([a-f0-9]{64})"/)[1];
-    async function post(route, body = {}, signal) {
-      const res = await fetch(origin + '/' + route, {
-        method: 'POST',
-        headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Creator': token },
-        body: JSON.stringify(body),
-        signal,
-      });
-      const failure = await readFile(path.join(dir, 'failure'), 'utf8').catch(() => null);
-      if (failure) assert.fail(failure);
-      return res.json();
-    }
-    const input = {
-      provider: 'codex',
-      brief: 'A test strap',
-      context: { look: 'Super Hot', motion: 'Cinematic' },
-    };
+    const { dir, post, input } = await session(t);
     assert.match(
       (await post('author', { ...input, provider: 'codex-api', allowApi: true })).error,
       /ChatGPT/,
@@ -173,5 +163,61 @@ test(
     await assert.rejects(stat(await readFile(path.join(dir, 'session'), 'utf8')), { code: 'ENOENT' });
     assert.deepEqual((await post('list')).projects, []);
     assert.equal((await post('author-status')).progress, '');
+  },
+);
+
+async function session(t) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'creator-author test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await scriptCli(t, dir);
+  const { server, origin } = await serve({ dir: path.join(dir, 'projects') });
+  t.after(() => server.close());
+  const html = await (await fetch(origin)).text();
+  const token = html.match(/creator-token" content="([a-f0-9]{64})"/)[1];
+  async function post(route, body = {}, signal) {
+    const res = await fetch(origin + '/' + route, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Creator': token },
+      body: JSON.stringify(body),
+      signal,
+    });
+    const failure = await readFile(path.join(dir, 'failure'), 'utf8').catch(() => null);
+    if (failure) assert.fail(failure);
+    return res.json();
+  }
+  const input = {
+    provider: 'codex',
+    brief: 'A test strap',
+    context: { look: 'Super Hot', motion: 'Cinematic' },
+  };
+
+  return { dir, post, input };
+}
+
+test(
+  'Review renders mapped data before and after repair and restricts edits to CSS',
+  { timeout: 140000 },
+  async (t) => {
+    const { post, input } = await session(t);
+    const [{ template }] = JSON.parse(await readFile(new URL('./disc-golf.json', import.meta.url), 'utf8'));
+    template.css += '\n/* New visual rule */\n#f0 { letter-spacing: 1px; }';
+    const inspect = {
+      ...input,
+      template,
+      brief: 'inspect the show',
+      reviewSamples: [{ f0: 'Arthur' }, { f0: 'Anne' }],
+    };
+    assert.match(
+      (await post('author', { ...inspect, reviewSamples: [{ unknown: 'test' }] })).error,
+      /mapped text/,
+    );
+    const repaired = await post('author', inspect);
+    assert.deepEqual(
+      repaired.template,
+      { ...template, css: template.css.replace('1px; }', '3px; }') },
+      repaired.error,
+    );
+
+    assert.deepEqual((await post('list')).projects, []);
   },
 );

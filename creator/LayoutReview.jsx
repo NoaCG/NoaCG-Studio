@@ -145,9 +145,11 @@ function Comparison({ row, onPrepare, pending, board, selected, selectRecord }) 
   );
 }
 
-export function StudioChecks({ checks, onPrepare, pending = false, disabled = false }) {
+export function StudioChecks({ checks, onPrepare, onRepair, pending = false, disabled = false }) {
   const { results, progress, run, stop, stopped } = checks;
   const [active, select] = useState(null);
+  const reviewable = results.filter((r) => r.template);
+  const mapped = checks.board?.records.length || 0;
   const [selected, selectRecord] = useState('');
   return (
     <>
@@ -176,6 +178,29 @@ export function StudioChecks({ checks, onPrepare, pending = false, disabled = fa
         )}
         {stopped && <small role="status">Checks stopped. Results are incomplete.</small>}
       </div>
+      {onRepair && !progress && !stopped && reviewable.length > 0 && (
+        <details className="repairOffer">
+          <summary>Review layouts with Codex</summary>
+          <p>
+            Send {reviewable.length} {reviewable.length === 1 ? 'graphic' : 'graphics'} to Codex · ChatGPT for
+            visual review and layout fixes. Uses your plan, one request per graphic. You decide what to keep.
+          </p>
+          {mapped > 0 && (
+            <p>
+              Includes mapped values for {mapped > 4 ? 'the first 4 of ' + mapped : 'all ' + mapped} dashboard
+              records.
+            </p>
+          )}
+          {reviewable.length < results.length && <p>Untested graphics will be skipped.</p>}
+          <button
+            className="secondary"
+            disabled={disabled}
+            onClick={() => onRepair(reviewable, checks.board)}
+          >
+            Review and repair
+          </button>
+        </details>
+      )}
       {!!results.length && (
         <div className="fitResults">
           {results.map((row) => (
@@ -210,7 +235,7 @@ export function StudioChecks({ checks, onPrepare, pending = false, disabled = fa
   );
 }
 
-export function DraftChecks({ proposal, onPrepare }) {
+export function DraftChecks({ proposal, onPrepare, onRepair }) {
   const checks = useStudioChecks(proposal.project, proposal.affected);
   const started = useRef(false);
   useEffect(() => {
@@ -224,7 +249,7 @@ export function DraftChecks({ proposal, onPrepare }) {
       <p>
         Check changed graphics in Studio’s renderer. Open a result to compare the original with longer text.
       </p>
-      <StudioChecks checks={checks} onPrepare={onPrepare} pending />
+      <StudioChecks checks={checks} onPrepare={onPrepare} onRepair={onRepair} pending />
     </>
   );
 }

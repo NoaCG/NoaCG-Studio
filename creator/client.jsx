@@ -7,6 +7,7 @@ import { Tools, picture } from './dialogs';
 import Controls from './Controls.jsx';
 import { makeDraft, contextFor, newProject, normalize, looks, motions } from './changes';
 import { readGraphic, sourceDraft } from './source';
+import { repairLayouts } from './repair';
 import './style.css';
 
 const plusOptions = [
@@ -322,6 +323,48 @@ function App() {
       if (proposal.chatPair.length || proposal.usedFile) attach(null);
       if (focused && !p.graphics.find((g) => g.id === focused)) open(null);
       return true;
+    }
+  }
+  async function repair(rows, board) {
+    if (abort.current || lock.current || busy || prior) return;
+    const controller = new AbortController();
+    abort.current = controller;
+    close();
+    hide(false);
+    phone(true);
+    fail('');
+    try {
+      const result = await repairLayouts(draft, rows, board, controller.signal, wait);
+      const count = result.affected.length;
+      const message =
+        'Codex reviewed ' +
+        rows.length +
+        (rows.length === 1 ? ' graphic. ' : ' graphics. ') +
+        (count
+          ? 'Layout changes proposed for ' + count + '. Check fit before keeping.'
+          : 'No layout changes proposed.');
+      if (!count && !proposal) {
+        post({ role: 'agent', from: 'Creator', text: [message, ...result.warnings].join('\n') });
+        return;
+      }
+      review({
+        ...result,
+        warnings: [...new Set([...(proposal?.warnings || []), ...result.warnings])],
+        message: [proposal?.message, message].filter(Boolean).join(' '),
+        chatPair: proposal?.chatPair || [],
+        usedFile: proposal?.usedFile,
+        affected: [...new Set([...(proposal?.affected || []), ...result.affected])],
+      });
+      if (count) {
+        switchView('Canvas');
+        open(count === 1 ? result.affected[0] : null);
+        select(result.affected);
+      }
+    } catch (error) {
+      fail((controller.signal.aborted ? 'Review stopped.' : error.message) + ' No repairs were applied.');
+    } finally {
+      abort.current = null;
+      wait('');
     }
   }
   async function prepareFix(row) {
@@ -734,7 +777,7 @@ function App() {
                 <Icon id="chat" /> Interview me
               </button>
             )}
-            {proposal && (
+            {proposal && !busy && (
               <div className="review">
                 <div className="agentTitle">
                   <Icon id="spark" /> Draft preview
@@ -1007,6 +1050,7 @@ function App() {
           {...{
             name: modal,
             onPrepare: prepareFix,
+            onRepair: provider === 'codex' && active?.status === 'ready' && !templatesOnly ? repair : null,
             proposal,
             canBill,
             problem,

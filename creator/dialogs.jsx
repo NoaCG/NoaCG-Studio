@@ -599,7 +599,7 @@ function Brand({ project, save, stage, selected }) {
     </>
   );
 }
-function Deliver({ project, onPrepare }) {
+function Deliver({ project, onPrepare, onRepair }) {
   const [busy, wait] = useState(''),
     [status, report] = useState('');
   const checks = useStudioChecks(project);
@@ -656,7 +656,7 @@ function Deliver({ project, onPrepare }) {
             : 'Use the matching Studio build for custom controls.'}{' '}
         Reconnect external feeds in Studio.
       </small>
-      <StudioChecks checks={checks} onPrepare={onPrepare} disabled={!!busy} />
+      <StudioChecks checks={checks} onRepair={onRepair} onPrepare={onPrepare} disabled={!!busy} />
       <div className="flex wrap">
         <button
           className="primary"
@@ -672,6 +672,7 @@ function Deliver({ project, onPrepare }) {
 }
 export function Tools({
   onPrepare,
+  onRepair,
   proposal,
   name,
   canBill,
@@ -719,8 +720,8 @@ export function Tools({
       )}
       {name === 'Choose brand' && <Brand {...{ project, save, stage, selected }} />}
       {name === 'Voice input' && <Voice onText={onText} onClose={close} canBill={canBill} />}
-      {name === 'Check fit' && <DraftChecks proposal={proposal} onPrepare={onPrepare} />}
-      {name === 'Export to Studio' && <Deliver project={project} onPrepare={onPrepare} />}
+      {name === 'Check fit' && <DraftChecks proposal={proposal} onRepair={onRepair} onPrepare={onPrepare} />}
+      {name === 'Export to Studio' && <Deliver project={project} onRepair={onRepair} onPrepare={onPrepare} />}
       {name === 'Rename project' && (
         <form
           className="stack"

@@ -109,14 +109,8 @@ const tools = [
     ['events'],
   ),
 ];
-const shot = (bridge, template, events, atMs) =>
-  shootEvents(bridge, template, {
-    events,
-    atMs,
-    state: 'onair',
-    values: null,
-    args: TERMINAL_ARGS,
-  });
+const shot = (bridge, template, events, atMs, values = null) =>
+  shootEvents(bridge, template, { events, atMs, state: 'onair', values, args: TERMINAL_ARGS });
 async function readDraft(bridge, dir) {
   const pkg = await bridge.readPackage(await zipDirectory(dir), 'draft.zip');
   if (!pkg.imported)
@@ -125,20 +119,29 @@ async function readDraft(bridge, dir) {
 }
 
 // Same check for MCP authoring and for a local package supplied by an outside agent.
-export async function inspectDraft(bridge, dir, evidence) {
-  const template = await readDraft(bridge, dir);
+export async function inspectDraft(bridge, dir, evidence, review) {
+  const template = review?.template ?? (await readDraft(bridge, dir));
   const validation = await bridge.validate(template);
   const inspection = await bridge.inspect({ template });
   const report = { ok: false, validation: validation.text, inspection };
   const frames = [];
-  if (validation.ok && validation.bench?.ok) {
+  const passed = validation.ok && validation.bench?.ok;
+  // A safe graphic can fail the layout bench. Show those broken frames too,
+  // but never export or checkpoint the failed revision.
+  if (passed || (review && validation.gate.ok && validation.bench && !validation.benchSkipped)) {
     const walk = await shootValidateFrames(bridge, template, {
       maxStateFrames: 5,
       walkUntil: Date.now() + 25000,
     });
     frames.push(...walk.frames);
+    for (const [i, values] of (review?.samples || []).entries()) {
+      const sample = await shot(bridge, template, [], undefined, values);
+      frames.push({ name: 'Dashboard record ' + (i + 1), image: sample.image });
+    }
     report.unshot = walk.unshot;
     if (walk.failure) report.failure = walk.failure;
+  }
+  if (passed) {
     const out = await shot(bridge, template, ['out'], 2500);
     frames.push({ name: 'out', image: out.image });
     const bytes = await bridge.exportPackage(template);
@@ -184,13 +187,23 @@ export async function draftServer(dir) {
     }
     await stage('edit');
   };
-  let files, client;
+  let files,
+    client,
+    inspected = false;
+  const reviewing = !!input.reviewSamples;
+  // Evaluate the exact original object with the candidate CSS. Re-importing a
+  // package here could rewrite its HTML, assets or defaults during a layout fix.
+  const reviewTemplate = async () => ({
+    ...input.template,
+    css: await readFile(path.join(root, files.css), 'utf8'),
+  });
   async function seed(template, bridge) {
     const paths = await unzipTo(await bridge.exportPackage(template), root);
     const html = paths.find((p) => p.endsWith('.html') && p !== 'controlpanel.html');
     if (!html || !paths.includes('css/template.css') || !paths.includes('js/template.js'))
       throw Error('The graphic needs editable NoaCG sources.');
     files = { html, css: 'css/template.css', js: 'js/template.js' };
+    if (reviewing) await writeFile(path.join(root, files.css), template.css || '');
   }
   async function call(name, args) {
     if (name === 'docs') {
@@ -256,6 +269,10 @@ export async function draftServer(dir) {
     if (name === 'source' || name === 'edit') {
       if (typeof args.file !== 'string' || !Object.hasOwn(files, args.file))
         throw Error('Choose html, css, or js.');
+      if (reviewing && name === 'edit') {
+        if (args.file !== 'css') throw Error('Visual review can only edit CSS.');
+        if (!inspected) throw Error('Run check to inspect the original frames before editing.');
+      }
       const target = path.join(root, files[args.file]);
       const old = await readFile(target, 'utf8');
       if (name === 'source') {
@@ -286,7 +303,13 @@ export async function draftServer(dir) {
     if (name === 'check') {
       await invalidate();
       await stage('check');
-      const { template, report, frames } = await inspectDraft(client, root);
+      const { template, report, frames } = await inspectDraft(
+        client,
+        root,
+        undefined,
+        reviewing ? { template: await reviewTemplate(), samples: input.reviewSamples } : undefined,
+      );
+      inspected = true;
       const content = [text(report)];
       for (const f of frames) content.push(text(f.state || f.name), await picture(f.image));
       if (report.ok && !expired) {
@@ -307,7 +330,7 @@ export async function draftServer(dir) {
       )
         throw Error('Use up to 32 events and 0 through 60,000 milliseconds.');
       await stage('play');
-      const t = await readDraft(client, root);
+      const t = reviewing ? await reviewTemplate() : await readDraft(client, root);
       const gate = await client.validate(t, { bench: false });
       if (!gate.gate.ok) throw Error(gate.text);
       const result = await shot(client, t, args.events, args.atMs);

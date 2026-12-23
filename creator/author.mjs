@@ -26,7 +26,24 @@ Producer request: ${brief}`;
 }
 
 export async function authorDraft(input, origin, signal, report) {
-  const { provider, brief, template, reference } = input;
+  const { provider, brief, template, reference, reviewSamples } = input;
+  if (
+    reviewSamples !== undefined &&
+    (!template ||
+      reference ||
+      !Array.isArray(reviewSamples) ||
+      reviewSamples.length > 4 ||
+      reviewSamples.some(
+        (row) =>
+          !row ||
+          Array.isArray(row) ||
+          typeof row !== 'object' ||
+          Object.entries(row).some(
+            ([field, value]) => typeof value !== 'string' || !template.fields?.some((f) => f.field === field),
+          ),
+      ))
+  )
+    throw new Error('Review up to four sets of mapped text fields per graphic.');
   if (provider !== 'codex') throw new Error('Source authoring requires Codex with ChatGPT sign-in.');
   if (typeof brief !== 'string' || !brief.trim() || brief.length > 5000)
     throw new Error('Describe the graphic in 5,000 characters or fewer.');
@@ -42,7 +59,7 @@ export async function authorDraft(input, origin, signal, report) {
   const dir = await mkdtemp(path.join(tmpdir(), 'noacg-source-'));
   let timer;
   try {
-    await writeFile(path.join(dir, 'input.json'), JSON.stringify({ template, reference }));
+    await writeFile(path.join(dir, 'input.json'), JSON.stringify({ template, reference, reviewSamples }));
     let usage;
     const steps = {
       start: 'Opening the Studio renderer',
@@ -79,6 +96,8 @@ export async function authorDraft(input, origin, signal, report) {
       );
     if (result.length > 24_000_000) throw new Error('This draft is too large for a local project.');
     if (signal.aborted) throw new Error('Agent request cancelled.');
+    if (reviewSamples && (interruption || !current))
+      throw Error('Visual review interrupted. The original graphics are unchanged.');
     if (interruption || !current) {
       // The final answer might describe a later edit. Never attach it to an
       // earlier revision. This is a proposal, subject to normal draft review.
