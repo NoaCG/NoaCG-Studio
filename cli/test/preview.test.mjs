@@ -1559,6 +1559,21 @@ async function writeSet() {
   return dirs;
 }
 
+/** The first of `count` free ports in a row, below the range the system hands out for port 0: the
+ *  other test files take those all the time, and a preview whose next port is taken uses another. */
+async function freeBlock(count) {
+  const free = (port) =>
+    new Promise((resolve) => {
+      const probe = http.createServer().once('error', () => resolve(false));
+      probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+    });
+  for (let first = 21_000; first < 22_000; first += count) {
+    const ports = Array.from({ length: count }, (_, i) => first + i);
+    if ((await Promise.all(ports.map(free))).every(Boolean)) return first;
+  }
+  throw new Error(`no ${count} free ports in a row`);
+}
+
 test('several graphics share one page, each on an origin of its own, and a change names the one it is about', async () => {
   const dirs = await writeSet();
   const running = await preview(dirs);
@@ -1613,9 +1628,11 @@ test('several graphics share one page, each on an origin of its own, and a chang
   assert.deepEqual([(await wait.change).at], [0]);
 
   // Stopped and started in another order, each graphic keeps its address: its panel's values are there.
-  await running.close();
-  const turned = await preview([...dirs].reverse(), { port: running.record.port });
-  assert.deepEqual([...turned.contentUrls].reverse(), running.contentUrls);
+  const port = await freeBlock(1 + dirs.length);
+  const there = await preview(dirs, { port });
+  await there.close();
+  const turned = await preview([...dirs].reverse(), { port });
+  assert.deepEqual([...turned.contentUrls].reverse(), there.contentUrls);
 });
 
 test('the command shows several folders, finds them again in any order, and restacks them at the same address', async () => {
