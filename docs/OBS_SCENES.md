@@ -130,9 +130,8 @@ every production, so OBS needs one dock, set up once.
   and PREVIEW marks change, so the button under your pointer or focus stays the one you meant, and a
   press held through a cut lands on its cue. A scene folded at that moment opens by its name. The
   blocks take OBS's order as soon as the pointer leaves the dock and the focus is out of it.
-- A cut reaches the marks within a moment. Each scene link may report to NoaCG at most three times
-  in 30 seconds, so a scene cut to and from more often than that shows its newest position a little
-  later, never a wrong one for long.
+- A cut reaches the marks within a moment, however quickly you cut. If the message about one cut is
+  lost, that mark corrects itself within about ten seconds.
 - Each cue has **Take** and **Out** in fixed places. A press is that action on that cue, never a
   toggle: a Take of a cue already on air is refused and says so, so two Take presses can never take
   it off.
