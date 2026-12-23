@@ -236,5 +236,8 @@ export function formatChoices(o: { value: JsonValue | undefined; current: Recipe
   const apart = (list: FormatChoice[], as: (format: RecipeFormat) => string) =>
     list.map((c, i) => (list.some((other) => other !== c && other.label === c.label) ? { ...c, label: `${choices[i].label} (as ${as(c.format)})` } : c));
   const once = apart(choices, (format) => text(format, long) ?? '');
-  return apart(once, (format) => `${text(format, short)}, ${text(format, long)}`);
+  const all = apart(once, (format) => `${text(format, short)}, ${text(format, long)}`);
+  // The value changed kind since the format was saved: it stays a choice while others are tried.
+  const { saved } = o;
+  return saved && saved.kind !== kind ? [...all, ...formatChoices({ ...o, current: saved }).filter((c) => c.format === saved)] : all;
 }

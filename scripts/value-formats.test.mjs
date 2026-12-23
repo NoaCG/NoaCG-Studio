@@ -65,6 +65,8 @@ describe('what is offered', () => {
       const choices = formats.formatChoices({ value, current: swiss, locale: 'fi-FI', zone: ZONE });
       assert.equal(choices.filter((c) => c.format === swiss).length, 1);
     }
+    const became = formats.formatChoices({ value: 5, current: undefined, saved: { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' }, locale: 'fi-FI', zone: ZONE });
+    assert.deepEqual(became.map((c) => c.group), ['Number', 'Number', 'Number', 'Time'], 'a value that changed kind keeps the saved one');
     const danish = { kind: 'date', locale: 'da-DK', timeZone: 'UTC', show: 'time' };
     const times = formats.formatChoices({ value: RAW, current: danish, locale: 'fi-FI', zone: ZONE }).filter((c) => c.group === 'Time');
     assert.deepEqual(times.map((c) => c.label), ['18:14', '18.14'], 'it stands for the choice that reads as it does');
@@ -117,6 +119,9 @@ describe('what a value starts as', () => {
   });
 });
 
+/** A graphic whose OGraf manifest types f0. */
+const TYPED = { v: 1, manifest: { id: 'x', schema: { type: 'object', properties: { f0: { type: 'string' } } } } };
+
 describe('a field that takes the value as sent', () => {
   const field = (key, kind = 'text') => ({ key, kind, label: key, defaultValue: '' });
   const template = { html: `<div class="box" id="f0"></div><div id="f2" class="${DATA_SOURCE_CLASS} x"></div><p id="f20"></p>`, js: '', fields: [{ field: 'f0', ftype: 'textfield' }] };
@@ -126,6 +131,8 @@ describe('a field that takes the value as sent', () => {
     assert.equal(formats.showsText(template, field('f20')), true, 'f2 is not f20');
     assert.equal(formats.showsText(template, field('f2')), false);
     assert.equal(formats.showsText({ ...template, js: clockRuntimeJs('ss', 'f1', 'f0') }, field('f0')), false);
+    assert.equal(formats.showsText({ ...template, ograf: TYPED }, field('f0')), false);
+    assert.equal(formats.showsText({ ...template, ograf: TYPED }, field('f20')), true, 'the manifest does not name it');
     for (const kind of ['number', 'select', 'color', 'toggle', 'image']) assert.equal(formats.showsText(template, field('f0', kind)), false, kind);
     // `de-DE` writes 225.000, which a number field would take as 225.
     assert.equal(mapping.formattedText({ kind: 'number', locale: 'de-DE', decimals: 0 }, 225000), '225.000');
@@ -157,6 +164,7 @@ test('one format per value, over every field in the production that is on it', (
   const format = { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' };
   const graphics = {
     Strap: { html: '<b id="f0"></b><b id="f1"></b>', js: '', fields: [{ field: 'f0', ftype: 'textfield', title: 'Time' }, { field: 'f1', ftype: 'textfield', title: 'Name' }] },
+    Other: { html: '<b id="f0"></b>', js: '', fields: [{ field: 'f0', ftype: 'textfield', title: 'Text' }] },
     Count: { html: '<b id="f0"></b>', js: clockRuntimeJs('ss', 'f0', 'f0'), fields: [{ field: 'f0', ftype: 'textfield', title: 'Start time' }] },
     Hold: { html: '<b id="f0"></b>', js: '', fields: [{ field: 'f0', ftype: 'hidden', title: 'Target' }] },
   };
@@ -185,6 +193,11 @@ test('one format per value, over every field in the production that is on it', (
     assert.deepEqual([r.byLeaf.get('at').offered, r.byLeaf.get('at').format], [false, undefined], other);
   }
   assert.equal(run('Strap', { Gone: { f0: at } }, { Gone: { f0: at }, Strap: { f0: at } }).byLeaf.get('at').offered, true);
+  // One already on another graphic as sent stays so for both; one saved formatted stays so too.
+  const joined = run('Strap', { Other: { f0: at } }, { Other: { f0: at }, Strap: { f0: at } }).byLeaf.get('at');
+  assert.deepEqual([joined.offered, joined.format, joined.sets], [true, undefined, false]);
+  const kept = run('Count', { Count: { f0: at } }, { Count: { f0: at } }, { outputs: { at: { from: 'at', format } } }).byLeaf.get('at');
+  assert.deepEqual([kept.format, kept.sets], [format, false], 'saved by hand on a Start time, and not touched here');
   // A Start time joining a formatted value is refused while a text shows it, and drops a format nothing shows.
   const outputs = { at: { from: 'at', format } };
   const refused = run('Count', { Strap: { f0: at } }, { Strap: { f0: at }, Count: { f0: at } }, { outputs });

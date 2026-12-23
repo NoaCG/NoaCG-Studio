@@ -788,6 +788,8 @@ test.describe('in a Finnish browser in Helsinki', () => {
     const field = (await start.getAttribute('data-testid'))!.replace('cue-connect-row-', '');
     await start.getByTestId(`cue-connect-pick-${field}`).selectOption({ label: 'counted' });
     await expect(review.getByTestId(`cue-connect-as-sent-${field}`)).toBeVisible();
+    // Neither PREVIEW nor Copy values once, which takes what PREVIEW shows, gives it the formatted text.
+    await expect(preview.locator(`#${field}`)).not.toHaveText('20:14');
     await review.getByTestId('cue-connect-confirm').click();
     await expect(review.getByTestId('cue-connect-save-error').first()).toContainText('needs the value as sent');
     await start.getByTestId(`cue-connect-pick-${field}`).selectOption({ label: 'opens' });

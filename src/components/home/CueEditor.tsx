@@ -429,7 +429,8 @@ function CueConnectReview({
   const previewValues: Record<string, string> = {};
   for (const row of mapping) {
     const path = chosen(row);
-    const value = path !== null && row.status !== 'refused' && readable(path) ? writes(path) : null;
+    // A refused pick is neither shown nor copied: the text there is not the value the field needs.
+    const value = path !== null && row.status !== 'refused' && !needsAsSent.has(row.fieldId) && readable(path) ? writes(path) : null;
     if (value !== null) previewValues[row.fieldId] = value;
   }
   /** Something was read (or Another system chosen), so the review has a mapping to show. */
@@ -982,11 +983,11 @@ function CueConnectReview({
                               ? 'no match'
                               : ''}
                       {needsAsSent.has(row.fieldId) && <span className="status-warn" data-testid={`cue-connect-as-sent-${row.fieldId}`}> · needs the value as sent: pick another</span>}
-                      {waitsForChange(row.fieldId, path) && (
-                        <span className="status-warn" data-testid={`cue-connect-next-change-${row.fieldId}`}> · on air at the {airsAtNextRead ? 'next read' : 'provider’s next change'}</span>
-                      )}
                       {also.length > 0 && (
                         <span className="status-warn" data-testid={`cue-connect-also-${row.fieldId}`}> · also changes {also.join(', ')}</span>
+                      )}
+                      {(also.length > 0 || waitsForChange(row.fieldId, path)) && (
+                        <span className="status-warn" data-testid={`cue-connect-next-change-${row.fieldId}`}> · on air at the {airsAtNextRead ? 'next read' : 'provider’s next change'}</span>
                       )}
                     </span>
                     {path !== null && written?.offered && (
