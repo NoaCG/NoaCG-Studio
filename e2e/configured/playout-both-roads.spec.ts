@@ -34,7 +34,7 @@
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { haveCreds, openSecondProductionPage, signIn, wipeMyGraphics } from './_helpers';
+import { haveCreds, openSecondProductionPage, signIn, watchLogReads, wipeMyGraphics } from './_helpers';
 import { installDoor } from '../_door';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
@@ -159,13 +159,13 @@ test('one press is one entrance on the sender, on another operator, and on air',
   // Following too before anything is pressed, as air is: a Take that lands while the page still
   // opens is part of the state it opens on, so its monitor shows the graphic with no entrance played
   // (about 2.5 s at hosted latency). The page reads the log's tail once its follow has joined.
-  let following: Promise<unknown> = Promise.resolve();
+  let following = async () => {};
   const op = await openSecondProductionPage(page, showId, {
     prepare: async (tab) => {
-      following = tab.waitForResponse((r) => r.url().includes('/rest/v1/rpc/control_tail_seq'), { timeout: 60_000 });
+      following = await watchLogReads(tab);
     },
   });
-  await following;
+  await following();
 
   const deskProgram = page.getByTestId('program-stage');
   const opProgram = op.getByTestId('program-stage');
