@@ -173,8 +173,8 @@ export function reviewFormats(o: {
 
 /**
  * The columns a list field reads, by their key: the same rules for each. A column is offered formats
- * when it holds one kind of value in every record the list shows, since one record that does not
- * fit holds the whole list; it starts formatted only when the list did not read it before.
+ * when it holds one kind of value in every record the list can show (its limit aside, as the next
+ * read may show another), since one record that does not fit holds the whole list; it starts formatted only when the list did not read it before.
  */
 export function reviewColumns(o: {
   columns: string[];
@@ -189,12 +189,13 @@ export function reviewColumns(o: {
   picked: Record<string, RecipeFormat | null> | undefined;
   zone: string;
 }): Map<string, ReviewedFormat> {
-  const read = recipeItems(o.stored ?? { from: o.from, columns: [] }, atPath(o.sample as JsonValue, o.from) ?? null);
+  const read = recipeItems(o.stored ? { ...o.stored, limit: undefined } : { from: o.from, columns: [] }, atPath(o.sample as JsonValue, o.from) ?? null);
   const items = 'items' in read ? read.items : [];
   return new Map(
     [...new Set(o.columns)].map((key) => {
       const stored = o.stored?.columns.find((c) => c.from === key);
-      const values = items.map((item) => atPath(item, key));
+      // What a fallback writes for a value that is not there fits any format.
+      const values = items.map((item) => atPath(item, key)).filter((v) => stored?.fallback === undefined || (v !== undefined && v !== null));
       // The value with the most decimals stands for the column, so a format starts with room for them all.
       const value = values.every((v) => formatKind(v) === formatKind(values[0])) ? values.reduce((a, b) => (decimalsOf(b) > decimalsOf(a) ? b : a), values[0]) : undefined;
       // A list always shows its text. One read before without a mapping goes on as sent.

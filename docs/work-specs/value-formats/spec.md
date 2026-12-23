@@ -47,8 +47,8 @@ An operator who connects a field to a JSON source cannot say how a number or a t
   offered while others are tried.
 - **R6. What is offered.** A format is offered for a finite JSON number or a time with its zone
   and nothing else; text that looks like a number stays text. A list's column follows the same
-  rules by its key: offered when every record the list shows holds one kind of value there (one that
-  does not fit holds the whole list), and started when the list did not read it before. A
+  rules by its key: offered when every record the list can show, its limit aside, holds one kind of
+  value there (one that does not fit holds the whole list), and started when the list did not read it before. A
   bracket (`config.adapter`) has no recipe outputs, so nothing is offered while one is on.
 - **R7. Same words before and after.** The review's PREVIEW is the shared evaluator's own output,
   so what is confirmed is what each later read writes. A browser language the evaluator does not
@@ -149,7 +149,7 @@ changed format on air at once (#1679).
   list at its last rows, and the source's line says which value. A list as sent would show it.
 - The end credits design that reads a schedule's times (`cr05`) knows `20:14` and `20.14`, not
   `8:14 PM`: it takes `PM` as part of the item. PREVIEW shows it. Other end
-  credits split names at commas, so `225,000` beside a name draws as two; PREVIEW shows that too.
+  credits split names at commas, so `225,000` or `23/12/2026, 20:14` beside a name draws as two; PREVIEW shows that too.
 - An imported graphic can hold a field in a visible-looking element inside a hidden one, or format
   the text in its own script. The review cannot see that; PREVIEW shows the result before Connect.
 

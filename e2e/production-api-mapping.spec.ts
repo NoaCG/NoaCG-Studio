@@ -816,7 +816,14 @@ test.describe('in a Finnish browser in Helsinki', () => {
     expect(await clipped(review)).toEqual([]);
     await review.getByTestId('cue-connect-confirm').click();
     await expect(review).toBeHidden();
-    expect((await outputs()).programme).toEqual({ from: 'programme', id: 'id', columns: [{ from: 'start', format: { kind: 'date', locale: 'en-US', timeZone: 'Europe/Helsinki', show: 'time', hours: 12 } }, { from: 'title' }] });
+    const programme = { from: 'programme', id: 'id', columns: [{ from: 'start', format: { kind: 'date', locale: 'en-US', timeZone: 'Europe/Helsinki', show: 'time', hours: 12 } }, { from: 'title' }] };
+    expect((await outputs()).programme).toEqual(programme);
+    // Opened and saved unchanged, the list reads as it did.
+    review = await reuseConnector(page, 'JSON: Count');
+    await expect(review.getByTestId(`cue-connect-format-${rows}-0`).locator('option:checked')).toHaveText('8:14 PM');
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review).toBeHidden();
+    expect((await outputs()).programme).toEqual(programme);
     expect((await outputs()).opens).toEqual({ from: 'opens' });
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });

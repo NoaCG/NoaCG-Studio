@@ -254,6 +254,10 @@ describe('the columns of a list', () => {
     assert.equal(cols({ sample: { programme: late } }).get('start').offered, false);
     const stored = { from: 'programme', id: 'id', where: { path: 'title', equals: 'News' }, columns: [{ from: 'start' }] };
     assert.equal(cols({ sample: { programme: late }, stored, wasBound: true }).get('start').offered, true, 'the filter leaves it out');
+    const titles = { from: 'programme', id: 'id', limit: 1, columns: [{ from: 'title' }] };
+    assert.equal(cols({ sample: { programme: late }, stored: titles, wasBound: true }).get('start').offered, false, 'the limit may show it at the next read');
+    const gaps = { from: 'programme', columns: [{ from: 'start', fallback: '-' }] };
+    assert.equal(cols({ sample: { programme: [...programme, { id: 3, start: null }] }, stored: gaps, wasBound: true }).get('start').offered, true, 'its fallback covers a missing time');
     for (const sample of [{ programme: [] }, {}, { programme: 'x' }]) assert.equal(cols({ sample }).get('start').offered, false);
   });
 
@@ -273,6 +277,8 @@ describe('the columns of a list', () => {
         columnFormats,
       }).source.config;
     assert.deepEqual(plan(list, {}).mapping.outputs.programme, list);
+    const twice = { ...list, columns: [{ from: 'start', format: time }, { from: 'start', format: { ...time, show: 'date' } }] };
+    assert.deepEqual(plan(twice, {}).mapping.outputs.programme, twice, 'one key read twice keeps both formats');
     assert.deepEqual(plan(list, { f0: { start: time } }).mapping.outputs.programme, { ...list, columns: [{ from: 'start', fallback: '-', format: time }, { from: 'title' }] });
     const fresh = plan(undefined, { f0: formats.formatsSet(cols()) });
     const { writes } = mapping.projectSource({

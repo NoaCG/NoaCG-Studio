@@ -173,7 +173,10 @@ function listOutput(
   formats?: Record<string, RecipeFormat | null>,
 ): RecipeList {
   const kept = storedList(collection, stored);
-  const columns = columnsFor(collection, adapter, picked, stored).map((from) => withFormat(kept?.columns.find((c) => c.from === from) ?? { from }, formats, from));
+  const columns = columnsFor(collection, adapter, picked, stored).map((from, i) =>
+    // Its own place first: a mapping written by hand can read one key twice, in two formats.
+    withFormat((kept?.columns[i]?.from === from ? kept.columns[i] : kept?.columns.find((c) => c.from === from)) ?? { from }, formats, from),
+  );
   if (kept) return { ...kept, columns };
   return { from: collection.from, ...(collection.id ? { id: collection.id } : {}), columns };
 }
