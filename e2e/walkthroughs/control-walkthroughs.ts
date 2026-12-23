@@ -142,6 +142,8 @@ async function off(op: Operator, page: Page, plan: Plan, label: string, slips: s
     await op.click(blockOut(page, opts.graphic));
   } else if (await offered(boardKey(page, label))) {
     op.way('dashboard key');
+    // A second press within 0.7 s of the first is taken as one press; no person is that fast here.
+    await page.waitForTimeout(750);
     await op.click(boardKey(page, label));
   } else if (await offered(chip(page, label))) {
     op.way('pin chip');
@@ -160,14 +162,16 @@ async function airChoice(op: Operator, page: Page, who: { name: string; district
   const item = page.getByTestId('choice-item').filter({ hasText: `${who.name} · ${who.district} ${who.candidate}` });
   op.way('dashboard choice');
   op.decide(2);
-  if (!(await op.inView(item))) {
+  if (!(await offered(item)) || !(await op.inView(item))) {
     await op.click(page.getByTestId('choice-find'));
     await op.typeKeys(who.name.toLowerCase());
   }
   await op.click(item);
-  await op.click(boardKey(page, SPARE));
+  // A spare cue that is up already gets the new person by Update all; its key would take it off.
+  const update = page.getByTestId('choice-update');
+  await op.click((await update.isEnabled()) ? update : boardKey(page, SPARE));
   await expectUp(page, SPARE);
-  await expect(item).toHaveAttribute('data-aired', /.*/);
+  await expect(item).toHaveAttribute('data-aired', 'true');
 }
 
 /** Back to the planned cue, if the selection left it. */
@@ -391,7 +395,7 @@ for (const size of SIZES) {
       const folded = await fold(page, {
         ...COMMON,
         ...(await strip(page)),
-        'Pinned scorebug block': '[data-testid="live-block"]',
+        'Pinned scorebug block': '[data-testid="live-block"], [data-testid="dashboard-live"]',
         'Goal button (pinned scorebug)': '[data-testid="cue-action-goalA"]',
         'Score +1 (pinned scorebug)': '[data-testid="live-number-f1-up"]',
       });

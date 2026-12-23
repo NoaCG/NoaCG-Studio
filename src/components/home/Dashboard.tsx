@@ -246,6 +246,7 @@ function Choice({ view, still, onChoose, onUpdateAll }: { view: Extract<TileView
             disabled={still}
             placeholder="Find"
             aria-label={`Find in ${name}`}
+            onFocus={(e) => e.currentTarget.select()} // the next search is typed over the last
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setQuery('');
