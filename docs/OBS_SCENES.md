@@ -192,6 +192,9 @@ page to run the show from, alone or beside another operator on the production pa
   all of them. If another operator puts a different cue on air as you press, nothing is sent and the
   page says so.
 - Click a cue's name to see it on PREVIEW, over what its scene has on. That puts nothing on air.
+- Under PREVIEW is that cue's text. Typing changes nothing on air: **Take** airs what you typed. While
+  the cue is on air, **Update** sends the correction and **Next** plays its next step. A text that
+  comes from live data is changed on the production page.
 - Everyone sees the same air. A Take or an Out pressed on either page shows on the other.
 - **Ready** and **All out** work as they do on the production page and the Live dock.
 - The page never publishes, never cuts OBS, and never answers a Stream Deck or the playout keys.
