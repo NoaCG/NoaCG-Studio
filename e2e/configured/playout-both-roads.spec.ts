@@ -156,7 +156,16 @@ test('one press is one entrance on the sender, on another operator, and on air',
 
   // …and a second operator's production page on the same production. It sends nothing yet: for
   // the first half of this walk it is the pure two-roads seat, receiving a verb it did not press.
-  const op = await openSecondProductionPage(page, showId);
+  // Following too before anything is pressed, as air is: a Take that lands while the page still
+  // opens is part of the state it opens on, so its monitor shows the graphic with no entrance played
+  // (about 2.5 s at hosted latency). The page reads the log's tail once its follow has joined.
+  let following: Promise<unknown> = Promise.resolve();
+  const op = await openSecondProductionPage(page, showId, {
+    prepare: async (tab) => {
+      following = tab.waitForResponse((r) => r.url().includes('/rest/v1/rpc/control_tail_seq'), { timeout: 60_000 });
+    },
+  });
+  await following;
 
   const deskProgram = page.getByTestId('program-stage');
   const opProgram = op.getByTestId('program-stage');

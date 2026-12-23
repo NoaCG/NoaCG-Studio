@@ -319,6 +319,13 @@ test.describe('two members', () => {
 
 test('a newer design on air stops the publish, and a publish landing in between is published over once', async ({ page }) => {
   test.setTimeout(240_000);
+  // The publishes here name no saved revision, as on a server that answers none for the record: one
+  // that names its revision is put in order by the server and skips the older-design check (G3.md
+  // section 3). Unheld, a press names one as soon as the record's first save has reached the account,
+  // so what AC-4 met below depended on how fast the presses came.
+  await page.route(/\/rest\/v1\/documents\?select=rev(%2C|,)/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/vnd.pgrst.object+json', body: '{"rev":null,"identity":null}' }),
+  );
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
