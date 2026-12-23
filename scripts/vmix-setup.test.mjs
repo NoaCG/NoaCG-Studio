@@ -124,6 +124,25 @@ test('only a Bridge that times vMix clips gets a trimmed reading, a new ending o
     row = bad;
     assert.equal((await readVmixPlayers(settings, 'timed')).reply, undefined, JSON.stringify(bad));
   }
+  // What a sequence still plays: files this player can play, each with its length.
+  const entry = { item: { kind: 'media', name: 'Next.mp4' }, cueId: 'vmix:["show","next","item"]', media: { kind: 'movie', seconds: 5 } };
+  row = { ...trimmed, sequence: { next: [entry], loop: true } };
+  assert.deepEqual((await readVmixPlayers(settings, 'timed')).reply?.players[0], row);
+  for (const sequence of [null, {}, { next: [] }, { next: [entry], loop: false }, { next: [{ ...entry, item: { kind: 'media', name: 'Next.wav' } }] },
+    { next: [{ ...entry, item: { kind: 'media', name: 'Next.png' } }] }, { next: [{ ...entry, media: { kind: 'movie', seconds: 0 } }] }, { next: [null] }]) {
+    row = { ...trimmed, sequence };
+    assert.equal((await readVmixPlayers(settings, 'timed')).reply, undefined, JSON.stringify(sequence));
+  }
+  row = trimmed;
+  // A sequence is a Take: its reply must name the playback it started.
+  const sequence = { verb: 'sequence', slot, entries: [entry, entry] };
+  assert.equal((await act(sequence)).state, 'ok');
+  refusal = acted;
+  const unnamed = await act(sequence);
+  assert.deepEqual([unnamed.state, unnamed.playerUncertain], ['bridge', true]);
+  refusal = undefined;
+  await testVmix(settings);
+  sent.length = 0;
   assert.equal((await act({ verb: 'ending', slot, item })).state, 'config', 'an ending names its playback');
   refusal = { ok: false, v: health.v, error: { hop: 'target', code: 'refused', detail: 'NoaCG Clips has played Roll.mp4 to its end.' } };
   const refused = await act({ verb: 'ending', ...guard });

@@ -1,5 +1,5 @@
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
-import { PLAYOUT_V, VMIX_BROWSER_LOAD_PROBLEM, VMIX_OUTPUT_TOKEN_PREFIX, playedSeconds, type AgentError, type ItemRef, type ListItem, type MediaPlayback, type SlotState, type VmixInfo, type VmixInput, type VmixPlayerSlot } from '../src/control/playoutProtocol';
+import { PLAYOUT_V, VMIX_BROWSER_LOAD_PROBLEM, VMIX_OUTPUT_TOKEN_PREFIX, playedSeconds, type AgentError, type ItemRef, type ListItem, type MediaPlayback, type SequenceEntry, type SlotState, type VmixInfo, type VmixInput, type VmixPlayerSlot } from '../src/control/playoutProtocol';
 
 // A FAKE NOACG BRIDGE AT THE NETWORK LAYER, for the playout specs that drive server clips
 // (docs/CLIP_PLAYBACK_PLAN.md §10): `/health`, `/status`, `/list`, `/act` and `/state`, answered from
@@ -30,9 +30,11 @@ export interface FakeVmixRequest {
 }
 
 interface FakeVmixMediaAction {
-  verb: 'take' | 'out' | 'out-player-instance' | 'pause' | 'resume' | 'out-player-held' | 'pause-player-held' | 'resume-player-held' | 'ending-player-held';
+  verb: 'take' | 'sequence' | 'out' | 'out-player-instance' | 'pause' | 'resume' | 'out-player-held' | 'pause-player-held' | 'resume-player-held' | 'ending-player-held';
   slot: VmixPlayerSlot;
   item: ItemRef;
+  /** A sequence's files, in the order they play. */
+  entries?: SequenceEntry[];
   cueId?: string;
   loop?: boolean;
   playback?: MediaPlayback;
@@ -53,6 +55,8 @@ export function fakeVmix(overlays: 1 | 4 | 8 = 8, library?: {
   files: Record<string, Record<string, ListItem[]>>;
   /** The Bridge times clips: trim, fades, level and the ending, as a playing clip's too. */
   timed?: boolean;
+  /** The Bridge plays a sequence on a vMix player, which no released one says yet. */
+  sequences?: boolean;
 }) {
   const media = library && {
     ...library, choice: null as string | null, paths: [] as string[], actions: [] as FakeVmixMediaRequest[],
@@ -80,13 +84,45 @@ export function fakeVmix(overlays: 1 | 4 | 8 = 8, library?: {
   const emptyPlayer = (player: Player): SlotState => ({ player, layer: 0, producer: 'empty', playerOccupied: false, generation, paused: false, loop: false });
   /** When a faded Out empties its player. */
   const fadesOutAt: Partial<Record<Player, number>> = {};
+  /** The sequence a player runs, and which of its files is on air. */
+  const runs: Partial<Record<Player, { entries: SequenceEntry[]; index: number; loop: boolean }>> = {};
+  /** What a sequence still plays after the file on air, as the Bridge reads it. */
+  const comingUp = (player: Player): Pick<SlotState, 'sequence'> => {
+    const run = runs[player];
+    if (!run) return {};
+    const { entries, index, loop } = run;
+    const next = loop ? [...entries.slice(index + 1), ...entries.slice(0, index)] : entries.slice(index + 1);
+    return next.length ? { sequence: { next, ...(loop ? { loop: true } : {}) } } : {};
+  };
+  /** One file starts on its player: a Take's own, or the next of a sequence, which keeps the instance. */
+  const start = (player: Player, { item, playback, cueId, loop }: Pick<FakeVmixMediaAction, 'item' | 'playback' | 'cueId' | 'loop'>, instance: string) => {
+    const file = item.name;
+    const slash = file.lastIndexOf('/');
+    const entry = media?.files[media.folder]?.[slash < 0 ? '' : file.slice(0, slash)]?.find(listed => listed.name === file);
+    const whole = entry?.frames && entry.fps ? entry.frames / entry.fps : 0;
+    const trim = playback?.trim;
+    delete fadesOutAt[player];
+    players[player] = {
+      player, layer: 0, producer: entry?.kind === 'still' ? 'still' : 'video', generation, paused: false, loop: !!loop,
+      file, playerSource: file, position: 0, segment: { start: trim?.in ?? 0, length: playedSeconds(whole, trim?.in, trim?.out) ?? 0 }, cueId, instance,
+    };
+    playerClock[player] = performance.now();
+  };
+  /** The Bridge's own switch at the end of a sequence's file: no verb was sent, so no generation moves. */
+  const playNext = (player: Player) => {
+    const run = runs[player];
+    const instance = players[player].instance;
+    if (!run || !instance) throw new Error(`No sequence runs on ${player}.`);
+    run.index = (run.index + 1) % run.entries.length;
+    start(player, run.entries[run.index], instance);
+  };
   const playerReading = (player: Player) => {
     if (performance.now() >= (fadesOutAt[player] ?? Infinity)) {
       delete fadesOutAt[player];
       generation += 1;
       players[player] = emptyPlayer(player);
     }
-    const row = players[player];
+    const row = { ...players[player], ...comingUp(player) };
     const at = playerClock[player];
     if (row.paused || row.playerCompleted || row.position === undefined || !row.segment || at === undefined) return row;
     const elapsed = row.position + (performance.now() - at) / 1000;
@@ -129,7 +165,7 @@ export function fakeVmix(overlays: 1 | 4 | 8 = 8, library?: {
     for (const row of Object.values(held)) if (row) inputKeys.add(row.input.key);
     const vmix = { ...info, inputs: Math.max(info.inputs, inputKeys.size) };
     if (path === '/status' || path === '/connect') return {
-      ok: true, v: PLAYOUT_V, vmix, version: info.version, raw: 'VERSION OK', capabilities: ['state', ...(media?.timed ? ['end', 'fade', 'trim', 'level'] : [])],
+      ok: true, v: PLAYOUT_V, vmix, version: info.version, raw: 'VERSION OK', capabilities: ['state', ...(media?.timed ? ['end', 'fade', 'trim', 'level'] : []), ...(media?.sequences ? ['sequence'] : [])],
       ...(path === '/connect' ? { servers: [] } : {}),
     };
     const remembered = body.outputUrl === undefined ? undefined : kept.get(outputId(body.outputUrl));
@@ -151,18 +187,14 @@ export function fakeVmix(overlays: 1 | 4 | 8 = 8, library?: {
         return { ok: false, v: PLAYOUT_V, error: { hop: 'target', code: 'refused', detail: 'The playback instance changed.' } };
       }
       generation += 1;
+      // Every verb but Pause and Resume ends a sequence, as the Bridge's `endPlayNext` and Out do.
+      if (!verb.startsWith('pause') && !verb.startsWith('resume')) delete runs[player];
       if (verb === 'take') {
-        const file = playerAction.item.name;
-        const slash = file.lastIndexOf('/');
-        const entry = media.files[media.folder]?.[slash < 0 ? '' : file.slice(0, slash)]?.find(item => item.name === file);
-        const whole = entry?.frames && entry.fps ? entry.frames / entry.fps : 0;
-        const trim = playerAction.playback?.trim;
-        const length = playedSeconds(whole, trim?.in, trim?.out) ?? 0;
-        delete fadesOutAt[player];
-        players[player] = {
-          player, layer: 0, producer: entry?.kind === 'still' ? 'still' : 'video', generation, paused: false, loop: !!playerAction.loop,
-          file, playerSource: file, position: 0, segment: { start: trim?.in ?? 0, length }, cueId: playerAction.cueId, instance: `test.media-${generation}`,
-        };
+        start(player, playerAction, `test.media-${generation}`);
+      } else if (verb === 'sequence') {
+        const entries = playerAction.entries ?? [];
+        runs[player] = { entries, index: 0, loop: !!playerAction.loop };
+        start(player, entries[0], `test.media-${generation}`);
       } else if (verb.startsWith('out') && playerAction.fadeOut) {
         players[player] = { ...before, generation, playerLeaving: true };
         fadesOutAt[player] = performance.now() + playerAction.fadeOut * 1000;
@@ -204,7 +236,7 @@ export function fakeVmix(overlays: 1 | 4 | 8 = 8, library?: {
     }
     return { ok: false, v: PLAYOUT_V, error: { hop: 'agent', code: 'unsupported', detail: 'Unsupported vMix test route.' } };
   };
-  return { info, held, players, actions, routes, state, reply, removeInput, media };
+  return { info, held, players, actions, routes, state, reply, removeInput, media, playNext };
 }
 
 /** Settings for a paired Bridge and a studio with two channels, clips on channel 2. */

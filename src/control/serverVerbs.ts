@@ -11,7 +11,7 @@
 
 import type { PlayoutItem, ShowCue } from '../model/shows';
 import type { PlayoutResult, PlayoutSettings } from './playoutLink';
-import type { PlayoutAction, Slot } from './playoutProtocol';
+import type { PlayoutAction, SequenceEntry, Slot } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TakeContext } from './takeBlockers';
 import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerLive, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
@@ -43,7 +43,7 @@ export interface ServerVerbIntent {
   label: string;
   /** `at`: where an Out goes when the page knows nothing of the cue up anywhere: a Take that may
    *  still air, sent to that slot (issue #2811). */
-  options?: { cut?: boolean; takenAt?: number; direct?: boolean; at?: Slot };
+  options?: { cut?: boolean; takenAt?: number; direct?: boolean; at?: Slot; vmixCut?: VmixAllOutCut };
   /** A Take's refusal (./takeBlockers.ts), asked at the press: null when it may go. Read for a
    *  Take only, since no other verb is refused. Required, so no caller can leave it unasked. */
   blocked: string | null;
@@ -64,6 +64,11 @@ export interface VmixAllOutCut {
 const sameVmixPlayback = (now: ServerLive | undefined, held: ServerLive): boolean =>
   !!held.instance && now?.instance === held.instance && now.cueId === held.cueId && slotAddress(now.slot) === slotAddress(held.slot);
 
+/** The playback a press was made on, as it stands now: a sequence keeps its instance while its files,
+ *  and so its cue on air, change. None once another Take or an Out ended it. */
+const vmixPlaybackNow = (store: ServerPlayoutStore, held: Pick<ServerLive, 'instance' | 'slot'>): ServerLive | undefined =>
+  held.instance ? Object.values(store.ownership.get().onAir).find(live => live.instance === held.instance && slotAddress(live.slot) === slotAddress(held.slot)) : undefined;
+
 /** Keep the accepted player instances and their pairing until the last cut settles, including
  *  after the production unmounts. An intervening pairing change revokes every remaining cut. */
 export async function finishVmixAllOut(
@@ -81,7 +86,7 @@ export async function finishVmixAllOut(
     await allOut(async cue => {
       const owner = original[cue.sourceId];
       if (!pairing || !owner?.instance || owner.cueId !== cue.id || owner.slot.adapter !== 'vmix') return null;
-      const owns = () => sameVmixPlayback(store.ownership.get().onAir[cue.sourceId], owner);
+      const owns = () => !!vmixPlaybackNow(store, owner);
       const result = await cut(cue, { settings, pairing, instance: owner.instance, current: () => paired, owns });
       return result ?? { ok: false, note: 'All out: The vMix connection or playback instance changed before the cut.', accepted: [] };
     });
@@ -101,18 +106,29 @@ export function runVmixAndRecord(
   const { item, cue, verb, label } = intent;
   const settings = io.loadSettings();
   const binding = store.vmixBinding();
-  const expected = store.ownership.get().onAir[item.id];
   const configured = intent.rundown.slots.itemSlot(settings, item);
+  const held = store.ownership.get().onAir[item.id];
+  // All out's cut names the playback it was pressed on, which may since play its sequence's next file.
+  const cut = intent.options?.vmixCut;
+  const expected = cut && held?.instance !== cut.instance ? vmixPlaybackNow(store, { instance: cut.instance, slot: configured }) : held;
   const slot = verb !== 'take' && expected ? expected.slot : configured;
   const refused = (reason: string): ServerVerbOutcome => ({ ok: false, note: `${label} was not sent: ${reason}`, accepted: [] });
   if (slot.adapter !== 'vmix' || !('player' in slot)) return Promise.resolve(refused('This cue has no vMix player.'));
   if (verb === 'update' || verb === 'next') return Promise.resolve(refused('This control is unavailable for vMix media.'));
   const cueId = showId ? vmixCueIdentity(showId, cue.id, item.id) : cue.id;
+  /** A sequence's entries, each naming its cue as a Take of it alone would; null when one cannot. */
+  const identified = (entries: readonly SequenceEntry[]): SequenceEntry[] | null => {
+    const named = entries.map(entry => {
+      const own = intent.rundown.cues.find(c => c.id === entry.cueId);
+      return { ...entry, cueId: showId && own ? vmixCueIdentity(showId, own.id, own.sourceId) : entry.cueId };
+    });
+    return named.every(entry => entry.cueId) ? named : null;
+  };
   const moved = () => {
     const live = store.ownership.get().onAir[item.id];
     return verb === 'take' && live && slotAddress(live.slot) !== slotAddress(slot);
   };
-  const owns = () => verb === 'take' || (!!expected && expected.cueId === cue.id && sameVmixPlayback(store.ownership.get().onAir[item.id], expected));
+  const owns = () => verb === 'take' || (!!expected && (!!cut || expected.cueId === cue.id) && !!vmixPlaybackNow(store, expected));
   let wake = false;
   return store.runVmix(slot.player, (accept, sessionUnchanged) => {
     if (!current()) return Promise.resolve(refused('The vMix connection changed. Check the selected cue.'));
@@ -132,7 +148,10 @@ export function runVmixAndRecord(
         if (!current() || !owns() || slotAddress(action.slot) !== slotAddress(slot)) {
           return { state: 'config', detail: 'This vMix action was cancelled.' };
         }
+        const entries = action.verb === 'sequence' ? identified(action.entries) : undefined;
+        if (entries === null) return { state: 'config', detail: 'A clip it plays next has no recoverable vMix identity.' };
         const request = action.verb === 'take' ? { ...action, cueId }
+          : entries && action.verb === 'sequence' ? { ...action, entries }
           : action.verb === 'out' || action.verb === 'pause' || action.verb === 'resume'
             ? { ...action, expectedPlayerInstance: expected?.instance } : action;
         const result = await io.act(sendSettings, request, () => current() && owns());
@@ -383,6 +402,9 @@ async function sendEnding(
   const settings = io.loadSettings();
   let members: SequenceMember[] | undefined;
   if (end === 'next') {
+    // vMix has no file waiting behind the clip on air, so a run starts with a Take (cli/src/playout/
+    // vmixPlayers.ts refuses the change). One already running is left as it is.
+    if (live.slot.adapter === 'vmix') return ownership.sequences[at]?.next.length ? null : refused('vMix starts Play next with a Take.');
     const chain = sequenceMembers(cues, items, cue.id, (i) => slotAddress(slots.itemSlot(settings, i)), folders);
     if (!chain.ok) return refused(`${chain.reason}.`);
     const blocked = followerBlocker(chain.members, ability);

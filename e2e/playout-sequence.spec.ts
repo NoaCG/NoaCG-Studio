@@ -20,7 +20,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { settleDurableWrites } from './_durable';
 import { evaluateInPage } from './_evaluate';
-import { fakeBridge, seedSettings } from './_fakeBridge';
+import { fakeBridge, fakeVmix, seedSettings } from './_fakeBridge';
 
 /** A production: its graphic, then the given server media, each on its own item. */
 async function production(page: Page, media: Record<string, unknown>[]): Promise<void> {
@@ -165,6 +165,90 @@ test('one Take plays the run as a sequence: TO STUDIO less the overlaps, ON AIR 
   expect(fake.actions.at(-1)).toEqual({ verb: 'out', slot: { adapter: 'casparcg', channel: 2, layer: 10 }, item: { kind: 'media', name: 'CHARLIE' }, fadeOut: 0.5 });
   await expect(page.getByTestId('clip-clock')).toHaveCount(0);
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+});
+
+test('Play next on vMix: one Take plays the run on its player, ON AIR follows it, and Out stops it', async ({ page }, info) => {
+  const folder = 'C:/Videos';
+  const files = ['ALPHA.mp4', 'BRAVO.mp4', 'CHARLIE.mp4'];
+  const vmix = fakeVmix(8, {
+    folder, timed: true, sequences: true,
+    files: { [folder]: { '': [...files.map((name) => ({ name, kind: 'movie', frames: 250, fps: 25 })), { name: 'STING.wav', kind: 'audio', frames: 75, fps: 25 }] } },
+  });
+  const media = vmix.media!;
+  await seedSettings(page);
+  await fakeBridge(page, { vmix });
+  const at = { adapter: 'vmix', channel: undefined, layer: 0, frames: 250, fps: 25 };
+  await production(page, [
+    { ...at, name: files[0], mediaKind: 'movie' },
+    { ...at, name: 'STING.wav', mediaKind: 'audio', frames: 75 },
+    { ...at, name: files[1], mediaKind: 'movie' },
+    { ...at, name: files[2], mediaKind: 'movie' },
+  ]);
+  // The next clip on the same player, past the audio file on the other one.
+  await select(page, 'ALPHA');
+  await page.getByTestId('clip-end-next').click();
+  await expect(page.getByTestId('clip-end-hint')).toHaveText('Then plays BRAVO.mp4 (cue 4, after STING.wav on NoaCG Audio)');
+  await select(page, 'BRAVO');
+  await page.getByTestId('clip-end-next').click();
+  await page.getByTestId('clip-fade-in-long').click();
+  await select(page, 'CHARLIE');
+  await page.getByTestId('clip-end-clear').click();
+
+  await select(page, 'ALPHA');
+  await page.getByTestId('verb-take').click();
+  await expect(row(page, 'ALPHA')).toContainText('ON AIR');
+  expect(media.actions).toHaveLength(1);
+  const identity = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    return Object.fromEntries(show.cues!.map((c) => [c.label.replace('.mp4', ''), 'vmix:' + JSON.stringify([show.id, c.id, c.sourceId])]));
+  });
+  expect(media.actions[0].action).toEqual({
+    verb: 'sequence',
+    slot: { adapter: 'vmix', player: 'clips' },
+    entries: [
+      { item: { kind: 'media', name: files[0] }, cueId: identity.ALPHA, media: { kind: 'movie', seconds: 10 } },
+      { item: { kind: 'media', name: files[1] }, cueId: identity.BRAVO, playback: { fadeIn: 1 }, media: { kind: 'movie', seconds: 10 } },
+      { item: { kind: 'media', name: files[2] }, cueId: identity.CHARLIE, playback: { end: 'clear' }, media: { kind: 'movie', seconds: 10 } },
+    ],
+  });
+  // One player shows one file at a time: a fade in overlaps nothing, so all 30 seconds count.
+  await expect(clockTime(page)).toHaveText(/^TO STUDIO -0:(2[6-9]|30)$/);
+  await expect(clockThen(page)).toHaveText(/next BRAVO\.mp4 0:10$/);
+  // vMix gets each file only at its switch, so no file is marked as waiting on the server.
+  await expect(row(page, 'BRAVO').getByTestId('cue-next-on-server')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('vmix-play-next.png') });
+
+  // The Bridge plays the next file by itself, under the one Take.
+  vmix.playNext('clips');
+  await expect(row(page, 'BRAVO')).toContainText('ON AIR');
+  await expect(row(page, 'ALPHA')).not.toContainText('ON AIR');
+  await expect(clockThen(page)).toHaveText(/next CHARLIE\.mp4 0:10$/);
+
+  // A reload finds the run again on the Bridge's word alone.
+  await page.reload();
+  await expect(row(page, 'BRAVO')).toContainText('ON AIR');
+  await expect(clockThen(page)).toHaveText(/next CHARLIE\.mp4 0:10$/);
+
+  await select(page, 'BRAVO');
+  await page.getByTestId('verb-out').click();
+  await expect(row(page, 'BRAVO')).not.toContainText('ON AIR');
+  expect(media.actions).toHaveLength(2);
+  expect(media.actions[1].action).toMatchObject({ verb: 'out-player-held', slot: { adapter: 'vmix', player: 'clips' }, expectedPlayerInstance: expect.any(String) });
+  await expect(page.getByTestId('clip-clock')).toHaveCount(0);
+
+  // A clip already on air starts a run at its next Take: nothing is sent, and the note says so.
+  await select(page, 'CHARLIE');
+  await page.getByTestId('verb-take').click();
+  await expect(row(page, 'CHARLIE')).toContainText('ON AIR');
+  await select(page, 'BRAVO');
+  await page.getByTestId('clip-end-hold').click();
+  await page.getByTestId('verb-take').click();
+  await expect(row(page, 'BRAVO')).toContainText('ON AIR');
+  await page.getByTestId('clip-end-next').click();
+  await expect(page.getByTestId('production-note')).toContainText('it applies at the next Take: vMix starts Play next with a Take.');
+  expect(media.actions).toHaveLength(4);
+  await expect(row(page, 'BRAVO')).toContainText('ON AIR');
 });
 
 test('a looping clip switched to Play next while it plays finishes its pass, then the next plays (issue #763)', async ({ page }) => {
