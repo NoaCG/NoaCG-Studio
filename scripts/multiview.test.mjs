@@ -262,6 +262,12 @@ test('a card has one row per graphic it draws, in pool order, whatever is on air
   assert.equal(rowsWith({ A1: 'deleted' })[0].label, 'A1');
   // The Program card's graphics, which no scene has, have rows too.
   assert.deepEqual(outRows(card(multiviewCards({ ...base, published }), PROGRAM_CARD), { published, onAir: {}, labelOf }).map((r) => r.graphic), ['Free']);
+  // Saved into a scene but not published there yet: on Operate it keeps its row on the Program card,
+  // in the same place, until a scene's link has it. One the output does not carry has nothing to take off.
+  const moved = { ...base, scenes: [scene('a', ['A1', 'A2', 'Free', 'New'], 'Desk')], pool: ['A1', 'A2', 'Free', 'New', 'Other'], carried: new Set(['A1', 'A2', 'Free', 'Other']) };
+  assert.deepEqual(card(multiviewCards({ ...moved, published }), PROGRAM_CARD).drawn, ['Free', 'Other']);
+  assert.deepEqual(card(multiviewCards({ ...moved, published: [scene('a', ['A1', 'A2', 'Free'], 'Desk')] }), PROGRAM_CARD).drawn, ['Other']);
+  assert.deepEqual(card(multiviewCards({ ...moved, carried: undefined, published }), PROGRAM_CARD).drawn, ['Other'], 'the production page as before');
 
   // A press made on one cue never takes off another that went up as it was made.
   assert.equal(outMoved('anna', 'anna', labelOf), null);

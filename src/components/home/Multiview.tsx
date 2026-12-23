@@ -157,6 +157,20 @@ function Card({
   const history = seenWords(card);
   const drawable = !!scoped && (card.kind === 'program' || card.published);
   const mark = card.obs === 'program' || card.obs === 'preview' ? card.obs : null;
+  const lines = (
+    <>
+      {words && (
+        <p className="pd-mv-words" title={outs ? words : undefined} data-testid="mv-words">
+          {words}
+        </p>
+      )}
+      {history && (
+        <p className="pd-mv-words" title={outs ? history : undefined} data-testid="mv-seen">
+          {history}
+        </p>
+      )}
+    </>
+  );
   return (
     <div
       className={`pd-mv-card${mark ? ` pd-mv-card--${mark}` : ''}${selected ? ' pd-mv-card--selected' : ''}`}
@@ -233,20 +247,6 @@ function Card({
             {card.state}
           </span>
         )}
-      </div>
-      {/* With Outs, one line that is always there: words that came and went would move the Outs of
-          every card below. */}
-      <div className={outs ? 'pd-mv-line' : undefined}>
-        {words && (
-          <p className="pd-mv-words" title={outs ? words : undefined} data-testid="mv-words">
-            {words}
-          </p>
-        )}
-        {history && (
-          <p className="pd-mv-words" title={outs ? history : undefined} data-testid="mv-seen">
-            {history}
-          </p>
-        )}
         {onCopy && card.kind === 'scene' && (
           <button
             type="button"
@@ -260,6 +260,9 @@ function Card({
           </button>
         )}
       </div>
+      {/* With Outs, one line that is always there: words that came and went would move the Outs of
+          every card below. */}
+      {outs ? <div className="pd-mv-line">{lines}</div> : lines}
     </div>
   );
 }

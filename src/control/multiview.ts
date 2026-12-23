@@ -73,6 +73,9 @@ export interface MultiviewInput {
   productionPublished: boolean;
   /** Every pool graphic name, in pool order. */
   pool: readonly string[];
+  /** Operate: every graphic the published output carries. One a saved scene has taken over but no
+   *  published scene draws yet then stays on the Program card, so its Out stays until the publish. */
+  carried?: ReadonlySet<string>;
   /** What is on air, by graphic name (the `air` part's `liveCue`). */
   onAir: Readonly<Record<string, string | null | undefined>>;
   /** The OBS scene rows (control/obsSceneRows.ts `sceneRows`), by scene id. */
@@ -128,7 +131,8 @@ export function multiviewCards(input: MultiviewInput): MultiviewCard[] {
     };
   });
   const owned = new Set(input.scenes.flatMap((s) => s.graphics));
-  const rest = input.pool.filter((g) => !owned.has(g));
+  const inPublishedScene = new Set((input.published ?? []).flatMap((s) => s.graphics));
+  const rest = input.pool.filter((g) => !owned.has(g) || (!!input.published && !!input.carried?.has(g) && !inPublishedScene.has(g)));
   if (rest.length > 0 || input.server) {
     cards.push({
       id: PROGRAM_CARD,

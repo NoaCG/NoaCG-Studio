@@ -461,6 +461,17 @@ test('Operate beside the production page: Take and Out from the scenes reach bot
   await card(desk).getByTestId('mv-out').click();
   await expect(op(desk).getByTestId('mv-on')).toHaveText('Nothing on', { timeout: 15_000 });
 
+  // A field connected on the production page reaches Operate's copy of the record, and Operate writes
+  // nothing to the published production for it.
+  await page.evaluate(async (key) => {
+    (await __noacgImport('/src/model/shows.ts')).setFieldBinding(key, 'Hairline', 'f0', 'guest.name');
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, id);
+  await expect
+    .poll(() => tab.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.bindings?.Hairline?.f0, id), { timeout: 30_000 })
+    .toBe('guest.name');
+  await tab.waitForTimeout(3_000);
   // Only commands left this page: no publish, and no claim on the panels and Stream Decks.
   expect(said.filter((w) => /control_send/.test(w)).length, 'the recorder saw its commands').toBeGreaterThan(0);
   expect(said.filter((w) => /panel_relay|documents_show|\/api\/publish|control_shows/.test(w)), said.join(', ')).toEqual([]);

@@ -2811,14 +2811,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // time with the newest value last (control/sheetSource.ts `latestWriter`). The value the page
   // opens with (or publishes) is not written, so a page holding an older copy cannot overwrite
   // newer sources, unless the row has never had any (published before migration 0097); every
-  // change after it is, a return to that first value included.
+  // change after it is, a return to that first value included. Operate writes none: it follows the
+  // record a little behind, so its write could put an older binding over the production page's.
   // Keys sorted: a record read back from the server (jsonb reorders keys) is not a change.
   const sourcesPlan = hostedSlug ? canonical({ bindings: bindings ?? {}, sources: show?.sources ?? [], collections: show?.collections ?? [] }) : null;
   const sourcesPlanRef = useRef(sourcesPlan);
   sourcesPlanRef.current = sourcesPlan;
   const sourcesWriter = useRef<ReturnType<typeof latestWriter<string>> | null>(null);
   useEffect(() => {
-    if (!hostedSlug) return;
+    if (!hostedSlug || operate) return;
     let noted = false;
     const writer = latestWriter(
       async (plan: string) => {
@@ -2863,13 +2864,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       writer.stop();
       if (sourcesWriter.current === writer) sourcesWriter.current = null;
     };
-  }, [hostedSlug, id, sourceStatus]);
+  }, [hostedSlug, id, sourceStatus, operate]);
   /** The first value seen for this slug, and whether the page has changed it since: the first
    *  value seen again before any change is no change (an effect run twice, as React does in
    *  development, or a reload), and after one it is (Resume back to it). */
   const firstFor = useRef<{ slug: string; plan: string; changed: boolean } | null>(null);
   useEffect(() => {
-    if (!sourcesPlan || !hostedSlug) return;
+    if (!sourcesPlan || !hostedSlug || operate) return;
     const first = firstFor.current;
     if (first?.slug !== hostedSlug) {
       firstFor.current = { slug: hostedSlug, plan: sourcesPlan, changed: false };
@@ -2882,7 +2883,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (!first.changed && first.plan === sourcesPlan) return;
     first.changed = true;
     sourcesWriter.current?.push(sourcesPlan);
-  }, [sourcesPlan, hostedSlug]);
+  }, [sourcesPlan, hostedSlug, operate]);
   /** A Connect review's values, shown on the PREVIEW monitor while the review is open. */
   const [connectPreview, setConnectPreview] = useState<{ graphic: string; values: Record<string, string> } | null>(null);
 
@@ -5536,6 +5537,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         published: hostedSlug ? publishedScenes : null,
         productionPublished: !!hostedSlug,
         pool: show.graphics.map((g) => g.name),
+        carried: operate && publishedStamp?.g ? new Set(Object.keys(publishedStamp.g)) : undefined,
         onAir: liveCue,
         rows: scenePanel?.rows ?? [],
         server: livePlayoutLayers.length > 0 || cues.some((c) => !!playoutItemFor(c)),
