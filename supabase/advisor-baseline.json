@@ -118,6 +118,11 @@
       "level": "WARN",
       "detail": "Function `public.community_pack_shelf()` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/community_pack_shelf`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "anon_security_definer_function_executable_public_control_client_seen_p_slug text, p_client text, p_info jsonb": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_client_seen(p_slug text, p_client text, p_info jsonb)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_client_seen`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "anon_security_definer_function_executable_public_control_cue_arm_p_slug text, p_lane text, p_cue text, p_op text, p_by text": {
       "name": "anon_security_definer_function_executable",
       "level": "WARN",
@@ -527,6 +532,11 @@
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
       "detail": "Function `public.control_assets_missing(p_show uuid, p_hashes text[])` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_assets_missing`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_control_client_seen_p_slug text, p_client text, p_info jsonb": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_client_seen(p_slug text, p_client text, p_info jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_client_seen`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "authenticated_security_definer_function_executable_public_control_compose_graphics_p_show uuid, p_refs jsonb": {
       "name": "authenticated_security_definer_function_executable",
@@ -997,6 +1007,11 @@
       "name": "rls_enabled_no_policy",
       "level": "INFO",
       "detail": "Table \\`public.control_assets\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_control_clients": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.control_clients\\` has RLS enabled, but no policies exist"
     },
     "rls_enabled_no_policy_public_control_cue_arms": {
       "name": "rls_enabled_no_policy",
