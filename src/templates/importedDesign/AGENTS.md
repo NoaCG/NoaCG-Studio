@@ -89,7 +89,8 @@ and being a width alone, it never wraps.
 **fill the room, grow the panel where the author opted in, wrap into the room the design already
 has, shrink (reported past 55%, down to a 30% floor), squeeze only what no size holds, and report it.** Copy that cannot be made to
 fit is warned about, never cut - `noacgTextOverflow()` names the fields, and the warning rides the
-machine-state answer rather than a channel of its own (`control/controlModel.ts`). Each rung cost a
+machine-state answer rather than a channel of its own (`control/controlModel.ts`). It also names a line
+painted under `SVG_FIT_SMALLEST` px or over its own `max` characters. Each rung cost a
 measured defect; §3 holds the evidence:
 
 - **Room, not drawn width.** The budget is what the shape behind the line offers, and it STOPS at
@@ -189,6 +190,10 @@ no rule exists. §6c carries the mechanism; these are the tripwires.
   middle offers less than one side alone does, and then it grows the way there is room to. The stack
   is pinned to the anchored edge, so the drawn bottom padding never moves; furniture SPANNING the
   growing axis travels with it (`svgCollectSpanners`), and an end CAP hugs whichever edge moves.
+- **A row marked `hug` closes up as well** (owner 2026-12-23): its deficit may go below nothing, as
+  far as `svgHugRoom` lets it, and its edge carries only what is drawn beside the panel
+  (`svgRestHug`). A layer past several panels is placed by `svgPushed`, never by the last rule to
+  run, and every move goes through `svgTravel`, which keeps the reasons apart.
 - **A wrapped line restarts at the text's own `x`, and a layer with NO `x` starts at 0** - SVG's
   default, and where Illustrator puts it since it writes the position in the transform. The value is
   read back through `svgFitValue`, because `textContent` joins tspans with nothing between.

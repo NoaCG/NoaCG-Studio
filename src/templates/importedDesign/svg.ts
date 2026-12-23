@@ -170,7 +170,15 @@ const SVG_FIT_JS = `\n${fillRuntime(svgFitSource, { PREFIX, SVG_ALIGN_TOL, SVG_L
  * a hoisted undefined - a growth rule threw, and a declared alignment was silently the derived
  * one, cached for the life of the document.
  */
-const SVG_FIT_BOOT = `\n${fillRuntime(svgFitBootSource, { PREFIX })}`;
+const svgFitBoot = (smallest: number | undefined, resolution: SpxTemplate['resolution']) =>
+  `\n${fillRuntime(svgFitBootSource, {
+    PREFIX,
+    SVG_FIT_SMALLEST: Math.round(((smallest ?? SVG_SMALLEST_TEXT) * Math.min(resolution.width, resolution.height)) / 1080) + (smallest === undefined ? '' : SMALLEST_SET),
+  })}`;
+
+/** THE SMALLEST TEXT that is not reported as too long, in px of a 1080 picture (owner,
+ *  2026-12-23). `DesignSvg.smallest` replaces it for one graphic. */
+export const SVG_SMALLEST_TEXT = 24;
 
 /** THE TWO POINT SHIFTERS, emitted for a design that grows a panel or fills a gauge: a panel
  *  drawn as a path or a polygon grows by them, and so does a behaviour's gauge drawn that way
@@ -203,8 +211,20 @@ const SVG_GROWTH_JS = `\n${fillRuntime(svgGrowthSource, { PREFIX, LAYOUT_EL_ATTR
 export function withLayoutLines(js: string, add: LayoutLine[], titleOf: (el: string) => string): string | null {
   const have = readLayoutLines(js);
   const fresh = add.filter((l) => !have.some((h) => h.el === l.el));
-  if (fresh.length === 0) return js;
-  const said = [...have, ...fresh].map((l) => layoutLineJs(l, titleOf(l.el)));
+  // A line both sides speak of keeps what the build says and takes the rest: its alignment with the
+  // nudge as one answer, its one line and its character limit each their own.
+  const both = have.map((h) => {
+    const l = add.find((a) => a.el === h.el);
+    if (!l) return h;
+    return {
+      ...h,
+      ...(!h.h && !h.nudge ? { ...(l.h && l.v ? { h: l.h, v: l.v } : {}), ...(l.nudge ? { nudge: true } : {}) } : {}),
+      ...(h.wrap === undefined && l.wrap === false ? { wrap: false as const } : {}),
+      ...(!h.max && l.max ? { max: l.max } : {}),
+    };
+  });
+  if (fresh.length === 0 && JSON.stringify(both) === JSON.stringify(have)) return js;
+  const said = [...both, ...fresh].map((l) => layoutLineJs(l, titleOf(l.el)));
   const table = /var NOACG_LAYOUT = \{[\s\S]*?\n\};/.exec(js);
   if (table) {
     const body = table[0].replace(/,\n {2}\/\/ Which edge each of these lines[\s\S]*?\n {2}lines: \[[\s\S]*?\n {2}\]/, '');
@@ -217,6 +237,19 @@ export function withLayoutLines(js: string, add: LayoutLine[], titleOf: (el: str
   if (at === -1) return null;
   const end = at + SVG_FIT_JS.length;
   return `${js.slice(0, end)}\n${layoutTableJs([], said)}${js.slice(end)}`;
+}
+
+/** The smallest size as a build writes it: the author's own is told from the default by its mark. */
+const SMALLEST_SET = ' /* set by the author */';
+const SMALLEST_LINE = /^SVG_FIT_SMALLEST = (\d+)( \/\* set by the author \*\/)?;/m;
+
+/** `js` with the smallest size the author set on the earlier version of the graphic, on this one's
+ *  frame, unless the author set one this time too. */
+export function withSmallestText(js: string, prior: { js: string; resolution: SpxTemplate['resolution'] }, resolution: SpxTemplate['resolution']): string {
+  const was = SMALLEST_LINE.exec(prior.js);
+  if (!was?.[2] || SMALLEST_LINE.exec(js)?.[2]) return js;
+  const px = Math.round((Number(was[1]) * Math.min(resolution.width, resolution.height)) / Math.min(prior.resolution.width, prior.resolution.height));
+  return js.replace(SMALLEST_LINE, `SVG_FIT_SMALLEST = ${px}${SMALLEST_SET};`);
 }
 
 /** The shared update()'s optional placed-text hook line (templates/shared/base.ts runtimeJs).
@@ -526,7 +559,7 @@ ${artworkRoll ? creditsArtworkCss(PREFIX) : styledCredits ? creditsStyledCss(PRE
     // moment it first renders, and in a document whose markup is already parsed that is now.
     (creditsField ? `\n${artworkRoll ? (isWholeArtworkCredits(svg) ? creditsWholeRuntimeJs(PREFIX, o.resolution.height) : creditsArtworkRuntimeJs(PREFIX, o.resolution.height, creditsArtworkLayers(svg).length > 0)) : styledCredits ? creditsStyledRuntimeJs(PREFIX, styledCredits) : creditsRollRuntimeJs(PREFIX, creditsShipsFaces(svg))}` : '') +
     (qrAt !== -1 ? qrRuntimeJs(qrAt) : '') +
-    SVG_FIT_BOOT;
+    svgFitBoot(svg.smallest, o.resolution);
 
   // The design presets know nothing of clocks, so the lifecycle hooks are added to the DATA
   // (the step-calls model, docs/STATE_MACHINE_SCHEMA.md): startClock as the entrance lands,

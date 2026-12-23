@@ -3170,7 +3170,10 @@ test('an Illustrator scoreboard LOWER THIRD on slanted plates: +1 and −1 play 
   await page.getByTestId('verb-update').click();
   await expect(air.locator('#f0')).toHaveText('KIEKKO-ESPOO AKATEMIA');
   expectInside(await boxOnAir(air, '#f0'), { left: 280, top: 880, right: 810, bottom: 980 });
-  expect(await overflowOnAir(air)).toEqual([]);
+  // It fits, and the operator is told that it is small: under the smallest readable size (24 px).
+  const painted = await air.locator('#f0').evaluate((el) => parseFloat(getComputedStyle(el).fontSize) * ((el as unknown as SVGTextElement).getScreenCTM()!.a / (document.querySelector('svg')!.getBoundingClientRect().width / 1920)));
+  expect(painted).toBeLessThan(24);
+  expect(await overflowOnAir(air)).toEqual(['f0']);
 
   expect(errors, 'nothing logged as an error on the whole walk').toEqual([]);
 });

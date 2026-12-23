@@ -488,6 +488,14 @@ is its own graphic type so the derived machine/timeline stays the standard linea
   pair - defaulted to shrinking on the owner's own walk. Widening the panel gives those two
   nothing because each is bounded by the other, and the runtime now measures exactly that; a file
   with NO stacked line at all is a composed row (the scorebug) and still refuses.
+  **AND THE PANEL CLOSES UP FOR A SHORT VALUE** (owner, 2026-12-23, "All three rules"; new imports
+  only). A sideways row marked `hug: true` starts its deficit below nothing, so the widest line may
+  hand room back: `svgHugRoom` bounds how far, and `svgRestHug` which layers come with the edge.
+  `proposeStretch` marks every banner that holds a line of its own, so a name plate and a role plate
+  each fit their own text. A plate drawn inside a card, a repeated row and a behaviour keep the size
+  they were drawn at. The same ruling added two warnings, neither of which changes what airs: type
+  painted under `SVG_SMALLEST_TEXT` (24 px of a 1080 picture), and a value over its field's own
+  character limit (`max`, off until set).
   The measured default is marked unauthored (`SvgStretchDraft.authored`) and re-derives
   as rows are ticked; the author's first touch of any growth control freezes their answer.
   The runtime (`stretchRuntimeJs` in importedDesign/svg.ts) keeps the raster stretch's doctrine

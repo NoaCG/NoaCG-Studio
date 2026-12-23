@@ -176,12 +176,7 @@ export const RECORD = async ({ markup, origin, ladder }) => {
     draft.svgFields = draft.svgFields.map((f) => (outside.has(f.candidateId) ? { ...f, on: false, whenOff: 'keep' } : f));
   }
   const onIds = draft.svgFields.filter((f) => f.on).map((f) => f.candidateId);
-  const banner = S.proposeBannerGrowth(stage, dsvg, onIds);
-  const holders = S.panelsHoldingText(stage, dsvg, onIds, []);
-  const grows = !!banner && !draft.svgBehaviour && !S.repeatsWithNewContent(stage, holders);
-  const stretch = grows
-    ? { on: true, shapeId: banner, axis: 'xy' }
-    : { on: false, shapeId: banner ?? dsvg.shapes[0]?.id ?? null };
+  const stretch = S.proposeStretch(stage, dsvg, onIds, S.panelsHoldingText(stage, dsvg, onIds, []), !!draft.svgBehaviour);
   let fillGap = null;
   if (behaviour) {
     const ink = F.artworkInk([...boxes.values()]);
@@ -617,7 +612,7 @@ if (!LIBRARY) {
 
   test('a drop names the graphic after its file unless the reader named it, and a clear takes only that name back', () => {
     assert.deepEqual(naming.drops, ['Quiz board', 'Quiz board', 'Final', 'Scoreboard', '']);
-    const empty = { designSvg: null, svgFields: [], svgImages: [], svgOutlines: [], svgBehaviour: null, svgExtras: [], svgStretch: { on: false, shapeId: null }, svgFonts: [], variantId: null, category: null };
+    const empty = { designSvg: null, svgFields: [], svgImages: [], svgOutlines: [], svgBehaviour: null, svgExtras: [], svgStretch: { on: false, shapeId: null }, svgSmallest: undefined, svgFonts: [], variantId: null, category: null };
     assert.deepEqual(naming.clears, [{ ...empty, name: '' }, { ...empty, name: 'Final' }]);
   });
 

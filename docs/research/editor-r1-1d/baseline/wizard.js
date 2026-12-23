@@ -1051,6 +1051,7 @@ var SVG_DRAWN_RECT = 'rect:not([data-noacg-area])';
 var SVG_FIT_FLOOR = 0.55;                       // REPORTED as too long below 55% of the drawn size
 var SVG_FIT_HARD_FLOOR = 0.3;                   // …but it keeps shrinking to 30% rather than condensing
 var SVG_SQUEEZE_FLOOR = 0.7;                    // never narrower than 70% of the glyphs' own width
+var SVG_FIT_SMALLEST = 24;                      // px; type shrunk below it is reported (set at the end)
 var SVG_LINE_HEIGHT = 1.2;                      // a wrapped line's step, in ems
 
 // EVERY line this design fits, of both kinds. The layers the DESIGNER drew are <text>/<tspan>
@@ -1817,6 +1818,19 @@ function svgSaidBox(id) {
   var said = svgSaidAlign(id);
   if (!said || !said.box) return null;
   return document.querySelector('.imported-design-art [data-noacg-el~="' + said.box + '"]');
+}
+
+/** HOW TALL THE TYPE STANDS ON THE CANVAS, in px: the size as set, times the scale the artwork is
+ *  drawn at. Read against the artwork's own root, so an entrance that scales the whole graphic
+ *  changes nothing. A placed line is set in canvas px already. */
+function svgPaintedPx(el, size) {
+  var root = svgArtRoot(document.querySelector('.imported-design-art'));
+  var on = !svgFitPlaced(el) && el.getScreenCTM ? el.getScreenCTM() : null;
+  var from = on && root && root.getScreenCTM ? root.getScreenCTM() : null;
+  var box = root && root.viewBox && root.viewBox.baseVal;
+  if (!from || !box || !(box.width > 0) || !(root.clientWidth > 0)) return size;
+  var scale = Math.sqrt((on.a * on.a + on.b * on.b) / (from.a * from.a + from.b * from.b));
+  return size * scale * (root.clientWidth / box.width);
 }
 
 /** The run a line gets when a margin of m is kept on both sides of its box: twice the shorter
@@ -3672,6 +3686,10 @@ function fitSvgText() {
     svgEvenOut(el, value, budget, size, lineHeight, room);
     svgRecentre(el, room);
     svgKeepFloor(el, room);
+    // SMALLER THAN ANYONE CAN READ IS TOO LONG TOO, however large the type was drawn: a value the
+    // fit had to shrink below the smallest size (SVG_FIT_SMALLEST, at the end) is reported.
+    var set = parseFloat(getComputedStyle(el).fontSize);
+    if (set < drawnSize - 0.05 && svgPaintedPx(el, set) < SVG_FIT_SMALLEST - 0.05) svgFitOver[el.id] = true;
     el.classList.toggle('imported-design-overflow', !!svgFitOver[el.id]);
   }
   if (typeof growSvgHeights === 'function') growSvgHeights();
@@ -3681,12 +3699,24 @@ function fitSvgText() {
  * WHICH VALUES ARE TOO LONG FOR THIS GRAPHIC - the field ids whose copy could not be made to
  * fit even at the floor, after filling the panel and using every line the design has room for.
  * The artwork is never reshaped and the copy is never cut to hide it (owner ruling 2026-08-23),
- * so this is how an operator surface can say so before the graphic goes to air.
+ * so this is how an operator surface can say so before the graphic goes to air. A value over the
+ * character limit the author set for its line (NOACG_LAYOUT.lines `max`) is named here as well.
  */
 function noacgTextOverflow() {
   var out = [];
   for (var id in svgFitOver) if (svgFitOver[id]) out.push(id);
+  var said = (typeof NOACG_LAYOUT === 'object' && NOACG_LAYOUT && NOACG_LAYOUT.lines) || [];
+  for (var i = 0; i < said.length; i++) if (!svgFitOver[said[i].el] && svgPastLimit(said[i])) out.push(said[i].el);
   return out;
+}
+
+/** Does this line hold more characters than the author allowed it? Asked of the value, never of the
+ *  fit, so it answers for a line nobody can see yet. */
+function svgPastLimit(said) {
+  var el = said.max > 0 ? document.getElementById(said.el) : null;
+  if (!el) return false;
+  // A character outside the basic plane (an emoji) is two units and one character.
+  return svgFitValue(el).trim().replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '-').length > said.max;
 }
 
 // THE ALIGNMENT IS READ IN THE FACE ON SCREEN, AND READ AGAIN WHEN THE FACE CHANGES. The first
@@ -3771,6 +3801,10 @@ function refitSvgText() {
   fitSvgText();
 }
 
+
+// THE SMALLEST TEXT ANYONE SHOULD HAVE TO READ, in px on this canvas. A value that had to shrink
+// below it is reported as too long (noacgTextOverflow); nothing is cut. 0 turns the check off.
+SVG_FIT_SMALLEST = 24;
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', refitSvgText);

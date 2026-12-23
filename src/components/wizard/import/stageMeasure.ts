@@ -31,7 +31,7 @@ import { CREDITS_RENDERED, creditsPreview, type CreditsPreview } from '../../../
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
 import type { PreviewBoxOverlay } from '../WizardPreview';
-import type { SvgFontDraft, SvgOutlineDraft } from './draft';
+import type { SvgFontDraft, SvgOutlineDraft, SvgStretchDraft } from './draft';
 import { svgFontCss } from '../../../templates/importedDesign/svgFonts';
 import type { DesignSvg } from '../../../model/wizard';
 import type { FillLayer } from './fieldAutoMap';
@@ -391,11 +391,67 @@ export function repeatsWithNewContent(stage: HTMLElement, holderIds: string[]): 
  * rather than the widest rectangle on the board.
  */
 export function proposeBannerGrowth(stage: HTMLElement, svg: SvgImportResult, onTextIds: string[]): string | null {
-  if (onTextIds.length === 0) return null;
+  return bannersOf(stage, svg, onTextIds)[0] ?? null;
+}
+
+/**
+ * THE MEASURED ANSWER TO "WHEN THE TEXT IS TOO LONG", for a graphic nobody has answered it for.
+ *
+ * Every banner that holds a line of its own fits its text (owner, 2026-12-23): it closes up around a
+ * short name, widens for a long one, then takes another line. A lower third drawn as a name plate
+ * and a role plate gives each its own answer, so a long role keeps its size in its own plate. One
+ * spelling for the mapping step and the `noacg` command (svgDefault.ts).
+ *
+ * A graphic the audience sees again keeps a fixed box (owner, 2026-09-02): a repeated row in the
+ * artwork, or an attached behaviour, declares a stage. The banner is still named, so a reader who
+ * overrides it grows the plate their text is in.
+ */
+export function proposeStretch(
+  stage: HTMLElement,
+  svg: SvgImportResult,
+  onTextIds: string[],
+  holders: string[],
+  behaves: boolean,
+): SvgStretchDraft {
+  const banners = bannersOf(stage, svg, onTextIds);
+  const [banner] = banners;
+  if (!banner || behaves || repeatsWithNewContent(stage, holders)) {
+    return { on: false, shapeId: banner ?? svg.shapes[0]?.id ?? null };
+  }
+  const own = new Set(Object.values(panelOfEachLine(stage, svg, onTextIds)));
+  const others = banners.slice(1).filter((id) => own.has(id) && !boxedInCard(stage, svg, id));
+  return {
+    on: true,
+    shapeId: banner,
+    axis: 'xy',
+    ...(others.length ? { perPanel: Object.fromEntries(others.map((id) => [id, 'grow-xy' as const])) } : {}),
+    hug: [banner, ...others].filter((id) => !boxedInCard(stage, svg, id)),
+  };
+}
+
+/** Is this plate drawn inside a card (a caption box under a logo, a stat card on a player card)? The
+ *  card is a stage it was composed for, so it keeps its size. A strip as wide as the frame, or a
+ *  backplate, is no card. */
+function boxedInCard(stage: HTMLElement, svg: SvgImportResult, id: string): boolean {
+  const frame = stage.querySelector('svg')?.getBoundingClientRect();
+  const r = markerEl(stage, id)?.getBoundingClientRect();
+  if (!frame || !r) return false;
+  return svg.shapes.some((s) => {
+    const b = s.id === id ? null : markerEl(stage, s.id)?.getBoundingClientRect();
+    if (!b || b.width >= frame.width * 0.94 || b.width * b.height >= frame.width * frame.height * SVG_BACKPLATE_SHARE) return false;
+    return b.width * b.height > r.width * r.height * 1.02 &&
+      b.left <= r.left + 1 && b.right >= r.right - 1 && b.top <= r.top + 1 && b.bottom >= r.bottom - 1;
+  });
+}
+
+/** Every banner of the drawing, widest first, each judged by itself. */
+function bannersOf(stage: HTMLElement, svg: SvgImportResult, onTextIds: string[]): string[] {
+  if (onTextIds.length === 0) return [];
   const root = stage.querySelector('svg');
-  if (!root) return null;
+  if (!root) return [];
   const frame = root.getBoundingClientRect();
-  if (!(frame.width > 0)) return null;
+  if (!(frame.width > 0)) return [];
+  const out: string[] = [];
   const el = (id: string) => markerEl(stage, id);
   const lines = onTextIds.flatMap((id) => {
     const node = el(id);
@@ -451,9 +507,9 @@ export function proposeBannerGrowth(stage: HTMLElement, svg: SvgImportResult, on
     // A plate holding only FIGURES (a score, a clock) still says no: its value changes digits,
     // never length.
     if (stacked.every((l) => l.figure)) continue;
-    return s.id;
+    out.push(s.id);
   }
-  return null;
+  return out;
 }
 
 /**

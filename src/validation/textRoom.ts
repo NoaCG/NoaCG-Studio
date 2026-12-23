@@ -14,7 +14,7 @@ import { composeDocument } from '../preview/composeDocument';
 import { benchValues } from './stressValues';
 import { clipBoxFor, clipReaches, collectLeaves, dynamicsRoots, ellipsized, isExempt, isVisible, labelFor, numericLike, paintedAncestor } from './runtimeBench';
 
-type Limit = 'cut' | 'shortened' | 'off screen' | 'past its panel' | 'too small' | 'on other text' | 'gone';
+type Limit = 'cut' | 'shortened' | 'off screen' | 'past its panel' | 'too small' | 'on other text' | 'gone' | 'over its limit';
 
 export interface TextRoom {
   field: string;
@@ -155,7 +155,7 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
   try {
     // A picture or font that never answers holds the load event, not the text.
     await Promise.race([loaded, wait(5000)]);
-    const win = iframe.contentWindow as (Window & { play?: () => void; next?: () => void; update?: (data: string) => void; gsap?: { globalTimeline?: { timeScale(n: number): void } }; noacgTextOverflow?: () => string[] }) | null;
+    const win = iframe.contentWindow as (Window & { play?: () => void; next?: () => void; update?: (data: string) => void; gsap?: { globalTimeline?: { timeScale(n: number): void } }; noacgTextOverflow?: () => string[]; SVG_FIT_SMALLEST?: number; NOACG_LAYOUT?: { lines?: { el: string; max?: number }[] } }) | null;
     if (!win?.update || !win.play) return [];
     await Promise.race([win.document.fonts.ready, wait(1500)]);
     win.gsap?.globalTimeline?.timeScale(20);
@@ -198,13 +198,20 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
       // A line drawn overhanging its panel is a look, so the panel is no limit for it.
       const overhangs = drawn.bad === 'past its panel';
       if (drawn.bad && !overhangs) return { ...room, unmeasured: `its own text already ${WHY[drawn.bad]}` };
-      const read = (now: Seen | null): Limit | undefined => {
+      const read = (now: Seen | null, length: number): Limit | undefined => {
         if (!now) return 'gone';
         if (now.bad && !(overhangs && now.bad === 'past its panel')) return now.bad;
-        if (win.noacgTextOverflow?.().includes(f.field)) return 'cut';
-        if (now.on.some((o) => !drawn.on.includes(o))) return 'on other text';
         const shrunk = now.px < drawn.px * 0.98;
-        return shrunk && (now.px < Math.min(floor, drawn.px) || now.px < drawn.px * LEAST_SHARE) ? 'too small' : undefined;
+        const max = win.NOACG_LAYOUT?.lines?.find((l) => l.el === f.field)?.max;
+        const small = shrunk && (now.px < Math.min(floor, drawn.px) || now.px < drawn.px * LEAST_SHARE);
+        // An imported drawing reports small type and a value over the author's own limit as well as
+        // text that did not fit, so those are named first.
+        if (win.noacgTextOverflow?.().includes(f.field)) {
+          if (small || (shrunk && now.px < (win.SVG_FIT_SMALLEST ?? 0))) return 'too small';
+          return max && length > max ? 'over its limit' : 'cut';
+        }
+        if (now.on.some((o) => !drawn.on.includes(o))) return 'on other text';
+        return small ? 'too small' : undefined;
       };
       let before = drawn;
       const lengths = [...new Set([...LENGTHS, usualLength(template, f.field)])].sort((a, b) => a - b);
@@ -215,14 +222,14 @@ export async function measureTextRoom(template: SpxTemplate, floorPx: number): P
         send(data);
         await settle(f.field);
         let now = see(f.field);
-        let lost = read(now);
+        let lost = read(now, text.length);
         if (lost) {
           // Asked again from a fresh Take: the graphic may have left the air by itself.
           await enter(step, f.field);
           send(data);
           await settle(f.field);
           now = see(f.field);
-          lost = read(now);
+          lost = read(now, text.length);
         }
         if (!now || lost) return { ...room, limit: lost, losesAt: text.length };
         const took = (what: TextRoom['takes'][number]) => {
@@ -284,6 +291,7 @@ const WHY: Record<Limit, string> = {
   'too small': 'is set too small to read',
   'on other text': 'runs into other content',
   gone: 'is not shown',
+  'over its limit': 'goes over its character limit',
 };
 const HOW: Record<TextRoom['takes'][number], string> = { 'wider panel': 'widens the panel', wider: 'gets wider', 'more rows': 'takes more rows', smaller: 'gets smaller' };
 
