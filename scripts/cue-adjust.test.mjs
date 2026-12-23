@@ -817,10 +817,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
   test('the relay receiver of a production nobody adjusted keeps its bytes (AC-10)', () => {
     // The block every overlay package nobody adjusted carries, byte for byte: a change here is a
     // change to every such package. Pinned on main 9866960 before phase 1b; re-pinned for the
-    // NoaCG Bridge gate (issue #3054), which every overlay package needs, and for the probe that
-    // starts when a sound fails to load (issue #3068).
+    // NoaCG Bridge gate (issue #3054), which every overlay package needs, for the probe that
+    // starts when a sound fails to load (issue #3068), and for the shorter log read (issue #3073).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), 'df6f2e091215dd576e6fcaf6f6504014ab233a8c89f3e2dfff3ffcf3f4b8671d');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), 'e746f9c0a06993582596555bb2bf82b9f0ad271ddb233cdc03380dfbffb81aef');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));
