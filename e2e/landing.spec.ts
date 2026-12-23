@@ -145,16 +145,14 @@ test('the landing reads create first, then play or export', async ({ page }) => 
   await expect(contribute.getByRole('link', { name: 'Pick a first issue' })).toHaveAttribute('href', `${repo}/contribute`);
   await expect(contribute.locator('a[href="mailto:contact.noacg@gmail.com"]')).toHaveCount(1);
 
-  // OGraf has its own section, linking the starters page, and every
-  // direction card is marked as direction rather than shown as shipped. The number of dashed
-  // cards is not pinned: a card turns solid in the commit that lands its rung (docs/GOALS.md).
-  // Nothing in it may say the Bridge carries OGraf graphics.
+  // OGraf has its own section, linking the starters page. Everything it names is built, playing
+  // other tools' packages included, with how far that is tested; a card for something that is not
+  // would have to say so. Nothing in it may say the Bridge carries OGraf graphics.
   const ograf = page.locator('#ograf');
   await expect(ograf.locator('a[href="/ograf"]')).toHaveCount(1);
-  const planned = await ograf.locator('.feat.planned').count();
-  expect(planned).toBeGreaterThan(0);
-  await expect(ograf.locator('.feat.planned .soon')).toHaveCount(planned);
-  await expect(ograf.locator('.feat:not(.planned) .soon')).toHaveCount(0);
+  await expect(ograf.locator('.feat', { hasText: 'Play OGraf packages from elsewhere' })).toContainText('Tested with packages in the shapes other tools write.');
+  await expect(ograf.locator('.feat')).toHaveCount(3);
+  await expect(ograf).not.toContainText('Not built yet');
   await expect(ograf).not.toContainText('Bridge');
 
   // The docs home and the Tools page are reachable from the page chrome.

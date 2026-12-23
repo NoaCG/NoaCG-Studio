@@ -25,6 +25,7 @@ import type {
   PlayoutRenderer,
   RenderTargetId,
   Slot,
+  SlotData,
 } from '../protocol.js';
 import { UsageError } from '../../output.js';
 import type { AdapterResult, PlayoutAdapter } from './casparcg.js';
@@ -90,7 +91,7 @@ export function clearRequest(slot: OgrafSlot): OgrafRequest {
 }
 
 /** A graphic onto a render target, with the take's field values for its load(). */
-export function loadRequest(slot: OgrafSlot, graphicId: string, data: Record<string, string> = {}): OgrafRequest {
+export function loadRequest(slot: OgrafSlot, graphicId: string, data: SlotData = {}): OgrafRequest {
   return { method: 'POST', path: instancePath(slot, 'load'), body: { renderTarget: slot.renderTarget, graphicId, params: { data } } };
 }
 

@@ -46,6 +46,10 @@ test('every verb is the standard route with the standard body', () => {
     path: '/renderers/renderer-0/target/graphicInstance/load',
     body: { renderTarget: { layerId: '1' }, graphicId: 'hairline-l3', params: { data: { f0: 'Ada' } } },
   });
+  // Typed values go out as they came: a table's rows, a switch, a number.
+  const typed = { rows: [{ name: 'Zed', points: 9 }], live: false, count: 12 };
+  assert.deepEqual(loadRequest(slot, 'x', typed).body.params, { data: typed });
+  assert.deepEqual(instanceRequest({ verb: 'update', slot, data: typed }, 'gi-7').body.params, { data: typed });
   // A take without data still sends the `data` the standard requires.
   assert.deepEqual(loadRequest(slot, 'x').body.params, { data: {} });
   const on = (verb, extra = {}) => instanceRequest({ verb, slot, ...extra }, 'gi-7');

@@ -47,6 +47,7 @@ import {
   type RenderTargetId,
   type SequenceEntry,
   type Slot,
+  type SlotData,
   type Target,
 } from './protocol.js';
 import { SequenceRunner } from './runner.js';
@@ -178,6 +179,15 @@ function stringMap(v: unknown): Record<string, string> | undefined {
   const out: Record<string, string> = {};
   for (const [k, val] of Object.entries(v)) out[k] = typeof val === 'string' ? val : String(val ?? '');
   return out;
+}
+
+/** A cue's values as its slot takes them: an OGraf graphic declares its types, so they pass as the
+ *  JSON they came as, and data that is no object is refused rather than dropped; every other
+ *  slot's are text. */
+function readData(v: unknown, slot: Slot): SlotData | undefined {
+  if (slot.adapter !== 'ograf') return stringMap(v);
+  if (v !== undefined && !isRecord(v)) throw new UsageError('An ograf cue carries data as an object of field values.');
+  return v;
 }
 
 /** The port a vmix or obs target names on this computer. */
@@ -415,7 +425,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
         verb: 'take',
         item,
         slot,
-        data: stringMap(a.data),
+        data: readData(a.data, slot),
         loop: a.loop === true,
         ...readCueId(a.cueId),
         ...playbackField(playback),
@@ -424,7 +434,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
       };
     }
     case 'update': {
-      const data = stringMap(a.data);
+      const data = readData(a.data, slot);
       if (!data) throw new UsageError('An update carries data.');
       return { verb: 'update', slot, data };
     }
@@ -590,7 +600,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );

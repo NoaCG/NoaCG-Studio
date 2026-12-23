@@ -313,12 +313,6 @@
     }
     .feat h4 { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .feat p { font-size: 13.5px; color: var(--dim); margin-top: 5px; }
-    /* Honesty tag: features on the roadmap are marked, never presented as shipped. */
-    .feat.planned { border-style: dashed; }
-    .soon {
-      font-family: var(--mono); font-size: 9px; font-weight: 400; letter-spacing: 0.14em; text-transform: uppercase;
-      color: var(--faint); border: 1px dashed rgba(232, 237, 242, 0.25); padding: 2px 7px; border-radius: 4px;
-    }
 
     /* ── Bottom CTA ── */
     .bottom {
@@ -532,9 +526,9 @@
         </div>
       </section>
 
-      <!-- OGraf: export is built and checked; playing foreign packages is the next milestone
-           (docs/GOALS.md outcome 6), so it is a dashed Direction tile. Nothing here says the
-           Bridge carries OGraf graphics. -->
+      <!-- OGraf: export and playing other tools' packages are built and checked
+           (docs/PROMISE_AUDIT.md rows 24 and 26). Nothing here says the Bridge carries OGraf
+           graphics. -->
       <section id="ograf">
         <p class="kicker" data-reveal>Open standard</p>
         <h2 data-reveal>OGraf compatible.</h2>
@@ -552,9 +546,9 @@
             <h4>Free OGraf starters</h4>
             <p>Ready-made OGraf graphics, each with a guide to changing it. <a href="/ograf">Take one →</a></p>
           </div>
-          <div class="feat planned">
-            <h4>Play OGraf packages from elsewhere <span class="soon">Direction</span></h4>
-            <p>OGraf graphics from other tools, run from NoaCG Playout. Not built yet.</p>
+          <div class="feat">
+            <h4>Play OGraf packages from elsewhere</h4>
+            <p>Import an OGraf graphic made in another tool and run it from a NoaCG production. It plays on your outputs, with no preview while you operate. Tested with packages in the shapes other tools write.</p>
           </div>
         </div>
       </section>

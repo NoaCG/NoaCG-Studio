@@ -119,9 +119,10 @@ Stated plainly, because the alternative is finding out during a show:
   folder per graphic; the cue order, the layers and the timing live in NoaCG and do not travel in
   an OGraf package. To move those too, the graphics pack (`docs/GRAPHICS_PACKS.md`) is the
   re-importable file, and it only means anything to NoaCG.
-- **A round trip is one-way in practice.** NoaCG can re-import its own OGraf package losslessly
-  (that is what the `v_noacg` block is for), but a graphic edited inside somebody else's renderer
-  is not coming back.
+- **A round trip is one-way in practice.** NoaCG re-imports the CLI's package folder losslessly
+  (that is what the `v_noacg` block and the sources beside it are for). A plain OGraf export and the
+  starters carry neither, so they come back as a package that plays and cannot be edited. A graphic
+  edited inside somebody else's renderer is not coming back.
 
 ### Working the other way: a graphic NoaCG has never seen
 
@@ -533,6 +534,23 @@ second copy and cleared. Each package's `server` cell holds what the beats answe
 a run compares with it. First recorded on 2026-12-23 against the commit the matrix pins: every NoaCG
 export plays, updates, stops and clears as it should there. A placed Lottie comes and goes with its
 graphic (#3960); one placed before that change is on screen from load until clear.
+
+**Without anything of NoaCG's own (2026-12-23).** The same check was run once on the ten NoaCG
+export shapes with every vendor key (`v_noacg`, `v_spx`) taken out of the manifest and the files no
+renderer reads left out: the editable sources, the guides and SPX's action script. Every answer and
+every picture was the recorded one, so load, take, update, steps, custom actions, out and clear need
+only what the standard defines. What is lost is on the authoring side:
+
+- NoaCG takes the package back as somebody else's: it plays, and it can no longer be edited, and its
+  graphic type is not known. (Only packages that carry their sources can be edited again at all: the
+  CLI's folder, not the plain OGraf export.)
+- A field no standard type describes shows as a plain text box, and an action loses its group and
+  its warning that it cannot be taken back. A button that adds to a field, resets it or moves an
+  entry in it no longer knows how: it asks the operator for the value instead.
+- SPX 1.4 no longer gets the layer, the out mode and its own field types, and has no buttons for the
+  custom actions.
+- The licence text for the bundled fonts was among the files left out. A package passed on to others
+  has to keep it.
 
 **`scripts/ograf-bridge-check.mjs`** has NoaCG Bridge drive the same server: list, take, update,
 next, out and All out, with the renderer's page read after each (`docs/BRIDGE.md` §3a). Give a
