@@ -379,7 +379,7 @@ test('a frame answer says its type per frame, keeps to its image budget, and say
 });
 
 test('a press answer says what each press did, and names what it did not press or could not return', () => {
-  const press = (op, more = {}) => ({ op, moved: [], values: [], threw: [], unchanged: false, image: jpeg(1), ...more });
+  const press = (op, more = {}) => ({ op, moved: [], values: [], threw: [], refused: false, unchanged: false, image: jpeg(1), ...more });
   const shot = {
     presses: [press('take', { moved: [{ group: 'main', from: 'off', to: 'on' }] }), press('goal', { values: [{ key: 'f1', from: '0', to: '1' }] }), press('reset', { unchanged: true, threw: ['noacgDispatch() threw: no'] })],
     sheets: [jpeg(100), jpeg(200), jpeg(10)],
@@ -392,7 +392,7 @@ test('a press answer says what each press did, and names what it did not press o
   const lines = content[0].text.split('\n');
   assert.equal(lines[0], '1. take: main off > on');
   assert.equal(lines[1], '2. goal: f1 "0" > "1"');
-  assert.equal(lines[2], '3. reset: noacgDispatch() threw: no; NOTHING CHANGED ON SCREEN');
+  assert.equal(lines[2], '3. reset: noacgDispatch() threw: no; looks the same as before once settled');
   assert.match(lines[3], /^NOT TESTED, the time for one answer ran out: final\./);
   assert.equal(lines[4], 'Not asked for, so not tested: undo.');
   assert.equal(content.filter((c) => c.type === 'image').length, 1);

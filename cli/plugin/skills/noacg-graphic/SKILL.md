@@ -131,8 +131,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    do live - a clean validate does not prove the actions exist - then press each one it names
    (goal, final, pause, resume, switch speaker, close voting, skip) in one run, in the order a show
    would: `noacg screenshot ./my-graphic --event goalA --event goalA --event final --background video --screenshots ./presses`.
-   Open `presses/presses.jpg`, a frame per press, and read the text: a press that changed nothing
-   on screen is a fault or a wrong order, and an action it lists as not tested is not tested. Read the INPUTS against
+   Open `presses/presses.jpg`, a frame per press, and read the text: a REFUSED press is a
+   missing arrow or a wrong order, and an action it lists as not tested is not tested. Read the INPUTS against
    "Fields and behaviour" below: a word set once per show is not a live input, and a counter the
    operator steps through is a number. **With an authored machine this is the remaining gate,
    and it is the one with a human in it**: SHOW the user the buttons - "these

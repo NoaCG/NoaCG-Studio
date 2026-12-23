@@ -155,6 +155,33 @@ test('an event the machine does not answer is reported, not passed off as a stat
   assert.match(r.json.notes[0], /hideTimer did not move the machine/);
 });
 
+test('--screenshots writes a frame per press, tells a refused press from one that lands, and replaces the last run', { skip }, async () => {
+  const out = path.join(dir, 'presses');
+  const press = async (...ops) => {
+    const r = await run(['screenshot', fixture, '--screenshots', out, '--json', ...ops.flatMap((op) => ['--event', op])]);
+    return { code: r.code, json: JSON.parse(r.stdout) };
+  };
+  // hideTimer while the clock is hidden has no arrow; pressed again beside a running clock, the
+  // picture changes anyway, so only the machine's own answer can say it.
+  const long = await press('hideTimer', 'addPoint', 'startTimer', 'startTimer', `f0=${'Long name '.repeat(60)}`, 'hideTimer', 'reveal', 'wait:1s', 'out');
+  assert.equal(long.code, 0);
+  assert.deepEqual(long.json.presses.map((p) => p.refused), [false, true, false, false, true, false, false, false, false, false]);
+  assert.deepEqual(long.json.presses[2].values, [{ key: 'f2', from: '0', to: '1' }]);
+  assert.equal(long.json.presses[1].unchanged, true);
+  assert.equal(long.json.presses[4].unchanged, false, 'the clock went on');
+  assert.deepEqual(long.json.notAsked, []);
+  assert.equal(long.json.sheets.length, 2);
+  await fs.writeFile(path.join(out, 'mine.png'), 'kept');
+  const next = await press('reveal');
+  assert.deepEqual(next.json.notAsked.sort(), ['addPoint', 'hideTimer', 'startTimer']);
+  assert.deepEqual((await fs.readdir(out)).sort(), ['01-take.png', '02-reveal.png', 'mine.png', 'presses.jpg', 'presses.json']);
+  for (const own of ['.', 'images']) {
+    const r = await run(['screenshot', fixture, '--event', 'reveal', '--screenshots', path.join(fixture, own)]);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /part of the graphic/);
+  }
+});
+
 test('backgrounds: transparent, a colour, an image, the checker and the video plate', { skip }, async () => {
   const corner = (png) => decodePng(png).at(1900, 20);
   assert.equal(corner((await shot('bg-none', '--event', 'reveal')).png)[3], 0, 'transparent stays alpha 0');
@@ -166,7 +193,8 @@ test('backgrounds: transparent, a colour, an image, the checker and the video pl
   const image = await shot('bg-image', '--background', red.file);
   assert.deepEqual(corner(image.png), [255, 0, 0, 255], 'an image file covers the frame');
   const checker = decodePng((await shot('bg-checker', '--background', 'checker')).png);
-  assert.notDeepEqual(checker.at(1900, 10), checker.at(1900, 40), 'checker cells alternate');
+  // One 16 px cell apart, so the two differ wherever the pattern starts.
+  assert.notDeepEqual(checker.at(1900, 8), checker.at(1900, 24), 'checker cells alternate');
   assert.equal(checker.at(1900, 10)[3], 255);
   const video = decodePng((await shot('bg-video', '--background', 'video')).png);
   const samples = [video.at(300, 200), video.at(1100, 640), video.at(200, 1000), video.at(1700, 950)];

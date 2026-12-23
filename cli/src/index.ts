@@ -72,8 +72,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  2m or 1:30.
   screenshot <dir|zip> --event <op>... --screenshots <dir>
                                  A frame after EVERY op, all from one Take: presses.jpg shows them
-                                 side by side, and the text says what each press moved, that it changed
-                                 nothing, and which of the graphic's actions were not pressed.
+                                 side by side, and the text says what each press moved, that it was
+                                 refused, and which of the graphic's actions were not pressed.
   preview <dir> [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;

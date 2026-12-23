@@ -10,6 +10,9 @@ import { describePresses, describeSequence, parseDuration, resolveBackground, sa
 import { promises as fs } from 'node:fs';
 import { markFramesDir, readPackageInput } from '../workspace.js';
 
+/** The folders of a package that hold what the graphic is made of. */
+const SOURCE_DIRS = ['css', 'js', 'images', 'fonts'];
+
 export function dataFromFlags(args: ParsedArgs): Record<string, string> | null {
   const pairs = flagList(args, 'data');
   if (!pairs.length) return null;
@@ -48,7 +51,6 @@ export async function runScreenshot(args: ParsedArgs, out: Out): Promise<number>
   // A frame written into a folder of its own inside the package marks that folder, exactly as
   // `validate --screenshots` does. One written straight into the package folder, or in among
   // its sources, cannot be told from an image the graphic uses, so that is said instead.
-  const SOURCE_DIRS = ['css', 'js', 'images', 'fonts'];
   let insidePackage = false;
   if ((await fs.stat(path.resolve(input)).catch(() => null))?.isDirectory()) {
     const rel = path.relative(path.resolve(input), path.dirname(file));
@@ -94,7 +96,12 @@ async function pressEach(
   opts: { state: 'onair' | 'stress'; values: Record<string, string> | null; events: string[]; background: string | null },
   out: Out,
 ): Promise<number> {
-  if ((await fs.stat(path.resolve(input)).catch(() => null))?.isDirectory()) await markFramesDir(dir, input);
+  if ((await fs.stat(path.resolve(input)).catch(() => null))?.isDirectory()) {
+    // Marked folders are left out of the package, so one the graphic needs is never marked.
+    const rel = path.relative(path.resolve(input), dir);
+    if (!rel || SOURCE_DIRS.includes(rel.split(path.sep)[0])) throw new UsageError(`--screenshots ${dir}: that folder is part of the graphic. Name one of its own, such as ./presses.`);
+    await markFramesDir(dir, input);
+  }
   const { bytes, fileName } = await readPackageInput(input);
   const bridge = await BridgeClient.connect();
   try {
@@ -102,17 +109,22 @@ async function pressEach(
     if (!pkg.imported) throw new UsageError('screenshot takes a NoaCG/SPX package; for a third-party OGraf package use `noacg validate --screenshots`.');
     const shot = await shootPresses(bridge, pkg.imported.template, { ...opts, args: TERMINAL_ARGS });
     await fs.mkdir(dir, { recursive: true });
+    await removeLastRun(dir);
+    const files: string[] = [];
+    const write = async (name: string, bytes: Uint8Array | string) => {
+      files.push(name);
+      await fs.writeFile(path.join(dir, name), bytes);
+      return path.join(dir, name);
+    };
     const presses = [];
     for (const [i, { image, ...press }] of shot.presses.entries()) {
-      const file = path.join(dir, `${String(i + 1).padStart(2, '0')}-${safe(press.op, 'press')}.png`);
-      await fs.writeFile(file, image);
-      presses.push({ ...press, file });
+      // A field update is named by its field: the value can be a paragraph.
+      const stem = safe(press.op.split('=')[0], 'press').slice(0, 60);
+      presses.push({ ...press, file: await write(`${String(i + 1).padStart(2, '0')}-${stem}.png`, image) });
     }
     const sheets: string[] = [];
-    for (const [i, sheet] of shot.sheets.entries()) {
-      sheets.push(path.join(dir, i ? `presses-${i + 1}.jpg` : 'presses.jpg'));
-      await fs.writeFile(sheets[i], sheet);
-    }
+    for (const [i, sheet] of shot.sheets.entries()) sheets.push(await write(i ? `presses-${i + 1}.jpg` : 'presses.jpg', sheet));
+    await fs.writeFile(path.join(dir, RUN_FILE), `${JSON.stringify({ files }, null, 2)}\n`);
     out.result({ ok: !shot.notRun.length, sheets, presses, notTested: shot.notRun, ...(shot.stopped ? { stopped: shot.stopped } : {}), notAsked: shot.notAsked });
     out.say(`Side by side: ${sheets.join(', ')}. Each frame in full size: ${dir}`);
     for (const line of describePresses(shot, 'Press them in another run; each run starts from a new Take.')) out.say(line);
@@ -120,4 +132,14 @@ async function pressEach(
   } finally {
     await bridge.close();
   }
+}
+
+/** What a run wrote, so the next one into the same folder removes exactly that and leaves no frame
+ *  of an older graphic among the new ones. */
+const RUN_FILE = 'presses.json';
+
+async function removeLastRun(dir: string): Promise<void> {
+  const last = await fs.readFile(path.join(dir, RUN_FILE), 'utf8').then((t) => JSON.parse(t) as { files?: unknown }).catch(() => null);
+  if (!Array.isArray(last?.files)) return;
+  for (const name of last.files) if (typeof name === 'string' && /^(\d+-[a-z0-9-]+\.png|presses(-\d+)?\.jpg)$/.test(name)) await fs.rm(path.join(dir, name), { force: true });
 }

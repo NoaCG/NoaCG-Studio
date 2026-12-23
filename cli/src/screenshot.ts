@@ -341,11 +341,15 @@ export interface Press {
   op: string;
   /** The machine's groups this op moved: from and to. */
   moved: Array<{ group: string; from: string; to: string }>;
+  /** An event the graphic has no arrow for where it stands, so the press did nothing and what it
+   *  carried was dropped. Known only from a graphic that runs NoaCG's machine. */
+  refused: boolean;
   /** The field values it changed: what a press carries, or an update. */
   values: Array<{ key: string; from: string; to: string }>;
   /** What the graphic's own code threw. */
   threw: string[];
-  /** The frame is the one before it, pixel for pixel. */
+  /** The settled frame is the one before it, pixel for pixel. An effect that plays and ends, such
+   *  as a flash, looks like this too. */
   unchanged: boolean;
   image: Uint8Array;
 }
@@ -512,8 +516,9 @@ const rasterPausedFrame = (page: Page) =>
 
 /** Do one op as the studio's renderer does it, and return what the graphic threw. `data` is what is
  *  on air: an update and what a press carries are written into it, as every control surface does,
- *  so the next press counts from it (two goals make 2). `carried` says the press carried values. */
-async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: Record<string, string>, buttons: ControlButton[]): Promise<{ threw: string[]; carried: boolean }> {
+ *  so the next press counts from it (two goals make 2). `carried` says the press carried values,
+ *  `answered` whether the machine had an arrow for it (null: this graphic cannot tell). */
+async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: Record<string, string>, buttons: ControlButton[]): Promise<{ threw: string[]; carried: boolean; answered: boolean | null }> {
   let payload: Record<string, string> | undefined;
   if (op.kind === 'set') data[op.key] = op.value;
   if (op.kind === 'event') {
@@ -523,10 +528,11 @@ async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: R
   }
   // Each call is caught, as the studio's own command channel catches it (composeDocument.ts),
   // and what it threw is said: the frame then shows what air would show after the throw.
-  const threw = await page.evaluate(
+  const { errors: threw, answered } = await page.evaluate(
     ({ op, data, payload }) => {
       const w = window as unknown as Record<string, ((...a: unknown[]) => unknown) | unknown>;
       const errors: string[] = [];
+      let answered: boolean | null = null;
       const call = (fn: string, ...args: unknown[]) => {
         const f = w[fn];
         try {
@@ -544,13 +550,23 @@ async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: R
       else if (op.kind === 'event') {
         // As the studio's renderer does: no event instant, so a clock reads the page's own time.
         w.noacgEventAt = null;
+        // The machine fires an arrow through this one function, and only when it has one.
+        const fire = w.noacgFire;
+        if (typeof fire === 'function') {
+          answered = false;
+          w.noacgFire = (...args: unknown[]) => {
+            answered = true;
+            return fire(...args);
+          };
+        }
         call('noacgDispatch', op.event, payload);
+        if (typeof fire === 'function') w.noacgFire = fire;
       }
-      return errors;
+      return { errors, answered };
     },
     { op, data, payload },
   );
-  return { threw, carried: Boolean(payload) };
+  return { threw, carried: Boolean(payload), answered };
 }
 
 /** The ops with the Take they start from. */
@@ -569,18 +585,21 @@ async function runPresses(own: BenchContext, appOrigin: string, html: string, op
     if (run.until !== undefined && Date.now() > run.until) return;
     const before = { ...data };
     let threw: string[] = [];
+    let answered: boolean | null = null;
     if (op.kind === 'wait') await advance(page, op.ms);
     else {
-      ({ threw } = await runOp(page, op, data, opts.buttons));
+      ({ threw, answered } = await runOp(page, op, data, opts.buttons));
       await advance(page, Math.max(STEP_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
     }
     await rasterPausedFrame(page);
     const frame = await capture(page, undefined, opts);
     const now = (await machineState(page))?.groups ?? {};
+    const refused = answered === false;
     run.presses.push({
       op: describeOp(op),
       moved: Object.keys(now).filter((g) => now[g] !== groups[g]).map((g) => ({ group: g, from: groups[g] ?? '', to: now[g] })),
-      values: Object.keys(data).filter((k) => data[k] !== before[k]).map((k) => ({ key: k, from: before[k] ?? '', to: data[k] })),
+      refused,
+      values: refused ? [] : Object.keys(data).filter((k) => data[k] !== before[k]).map((k) => ({ key: k, from: before[k] ?? '', to: data[k] })),
       threw,
       unchanged: Buffer.from(frame).equals(image),
       image: frame,
@@ -1179,6 +1198,10 @@ export const describeUnpressed = (events: string[], remedy: string): string => `
 
 /** The pressed ops on one picture: three across, three down, so each stays readable. */
 const PRESSES_PER_SHEET = 9;
+/** What each press adds to the longest a run without a caller's limit may take. */
+const PRESS_MS = 5000;
+/** A long value (a paragraph, a picture as a data URL) cut for a line or a caption. */
+const short = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
 
 export interface PressedShots {
   presses: Press[];
@@ -1217,7 +1240,7 @@ export async function shootPresses(
   let failure: string | undefined;
   const own = await newBenchContext(await launchBrowser(), bridge.origin);
   try {
-    const deadline = opts.until === undefined ? SEQUENCE_DEADLINE_MS : Math.max(0, opts.until - Date.now()) + UNTIL_GRACE_MS;
+    const deadline = opts.until === undefined ? SEQUENCE_DEADLINE_MS + asked.length * PRESS_MS : Math.max(0, opts.until - Date.now()) + UNTIL_GRACE_MS;
     await withTimeout(runPresses(own, bridge.origin, html, frame, run), deadline, 'pressing the actions', () => own.close());
   } catch (e) {
     if (e instanceof UsageError) throw e;
@@ -1232,7 +1255,7 @@ export async function shootPresses(
   if (ran.length && run.before) {
     const crop = cropAround(await drawnBox(run.before, ran.map((p) => p.image)), size);
     for (let i = 0; i < ran.length; i += PRESSES_PER_SHEET) {
-      sheets.push(await composeTiles(ran.slice(i, i + PRESSES_PER_SHEET).map((p, j) => ({ label: `${i + j + 1}. ${p.op}`, image: p.image })), size, crop));
+      sheets.push(await composeTiles(ran.slice(i, i + PRESSES_PER_SHEET).map((p, j) => ({ label: short(`${i + j + 1}. ${p.op}`, 44), image: p.image })), size, crop));
     }
   }
   const steps = inspection.steps.count > 1 || inspection.steps.count === -1;
@@ -1250,13 +1273,13 @@ export function describePresses(shot: PressedShots, more: string): string[] {
   const lines = shot.presses.map((p, i) => {
     const did = [
       ...p.moved.map((m) => `${m.group} ${m.from || 'off'} > ${m.to}`),
-      ...p.values.map((v) => `${v.key} ${JSON.stringify(v.from)} > ${JSON.stringify(v.to)}`),
+      ...p.values.map((v) => `${v.key} ${JSON.stringify(short(v.from, 80))} > ${JSON.stringify(short(v.to, 80))}`),
       ...p.threw,
-      ...(p.unchanged ? ['NOTHING CHANGED ON SCREEN'] : []),
+      ...(p.refused ? ['REFUSED, the graphic does not take this press where it stands'] : p.unchanged ? ['looks the same as before once settled'] : []),
     ];
-    return `${i + 1}. ${p.op}${did.length ? `: ${did.join('; ')}` : ''}`;
+    return `${i + 1}. ${short(p.op, 80)}${did.length ? `: ${did.join('; ')}` : ''}`;
   });
-  if (shot.notRun.length) lines.push(`NOT TESTED, ${shot.stopped === 'time' ? 'the time for one answer ran out' : shot.stopped}: ${shot.notRun.join(', ')}. ${more}`);
+  if (shot.notRun.length) lines.push(`NOT TESTED, ${shot.stopped === 'time' ? 'the time for one answer ran out' : shot.stopped}: ${shot.notRun.map((op) => short(op, 80)).join(', ')}. ${more}`);
   if (shot.notAsked.length) lines.push(`Not asked for, so not tested: ${shot.notAsked.join(', ')}.`);
   return lines;
 }

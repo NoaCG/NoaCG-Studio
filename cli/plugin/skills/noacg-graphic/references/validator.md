@@ -91,8 +91,10 @@ The frames are one per STATE, so a button that moves no state (a goal that adds 
 none: validate names those buttons. Press them, and every action the user asked for, in the order a
 show would: `noacg screenshot <dir> --event goalA --event goalA --event final --screenshots <dir>`
 starts from one Take and shoots after each press. `presses.jpg` has them side by side, and the text
-says what each press moved. `NOTHING CHANGED ON SCREEN` is a dead button or a press out of order;
-`NOT TESTED` and `Not asked for, so not tested` name what you have not seen.
+says what each press moved. `REFUSED` is a press the machine has no arrow for where it stands:
+a missing arrow or a press out of order. `looks the same as before once settled` is right for a
+flash that plays and ends, and a fault for anything else. `NOT TESTED` and `Not asked for, so not
+tested` name what you have not seen.
 
 Over MCP the same frames come back as images: `{ "command": "validate", "path": "<dir>",
 "screenshots": true, "background": "video" }`, and one state with `{ "command": "screenshot",

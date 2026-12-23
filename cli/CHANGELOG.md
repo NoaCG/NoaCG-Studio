@@ -15,7 +15,7 @@ internal names.
 - You can now press every action of a graphic in one go and see what each one does. `noacg screenshot
   <dir> --event goalA --event final --screenshots <dir>` starts from one Take, takes a picture after
   every press and puts them side by side in `presses.jpg`. The text says what each press changed,
-  points out one that changed nothing on screen, and names the actions you did not press. Over MCP it
+  points out one the graphic refused, and names the actions you did not press. Over MCP it
   is `events` with `screenshots`. `noacg validate --screenshots` now also names the buttons its
   pictures do not show, such as a goal that only adds a point; before, nothing said so.
 
