@@ -1,4 +1,4 @@
-// guards: src/control/graphicVerbs.ts, src/control/selectionAir.ts, src/control/cueItems.ts, src/control/liveCue.ts, src/control/allOut.ts, src/control/playoutSession.ts, src/control/liveControls.ts, src/model/ografTyped.ts
+// guards: src/control/graphicVerbs.ts, src/control/airCorrections.ts, src/control/selectionAir.ts, src/control/cueItems.ts, src/control/liveCue.ts, src/control/allOut.ts, src/control/playoutSession.ts, src/control/liveControls.ts, src/model/ografTyped.ts
 //
 // THE PRODUCTION PAGE'S WEB-GRAPHIC VERBS, run in Node with a scripted page and a scripted wire
 // (production-page refactor spec §4.2, phase 12). Every answer here is held until the test releases
@@ -4499,6 +4499,93 @@ test('a press whose wait for another page\'s save gave up goes with what the pag
   assert.deepEqual(r.notes, ['Score: a change saved on another page is still loading, so this press used the values on this page.']);
   r.sends[0].answer.resolve({ ...noneLeft });
   await going;
+});
+
+/** A page whose Strap airs c1 as "Older", and its Update. */
+function correctedRig(ioWith = {}) {
+  const cue = graphicCue('c1', 'Strap', { f0: 'Older', f1: 'Host' });
+  const r = rig({ liveCue: { Strap: 'c1' }, aired: { Strap: { f0: 'Older', f1: 'Host' } }, ioWith });
+  r.page.cueById = (id) => (id === 'c1' ? cue : undefined);
+  /** Another page's commands, heard and then applied, as the page does. */
+  const hear = (items) => {
+    r.verbs.heard(items);
+    for (const { graphic, msg } of items) {
+      if (msg.t === 'update') r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { ...parts.air.aired, [graphic]: { ...parts.air.aired[graphic], ...msg.data } } } }));
+    }
+  };
+  return { ...r, hear, update: () => r.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Strap', editingIsLive: true })) };
+}
+const figuresSent = (r) => r.sends.map((s) => s.batches[0][0].msg.data);
+
+test('an Update pressed after another page corrected the cue on air, before its save arrived, sends the corrected text and says so (#3990)', async () => {
+  const r = correctedRig();
+  r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' } } }]);
+  r.draft.c1 = { f1: 'Guest' };
+  const updating = r.update();
+  await settle();
+  assert.deepEqual(figuresSent(r), [{ f0: 'Corrected', f1: 'Guest' }], 'this page\'s own edit goes with it');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await updating;
+  assert.deepEqual(r.notes, ['Strap: another page just corrected this text, so Update kept the correction. To change it, type in the field.']);
+});
+
+test('what an Update keeps is a correction of the cue on air: not a Take of another cue, a vote\'s counts, or a bound field (#3990)', async () => {
+  const other = correctedRig();
+  other.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Someone else' } } }, { graphic: 'Strap', msg: { t: 'play' } }, { graphic: 'Strap', msg: { t: 'cue', cue: 'c2' } }]);
+  const vote = correctedRig();
+  vote.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'A | 3' }, vote: VOTE } }]);
+  const bound = correctedRig();
+  bound.resolved.Strap = { f0: 'From the tree' };
+  bound.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected' } } }]);
+  for (const [r, f0] of [[other, 'Older'], [vote, 'Older'], [bound, 'From the tree']]) {
+    const updating = r.update();
+    await settle();
+    assert.deepEqual(figuresSent(r), [{ f0, f1: 'Host' }]);
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await updating;
+    assert.deepEqual(r.notes, []);
+  }
+});
+
+test('an Update waits for a save another page announced, and goes without it, saying so, when the wait gives up (#3990)', async () => {
+  const r = correctedRig();
+  const gate = held();
+  r.page.shared = () => gate.promise;
+  const updating = r.update();
+  await settle();
+  assert.equal(r.sends.length, 0);
+  r.draft.c1 = { f0: 'Saved elsewhere' };
+  gate.resolve(true);
+  await settle();
+  assert.deepEqual(figuresSent(r), [{ f0: 'Saved elsewhere', f1: 'Host' }]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await updating;
+  assert.deepEqual(r.notes, []);
+
+  const gone = correctedRig();
+  gone.page.shared = () => Promise.resolve(false);
+  const going = gone.update();
+  await settle();
+  assert.deepEqual(figuresSent(gone), [{ f0: 'Older', f1: 'Host' }]);
+  assert.deepEqual(gone.notes, ['Strap: a change saved on another page is still loading, so this press used the values on this page.']);
+  gone.sends[0].answer.resolve({ ...noneLeft });
+  await going;
+});
+
+test('an Out pressed while an Update waits for another page\'s save goes at once, and the Update sends nothing after it (#3990)', async () => {
+  const r = correctedRig();
+  const gate = held();
+  r.page.shared = () => gate.promise;
+  const updating = r.update();
+  const out = r.verbs.takeOff('Strap');
+  await settle();
+  assert.deepEqual(r.sends.map((s) => s.batches[0].map((i) => i.msg.t)), [['stop', 'cue']]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await out;
+  gate.resolve(true);
+  await updating;
+  assert.equal(r.sends.length, 1);
+  assert.deepEqual(r.notes, ['Nothing sent: the cue on Strap changed.']);
 });
 
 test("a running vote's counts go to the layer holding its cue as one fields-only update, until the board is moved, and never inside a step (#3423)", async () => {

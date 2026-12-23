@@ -1,0 +1,82 @@
+// CONFIGURED TRIGGERS: a change to a path below prints "also run npm run test:e2e:live:queued"
+// (scripts/e2e-lists.mjs). Only a real backend carries one operator's correction to another's page.
+//
+// UPDATE RIGHT AFTER ANOTHER PAGE'S CORRECTION (#3990). Two operators, each at a computer of their
+// own, on one published production. One corrects the name on air. The other presses Update before
+// that correction's save has reached their page, and while the page is still reading it: the
+// corrected name goes out both times. A name typed here afterwards is this page's again. The rules
+// themselves are scripts/graphic-verbs.test.mjs's and scripts/air-corrections.test.mjs's.
+// covers: src/control/airCorrections.ts, src/control/graphicVerbs.ts, src/control/cueShare.ts
+
+import { test, expect, type Page } from '@playwright/test';
+import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
+import { publishProduction } from '../_publish';
+import { clearPublishedShows, haveCreds, openSecondProductionPage, signIn, SUPABASE_URL } from './_helpers';
+import { shutStatusPanel } from './_panel';
+
+test.skip(!haveCreds || !SUPABASE_URL, 'E2E_EMAIL / E2E_PASSWORD and the Supabase pair unset - configured-mode spec');
+
+/** The name every Update and Take in the log sent, oldest first. */
+async function namesSent(p: Page, slug: string): Promise<string[]> {
+  return p.evaluate(async (slug) => {
+    const { hostedControlTail } = await __noacgImport('/src/control/hostedControl.ts');
+    return ((await hostedControlTail(slug, 0)) ?? []).flatMap((row) => {
+      const msg = row.msg as { t: string; data?: Record<string, string> };
+      return msg.t === 'update' && msg.data?.f0 !== undefined ? [msg.data.f0] : [];
+    });
+  }, slug);
+}
+
+test('an Update pressed right after another page corrected the name on air sends the corrected name', async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const id = await openProductionWithCurrent(page, `Correction ${Date.now()}`);
+  await page.getByTestId('cue-field-f0').fill('Older Name');
+  await publishProduction(page);
+  await shutStatusPanel(page);
+  const slug = await page.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.hostedSlug ?? '', id);
+  expect(slug, 'publishing mints a hosted control slug').toBeTruthy();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(async () => (await namesSent(page, slug)).at(-1)).toBe('Older Name');
+
+  const other = await openSecondProductionPage(page, id);
+  const field = (p: Page) => p.getByTestId('cue-field-f0');
+  const onAir = (p: Page) => p.getByTestId('program-monitor').locator('iframe[title="Hairline"]').contentFrame().locator('body');
+  await expect(field(other)).toHaveValue('Older Name', { timeout: 30_000 });
+  await expect(onAir(other)).toContainText('Older Name', { timeout: 30_000 });
+
+  // Heard on air, its save not yet: the other page's sync runs seconds after its Update.
+  await field(other).fill('Corrected Name');
+  await other.getByTestId('verb-update').click();
+  await expect(onAir(page)).toContainText('Corrected Name', { timeout: 15_000 });
+  await expect(field(page), 'this page has not read the save yet').toHaveValue('Older Name');
+  await page.getByTestId('verb-update').click();
+  await expect.poll(() => namesSent(page, slug), { timeout: 15_000 }).toEqual(['Older Name', 'Corrected Name', 'Corrected Name']);
+  await expect(page.getByTestId('production-page')).toContainText('another page just corrected this text');
+  await expect(field(page)).toHaveValue('Corrected Name', { timeout: 30_000 });
+
+  // Announced, and still being read: the pull is held until Update is pressed.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let pulls = 0;
+  await page.route(/\/rest\/v1\/(documents|rpc\/documents)/, async (route) => {
+    pulls += 1;
+    await held;
+    await route.continue();
+  });
+  await field(other).fill('Saved Name');
+  await expect.poll(() => pulls, { message: 'the announcement started a pull', timeout: 30_000 }).toBeGreaterThan(0);
+  await page.getByTestId('verb-update').click();
+  await page.waitForTimeout(300);
+  expect((await namesSent(other, slug)).length, 'Update waits for the pull').toBe(3);
+  release();
+  await expect.poll(async () => (await namesSent(other, slug)).slice(3), { timeout: 15_000 }).toEqual(['Saved Name']);
+
+  // Typed here, the older name is this page's to send.
+  await field(page).fill('Older Name');
+  await page.getByTestId('verb-update').click();
+  await expect.poll(async () => (await namesSent(page, slug)).slice(4), { timeout: 15_000 }).toEqual(['Older Name']);
+});
