@@ -151,9 +151,14 @@ export function columnsFor(
   return defaultColumns(collection, adapter);
 }
 
+/** What a list already reads for a key at a place: a list can read one key twice, in two formats (a
+ *  date and a time), so its own place comes first. */
+export const storedColumn = (list: RecipeList | undefined, from: string, at: number): RecipeValue | undefined =>
+  list?.columns[at]?.from === from ? list.columns[at] : list?.columns.find((c) => c.from === from);
+
 /** An output with the format the review sets for `key` (null: as sent), or as it is. */
-function withFormat(output: RecipeValue, formats: Record<string, RecipeFormat | null> | undefined, key: string): RecipeValue {
-  if (!formats || !hasOwn(formats, key)) return output;
+function withFormat(output: RecipeValue, formats: Record<string | number, RecipeFormat | null> | undefined, key: string | number): RecipeValue {
+  if (!formats || !hasOwn(formats, String(key))) return output;
   const { format: _replaced, ...rest } = output;
   const format = formats[key];
   return format ? { ...rest, format } : rest;
@@ -170,13 +175,10 @@ function listOutput(
   adapter: SourceListAdapter,
   picked: string[] | undefined,
   stored: RecipeValue | RecipeList | undefined,
-  formats?: Record<string, RecipeFormat | null>,
+  formats?: Record<number, RecipeFormat | null>,
 ): RecipeList {
   const kept = storedList(collection, stored);
-  const columns = columnsFor(collection, adapter, picked, stored).map((from, i) =>
-    // Its own place first: a mapping written by hand can read one key twice, in two formats.
-    withFormat((kept?.columns[i]?.from === from ? kept.columns[i] : kept?.columns.find((c) => c.from === from)) ?? { from }, formats, from),
-  );
+  const columns = columnsFor(collection, adapter, picked, stored).map((from, i) => withFormat(storedColumn(kept, from, i) ?? { from }, formats, i));
   if (kept) return { ...kept, columns };
   return { from: collection.from, ...(collection.id ? { id: collection.id } : {}), columns };
 }
@@ -332,8 +334,8 @@ export function connectorPlan(o: {
   columns: Record<string, string[]>;
   /** The formats this review sets, by leaf (null: as sent); any other leaf keeps what it holds. */
   formats?: Record<string, RecipeFormat | null>;
-  /** The same for the columns of a list field, by field and column key. */
-  columnFormats?: Record<string, Record<string, RecipeFormat | null>>;
+  /** The same for the columns of a list field, by field and the column's place. */
+  columnFormats?: Record<string, Record<number, RecipeFormat | null>>;
   /** Whether NoaCG reads the endpoint itself (obs-scenes OS5a): an interval, null for its agent
    *  only, or absent to keep what the source holds (R13). Never moves the config revision. */
   read?: { everyMs: number } | null;

@@ -225,40 +225,49 @@ test('one format per value, over every field in the production that is on it', (
 describe('the columns of a list', () => {
   const programme = [{ id: 1, start: RAW, title: 'News', watched: 1200, live: true }, { id: 2, start: '2026-12-23T19:00:00Z', title: 'Weather', watched: 90, live: false }];
   const cols = (over = {}) => formats.reviewColumns({ columns: ['start', 'title'], from: 'programme', stored: undefined, wasBound: false, sample: { programme }, picked: undefined, zone: ZONE, ...over });
+  const set = (reviewed) => formats.formatsSet(reviewed.entries());
   const time = { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' };
 
   test('a raw time in a new list starts 20:14, a number is offered as sent, text is offered nothing', () => {
     const by = cols({ columns: ['start', 'title', 'watched'] });
-    assert.deepEqual([...by].map(([key, r]) => [key, r.offered, r.format, r.sets]), [['start', true, time, true], ['title', false, undefined, false], ['watched', true, undefined, false]]);
-    assert.deepEqual(formats.formatsSet(by), { start: time });
+    assert.deepEqual(by.map((r) => [r.offered, r.format, r.sets]), [[true, time, true], [false, undefined, false], [true, undefined, false]]);
+    assert.deepEqual(set(by), { 0: time });
   });
 
   test('a list read before keeps every column; only one it did not read starts', () => {
     const stored = { from: 'programme', id: 'id', columns: [{ from: 'start' }, { from: 'title' }] };
-    assert.deepEqual(formats.formatsSet(cols({ stored, wasBound: true })), {});
-    assert.deepEqual(formats.formatsSet(cols({ wasBound: true })), {}, 'read before without a mapping');
+    assert.deepEqual(set(cols({ stored, wasBound: true })), {});
+    assert.deepEqual(set(cols({ wasBound: true })), {}, 'read before without a mapping');
     const titles = { from: 'programme', columns: [{ from: 'title' }] };
-    assert.deepEqual(formats.formatsSet(cols({ stored: titles, wasBound: true })), { start: time });
+    assert.deepEqual(set(cols({ stored: titles, wasBound: true })), { 0: time });
     const saved = { from: 'programme', columns: [{ from: 'start', format: { ...time, locale: 'fi-FI' } }] };
-    assert.equal(cols({ stored: saved, wasBound: true }).get('start').format.locale, 'fi-FI');
-    assert.deepEqual(formats.formatsSet(cols({ stored: saved, wasBound: true, picked: { start: null } })), { start: null });
+    assert.equal(cols({ stored: saved, wasBound: true })[0].format.locale, 'fi-FI');
+    assert.deepEqual(set(cols({ stored: saved, wasBound: true, picked: { 0: null } })), { 0: null });
+  });
+
+  test('one key read twice, as a date and as a time: each place has its own format', () => {
+    const day = { ...time, show: 'date' };
+    const twice = { from: 'programme', columns: [{ from: 'start', format: day }, { from: 'start', format: time }] };
+    const by = cols({ columns: ['start', 'start'], stored: twice, wasBound: true, picked: { 1: { ...time, locale: 'fi-FI' } } });
+    assert.deepEqual(by.map((r) => [r.format, r.sets]), [[day, false], [{ ...time, locale: 'fi-FI' }, true]]);
+    assert.deepEqual(set(by), { 1: { ...time, locale: 'fi-FI' } });
   });
 
   test('a number column starts with room for every row\'s decimals', () => {
-    const { value } = cols({ columns: ['n'], sample: { programme: [{ n: 12 }, { n: 7.25 }, { n: 3.5 }] } }).get('n');
+    const { value } = cols({ columns: ['n'], sample: { programme: [{ n: 12 }, { n: 7.25 }, { n: 3.5 }] } })[0];
     assert.equal(formats.formatChoices({ value, current: undefined, saved: undefined, locale: 'en-GB', zone: ZONE })[0].format.decimals, 2);
   });
 
   test('a column one shown record of which is no time is offered nothing: it would hold the list', () => {
     const late = [...programme, { id: 3, start: 'TBD', title: 'Film' }];
-    assert.equal(cols({ sample: { programme: late } }).get('start').offered, false);
+    assert.equal(cols({ sample: { programme: late } })[0].offered, false);
     const stored = { from: 'programme', id: 'id', where: { path: 'title', equals: 'News' }, columns: [{ from: 'start' }] };
-    assert.equal(cols({ sample: { programme: late }, stored, wasBound: true }).get('start').offered, true, 'the filter leaves it out');
+    assert.equal(cols({ sample: { programme: late }, stored, wasBound: true })[0].offered, true, 'the filter leaves it out');
     const titles = { from: 'programme', id: 'id', limit: 1, columns: [{ from: 'title' }] };
-    assert.equal(cols({ sample: { programme: late }, stored: titles, wasBound: true }).get('start').offered, false, 'the limit may show it at the next read');
+    assert.equal(cols({ sample: { programme: late }, stored: titles, wasBound: true })[0].offered, false, 'the limit may show it at the next read');
     const gaps = { from: 'programme', columns: [{ from: 'start', fallback: '-' }] };
-    assert.equal(cols({ sample: { programme: [...programme, { id: 3, start: null }] }, stored: gaps, wasBound: true }).get('start').offered, true, 'its fallback covers a missing time');
-    for (const sample of [{ programme: [] }, {}, { programme: 'x' }]) assert.equal(cols({ sample }).get('start').offered, false);
+    assert.equal(cols({ sample: { programme: [...programme, { id: 3, start: null }] }, stored: gaps, wasBound: true })[0].offered, true, 'its fallback covers a missing time');
+    for (const sample of [{ programme: [] }, {}, { programme: 'x' }]) assert.equal(cols({ sample })[0].offered, false);
   });
 
   test('the plan formats the column, and its filter, sort, limit and the other columns stay', () => {
@@ -279,8 +288,9 @@ describe('the columns of a list', () => {
     assert.deepEqual(plan(list, {}).mapping.outputs.programme, list);
     const twice = { ...list, columns: [{ from: 'start', format: time }, { from: 'start', format: { ...time, show: 'date' } }] };
     assert.deepEqual(plan(twice, {}).mapping.outputs.programme, twice, 'one key read twice keeps both formats');
-    assert.deepEqual(plan(list, { f0: { start: time } }).mapping.outputs.programme, { ...list, columns: [{ from: 'start', fallback: '-', format: time }, { from: 'title' }] });
-    const fresh = plan(undefined, { f0: formats.formatsSet(cols()) });
+    assert.deepEqual(plan(twice, { f0: { 1: null } }).mapping.outputs.programme.columns, [twice.columns[0], { from: 'start' }], 'and a pick changes one');
+    assert.deepEqual(plan(list, { f0: { 0: time } }).mapping.outputs.programme, { ...list, columns: [{ from: 'start', fallback: '-', format: time }, { from: 'title' }] });
+    const fresh = plan(undefined, { f0: set(cols()) });
     const { writes } = mapping.projectSource({
       sourceId: 'e1',
       payload: { programme },

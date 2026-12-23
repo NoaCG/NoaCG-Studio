@@ -254,8 +254,8 @@ function CueConnectReview({
   const [columns, setColumns] = useState<Record<string, string[]>>({});
   /** A value's format as the operator picked it (null: as sent), by the value's leaf. */
   const [formats, setFormats] = useState<Record<string, RecipeFormat | null>>({});
-  /** The same for the columns of a list, by field and column key. */
-  const [columnFormats, setColumnFormats] = useState<Record<string, Record<string, RecipeFormat | null>>>({});
+  /** The same for the columns of a list, by field and the column's place. */
+  const [columnFormats, setColumnFormats] = useState<Record<string, Record<number, RecipeFormat | null>>>({});
   const [read, setRead] = useState<ConnectRead | null>(null);
   const [reading, setReading] = useState(false);
   const [firstTab, setFirstTab] = useState(false);
@@ -390,7 +390,7 @@ function CueConnectReview({
     zone: localTimeZone(),
   });
   /** A list field's columns, as the review leaves them. */
-  const listed = new Map<string, { list: JsonCollection; columns: string[]; formats: Map<string, ReviewedFormat> }>();
+  const listed = new Map<string, { list: JsonCollection; columns: string[]; formats: ReviewedFormat[] }>();
   for (const row of offers ? mapping : []) {
     const path = chosen(row);
     const list = adapters[row.fieldId] && row.status !== 'refused' ? offers!.collections.find((c) => c.path === path) : undefined;
@@ -398,7 +398,7 @@ function CueConnectReview({
     const kept = outputAt(savedOutputs, path);
     const picked = columnsFor(list, adapters[row.fieldId], columns[row.fieldId], kept);
     const wasBound = sourcePaths(show.bindings, id).some((p) => p.path === path);
-    const formats = shaped ? new Map() : reviewColumns({ columns: picked, from: list.from, stored: storedList(list, kept), wasBound, sample: reviewed!.sample, picked: columnFormats[row.fieldId], zone: localTimeZone() });
+    const formats = shaped ? [] : reviewColumns({ columns: picked, from: list.from, stored: storedList(list, kept), wasBound, sample: reviewed!.sample, picked: columnFormats[row.fieldId], zone: localTimeZone() });
     listed.set(row.fieldId, { list, columns: picked, formats });
   }
   const planInput: Parameters<typeof connectorPlan>[0] | null = json
@@ -412,7 +412,7 @@ function CueConnectReview({
         adapters,
         columns,
         formats: formatsSet(formatted),
-        columnFormats: Object.fromEntries([...listed].map(([fieldId, l]) => [fieldId, formatsSet(l.formats)])),
+        columnFormats: Object.fromEntries([...listed].map(([fieldId, l]) => [fieldId, formatsSet(l.formats.entries())])),
         ...readSet,
       }
     : null;
@@ -437,7 +437,7 @@ function CueConnectReview({
   const airsAtNextRead = Boolean(plan && !('error' in plan) && plan.source.config.read);
   /** The other graphics showing a value whose format this review changes. */
   const alsoChanges = (fieldId: string, path: string | null): string[] =>
-    path !== null && [formatted.get(leafOf(path)), ...(listed.get(fieldId)?.formats.values() ?? [])].some((f) => f?.sets) && changesOutput(path) ? [...new Set(sourcePaths(show.bindings, id).filter((p) => p.path === path && p.graphic !== poolGraphic.name).map((p) => p.graphic))] : [];
+    path !== null && [formatted.get(leafOf(path)), ...(listed.get(fieldId)?.formats ?? [])].some((f) => f?.sets) && changesOutput(path) ? [...new Set(sourcePaths(show.bindings, id).filter((p) => p.path === path && p.graphic !== poolGraphic.name).map((p) => p.graphic))] : [];
   const writes = (path: string): string | null =>
     projection ? (projection.writes[path] ?? null) : pathValue(connectedFields(proposed, path, drawn), sample.get(path) ?? '');
   /** Whether the read says anything for a path: a connector's whole sample, else its offered values. */
@@ -1031,8 +1031,12 @@ function CueConnectReview({
                         keys={list.list.keys}
                         picked={list.columns}
                         formats={list.formats}
-                        onPick={(next) => setColumns((c) => ({ ...c, [row.fieldId]: next }))}
-                        onFormat={(key, format) => setColumnFormats((f) => ({ ...f, [row.fieldId]: { ...f[row.fieldId], [key]: format } }))}
+                        onPick={(next, at) => {
+                          setColumns((c) => ({ ...c, [row.fieldId]: next }));
+                          // A format picked for one key means nothing for another.
+                          setColumnFormats((f) => ({ ...f, [row.fieldId]: Object.fromEntries(Object.entries(f[row.fieldId] ?? {}).filter(([i]) => Number(i) !== at)) }));
+                        }}
+                        onFormat={(at, format) => setColumnFormats((f) => ({ ...f, [row.fieldId]: { ...f[row.fieldId], [at]: format } }))}
                       />
                     </td>
                   </tr>
@@ -1176,21 +1180,21 @@ function ConnectorColumns({
   /** The records' keys a column can read. */
   keys: string[];
   picked: string[];
-  /** How each column is written, by its key. */
-  formats: Map<string, ReviewedFormat>;
-  onPick: (columns: string[]) => void;
-  onFormat: (key: string, format: RecipeFormat | null) => void;
+  /** How each column is written, in the same order. */
+  formats: ReviewedFormat[];
+  onPick: (columns: string[], at: number) => void;
+  onFormat: (at: number, format: RecipeFormat | null) => void;
 }) {
   return (
     <span className="pd-connect-columns" data-testid={`cue-connect-columns-${fieldId}`}>
       {picked.map((key, i) => {
-        const written = formats.get(key);
+        const written: ReviewedFormat | undefined = formats[i];
         return (
           <Fragment key={i}>
             <select
               value={key}
               aria-label={`Column ${i + 1}`}
-              onChange={(e) => onPick(picked.map((k, j) => (j === i ? e.target.value : k)))}
+              onChange={(e) => onPick(picked.map((k, j) => (j === i ? e.target.value : k)), i)}
               data-testid={`cue-connect-column-${fieldId}-${i}`}
             >
               {keys.map((k) => (
@@ -1200,7 +1204,7 @@ function ConnectorColumns({
               ))}
             </select>
             {written?.offered && (
-              <ValueFormat fieldId={`${fieldId}-${i}`} label={`${label} column ${i + 1}`} value={written.value} format={written.format} saved={written.saved} onPick={(format) => onFormat(key, format)} />
+              <ValueFormat fieldId={`${fieldId}-${i}`} label={`${label} column ${i + 1}`} value={written.value} format={written.format} saved={written.saved} onPick={(format) => onFormat(i, format)} />
             )}
           </Fragment>
         );

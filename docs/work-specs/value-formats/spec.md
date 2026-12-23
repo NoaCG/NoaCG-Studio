@@ -47,7 +47,7 @@ An operator who connects a field to a JSON source cannot say how a number or a t
   offered while others are tried.
 - **R6. What is offered.** A format is offered for a finite JSON number or a time with its zone
   and nothing else; text that looks like a number stays text. A list's column follows the same
-  rules by its key: offered when every record the list can show, its limit aside, holds one kind of
+  rules, each in its own place (one key can be read twice, as a date and as a time): offered when every record the list can show, its limit aside, holds one kind of
   value there (one that does not fit holds the whole list), and started when the list did not read it before. A
   bracket (`config.adapter`) has no recipe outputs, so nothing is offered while one is on.
 - **R7. Same words before and after.** The review's PREVIEW is the shared evaluator's own output,

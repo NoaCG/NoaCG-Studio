@@ -13,6 +13,7 @@ import type { FieldDescriptor } from '../model/fieldModel.ts';
 import type { SpxTemplate } from '../model/types.ts';
 import { typedPublishedFields } from '../model/ografTyped.ts';
 import { fieldDescriptors } from './controlModel.ts';
+import { storedColumn } from './connectorReview.ts';
 import { atPath } from './externalSource.ts';
 import { startTimeField } from './liveDock.ts';
 import { connectedFields, formatKind, formattedText, formatters, MAX_DECIMALS, recipeItems, usableFormat } from './sourceMapping.ts';
@@ -172,7 +173,7 @@ export function reviewFormats(o: {
 }
 
 /**
- * The columns a list field reads, by their key: the same rules for each. A column is offered formats
+ * The columns a list field reads, in their places: the same rules for each. A column is offered formats
  * when it holds one kind of value in every record the list can show (its limit aside, as the next
  * read may show another), since one record that does not fit holds the whole list; it starts formatted only when the list did not read it before.
  */
@@ -185,28 +186,26 @@ export function reviewColumns(o: {
   /** Something in the production was connected to the list before this review. */
   wasBound: boolean;
   sample: unknown;
-  /** The operator's picks, by column key. */
-  picked: Record<string, RecipeFormat | null> | undefined;
+  /** The operator's picks, by the column's place. */
+  picked: Record<number, RecipeFormat | null> | undefined;
   zone: string;
-}): Map<string, ReviewedFormat> {
+}): ReviewedFormat[] {
   const read = recipeItems(o.stored ? { ...o.stored, limit: undefined } : { from: o.from, columns: [] }, atPath(o.sample as JsonValue, o.from) ?? null);
   const items = 'items' in read ? read.items : [];
-  return new Map(
-    [...new Set(o.columns)].map((key) => {
-      const stored = o.stored?.columns.find((c) => c.from === key);
-      // What a fallback writes for a value that is not there fits any format.
-      const values = items.map((item) => atPath(item, key)).filter((v) => stored?.fallback === undefined || (v !== undefined && v !== null));
-      // The value with the most decimals stands for the column, so a format starts with room for them all.
-      const value = values.every((v) => formatKind(v) === formatKind(values[0])) ? values.reduce((a, b) => (decimalsOf(b) > decimalsOf(a) ? b : a), values[0]) : undefined;
-      // A list always shows its text. One read before without a mapping goes on as sent.
-      const wasBound = o.wasBound && (stored !== undefined || !o.stored);
-      return [key, { ...reviewFormat({ value, stored, wasBound, joins: false, readers: [], picked: o.picked && own(o.picked, key), zone: o.zone }), value, saved: stored?.format }];
-    }),
-  );
+  return o.columns.map((key, at) => {
+    const stored = storedColumn(o.stored, key, at);
+    // What a fallback writes for a value that is not there fits any format.
+    const values = items.map((item) => atPath(item, key)).filter((v) => stored?.fallback === undefined || (v !== undefined && v !== null));
+    // The value with the most decimals stands for the column, so a format starts with room for them all.
+    const value = values.every((v) => formatKind(v) === formatKind(values[0])) ? values.reduce((a, b) => (decimalsOf(b) > decimalsOf(a) ? b : a), values[0]) : undefined;
+    // A list always shows its text. One read before without a mapping goes on as sent.
+    const wasBound = o.wasBound && (stored !== undefined || !o.stored);
+    return { ...reviewFormat({ value, stored, wasBound, joins: false, readers: [], picked: o.picked?.[at], zone: o.zone }), value, saved: stored?.format };
+  });
 }
 
 /** The formats a review sets, as the plan takes them (null: as sent). */
-export const formatsSet = (reviewed: Map<string, ReviewedFormat>): Record<string, RecipeFormat | null> =>
+export const formatsSet = (reviewed: Iterable<[string | number, ReviewedFormat]>): Record<string, RecipeFormat | null> =>
   Object.fromEntries([...reviewed].filter(([, r]) => r.sets).map(([key, r]) => [key, r.format ?? null]));
 
 /** A leaf's own entry: `constructor` is a leaf, never what every object inherits. */
