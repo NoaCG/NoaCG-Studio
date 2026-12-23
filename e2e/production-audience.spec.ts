@@ -3420,8 +3420,9 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await trains.fill('Why are the trains late?');
   await trains.blur();
   await expect.poll(async () => (await ben()).sees).toEqual(['Why are the trains late?', 'What about schools?']);
+  // Closing the tab with the box still held saves it too.
   await trains.fill('Why are trains late?');
-  await trains.blur();
+  await ws.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await expect.poll(async () => (await ben()).sees).toEqual(['Why are trains late?', 'What about schools?']);
 
   // One upvote per phone per question, and the result follows the upvotes.
@@ -3454,6 +3455,13 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   // The board airs the approved questions, most upvoted first.
   await panel.getByTestId('qa-board-stage').click();
   await expect(note).toContainText('holds 2 questions');
+  // A question reworded in Messages is reworded on the board's cue.
+  await trains.fill('Why are all trains late?');
+  await trains.blur();
+  await expect.poll(held).toContain('"Why are all trains late?"');
+  await trains.fill('Why are trains late?');
+  await trains.blur();
+  await expect.poll(held).not.toContain('all trains');
   await settleDurableWrites(ws);
   await page.locator('.pd-cue').filter({ hasText: 'Top questions' }).click();
   await page.getByTestId('verb-take').click();
