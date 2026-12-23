@@ -34,6 +34,21 @@ followed first, and dot folders such as `.claude` do not count as inside. Everyt
 question, `noacg save` and `noacg pack` too, because they can send work to a library. While a graphic
 is made, the person at the computer answers in the window. In the later steps the test answers.
 
+## The window's own parts
+
+Phase 3 builds the window on the parts above. These have no interface either.
+
+| File | What it does |
+| --- | --- |
+| `src/projects.mjs` | The projects on disk: ordinary folders with graphics. What Creator remembers is kept elsewhere |
+| `src/history.mjs` | Undo and redo of a whole project, large media included, also after a restart |
+
+Everything that changes a project goes through `history.turn()`. An agent's message and the `noacg
+validate` after it are one turn, so they are one step. A change by another program becomes a step of
+its own, and an undo that meets one keeps it and stops, so that the window can tell the person first.
+What another program changes during an agent's turn cannot be told apart from the agent's work.
+`.git` is left alone. The newest 200 steps are kept.
+
 ## Traps
 
 - Without a mode, both adapters start in one that approves by itself. The session sets the asking
