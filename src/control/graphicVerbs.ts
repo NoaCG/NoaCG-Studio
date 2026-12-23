@@ -58,7 +58,7 @@ import type { BoundPress } from './productionDataSession';
 import type { createSendDebts } from './failedSends';
 import { ALL_OUT_CONFIRM_MS, allOutTargets } from './allOut.ts';
 import { createAirCorrections } from './airCorrections.ts';
-import { askedLook, IDENTITY, type AppliedAppearance, type PlaceHint } from './cueAdjust.ts';
+import { askedPlace, effectiveAdjust, IDENTITY, styleKey, type AppliedAppearance, type PlaceHint } from './cueAdjust.ts';
 import { createLivePress } from './livePress.ts';
 import { moveLiveCue } from './airState.ts';
 import { mintOid, oidOf } from './commandRoads.ts';
@@ -399,8 +399,10 @@ const figuresOf = (msg: { t: string }): Record<string, string> | undefined => {
 };
 
 /** THE PARTS OF A CUE A CORRECTION IS HELD BY (./airCorrections.ts, #3998), beside its own fields:
- *  each typed OGraf value, under its schema, and its place, size and style as one. */
-const LOOK = '#look';
+ *  each typed OGraf value, under its schema, its place and size as one, and its style. */
+const PLACE = '#place';
+const STYLE = '#style';
+const looksParts = (a: AppliedAppearance | undefined): Record<string, string> => ({ [PLACE]: askedPlace(a), [STYLE]: styleKey(a) });
 const typedKey = (schema: string, field: string) => `#typed ${schema} ${field}`;
 /** The typed field a part names, or null for another part. */
 const typedFieldOf = (key: string) => (key.startsWith('#typed ') ? key.slice(key.indexOf(' ', 7) + 1) : null);
@@ -414,7 +416,7 @@ const typedPart = (typed: TypedValues | null, key: string): string | undefined =
 const partsOf = (msg: { t: string }): Record<string, string> => {
   const m = msg as { t: string; typed?: unknown; appearance?: AppliedAppearance };
   const update = m.t === 'update';
-  return { ...figuresOf(msg), ...(update && m.typed ? typedParts(typedValuesOf(m.typed)) : {}), ...(update && m.appearance ? { [LOOK]: askedLook(m.appearance) } : {}) };
+  return { ...figuresOf(msg), ...(update && m.typed ? typedParts(typedValuesOf(m.typed)) : {}), ...(update && m.appearance ? looksParts(m.appearance) : {}) };
 };
 
 /** The records `cuesEdited` compares: a cue's or a graphic's adjustments, a cue's values and typed data. */
@@ -427,14 +429,18 @@ function editedParts(before: EditedRundown, after: EditedRundown): { id: string;
   const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
   const was = new Map(before.cues.map((cue) => [cue.id, cue]));
   const adjusted = new Map(before.graphics.map((g) => [g.id, g.adjust]));
-  const moved = new Set(after.graphics.filter((g) => !same(g.adjust, adjusted.get(g.id))).map((g) => g.id));
+  const now = new Map(after.graphics.map((g) => [g.id, g.adjust]));
   return after.cues.flatMap((cue) => {
     const old = was.get(cue.id);
     if (!old) return [];
     const parts = { ...cue.values, ...typedParts(typedValuesOf(cue.typed)) };
     const oldParts: Record<string, string> = { ...old.values, ...typedParts(typedValuesOf(old.typed)) };
     const keys = [...new Set([...Object.keys(parts), ...Object.keys(oldParts)])].filter((key) => parts[key] !== oldParts[key]);
-    if (moved.has(cue.sourceId ?? '') || !same(cue.adjust, old.adjust)) keys.push(LOOK);
+    // What the cue itself comes to: a graphic's default it does not follow changes nothing on it.
+    const had = effectiveAdjust(adjusted.get(cue.sourceId ?? ''), old.adjust);
+    const has = effectiveAdjust(now.get(cue.sourceId ?? ''), cue.adjust);
+    if (!same([had.place, had.x, had.y, had.scale, had.anchor], [has.place, has.x, has.y, has.scale, has.anchor])) keys.push(PLACE);
+    if (!same([had.vars, had.font, had.keepStyle], [has.vars, has.font, has.keepStyle])) keys.push(STYLE);
     return keys.length > 0 ? [{ id: cue.id, keys }] : [];
   });
 }
@@ -496,7 +502,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     liveCue: (graphic) => session.air.get().liveCue[graphic],
     aired: (graphic, key) => {
       const air = session.air.get();
-      if (key === LOOK) return askedLook(air.looks?.[graphic]);
+      if (key === PLACE || key === STYLE) return looksParts(air.looks?.[graphic])[key];
       return typedFieldOf(key) === null ? air.aired[graphic]?.[key] : typedPart(air.typedAired?.[graphic] ?? null, key);
     },
     shown: (cueId, key) => {
@@ -504,9 +510,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const cue = p.cueById?.(cueId);
       if (!cue) return undefined;
       if (typedFieldOf(key) !== null) return typedPart(typedValuesOf(cue.typed), key);
-      if (key !== LOOK) return p.cueView(cue).values[key];
+      if (key !== PLACE && key !== STYLE) return p.cueView(cue).values[key];
       const graphic = p.graphicOf(cue);
-      return graphic && p.takeAppearanceOf ? askedLook(p.takeAppearanceOf(cue, graphic).appearance) : undefined;
+      return graphic && p.takeAppearanceOf ? looksParts(p.takeAppearanceOf(cue, graphic).appearance)[key] : undefined;
     },
     saved: (cueId) => page().savedValues?.(cueId),
     now: io.now,
@@ -526,8 +532,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const held = corrections.held(graphic, cue.id);
     const parts = Object.entries(cuesOwn(graphic, cue.id, held.kept));
     const typed = parts.filter(([key]) => typedFieldOf(key) !== null);
-    const values = Object.fromEntries(parts.filter(([key]) => key !== LOOK && typedFieldOf(key) === null));
+    const values = Object.fromEntries(parts.filter(([key]) => key !== PLACE && key !== STYLE && typedFieldOf(key) === null));
     const airs = session.air.get().looks?.[graphic] ?? IDENTITY;
+    const looked = PLACE in held.kept || STYLE in held.kept;
     return {
       values,
       /** This page's envelope, with the kept values over its own. */
@@ -547,20 +554,26 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
        *  look on air has that place, and with another, `place` asks an output to work it out (only
        *  a Take can). Null: this page's stands, and its own hint. */
       look: (own: AppliedAppearance | undefined, sends: { data: Record<string, string>; typed?: TypedValues }): { appearance: AppliedAppearance; place?: PlaceHint } | null => {
-        const corrected = LOOK in held.kept;
-        if (!corrected && parts.length === 0) return null;
+        if (parts.length === 0 || (!own && !looked)) return null;
         const air = session.air.get();
         const now = air.aired[graphic] ?? {};
         const asAired = sends.typed
           ? canonicalJson(sends.typed.values) === canonicalJson(air.typedAired?.[graphic]?.values ?? null)
           : Object.keys(sends.data).every((key) => sends.data[key] === now[key]);
-        const appearance = corrected || (asAired && askedLook(airs) === askedLook(own)) ? airs : own;
-        if (!appearance) return null;
-        const { design: _design, ...hint } = appearance.from ?? {};
-        return { appearance, ...(appearance.from && !(asAired && appearance === airs) ? { place: hint as PlaceHint } : {}) };
+        const { vars, fonts } = (STYLE in held.kept ? airs : own) ?? IDENTITY;
+        const style = { ...(vars ? { vars } : {}), ...(fonts ? { fonts } : {}) };
+        // Nothing the box is measured with changes, so the place on air is exact.
+        const boxAsAired = asAired && styleKey({ v: 1, ...style }) === styleKey(airs);
+        const placed = PLACE in held.kept || (boxAsAired && askedPlace(airs) === askedPlace(own)) ? airs : own;
+        const { frame, from } = placed ?? IDENTITY;
+        const { design: _design, ...hint } = from ?? {};
+        return {
+          appearance: { v: 1, ...(frame ? { frame } : {}), ...style, ...(from ? { from } : {}) },
+          ...(from && !(boxAsAired && placed === airs) ? { place: hint as PlaceHint } : {}),
+        };
       },
       note: (native: boolean): string | null =>
-        (native ? Object.keys(values).length : typed.length) > 0 || LOOK in held.kept ? correctionKeptNote(graphic) : held.lapsed ? correctionReplacedNote(graphic) : null,
+        (native ? Object.keys(values).length : typed.length) > 0 || looked ? correctionKeptNote(graphic) : held.lapsed ? correctionReplacedNote(graphic) : null,
     };
   };
   /** A figure another page moved by itself (a ± press): an update with only part of the cue's own
@@ -1737,7 +1750,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const { id, keys } of editedParts(before, after)) corrections.edited(id, keys);
   };
   const looksEdited: GraphicVerbs['looksEdited'] = (cues) => {
-    for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [LOOK]);
+    for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
   return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out, cuesRead: corrections.read, cuesEdited, looksEdited };

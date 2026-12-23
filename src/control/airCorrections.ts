@@ -5,7 +5,7 @@
 // the two this page's cue still holds older text, and an Update, a Re-take or a Snap sends the cue's
 // whole value set. So a field another page moved on air is HELD: they send it as it is on air
 // (#3998). A field is any part of a cue this page can compare as text: its values, each of its typed
-// OGraf values, and its place, size and style as one (./graphicVerbs.ts names them).
+// OGraf values, its place and size as one, and its style (./graphicVerbs.ts names them).
 //
 // What is not another page's correction:
 // - a field typed here and not sent yet: it is this page's own edit;
@@ -162,9 +162,12 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     },
     sent: (graphic, cueId, figures, moved = {}) => {
       const hold = standing(graphic);
-      // Another cue goes on the layer: what the last one was corrected to is over.
-      if (hold && hold.cue !== cueId) holds.delete(graphic);
       const undo: (() => void)[] = [];
+      // Another cue goes on the layer: what the last one was corrected to is over, once it is up.
+      if (hold && hold.cue !== cueId) {
+        holds.delete(graphic);
+        undo.push(() => void (holds.has(graphic) || holds.set(graphic, hold)));
+      }
       for (const [key, raw] of Object.entries(figures)) {
         const figure = String(raw);
         const field = at(cueId, key);
@@ -179,7 +182,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         typed.delete(field);
         notLanded.delete(field);
         if (figure === aired) continue;
-        hold?.fields.delete(key);
+        if (held) hold!.fields.delete(key);
         undo.push(() => {
           if (own) {
             if (!typed.has(field)) typed.set(field, figure);

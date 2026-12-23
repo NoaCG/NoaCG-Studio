@@ -3299,7 +3299,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   );
   const lookWrite = (result: { shows: Show[]; error: string | null }) => {
     setShows(result.shows);
-    verbs.looksEdited(cues);
+    if (!result.error) verbs.looksEdited(cues);
     if (result.error) setNote(result.error);
   };
   const sendLookToAir = async () => {

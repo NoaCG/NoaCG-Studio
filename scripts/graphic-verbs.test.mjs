@@ -4661,11 +4661,17 @@ test('a place, size or style another page just corrected stays on air, until it 
   const edited = looked();
   edited.look = mine;
   const cue = (adjust) => ({ cues: [{ ...edited.cue, adjust }], graphics: [] });
-  edited.verbs.cuesEdited(cue(undefined), cue({ x: 30 }));
+  edited.verbs.cuesEdited(cue(undefined), cue({ v: 1, x: 30 }));
   assert.deepEqual((await pressSent(edited, () => edited.verbs.take(edited.cue))).appearance, mine);
+  // A style changed here leaves the place another page corrected, and a graphic's default its own cues do not follow.
   const styled = looked();
+  styled.look = { v: 1, vars: { accent: '#f00' } };
   styled.verbs.looksEdited([styled.cue]);
-  assert.deepEqual((await pressSent(styled, () => styled.update())).appearance, { v: 1 });
+  assert.deepEqual((await pressSent(styled, () => styled.update())).appearance, { ...theirs, vars: { accent: '#f00' } });
+  const exception = looked();
+  const record = (x) => ({ cues: [{ ...exception.cue, adjust: { v: 1, x: 5 } }], graphics: [{ id: 'g-Strap', adjust: { v: 1, x } }] });
+  exception.verbs.cuesEdited(record(1), record(2));
+  assert.deepEqual((await pressSent(exception, () => exception.update())).appearance, theirs);
 });
 
 test('a preset placed against text this page does not hold yet goes as it is on air (#3998)', async () => {
@@ -4692,7 +4698,7 @@ test('a preset placed against text this page does not hold yet goes as it is on 
   const moved = correctedRig();
   moved.page.takeAppearanceOf = () => ({ appearance: at(5, { place: 'bottom' }) });
   moved.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'A much longer name', f1: 'Host' }, appearance: at(-40) } }]);
-  moved.verbs.looksEdited([moved.cue]);
+  moved.verbs.cuesEdited({ cues: [moved.cue], graphics: [] }, { cues: [{ ...moved.cue, adjust: { v: 1, place: 'bc' } }], graphics: [] });
   assert.deepEqual((await pressSent(moved, () => moved.verbs.take(moved.cue))).place, { ...from, place: 'bottom' });
   const updated = correctedRig();
   updated.page.takeAppearanceOf = () => ({ appearance: at(5) });

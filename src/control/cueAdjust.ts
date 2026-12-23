@@ -453,14 +453,16 @@ export function appearanceEquals(a: AppliedAppearance | null | undefined, b: App
   return (['dx', 'dy', 's', 'ox', 'oy'] as const).every((k) => r2(fa[k]) === r2(fb[k]));
 }
 
-/** What an appearance asks for, as one text to compare between pages: its preset and size where the
- *  graphic's box decides the place (each page measures its own box), else its move, and its style. */
-export function askedLook(a: AppliedAppearance | null | undefined): string {
-  const { design: _design, ...from } = a?.from ?? {};
+/** The place and size an appearance asks for, as one text to compare between pages: its preset and
+ *  size where the graphic's box decides the place (each page measures its own box), else its move.
+ *  Member by member, since the command log does not keep the order they were written in. */
+export function askedPlace(a: AppliedAppearance | null | undefined): string {
+  const from = a?.from;
+  if (from) return JSON.stringify([from.place ?? null, from.x ?? 0, from.y ?? 0, from.scale ?? 1, from.anchor ?? null, from.frame.width, from.frame.height, from.stage.width, from.stage.height]);
   const f = a?.frame;
+  if (!f || (!f.dx && !f.dy && f.s === 1)) return '';
   // At full size the point it scales about moves nothing.
-  const move = f && (f.dx || f.dy || f.s !== 1) && [r2(f.dx), r2(f.dy), f.s, ...(f.s === 1 ? [] : [r2(f.ox), r2(f.oy)])];
-  return JSON.stringify([a?.from ? from : (move || null), styleKey(a)]);
+  return JSON.stringify([r2(f.dx), r2(f.dy), f.s, ...(f.s === 1 ? [] : [r2(f.ox), r2(f.oy)])]);
 }
 
 /** Whether two appearances put a graphic at the same place and size, resolved from the same thing. */
