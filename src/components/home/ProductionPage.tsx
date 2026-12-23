@@ -149,7 +149,7 @@ import type { OgrafStepsView } from './OgrafSteps';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
 import { createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
 import { createPublishedSchemas } from '../../control/publishedSchemas';
-import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
+import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
 import { collectionEntities, readCollectionRecipe, selectionCheck, selectionGate } from '../../control/sourceMapping';
@@ -2212,11 +2212,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // control/productionDataSession.ts, which says the rules. The page hands it the browser doors,
   // enters the mode the show is in, and reads the part. The DISPATCH sits further down, beside
   // `runVerb`, the sender it is handed.
+  const startsFrom = useRef<JsonObject | undefined>(undefined);
+  startsFrom.current = hostedSlug ? undefined : show?.data;
+  /** The seed this page holds as its live tree, until somebody changes a value. */
+  const seedTree = useRef<JsonObject | null>(null);
   const dataSession = useMemo(
     () =>
       createProductionDataSession(session, {
         backendConfigured,
-        loadLiveData,
+        // A production this browser has not run yet starts from its own seed, so shared values that
+        // came with it (a delivery, a copy) are there without Reset. Unpublished only: published, the
+        // server's tree is the authority.
+        loadLiveData: (showId) => {
+          const tree = loadLiveData(showId, startsFrom.current);
+          seedTree.current = tree === startsFrom.current ? tree : null;
+          return tree;
+        },
+        startsFrom: (tree) => tree === seedTree.current,
         saveLiveData,
         productionDataKey,
         fetchProductionData,
@@ -2238,7 +2250,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       }),
     [session, backendConfigured],
   );
-  useEffect(() => dataSession.published(hostedSlug), [dataSession, hostedSlug]);
+  // Entered again when the production arrives (a link opened before this browser had pulled it): the
+  // seed was not there to start from until now.
+  const canStart = hostedSlug !== null || !!show;
+  useEffect(() => dataSession.published(hostedSlug), [dataSession, hostedSlug, canStart]);
   const { liveData, dataKey, treeRead, unsent: pressesUnsent, optimistic: treeOptimistic } = useStorePart(session.data);
   /** A Take sent until it lands has been out past the old 4 s window (#2655 R6). */
   const stillSending = useSyncExternalStore(subscribeStillSending, stillSendingCount) > 0;
@@ -3701,7 +3716,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       {
         typedAired,
         unpublished: !published,
-        readable: !published || (treeRead && !treeOptimistic),
+        readable: published ? treeRead && !treeOptimistic : liveData !== seedTree.current,
         // The values alone (`published: false`): the outputs are asked only when something moved.
         decide: (graphic, aired) =>
           typedFollowMemo.current({ typed: aired }, { declared: declaredOf(graphic), bindings: bindings?.[graphic], tree: liveData, treeRead, published: false, presence: NO_PRESENCE, showId: id }),
@@ -3934,6 +3949,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return of;
       },
       // REHEARSAL ENDS AT THE FIRST PUBLISH: the live map and PROGRAM stay this page's.
+      onDataStarted: dataSession.startedWith,
       onFirstPublish: (rehearsed) => {
         applyProgram(clearAllCueBatches(rehearsed).flat());
         setLiveCue({});

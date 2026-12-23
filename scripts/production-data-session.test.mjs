@@ -118,6 +118,48 @@ function dispatchNow(t, b) {
   t.data.dispatch(resolveBindings(tree, b), tree, t.send);
 }
 
+test('unpublished: a seed nobody has changed yet is held and never sent; a change sends that change alone', () => {
+  const seed = { home: 3, away: 2 };
+  const t = setup({ local: { 'prod-1': seed } });
+  t.io.startsFrom = (tree) => tree === seed;
+  t.data.published(null);
+  const both = { bug: { f1: 'home', f2: 'away' } };
+  dispatchNow(t, both);
+  assert.equal(t.sent.length, 0, 'what is on an output keeps its picture');
+  t.data.setLiveData({ home: 4, away: 2 });
+  dispatchNow(t, both);
+  assert.deepEqual(t.sent, [{ label: 'Data', batches: [[{ graphic: 'bug', msg: { t: 'update', data: { f1: '4' } } }]] }]);
+
+  const reset = setup({ local: { 'prod-1': seed } });
+  reset.io.startsFrom = (tree) => tree === seed;
+  reset.data.published(null);
+  dispatchNow(reset, both);
+  reset.data.setLiveData({ ...seed });
+  dispatchNow(reset, both);
+  assert.deepEqual(reset.sent.map((s) => s.batches[0][0].msg.data), [{ f1: '3', f2: '2' }], 'Reset to seed sends them all');
+});
+
+test('the page\'s own first publish starts from the tree it sent; any other published start is empty', async () => {
+  const t = setup({ local: { 'prod-1': { home: 1 } } });
+  t.data.published(null);
+  t.data.startedWith('slug-a', { home: 1 });
+  t.data.published('slug-a');
+  const { liveData, dataKey, treeRead } = t.session.data.get();
+  assert.deepEqual([liveData, dataKey, treeRead], [{ home: 1 }, undefined, false], 'a Take before the read carries it');
+  dispatchNow(t, bindings);
+  assert.equal(t.sent.length, 0, 'the server has it, so nothing is dispatched');
+  t.answers.keys[0].resolve('key');
+  await flush();
+  t.answers.fetches[0].resolve({ data: { home: 2 }, bindings: {} });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { home: 2 }, 'the server\'s answer replaces it');
+  t.data.published('slug-a');
+  assert.deepEqual(t.session.data.get().liveData, {}, 'used once');
+  t.data.startedWith('slug-b', { home: 9 });
+  t.data.published('slug-c');
+  assert.deepEqual(t.session.data.get().liveData, {}, 'never for another address');
+});
+
 test('unpublished: the local tree seeds, its changes dispatch once each, and only the changes', () => {
   const t = setup({ local: { 'prod-1': { home: 1, away: 0 } } });
   t.data.published(null);

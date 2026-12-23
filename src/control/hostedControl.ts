@@ -625,6 +625,8 @@ export interface PublishedCapabilities {
   /** The OBS scenes the published row held before this publish, and the ones it holds now (none
    *  when the switch is off): which graphics joined a scene (obs-scenes #2489). */
   scenes?: { before: ObsScene[]; after: ObsScene[] };
+  /** The first publish only: the shared data the server's tree started with. */
+  startedData?: JsonObject;
 }
 
 /** Digests already computed, by library record, its save time and the graphic's layer: a record
@@ -808,7 +810,8 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
   // THE FIRST PUBLISH STARTS THE SERVER'S TREE from the one this browser ran unpublished, or from the
   // seed when nobody changed it (#4048): bound fields air what the page showed. Only a new row names
   // the column. A republish that did would put old values over the ones on air.
-  const firstRow = expected.exists ? published : { ...published, data: loadLiveData(show.id, show.data) };
+  const startedData = expected.exists ? undefined : loadLiveData(show.id, show.data);
+  const firstRow = startedData ? { ...published, data: startedData } : published;
   const error = await writeControlShow(sb, firstRow, expected);
   // AN INSTANCE THAT HAS NOT RUN 0058 (or 0097, for `sources`) MUST STILL BE ABLE TO PUBLISH. PostgREST refuses the WHOLE
   // upsert when one named column is not in its schema cache, so naming `profile` unconditionally
@@ -837,7 +840,8 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     if (retry) throw new Error(error.message);
   }
   notePublishedBoxes(show.id, version, output.cues);
-  return afterPublishWrite(sb, show, version, scenes);
+  const landed = await afterPublishWrite(sb, show, version, scenes);
+  return startedData ? { ...landed, startedData } : landed;
 }
 
 /** The publication as a press needs it, from small columns (G4 section 4): the stamp, the scenes

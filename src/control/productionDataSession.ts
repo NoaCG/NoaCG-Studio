@@ -90,6 +90,9 @@ export interface ProductionDataIo {
   /** False in a build with no backend: then no production has a key to read. */
   backendConfigured: boolean;
   loadLiveData: (productionId: string) => JsonObject;
+  /** Whether this tree is the one the production STARTS from, nobody having changed it yet: a Take
+   *  carries its values, and nothing already on an output is sent them. */
+  startsFrom?: (tree: JsonObject) => boolean;
   saveLiveData: (productionId: string, data: JsonObject) => void;
   /** The doors of control/productionDataApi.ts, as they are there. */
   productionDataKey: typeof productionDataKey;
@@ -119,6 +122,10 @@ export interface ProductionDataSession {
   /** Enter a mode: `slug` null is unpublished, a slug is published. Re-seeds the tree and the
    *  dispatch baseline, reads the key when published, and answers the stop of this mode. */
   published: (slug: string | null) => () => void;
+  /** This page's own first publish just started the server's tree with `tree`, under `slug`. That
+   *  mode then starts from it, so a Take pressed before the key and the tree have been read carries
+   *  the shared values rather than the cue's own text (#4048). Said before the mode is entered. */
+  startedWith: (slug: string, tree: JsonObject) => void;
   /** The owner editing the tree (the Data workspace): one call, one write. */
   setLiveData: (next: JsonObject) => void;
   /** An operator press moving a bound value by a RELATIVE operation (the ± stepper, an event's
@@ -157,6 +164,10 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   /** What was last put on the wire, per graphic per field: the dispatch's baseline. Nothing renders
    *  from it, so it is held here and not in the part. */
   let lastResolved: ResolvedValues = {};
+  /** The seed the baseline was taken from without sending it (`startsFrom`). */
+  let unsentSeed: JsonObject | null = null;
+  /** What this page's first publish started the server with (`startedWith`), until that mode. */
+  let started: { slug: string; tree: JsonObject } | null = null;
   /** Paths the published row refused as unbound, each until when it is left out of source writes:
    *  a field connected after publishing reaches the row at the next publish (C2 writes it at once),
    *  and a republish keeps the slug, so the memory lapses by itself rather than waiting for a mode
@@ -572,6 +583,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   });
 
   return {
+    startedWith: (at, tree) => {
+      started = { slug: at, tree };
+    },
     published: (next) => {
       if (!session.alive()) return () => {};
       mode += 1;
@@ -599,6 +613,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // resolved, nothing may dispatch the local tree to air. A published production opened cold
       // would otherwise spend a moment believing it was offline and push the last LOCAL tree.
       lastResolved = {};
+      unsentSeed = null;
       unbound = new Map();
       noted = new Set();
       if (heldEdits.length > 0) io.note('Production data not saved: the production changed before its data key was read.');
@@ -610,7 +625,10 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       heldNoted = false;
       // A published production that cannot read a key (no backend) keeps its Data local, so it starts
       // from the stored tree as an unpublished one does (#3238).
-      write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
+      // This page's own first publish is the one published start whose tree is known already.
+      const known = started?.slug === next ? started.tree : {};
+      started = null;
+      write(from, { liveData: local ? io.loadLiveData(id) : known, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
 
       // THE LIVE TREE, WRITTEN IN ANOTHER TAB. The Data workspace opens in its own browser tab, and
       // an unpublished production's tree lives in localStorage; this page is the one sender, so a
@@ -831,6 +849,14 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // would double every write. `undefined` = the key has not resolved yet, so we do not know
       // which world we are in and must not guess: guessing "offline" airs the stale local tree.
       if (dataKey !== null) return;
+      if (io.startsFrom?.(tree)) {
+        lastResolved = resolved;
+        unsentSeed = tree;
+        return;
+      }
+      // The same values written on purpose (Reset to seed) are sent, since the seed itself was not.
+      if (unsentSeed && JSON.stringify(tree) === JSON.stringify(unsentSeed)) lastResolved = {};
+      unsentSeed = null;
       const changes = diffResolved(lastResolved, resolved);
       const graphics = Object.keys(changes);
       if (graphics.length === 0) return;

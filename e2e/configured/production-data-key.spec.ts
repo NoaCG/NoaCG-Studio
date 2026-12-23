@@ -128,6 +128,8 @@ test('the first publish sends the shared values, a republish leaves the live one
     await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
   }, showId);
   await page.reload();
+  const preview = page.frameLocator('iframe[title="Cue preview"]');
+  await expect(preview.locator('#f0')).toHaveText('Seed name', { timeout: 15_000 });
   const row = () =>
     page.evaluate(async (id) => {
       const sb = (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!;
@@ -135,15 +137,15 @@ test('the first publish sends the shared values, a republish leaves the live one
       return data as { data: unknown; output_slug: string; published_ver: { n: number } } | null;
     }, showId);
 
-  // ── Unpublished: one value changed from the seed on the Data page, then the first publish. ──
+  // ── Unpublished, the page starts from the seed. One value changed on the Data page, with no
+  //    Reset to seed first, then the first publish: the untouched value goes too. ──
   const data = await openWorkspace(page, 'data');
   await data.getByTestId('data-advanced-toggle').click();
-  await data.getByTestId('data-reset').click();
   const name = data.getByTestId('data-value-guest.name');
   await name.fill('Typed name');
   await name.press('Tab');
   await data.close();
-  await expect(page.frameLocator('iframe[title="Cue preview"]').locator('#f0')).toHaveText('Typed name');
+  await expect(preview.locator('#f0')).toHaveText('Typed name');
   await publishProduction(page);
   await page.keyboard.press('Escape');
   const first = (await row())!;
@@ -152,7 +154,6 @@ test('the first publish sends the shared values, a republish leaves the live one
   // ── On air: the Take shows the shared values with nobody having changed one since. ──
   const output = await context.newPage();
   await output.goto(`/output?production=${encodeURIComponent(first.output_slug)}&debug=1`);
-  await expect(page.frameLocator('iframe[title="Cue preview"]').locator('#f0')).toHaveText('Typed name', { timeout: 15_000 });
   await page.getByTestId('verb-take').click();
   const graphic = output.frameLocator('iframe');
   await expect(graphic.locator('#f0')).toHaveText('Typed name', { timeout: 30_000 });

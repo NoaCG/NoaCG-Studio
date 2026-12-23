@@ -49,6 +49,7 @@ import type { SavedGraphic } from '../../model/packets';
 import { hasLiveData } from '../../control/liveData';
 import { claimJoinName, outputPageUrl, publishControlShow, PublishBehind, type CuePublished, type LiveCueMap, type PublishedCapabilities } from '../../control/hostedControl';
 import { fastEventGraphics } from '../../control/matchClockWire';
+import type { ProductionDataSession } from '../../control/productionDataSession';
 import { type CasparFacts } from './PlayoutPanel';
 import { copyLink } from './copyLink';
 import { flushTeamProduction, refreshTeams, teamSettleOwed } from '../../backend/teamProductions';
@@ -173,6 +174,8 @@ interface PublishActionsIo {
   liveCueRef: { readonly current: LiveCueMap };
   /** The first publish found graphics taken in rehearsal: the page takes them out of PROGRAM. */
   onFirstPublish: (rehearsed: string[]) => void;
+  /** The first publish started the server's shared data: the page's data session starts from it. */
+  onDataStarted: ProductionDataSession['startedWith'];
   /** A publish landed: the page takes the graphics it put in an OBS scene (obs-scenes #2489). */
   onPublished: (published: PublishedCapabilities) => void;
   prepareFlow: Pick<PrepareFlow, 'run'>;
@@ -188,7 +191,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
   const {
     show, setShows, setNote, backendConfigured, authStatus, needsSignIn, openSignIn, user, outputUrl, browserOutputUrl, bring,
     hostedSlug, slotReadable, outputSlot, onAirChanged, flushDraft, history, legacyCasparActivity, accountCaspar, publishedReaders,
-    setPublishedReaders, setPublishedStamp, fastEventGraphicsRef, liveCueRef, onFirstPublish, onPublished, prepareFlow,
+    setPublishedReaders, setPublishedStamp, fastEventGraphicsRef, liveCueRef, onFirstPublish, onDataStarted, onPublished, prepareFlow,
   } = io;
   /**
    * THE ACCOUNT GATE for the three verbs here that write hosted rows: publish, unpublish and
@@ -510,6 +513,8 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
       };
       const published = current ? await publishLatest() : null;
       if (published) {
+        // Before the page hears the slug, which is what enters the published mode.
+        if (published.startedData) onDataStarted(published.slug, published.startedData);
         setShowHostedSlug(show.id, published.slug);
         // The audience capabilities are minted by the database and read back, never chosen
         // here. A server without migration 0035 hands back nulls, which clears them — the

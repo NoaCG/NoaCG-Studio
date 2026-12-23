@@ -350,6 +350,7 @@ Nothing in Phase 1 touches the database.
 | Question | Answer |
 |---|---|
 | Survives refresh? | Seed always (show doc). Live tree yes - the local durable key, or the server row when published. |
+| Not started in this browser? | Unpublished, the page starts from the seed. |
 | Published for the first time? | The new server row starts from this browser's live tree, or from the seed where it has none. A republish never sends a tree. |
 | Unpublished? | Server row dies with the other capabilities, exactly as the data key does. Seed and local live tree survive. |
 | Duplicated? | Seed and bindings copy (they are show state). Live tree does not - a copy starts from its seed. |
