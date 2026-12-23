@@ -28,7 +28,7 @@ import { permits } from '../../../src/entitlements/permissions.js';
 
 /** Every part but the last is this large. */
 export const PART_BYTES = MAX_SAVE_BODY_BYTES;
-/** Files in one ask: more than any set holds that fits the storage in files worth sending apart. */
+/** Files in one ask. The command line asks for more in batches (cli/src/media.ts FILES_PER_ASK). */
 const MAX_FILES = 200;
 const PART_LIFE_MS = 24 * 60 * 60 * 1000;
 

@@ -12,6 +12,8 @@ export const MAX_SET_BYTES = 4_000_000;
 const MAX_INLINE_CHARS = 3_000_000;
 /** A file smaller than this stays in the record. */
 const WORTH_SENDING_BYTES = 64 * 1024;
+/** The media door takes at most this many files in one ask (api/_lib/me/media.ts MAX_FILES). */
+const FILES_PER_ASK = 200;
 
 type Doc = Record<string, unknown>;
 interface AssetNode {
@@ -80,6 +82,18 @@ async function steadily<T>(call: () => Promise<T>, log: (line: string) => void):
   }
 }
 
+/** The parts of one file that the account does not have yet. */
+async function sendFile(origin: string, key: string, data: string, file: MediaFile, missing: number[], partBytes: number, log: (line: string) => void): Promise<void> {
+  log(`Sending a file of ${(file.bytes / 1e6).toFixed(1)} MB in ${missing.length === 1 ? 'one part' : `${missing.length} parts`}…`);
+  const bytes = Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
+  let stored = false;
+  for (const part of missing) {
+    const from = part * partBytes;
+    stored = (await steadily(() => sendMediaPart(origin, key, file, part, bytes.subarray(from, from + partBytes)), log)).stored;
+  }
+  if (!stored) throw new Error('a file did not arrive whole. Run the same command again: it goes on where it stopped');
+}
+
 /**
  * The records with their large files sent to the account's storage and referred to. Null from a
  * deployment that has no door for them. Throws what the deployment refused with.
@@ -87,32 +101,28 @@ async function steadily<T>(call: () => Promise<T>, log: (line: string) => void):
 export async function sendLargeFiles(origin: string, key: string, docs: Doc[], log: (line: string) => void): Promise<Doc[] | null> {
   const large = new Map([...filesIn(docs)].filter(([, f]) => f.bytes >= WORTH_SENDING_BYTES));
   if (!large.size) return docs;
-  const files = [...large.values()];
-  let answer;
-  try {
-    answer = await steadily(() => askMedia(origin, key, files), log);
-  } catch (e) {
-    if (isRefusal(e) && e.failure.status === 404) return null;
-    throw e;
-  }
-  const reference = new Map(answer.files.map((f) => [f.file, f]));
-  for (const [data, file] of large) {
-    const missing = reference.get(file.file)?.missing ?? [];
-    if (!missing.length) continue;
-    log(`Sending a file of ${(file.bytes / 1e6).toFixed(1)} MB in ${missing.length === 1 ? 'one part' : `${missing.length} parts`}…`);
-    const bytes = Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
-    let stored = false;
-    for (const part of missing) {
-      const from = part * answer.partBytes;
-      stored = (await steadily(() => sendMediaPart(origin, key, file, part, bytes.subarray(from, from + answer.partBytes)), log)).stored;
+  const all = [...large];
+  const stored = new Map<string, string>();
+  // Each batch is stored before the next is asked for, so the door counts it against the storage.
+  for (let at = 0; at < all.length; at += FILES_PER_ASK) {
+    const batch = all.slice(at, at + FILES_PER_ASK);
+    let answer;
+    try {
+      answer = await steadily(() => askMedia(origin, key, batch.map(([, file]) => file)), log);
+    } catch (e) {
+      if (isRefusal(e) && e.failure.status === 404) return null;
+      throw e;
     }
-    if (!stored) throw new Error('a file did not arrive whole. Run the same command again: it goes on where it stopped');
+    const answered = new Map(answer.files.map((f) => [f.file, f]));
+    for (const [data, file] of batch) {
+      const one = answered.get(file.file);
+      if (one) stored.set(data, one.data);
+      if (one?.missing.length) await sendFile(origin, key, data, file, one.missing, answer.partBytes, log);
+    }
   }
   const copy = JSON.parse(JSON.stringify(docs)) as Doc[];
   for (const node of assetNodes(copy)) {
-    const file = large.get(node.data);
-    const stored = file && reference.get(file.file);
-    if (stored) node.data = stored.data;
+    node.data = stored.get(node.data) ?? node.data;
   }
   return copy;
 }

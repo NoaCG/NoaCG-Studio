@@ -1684,6 +1684,36 @@ test('large files go to the storage in parts, a busy or silent door is asked aga
   }
 });
 
+test('more large files than the door takes in one ask are asked for in batches', async () => {
+  const { sendLargeFiles } = await import('../dist/media.js');
+  const assets = Array.from({ length: 201 }, (_, i) => ({ path: `img/${i}.png`, data: `data:image/png;base64,${Buffer.alloc(64 * 1024, `n${i} `).toString('base64')}` }));
+  const asks = [];
+  const stored = new Set();
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const answer = (status, value) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    const query = new URL(req.url, 'http://x').searchParams;
+    if (query.has('part')) {
+      stored.add(query.get('file'));
+      return answer(200, { stored: true });
+    }
+    const { files } = JSON.parse(Buffer.concat(chunks));
+    asks.push([files.length, stored.size]);
+    if (files.length > 200) return answer(400, { error: { code: 'invalid', message: '`files` must list 1 to 200 files.' } });
+    return answer(200, { files: files.map(({ file }) => ({ file, data: `spx-storage:u/s256-${file}`, missing: [0] })), partBytes: 4_000_000 });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const docs = [{ template: { assets: assets.slice(0, 101) } }, { template: { assets: assets.slice(101) } }];
+    const sent = await sendLargeFiles(`http://127.0.0.1:${server.address().port}`, 'k', docs, () => undefined);
+    assert.deepEqual(asks, [[200, 0], [1, 200]], 'the first batch is stored before the second is asked for');
+    assert.deepEqual(sent.flatMap((d) => d.template.assets.map((a) => a.data)), assets.map((a) => `spx-storage:u/s256-${createHash('sha256').update(a.data).digest('hex')}`));
+  } finally {
+    server.close();
+  }
+});
+
 test('a rundown file carries shared data to save, sends the field ids it is checked against, and a package refuses it', async (t) => {
   const { savePackages, describeSave } = await import('../dist/commands/save.js');
   const { readRundown, refuseSharedData, describeRundown } = await import('../dist/rundown.js');
