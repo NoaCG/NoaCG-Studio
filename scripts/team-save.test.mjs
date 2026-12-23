@@ -499,7 +499,8 @@ function refreshHarness(env = {}) {
   };
   const sb = {
     from: (table) => ({
-      select: (cols) => table === 'teams' ? teamsQuery() : cols.includes('doc')
+      select: (cols) => table === 'teams' ? teamsQuery()
+        : table === 'documents' ? { in: async () => env.ownAnswer?.() ?? { data: [], error: null } } : cols.includes('doc')
         ? { in: (_col, ids) => { fetched.push(ids); const d = deferred(); docs.push(d); return d.promise; } }
         : { order: () => { if (!reads.headsHeld) return Promise.resolve({ data: heads, error: null }); const d = deferred(); headReads.push(d); return d.promise; } },
       insert: (row) => ({ select: () => ({ single: async () => ({ data: { id: row.id, team_id: row.team_id, updated_at: 'moved', updated_by: 'owner' }, error: null }) }) }),
@@ -518,7 +519,7 @@ function refreshHarness(env = {}) {
     './unitPatch': {},
     // Team designs (live-publishing G5) are not installed here: records are whole, as these tests pin.
     './teamDesigns': { forgetDesigns: () => {}, savesSplit: () => false, splitRecord: async () => null, resolveRecord: async (_id, doc) => doc },
-    '../model/shows': { deleteShow: () => {}, loadAllShows: () => env.shows ?? [], readablePersonalShowIds: () => env.personal ?? null },
+    '../model/shows': { deleteShow: () => {}, readablePersonalShowIds: () => env.personal ?? null },
     './sync': { libraryHasArrived: () => env.arrived ?? false },
     '../model/teamShows': {
       loadTeamShows: () => [...shows.values()],
@@ -657,12 +658,14 @@ test('a team production counts as deleted only when one read shows this account 
     'the read failed': { deletedAnswer: () => ({ data: null, error: { message: 'down' } }) },
     'an error beside rows': { deletedAnswer: () => ({ data: [row('team')], error: { message: 'cut short' } }) },
     'an answer without the productions': { deletedAnswer: () => ({ data: [{ id: 'team' }], error: null }) },
+    "the account's own library in the cloud has it": { ownAnswer: () => ({ data: [{ id: 'gone' }], error: null }) },
+    "the read of the account's own library failed": { ownAnswer: () => ({ data: null, error: { message: 'down' } }) },
     'the library on this browser has not arrived': { arrived: false },
     'the degraded storage fallback': { durable: false },
   })) assert.deepEqual((await ask(env)).ids, [], why);
 
-  // Live again in this account's own library: not even asked about.
-  const back = await ask({ shows: [{ id: 'gone' }, { id: 'there', deleted: true }] });
+  // In this account's own library here, live or a tombstone: not even asked about.
+  const back = await ask({ personal: ['gone'] });
   assert.deepEqual(back.ids, []);
   assert.deepEqual([...back.questions[0][2][1]], ['there', 'elsewhere']);
 

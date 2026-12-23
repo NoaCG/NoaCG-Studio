@@ -20,7 +20,7 @@
 
 import { getSupabase, hasSession, NO_SESSION } from './supabase';
 import { listMyTeamMembers, listMyTeams, type Team, type TeamMember } from './teams';
-import { deleteShow, loadAllShows, readablePersonalShowIds, separateMergedScenes, type Show } from '../model/shows';
+import { deleteShow, readablePersonalShowIds, separateMergedScenes, type Show } from '../model/shows';
 import {
   applyServerTeamShow,
   applyServerTeamShows,
@@ -346,28 +346,35 @@ const DELETED_ASK_MAX = 50;
  * lost membership look alike, and two reads can straddle a removal, so ONE statement answers both:
  * the teams this account is a member of, each with whichever of the asked productions it still has.
  * A team that is not in the answer (left, removed, deleted) proves nothing about its productions.
- * Nor is a production gone while this account's own library has it live under the same id (a copy
- * another device brought back after the move), or while that library cannot be read yet.
+ *
+ * A production the account's OWN library knows is left alone too, here or in the cloud, tombstone
+ * included. The account that moved it into the team keeps a tombstone, which a newer copy from
+ * another device can bring back to life under the same id. The tombstone's purge ends that, and the
+ * next read asks. The cloud is asked as well because this browser's copy may be evicted or behind.
  */
 async function deletedTeamProductions(asked: readonly { id: string; team: string }[]): Promise<string[]> {
   const owner = running;
   if (!owner || libraryInUse() !== owner.userId || !isDurableStoreActive() || !libraryHasArrived()) return [];
-  const personal = new Set(loadAllShows().filter((s) => !s.deleted).map((s) => s.id));
+  const personal = new Set(readablePersonalShowIds() ?? []);
   const ask = asked.filter((a) => !personal.has(a.id)).slice(0, DELETED_ASK_MAX);
   if (ask.length === 0) return [];
   const sb = await getSupabase();
   if (!sb || !(await hasSession(sb))) return [];
-  const { data, error } = await sb
-    .from('teams')
-    .select('id, team_members!inner(user_id), team_productions(id)')
-    .eq('team_members.user_id', owner.userId)
-    .in('id', [...new Set(ask.map((a) => a.team))])
-    .in('team_productions.id', ask.map((a) => a.id));
-  if (error || !Array.isArray(data) || running !== owner) return [];
-  const rows = data as unknown as { id: string; team_productions?: { id: string }[] }[];
+  const ids = ask.map((a) => a.id);
+  const [teams, own] = await Promise.all([
+    sb
+      .from('teams')
+      .select('id, team_members!inner(user_id), team_productions(id)')
+      .eq('team_members.user_id', owner.userId)
+      .in('id', [...new Set(ask.map((a) => a.team))])
+      .in('team_productions.id', ids),
+    sb.from('documents').select('id').in('id', ids),
+  ]);
+  if (teams.error || own.error || !Array.isArray(teams.data) || !Array.isArray(own.data) || running !== owner) return [];
+  const rows = teams.data as unknown as { id: string; team_productions?: { id: string }[] }[];
   if (!rows.every((row) => Array.isArray(row.team_productions))) return [];
   const member = new Set(rows.map((row) => row.id));
-  const kept = new Set(rows.flatMap((row) => row.team_productions!.map((p) => p.id)));
+  const kept = new Set([...rows.flatMap((row) => row.team_productions!), ...(own.data as { id: string }[])].map((r) => r.id));
   return ask.filter((a) => member.has(a.team) && !kept.has(a.id)).map((a) => a.id);
 }
 
