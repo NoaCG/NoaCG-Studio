@@ -58,17 +58,23 @@ function panel(look, files) {
     const before = JSON.parse(localStorage.getItem(own) ?? 'null');
     localStorage.setItem(own, JSON.stringify(now));
     if (!before) { sessionStorage.setItem('creator-press', 'Play'); continue; }
-    // A value that changed in the files wins over the one that this panel remembers.
-    const changed = Object.keys(now).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(now[key]));
-    if (!changed.length) continue;
+    // A value that changed in the files wins over the one that this panel remembers. The panel can write
+    // its own once more while it goes, so what is wanted is kept until the panel came back with it.
+    const wanted = `creator-wanted-${channel}`;
+    const want = JSON.parse(sessionStorage.getItem(wanted) ?? '{}');
+    for (const name of Object.keys(now)) if (JSON.stringify(before[name]) !== JSON.stringify(now[name])) want[name] = now[name];
     const key = `noacg-log-${channel}`;
     const log = JSON.parse(localStorage.getItem(key) ?? 'null') ?? { v: 1, seq: 0, sent: [], data: null, state: null };
-    log.data = { ...log.data, ...Object.fromEntries(changed.map((name) => [name, now[name]])) };
+    const back = !window.creatorLeaving && Object.keys(want).every((name) => JSON.stringify(log.data?.[name]) === JSON.stringify(want[name]));
+    if (back) { sessionStorage.removeItem(wanted); continue; }
+    sessionStorage.setItem(wanted, JSON.stringify(want));
+    log.data = { ...log.data, ...want };
     localStorage.setItem(key, JSON.stringify(log));
     again = true;
   }
   if (!again) return press();
   if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
+  window.creatorLeaving = true;
   location.reload();
 }
 export const panelLook = (files) => `(${panel})(${JSON.stringify(LOOK)}, ${JSON.stringify(files)})`;
