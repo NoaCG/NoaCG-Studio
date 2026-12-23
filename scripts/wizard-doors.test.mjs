@@ -82,7 +82,7 @@ function studio(script = {}) {
       productions.push(show);
       return { show, error: script.createError ?? null };
     },
-    commitDurableWrites: () => {
+    commitProductionWrite: () => {
       commits += 1;
       const which = commits === 1 && script.createsFirst ? 'create' : 'pool';
       log.push(`commit ${which}`);

@@ -10,7 +10,8 @@
 // and `getClientRects` report boxes after every ancestor transform, and the catalog's own fit
 // runtimes (templates/shared/stageFit.ts, textFit.ts) size text from those rects against unscaled
 // padding, so a board shrunk to 85 % fitted its words smaller than the same board in a scaled
-// frame (qz01: 2,328 px apart). So while a host is transformed, those four reads answer the box
+// frame (qz01: 2,328 px apart). So while a host is transformed, those four reads, and the
+// `getScreenCTM` imported artwork reads beside them, answer for the box
 // the element would have untransformed: the document measures exactly what it measures in a
 // frame, and the transform stays what a frame transform is, a picture of the page. The five
 // designs that use viewport units (tk21, tr05, tr10, tr11, tr12) need nothing more: `html, body`
@@ -85,6 +86,15 @@ export const APPEARANCE_RUNTIME_JS = `var noacgApplyAppearance = noacgApplyAppea
     EP.getClientRects = function () { return hosts.length ? list(this, rects0.call(this)) : rects0.call(this); };
     RP.getBoundingClientRect = function () { return hosts.length ? unmap(this.commonAncestorContainer, rangeRect0.call(this)) : rangeRect0.call(this); };
     RP.getClientRects = function () { return hosts.length ? list(this.commonAncestorContainer, rangeRects0.call(this)) : rangeRects0.call(this); };
+    // Imported artwork turns a distance between two rects into its own units with this matrix, so
+    // the two have to speak of the same picture.
+    var GP = SVGGraphicsElement.prototype, ctm0 = GP.getScreenCTM;
+    GP.getScreenCTM = function () {
+      var c = ctm0.call(this), m = c && hosts.length ? mapper(this) : null;
+      if (!m) return c;
+      var o = m({ left: 0, top: 0, width: 1, height: 1 }), k = o.width;
+      return new DOMMatrix([c.a * k, c.b * k, c.c * k, c.d * k, c.e * k + o.left, c.f * k + o.top]);
+    };
   }
   var num = function (n) { return typeof n === 'number' && isFinite(n); };
   // Style variables this build sets: names of the brand vocabulary, values that cannot leave their

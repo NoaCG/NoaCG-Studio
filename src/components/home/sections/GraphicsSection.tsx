@@ -11,7 +11,7 @@ import { addReadyGraphicToShow as addGraphicToShow } from '../../../control/prod
 import { dropsOnAdd } from '../../../control/addAgainDrops';
 import { raiseStorageAlert } from '../../../store/storageAlert';
 import { loadPrefs, savePrefs } from '../../../model/prefs';
-import { commitDurableWrites } from '../../../model/durableStore';
+import { keptWrite } from '../../../model/keptWrite';
 import { graphicKindLabel, type TemplateType } from '../../../model/types';
 import { libraryKind } from '../../../model/foreignPackage';
 import { ownGraphic, ownLibrarySource, type LibrarySource } from '../../../community/librarySource';
@@ -254,23 +254,25 @@ export default function GraphicsSection({
 
   const doDelete = () => {
     const inProductions = selectedListed.filter((g) => productionsContaining(g.id).length > 0).length;
-    deleteGraphics(ids());
-    setNote(
-      `✓ Deleted ${selectedListed.length} graphic${selectedListed.length === 1 ? '' : 's'}.` +
+    const count = `${selectedListed.length} graphic${selectedListed.length === 1 ? '' : 's'}`;
+    setDeleteArmed(false);
+    clearSelection();
+    void claim(
+      `Deleting ${count}`,
+      () => deleteGraphics(ids()),
+      `✓ Deleted ${count}.` +
         (inProductions
           ? ` ${inProductions} of them were in productions — those keep their own embedded copy and stay operable.`
           : ''),
     );
-    setDeleteArmed(false);
-    clearSelection();
-    onChanged();
   };
 
-  /** Every folder write goes through here. The durable store ACCEPTS a write and confirms it a
-   *  moment later (model/durableStore.ts), so the synchronous answer means accepted, not
-   *  landed — and each of these verbs then tells the user what happened. */
-  const claim = async (action: string, written: string | null, ok: string) => {
-    const error = written ?? (await commitDurableWrites());
+  /** Every bulk write to the library goes through here. The durable store ACCEPTS a write and
+   *  confirms it a moment later (model/keptWrite.ts), so the synchronous answer means accepted,
+   *  not landed — and each of these verbs then tells the user what happened. */
+  const claim = async (action: string, write: () => string | null, ok: string) => {
+    setNote(null);
+    const error = await keptWrite(() => ({ error: write() }), ['spx-gfx-graphics']).kept;
     if (error) raiseStorageAlert({ action, error, outcome: 'Your graphics are unchanged in the library.' });
     else setNote(ok);
     onChanged();
@@ -278,13 +280,12 @@ export default function GraphicsSection({
 
   const moveTo = async (folder: string | undefined) => {
     const count = selectedListed.length;
-    const written = setGraphicsFolder(ids(), folder);
     setFolderOpen(false);
     setNewFolder('');
     clearSelection();
     await claim(
       `Moving ${count} graphics to ${folder ? `“${folder}”` : 'Unfiled'}`,
-      written,
+      () => setGraphicsFolder(ids(), folder),
       `✓ Moved ${count} to ${folder ? `"${folder}"` : 'Unfiled'}.`,
     );
   };
@@ -305,19 +306,17 @@ export default function GraphicsSection({
     const to = folderName.trim();
     setRenamingFolder(null);
     if (!to || to === from) return;
-    const written = setGraphicsFolder(idsIn(from), to);
     setDraftFolders((d) => d.map((f) => (f === from ? to : f)));
     if (folderFilter === from) setFolderFilter(to);
-    await claim(`Renaming the folder “${from}”`, written, `✓ Renamed "${from}" to "${to}".`);
+    await claim(`Renaming the folder “${from}”`, () => setGraphicsFolder(idsIn(from), to), `✓ Renamed "${from}" to "${to}".`);
   };
 
   const removeFolder = async (folder: string) => {
-    const written = setGraphicsFolder(idsIn(folder), undefined);
     setDraftFolders((d) => d.filter((f) => f !== folder));
     if (folderFilter === folder) setFolderFilter(null);
     await claim(
       `Removing the folder “${folder}”`,
-      written,
+      () => setGraphicsFolder(idsIn(folder), undefined),
       `✓ Removed the folder "${folder}". Its graphics are unfiled, not deleted.`,
     );
   };
@@ -341,11 +340,10 @@ export default function GraphicsSection({
     const id = e.dataTransfer.getData('application/x-noacg-graphic');
     if (!id) return;
     const moving = selected.has(id) ? ids() : [id];
-    const written = setGraphicsFolder(moving, folder);
     clearSelection();
     await claim(
       `Moving ${moving.length} graphics to “${folder}”`,
-      written,
+      () => setGraphicsFolder(moving, folder),
       `✓ Moved ${moving.length} to "${folder}".`,
     );
   };
@@ -382,13 +380,14 @@ export default function GraphicsSection({
    *  bulk add that reported "✓ Added 12" after storing three would be worse than the silence it
    *  replaces. Returns how many actually landed. */
   const poolAll = async (showId: string, showName: string, list: GraphicDoc[]): Promise<number> => {
+    setNote(null);
     let added = 0;
     for (const g of list) {
-      const { error: written, refused } = addGraphicToShow(showId, g.template, { graphicId: g.id });
-      // Confirmed per graphic (model/durableStore.ts's claim protocol): "stop at the first
+      const { kept, refused } = keptWrite(() => addGraphicToShow(showId, g.template, { graphicId: g.id }));
+      // Confirmed per graphic (model/keptWrite.ts): "stop at the first
       // failure and say how far it got" only means anything if each add is actually known to
       // have landed before the next one is attempted.
-      const error = written ?? (await commitDurableWrites());
+      const error = await kept;
       if (error) {
         raiseStorageAlert({
           action: `Adding ${list.length} graphics to “${showName}”`,
@@ -427,8 +426,8 @@ export default function GraphicsSection({
   };
 
   const createProductionFrom = async (list: GraphicDoc[], name: string): Promise<boolean> => {
-    const { show, error: written } = createShowNamedChecked(name);
-    const error = written ?? (await commitDurableWrites());
+    const { show, kept } = keptWrite(() => createShowNamedChecked(name));
+    const error = await kept;
     if (error) {
       raiseStorageAlert({
         action: `Creating the production “${show.name}”`,

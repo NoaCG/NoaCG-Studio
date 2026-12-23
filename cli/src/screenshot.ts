@@ -23,7 +23,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
-import type { BridgeClient, ControlButton, SpxTemplate } from './bridgeClient.js';
+import type { BridgeClient, BridgeTypeSummary, ControlButton, SpxTemplate } from './bridgeClient.js';
 import { UsageError } from './output.js';
 import { readStandings, standingsProblem } from './standings.js';
 
@@ -669,16 +669,105 @@ export const momentLabel = (ms: number) => (ms < 1000 ? `${ms} ms` : `${Number((
  * picture per timeline instead of one per moment: a full-HD frame costs a reader about as much as
  * the whole strip does.
  */
-export async function composeStrip(moments: Array<{ atMs: number; image: Uint8Array }>, size: { width: number; height: number }): Promise<Uint8Array> {
+export function composeStrip(moments: Array<{ atMs: number; image: Uint8Array }>, size: { width: number; height: number }): Promise<Uint8Array> {
+  return composeTiles(moments.map((m) => ({ label: momentLabel(m.atMs), image: m.image })), size);
+}
+
+interface Box { x: number; y: number; width: number; height: number }
+
+/** Labelled frames of one size as one picture, `STRIP_COLUMNS` across, the label under each.
+ *  `crop` shows that part of every frame instead of the whole of it; it has the frame's shape. */
+function composeTiles(frames: Array<{ label: string; image: Uint8Array }>, size: { width: number; height: number }, crop: Box = { x: 0, y: 0, ...size }): Promise<Uint8Array> {
   const tileW = Math.round(size.width / STRIP_COLUMNS);
   const tileH = Math.round((size.height * tileW) / size.width);
   const label = 30;
-  const rows = Math.ceil(moments.length / STRIP_COLUMNS);
-  const tiles = moments
-    .map((m) => `<figure><img src="data:${mimeTypeOf(m.image)};base64,${Buffer.from(m.image).toString('base64')}"><figcaption>${momentLabel(m.atMs)}</figcaption></figure>`)
+  const rows = Math.ceil(frames.length / STRIP_COLUMNS);
+  const zoom = tileW / crop.width;
+  const tiles = frames
+    .map((f) => `<figure><div><img src="data:${mimeTypeOf(f.image)};base64,${Buffer.from(f.image).toString('base64')}"></div><figcaption>${escapeHtml(f.label)}</figcaption></figure>`)
     .join('');
-  const html = `<!doctype html><style>*{margin:0;box-sizing:border-box}body{background:#000;display:grid;grid-template-columns:repeat(${STRIP_COLUMNS},${tileW}px);width:${tileW * STRIP_COLUMNS}px}figure{width:${tileW}px;height:${tileH + label}px;border:1px solid #444}img{display:block;width:100%;height:${tileH}px;object-fit:fill}figcaption{height:${label}px;font:600 20px/30px sans-serif;color:#fff;padding-left:8px}</style>${tiles}`;
+  const html = `<!doctype html><style>*{margin:0;box-sizing:border-box}body{background:#000;display:grid;grid-template-columns:repeat(${STRIP_COLUMNS},${tileW}px);width:${tileW * STRIP_COLUMNS}px}figure{width:${tileW}px;height:${tileH + label}px;border:1px solid #444}div{height:${tileH}px;overflow:hidden}img{display:block;width:${size.width * zoom}px;height:${size.height * zoom}px;margin:${-crop.y * zoom}px 0 0 ${-crop.x * zoom}px}figcaption{height:${label}px;font:600 20px/30px sans-serif;color:#fff;padding-left:8px}</style>${tiles}`;
   return picturePage(html, { width: tileW * STRIP_COLUMNS, height: rows * (tileH + label) });
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+/**
+ * A type's catalog designs as one picture, each on air with its own sample text over the video
+ * plate and its id under it, so an agent picks a design by its look rather than by its name.
+ * Every tile shows the same part of the frame, the part the designs draw in, or a live bug would
+ * be a few pixels of a third-size frame.
+ */
+export async function shootDesigns(bridge: BridgeClient, type: BridgeTypeSummary): Promise<Uint8Array> {
+  if (!type.designs.length) throw new UsageError(`Type "${type.id}" has no catalog designs to show.`);
+  const size = { width: 1920, height: 1080 };
+  const frames: Array<{ label: string; image: Uint8Array }> = [];
+  for (let i = 0; i < type.designs.length; i += WALK_PARALLEL) {
+    const batch = type.designs.slice(i, i + WALK_PARALLEL);
+    frames.push(...(await Promise.all(batch.map(async (d) => {
+      const { template } = await bridge.scaffold({ type: type.id, design: d.id, style: { resolution: size } });
+      const image = await shoot(bridge.bench, bridge.origin, await bridge.compose(template, 'onair'), undefined, { ...size, background: VIDEO_PLATE, compact: true });
+      return { label: `${d.id}  ${d.name}`, image };
+    }))));
+  }
+  const plate = await shoot(bridge.bench, bridge.origin, '<!doctype html><style>html,body{margin:0;width:1920px;height:1080px}</style>', undefined, { ...size, background: VIDEO_PLATE, compact: true, settleMs: 0 });
+  return composeTiles(frames, size, cropAround(await drawnBox(plate, frames.map((f) => f.image)), size));
+}
+
+/** The part of a frame to show for what is drawn in `box`: a margin around it, the frame's shape,
+ *  inside the frame, and never closer than the frame's own pixels in a strip tile. */
+export function cropAround(box: Box | null, size: { width: number; height: number }): Box {
+  if (!box) return { x: 0, y: 0, ...size };
+  const MARGIN = 40;
+  const share = Math.min(1, Math.max(1 / STRIP_COLUMNS, (box.width + 2 * MARGIN) / size.width, (box.height + 2 * MARGIN) / size.height));
+  const width = size.width * share;
+  const height = size.height * share;
+  const inside = (at: number, room: number) => Math.min(Math.max(0, at), room);
+  return {
+    x: inside(box.x + box.width / 2 - width / 2, size.width - width),
+    y: inside(box.y + box.height / 2 - height / 2, size.height - height),
+    width,
+    height,
+  };
+}
+
+/** The box around every pixel where any of `frames` differs from `ground`; null when none does. */
+async function drawnBox(ground: Uint8Array, frames: Uint8Array[]): Promise<Box | null> {
+  const context = await (await launchBrowser()).newContext();
+  try {
+    const page = await context.newPage();
+    await context.route('**/*', (route) => route.abort('blockedbyclient'));
+    const url = (x: Uint8Array) => `data:${mimeTypeOf(x)};base64,${Buffer.from(x).toString('base64')}`;
+    return await page.evaluate(
+      async ({ ground, frames }) => {
+        const pixels = async (src: string) => {
+          const bitmap = await createImageBitmap(await (await fetch(src)).blob());
+          const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d') as OffscreenCanvasRenderingContext2D;
+          g.drawImage(bitmap, 0, 0);
+          return g.getImageData(0, 0, bitmap.width, bitmap.height);
+        };
+        const base = await pixels(ground);
+        let [left, top, right, bottom] = [base.width, base.height, -1, -1];
+        for (const src of frames) {
+          const { data } = await pixels(src);
+          for (let i = 0; i < data.length; i += 4) {
+            // 24 is above JPEG noise, as in changedShare.
+            if (Math.abs(data[i] - base.data[i]) <= 24 && Math.abs(data[i + 1] - base.data[i + 1]) <= 24 && Math.abs(data[i + 2] - base.data[i + 2]) <= 24) continue;
+            const x = (i / 4) % base.width;
+            const y = Math.floor(i / 4 / base.width);
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+          }
+        }
+        return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+      },
+      { ground: url(ground), frames: frames.map(url) },
+    );
+  } finally {
+    await context.close();
+  }
 }
 
 /** Reduce the exact settled picture, without a second render or a different layout. */

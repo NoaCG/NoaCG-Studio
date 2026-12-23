@@ -1,8 +1,9 @@
 // PreToolUse guard for shell commands (the Bash and PowerShell tools). Enforces, cheapest
 // check first:
 //
-//  0. No command reads or prints a .env file's values (env-secrets.mjs).
-//  0b. No one-off command uses the production admin key or access token (production-reach.mjs).
+//  0. The rules every agent's guard shares (shared-refusals.mjs): no .env value is printed, no one-off
+//     command uses the production admin key, no polling loop runs without a time limit, nothing pushes
+//     to `main`, and GitHub text carries no prompt, owner notes or session ids.
 //  1. Dev servers go through `npm run dev:worktree` or the Claude preview tools, never a raw
 //     shell command - a stray server on this checkout's port blocks its e2e runs, which never
 //     adopt a server they did not start (e2e/AGENTS.md, "Gotchas when writing a spec").
@@ -12,11 +13,8 @@
 //  2. Commit messages follow the house rules (`root/write-commit-message-outside-developer-reading`
 //     and `root/work-feature-branch-own-worktree-made`): no Co-Authored-By trailers, no
 //     AI/agent/chat-session language, no internal plan codenames.
-//  2b. Text written to GitHub (`gh issue|pr ...`) carries no prompt, owner notes or session ids
-//     (github-text.mjs).
 //  3. Commits never include dist/ or the generated .claude/launch.json.
-//  3b. Nobody polls the job queue in the foreground, and no polling loop runs without a time limit.
-//  3d. Nothing pushes to `main` - only the merge queue writes it.
+//  3b. Nobody polls the job queue in the foreground.
 //  4. The e2e suites only start when (a) no OTHER checkout of this repo is already running one -
 //     several worktrees are normally live and each config asks for 4 workers, so two overlapping
 //     runs exhaust a 16 GB laptop rather than sharing it - and (b) their port is free, since
@@ -27,20 +25,15 @@
 
 import { isAbsolute, join } from 'node:path';
 import { readHookInput, deny, gitOutput, checkoutKind } from './lib.mjs';
-import { envSecretsRefusal, showsEnvSecrets } from './env-secrets.mjs';
-import { productionReachRefusal } from './production-reach.mjs';
+import { sharedCommandRefusal } from './shared-refusals.mjs';
 import * as rules from '../rules.mjs';
 import { portsFor } from '../dev-port.mjs';
-import { mainPushRefusal } from './main-push.mjs';
-import { githubTextRefusal } from './github-text.mjs';
 import { isPortBusy } from '../port-probe.mjs';
 import { activeRuns, describeRuns } from '../e2e-runs.mjs';
 import { configPorts, e2eRunConfigs } from './e2e-port.mjs';
 import {
   branchCreations,
   commitCheckouts,
-  endlessWait,
-  endlessWaitRefusal,
   enqueuesWork,
   invokesE2e,
   invokesSweep,
@@ -76,18 +69,9 @@ function targetRoot() {
   return resolvedTarget;
 }
 
-// --- 0. No .env value reaches the transcript (#1281) ----------------------------------------
-//
-// Codex runs the same rule through codex-guard-command.mjs, and the Read and Grep tools through
-// guard-read.mjs; env-secrets.mjs decides for all three.
-const secretRead = showsEnvSecrets(command, sessionDir);
-if (secretRead) deny(envSecretsRefusal(secretRead));
-
-// --- 0b. No one-off command reaches production with the admin key (#2560) ---------------------
-//
-// production-reach.mjs decides; the Codex guard asks it too.
-const productionReach = productionReachRefusal(command, { env: process.env, cwd: sessionDir });
-if (productionReach) deny(productionReach);
+// --- 0. The rules every agent's guard shares ------------------------------------------------
+const shared = sharedCommandRefusal(command, sessionDir);
+if (shared) deny(shared);
 
 // --- 1. Dev-server policy -----------------------------------------------------------------
 
@@ -258,10 +242,6 @@ if (isCommit) {
   }
 }
 
-// --- 2b. GitHub text is for outside readers (github-text.mjs) ----------------------------------
-const githubText = githubTextRefusal(command, sessionDir);
-if (githubText) deny(githubText);
-
 // --- 3b. No unbounded foreground wait on a queued job ----------------------------------------
 //
 // Enqueueing exists so nobody sits and waits, and a hand-rolled poll loop over the queue gives
@@ -280,21 +260,6 @@ if (pollsQueue(command)) {
       'SessionStart reports what landed while you were away.',
   );
 }
-
-// --- 3b'. Every wait has a time limit ----------------------------------------------------------
-//
-// docs/work-specs/agent-lifecycle/spec.md point 1. A polling loop with no end never tells anyone it
-// failed: on 2026-10-09 one polled `docker info` for 14 hours, and kept its session from being
-// archived. With a limit, running out is a failure the agent is told about, in the foreground and
-// in the background alike, and it can find the cause, fix it and wait again.
-// Codex runs the same rule through its own hook (codex-guard-command.mjs), with the same words.
-const wait = endlessWait(command);
-if (wait) deny(endlessWaitRefusal(wait));
-
-// --- 3d. Nothing pushes to `main`: only the merge queue writes it ------------------------------
-//
-const pushRefusal = mainPushRefusal(command, sessionDir);
-if (pushRefusal) deny(pushRefusal);
 
 // --- 4. Heavy browser work: one job per MACHINE ----------------------------------------------
 

@@ -8,7 +8,7 @@
 // the account. Nothing here ever claims a browser opened anything.
 
 import { randomUUID } from 'node:crypto';
-import { accountLabel, ApiError, explainError, explainFailure, readDelivery, type AccountIdentity, type SetResult } from './auth.js';
+import { accountLabel, explainError, explainFailure, isRefusal, readDelivery, type AccountIdentity, type SetResult } from './auth.js';
 
 export type DeliveryState = 'saved' | 'pending_install' | 'installed' | 'dismissed' | 'missing' | 'failed' | 'delivery_unverified';
 
@@ -119,12 +119,11 @@ export async function deliverAndConfirm(
   try {
     written = await write(operationId);
   } catch (e) {
-    // A refusal the server SENT (4xx) is an answer: nothing was written.
-    if (e instanceof ApiError && e.failure.status >= 400 && e.failure.status < 500) {
+    if (isRefusal(e)) {
       const error = explainFailure(e.failure);
       return { ok: false, reason: 'refused', error, receipt: localReceipt(operationId, origin, destination, 'failed', error) };
     }
-    // Anything else - a 5xx, a dropped connection - may have landed. Ask before saying anything.
+    // Anything else - another 5xx, a dropped connection - may have landed. Ask before saying anything.
     const found = await readDelivery(origin, key, operationId).catch(() => null);
     if (found) {
       const resource = found.resources.find((r) => r.kind === kind);
@@ -205,9 +204,7 @@ export async function deliverSetAndConfirm(
       written = await write();
       earlier = attempt === 0 && written.replayed;
     } catch (e) {
-      // A refusal the server SENT is an answer, and so is a deployment with no account backend.
-      const answered = e instanceof ApiError && ((e.failure.status >= 400 && e.failure.status < 500) || (e.failure.status === 503 && e.failure.code === 'unavailable'));
-      if (e instanceof ApiError && answered) {
+      if (isRefusal(e)) {
         const { status, code, message } = e.failure;
         const reason = status === 409 && code === 'conflict' ? 'conflict' : status === 404 ? 'unsupported' : 'refused';
         const error =

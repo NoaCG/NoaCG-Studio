@@ -8,9 +8,9 @@
 // conforming server may refuse. There is no upload route, because the standard has none.
 //
 // It is shared by the Bridge's own tests (cli/test/ograf.test.mjs) and the Playwright spec
-// (e2e/bridge-ograf.spec.ts), which is why it is plain JavaScript with no dependencies. It
-// stands in for a real server; the real round against SuperFly.tv's ograf-server is a separate,
-// owner-run acceptance step (https://github.com/NoaCG/NoaCG-Studio/issues/790).
+// (e2e/bridge-ograf.spec.ts), which is why it is plain JavaScript with no dependencies. Where the
+// standard leaves room it answers as SuperFly.tv's ograf-server does, which
+// scripts/ograf-bridge-check.mjs puts the same Bridge against.
 
 import { createServer } from 'node:http';
 
@@ -24,7 +24,7 @@ const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
  * Start the fake on a free loopback port.
  *
  * `fault(route, reply)` makes the next calls to one route misbehave: `route` is `load`,
- * `playAction`, `graphics`, ... (the last path segment, or `target` / `renderer` / `server`), and
+ * `playAction`, `graphics`, ... (the last path segment, or `target` / `renderer` / `graphic` / `server`), and
  * `reply` is `{ status, body }` to answer with, `{ delayMs }` to answer as usual but late,
  * `'hang'` to never answer, or `'drop'` to close the connection without a word. `clearFaults()`
  * puts it right.
@@ -42,7 +42,9 @@ export async function startFakeOgrafServer(options = {}) {
       description: 'A layered renderer',
       renderTargetSchema: {
         type: 'object',
-        properties: { layerId: { type: 'string', enum: ['1', '2', '3', '4', '5'] } },
+        properties: {
+          layerId: { type: 'string', enum: ['1', '2', '3', '4', '5'], gddType: 'select', gddOptions: { labels: { 1: 'Layer 1', 2: 'Layer 2', 3: 'Layer 3', 4: 'Layer 4', 5: 'Layer 5' } } },
+        },
         required: ['layerId'],
       },
       targets: ['1', '2', '3', '4', '5'].map((layerId) => ({ renderTarget: { layerId }, name: `Layer ${layerId}` })),
@@ -86,6 +88,10 @@ export async function startFakeOgrafServer(options = {}) {
     if (parts[0] === 'graphics' && parts.length === 1 && method === 'GET') {
       return { status: 200, body: { graphics: graphics.map(({ id, name, description }) => ({ id, name, ...(description ? { description } : {}) })) } };
     }
+    if (parts[0] === 'graphics' && parts.length === 2 && method === 'GET') {
+      const graphic = graphics.find((g) => g.id === parts[1]);
+      return graphic ? { status: 200, body: { graphic, metadata: {} } } : { status: 404, body: { error: 'Graphic not found' } };
+    }
     if (parts[0] !== 'renderers') return problem(404, 'Not Found', 'No such route');
     if (parts.length === 1 && method === 'GET') {
       return { status: 200, body: { renderers: renderers.map(({ id, name, description }) => ({ id, name, ...(description ? { description } : {}) })) } };
@@ -102,7 +108,8 @@ export async function startFakeOgrafServer(options = {}) {
             description: renderer.description,
             status: { status: 'OK' },
             renderTargetSchema: renderer.renderTargetSchema,
-            renderTargets: renderer.targets.map((t) => targetInfo(renderer.id, t)),
+            // The ACTIVE ones, in the standard's words: ograf-server lists a layer while it holds a graphic.
+            renderTargets: renderer.targets.map((t) => targetInfo(renderer.id, t)).filter((t) => t.graphicInstances.length),
           },
         },
       };
@@ -162,7 +169,7 @@ export async function startFakeOgrafServer(options = {}) {
   /** The name `fault()` knows a request by. */
   function routeName(parts) {
     if (parts.length === 0) return 'server';
-    if (parts.length === 2 && parts[0] === 'renderers') return 'renderer';
+    if (parts.length === 2) return parts[0] === 'graphics' ? 'graphic' : 'renderer';
     return parts[parts.length - 1];
   }
 

@@ -23,7 +23,7 @@
 // and the landings in a red run's range are the culprit replay's input.
 //
 // It reads; it never files, comments or fails a gate. nightly-drift.yml runs it as a report.
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,20 +52,6 @@ export const NIGHTLY_JOBS = [
   'Combined nightly report',
   'Nightly verdict',
 ];
-
-/**
- * The contracts the ci13 evidence measures one by one, each with the jobs that carry it in each
- * workflow that can. catalog-gates.yml does not run engine-floor or the E2E suite, so those two
- * have one carrier: the nightly. The whole-nightly contract is NIGHTLY_JOBS.
- */
-export const CONTRACTS = {
-  'catalog battery (emit, calibration, four sweeps)': {
-    'nightly.yml': ['Catalog calibration tripwire', 'Type floor, overflow sweep and field coverage'],
-    'catalog-gates.yml': ['Which designs', 'Emit fingerprints and catalog specs', 'Type floor, overflow, field coverage, numerals'],
-  },
-  'engine-floor': { 'nightly.yml': ['Type floor, overflow sweep and field coverage'] },
-  'full E2E suite': { 'nightly.yml': ['Nightly shard plan', E2E_SHARDS, 'Combined nightly report'] },
-};
 
 const FINISHED = new Set(['success', 'failure']);
 
@@ -248,39 +234,6 @@ export function missedSlots(runs, days, cron = NIGHTLY_CRON_UTC) {
 }
 
 /**
- * Culprit replay over a red run's range. `range` is the landings between the last green complete
- * run (exclusive) and the red run's commit (inclusive), oldest first. `verdictAt(sha)` is the
- * replayed check's result AT THAT EXACT COMMIT: 'pass', 'fail' or undefined when not replayed.
- * `prVerdictAt(sha)`, optional, is that landing's own pre-merge result for the same check.
- *
- * The culprit is the first landing that fails when its predecessor passes (the base before the
- * range passed: it was green). A later landing that passes again is a CORRECTED SUCCESSOR: the
- * defect is still attributed to the culprit, and listed as masked, because a green run at the
- * successor would have hidden it. A culprit whose own PR passed the same check failed only in
- * combination with earlier landings: an interaction. A landing without a replay verdict leaves the
- * attribution unresolved, never guessed.
- */
-export function replayCulprit(range, verdictAt, prVerdictAt = () => undefined) {
-  const unresolved = [];
-  const defects = [];
-  let previous = 'pass';
-  for (const sha of range) {
-    const v = verdictAt(sha);
-    if (v === undefined) {
-      unresolved.push(sha);
-      previous = undefined;
-      continue;
-    }
-    if (v === 'fail' && previous === 'pass') defects.push({ culprit: sha, correctedBy: null, interaction: prVerdictAt(sha) === 'pass' });
-    if (v === 'fail' && previous === undefined) unresolved.push(sha);
-    if (v === 'pass' && previous === 'fail' && defects.length) defects[defects.length - 1].correctedBy ??= sha;
-    previous = v;
-  }
-  const masked = defects.filter((d) => d.correctedBy !== null);
-  return { culprit: defects[0]?.culprit ?? null, defects, masked, unresolved, resolved: unresolved.length === 0 };
-}
-
-/**
  * What a catalog selection may rely on, given this report: `scoped-eligible` only when nothing
  * below holds, otherwise `full` with every reason. ci13 activates nothing; this is the rollback
  * rule its drills exercise and that ci16 reads.
@@ -361,9 +314,16 @@ export function render(timeline, now, { projected = projectedBreach(timeline, no
 
 // ---- CLI: reads git and GitHub, read-only. ----
 
+const GH_OPTIONS = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 20_000, env: { ...process.env, GH_PROMPT_DISABLED: '1' } };
+
 function gh(args) {
-  return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: 20_000, env: { ...process.env, GH_PROMPT_DISABLED: '1' } });
+  return execFileSync('gh', args, { ...GH_OPTIONS, windowsHide: true });
 }
+
+/** `gh` without waiting, for reads that can run side by side. */
+const ghAsync = (args) => new Promise((resolve, reject) => {
+  execFile('gh', args, { ...GH_OPTIONS, windowsHide: true }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+});
 
 /**
  * When each commit reached main: the repository activity API's push or merge-queue-merge time.
@@ -385,6 +345,27 @@ export function pushTimes(repo, since, run = gh) {
     cursor = `&after=${next[1]}`;
   }
   return times;
+}
+
+/**
+ * The push times, or none with the reason when the activity API refuses. A refusal must not cost
+ * the whole report: without push times every landing falls back to its commit time, which is
+ * earlier, so a delay can only read too long and no breach is hidden. A page that fails midway
+ * drops the pages before it too: `landingTimes` would give an older commit a newer push's time.
+ */
+export function pushTimesOrNone(repo, since, run = gh) {
+  try {
+    return { times: pushTimes(repo, since, run), refused: null };
+  } catch (error) {
+    return { times: new Map(), refused: String(error.stderr || error.message).trim().split('\n')[0] };
+  }
+}
+
+/** The report's line on landing times read from the commit, or none. */
+export function landingTimeNotes(landings, refused) {
+  const n = landings.filter((l) => l.source === 'commit').length;
+  if (refused) return [`The activity API gave no push times (${refused}): ${n} landing time(s) are from the commit, which is earlier, so waits read too long, never too short.`];
+  return n ? [`${n} landing time(s) from the commit, not the push: the activity API did not list them.`] : [];
 }
 
 /**
@@ -418,11 +399,11 @@ export function parseArgs(argv) {
   return { now, since, json: Boolean(values.json), summary: values.summary ?? null, ref: values.ref ?? 'origin/main' };
 }
 
-function main() {
+async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const repo = process.env.GH_REPO;
   if (!repo) throw new Error('GH_REPO (owner/name) is required');
-  const pushed = pushTimes(repo, opts.since);
+  const { times: pushed, refused } = pushTimesOrNone(repo, opts.since);
   // A day earlier than the window by commit time, so a commit pushed inside it is never left out.
   const log = execFileSync('git', ['log', '--first-parent', '--reverse', '--format=%H %cI', `--since=${iso(opts.since - 24 * HOUR)}`, opts.ref], { encoding: 'utf8', windowsHide: true });
   const landings = landingTimes(
@@ -432,13 +413,12 @@ function main() {
     }),
     pushed,
   ).filter((l) => l.at >= opts.since && l.at <= opts.now);
-  const fromCommitTime = landings.filter((l) => l.source === 'commit').length;
   const shas = new Set(landings.map((l) => l.sha));
   // Every run created in the window, in one page: about one a day plus dispatches.
   const listed = JSON.parse(gh(['api', `repos/${repo}/actions/workflows/nightly.yml/runs?branch=main&per_page=100&created=>=${iso(opts.since)}`])).workflow_runs;
-  const runs = listed
+  const runs = await Promise.all(listed
     .filter((r) => Date.parse(r.created_at) <= opts.now)
-    .map((r) => ({
+    .map(async (r) => ({
       id: r.id,
       headSha: r.head_sha,
       branch: r.head_branch,
@@ -451,12 +431,12 @@ function main() {
       conclusion: r.conclusion,
       // Jobs only where they can matter: a completed run that requested a landing in the window, or
       // a scheduled one (the projection's history).
-      jobs: r.status === 'completed' && (shas.has(r.head_sha) || r.event === 'schedule') ? JSON.parse(gh(['api', `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`])).jobs : [],
-    }));
+      jobs: r.status === 'completed' && (shas.has(r.head_sha) || r.event === 'schedule') ? JSON.parse(await ghAsync(['api', `repos/${repo}/actions/runs/${r.id}/jobs?per_page=100`])).jobs : [],
+    })));
   const timeline = coverageTimeline({ landings, runs, now: opts.now });
   const projected = projectedBreach(timeline, opts.now);
   const missed = missedSlots(runs, judgedDays(opts.since, opts.now));
-  const notes = fromCommitTime ? [`${fromCommitTime} landing time(s) from the commit, not the push: the activity API did not list them.`] : [];
+  const notes = landingTimeNotes(landings, refused);
   const text = render(timeline, opts.now, { projected, missed, notes });
   if (opts.summary) appendFileSync(opts.summary, `${text}\n`);
   if (opts.json) console.log(JSON.stringify({ summary: summarize(timeline), oldest: projected, missed, timeline }, null, 2));
@@ -465,10 +445,8 @@ function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    main();
-  } catch (error) {
+  main().catch((error) => {
     console.error(`schedule-coverage: ${error.message}`);
     process.exit(1);
-  }
+  });
 }

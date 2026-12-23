@@ -637,7 +637,7 @@ test('a reloaded browser source reads the log from where it left off, not from r
   // to the relay underneath it, so this observes without replacing anything.
   //
   // ONLY THE RELOADED DOCUMENT'S READS COUNT, and telling them apart is the whole difficulty: the
-  // page still on screen is a live receiver polling every 400 ms with its OWN cursor, so a poll
+  // page still on screen is a live receiver polling ten times a second with its OWN cursor, so a poll
   // that slipped between this route and the navigation used to be recorded as if it were the boot
   // read - measured at 7 where the boot asks for 4, which is exactly what reddened CI on
   // 2026-08-25 and then passed on a re-run of the same commit. Waiting it out cannot fix it; the

@@ -37,6 +37,7 @@ import {
   type PlaceHint,
   type Size,
   placeHintOf,
+  withSource,
 } from './cueAdjust.ts';
 
 /** What a cue's style resolves against (control/cueStyle.ts `styleContextFor`): the production's
@@ -210,6 +211,9 @@ export interface CueAdjustState {
   measureStyleId: string;
   /** What a Take or a full Update carries (rule 2): undefined for a graphic nobody adjusted. */
   send: AppliedAppearance | undefined;
+  /** What `frame` is resolved from, when the graphic's box decides it: a preset or a size.
+   *  Null for a package. */
+  from: PlaceHint | null;
 }
 
 /** A waiting change (the fate line, the rundown row): what a Take or Update of the cue would carry
@@ -224,16 +228,22 @@ export function placeWaiting(state: Pick<CueAdjustState, 'send'> | null, applied
  *  nudge still being made waits for its Update as a half-typed name does. Undefined when nothing
  *  would change. */
 export function lookAppearance(state: Pick<CueAdjustState, 'style'> | null, applied: AppliedAppearance | null | undefined): AppliedAppearance | undefined {
-  const next = appearanceOf(applied?.frame ?? null, state?.style ?? null);
+  const next = withSource(appearanceOf(applied?.frame ?? null, state?.style ?? null), applied?.from);
   return appearanceEquals(next, applied ?? IDENTITY) ? undefined : next;
 }
+
+/** What the fold resolves against the graphic's box: a preset, or a size about its pivot. */
+const needsBox = (eff: Pick<EffectiveAdjust, 'place' | 'scale'>) => !!eff.place || (eff.scale ?? 1) !== 1;
+
+/** What a press carries of the cue's place and size: `send`, with what it was resolved from. */
+const pressed = (state: Pick<CueAdjustState, 'send' | 'from'> | null) => state?.send && withSource(state.send, state.from);
 
 /** The box a Take or Update of this cue would resolve against is not of its values as they are now:
  *  its preset or its size resolves against the box, and the box it holds is for other values or
  *  none (a longer name typed just before the press, a feed moving a bound value). A Take then
  *  carries a place hint (./cueAdjust.ts `PlaceHint`) rather than waiting for a measurement (W1). */
 export function pressWaitsForBox(state: Pick<CueAdjustState, 'eff' | 'fresh'> | null): boolean {
-  return !!state && !state.fresh && (!!state.eff.place || (state.eff.scale ?? 1) !== 1);
+  return !!state && !state.fresh && needsBox(state.eff);
 }
 
 /** What an Update waits for an Adjust press still being written, and for a measurement of the values
@@ -276,7 +286,7 @@ export function takeAppearance<R>(
   if (!state) return {};
   const sizes = record && pressWaitsForBox(state) ? io.sizes(record) : null;
   return {
-    ...(state.send ? { appearance: state.send } : {}),
+    ...(state.send ? { appearance: pressed(state) } : {}),
     ...(sizes ? { place: placeHintOf(state.eff, sizes.frame, sizes.stage) } : {}),
   };
 }
@@ -305,9 +315,9 @@ export function updateAppearance<R>(
 ): AppliedAppearance | undefined | Promise<AppliedAppearance | undefined> {
   const resolveFor = (record: R | null) => {
     const state = io.stateOf(record);
-    if (!state || !pressWaitsForBox(state) || !record) return state?.send;
+    if (!state || !pressWaitsForBox(state) || !record) return pressed(state);
     const job = io.jobOf(record);
-    return job ? io.now(job, caps.measureMs).then(() => io.stateOf(record)?.send) : state.send;
+    return job ? io.now(job, caps.measureMs).then(() => pressed(io.stateOf(record))) : pressed(state);
   };
   if (io.pendingWrites() === 0) return resolveFor(io.rendered());
   return Promise.race([io.settleWrites(), new Promise<void>((resolve) => io.setTimeout(resolve, caps.writeMs))]).then(() =>
@@ -352,5 +362,7 @@ export function cueAdjustState(
     frame,
     look: appearanceOf(frame, style),
     send: appearanceToSend(frame, eff, applied, adjustedElsewhere, style),
+    // A package's box is its whole frame in every design, so there is nothing to resolve again.
+    from: needsBox(eff) && !isForeignGraphic(graphic.template) ? placeHintOf(eff, frameSize, stage) : null,
   };
 }

@@ -30,6 +30,7 @@ import { openWorkspace } from './_workspace';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { armStorageFailure, fillStorage, freeStorage, refuseNextProductionSave } from './_storage';
 import { addQuestion, addRating, addResults, fillOptions, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
+import { letPass } from './_clock';
 import { qrReader } from './_qr';
 import { installDoor } from './_door';
 import { readFileSync } from 'node:fs';
@@ -2528,6 +2529,8 @@ test('a message Sheet: rows arrive as candidates; a vanished row leaves an unuse
   // data-sources C3; audience-flow AC-8; sheet-data-flow AC-11. Identity is the row's cells, never
   // its place (scripts/sheet-messages.test.mjs pins the rules); this walks them on the page.
   test.setTimeout(100_000);
+  // The Sheet is read every 5 s, by the page's clock.
+  await page.clock.install();
   await bootstrapGraphic(page, { name: 'House Q&A' });
   const showId = await productionFor(page, 'Sheet Messages');
   const tab = await stubMessageSheet(
@@ -2568,7 +2571,8 @@ test('a message Sheet: rows arrive as candidates; a vanished row leaves an unuse
   const readsBefore = tab.reads;
   tab.csv = `${HEAD}Cy,A new arrival,,\nDee,Stays put,,\nBo,Same words twice,,\n`;
   await messages.getByTestId('audience-filter-all').click();
-  await expect(rows.filter({ hasText: 'A new arrival' })).toHaveCount(1, { timeout: 20_000 });
+  await letPass(messages, 5_000);
+  await expect(rows.filter({ hasText: 'A new arrival' })).toHaveCount(1, { timeout: 15_000 });
   await expect(rows.filter({ hasText: 'Same words twice' })).toHaveCount(1);
   expect(tab.reads).toBeGreaterThan(readsBefore);
   // The used one stays, with its original and its cue, and says where its row went.
@@ -2595,7 +2599,8 @@ test('a message Sheet: rows arrive as candidates; a vanished row leaves an unuse
   await expect(rows).toHaveCount(4);
   await expect(rows.filter({ hasText: 'First from the Sheet' }).getByTestId('audience-withdrawn')).toBeVisible();
   const reads = tab.reads;
-  await expect.poll(() => tab.reads, { timeout: 20_000 }).toBeGreaterThan(reads);
+  await letPass(messages, 5_000);
+  await expect.poll(() => tab.reads, { timeout: 15_000 }).toBeGreaterThan(reads);
   await expect(rows).toHaveCount(4);
 });
 

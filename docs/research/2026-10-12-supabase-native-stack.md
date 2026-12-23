@@ -24,10 +24,10 @@ happens to the native runtime.
    Docker, and native works there in principle (proven below as root, one stack per worktree), but
    nothing in this repo runs the configured suite or database checks in a cloud session.
 
-**The finding that matters now is not about native.** The CLI's Postgres 15 image picked up the
-same default privileges in 2.119.0, on the ordinary Docker path too. Today's pin (2.111.0) is the
+**The finding that matters now is not about native.** The CLI's Postgres 15 stack picked up the
+same default privileges in 2.116.0, on the ordinary Docker path too. Today's pin (2.111.0) is the
 only thing keeping the grant check honest, and `supabase/AGENTS.md` already steers local resets
-towards 2.113.0 or later (2.113 to 2.118 are still safe). This branch adds a step to `configured-suite.yml` that fails when the stack hands
+towards 2.113.0 or later (2.113 to 2.115 are still safe). This branch adds a step to `configured-suite.yml` that fails when the stack hands
 public tables to the client roles, and a note in `supabase/AGENTS.md` with the fix, so a pin bump
 fails loudly instead of quietly retiring the check.
 
@@ -139,10 +139,13 @@ holds every privilege on every table, where on 2.111.0 it holds what was granted
 privilege only bites on a table a migration forgets to grant, which is exactly the case the
 configured suite exists to catch.
 
-**The default privileges came with the image, not the runtime.** The CLI pinned Postgres 15 at
-`15.8.1.085` up to 2.118.0 and moved to `15.19.0.002` in 2.119.0 (`pkg/config/constants.go` and
-the `pg15` stage of the CLI's Dockerfile at each tag). The 2.119 boundary is read from the CLI
-source; only 2.111.0 and 2.120.0 were run.
+**The default privileges came with the CLI, not the runtime or the image.** Corrected 2026-12-23
+(#3858): this note first put the boundary at 2.119.0, where the Postgres 15 image moves from
+`15.8.1.085` to `15.19.0.002`, read from the CLI source. Running `supabase db start` on an empty
+project with each version, all on `15.8.1.085`, and counting with the query in
+`.github/actions/configured-stack/action.yml`, puts it at 2.116.0: 2.111.0 to 2.115.0 give the client
+roles no table grants, and 2.116.0, 2.117.0 and 2.118.0 give them read and write. Only the `.0`
+releases were run.
 
 **The fix works on native and needs care on any stack.** Start with `supabase/migrations` and
 `seed.sql` held back, revoke the default privileges for `postgres` in `public`, put the files back,
@@ -245,6 +248,6 @@ The guard this branch adds stays, and must still read 0.
 - Podman, macOS, and native on arm64.
 - A real Claude Code or Codex cloud session. The cloud facts come from their docs plus the root
   container on Actions.
-- CLI 2.119.0 itself, and every version between 2.111.0 and 2.120.0.
+- CLI 2.119.0 itself, and patch releases between 2.111.0 and 2.120.0.
 - The panel relay failure's root cause.
 - Whether `pg_cron` jobs run on 2.121 betas, where cli#6977 is closed.

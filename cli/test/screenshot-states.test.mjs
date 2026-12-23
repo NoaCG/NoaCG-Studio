@@ -432,6 +432,17 @@ function jpegSize(bytes) {
   return null;
 }
 
+test('a design sheet crops to what the designs draw, inside the frame and no closer than its own pixels', async () => {
+  const { cropAround } = await import('../dist/screenshot.js');
+  const hd = { width: 1920, height: 1080 };
+  const whole = { x: 0, y: 0, ...hd };
+  assert.deepEqual(cropAround(null, hd), whole, 'nothing drawn: the whole frame');
+  assert.deepEqual(cropAround(whole, hd), whole, 'a full-screen design: the whole frame');
+  assert.deepEqual(cropAround({ x: 1700, y: 80, width: 100, height: 40 }, hd), { x: 1280, y: 0, width: 640, height: 360 }, 'a corner bug: native pixels, held inside the frame');
+  const strap = cropAround({ x: 120, y: 800, width: 1120, height: 160 }, hd);
+  assert.deepEqual([strap.x, strap.width, strap.height, strap.y], [80, 1200, 675, 405], 'a wide strap: its width and the margin, held at the bottom');
+});
+
 // `coverage` strips (its default): a timeline's moments as one picture, three across, each a third of the
 // frame with its time under it. Needs a browser, not a bridge.
 test("a strip draws a timeline's moments as one picture, three across with their times", async (t) => {

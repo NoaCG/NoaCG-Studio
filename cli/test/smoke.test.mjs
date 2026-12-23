@@ -53,6 +53,33 @@ test('types lists the registry', { skip }, async () => {
   assert.ok(json.types.some((t) => t.id === 'scoreboard'));
 });
 
+test('types --sheet refuses what it cannot draw before it opens a browser', async () => {
+  for (const [args, said] of [
+    [['types', '--sheet', 'designs.jpg'], /designs of one type/],
+    [['types', 'scoreboard', '--sheet', 'designs.png'], /the \.jpg file/],
+    [['types', 'scoreboard', '--sheet'], /the \.jpg file/],
+  ]) {
+    const r = await run(args, { NOACG_URL: 'http://127.0.0.1:1' });
+    assert.notEqual(r.code, 0);
+    assert.match(r.stderr + r.stdout, said);
+  }
+});
+
+test("types --sheet draws a type's designs as one JPEG", { skip }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-sheet-'));
+  try {
+    const file = path.join(dir, 'new', 'designs.jpg');
+    const r = await run(['types', 'scoreboard', '--sheet', file, '--json']);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).sheet, file);
+    const bytes = await fs.readFile(file);
+    assert.deepEqual([...bytes.subarray(0, 2)], [0xff, 0xd8]);
+    assert.ok(bytes.length > 20_000, `the sheet is ${bytes.length} bytes`);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('fonts lists the bundled faces, with the rules a css/template.css needs', { skip }, async () => {
   const r = await run(['fonts', '--json']);
   assert.equal(r.code, 0, r.stderr);
@@ -202,6 +229,25 @@ test('pack --save validates every graphic, writes the file, and stops at the ser
   assert.deepEqual(pack.cues.map((c) => c.graphic), ['Pack headline', 'Pack strap']);
 });
 
+test('pack reads a spreadsheet rundown with the studio\'s own import', { skip }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
+  const strap = path.join(dir, 'strap');
+  const s = await run(['scaffold', '--fields', 'Name:text=Guest,Title:text=Role', '--name', 'Guest strap', '--out', strap, '--json']);
+  assert.equal(s.code, 0, s.stderr);
+  const sheet = path.join(dir, 'guests.csv');
+  const file = path.join(dir, 'show.noacgpack.json');
+  const pack = () => run(['pack', strap, '--name', 'Guests', '--rundown', sheet, '--out', file, '--json']);
+  await fs.writeFile(sheet, 'Name;Title\nÄnna;Host\nBo;\n');
+  const r = await pack();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const cues = JSON.parse(await fs.readFile(file, 'utf8')).cues;
+  assert.deepEqual(cues.map((c) => [c.graphic, c.label, Object.values(c.values)]), [['Guest strap', 'Änna', ['Änna', 'Host']], ['Guest strap', 'Bo', ['Bo', '']]]);
+  await fs.writeFile(sheet, 'Phone\n123\n');
+  const wrong = JSON.parse((await pack()).stdout);
+  assert.equal(wrong.reason, 'bad-rundown');
+  assert.match(wrong.error, /^guests\.csv: The first row must name columns/);
+});
+
 test('a third-party OGraf package is inspected and driven in the OGraf host', { skip }, async () => {
   // The repo's hand-written fixture (e2e/fixtures/ograf/scorebug-demo): not a NoaCG template -
   // semantic keys, two custom actions, two steps. `noacg validate` must mount it in the host
@@ -213,11 +259,11 @@ test('a third-party OGraf package is inspected and driven in the OGraf host', { 
   assert.equal(v.code, 0);
   assert.ok(Array.isArray(vj.steps) && vj.steps.length >= 6, `expected the host steps, got ${JSON.stringify(vj.steps)}`);
   assert.ok(vj.steps.every((s) => s.statusCode < 400), `a host step failed: ${JSON.stringify(vj.steps)}`);
-  assert.equal(vj.contract.descriptors.length, 4);
+  assert.equal(vj.contract.descriptors.length, 5);
   assert.equal(vj.contract.buttons.length, 2);
   const i = await run(['inspect', fixture, '--json']);
   assert.equal(i.code, 0, i.stderr);
-  assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 4);
+  assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 5);
 });
 
 test('preview: a real scaffold plays from its own generated panel and keeps its place through an edit, a selection, a tuned value and a validate', { skip }, async (t) => {
@@ -314,6 +360,7 @@ test('profile favourite copies a library graphic into a new folder that validate
   // docs/work-specs/account-style-profile/spec.md AC-2. The deployment's profile door needs an
   // account, so a local stand-in answers it with a real stored template (the bridge's own read of a
   // scaffold) and passes every other request to the bridge under test, which does the export.
+  const { closeBrowser } = await import('../dist/browser.js');
   const { BridgeClient } = await import('../dist/bridgeClient.js');
   const { zipDirectory } = await import('../dist/workspace.js');
   const http = await import('node:http');
@@ -347,5 +394,7 @@ test('profile favourite copies a library graphic into a new folder that validate
     assert.notEqual((await run(['profile', 'favourite', 'Winner card', '--out', out], env)).code, 0);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    // The bridge above ran in this process, so its browser would keep the test run from ending.
+    await closeBrowser();
   }
 });

@@ -22,8 +22,8 @@ See [the retirement decision](work-specs/retire-hosted-control/spec.md).
 |---|---|---|---|---|
 | **Build 1** | A cue can end by itself: a duration, then Out, Next or Out and next. A countdown on the live row, the next cue marked armed, **H** to hold, one click to go manual. The deadline lives in the command log, so a reload, a phone and a second operator see the same second, and the end action fires exactly once. (§2) | large, three landable phases | both | **Decided 2026-10-02: build now, as planned**, with the countdown starting when the cue airs (picks below). It is the gap felt in every show. |
 | **Build 2** | Clip and audio playback: a clip's ending, fades, level and trim, audio on its own layer, folders, the clip clock and a resizable rundown. (§3, and `CLIP_PLAYBACK_PLAN.md`) | large, five phases | both | **Decided 2026-09-27: build first**, then build 1. **Built 2026-09-28.** |
-| 6 | Cues from a spreadsheet: one cue per row, with an optional duration column. | small | your productions | **Next after build 1** (owner, 2026-10-02). **Built for quiz graphics 2026-12-22**, `Duration` included (`src/control/quizSheet.ts`); other graphics are not. |
-| 10 | Linked cues: one press takes a graphic and a clip. | small | your productions | **Next after build 1, beside 6** (owner, 2026-10-02), through a folder's All together reaching server cues, not as a new concept (Combined controls were removed 2026-10-02). |
+| 6 | Cues from a spreadsheet: one cue per row, with an optional duration column. | small | your productions | **Next after build 1** (owner, 2026-10-02). **Built**, `Duration` included: quiz graphics 2026-12-22 (`src/control/quizSheet.ts`), every other graphic 2026-12-23 (`src/control/cueSheet.ts`), and both from the command line with `noacg save` or `pack --rundown <sheet>`, without `Duration` (`docs/AGENT_SAVE.md` §11). |
+| 10 | Linked cues: one press takes a graphic and a clip. | small | your productions | **Next after build 1, beside 6** (owner, 2026-10-02), through a folder's All together reaching server cues, not as a new concept (Combined controls were removed 2026-10-02). **Built 2026-09-28** with build 2 (`togetherPlan`, `src/control/serverPlayout.ts`). |
 | 9 | As-run log export. | small | TV station, sponsors | **After 6 and 10**, as a CSV of the last seven days. |
 | 7 | A Bitfocus Companion module for a Stream Deck. | weeks | both | **Under way; continues whenever it fits** (owner, 2026-10-02), not held back for the items above. |
 | 8 | Audio cues. | - | both | **Folded into build 2** for CasparCG; browser-source audio later. |
@@ -614,7 +614,7 @@ four files named in §2.8.
 **What this changes in build 1 (§2):** its `At clip end` choice is dropped, because a clip's end now
 belongs to the clip and its folder (`CLIP_PLAYBACK_PLAN.md` §6.6). Build 1 keeps timed cues for
 graphics and comes after build 2. Item 8 below (audio cues) is covered for CasparCG by build 2, and
-item 10 (linked cues) partly by an All-together folder.
+item 10 (linked cues) by an All-together folder.
 
 ---
 
@@ -666,10 +666,10 @@ keeping the log longer is a separate cost decision.
 *Who:* Pixla, Cuez, CasparCG Client groups. *Today:* a folder's **All together** airs several cues
 on one press (`docs/PLAYOUT_DASHBOARD.md` §2i), and build 1's `Next` with a short duration also
 chains two cues. Combined controls, which this paragraph first named as the host, were removed on
-2026-10-02 (owner ruling: keep playout simple; none was in use). *Size:* small: let a folder carry
-a server cue beside a graphic cue, on the production page, the one surface with the Bridge. *For:*
-your productions. **Recommendation: later**, when a show of yours needs it, and as an extension of
-folders, never a second "link" concept beside them.
+2026-10-02 (owner ruling: keep playout simple; none was in use). **Built** in build 2 (2026-09-28): an
+All together folder on the production page starts its server cues and then its graphics on one Take
+(`togetherPlan`, `src/control/serverPlayout.ts`). Anything further extends folders, never a second
+"link" concept beside them.
 
 **11. Switcher automation (ATEM).** *What:* the rundown also cuts the vision mixer or fires its DSK.
 *Who:* Pixla, Cuez, Sofie, Rundown Creator Pro (`docs/private/competitors/LANDSCAPE.md:219`, verdict "gap-wrong").

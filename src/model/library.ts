@@ -329,7 +329,7 @@ export function deleteGraphic(id: string): void {
 
 /** Bulk delete (Home's multi-select): every tombstone in ONE storage write + one change
  *  event, instead of N of each — each record still gets its own fresh updatedAt for LWW. */
-export function deleteGraphics(ids: string[]): void {
+export function deleteGraphics(ids: string[]): string | null {
   const wanted = new Set(ids);
   const all = rawGraphics();
   for (const doc of all) {
@@ -340,7 +340,7 @@ export function deleteGraphics(ids: string[]): void {
     doc.entries = [];
     doc.updatedAt = nowIso();
   }
-  saveAll(all);
+  return saveAll(all);
 }
 
 /** Bulk move into (or out of: undefined) a flat folder — one storage write, LWW per record. */

@@ -21,6 +21,7 @@ import { buttonLabel } from '../blocks/controlLabels';
 import { animationBreach } from '../blocks/animationRegion';
 import { publishGate } from '../validation/publishGate';
 import { continueEvents, eventButtons, fieldDescriptors, machineStateGroups, type ControlButton } from '../control/controlModel';
+import { deliveredSheetCues, type GraphicSheet } from '../control/sheetCues';
 import { livePanel, type LivePanel } from '../control/livePanel';
 import { ografContract } from '../control/ografContract';
 import { interactionFit, type InteractionFit } from '../control/interactionFit';
@@ -44,6 +45,7 @@ import { hasNeutralDesign, neutralDesignFor, neutralSpineFor, type NeutralFieldS
 import { engineHeadline, engineReports, scanPackagedEngineSupport, type EngineReport } from '../validation/engineSupport';
 import { readinessRows, unclaimedFindings, type ReadinessRow } from '../validation/readiness';
 import { benchTemplateRuntime, mergeResults } from '../validation/runtimeBench';
+import { measureTextRoom, textRoomLine, textRoomWarnings, type TextRoom } from '../validation/textRoom';
 import { defaultData, stressData } from '../validation/stressValues';
 import { typeFloorFor } from '../validation/typeFloor';
 import { unshippedFontNotes, unshippedFontWarnings } from '../validation/shippedFonts';
@@ -487,6 +489,10 @@ export interface BridgeValidation {
   merged: ValidationResult;
   readiness: ReadinessRow[];
   unclaimed: ValidationIssue[];
+  /** How much text each field takes and what the design does with more (validation/textRoom.ts). */
+  textRoom: TextRoom[];
+  /** The same as one line a field. */
+  textRoomLines: string[];
   engines: EngineReport[];
   engineHeadline: string;
   /** The findings as teaching lines - the shape the in-app repair loop hands a model. */
@@ -517,11 +523,13 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
     if (!parseAnimData(template.js)) bench = demoteEditability(bench);
   }
   const benched = bench ? mergeResults(gate, bench) : gate;
+  // Only a template that got through its lifecycle can be asked how long its text may be.
+  const textRoom = bench && !bench.errors.some((e) => e.rule === 'bench-timeout') ? await measureTextRoom(template, typeFloorFor(categoryFor(template))).catch(() => []) : [];
   // Not in validateTemplate: the editor would warn on every imported SVG, which paints none of
   // the contract by design.
   const unpainted = styleContractUnpainted(template);
   // Nor this: in the editor the import's own font step says it, and offers the file.
-  const merged = { ...benched, warnings: [...benched.warnings, ...(unpainted ? [unpainted] : []), ...unshippedFontWarnings(template)] };
+  const merged = { ...benched, warnings: [...benched.warnings, ...(unpainted ? [unpainted] : []), ...unshippedFontWarnings(template), ...textRoomWarnings(template, textRoom)] };
   // The package regeneration writes, not the source it read (#3199).
   const support = scanPackagedEngineSupport(template);
   const lines = [
@@ -537,6 +545,8 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
     merged,
     readiness: readinessRows(merged, bench !== null),
     unclaimed: unclaimedFindings(merged),
+    textRoom,
+    textRoomLines: textRoom.map(textRoomLine),
     engines: engineReports(support),
     engineHeadline: engineHeadline(support),
     text: lines.join('\n'),
@@ -658,6 +668,11 @@ export function graphicDoc(
   });
 }
 
+/** A spreadsheet's rows as this graphic's cues, read as the studio's own import reads the file. */
+export function sheetCues(template: SpxTemplate, bytes: Uint8Array<ArrayBuffer>, fileName: string): Promise<GraphicSheet> {
+  return deliveredSheetCues(template, new File([bytes], fileName));
+}
+
 // ── Community packs (docs/work-specs/community-packs/spec.md AC-12) ──────────
 
 /** The studio's own checks over a pack an agent is about to share, the ones the submit sheet runs:
@@ -693,6 +708,7 @@ export const bridgeApi = {
   exportPackage,
   packEntry,
   graphicDoc,
+  sheetCues,
   communityCheck,
   ografHost,
   hostTagFor,

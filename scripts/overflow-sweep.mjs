@@ -49,6 +49,7 @@ import { chromium } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { devPort } from './dev-port.mjs';
 import { applyOnly, parseOnly, scopeNote } from './catalog-scope.mjs';
+import { everyFramePainted, installPaintProbe } from './frame-paint.mjs';
 import { measured } from './measured.mjs';
 
 const FRAME_W = 1920;
@@ -135,6 +136,7 @@ await page.evaluate(async () => {
   window.__wiz = await import('/src/model/wizard.ts');
   window.__style = await import('/src/model/styleVocabulary.ts');
 });
+await installPaintProbe(page);
 
 // The step, read off the ladder the wizard offers rather than typed in again here. `null` means
 // "no option passed at all", so a default run composes exactly the document it always did.
@@ -216,6 +218,7 @@ await page.evaluate(
         const out = { id, err: f.dataset.err || null, offFrame: [], selfClip: [], measured: 0 };
         try {
           const w = f.contentWindow;
+          out.drawn = window.__paintedIn(w);
           const label = (el) =>
             typeof el.className === 'string' && el.className
               ? '.' + el.className.trim().split(/\s+/)[0]
@@ -305,8 +308,8 @@ for (let i = 0; i < plan.length; i += 12) {
   res.forEach((r, k) => rows.push({ ...slice[k].t, ...r, id: slice[k].key }));
 }
 await browser.close();
-// Every frame rendering blank without throwing would paint nothing outside the frame and print
-// PASS - or record an empty baseline - so the gate says how many painted elements it read.
+// How many elements the gate actually read. `everyFramePainted` below asks each frame whether it
+// was blank; this catches a reader that found nothing in frames that painted.
 measured(rows.reduce((n, r) => n + r.measured, 0), 'painted elements');
 
 if (jsonOut) {
@@ -333,6 +336,7 @@ const sigOf = (r) => ({
 });
 
 if (writeOut) {
+  everyFramePainted(rows); // a baseline recorded from a blank frame would call it clean
   const toDefault = writeOut === DEFAULT_BASELINE;
   if (only && toDefault) {
     console.error(
@@ -433,8 +437,10 @@ if (baseline) {
     }
     console.log('');
     console.log(`FAIL — ${regressed.length} variant(s) regressed against the baseline.\n`);
+    everyFramePainted(rows);
     process.exit(1);
   }
+  everyFramePainted(rows);
   console.log('PASS — no variant regressed against the baseline.\n');
   process.exit(errored.length ? 1 : 0);
 }
@@ -443,7 +449,9 @@ if (baseline) {
 // outside the frame that a baseline has not explicitly blessed.
 if (anyOff.length) {
   console.log(`FAIL — ${anyOff.length} variant(s) paint outside the frame.\n`);
+  everyFramePainted(rows);
   process.exit(1);
 }
+everyFramePainted(rows);
 console.log('PASS — no variant paints outside the frame. (self-clip is informational; diff with --baseline.)\n');
 process.exit(errored.length ? 1 : 0);

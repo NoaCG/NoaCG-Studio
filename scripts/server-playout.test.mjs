@@ -866,6 +866,8 @@ test('TO STUDIO: every remaining segment, less every MIX it comes in on; unknown
   // Three 10-second clips joined by two 1-second fades end after 28 seconds, not 30.
   assert.equal(toStudioSeconds(10, [entry(10, { fadeIn: 1 }), entry(10, { fadeIn: 1 })]), 28);
   assert.equal(toStudioSeconds(4.5, [entry(20, { trim: { in: 5, out: 15 } })]), 14.5);
+  // One vMix player shows one file at a time, so a fade in there comes after the clip before it.
+  assert.equal(toStudioSeconds(10, [entry(10, { fadeIn: 1 }), entry(10, { fadeIn: 1 })], false), 30);
   // A fade in longer than its file never takes time away from the clips around it.
   assert.equal(toStudioSeconds(10, [entry(3, { fadeIn: 8 })]), 10);
   assert.equal(toStudioSeconds(null, [entry(10)]), null);

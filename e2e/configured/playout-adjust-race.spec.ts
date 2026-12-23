@@ -42,7 +42,7 @@ import { test, expect, type Page } from '@playwright/test';
 import type { JsonObject } from '../../src/model/productionData';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { dropSvg, intoProduction } from '../_svg-import';
-import { clearPublishedShows, haveCreds, openSecondProductionPage, signIn, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, haveCreds, openSecondProductionPage, signIn, watchLogReads, wipeMyGraphics } from './_helpers';
 
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset - configured-mode spec');
 
@@ -100,6 +100,7 @@ async function publishBound(page: Page, showId: string, binding: { graphic: stri
 /** A published production with House Score on air, its home score bound to PATH and seeded at 2.
  *  Hands back the server's figure, PROGRAM's frame and a hold on the event sends. */
 async function scoreOnAir(page: Page, name: string) {
+  const logRead = await watchLogReads(page);
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
@@ -113,6 +114,9 @@ async function scoreOnAir(page: Page, name: string) {
   // The page re-reads the tree when the feed's row comes round the log. Taken before that, the
   // Take would carry the tree it held, which is a different race from the one walked here.
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('2', { timeout: 20_000 });
+  // And once the page has read the log up to now. A press before that moves this page's own PROGRAM
+  // only when its row comes back, and holds the presses right after it to the same (#3140).
+  await logRead();
   await page.getByTestId('verb-take').click();
   await expect(page.getByTestId('live-cue-chip')).toContainText('on air:');
   const program = page.frameLocator('[data-testid="program-stage"] iframe').first();

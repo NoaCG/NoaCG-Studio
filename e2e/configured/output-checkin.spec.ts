@@ -2,7 +2,9 @@
 // in control_output_sessions, with the program rendering it and what that program says. Only the
 // real stack can show it: the rows are written by control_output_checkin and read with the admin
 // key, and the page that sends them is the real output page on the real log.
-// covers: src/output/checkin.ts, src/output/main.ts
+// It also reads what is running on the production, by build (migration 0170): the outputs and the
+// production page, which reports itself.
+// covers: src/output/checkin.ts, src/output/main.ts, src/control/clientSeen.ts, src/control/clientSeenSend.ts, src/components/home/useClientReport.ts
 
 import { createClient } from '@supabase/supabase-js';
 import { publishProduction } from '../_publish';
@@ -133,6 +135,18 @@ async function walk(page: Page, context: BrowserContext, browser: Browser, made:
     .toMatchObject({ obs_streaming: false, source_active: false, page_visible: true });
   expect(await sessions()).toHaveLength(3);
 
+  // ── What is running, by build (migration 0170): this production page and the three outputs. ──
+  const running = async () => {
+    const { data, error } = await admin.rpc('control_running_clients', { p_within: '1 hour' });
+    if (error) throw new Error(error.message);
+    return (data as { show_id: string; role: string; build: string; protocol: number | null }[]).filter((r) => r.show_id === show!.id);
+  };
+  await expect.poll(async () => (await running()).map((r) => r.role).sort(), { timeout: 30_000 }).toEqual(['output', 'output', 'output', 'production']);
+  const mine = (await running()).find((r) => r.role === 'production')!;
+  // The page has resolved the numbered log by the time it reports.
+  expect(mine.build).toMatch(/^([0-9a-f]{7}|dev)$/);
+  expect(mine.protocol).toBe(2);
+
   // ── A server without the new function: the page sends the old heartbeat instead. The other
   // outputs close first, so the stamp below can only be this page's. ──
   for (const p of [tab, obs, silent]) await p.close();
@@ -155,6 +169,8 @@ async function walk(page: Page, context: BrowserContext, browser: Browser, made:
     .poll(async () => (await admin.from('control_shows').select('output_seen_at').eq('id', show!.id).single()).data?.output_seen_at ?? null, { timeout: 10_000 })
     .not.toBeNull();
   expect(await sessions()).toHaveLength(3);
+  // The old heartbeat leaves an output of unknown build on record.
+  expect((await running()).filter((r) => r.role === 'output' && r.build === 'unknown')).toHaveLength(1);
 
   // Out, unpublish, and leave the throwaway account clean.
   await page.getByTestId('verb-out').click();

@@ -5,6 +5,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
+import { refuseNextProductionSave, refuseNextSave } from './_storage';
 
 // The Graphics section's organisation layer (docs/SAVED_CONTENT_MODEL.md §6): multi-select
 // with a bulk bar, and FLAT folders — GraphicDoc.folder, one level, additive-optional (no
@@ -63,6 +64,63 @@ test('multi-select: checkbox + shift-click range, select all, and one-confirm bu
   await page.getByTestId('bulk-delete').click();
   await expect(page.getByTestId('select-graphic')).toHaveCount(0);
   await expect(page.getByTestId('bulk-note')).toContainText('Deleted 4');
+});
+
+test('a delete, a folder move and an add that storage refuses each say so, even while another save is still landing', async ({ page }) => {
+  await seedLibrary(page, ['Alpha', 'Bravo', 'Charlie']);
+  const boxes = page.getByTestId('select-graphic');
+  const note = page.getByTestId('bulk-note');
+  const refusedAction = page.getByTestId('storage-alert-action');
+
+  // One that lands first: its confirmation must not stand over the refusals below.
+  await boxes.nth(0).click();
+  await page.getByTestId('bulk-delete').click();
+  await page.getByTestId('bulk-delete').click();
+  await expect(note).toContainText('Deleted 1');
+
+  await boxes.nth(0).click();
+  await page.getByTestId('bulk-delete').click();
+  await refuseNextSave(page, 'spx-gfx-graphics');
+  await page.getByTestId('bulk-delete').click();
+  await expect(refusedAction).toContainText('Deleting 1 graphic');
+  await expect(note).toHaveCount(0);
+  await expect(boxes).toHaveCount(2);
+  await page.getByTestId('storage-alert-close').click();
+
+  await boxes.nth(0).click();
+  await page.getByTestId('bulk-move-folder').click();
+  await page.getByTestId('bulk-new-folder-name').fill('Match Night');
+  await refuseNextSave(page, 'spx-gfx-graphics');
+  await page.getByTestId('bulk-new-folder').click();
+  await expect(refusedAction).toContainText('Moving 1 graphics to “Match Night”');
+  await expect(note).toHaveCount(0);
+  await page.getByTestId('storage-alert-close').click();
+
+  await page.getByTestId('add-to-production').first().click();
+  await page.getByTestId('add-to-new-production-name').fill('Saturday Show');
+  await refuseNextProductionSave(page);
+  await page.getByTestId('add-to-new-production').click();
+  await expect(refusedAction).toContainText('Creating the production “Saturday Show”');
+  await expect(page.getByTestId('production-page')).toHaveCount(0);
+});
+
+test('a graphic’s own page says so when storage refuses its change or its add to a production', async ({ page }) => {
+  await seedLibrary(page, ['Alpha']);
+  const id = await page.evaluate(async () => (await __noacgImport('/src/model/library.ts')).loadGraphics()[0].id);
+  await page.goto(`/app#/control/${id}`);
+  await expect(page.getByTestId('graphic-control-page')).toBeVisible();
+
+  await refuseNextSave(page, 'spx-gfx-graphics');
+  await page.getByTestId('control-language').selectOption('fi');
+  await expect(page.locator('aside .status-bad', { hasText: /storage is full/i })).toBeVisible();
+  await expect(page.getByTestId('storage-alert')).toHaveCount(0);
+
+  await page.getByTestId('control-add-production').click();
+  await page.getByTestId('control-new-production-name').fill('Saturday Show');
+  await refuseNextProductionSave(page);
+  await page.getByTestId('control-new-production').click();
+  await expect(page.getByTestId('storage-alert-action')).toContainText('Creating the production “Saturday Show”');
+  await expect(page.getByTestId('production-page')).toHaveCount(0);
 });
 
 test('folders GROUP the table: rows first, unfiled under them, opening one shows it alone', async ({ page }) => {

@@ -30,10 +30,12 @@ import {
   type ShowCue,
   type ShowFolder,
 } from '../../model/shows';
-import type { Movable, Place } from '../../model/showFolders';
+import { folderMode, type Movable, type Place } from '../../model/showFolders';
 import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRows';
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
-import { boundQuizFields, quizCueAuto, quizCueValues, quizFields, readQuizSheet, readSheetFile } from '../../control/quizSheet';
+import { boundQuizFields, quizFields, readSheetFile, sheetCueAuto } from '../../control/quizSheet';
+import { sheetFields } from '../../control/cueSheet';
+import { readGraphicSheet } from '../../control/sheetCues';
 import { canAuthorAccount, commitDurableKey } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
 import { productionStage } from '../../model/foreignPackage';
@@ -342,14 +344,16 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     setRangeEnd(null);
     return true;
   };
-  /** QUESTIONS FROM A SPREADSHEET (issue #764, control/quizSheet.ts): one cue per row of the file,
-   *  right after this quiz cue, in file order, as ONE paste, so one undo takes them all back. The
-   *  file is read and checked whole first: a wrong row refuses it and nothing is written. */
-  const importQuestions = async (cue: ShowCue, file: File) => {
+  /** CUES FROM A SPREADSHEET (issue #764): one cue per row of the file, after this cue, in file
+   *  order, as ONE paste, so one undo takes them all back. A quiz board reads questions
+   *  (control/quizSheet.ts), any other graphic fills its fields by column name (control/cueSheet.ts).
+   *  The file is read and checked whole first: a wrong row refuses it and nothing is written. */
+  const importSheet = async (cue: ShowCue, file: File) => {
     const entry = graphicByPoolId.get(cue.sourceId);
-    const fields = entry ? quizFields(entry.template) : null;
-    if (!entry || !fields) return;
-    if (boundQuizFields(fields, show.bindings?.[entry.name]).length) {
+    if (!entry) return;
+    const quiz = quizFields(entry.template);
+    const bound = show.bindings?.[entry.name];
+    if (quiz && boundQuizFields(quiz, bound).length) {
       setRundownNote(`${entry.name} takes its question from production data, so imported questions would not air. Unbind its fields first.`);
       return;
     }
@@ -357,11 +361,23 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     const read = await readSheetFile(file);
     // The page moved to another production while the file was read: this one is not on screen.
     if (!stillFor(owner)) return;
-    const sheet = read.ok ? readQuizSheet(read.rows, fields) : read;
+    if (!read.ok) { setRundownNote(read.error); return; }
+    const sheet = readGraphicSheet(read.rows, entry.template);
     if (!sheet.ok) { setRundownNote(sheet.error); return; }
-    // Each question is a copy of the quiz cue as saved, as Duplicate makes one: its place and size,
-    // accent and any other field stay; only the question, and a timing the file gives, change. Loose, never a new folder.
-    const copied = copyClip(await freshShow(), [cue.id]);
+    const { cues: rows, ignored } = sheet;
+    if (!quiz) {
+      const filled = new Set(rows.flatMap((r) => Object.keys(r.values)));
+      const taken = sheetFields(entry.template).filter((d) => filled.has(d.key) && bound?.[d.key]).map((d) => d.label);
+      if (taken.length) {
+        setRundownNote(`${entry.name} takes ${taken.join(', ')} from production data, so the file's would not air. Unbind first.`);
+        return;
+      }
+    }
+    // Each row is a copy of the cue as saved, as Duplicate makes one: its place and size, accent and
+    // any other field stay; only what the file gives changes. They join its folder, never a new one,
+    // except an All together folder, which takes one cue of a graphic: there they go after it.
+    const saved = await freshShow();
+    const copied = copyClip(saved, [cue.id]);
     const base = copied?.kind === 'copy' ? copied.cues[0] : undefined;
     if (!base || !stillFor(owner)) return;
     const { folderKey: _loose, ...template } = base;
@@ -369,11 +385,13 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       kind: 'copy',
       showId: show.id,
       folders: [],
-      cues: sheet.questions.map((q, i) => ({ ...template, label: `${i + 1}. ${q.question}`, values: quizCueValues(template.values, fields, q), auto: quizCueAuto(template.auto, q) })),
+      cues: rows.map((r) => ({ ...template, label: r.label, values: { ...template.values, ...r.values }, auto: sheetCueAuto(template.auto, r) })),
     };
-    if (!(await pasteAt(clip, { after: cue.id }, 'Import questions'))) return;
-    const n = sheet.questions.length;
-    setRundownNote(`✓ ${n} question${n === 1 ? '' : 's'} added.${sheet.ignored.length ? ` Ignored column${sheet.ignored.length === 1 ? '' : 's'}: ${sheet.ignored.join(', ')}.` : ''}`);
+    const home = saved.folders?.find((f) => f.id === saved.cues?.find((c) => c.id === cue.id)?.folderId);
+    const place: Place = home && folderMode(home) === 'together' ? { afterFolder: home.id } : { after: cue.id };
+    if (!(await pasteAt(clip, place, quiz ? 'Import questions' : 'Import cues'))) return;
+    const n = rows.length;
+    setRundownNote(`✓ ${n} ${quiz ? 'question' : 'cue'}${n === 1 ? '' : 's'} added.${ignored.length ? ` Ignored column${ignored.length === 1 ? '' : 's'}: ${ignored.join(', ')}.` : ''}`);
   };
   const duplicateCues = async (ids: readonly string[]) => {
     const copies = copyClip(await freshShow(), ids, (label) => `${label} copy`);
@@ -478,6 +496,6 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
 
   return {
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, editIds,
-    duplicateCues, importQuestions, takeOutOfFolders, removeCues, cutIds, newFolder, newEmptyFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
+    duplicateCues, importSheet, takeOutOfFolders, removeCues, cutIds, newFolder, newEmptyFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
   };
 }

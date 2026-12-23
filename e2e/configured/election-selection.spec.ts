@@ -108,6 +108,9 @@ async function rows(showId: string, graphic = 'Hairline') {
   if (error) throw new Error(error.message);
   return (data ?? []).map((r) => ({ id: r.id as number, t: r.msg?.t as string, data: r.msg?.data as Record<string, string> | undefined }));
 }
+/** The rows someone sent. The output also logs a `live` row about 0.8 s after a command, its own report
+ *  of what it shows, and that one may land at any point of the walk. */
+const sentRows = async (showId: string) => (await rows(showId)).filter((r) => r.t !== 'live');
 const updates = async (showId: string, graphic = 'Hairline') => (await rows(showId, graphic)).filter((r) => r.t === 'update').map((r) => r.data);
 /** The commands that Take, advance, reset or clear the card: a Take is always a `play`, an advance
  *  a `next`, a reset a `snap` or a `stop`, a press an `event`. None of AC-3's events may add one.
@@ -232,31 +235,30 @@ test.describe('live candidates', () => {
     expect((await updates(w.showId)).at(-1)).toMatchObject({ f0: AINO, f1: '1200' });
 
     // PREVIEW B: the cue next to it, same candidate number, another district. Air stays A.
-    const aired = (await rows(w.showId)).length;
+    const aired = (await sentRows(w.showId)).length;
     await select(page, 'Card B');
     await expect(preview(page)).toHaveText(BERTTA);
     await expect(page.getByTestId('cue-candidate-pick')).toHaveValue(JSON.stringify(['cands', ['D2', 7]]));
-    expect((await rows(w.showId)).length).toBe(aired);
+    expect((await sentRows(w.showId)).length).toBe(aired);
     await expect(onAir(w)).toHaveText(AINO);
 
-    // OUT OF ORDER: the tree read for revision 2 is held while revision 3 (a lower count, reordered)
-    // is read and aired; then the held, older read answers. A -> B -> A is selected meanwhile.
-    // The first read is FETCHED at once (so it carries revision 2) and its answer kept back.
+    // OUT OF ORDER: every tree read that carries revision 2 is held while revision 3 (a lower count,
+    // reordered) is read and aired; then the held, older reads answer. A -> B -> A is selected
+    // meanwhile. A read is FETCHED at once and judged by what it carries: the page also reads on its
+    // own cadence, so one may still carry revision 1, and a second one revision 2.
     const held: { route: Route; response: APIResponse }[] = [];
-    let first = true;
     await page.route('**/api/data/state', async (route) => {
-      if (!first) return route.continue();
-      first = false;
-      held.push({ route, response: await route.fetch() });
+      const response = await route.fetch();
+      if ((await response.text()).includes('"revision":2')) held.push({ route, response });
+      else await route.fulfill({ response });
     });
     await revision(request, w, 2, collection(2, people(1500)));
-    await expect.poll(() => held.length, WIRE).toBe(1);
-    expect(JSON.stringify(await held[0].response.json())).toContain('"revision":2');
+    await expect.poll(() => held.length, WIRE).toBeGreaterThan(0);
     await revision(request, w, 3, collection(3, people(1400).reverse()));
     await expect(onAirLine(w)).toHaveText('1400', WIRE);
     for (const label of ['Card A', 'Card B', 'Card A']) await select(page, label);
-    // Now the older answer lands, after the newer one.
-    await held[0].route.fulfill({ response: held[0].response });
+    // Now the older answers land, after the newer one.
+    for (const { route, response } of held) await route.fulfill({ response });
     await page.waitForTimeout(1000);
     await expect(preview(page), 'an older read never puts revision 2 back, on PREVIEW either').toHaveText(AINO);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -283,12 +285,12 @@ test.describe('live candidates', () => {
     await expect(onAirLine(w)).toHaveText('1400');
 
     // DUPLICATE KEYS invalidate the selection: A holds on air with the reason, B is not ready.
-    const before = (await rows(w.showId)).length;
+    const before = (await sentRows(w.showId)).length;
     await revision(request, w, 4, collection(4, [...people(1450), { district: 'D1', candidate: 7, name: 'Impostor', votes: 1 }]));
     await expect(page.getByTestId('selection-hold')).toContainText('two items share the key district "D1", candidate 7', WIRE);
     await select(page, 'Card B');
     await expect(page.getByTestId('verb-take')).toBeDisabled();
-    expect((await rows(w.showId)).length).toBe(before);
+    expect((await sentRows(w.showId)).length).toBe(before);
     await expect(onAir(w)).toHaveText(AINO);
     await expect(onAirLine(w)).toHaveText('1400');
   });

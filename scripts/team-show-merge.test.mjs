@@ -267,3 +267,13 @@ test('a binding the merge leaves on a stopped graphic is dropped and reported', 
   const kept = mergeTeamShow(quiet({}), quiet({ bindings: { G: { f0: 'guest.name' } } }), quiet({ ownReaderStops: ['G'] }), AT);
   assert.deepEqual(kept.doc.bindings, { G: { f0: 'guest.name' } });
 });
+
+test('host page ticks merge graphic by graphic, and one both sides changed stands as theirs', () => {
+  const graphics = [graphic('strap', 20), graphic('quiz', 21), graphic('card', 22)];
+  const base = show(graphics, { hostPicks: { card: false } });
+  const theirs = show(graphics, { hostPicks: { quiz: false } });
+  const ours = show(graphics, { hostPicks: { card: false, strap: true } });
+  const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+  assert.deepEqual(doc.hostPicks, { quiz: false, strap: true });
+  assert.deepEqual(lost, []);
+});

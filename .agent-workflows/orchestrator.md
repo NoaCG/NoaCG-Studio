@@ -79,12 +79,16 @@ ROLE <follow .claude/agents/<role>.md or Codex worker> WORKTREE <owned path> ID 
 GOAL <observable result> WHY <issue and outcome> ACCEPT <checks per issue>
 READ <pointers> TOUCHES <files including new ones, sibling reservations and prerequisites>
 In your clean worktree fetch and switch to your new branch at BASE if needed. Verify path,
-branch and SHA before editing. Never reset existing work. Reproduce or research first.
+branch and SHA before editing. Never reset existing work. Research first. Reproduce a bug on the
+real page or output before designing its fix; "could not reproduce there" is a result to report.
 Unless Ordinary, plan and get one fresh review before building. Challenge Risky rules first.
+If three review rounds (any reviewer, PR open or not) have not passed the work, stop patching and
+report to me.
 Decide defaults and explain in PR. Return reserved decisions to me. No bench, agent test round
 or Fable without explicit model and run allowance. Stay within this assignment.
 Verify before pushing per verify.md. Inspect visible changes before and after, describe in PR,
-never commit screenshots. Put Closes #<n> on its own commit line per fully solved issue only.
+never commit screenshots. Draft PR text in a file whose name includes your ID.
+Put Closes #<n> on its own commit line per fully solved issue only.
 Fix small related leftovers. File other concrete gaps as issues with why, priority and area.
 No handoff file or extra docs. Then /check and /queue-merge. Send me PR, head, evidence and
 any refused step immediately. Wait for my repair acknowledgement before ending. Return remaining

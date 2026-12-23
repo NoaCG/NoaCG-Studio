@@ -2,13 +2,13 @@ import { useTemplateStore } from '../../../store/templateStore';
 import { useRef, useState } from 'react';
 import { saveAs } from 'file-saver';
 import {
-  addLook,
+  createLookChecked,
   captureLookFromTemplate,
   deleteLook,
   importLook,
   type SavedLook,
 } from '../../../model/packets';
-import { commitDurableWrites } from '../../../model/durableStore';
+import { keptWrite } from '../../../model/keptWrite';
 import { setDefaultBrand } from '../../../model/brand';
 import { useAccountProfile } from '../../profile/useAccountProfile';
 import { slug } from '../../../model/slug';
@@ -32,11 +32,11 @@ export default function LooksSection({ looks, onChanged, onDone }: { looks: Save
 
   const onImportLook = async (file: File | undefined) => {
     if (!file) return;
-    const { error } = importLook(await file.text());
+    const text = await file.text();
     // Confirmed before it says "imported" - the durable store reports a refusal after the call
-    // returns (model/durableStore.ts). A look is a file the user still has, so this is the
+    // returns (model/keptWrite.ts). A look is a file the user still has, so this is the
     // mildest of the four, but a note that lies is a note that lies.
-    const failure = error ?? (await commitDurableWrites());
+    const failure = await keptWrite(() => importLook(text), ['spx-gfx-looks']).kept;
     setNote(failure ?? '✓ Look imported.');
     onChanged();
   };
@@ -63,8 +63,8 @@ export default function LooksSection({ looks, onChanged, onDone }: { looks: Save
         />
         <button
           onClick={async () => {
-            addLook(newLookName || 'My look', captureLookFromTemplate(template));
-            const failure = await commitDurableWrites();
+            const look = captureLookFromTemplate(template);
+            const failure = await keptWrite(() => createLookChecked(newLookName || 'My look', look), ['spx-gfx-looks']).kept;
             if (failure) { setNote(failure); onChanged(); return; }
             setNewLookName('');
             setNote('✓ Look saved from the graphic open in the editor.');

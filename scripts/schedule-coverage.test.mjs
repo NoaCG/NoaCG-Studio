@@ -7,23 +7,24 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
-  CONTRACTS,
   NIGHTLY_JOBS,
   coverageTimeline,
   missedSlots,
   judgedDays,
+  landingTimeNotes,
   landingTimes,
   nextCron,
   oldestUncovered,
   projectedCompletion,
   projectedBreach,
   pushTimes,
+  pushTimesOrNone,
   render,
-  replayCulprit,
   runVerdict,
   scopeDecision,
   summarize,
 } from './schedule-coverage.mjs';
+import { CONTRACTS, replayCulprit } from './schedule-coverage-drills.mjs';
 
 const H = 3_600_000;
 const T = (s) => Date.parse(s);
@@ -268,6 +269,23 @@ test('review fixes: a re-run attempt, a queued run, a failed plan and the push-t
   assert.deepEqual(lt.map((l) => [l.sha, l.at, l.source]), [['c1', 20, 'later push'], ['c2', 20, 'push'], ['c3', 30, 'push'], ['c4', 4, 'commit']]);
   // Only slots a full day old are judged for a miss.
   assert.deepEqual(judgedDays(T('2026-10-01T00:00:00Z'), T('2026-10-03T00:10:00Z')), ['2026-10-01']);
+});
+
+test('a refused activity API costs the push times, not the report, and the report says so', () => {
+  const page = 'HTTP/2.0 200 OK\r\nLink: <https://api.github.com/x?after=CUR1>; rel="next"\r\n\r\n[{"after":"c2","timestamp":"2026-10-02T00:10:00Z"}]';
+  let calls = 0;
+  const refuseSecond = () => { calls += 1; if (calls === 2) throw Object.assign(new Error('Command failed'), { stderr: 'gh: HTTP 403\nmore' }); return page; };
+  const { times, refused } = pushTimesOrNone('o/r', T('2026-09-25T00:00:00Z'), refuseSecond);
+  assert.equal(refused, 'gh: HTTP 403');
+  assert.equal(times.size, 0, 'a half-read list would give c1 the time of c2\'s push');
+  const commits = [{ sha: 'c1', committedAt: 1 }, { sha: 'c2', committedAt: 2 }];
+  const lt = landingTimes(commits, times);
+  assert.deepEqual(lt.map((l) => [l.sha, l.at, l.source]), [['c1', 1, 'commit'], ['c2', 2, 'commit']]);
+  const now = T('2026-10-01T12:00:00Z');
+  const text = render(coverageTimeline({ landings: lt, runs: [], now }), now, { notes: landingTimeNotes(lt, refused) });
+  assert.match(text, /2 landing\(s\); 0 cleared/);
+  assert.match(text, /The activity API gave no push times \(gh: HTTP 403\): 2 landing time\(s\) are from the commit/);
+  assert.deepEqual(landingTimeNotes(landingTimes(commits, new Map([['c2', 20]])), null), []);
 });
 
 test('every job name this report reads is a job name in its workflow, so a rename cannot go quiet', () => {

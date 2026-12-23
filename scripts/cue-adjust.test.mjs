@@ -323,6 +323,57 @@ test('a command applied while the read was out keeps what this page believes is 
   assert.equal(seed({ BUG: 1 }).looks.L3, undefined, 'the report, with no appearance, clears it');
 });
 
+describe('a place resolved again on a newer design', () => {
+  const graphic = (adjust) => ({ id: 'g', savedAt: 's1', adjust });
+  const values = { name: 'Ann' };
+  const stateOf = (adjust) => {
+    const part = G.measured(G.NO_GEOMETRY, 'c', 'g', A.measureId('g', 's1', 'c', values, HD), strap());
+    return G.cueAdjustState(graphic(adjust), { id: 'c' }, HD, HD, values, part, undefined, false);
+  };
+  const take = (adjust) => G.takeAppearance({ rendered: () => 'r', stateOf: () => stateOf(adjust), sizes: () => ({ frame: HD, stage: HD }) }).appearance;
+  const update = (adjust) => G.updateAppearance({ pendingWrites: () => 0, rendered: () => 'r', stateOf: () => stateOf(adjust) });
+  const wire = (a) => JSON.parse(JSON.stringify(a));
+
+  test('a Take and an Update say what a preset or a size was resolved from; a nudge alone, a box never moves', () => {
+    for (const send of [take, update]) {
+      assert.deepEqual(send({ v: 1, place: 'br', anchor: 'bl' }).from, { v: 1, place: 'br', anchor: 'bl', frame: HD, stage: HD });
+      assert.equal(send({ v: 1, scale: 0.9, anchor: 'bl' }).from.scale, 0.9);
+      assert.equal('from' in send({ v: 1, x: 12, anchor: 'bl' }), false);
+    }
+    assert.equal('from' in stateOf({ v: 1, place: 'br' }).send, false, 'what Publish stores is as it was');
+    const board = G.cueAdjustState({ ...graphic({ v: 1, scale: 0.9, anchor: 'mc' }), template: { foreign: {} } }, { id: 'c' }, HD, HD, values, G.NO_GEOMETRY, undefined, false);
+    const sent = G.takeAppearance({ rendered: () => 'r', stateOf: () => board, sizes: () => null }).appearance;
+    assert.deepEqual(Object.keys(sent), ['v', 'frame'], 'a package is its whole frame in every design');
+  });
+
+  test('it survives the wire, moves nothing, and stays with the place through a look sent alone', () => {
+    const sent = take({ v: 1, place: 'br', anchor: 'bl' });
+    assert.deepEqual(A.readAppearance(wire(sent)), sent);
+    const bare = A.readAppearance({ ...wire(sent), from: { v: 9 } });
+    assert.deepEqual(bare, { v: 1, frame: sent.frame }, 'one this build cannot read is dropped, the place kept');
+    assert.ok(A.appearanceEquals(sent, bare));
+    assert.ok(A.isIdentity(A.withSource(A.IDENTITY, sent.from)));
+    assert.deepEqual(A.lookAfter({ G: bare }, 'G', { t: 'update', appearance: wire(sent) }).G, sent);
+    const styled = G.lookAppearance({ style: { vars: { accent: '#123456' } } }, sent);
+    assert.deepEqual(styled, { v: 1, frame: sent.frame, vars: { accent: '#123456' }, from: sent.from });
+  });
+
+  test('only a report of another design than the published one is resolved again, and lands at the preset of the new box', () => {
+    const appearance = take({ v: 1, place: 'br', anchor: 'bl' });
+    const report = { state: { appearance, design: 'a1' } };
+    assert.equal(A.lookOfOlderDesign(report, 'a1'), null, 'the same design');
+    assert.equal(A.lookOfOlderDesign(report, undefined), null, 'no stamp');
+    assert.equal(A.lookOfOlderDesign({ state: { appearance } }, 'a2'), null, 'an older output wrote it');
+    assert.equal(A.lookOfOlderDesign({ state: { appearance: { v: 1, frame: appearance.frame }, design: 'a1' } }, 'a2'), null, 'nothing to resolve from');
+    const look = A.lookOfOlderDesign(wire(report), 'a2');
+    const wider = strap({ ...LT, w: 820 });
+    const box = A.composeRect(wider.info, A.placedAppearance(look, look.from, wider).frame);
+    assert.equal(box.x + box.w, 1800);
+    const before = A.composeRect(wider.info, look.frame);
+    assert.equal(before.x + before.w, 2210, 'as it was, it hangs off the screen');
+  });
+});
+
 describe('measurements: identified and qualified', () => {
   test('one qualify rule for both measurers: agree, ask again, or give up after three', () => {
     const a = { info: { x: 0, y: 0, w: 100, h: 10 }, paint: null, minText: 20 };
@@ -817,10 +868,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
   test('the relay receiver of a production nobody adjusted keeps its bytes (AC-10)', () => {
     // The block every overlay package nobody adjusted carries, byte for byte: a change here is a
     // change to every such package. Pinned on main 9866960 before phase 1b; re-pinned for the
-    // NoaCG Bridge gate (issue #3054), which every overlay package needs, and for the probe that
-    // starts when a sound fails to load (issue #3068).
+    // NoaCG Bridge gate (issue #3054), which every overlay package needs, for the probe that
+    // starts when a sound fails to load (issue #3068), and for the shorter log read (issue #3073).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), 'df6f2e091215dd576e6fcaf6f6504014ab233a8c89f3e2dfff3ffcf3f4b8671d');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), 'e746f9c0a06993582596555bb2bf82b9f0ad271ddb233cdc03380dfbffb81aef');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));
@@ -831,7 +882,7 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // A minimal DOM: elements report rects through the host's transform, as Chromium does; the
     // runtime must answer the box the element had before it, in a document of its own (k 1, at 0)
     // and inside a renderer page that scales and offsets the host itself (an OGraf canvas).
-    const saved = { Element: globalThis.Element, Range: globalThis.Range, DOMRect: globalThis.DOMRect, document: globalThis.document };
+    const saved = { Element: globalThis.Element, Range: globalThis.Range, DOMRect: globalThis.DOMRect, SVGGraphicsElement: globalThis.SVGGraphicsElement, DOMMatrix: globalThis.DOMMatrix, document: globalThis.document };
     try {
       globalThis.DOMRect = class { constructor(x, y, w, h) { Object.assign(this, { left: x, top: y, width: w, height: h }); } };
       let place = { k: 1, x: 0, y: 0 };
@@ -856,6 +907,11 @@ describe('the bake and the root runtime (phase 1b)', () => {
         getBoundingClientRect() { return transformed(this.box); }
         getClientRects() { return [transformed(this.box)]; }
       };
+      globalThis.DOMMatrix = class { constructor([a, b, c, d, e, f]) { Object.assign(this, { a, b, c, d, e, f }); } };
+      // Artwork in its own units: the matrix takes 0..1 across its box to the screen.
+      globalThis.SVGGraphicsElement = class extends globalThis.Element {
+        getScreenCTM() { const r = transformed(this.box); return new DOMMatrix([r.width, 0, 0, r.height, r.left, r.top]); }
+      };
       host = new globalThis.Element(null, { x: 0, y: 0, w: 1920, h: 1080 });
       globalThis.document = { documentElement: host };
       const apply = new Function(`${R.APPEARANCE_RUNTIME_JS}\nreturn noacgApplyAppearance;`)();
@@ -874,6 +930,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
       same(child.getClientRects()[0], child.box, 'element client rect');
       same(new globalThis.Range(text, child.box).getBoundingClientRect(), child.box, 'range rect');
       same(host.getBoundingClientRect(), host.box, 'the root itself');
+      const drawn = (el) => { const m = el.getScreenCTM(); return { left: m.e, top: m.f, width: m.a, height: m.d }; };
+      const art = new globalThis.SVGGraphicsElement(host, child.box);
+      same(drawn(art), art.box, 'the matrix imported artwork measures with');
+      assert.deepEqual(drawn(new globalThis.SVGGraphicsElement(null, outside.box)), { ...transformed(outside.box) }, 'the matrix of artwork outside the host');
       // A renderer that draws the host at half size, 100 px in: the inverse holds through it.
       place = { k: 0.5, x: 100, y: 50 };
       const r = child.getBoundingClientRect();
@@ -1137,12 +1197,13 @@ describe('type and colour in a package (phase 2)', () => {
   });
 
   test('the runtime sets the variables on the host and replaces them; a value it cannot set changes nothing', () => {
-    const saved = { Element: globalThis.Element, Range: globalThis.Range, document: globalThis.document };
+    const saved = { Element: globalThis.Element, Range: globalThis.Range, SVGGraphicsElement: globalThis.SVGGraphicsElement, document: globalThis.document };
     try {
       const props = new Map();
       const host = { style: { setProperty: (k, v) => props.set(k, v), removeProperty: (k) => props.delete(k) }, isConnected: true };
       globalThis.Element = class {};
       globalThis.Range = class {};
+      globalThis.SVGGraphicsElement = class {};
       globalThis.document = { documentElement: host };
       const apply = new Function(`${R.APPEARANCE_RUNTIME_JS}\nreturn noacgApplyAppearance;`)();
       assert.equal(apply({ v: 1, vars: { accent: '#ff7a00', 'font-heading': '"Archivo", Arial, sans-serif' } }), true);

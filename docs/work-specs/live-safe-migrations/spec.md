@@ -265,6 +265,23 @@ show." So:
   One case stays blind, and is named rather than called covered: an operator page opened before
   the registry existed that never sends and never reloads leaves no durable trace, and its next
   send to a removed name fails. Revert: the cleanup applies on checks 1 and 2 alone.
+
+  **The registry as built (0169, 0170).** `control_running_clients(interval)` lists every client
+  seen, from three places, so nothing is recorded twice. Four departures from the text above:
+  - An output page is not written again: 0140's `control_output_checkin` is the new heartbeat, and
+    `control_output_sessions` already keeps each output's build. It keeps no protocol; the build
+    names what the page calls.
+  - `panel_hello` and `panel_press` are unchanged. Since 0128 a Companion module reports its version
+    itself (`panel_seen`), and `last_used_at` already marks an older one, which reads as unknown.
+    Blind, and named: two modules sharing one key (a copied configuration) read as the one that
+    reports.
+  - Also blind: a page open on a production that was never published. It holds no slug to report by,
+    and its first call to a removed publishing function would fail.
+  - `legacy_seen_at` is a row (role `output`, client `legacy`, build `unknown`), not a column, so
+    `control_shows` is not altered.
+  - The build is part of a row's key: a duplicated tab has the same id, and a newer build must not
+    hide an older one. A Bridge is a row of its own, under the id of the page that reached it.
+  Still to build: the floor read and the dependency proof.
 - **L6. No gate reads activity.** Verified quiet is retired, by the owner's ruling of 2026-10-03.
   No db-push decision reads heartbeats, commands, what is on air or what is due, and no person is
   asked to say when. An *add* applies on landing; a *change* or *cleanup* applies when its proof

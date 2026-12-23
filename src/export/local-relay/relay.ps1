@@ -19,12 +19,16 @@ $logFile = Join-Path $root 'relay-log.jsonl'
 
 $rows = New-Object System.Collections.ArrayList
 $script:head = 0
+# Whether the ids only ever rise, which lets a read find its first row without scanning them all.
+# A log two relays wrote to at once may not.
+$ordered = $true
 if (Test-Path $logFile) {
   foreach ($line in Get-Content $logFile) {
     if ($line.Trim().Length -gt 0) {
       try {
         $row = $line | ConvertFrom-Json
         [void]$rows.Add($row)
+        if ($row.id -le $script:head) { $ordered = $false }
         if ($row.id -gt $script:head) { $script:head = $row.id }
       } catch { }
     }
@@ -85,6 +89,20 @@ function Append-Row($item) {
   return $row
 }
 
+# The rows after an id, at most 500. Every open graphic asks ten times a second, so this must not
+# scan the whole log, which is never trimmed.
+function Get-RowsAfter($after) {
+  if ($after -ge $script:head) { return }
+  if (-not $ordered) { return $rows | Where-Object { $_.id -gt $after } | Select-Object -First 500 }
+  $low = 0
+  $high = $rows.Count
+  while ($low -lt $high) {
+    $mid = [int][Math]::Floor(($low + $high) / 2)
+    if ($rows[$mid].id -gt $after) { $high = $mid } else { $low = $mid + 1 }
+  }
+  return $rows.GetRange($low, [Math]::Min(500, $rows.Count - $low))
+}
+
 while ($listener.IsListening) {
   try { $ctx = $listener.GetContext() } catch { break }
   try {
@@ -97,8 +115,7 @@ while ($listener.IsListening) {
       $after = 0
       $q = $ctx.Request.QueryString['after']
       if ($q) { $after = [int]$q }
-      $out = @($rows | Where-Object { $_.id -gt $after } | Select-Object -First 500)
-      Send-Json $ctx @{ rows = $out; head = $script:head }
+      Send-Json $ctx @{ rows = @(Get-RowsAfter $after); head = $script:head }
     } elseif ($path -eq '/relay/send' -and $ctx.Request.HttpMethod -eq 'POST') {
       $body = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8).ReadToEnd()
       $parsed = $body | ConvertFrom-Json
@@ -111,7 +128,7 @@ while ($listener.IsListening) {
       $rel = $path.TrimStart('/')
       if ($rel -eq '') { $rel = $panel }
       $full = [IO.Path]::GetFullPath((Join-Path $root ($rel -replace '/', '\')))
-      $rootFull = [IO.Path]::GetFullPath($root)
+      $rootFull = [IO.Path]::GetFullPath($root).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
       if (-not $full.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path $full -PathType Leaf)) {
         Send-Json $ctx @{ error = 'not found' } 404
       } else {

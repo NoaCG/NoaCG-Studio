@@ -69,7 +69,23 @@ import Graphic from './graphic.mjs';
 customElements.define('noacg-under-test', Graphic);
 const el = document.createElement('noacg-under-test');
 document.body.appendChild(el);
-window.__loaded = el.load({ data: {}, renderType: 'realtime', renderCharacteristics: {} }).then((r) => r.statusCode);
+const area = /^\\?(\\d+)x(\\d+)$/.exec(location.search);
+const renderCharacteristics = area ? { resolution: { width: Number(area[1]), height: Number(area[2]) } } : {};
+// A renderer that states its size is also one that centres what its layer holds, and that moves
+// the layer after loading it: neither may show.
+if (area) el.style.cssText = 'display: flex; justify-content: center; align-items: center';
+window.__loaded = el.load({ data: {}, renderType: 'realtime', renderCharacteristics }).then(async (r) => {
+  if (area) { el.remove(); document.body.getBoundingClientRect(); document.body.appendChild(el); }
+  await el.updateAction({ data: {} });
+  return r.statusCode;
+});
+window.__tree = () => el.shadowRoot.innerHTML;
+// Where the probe's rect is, by its box and by its matrix: imported artwork reads one against the other.
+window.__probe = () => {
+  const rect = el.shadowRoot.querySelector('#probe rect'), box = rect.getBoundingClientRect(), m = rect.getScreenCTM();
+  const from = new DOMPoint(20, 10).matrixTransform(m), to = new DOMPoint(70, 70).matrixTransform(m);
+  return { box: [box.left, box.top, box.right, box.bottom].map(Math.round), matrix: [from.x, from.y, to.x, to.y].map(Math.round) };
+};
 window.play = () => el.playAction({});
 </script></body></html>`;
 
@@ -116,15 +132,17 @@ type Start = 'play' | 'autoplay';
 /**
  * Mount `path` in a 1920×1080 frame at the stage origin, transformed by `look` as the stage
  * transforms a frame (none: the document applies its own), load every face it declares, start it,
- * and take a frame after each of `samples` ms. Answers the frames.
+ * and take a frame after each of `samples` ms. Answers the frames. A path with a size for its query
+ * (`?1280x720`, an OGraf host) gets a frame of that size: a renderer whose page is that big.
  */
 async function framesOf(page: Page, path: string, look: AppliedAppearance | null, start: Start, samples: number[]): Promise<Buffer[]> {
+  const [width, height] = (path.split('?')[1] ?? '1920x1080').split('x').map(Number);
   const css = frameCss(look);
-  const ready = await page.evaluate(async ({ url, transform, origin }) => {
+  const ready = await page.evaluate(async ({ url, transform, origin, width, height }) => {
     const stage = document.getElementById('stage')!;
     stage.innerHTML = '';
     const frame = document.createElement('iframe');
-    frame.style.cssText = 'position:absolute;left:0;top:0;border:0;width:1920px;height:1080px;color-scheme:normal';
+    frame.style.cssText = `position:absolute;left:0;top:0;border:0;width:${width}px;height:${height}px;color-scheme:normal`;
     frame.style.transform = transform;
     frame.style.transformOrigin = origin;
     await new Promise((resolve) => { frame.onload = resolve; frame.src = url; stage.appendChild(frame); });
@@ -134,7 +152,7 @@ async function framesOf(page: Page, path: string, look: AppliedAppearance | null
     await Promise.all(Array.from(doc.fonts, (face) => face.load().catch(() => undefined)));
     await doc.fonts.ready;
     return 'ok';
-  }, { url: `${ORIGIN}/${path}`, transform: css.transform, origin: css.origin });
+  }, { url: `${ORIGIN}/${path}`, transform: css.transform, origin: css.origin, width, height });
   expect(ready, path).toBe('ok');
   await page.clock.runFor(200);
   if (start === 'play') {
@@ -337,7 +355,11 @@ test('each target bakes the graphic\'s place and size into its files, painting w
         : paths.find((p) => p.startsWith(`${target}/`) && new RegExp(`/${slug}/${slug}\\.html$`).test(p));
       expect(file, `${target}: ${g.name}'s file in ${paths.filter((p) => p.startsWith(`${target}/`)).join(', ')}`).toBeTruthy();
       expect(served.files.get(file!.replace(/__host\.html$/, 'graphic.mjs'))!.toString()).toContain('noacgApplyAppearance(');
-      expect(served.files.get(`plain-${file!}`.replace(/__host\.html$/, 'graphic.mjs'))!.toString()).not.toContain('noacgApplyAppearance');
+      // An OGraf Graphic always carries the runtime, to fit a renderer of another size, so there the
+      // bake is the appearance it is given.
+      const bake = target === 'ograf' ? /const APPEARANCE = \{/ : /noacgApplyAppearance/;
+      expect(served.files.get(file!.replace(/__host\.html$/, 'graphic.mjs'))!.toString()).toMatch(bake);
+      expect(served.files.get(`plain-${file!}`.replace(/__host\.html$/, 'graphic.mjs'))!.toString()).not.toMatch(bake);
       // Landed only: mid-entrance, two mounts of one file differ by when each started on the clock
       // (0 to 6,234 px across CI runs), which says nothing about the transform.
       const r = await landed(renderer, `plain-${file!}`, file!, look, target === 'html-overlay' ? 'autoplay' : 'play');
@@ -347,6 +369,81 @@ test('each target bakes the graphic\'s place and size into its files, painting w
     }
   }
   console.log(rows.join('\n'));
+  await renderer.context().close();
+});
+
+// An OGraf renderer states the size it renders at (`renderCharacteristics.resolution`). One that is
+// not the design's own shows the design whole, scaled evenly and centred, as the stage would show it
+// through a frame of that size; the design's own size, or none, changes nothing at all.
+test('an OGraf package fits the size its renderer states, and at its own size is the package it was', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  // A lower third, two whose text fits measure their boxes, and one sized in viewport units.
+  const IDS = ['lt01', 'qz01', 'sb14', 'tk21'];
+  const PLACED: AppliedAppearance = { v: 1, frame: { dx: -137, dy: -61, s: 0.85, ox: 600, oy: 900 } };
+  const built = await page.evaluate(async ({ ids, look }) => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { ografTarget } = await __noacgImport('/src/export/targets/ograf.ts');
+    const out: Record<string, string> = {};
+    for (const id of ids) {
+      const template = variantById(id)!.create({} as never);
+      // Viewport units in a sheet and in the markup, and text that only looks like one.
+      if (id === 'lt01') {
+        template.css += '\n.w-10vw { margin: -10vw calc(1px + 50vh); inline-size: 10vi; background: url(images/50vw.png); content: "up 50vh" }\n.w\\:50vw { color: red }';
+        const marked = '<i style="width: 10vw"></i><svg id="probe" style="position: absolute; left: 30px; top: 40px; opacity: 0" width="200" height="100"><rect x="20" y="10" width="50" height="60"/></svg>';
+        template.html = template.html.includes('</body>') ? template.html.replace('</body>', `${marked}</body>`) : template.html + marked;
+      }
+      for (const appearance of [undefined, look]) {
+        const zip = await ografTarget.build(template, { appearance } as never);
+        out[`${id}${appearance ? '-placed' : ''}`] = await zip.generateAsync({ type: 'base64' });
+      }
+    }
+    return out;
+  }, { ids: IDS, look: PLACED });
+  const served: Served = { docs: new Map(), files: new Map() };
+  for (const [name, zip] of Object.entries(built)) await filesOf(zip, name, served.files);
+  const hostOf = (name: string) => [...served.files.keys()].find((p) => p.startsWith(`${name}/`) && p.endsWith('graphic.mjs'))!.replace(/graphic\.mjs$/, '__host.html');
+  const renderer = await openRenderer(browser, served);
+  const tree = () => renderer.evaluate(() => (document.querySelector('#stage iframe') as HTMLIFrameElement & { contentWindow: { __tree(): string } }).contentWindow.__tree());
+  /** What the stage's own frame does to show a 1920x1080 page in an area `w` by `h`. */
+  const fit = (w: number, h: number): AppliedAppearance => {
+    const s = Math.min(w / 1920, h / 1080);
+    return { v: 1, frame: { dx: (w - 1920 * s) / 2, dy: (h - 1080 * s) / 2, s, ox: 0, oy: 0 } };
+  };
+  const rows: string[] = [];
+  for (const id of IDS) {
+    for (const name of [id, `${id}-placed`]) {
+      const host = hostOf(name);
+      await framesOf(renderer, host, null, 'play', [4_000]);
+      const unstated = await tree();
+      await framesOf(renderer, `${host}?1920x1080`, null, 'play', [4_000]);
+      expect(await tree(), `${name} told its own size`).toBe(unstated);
+      // Smaller, and of another shape: 1280x720, and a 4:3 page the picture is centred on.
+      for (const [w, h] of [[1280, 720], [1440, 1080]]) {
+        const r = await landed(renderer, host, `${host}?${w}x${h}`, fit(w, h), 'play');
+        rows.push(`${name} ${w}x${h}: painted ${r.painted} apart ${r.apart}`);
+      }
+    }
+  }
+  await framesOf(renderer, `${hostOf('lt01')}?1280x720`, null, 'play', [4_000]);
+  const fitted = await tree();
+  const probe = await renderer.evaluate(() => (document.querySelector('#stage iframe') as HTMLIFrameElement & { contentWindow: { __probe(): { box: number[]; matrix: number[] } } }).contentWindow.__probe());
+  expect(probe, 'a box and a matrix both answer in the design\'s own pixels').toEqual({ box: [50, 50, 100, 110], matrix: [50, 50, 100, 110] });
+  expect(fitted).toContain('margin: -192px calc(1px + 540px); inline-size: 192px;');
+  expect(fitted).toMatch(/url\("?[^)]*50vw\.png"?\); content: "up 50vh"/);
+  expect(fitted).toMatch(/\.w-10vw[^{]*\{/);
+  expect(fitted).toContain('.w\\:50vw');
+  expect(fitted).toContain('<i style="width: 192px"></i>');
+  const frame = /<div style="(width: 1920px; height: 1080px; position: absolute;[^"]*)"/.exec(fitted)?.[1];
+  expect(frame).toContain('scale(0.666667)');
+  expect(frame, 'a clip on the frame cuts a frosted panel off from the picture behind it').not.toContain('clip-path');
+  console.log(rows.join('\n'));
+  for (const row of rows) {
+    const [, count, apart] = /painted (\d+) apart (\d+)/.exec(row)!.map(Number);
+    expect(count, row).toBeGreaterThan(1_000);
+    expect(apart, row).toBeLessThanOrEqual(RESIDUAL_BOUND);
+  }
   await renderer.context().close();
 });
 

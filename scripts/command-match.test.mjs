@@ -24,6 +24,9 @@ import {
   startsDevServer,
   SWEEP_SCRIPTS,
   WAIT_LIMIT_MAX_SECONDS,
+  shellCommands,
+  splitShell,
+  stripHeredocBodies,
 } from './command-match.mjs';
 
 /** Either matcher firing means "this command starts heavy browser work". */
@@ -800,4 +803,30 @@ test('a polling loop needs a time limit of up to an hour', () => {
     assert.equal(endlessWait(cmd), null, cmd);
   }
   assert.equal(WAIT_LIMIT_MAX_SECONDS, 3600);
+});
+
+test('shellCommands reads each simple command: words, expansions, nested text, scope and heredocs', () => {
+  const read = (text) => shellCommands(text).map(({ words, expands, scope, heredocs }) => ({ words, expands, scope, heredocs }));
+  assert.deepEqual(read(`A=1 node 'a $B' "c $D" | (cat; echo $E)`), [
+    { words: ['A=1', 'node', 'a $B', 'c $D'], expands: ['D'], scope: '0', heredocs: [] },
+    { words: ['cat'], expands: [], scope: '0/1', heredocs: [] },
+    { words: ['echo', '$E'], expands: ['E'], scope: '0/1', heredocs: [] },
+  ]);
+  assert.deepEqual(shellCommands('echo "$(ls a)" `pwd`; bash -lc "cat b"').map(({ words }) => words), [
+    ['echo', '$(ls a)', '`pwd`'], ['ls', 'a'], ['pwd'], ['bash', '-lc', 'cat b'], ['cat', 'b'],
+  ]);
+  assert.deepEqual(read("cat <<A - <<'B'\none\nA\ntwo\nB\nls").map(({ words, heredocs }) => [words[0], heredocs]), [
+    ['cat', [{ body: 'one', quoted: false }, { body: 'two', quoted: true }]],
+    ['ls', []],
+  ]);
+});
+
+test('stripHeredocBodies drops only the first heredoc of a line, so a later <<TAG hides no command', () => {
+  assert.equal(stripHeredocBodies('cat <<A # not <<B\none\nA\ncat .env'), 'cat <<A # not <<B\ncat .env');
+});
+
+test('a backslash escapes a double quote for splitShell and not for shellCommands: each guard needs its own answer', () => {
+  const atSemicolon = (c, _text, _i, double) => c === ';' && !double;
+  assert.deepEqual(splitShell('echo \\"; cat x', atSemicolon), ['echo \\"', ' cat x']);
+  assert.deepEqual(shellCommands('ls "C:\\dir\\"; node x').map(({ words }) => words[0]), ['ls', 'node']);
 });

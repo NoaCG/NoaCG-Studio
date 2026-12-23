@@ -12,10 +12,21 @@ internal names.
 
 ## Unreleased
 
+- `noacg types <id> --sheet designs.jpg` draws every catalog design of a type side by side, on air
+  with its sample text and its id under it, close enough to read, so you or your agent can pick a design by its look
+  instead of scaffolding them one by one. The MCP tool returns the same picture for `types` with a
+  `type` and `screenshots`.
+
 - `noacg scaffold --svg` recognises a scoreboard, a quiz or a live vote from the drawing itself, so
   artwork whose layers have no useful names no longer comes out as plain text. When the drawing
   could be more than one thing, the notes say which, and the new `--as <type>` settles it: `--as
   quiz`, `--as score`, `--as none` for plain artwork.
+
+- `noacg validate` says how much text each line of a graphic takes, and what happens to longer text:
+  it gets wider, takes more rows, gets smaller, or is lost. A new warning, `text-room`, names a line
+  that loses text, or sets it too small to read, at a length an operator is likely to type. A
+  package that passed still passes. A panel of fixed width and one that follows its text are both
+  fine, so neither is warned about.
 
 - A graphic whose text names a font that is not in its package is now pointed out. Before, the text
   was drawn in another font on any machine without that font installed, and nothing said so.
@@ -163,6 +174,17 @@ internal names.
 - `noacg preview`: on the Tune tab, a small value (a grain of `0.035`, a letter-spacing of
   `-0.02em`) gets a slider of its own size. It used to get the same slider as a value near 1,
   which passed it in two steps and could not hold its third decimal.
+
+- `noacg save` and `noacg pack` can make a cue per row of a spreadsheet, so a list of guests or quiz
+  questions no longer has to be typed or turned into JSON first: `noacg save ./guest --production
+  "Friday show" --rundown guests.xlsx`. It takes one graphic and a `.csv`, `.tsv` or `.xlsx` whose
+  first row names the graphic's fields; a quiz takes Question, Answer A, Answer B and Correct. A wrong
+  row refuses the whole file and says which row. A Duration column is refused, because timing is set
+  in the studio.
+
+- `noacg pack --save` against a NoaCG without accounts, such as one running on your own machine, now
+  says plainly that nothing was sent. Before, it said the package may or may not have arrived. Nothing
+  to do.
 
 ## 0.13.0 - 2026-12-12
 

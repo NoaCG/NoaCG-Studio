@@ -27,6 +27,7 @@
 // so another browser or account paired with it opens with the same channels; the copy here is what
 // every surface reads, and the only one with an older Bridge.
 
+import { noteBridge } from './clientSeen';
 import type { ObsSceneAnswer } from './obsTally';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowFolder } from '../model/shows';
@@ -68,6 +69,7 @@ import {
   type VmixInfo,
   type VmixInput,
   type VmixOverlayState,
+  type VmixPlayer,
   type VmixPlayerSlot,
   type VmixStateReply,
   type ObsInfo,
@@ -602,6 +604,11 @@ async function callBridge(
       const parsed: unknown = JSON.parse(text);
       if (replyMode && !hasUniqueJsonMembers(text)) return { http, body: {}, bodyKind: 'invalid' };
       const bodyKind = parsed === null ? 'null' : typeof parsed === 'object' && !Array.isArray(parsed) ? 'object' : 'invalid';
+      if (path === '/health' && bodyKind === 'object') {
+        const { agent, version } = parsed as BridgeReply;
+        // `noacg-caspar` is the Bridge's first name; it sends no version.
+        if (agent === 'noacg-bridge' || agent === 'noacg-caspar') noteBridge(bridgeUrl, version);
+      }
       return { http, body: parsed as BridgeReply, bodyKind };
     } catch {
       return { http, body: {}, bodyKind: 'invalid' };
@@ -1636,10 +1643,23 @@ const vmixIdentityPart = /^[a-z0-9._-]{1,128}$/i;
 const vmixInstance = (value: unknown, session: string): value is string =>
   typeof value === 'string' && vmixIdentityPart.test(value) && value.startsWith(session + '.') && value.length > session.length + 1;
 
+/** The files a sequence plays after the one on air: each a clip or audio file of this player, with
+ *  the length the clock counts. */
+function validVmixSequence(sequence: SlotState['sequence'] | null, player: VmixPlayer): boolean {
+  if (!sequence || (sequence.loop !== undefined && sequence.loop !== true) || !Array.isArray(sequence.next)) return false;
+  return sequence.next.length > 0 && sequence.next.every(entry => {
+    if (!entry || entry.item?.kind !== 'media' || !vmixRelativeFile(entry.item.name)) return false;
+    const kind = vmixMediaKind(entry.item.name);
+    return !!kind && kind !== 'still' && (kind === 'audio') === (player === 'audio') &&
+      (entry.cueId === undefined || (nonblank(entry.cueId) && entry.cueId.length <= 200)) &&
+      Number.isFinite(entry.media?.seconds) && entry.media.seconds > 0;
+  });
+}
+
 function validVmixPlayerReading(row: SlotState, session: string, contract: VmixPlayerReadContract): boolean {
   if (!row || (row.player !== 'clips' && row.player !== 'audio') || row.layer !== 0 ||
     !whole(row.generation, 0) || typeof row.paused !== 'boolean' || typeof row.loop !== 'boolean' ||
-    row.arriving !== undefined || row.queued !== undefined || row.transition !== undefined || row.sequence !== undefined) return false;
+    row.arriving !== undefined || row.queued !== undefined || row.transition !== undefined) return false;
   if (row.playerCompleted !== undefined && (row.playerCompleted !== true || row.paused)) return false;
   if (row.playerLeaving !== undefined && (row.playerLeaving !== true || contract !== 'timed' || row.instance === undefined)) return false;
   if (row.producer === 'empty' || row.producer === 'other') {
@@ -1647,7 +1667,7 @@ function validVmixPlayerReading(row: SlotState, session: string, contract: VmixP
     const confirmed = row.playerOccupied === occupied && !row.paused && !row.loop;
     return (confirmed || (contract === 'staged' && row.playerOccupied === undefined)) &&
       row.file === undefined && row.segment === undefined && row.position === undefined &&
-      row.instance === undefined && row.cueId === undefined && row.playerSource === undefined && row.playerCompleted === undefined;
+      row.instance === undefined && row.cueId === undefined && row.playerSource === undefined && row.playerCompleted === undefined && row.sequence === undefined;
   }
   if (row.playerOccupied !== undefined || !vmixRelativeFile(row.file)) return false;
   const kind = vmixMediaKind(row.file);
@@ -1657,7 +1677,8 @@ function validVmixPlayerReading(row: SlotState, session: string, contract: VmixP
     row.position === undefined || !Number.isFinite(row.position) || row.position < 0 || row.position > row.segment.length) return false;
   // Only a take this Bridge trimmed starts inside its file.
   if (row.segment.start > 0 && (contract !== 'timed' || kind === 'still' || row.instance === undefined)) return false;
-  if (row.instance === undefined) return row.cueId === undefined && row.playerSource === undefined;
+  if (row.instance === undefined) return row.cueId === undefined && row.playerSource === undefined && row.sequence === undefined;
+  if (row.sequence !== undefined && (contract !== 'timed' || !validVmixSequence(row.sequence, row.player))) return false;
   return row.generation > 0 && vmixInstance(row.instance, session) &&
     (row.cueId === undefined || (nonblank(row.cueId) && row.cueId.length <= 200)) &&
     (row.playerSource === undefined ? contract === 'staged' : vmixRelativeFile(row.playerSource) && vmixMediaKind(row.playerSource) === kind);
@@ -1790,10 +1811,13 @@ export async function vmixMediaFolder(settings: PlayoutSettings, choose = false)
   return { result, folder: body?.mediaFolder, cancelled: body?.cancelled };
 }
 
+/** A Take, or a sequence whose first file plays as one: its reply names the new playback. */
+const startsPlayback = (action: PlayoutAction) => action.verb === 'take' || action.verb === 'sequence';
+
 function validVmixTransportSuccess(result: PlayoutResult, action: PlayoutAction): boolean {
   const { session, generation, instance } = result;
   if (!session || !vmixIdentityPart.test(session) || !whole(generation, 1)) return false;
-  if (action.verb === 'take') return vmixInstance(instance, session);
+  if (startsPlayback(action)) return vmixInstance(instance, session);
   const expected = 'expectedPlayerInstance' in action ? action.expectedPlayerInstance : undefined;
   // A faded Out answers as the fade starts, while its clip still plays.
   const fading = action.verb === 'out' && action.fadeOut !== undefined && instance === expected;
@@ -1844,8 +1868,8 @@ export async function actVmixMedia(
   const call = await counted(() => callBridge(
     settings.agentUrl, '/act', { target: vmixTarget, action: request }, ACT_TIMEOUT_MS, settings.agentToken, 'vmix',
   ));
-  const { result: reply } = readVmixReply(settings, call, '/act', action.verb === 'take', true);
-  const inconsistent = (transport || ending || (guardedTransport && action.verb === 'take'))
+  const { result: reply } = readVmixReply(settings, call, '/act', startsPlayback(action), true);
+  const inconsistent = (transport || ending || (guardedTransport && startsPlayback(action)))
     && reply.state === 'ok' && !validVmixTransportSuccess(reply, action);
   const result: VmixActionResult = inconsistent
     ? { state: 'bridge', detail: 'The vMix action result is unknown. Check the player before trying again.', unknownAction: true }

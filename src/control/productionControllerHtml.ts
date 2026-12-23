@@ -26,6 +26,7 @@
 // disagree about a graphic's controls.
 
 import type { EmittedGraphic } from './controlPanelHtml';
+import { RELAY_POLL_MS } from './localReceiver';
 import type { AppliedAppearance } from './cueAdjust';
 import {
   OVERFLOW_FIELD_HINT,
@@ -1494,16 +1495,23 @@ function applyRow(row) {
   if (map === pgmLive) noteCue(row);
   paint();
 }
+// One read at a time: a slow answer beside a second read would apply the same rows twice. A read
+// with no answer after 5 s is given up, and an answer that still comes is not used.
+var reading = null;
 function poll() {
   // A clock send not back within its window stops counting (clockFollower).
   for (var ck in clocks) clocks[ck].settle(null);
+  if (reading && Date.now() - reading.at < 5000) return;
+  var read = reading = { at: Date.now() };
   fetch('/relay/log?after=' + cursor)
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
+      if (reading !== read) return;
+      reading = null;
       if (!data || !data.rows) return;
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
     })
-    .catch(function () {});
+    .catch(function () { if (reading === read) reading = null; });
 }
 
 // ── Painting: rundown, tallies, the editor for the selected cue. ──
@@ -1584,7 +1592,7 @@ function paint() {
   paintPins();
 }
 
-// Which cue the FIELDS were built for. paint() runs on every log poll (400 ms), and rebuilding
+// Which cue the FIELDS were built for. paint() runs on every log poll that brings a tally, and rebuilding
 // the inputs each time replaces the element the operator is typing into: a poll landing between
 // two keystrokes threw the half-typed value away and restored the cue's stored text. Only a
 // change of SELECTED CUE needs new inputs; a tally change needs the header and nothing else.
@@ -1877,7 +1885,7 @@ fetch('/relay/ping')
     var mode = document.getElementById('mode');
     mode.textContent = '● SHOW';
     mode.className = 'mode on';
-    setInterval(poll, 400);
+    setInterval(poll, ${RELAY_POLL_MS});
   })
   .catch(function () {
     document.getElementById('mode').textContent = '○ NO RELAY';

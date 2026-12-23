@@ -286,6 +286,8 @@ export function fetchFailureSet(runId, { repo = process.env.GH_REPO, gh = ghJson
   return failureSet(jobs, (id) => gh([`repos/${repo}/check-runs/${id}/annotations?per_page=100`, '--jq', '.[] | {path, annotation_level}']));
 }
 
+const ESCAPES_FLAG = '--allow-escape-sequences';
+
 /**
  * `gh api ... --jq` prints one JSON value per line; unreadable output is no answer, not a crash.
  * Shared with the quarantine and the revert, which read the same API the same way.
@@ -293,9 +295,15 @@ export function fetchFailureSet(runId, { repo = process.env.GH_REPO, gh = ghJson
  * `strict` is for an audit, where no answer must never read as "nothing there"
  * (scripts/e2e-selection-misses.mjs): a failed call throws instead of answering `[]`. `raw` returns
  * the body as text (a job log), and implies strict.
+ *
+ * A job log holds colour codes, and a newer gh refuses to print those without
+ * `--allow-escape-sequences`: every log read in GitHub Actions failed on it, unseen. An older gh
+ * does not know the flag and refuses it before any request, so it is then asked again without.
  */
 export function ghJsonLines(args, { strict = false, raw = false } = {}) {
-  const res = spawnSync('gh', ['api', ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: strict || raw ? 64 * 1024 * 1024 : 1024 * 1024 });
+  const ask = (...flags) => spawnSync('gh', ['api', ...args, ...flags], { encoding: 'utf8', windowsHide: true, maxBuffer: strict || raw ? 64 * 1024 * 1024 : 1024 * 1024 });
+  let res = raw ? ask(ESCAPES_FLAG) : ask();
+  if (raw && res.status !== 0 && String(res.stderr ?? '').includes(`unknown flag: ${ESCAPES_FLAG}`)) res = ask();
   if (res.status !== 0) {
     if (strict || raw) throw new Error(`gh api ${args[0]} failed: ${String(res.stderr ?? '').trim().split('\n')[0]}`);
     return [];

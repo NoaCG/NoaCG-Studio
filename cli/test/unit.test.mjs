@@ -1093,7 +1093,7 @@ test('on Windows the consent URL goes whole to the URL handler, never through cm
 // asked about; a readback is what turns "accepted" into "verified"; and the CLI never sends twice.
 
 /** A deployment whose save door answers `writeStatus` and whose readback answers `readStatus`. */
-function receiptDeployment({ writeStatus = 201, readStatus = 200, readState = 'saved' } = {}) {
+function receiptDeployment({ writeStatus = 201, readStatus = 200, readState = 'saved', code = 'x' } = {}) {
   const seen = { writes: [], reads: [] };
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
@@ -1109,7 +1109,7 @@ function receiptDeployment({ writeStatus = 201, readStatus = 200, readState = 's
         if (req.method === 'POST') {
           seen.writes.push(op);
           res.writeHead(writeStatus, { 'content-type': 'application/json' });
-          res.end(JSON.stringify(writeStatus === 201 ? { id: 'g1', url: 'https://noacg.test/app#/graphic/g1', receipt: receipt(false) } : { error: { code: 'x', message: 'Refused by the stub.' } }));
+          res.end(JSON.stringify(writeStatus === 201 ? { id: 'g1', url: 'https://noacg.test/app#/graphic/g1', receipt: receipt(false) } : { error: { code, message: 'Refused by the stub.' } }));
           return;
         }
         seen.reads.push(new URL(req.url, 'http://x').searchParams.get('id'));
@@ -1165,6 +1165,13 @@ test('a lost answer is asked about, never resent: found means delivered, not fou
   const no = await deliverAndConfirm(refused.origin, 'k', 'graphic', (op) => saveGraphic(refused.origin, 'k', {}, op));
   assert.equal(no.receipt.state, 'failed', 'a refusal the server sent is an answer: nothing was written');
   assert.deepEqual(refused.seen.reads, [], 'so there is nothing to ask about');
+
+  // #3949: a deployment with no accounts says so with a 503, which is an answer too.
+  const offline = await receiptDeployment({ writeStatus: 503, code: 'unavailable' });
+  t.after(() => offline.server.close());
+  const nowhere = await deliverAndConfirm(offline.origin, 'k', 'graphic', (op) => saveGraphic(offline.origin, 'k', {}, op));
+  assert.deepEqual([nowhere.reason, nowhere.receipt.state], ['refused', 'failed']);
+  assert.deepEqual(offline.seen.reads, []);
 });
 
 test('status reads back by id, and an unknown id says nothing is visible to this key', async (t) => {
@@ -1458,6 +1465,32 @@ async function productionWorld(t, origin) {
 }
 
 const NEWS = { name: 'News', cues: [{ graphic: 'N1', label: 'Score' }, { graphic: 'N0', label: 'Anna', values: { f0: 'Anna' } }] };
+
+test('a spreadsheet rundown becomes the one graphic\'s cues, and a wrong one sends nothing', async (t) => {
+  const { savePackages } = await import('../dist/commands/save.js');
+  const { readDeliveryRundown, readRundown } = await import('../dist/rundown.js');
+  const d = await productionDeployment();
+  t.after(() => d.server.close());
+  const [input] = await productionWorld(t, d.origin);
+  const file = path.join(path.dirname(input), 'guests.csv');
+  await fs.writeFile(file, 'Name\nAnna\n');
+  const { sheet } = await readDeliveryRundown(file, 1);
+  assert.deepEqual([sheet.fileName, Buffer.from(sheet.bytes).toString()], ['guests.csv', 'Name\nAnna\n']);
+  await assert.rejects(readDeliveryRundown(file, 2), /fills the cues of one graphic/);
+  await assert.rejects(readRundown(file), /only save and pack read a spreadsheet/);
+
+  const opts = { name: 'Guest', bench: false, production: { name: 'News' }, sheet };
+  const wrong = await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => ({ ok: false, error: 'Row 2 has nothing for this graphic.' }) }, () => undefined);
+  assert.deepEqual([wrong.ok, wrong.reason, wrong.error], [false, 'bad-rundown', 'Not saved - guests.csv: Row 2 has nothing for this graphic.']);
+  assert.equal(d.seen.bodies.length, 0);
+
+  const said = [];
+  const read = { ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' } }], ignored: ['Phone'] };
+  await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => read }, (line) => said.push(line));
+  // The cue names the graphic as it is saved, its --name included.
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'News', cues: [{ graphic: 'Guest', label: 'Anna', values: { f0: 'Anna' } }] });
+  assert.ok(said.includes('guests.csv: 1 cue. Ignored column: Phone.'));
+});
 
 test('save with a production sends it in the same delivery, stamped with item identities, and names the production', async (t) => {
   const { savePackages, describeSave, itemIdentity } = await import('../dist/commands/save.js');
@@ -2177,6 +2210,14 @@ test('validate names the line behind an engine requirement, not only the engines
   });
   const why = text.split('\n').filter((l) => l.includes('inset'));
   assert.deepEqual(why, ['           inset (Chromium 87) in the CSS: inset: 0;'], 'each cause once, under the headline');
+});
+
+test('validate says how much text each line takes, and nothing where the deployment does not measure it', async () => {
+  const { describeValidation } = await import('../dist/commands/validate.js');
+  const base = { ok: true, merged: { errors: [], warnings: [] }, text: '', readiness: [], unclaimed: [], benchSkipped: null, engineHeadline: '', engines: [] };
+  const lines = describeValidation({ ...base, textRoomLines: ['Name: 120 characters or more', 'Title: up to about 24 characters'] }).split('\n');
+  assert.deepEqual(lines.filter((l) => l.includes('characters')), ['Text:      Name: 120 characters or more', '           Title: up to about 24 characters']);
+  assert.doesNotMatch(describeValidation(base), /Text:/);
 });
 
 test('save --replace sends one new version to its own door, says where it shows, and never falls back to a copy (#3432)', async (t) => {

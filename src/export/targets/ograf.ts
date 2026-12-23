@@ -1221,6 +1221,7 @@ const WRAPPER_BINDINGS = new Set([
   'ensureGsap', 'ensureFlexGap', 'ensureLottie', 'packageUrl', 'substitute', 'withPackageUrls', 'withPackagePaths',
   'scopedDocument', 'standIn', 'scopedListeners', 'scopedTimers', 'scopedWindow', 'scopedGsap', 'initTemplate', 'Graphic',
   'ografPlayStep', 'ografOffAir', 'ografEntranceMs', 'ografExitDelay', 'spxTyped',
+  'appearanceRuntime', 'fitToRenderer', 'fittedFrame', 'canvasUnits', 'hostCss',
 ]);
 
 /**
@@ -1352,14 +1353,47 @@ const TEMPLATE_HTML = ${JSON.stringify(sources.html)};
 // studio's \`html, body\` and \`:root\` ARE the canvas), so the design lays out against its own
 // canvas, and the renderer's page, which no rule inside a shadow tree reaches anyway, stays as it was.
 const GRAPHIC_ID = ${JSON.stringify(graphicId)};
-${baked ? `
-// PLACE AND SIZE, baked from the production that exported this package (docs/work-specs/
-// playout-adjustments/spec.md, phase 1b): applied as the canvas is claimed, by the same
-// runtime an exported overlay applies to its own root, with the canvas's rect reads mapped back so
-// the design measures what it measures unadjusted.
+
+// A PICTURE OF THE CANVAS, moved and sized: applied to a box around it by the same runtime an
+// exported overlay applies to its own root, with the canvas's rect reads mapped back so the design
+// measures what it measures untouched. Installed only by a copy that needs it.
+function appearanceRuntime() {
 ${APPEARANCE_RUNTIME_JS}
-const APPEARANCE = ${JSON.stringify(baked)};
-` : ''}
+return noacgApplyAppearance;
+}
+// PLACE AND SIZE, baked from the production that exported this package (docs/work-specs/
+// playout-adjustments/spec.md, phase 1b), or null.
+const APPEARANCE = ${JSON.stringify(baked ?? null)};
+
+// THE RENDERER'S SIZE. The design is drawn for one canvas, so on a render area of another size the
+// canvas is shown whole, scaled evenly and centred. Null when the renderer states no size, or the
+// design's own: then nothing is added and nothing is measured differently.
+const CANVAS = ${JSON.stringify({ width: template.resolution.width, height: template.resolution.height })};
+function fitToRenderer(characteristics) {
+  const area = (characteristics && characteristics.resolution) || {};
+  const width = Number(area.width), height = Number(area.height);
+  if (!(width > 0 && height > 0 && isFinite(width) && isFinite(height))) return null;
+  if (width === CANVAS.width && height === CANVAS.height) return null;
+  const s = Math.min(width / CANVAS.width, height / CANVAS.height);
+  return { width, height, s, x: (width - CANVAS.width * s) / 2, y: (height - CANVAS.height * s) / 2 };
+}
+
+// The fit and the production's own place and size as one transform, about the point the latter names.
+function fittedFrame(fit, own) {
+  const f = own || { dx: 0, dy: 0, s: 1, ox: 0, oy: 0 };
+  return { dx: fit.x + fit.s * (f.ox + f.dx) - f.ox, dy: fit.y + fit.s * (f.oy + f.dy) - f.oy, s: fit.s * f.s, ox: f.ox, oy: f.oy };
+}
+
+// A vw in the design is a hundredth of its own canvas. The browser reads it off the renderer's
+// page, which on a render area of another size is another number. Strings, addresses, comments and
+// escaped names are stepped over, and a class name that only ends like a length (.w-100vw) stays.
+function canvasUnits(css) {
+  const w = CANVAS.width, h = CANVAS.height;
+  const base = { vw: w, vi: w, vh: h, vb: h, vmin: Math.min(w, h), vmax: Math.max(w, h) };
+  const token = /\\/\\*[\\s\\S]*?\\*\\/|"(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|url\\(\\s*[^"'\\s][^)]*\\)|\\\\[\\s\\S]|(^|[\\s:(,+*/])([+-]?\\d*\\.?\\d+)[dsl]?(vw|vh|vi|vb|vmin|vmax)\\b/gi;
+  return css.replace(token, (whole, lead, n, unit) => (unit ? lead + (Number(n) * base[unit.toLowerCase()]) / 100 + 'px' : whole));
+}
+
 // The canvas is the element in the shadow root that carries the attribute (see _claimCanvas):
 // the box the template's \`html, body\` rule describes, made a block (all: initial makes it
 // display:inline, where width and height do nothing) and the containing block its design
@@ -1381,14 +1415,13 @@ const GRAPHIC_BOX_CSS = ${JSON.stringify(
       `${self} :where(:not(svg, svg *)) { overflow: revert; }`,
   )};
 
-// The element itself, seen from inside its shadow root: a block of the authored size, the
-// containing block, clipped. Any rule of the renderer's own on the element beats this one whatever
+// The element itself, seen from inside its shadow root: a block of the authored size, or of the
+// render area the design is fitted to, the containing block, clipped.
+// Any rule of the renderer's own on the element beats this one whatever
 // its specificity, a universal reset included, so a renderer that sizes or hides its layers still
 // does; nothing of the renderer's reaches the canvas inside but what the canvas inherits, and it
 // starts from initial values.
-const HOST_CSS = ${JSON.stringify(
-    `:host { display: block; position: relative; width: ${template.resolution.width}px; height: ${template.resolution.height}px; overflow: hidden; }`,
-  )};
+const hostCss = ({ width, height }) => \`:host { display: block; position: relative; width: \${width}px; height: \${height}px; overflow: hidden; }\`;
 
 // The design's @font-face and @property rules, lifted at export out of the stylesheet and the
 // markup's own <style> blocks: Chromium applies neither from inside a shadow tree. They go in the
@@ -1904,6 +1937,14 @@ class Graphic extends HTMLElement {
     this._made = null;
     this._endTemplate = null;
     this._holdsHead = false;
+    this._fit = null;
+    this._place = null;
+  }
+
+  // The appearance runtime drops a box that is off the page, so a graphic that comes back to it,
+  // or is first put on it after load(), is entered again.
+  connectedCallback() {
+    if (this._place) this._place();
   }
 
   // Queue one action and report its outcome as a ReturnPayload. A thrown error becomes a 500
@@ -1975,20 +2016,34 @@ class Graphic extends HTMLElement {
     this.setAttribute('data-noacg-graphic', GRAPHIC_ID);
     const root = this.shadowRoot || this.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
-    style.textContent = HOST_CSS + '\\n' + GRAPHIC_BOX_CSS + (css ? '\\n' + css : '');
+    style.textContent = hostCss(this._fit || CANVAS) + '\\n' + GRAPHIC_BOX_CSS + (css ? '\\n' + (this._fit ? canvasUnits(css) : css) : '');
     root.appendChild(style);
     const canvas = document.createElement('div');
     canvas.setAttribute('data-noacg-graphic', GRAPHIC_ID);
-    ${baked?.frame ? `// Apply the production adjustment outside the template's authored canvas, as in an
-    // HTML export where the adjustment lives on html and the design placement lives on body.
-    const frame = document.createElement('div');
-    frame.style.width = '${template.resolution.width}px';
-    frame.style.height = '${template.resolution.height}px';
-    root.appendChild(frame);
-    frame.appendChild(canvas);
-    noacgApplyAppearance({ v: APPEARANCE.v, frame: APPEARANCE.frame }, frame);
-    noacgApplyAppearance({ v: APPEARANCE.v, vars: APPEARANCE.vars }, canvas);` : `root.appendChild(canvas);${baked ? `
-    noacgApplyAppearance(APPEARANCE, canvas);` : ''}`}
+    const own = APPEARANCE && APPEARANCE.frame;
+    const placed = this._fit ? fittedFrame(this._fit, own) : own;
+    if (placed) {
+      // Outside the template's authored canvas, as in an HTML export where the adjustment lives on
+      // html and the design placement lives on body.
+      const frame = document.createElement('div');
+      frame.style.width = CANVAS.width + 'px';
+      frame.style.height = CANVAS.height + 'px';
+      // The fit counts from the area's own corner, whatever the renderer's page aligns or reads
+      // right to left.
+      if (this._fit) frame.style.cssText += 'position:absolute;left:0;top:0;';
+      root.appendChild(frame);
+      frame.appendChild(canvas);
+      const noacgApplyAppearance = appearanceRuntime();
+      this._place = () => {
+        noacgApplyAppearance({ v: 1, frame: placed }, frame);
+        // The canvas clips itself, and a clip here cuts a frosted panel off from what is behind it.
+        if (!own) frame.style.clipPath = '';
+      };
+      this._place();
+    } else {
+      root.appendChild(canvas);
+    }
+    if (APPEARANCE) appearanceRuntime()({ v: APPEARANCE.v, vars: APPEARANCE.vars }, canvas);
     return canvas;
   }
 
@@ -2030,6 +2085,10 @@ class Graphic extends HTMLElement {
     const canvas = this._claimCanvas(withPackageUrls.css(TEMPLATE_CSS));
     this._holdHeadCss();
     canvas.insertAdjacentHTML('beforeend', withPackageUrls.html(TEMPLATE_HTML));
+    if (this._fit) {
+      canvas.querySelectorAll('style').forEach((el) => { el.textContent = canvasUnits(el.textContent); });
+      canvas.querySelectorAll('[style]').forEach((el) => { el.setAttribute('style', canvasUnits(el.getAttribute('style'))); });
+    }
     return { canvas, ...scopedDocument(canvas, this.shadowRoot, listeners) };
   }
 
@@ -2040,6 +2099,7 @@ class Graphic extends HTMLElement {
     if (this._runtime || this._frame) await this._dispose();
     this._disposed = false;
     this._renderType = params.renderType || 'realtime';
+    this._fit = fitToRenderer(params.renderCharacteristics);
     this._fromSpx = Boolean(params.rundownData);
     this._initialData = Object.assign({}, params.data || {});
     this._schedule = [];
@@ -2057,6 +2117,7 @@ class Graphic extends HTMLElement {
       const { canvas, doc, loaded } = this._mountTemplate(listeners);
       this._made = new WeakSet();
       const globals = Object.assign({}, timers, listeners.on(window), listeners.observers);
+      if (this._fit) Object.assign(globals, { innerWidth: CANVAS.width, innerHeight: CANVAS.height });
       this._runtime = initTemplate(doc, scopedWindow(TIMELINE_FUNCTIONS, doc, globals), scopedGsap(canvas, this._made), globals);
       // The template's script has run, so its page has loaded and its DOM-ready code runs now.
       loaded();
@@ -2092,6 +2153,7 @@ class Graphic extends HTMLElement {
     }
     if (this._frame) { this._frame.remove(); this._frame = null; }
     if (tree) tree.innerHTML = '';
+    this._place = null;
     this.removeAttribute('data-noacg-graphic');
     this._releaseHeadCss();
     this._made = null;

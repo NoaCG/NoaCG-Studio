@@ -25,7 +25,7 @@
 // covers: src/backend/teamProductions.ts, src/backend/assets.ts, src/backend/pacing.ts
 // covers: src/backend/savedRevision.ts, src/control/autoPublish.ts, src/components/home/useAutoPublish.ts
 // covers: src/control/publishParts.ts, src/control/publishRevision.ts, src/control/messageStaging.ts
-// covers: src/backend/teamDesigns.ts
+// covers: src/backend/teamDesigns.ts, src/audience/localAudience.ts
 // covers: src/backend/username.ts, src/components/teams/useNamedMembers.ts
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
 // covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
@@ -729,6 +729,35 @@ test.describe('teams: the share door', () => {
             await setMyUsername('');
           }).catch(() => undefined);
         }
+
+        // WHAT B'S BROWSER KEPT FOR ITS AUDIENCE GOES WHEN A DELETES IT (#3553). Only the server's
+        // word does that: a production B can no longer see for another reason stays.
+        const keptAudience = () => mate.evaluate(() => {
+          const read = (key: string) => JSON.parse(localStorage.getItem(key) ?? '{}');
+          const inbox = read('spx-gfx-audience-inbox'), room = read('spx-gfx-audience-room');
+          return { messages: Object.keys(inbox.inbox ?? {}), rooms: Object.keys(room.rooms ?? {}), team: inbox.owners?.[Object.keys(inbox.inbox ?? {})[0]]?.team ?? null };
+        });
+        const refreshMate = () => mate.evaluate(async () => {
+          const { refreshTeams } = await __noacgImport('/src/backend/teamProductions.ts');
+          await refreshTeams();
+        });
+        await mate.goto(`/app#/production/${showId}/interaction`);
+        await mate.evaluate(async (id) => {
+          const { createLocalAudience } = await __noacgImport('/src/audience/localAudience.ts');
+          const inbox = createLocalAudience({ productionName: 'Kept', showId: id, owner: () => 'team' });
+          await inbox.addCandidates([{ author: 'Viewer', body: 'Kept in this browser', reference: 'private' }]);
+          await inbox.goLive({ id: 'kept-question', type: 'open', text: 'Kept?' });
+        }, showId);
+        await refreshMate();
+        await expect.poll(async () => (await keptAudience()).team).toMatch(/^[0-9a-f-]{36}$/);
+        expect(await keptAudience()).toMatchObject({ messages: [showId], rooms: [showId] });
+        expect(await owner.evaluate(async (id) => {
+          const { deleteTeamProduction } = await __noacgImport('/src/backend/teamProductions.ts');
+          const { loadTeamShow } = await __noacgImport('/src/model/teamShows.ts');
+          return (await deleteTeamProduction(loadTeamShow(id)!)).error;
+        }, showId)).toBeNull();
+        await refreshMate();
+        await expect.poll(keptAudience, { timeout: 20_000 }).toEqual({ messages: [], rooms: [], team: null });
       } finally {
         // Deleting the team cascades its productions (0054) and B's membership with them.
         await owner.goto('/app#/home/teams').catch(() => undefined);

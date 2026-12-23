@@ -137,9 +137,212 @@ export const SWEEP_SCRIPTS =
   // workload as the shots scripts above, under a name that matches no family here.
   // `ograf-spx-walk` is its SPX 1.4.1 sibling: four pages (app, renderer, controller and a bare
   // reference page) and two servers.
-  + '|ograf-external-walk|ograf-spx-walk'
+  + '|ograf-external-walk|ograf-spx-walk|ograf-server-check|ograf-bridge-check|ograf-devtool-check'
   + `|render-smoke[\\w-]*|(?!(?:${SERVER_SCRIPTS})\\.)[\\w-]*bench[\\w-]*`
   + '|[\\w-]*spike[\\w-]*';
+
+/**
+ * The programs that run code they are given: a script file, inline code, or stdin. The one list for
+ * every guard. Shells are kept apart, because what they run is judged as commands.
+ */
+export const SHELL_INTERPRETERS = Object.freeze(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+export const CODE_INTERPRETERS = Object.freeze(['node', 'tsx', 'ts-node', 'bun', 'deno', 'python', 'py', 'perl', 'ruby', 'php']);
+/** Interpreter flags whose argument is code itself, and Deno's `eval`. `-r` is that in PHP alone; Node preloads a file with it. */
+export const INLINE_CODE_FLAGS = Object.freeze(['-e', '-p', '-c', '-r', '-ne', '-pe', '--eval', '--print', 'eval']);
+
+/** The interpreter a word names (`/usr/bin/node`, `node.exe`, `python3.12`), or null. */
+export function interpreterOf(word) {
+  const name = word.split(/[\\/]/).pop().replace(/\.exe$/i, '').replace(/[\d.]+$/, '').toLowerCase();
+  return CODE_INTERPRETERS.includes(name) || SHELL_INTERPRETERS.includes(name) ? name : null;
+}
+
+/**
+ * The quote (`'`, `"` or null) that holds after character `i`, given the one that held before it.
+ *
+ * WHETHER A BACKSLASH ESCAPES A DOUBLE QUOTE IS THE CALLER'S CHOICE, because either answer alone
+ * opens a hole. Bash escapes with it and PowerShell does not, and a hook is not told which shell
+ * reads the command. `echo \"; cat .env` is two commands only when it does, and
+ * `ls "C:\dir\"; node -e '...'` only when it does not. The .env guard asks with it and the
+ * production-key guard without, as each did before they shared this.
+ */
+function quoteAfter(quote, text, i, { escapes = false } = {}) {
+  const c = text[i];
+  if (c === "'") return quote === '"' ? quote : quote ? null : c;
+  if (c === '"' && quote !== "'" && !(escapes && text[i - 1] === '\\')) return quote ? null : c;
+  return quote;
+}
+
+/**
+ * Split shell text where `at(c, text, i, inDoubleQuotes)` says, never inside single quotes. The
+ * pieces keep their quotes, for a rule that judges the text as it was typed.
+ */
+export function splitShell(text, at) {
+  const pieces = [''];
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    quote = quoteAfter(quote, text, i, { escapes: true });
+    if (quote !== "'" && at(c, text, i, quote === '"')) {
+      pieces.push('');
+      if (c === '$') i += 1; // the `(` of `$(`
+      continue;
+    }
+    pieces[pieces.length - 1] += c;
+  }
+  return pieces;
+}
+
+/** Shell expansions in a stretch of text the shell expands (`$NAME`, `${NAME}`, `$env:NAME`). */
+export function expansionsIn(text) {
+  return [...text.matchAll(/\$(?:env:)?\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
+}
+
+/** The command with each backslash-newline joined, as Bash reads it. */
+export const joinContinuations = (command) => command.replace(/\\\r?\n/g, '');
+
+/**
+ * Heredoc bodies taken out of the text, each kept with the line that opened it: `{ text, docs }`,
+ * where `docs[i]` lists `{ body, quoted }` for line i of `text`. A quoted tag (`<<'EOF'`) is not
+ * expanded. `perLine` is how many openers of one line are followed.
+ */
+function takeHeredocs(command, perLine = Infinity) {
+  const all = command.split('\n');
+  const lines = [];
+  const docs = [];
+  for (let i = 0; i < all.length; i += 1) {
+    const mine = [];
+    lines.push(all[i]);
+    docs.push(mine);
+    for (const [, quote, tag] of [...all[i].matchAll(/<<-?\s*(['"]?)([A-Za-z_]\w*)\1/g)].slice(0, perLine)) {
+      const body = [];
+      while (i + 1 < all.length && all[i + 1].trim() !== tag) body.push(all[(i += 1)]);
+      i += 1; // the terminator
+      mine.push({ body: body.join('\n'), quoted: quote !== '' });
+    }
+  }
+  return { text: lines.join('\n'), docs };
+}
+
+/**
+ * The simple commands of one shell text, in order, read as the shell reads it: a quoted argument
+ * may span lines. Each is `{ words, expands, nested, scope, heredocs }`: its words with quotes
+ * removed, the variables the shell expands in it (single quotes excepted), the shell text inside
+ * `$(...)` or backticks (judged as commands of their own), the subshell it runs in, and the
+ * heredocs opened on the lines it spans.
+ *
+ * `scope` is a path: `( ... )` opens a child of the scope it is in, so what an `unset` or `cd`
+ * changes inside a subshell does not reach the commands after it.
+ */
+function simpleCommands(text, docs = [], root = '0') {
+  const out = [];
+  const scopes = [root];
+  let opened = 0;
+  let line = 0;
+  let cur = { words: [], expands: [], nested: [], from: 0 };
+  let word = null;
+  let quote = null;
+  const endWord = () => {
+    if (word !== null) cur.words.push(word);
+    word = null;
+  };
+  const endCommand = () => {
+    endWord();
+    if (cur.words.length > 0) {
+      cur.scope = scopes.at(-1);
+      cur.heredocs = docs.slice(cur.from, line + 1).flat();
+      out.push(cur);
+    }
+    cur = { words: [], expands: [], nested: [], from: line };
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '\n') line += 1;
+    const next = quoteAfter(quote, text, i);
+    if (next !== quote) {
+      quote = next;
+      word = word ?? '';
+      continue;
+    }
+    if (quote === "'") {
+      word += c;
+      continue;
+    }
+    if (c === '$' && text[i + 1] === '(') {
+      // A substitution: its text runs as commands of its own, and stands in this word as text.
+      let depth = 0;
+      let j = i + 1;
+      for (; j < text.length; j += 1) {
+        if (text[j] === '(') depth += 1;
+        else if (text[j] === ')' && (depth -= 1) === 0) break;
+      }
+      cur.nested.push(text.slice(i + 2, j));
+      word = (word ?? '') + text.slice(i, j + 1);
+      line += (text.slice(i + 1, j + 1).match(/\n/g) ?? []).length;
+      i = j;
+      continue;
+    }
+    if (c === '`') {
+      const j = text.indexOf('`', i + 1);
+      const end = j < 0 ? text.length : j;
+      cur.nested.push(text.slice(i + 1, end));
+      word = (word ?? '') + text.slice(i, end + 1);
+      line += (text.slice(i + 1, end + 1).match(/\n/g) ?? []).length;
+      i = end;
+      continue;
+    }
+    if (c === '$') {
+      const [name] = expansionsIn(text.slice(i, i + 200));
+      if (name) cur.expands.push(name);
+    }
+    if (quote === '"') {
+      word += c;
+    } else if (c === '(') {
+      endCommand();
+      scopes.push(`${scopes.at(-1)}/${(opened += 1)}`);
+    } else if (c === ')') {
+      endCommand();
+      if (scopes.length > 1) scopes.pop();
+    } else if (/[;|&\n]/.test(c)) {
+      endCommand();
+    } else if (/\s/.test(c)) {
+      endWord();
+    } else {
+      word = (word ?? '') + c;
+    }
+  }
+  endCommand();
+  return out;
+}
+
+/**
+ * Every simple command in a command line, as `simpleCommands` describes one, nested ones included:
+ * the text of `$(...)` and backticks, and the payload of `bash -c`. A nested one runs in a child
+ * scope. Bash joins a backslash-newline before it reads anything, so this does too.
+ */
+export function shellCommands(command) {
+  const { text, docs } = takeHeredocs(joinContinuations(command));
+  const all = [];
+  let nests = 0;
+  const visit = (shell, heredocs, scope, depth) => {
+    for (const cmd of simpleCommands(shell, heredocs, scope)) {
+      all.push(cmd);
+      if (depth > 2) continue;
+      const inner = [...cmd.nested];
+      const runner = cmd.words.findIndex((w) => SHELL_INTERPRETERS.includes(interpreterOf(w)));
+      // `-c`, the flags it is joined to (`bash -lc '...'`) and those after it (`bash -c -- '...'`).
+      if (runner >= 0) {
+        cmd.words.forEach((flag, i) => {
+          if (i <= runner || !/^-\w*c$/.test(flag)) return;
+          const after = cmd.words.slice(i + 1);
+          inner.push(...new Set([after[0], after.find((w) => !w.startsWith('-'))].filter(Boolean)));
+        });
+      }
+      for (const nested of inner) visit(nested, [], `${cmd.scope}/n${(nests += 1)}`, depth + 1);
+    }
+  };
+  visit(text, docs, '0', 0);
+  return all;
+}
 
 /**
  * Drop every HERE-DOCUMENT body from a command line, leaving the command that opened it.
@@ -154,22 +357,12 @@ export const SWEEP_SCRIPTS =
  *
  * Handles the three spellings that appear here - `<<TAG`, `<<'TAG'`/`<<"TAG"` and `<<-TAG` - and
  * an unterminated body (the rest of the text) rather than falling back to scanning it.
+ *
+ * Only the first heredoc a line opens is dropped. A `<<TAG` later on the line may be a comment or a
+ * quoted word, and dropping a body for it would hide the commands that follow from every guard.
  */
 export function stripHeredocBodies(text) {
-  const lines = text.split('\n');
-  const out = [];
-  let terminator = null;
-  for (const line of lines) {
-    if (terminator !== null) {
-      // `<<-` allows the terminator to be indented; a plain `<<` requires it at column 0.
-      if (line.trim() === terminator) terminator = null;
-      continue;
-    }
-    out.push(line);
-    const opener = line.match(/<<-?\s*(['"]?)([A-Za-z_]\w*)\1/);
-    if (opener) terminator = opener[2];
-  }
-  return out.join('\n');
+  return takeHeredocs(text, 1).text;
 }
 
 /**

@@ -28,6 +28,7 @@
 import { chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { devPort } from './dev-port.mjs';
+import { everyFramePainted, installPaintProbe } from './frame-paint.mjs';
 import { applyOnly, parseOnly } from './catalog-scope.mjs';
 import { measured } from './measured.mjs';
 
@@ -67,6 +68,7 @@ await page.evaluate(async () => {
   window.__comp = await import('/src/preview/composeDocument.ts');
   window.__wiz = await import('/src/model/wizard.ts');
 });
+await installPaintProbe(page);
 
 const allTargets = await page.evaluate(
   (only) =>
@@ -222,6 +224,7 @@ await page.evaluate(
         try {
           const nw = native.contentWindow;
           const sw = shimmed.contentWindow;
+          const drawn = Math.min(window.__paintedIn(nw), window.__paintedIn(sw));
           freeze(nw);
           freeze(sw);
           const containers = liveContainers(sw);
@@ -234,6 +237,7 @@ await page.evaluate(
           const shim = diff(before, after, SHIM_TOLERANCE);
           return {
             ...out,
+            drawn,
             containers,
             painted: containers.filter((c) => c.painted).length,
             losesPx: Math.round(containers.filter((c) => c.painted).reduce((s, c) => s + c.losesPx, 0)),
@@ -299,5 +303,7 @@ if (jsonOut) {
   console.log(`\nWrote ${jsonOut}`);
 }
 
+// A blank frame carries no gap and moves nothing, which is what a design off the hook reads as.
+everyFramePainted(rows);
 if (broke.length) process.exit(1);
 process.exit(shouldFail && shimOff.length ? 1 : 0);

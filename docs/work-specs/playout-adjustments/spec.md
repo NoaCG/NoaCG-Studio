@@ -535,7 +535,11 @@ Four rules make it safe, and each is a test:
 3. **Applying an appearance replaces the previous one**; a baked graphic-level transform in an
    exported overlay and a cue-level appearance from the relay replace each other and never
    multiply.
-4. **Recovery restores the last applied appearance, never newer preparation.**
+4. **Recovery restores the last applied appearance, never newer preparation.** Its box may be newer:
+   an output that restarts after a Publish changed a graphic on air builds the new design, so it
+   resolves the applied preset and size again against that design's box. For that a Take's or an
+   Update's appearance carries what its frame was resolved from (`from`), and the report the digest
+   of the design it was applied to.
 
 What each surface must do (none of it is free; each is a named integration with its own test):
 

@@ -692,6 +692,59 @@ test('a production the account sees in a team becomes the team\'s, so leaving th
   }
 });
 
+test("a team owner's delete elsewhere clears a member's kept entries, once the server says so (#3553)", async () => {
+  const store = withStores();
+  globalThis.window = new EventTarget();
+  const stop = local.followProductionsGone();
+  const read = async (present) => {
+    globalThis.window.dispatchEvent(new CustomEvent(local.PRODUCTIONS_GONE_EVENT, { detail: { present: { account: 'acct-a', ...present } } }));
+    await new Promise((r) => setTimeout(r, 5));
+  };
+  const questions = [];
+  const answers = (ids) => async (asked) => { questions.push(asked); return ids; };
+  try {
+    setLibraryAccount('acct-a');
+    await ownedEntry('deleted', local.TEAM_OWNER);
+    await ownedEntry('left', local.TEAM_OWNER);
+    await ownedEntry('unseen', local.TEAM_OWNER);
+    await ownedEntry('mine', 'acct-a');
+    await ownedEntry('old', undefined);
+    const all = ['deleted', 'left', 'mine', 'old', 'unseen'];
+    // Listed: each records its team, and nothing is asked. A later write keeps the team.
+    await read({ team: ['deleted', 'left', 'old'], teamOf: { deleted: 't1', left: 't2', old: 't1' }, memberOf: ['t1', 't2'], deleted: answers([]) });
+    await ownedEntry('deleted', local.TEAM_OWNER);
+    for (const key of [local.LOCAL_INBOX_KEY, local.LOCAL_ROOM_KEY]) {
+      const owners = ownersIn(key);
+      assert.deepEqual([owners.deleted.team, owners.left.team, owners.unseen.team, owners.old], ['t1', 't2', undefined, undefined], key);
+    }
+    assert.deepEqual(questions, []);
+
+    // Neither is listed now, and this account left t2: only t1's is asked about.
+    const now = { team: [], teamOf: {}, memberOf: ['t1'] };
+    await read({ ...now, deleted: answers([]) });
+    assert.deepEqual(questions, [[{ id: 'deleted', team: 't1' }]]);
+    assert.deepEqual(keptIds(), all, 'not confirmed: kept');
+    await read({ ...now, deleted: async () => { throw new Error('offline'); } });
+    await read(now); // an answer without the question to ask
+    assert.deepEqual(keptIds(), all, 'no answer: kept');
+    assert.deepEqual(roomIds(), all);
+
+    // An answer reaches no further than what was asked.
+    await read({ ...now, deleted: answers(['deleted', 'left', 'mine']) });
+    const left = all.filter((id) => id !== 'deleted');
+    assert.deepEqual(keptIds(), left);
+    assert.deepEqual(roomIds(), left);
+    questions.length = 0;
+    await read({ ...now, deleted: answers([]) });
+    assert.deepEqual(questions, [], 'nothing left to ask about');
+  } finally {
+    stop();
+    setLibraryAccount(null);
+    delete globalThis.window;
+    store.restore();
+  }
+});
+
 test('an older build reads and rewrites a store with owners, and its rewrite leaves entries unowned', async () => {
   const store = withStores();
   try {
