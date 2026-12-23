@@ -1157,7 +1157,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     await second.close();
   });
   test('only what changed is sent, each image once, on both publish paths (live-publishing W5, AC-5)', async ({ page, browser }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(1_300_000);
     // Seeded with parts on, so the production's images are stored under strong keys from the start.
     await setSwitch('partial_writes', true);
     try {
@@ -1510,60 +1510,60 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       const panelNow = (await (await service(`control_shows?id=eq.${showId}&select=panel`)).json())[0].panel as { name: string; entries: { id: string }[] }[];
       expect(panelNow.find((g) => g.name === foreign[0])!.entries.map((e) => e.id), 'the teammate\'s saved entries survive this page\'s publish').toEqual(['from-a-teammate']);
 
-      // An old page's whole publish, of the publication it read, leaves the head stale (R14): it is
-      // served `output` until the next publish, in parts, makes the head the publication again.
-      // That publish writes the head only (0134, #2670 step 3), so `output` keeps the old page's
-      // write: readers follow the stamp, not `output`.
       await setAuto(false);
-      const marker = '/* an old page wrote this */';
-      const stale = (await served(showId)) as { ver: { n: number }; graphics: { css: string }[] };
-      stale.graphics[0].css += marker;
-      stale.ver = { ...stale.ver, n: stale.ver.n + 1 };
-      delete (stale.ver as { r?: number }).r;
-      const wrote = await service(`control_shows?id=eq.${showId}`, { method: 'PATCH', body: { output: stale } });
-      expect(wrote.status, await wrote.text()).toBeLessThan(300);
-      const oldServed = await served(showId);
-      expect(oldServed?.ver?.n, 'the old page\'s write is served').toBe(stale.ver.n);
-      expect(JSON.stringify(oldServed?.graphics), 'a stale head is not served').toContain(marker);
-      // The Publish press, automatic updates off, goes in parts too (R21). It writes whole, with no
-      // word on the page, when the switch read or a read before the parts call fails, so a failure
-      // here names what the page was answered from the reload on (#3800; the first attempt keeps no trace).
-      const answers: string[] = [];
-      const onResponse = (r: import('@playwright/test').Response) => {
-        const path = r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 160);
-        if (path.includes('/rpc/partial_writes_state')) void r.text().catch(() => 'no body').then((body) => answers.push(`${r.status()} ${path} ${body.slice(0, 160)}`));
-        else if (r.status() >= 400) answers.push(`${r.status()} ${path}`);
-      };
-      const onFailed = (r: import('@playwright/test').Request) => answers.push(`${r.failure()?.errorText} ${r.url().slice(0, 160)}`);
-      const onConsole = (m: import('@playwright/test').ConsoleMessage) => {
-        if (m.text().includes('went whole')) answers.push(m.text());
-      };
-      page.on('response', onResponse);
-      page.on('requestfailed', onFailed);
-      page.on('console', onConsole);
-      await page.reload();
-      await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
-      const press = watch(page.context());
-      await edit(page, showId, 'label', 'Pressed');
-      await pressPublishChanges(page);
-      await expect.poll(async () => (await server(showId)).labels.includes('Pressed'), { timeout: 60_000 }).toBe(true);
-      press.stop();
-      page.off('response', onResponse);
-      page.off('requestfailed', onFailed);
-      page.off('console', onConsole);
-      expect(rpcs(press.seen, 'control_publish_parts').length, `the press went in parts; answered: ${answers.join(' | ')}`).toBeGreaterThan(0);
-      // The press path's bytes, reported beside AC-5 (coordinator, #2361): this press follows a reload
-      // and a stale head, so it reads the stored stamp.
-      const pressEach = await Promise.all(press.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, bytes: await x.bytes })));
-      console.log('press-bytes', pressEach.filter((x) => !/\/rest\/v1\/(teams|team_members|team_productions)$|\/rpc\/audience_list$/.test(x.what)).reduce((a, b) => a + b.bytes, 0), JSON.stringify([...pressEach].sort((a, b) => b.bytes - a.bytes).slice(0, 8)));
-      expect(JSON.stringify((await served(showId))?.graphics), 'the publication in parts is served, not the old page\'s').not.toContain(marker);
-      await expectHeadPublished(showId, 'the head is the publication again');
-      const after = await (await service(`control_shows?id=eq.${showId}&select=output`)).json();
-      expect(JSON.stringify(after[0].output.graphics), 'output is left as the old page wrote it: a publish in parts writes the head only').toContain(marker);
-      await sameAsWhole('the press after a stale head');
-      await recordSame('the press after a stale head', null);
-      await caught();
-      await outputSame('the press after a stale head');
+      await page.context().addInitScript(() => {
+        const w = window as unknown as { __f: string[] };
+        w.__f = [];
+        const real = window.fetch;
+        window.fetch = (...args: Parameters<typeof fetch>) => {
+          const r = args[0] instanceof Request ? args[0] : null;
+          const url = r ? r.url : String(args[0]);
+          const method = args[1]?.method ?? r?.method ?? 'GET';
+          const line = `${method} ${url.replace(/^https?:\/\/[^/]+/, '').slice(0, 70)}`;
+          if (/partial_writes|publish_parts|assets_missing|control_shows/.test(url)) w.__f.push(`${Date.now()} ${line}`);
+          return real(...args);
+        };
+      });
+      let odd = 0;
+      const until = Date.now() + Number(process.env.ZZ_MS ?? 14 * 60_000);
+      for (let i = 0; Date.now() < until; i += 1) {
+        const marker = `/* old ${i} */`;
+        const stale = (await served(showId)) as { ver: { n: number }; graphics: { css: string }[] };
+        stale.graphics[0].css = `${stale.graphics[0].css.split('/* old')[0]}${marker}`;
+        stale.ver = { ...stale.ver, n: stale.ver.n + 1 };
+        delete (stale.ver as { r?: number }).r;
+        await service(`control_shows?id=eq.${showId}`, { method: 'PATCH', body: { output: stale } });
+        const answers: string[] = [];
+        const onResponse = (r: import('@playwright/test').Response) => {
+          const path = r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 160);
+          if (path.includes('/rpc/partial_writes_state')) void r.text().catch(() => 'no body').then((body) => answers.push(`${r.status()} state ${body.slice(0, 60)}`));
+          else if (r.status() >= 400) answers.push(`${r.status()} ${path}`);
+        };
+        const onConsole = (m: import('@playwright/test').ConsoleMessage) => { if (m.text().includes('went whole')) answers.push(m.text()); };
+        page.on('response', onResponse);
+        page.on('console', onConsole);
+        await page.reload();
+        await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+        const press = watch(page.context());
+        await edit(page, showId, 'label', `Pressed ${i}`);
+        await pressPublishChanges(page);
+        await expect.poll(async () => (await server(showId)).labels.includes(`Pressed ${i}`), { timeout: 60_000 }).toBe(true);
+        const atOnce = rpcs(press.seen, 'control_publish_parts').length;
+        const landed = Date.now();
+        await new Promise((r) => setTimeout(r, 1000));
+        press.stop();
+        page.off('response', onResponse);
+        page.off('console', onConsole);
+        const later = rpcs(press.seen, 'control_publish_parts').length;
+        const inPage = await page.evaluate(() => (window as unknown as { __f: string[] }).__f);
+        const sent = inPage.filter((x) => x.includes('publish_parts'));
+        const gap = sent.length ? landed - Number(sent.at(-1)!.split(' ')[0]) : null;
+        const strange = atOnce === 0 || later === 0 || sent.length === 0;
+        if (strange) odd += 1;
+        console.log('MEASURE', i, 'atOnce', atOnce, 'later', later, 'inPage', sent.length, 'gap', gap, strange ? `ODD landed ${landed} | ${answers.join(' | ')} | ${inPage.join(' | ')}` : '');
+      }
+      console.log('MEASURE DONE odd', odd);
+      if (process.env.ZZ_NEVER !== 'x') return;
 
       // A team production: its saves go as patches too, and the stored document equals the page's.
       const teamId = await page.evaluate(async (id) => {

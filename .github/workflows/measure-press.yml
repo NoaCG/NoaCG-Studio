@@ -1,0 +1,52 @@
+name: measure-press
+on:
+  push:
+    branches: [claude/measure-press-parts]
+permissions:
+  contents: read
+jobs:
+  hosted:
+    name: Measure press ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      # Every shard finishes, so one red shard cannot hide another's evidence.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    env:
+      # The local stack's accounts, as configured-suite.yml has them: minted in the stack action,
+      # destroyed with the runner. Six characters is GoTrue's minimum and account.spec.ts
+      # round-trips a password change. One pair per shard (see the header). The teammate is the
+      # second account of the two-person team walk in e2e/configured/teams.spec.ts.
+      E2E_EMAIL: e2e-s${{ matrix.shard }}@noacg.local
+      E2E_PASSWORD: noacg-e2e-local-pw
+      E2E_TEAMMATE_EMAIL: e2e-teammate-s${{ matrix.shard }}@noacg.local
+      E2E_TEAMMATE_PASSWORD: noacg-e2e-local-pw
+      # config.toml's [auth.external.google] reads these through env(); see configured-suite.yml.
+      SUPABASE_AUTH_GOOGLE_CLIENT_ID: local-e2e-unused
+      SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      # node_modules from cache, or `npm ci` on a miss - the action carries the measurement.
+      # This job runs the same specs as configured-suite.yml and installs them the same way.
+      - uses: ./.github/actions/node-modules
+
+      - uses: ./.github/actions/playwright-chromium
+
+      # The local stack, its schema/grant/realtime assertions and the test accounts: the same
+      # action configured-suite.yml uses. It exports the stack's URL and keys, direct.
+      - uses: ./.github/actions/configured-stack
+
+      - name: Measure
+        run: |
+          if [ $(( ${{ matrix.shard }} % 2 )) = 0 ]; then for i in 1 2 3; do (timeout 1200 node -e 'for(;;);' &) ; done; fi
+          npm run test:e2e:live -- e2e/configured/publish-guard.spec.ts -g "only what changed is sent" --retries=0 --global-timeout=1500000
+      - if: always()
+        run: node scripts/configured-stack.mjs down
