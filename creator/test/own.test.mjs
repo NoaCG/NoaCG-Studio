@@ -171,10 +171,22 @@ test('two tables with the same name but another kind stay apart, and the same fi
   await bench.own.add([file('people.csv', CSV)]);
   await bench.own.add([file('people.json', '[{"Nr":"9","Name":"Mo"}]')]);
   await bench.own.add([file('newer/people.csv', CSV.replace('Aino', 'Aada'))]);
-  const { tables, given } = await bench.view();
-  assert.deepEqual(tables.map(({ name, label, again }) => [name, label, again]).sort(), [['people 2.csv', 'people.json', true], ['people.csv', 'people.csv', true]]);
-  assert.equal(given.length, 2);
-  assert.match(fs.readFileSync(path.join(project, 'material', 'people.csv'), 'utf8'), /Aada/);
+  let { tables, given } = await bench.view();
+  assert.deepEqual(tables.map(({ name, label, again }) => [name, label, again]).sort(), [['people 2.csv', 'people.json', true], ['people 3.csv', 'people.csv (newer)', true], ['people.csv', 'people.csv', true]]);
+  assert.equal(given.length, 3);
+  const kept = (name) => fs.readFileSync(path.join(project, 'material', name), 'utf8');
+  assert.doesNotMatch(kept('people.csv'), /Aada/);
+  // The same file again, and one that was moved, renew what is there.
+  await bench.own.add([file('people.csv', CSV.replace('Aino', 'Anna'))]);
+  assert.match(kept('people.csv'), /Anna/);
+  fs.rmSync(path.join(root, 'from', 'people.csv'));
+  await bench.own.add([file('moved/people.csv', CSV.replace('Aino', 'Olga'))]);
+  assert.match(kept('people.csv'), /Olga/);
+  ({ tables } = await bench.view());
+  assert.equal(tables.length, 3);
+  await bench.own.add([file('more/newer/people.csv', CSV)]);
+  ({ tables } = await bench.view());
+  assert.equal(new Set(tables.map(({ label }) => label)).size, 4);
   // A pasted one has no place to be read from again, but pasting it again renews it.
   for (const name of ['Mo', 'Bo']) { const pasted = file('pasted.csv', `Nr,Name\n1,${name}\n`); await bench.own.add([pasted], [pasted]); }
   assert.equal((await bench.view()).tables.find(({ label }) => label === 'pasted.csv').again, false);
@@ -232,6 +244,56 @@ test('a project from an earlier test version becomes a new one, once', async () 
   assert.equal(fs.readFileSync(path.join(root, 'old', id, '0000000001.json'), 'utf8'), old);
   await bench.close();
   assert.deepEqual((await bench.view()).old, []);
+});
+
+test('the Google Sheet of an earlier project can still be refreshed, whatever its table was called', async () => {
+  await bench.close();
+  const id = '0008065d-8af7-42e6-a51c-0da2ff6ffb4e';
+  fs.mkdirSync(path.join(root, 'old', id), { recursive: true });
+  const table = { name: 'Guests: day 1', columns: [{ key: 'a', label: 'Nr' }], rows: [{ id: 'r', values: { a: '1' } }], source: { sheet: { sheetId: 'x', gid: '0' } } };
+  fs.writeFileSync(path.join(root, 'old', id, '0000000001.json'), JSON.stringify({ id, title: 'Old show', rev: 1, updated: 1, graphics: [{ id: 'g', template: { name: 'Strap', html: PAGE } }], tables: [table, table] }));
+  await bench.view();
+  await bench.own.openEarlier(id);
+  const { tables } = await bench.view();
+  assert.deepEqual(tables.map(({ again }) => again), [true, true]);
+  requests.push('Nr\n2\n');
+  await bench.own.refresh(tables[0].name);
+  assert.match((await bench.view()).undo, /^Refreshed/);
+});
+
+test('a package that could not be written does not say that it is there', async () => {
+  await bench.own.add([file('p.noacgpack.json', JSON.stringify({ format: 'noacg-pack', name: 'Night', cues: [{}], graphics: [{ name: 'Broken', html: PAGE }] }))]);
+  assert.match((await bench.view()).notice, /cannot be made/);
+});
+
+test('a graphic that is the project folder, or deeper in it, follows a table too', async () => {
+  for (const [i, name] of ['.', 'more/strap'].entries()) {
+    await bench.close();
+    const folder = path.join(root, 'documents', `Adopted ${i}`);
+    fs.mkdirSync(path.join(folder, name, 'css'), { recursive: true });
+    fs.writeFileSync(path.join(folder, name, 'index.html'), PAGE);
+    await bench.adopt(folder);
+    await bench.own.add([file('players.csv', CSV)]);
+    assert.deepEqual(bench.graphics.map((one) => one.name), [name]);
+    await bench.own.follow(name, 'players.csv');
+    assert.equal((await bench.own.rows(name)).rows.length, 3, name);
+  }
+});
+
+test('a removed graphic is forgotten by the tables', async () => {
+  const [one, two] = await graphics();
+  await bench.own.add([file('players.csv', CSV)]);
+  await bench.own.follow(one, 'players.csv');
+  await bench.own.follow(two, 'players.csv');
+  await bench.own.forget(project, one);
+  assert.equal(await bench.own.rows(one), null);
+  assert.equal((await bench.own.rows(two)).table, 'players.csv');
+});
+
+test('a brand that the person brings is named to the agent', async () => {
+  await bench.own.add([file('brand.md', 'Red')]);
+  await bench.send('Hello');
+  assert.match(heard(), /"material\/brand\.md" is the person's own brand/);
 });
 
 test('an earlier project that cannot be opened leaves nothing behind', async () => {

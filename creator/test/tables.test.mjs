@@ -84,6 +84,14 @@ test('columns go to the fields with their titles, a row at a time', () => {
   assert.throws(() => fill([['A', 'B'], ['1', '2']], STRAP));
 });
 
+test('a connected column fills its own field, whatever else has that name', () => {
+  const rows = [['Nr', 'Name', 'Player'], ['1', 'Team A', 'Aino']];
+  assert.deepEqual(fill(rows, STRAP, { columns: { f0: 'Player' } }).rows[0].values, { f0: 'Aino' });
+  assert.deepEqual(fill(rows, STRAP, { columns: { f0: 'Player', f1: 'Player' } }).rows[0].values, { f0: 'Aino', f1: 'Aino' });
+  const twice = { ...STRAP, fields: STRAP.fields.map((one) => ({ ...one, title: 'Name' })) };
+  assert.deepEqual(fill(rows, twice, { columns: { f0: 'Name', f1: 'Player' } }).rows[0].values, { f0: 'Team A', f1: 'Aino' });
+});
+
 test('the row is found again when the table was sorted anew, and not guessed when it is gone', () => {
   const link = { row: { column: 'Nr', value: '9' } };
   const sorted = [PLAYERS[0], ['9', 'Lee Taylor-Jones', 'Forward'], PLAYERS[1], PLAYERS[3]];
