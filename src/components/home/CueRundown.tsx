@@ -946,6 +946,7 @@ export default function CueRundown({
             const hiddenReplaced = hidden.map((c) => replacedCues.get(c.id)).find(Boolean);
             const members = rundown.members.get(folder.id) ?? [];
             const missed = members.filter((c) => takeMisses[c.id]).length;
+            const onCaspar = folderMode(folder) === 'through' && !throughPlayer(members, show.playoutItems ?? []);
             return (
               <FolderRow
                 key={row.id}
@@ -956,8 +957,9 @@ export default function CueRundown({
                 holdsCursor={hiddenSelected ? hiddenSelected.label : null}
                 inRange={members.length > 0 && members.every((c) => range.has(c.id))}
                 timed={timed}
-                slot={folderMode(folder) === 'through' ? folderSlotOf(folder) : null}
-                slotTone={folderMode(folder) === 'through' && !throughPlayer(members, show.playoutItems ?? []) ? routeColor(show.rundownColors, Number(folderSlotOf(folder).split('-')[0])) : null}
+                // Its vMix clips' rows and its panel name their player, which would crowd out its name.
+                slot={onCaspar ? folderSlotOf(folder) : null}
+                slotTone={onCaspar ? routeColor(show.rundownColors, Number(folderSlotOf(folder).split('-')[0])) : null}
                 clash={
                   hiddenClash
                     ? {

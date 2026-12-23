@@ -1751,7 +1751,7 @@ test('Play through on vMix: the folder plays on its clips\' player, starts over,
   fake.features = ['state', 'playback', 'sequence', 'sequence-loop'];
   const showId = await production(page, files.map((name) => ({ name, adapter: 'vmix', channel: undefined, layer: 0, mediaKind: 'movie', frames: 250, fps: 25 })),
     { folders: [{ labels: files, mode: 'through', end: 'loop' }] });
-  await expect(folder(page, 'Folder 1').getByTestId('folder-slot')).toHaveText('NoaCG Clips');
+  await expect(folder(page, 'Folder 1').getByTestId('folder-slot')).toHaveCount(0);
   await folder(page, 'Folder 1').getByTestId('select-folder').click();
   await expect(page.getByTestId('folder-slot-summary')).toHaveText('NoaCG Clips, the vMix player of its clips');
   await expect(page.getByTestId('folder-channel')).toHaveCount(0);
