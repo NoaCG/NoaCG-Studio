@@ -440,6 +440,17 @@ async function terminalFrame(...flags) {
   await exec(process.execPath, [cli, 'screenshot', fixture, '--out', file, ...flags], { env: { ...process.env, NOACG_URL: liveUrl } });
   return fs.readFile(file);
 }
+test('an answer with pictures says to open them where the client hands over file names', async () => {
+  const { openedPictures } = await import('../dist/mcp.js');
+  const picture = { type: 'image', data: 'AA==', mimeType: 'image/png' };
+  const shown = openedPictures({ content: [picture, picture], isError: true });
+  assert.equal(shown.isError, true, 'a failed answer stays failed');
+  assert.equal(shown.content.length, 3, 'one line for all of its pictures');
+  assert.match(shown.content[2].text, /open each file before you judge/);
+  const words = { content: [{ type: 'text', text: 'ok' }] };
+  assert.deepEqual(openedPictures(words), words, 'an answer without pictures says nothing about them');
+});
+
 const imageOf = (result) => Buffer.from(result.content.find((c) => c.type === 'image').data, 'base64');
 const textOf = (result) => result.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
 
@@ -513,8 +524,8 @@ test('a graphic with more buttons than validate has frames gets every asked acti
   );
   assert.notEqual(made.isError, true, textOf(made));
   assert.notEqual(all.isError, true, textOf(all));
-  const lines = textOf(all).split('\n');
-  assert.equal(lines.length, ops.length + 1, `the Take and every press, and nothing left to name: ${textOf(all)}`);
+  const lines = all.content[0].text.split('\n');
+  assert.equal(lines.length, ops.length + 1, `the Take and every press, and nothing left to name: ${all.content[0].text}`);
   assert.match(lines[2], /^3\. goalA: .*"1" > "2"/, 'the second goal counts from the first');
   assert.equal(all.content.filter((c) => c.type === 'image').length, 2, 'eleven frames, nine to a picture');
   assert.ok(JSON.stringify(all).length < 2_000_000);
