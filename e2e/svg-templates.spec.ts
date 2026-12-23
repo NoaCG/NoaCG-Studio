@@ -1203,10 +1203,16 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       const heading = air.locator('.imported-design-credits-row[data-noacg-credits="title"]');
       expect(await heading.evaluate((el) => getComputedStyle(el).fontSize), 'the title keeps the drawn title size').toBe(await air.locator('[data-noacg-credit-title]').evaluate((el) => getComputedStyle(el).fontSize));
       if (form.layout === 'role-beside') {
-        // Two columns: each role sits left of its first name, on the same line.
-        const box = (text: string) => rowsOnAir.filter({ hasText: new RegExp(`^${text}$`) }).evaluate((el) => el.getBoundingClientRect());
+        // Two columns: each role sits left of its first name, on the same line. The list may be
+        // rolling, so both are read at one moment: a second call would find it further up.
+        const boxes = (texts: string[]) => rowsOnAir.evaluateAll((els, wanted) => wanted.map((text) => {
+          const [row, ...more] = els.filter((el) => el.textContent?.trim() === text);
+          if (!row || more.length) throw new Error(`${more.length + (row ? 1 : 0)} rows read "${text}"`);
+          const { left, right, top, bottom, height } = row.getBoundingClientRect();
+          return { left, right, top, bottom, height };
+        }), texts);
         for (const [roleText, name] of [['Director', 'Casey Hill'], ['Camera', 'Robin Vale'], ['Sound', 'Jo Berg']]) {
-          const [r, n] = [await box(roleText), await box(name)];
+          const [r, n] = await boxes([roleText, name]);
           expect(r.right, `${roleText} sits left of ${name}`).toBeLessThan(n.left);
           expect(Math.abs((r.top + r.bottom) / 2 - (n.top + n.bottom) / 2), `${roleText} and ${name} share a line`).toBeLessThan(r.height / 2);
         }
