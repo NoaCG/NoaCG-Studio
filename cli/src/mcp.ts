@@ -33,9 +33,10 @@ import { rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } from './commands/validate.js';
+import { insideRoot, stayInside } from './folderGuard.js';
 import { ografBench } from './ografBench.js';
-import { EXIT_OK, parseArgs, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
-import { describeSequence, describeShotFailure, describeUnreached, mimeTypeOf, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootValidateFrames, type ArgNames, type Thumbnail, type ValidateFrames } from './screenshot.js';
+import { EXIT_OK, flagBool, parseArgs, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
+import { describePresses, describeSequence, describeShotFailure, describeUnpressed, describeUnreached, isImageFile, mimeTypeOf, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootPresses, shootValidateFrames, type ArgNames, type PressedShots, type Thumbnail, type ValidateFrames } from './screenshot.js';
 import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspace.js';
 
 /** The verbs the tool speaks - the authoring verbs of the terminal, in the order the loop uses
@@ -62,7 +63,7 @@ const ARGUMENTS = {
   zone: arg(z.string()),
   bench: arg(z.boolean(), 'runtime bench (default true)'),
   houseContract: arg(z.boolean(), 'editability errors (default true)'),
-  screenshots: arg(z.boolean(), 'designs | off/onair/stress + states'),
+  screenshots: arg(z.boolean(), 'designs | off/onair/stress + states | per event'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
   data: arg(z.record(z.string(), z.string()), 'field values'),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
@@ -87,23 +88,52 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
   scaffold: ['out', 'type', 'design', 'fields', 'name', 'values', 'palette', 'font', 'zone'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
-  screenshot: ['path', 'state', 'data', 'events', 'at', 'background'],
+  screenshot: ['path', 'state', 'data', 'events', 'screenshots', 'at', 'background'],
   docs: ['topic'],
   save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract', 'replace'],
   pack: ['paths', 'name', 'rundown', 'out', 'bench', 'houseContract', 'share'],
 };
 
-const COMMAND = z.enum(MCP_COMMANDS).describe('types: the graphic types | scaffold: write a package | validate: gate + bench, regenerates the package | inspect: the operator surface | screenshot: one frame, as an image | docs: a reference | save: validate, deliver to library (+production) | pack: graphics + rundown to Home, to Install');
+const VERB_ABOUT: Record<McpCommand, string> = {
+  types: 'graphic types',
+  scaffold: 'write a package',
+  validate: 'gate + bench, regenerates it',
+  inspect: 'operator surface',
+  screenshot: 'one frame, as an image',
+  docs: 'reference',
+  save: 'validate, deliver to library (+production)',
+  pack: 'graphics + rundown to Home',
+};
 
-type InputShape = { command: typeof COMMAND } & { [K in ArgName]: z.ZodOptional<(typeof ARGUMENTS)[K]['schema']> };
+/** What one server offers: all of it, or (`--no-save`) nothing that sends to the user's account. */
+interface Offer {
+  verbs: readonly McpCommand[];
+  reads: Record<McpCommand, readonly ArgName[]>;
+  about: Record<McpCommand, string>;
+}
+const offerOf = (saves: boolean): Offer =>
+  saves
+    ? { verbs: MCP_COMMANDS, reads: READS, about: VERB_ABOUT }
+    : {
+        verbs: MCP_COMMANDS.filter((v) => v !== 'save'),
+        reads: { ...READS, pack: READS.pack.filter((a) => a !== 'share') },
+        about: { ...VERB_ABOUT, pack: 'graphics + rundown as one file, "out"' },
+      };
+
+const commandSchema = ({ verbs, about }: Offer) =>
+  z.enum(verbs as typeof MCP_COMMANDS).describe(verbs.map((v) => `${v}: ${about[v]}`).join(' | '));
+
+type InputShape = { command: ReturnType<typeof commandSchema> } & { [K in ArgName]: z.ZodOptional<(typeof ARGUMENTS)[K]['schema']> };
 type Input = z.infer<z.ZodObject<InputShape>>;
 
 /** The tool's schema, built when the server starts rather than when the module loads, so a
- *  terminal command that imports this file pays nothing for it. */
-function inputShape(): InputShape {
-  const shape: Record<string, z.ZodTypeAny> = { command: COMMAND };
+ *  terminal command that imports this file pays nothing for it. An argument no offered verb reads
+ *  is left out. */
+function inputShape(offer: Offer): InputShape {
+  const shape: Record<string, z.ZodTypeAny> = { command: commandSchema(offer) };
   for (const [name, { schema, about }] of Object.entries(ARGUMENTS)) {
-    const verbs = MCP_COMMANDS.filter((c) => READS[c].includes(name as ArgName)).join('/');
+    const verbs = offer.verbs.filter((c) => offer.reads[c].includes(name as ArgName)).join('/');
+    if (!verbs) continue;
     shape[name] = schema.optional().describe(about ? `${verbs}: ${about}` : verbs);
   }
   return shape as InputShape;
@@ -157,9 +187,25 @@ export function framesContent(shot: ValidateFrames, limits = MCP_LIMITS): Conten
   if (shot.stopped === 'frames') content.push({ type: 'text', text: `This answer carries at most ${limits.stateFrames} state frames. Not shot: ${left}. ${elsewhere}` });
   else if (shot.stopped === 'time') content.push({ type: 'text', text: `The state walk stopped at its ${limits.walkMs / 1000} s limit for one answer. Not shot: ${left}. ${elsewhere}` });
   else if (left && !shot.failure) content.push({ type: 'text', text: describeUnreached(shot.unshot, 'Shoot one with screenshot "events".') });
+  if (shot.unpressed?.length) content.push({ type: 'text', text: describeUnpressed(shot.unpressed, 'Press them with screenshot "events" and "screenshots": true.') });
   // The validation report comes before all of this: a walk that failed part way costs its frames, never the report.
   if (shot.failure) content.push({ type: 'text', text: describeShotFailure(shot.failure, shot.unshot) });
   return content;
+}
+
+/** The presses of a sequence as an MCP answer: what each did, then the pictures that fit. */
+export function pressesContent(shot: PressedShots, limits = MCP_LIMITS): Result {
+  const content = text(describePresses(shot, 'Press them in another call; each call starts from a new Take.').join('\n'));
+  let room = limits.imageBytes;
+  for (const [i, sheet] of shot.sheets.entries()) {
+    room -= sheet.length;
+    if (room < 0) {
+      content.push({ type: 'text', text: `Pictures ${i + 1} to ${shot.sheets.length} not returned: this answer is at its ${limits.imageBytes / 1e6} MB of images. Send fewer events in a call.` });
+      break;
+    }
+    content.push(image(sheet));
+  }
+  return { content, isError: shot.notRun.length > 0 };
 }
 
 /** The save arguments as this tool names them, for a refusal about one. */
@@ -194,19 +240,21 @@ async function types(input: Input): Promise<Result> {
 
 async function scaffold(input: Input): Promise<Result> {
   const out = need(input, 'out');
-  const argv: string[] = ['scaffold', '--out', out];
-  if (input.type) argv.push('--type', input.type);
-  if (input.design) argv.push('--design', input.design);
-  if (input.fields) argv.push('--fields', input.fields);
-  if (input.name) argv.push('--name', input.name);
-  for (const [k, v] of Object.entries(input.values ?? {})) argv.push('--set', `${k}=${v}`);
-  if (input.palette) argv.push('--palette', input.palette);
-  if (input.font) argv.push('--font', input.font);
-  if (input.zone) argv.push('--zone', input.zone);
-  const args = parseArgs(argv);
+  // `--key=value` in one word: as two, a value that begins with `--` is read as a flag of its own,
+  // and `--svg=<file>` in a name would read a file this tool never offers to.
+  const argv: string[] = ['scaffold', `--out=${out}`];
+  if (input.type) argv.push(`--type=${input.type}`);
+  if (input.design) argv.push(`--design=${input.design}`);
+  if (input.fields) argv.push(`--fields=${input.fields}`);
+  if (input.name) argv.push(`--name=${input.name}`);
+  for (const [k, v] of Object.entries(input.values ?? {})) argv.push(`--set=${k}=${v}`);
+  if (input.palette) argv.push(`--palette=${input.palette}`);
+  if (input.font) argv.push(`--font=${input.font}`);
+  if (input.zone) argv.push(`--zone=${input.zone}`);
+  const request = scaffoldRequestFrom(parseArgs(argv));
   if (!(await isEmptyDir(out))) return refuse(`${out} is not empty - scaffold into a new directory.`);
   const b = await bridge();
-  const { template, notes: bridgeNotes } = await b.scaffold(scaffoldRequestFrom(args));
+  const { template, notes: bridgeNotes } = await b.scaffold(request);
   const notes = [...(input.fields ? fieldListNotes(input.fields) : []), ...bridgeNotes];
   const files = await unzipTo(await b.exportPackage(template), out);
   return { content: text(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(out)}\n\n${notes.map((n) => `- ${n}`).join('\n')}\n\nFiles:\n${files.map((f) => `  ${f}`).join('\n')}`) };
@@ -270,6 +318,8 @@ async function screenshot(input: Input): Promise<Result> {
   const events = input.events ?? [];
   const sequence = events.length > 0 || input.at !== undefined;
   if (sequence && input.state === 'off') throw new UsageError('"events" and "at" start from a Take, so they go with state onair or stress (or data), not off.');
+  if (input.screenshots && !events.length) throw new UsageError('"screenshots" on screenshot is a frame per press, so it needs "events".');
+  if (input.screenshots && input.at !== undefined) throw new UsageError('"at" is for one frame. With "screenshots", put "wait:2s" among the "events".');
   const atMs = input.at !== undefined ? parseDuration(input.at, '"at"') : undefined;
   const background = await resolveBackground(input.background, MCP_ARGS.background);
   const b = await bridge();
@@ -283,6 +333,10 @@ async function screenshot(input: Input): Promise<Result> {
   if (!sequence) {
     const still = await shoot(b.bench, b.origin, await b.compose(t, data ?? input.state ?? 'onair'), undefined, { ...frame, width: t.resolution.width, height: t.resolution.height });
     return { content: [image(still)] };
+  }
+  if (input.screenshots) {
+    const shot = await shootPresses(b, t, { ...frame, state: input.state === 'stress' ? 'stress' : 'onair', values: data, events, args: MCP_ARGS, until: Date.now() + MCP_LIMITS.walkMs });
+    return pressesContent(shot);
   }
   // A sequence: Take with the state's data (and `data` over it), then the events, as an operator.
   const shot = await shootEvents(b, t, { ...frame, state: input.state === 'stress' ? 'stress' : 'onair', values: data, events, atMs, args: MCP_ARGS });
@@ -319,13 +373,15 @@ export async function save(input: Input, connect: () => Promise<BridgeClient> = 
 
 /** A whole package: sent to the user's Home when this machine holds a key, and/or written to
  *  `out`. With neither a key nor `out` there is nowhere for it to go, which is the refusal.
- *  `connect` is there for a test to hand in a bridge, as for `save`. */
-export async function pack(input: Input, connect: () => Promise<BridgeClient> = bridge): Promise<Result> {
+ *  `connect` is there for a test to hand in a bridge, as for `save`. `saves` false (`--no-save`)
+ *  never sends, whatever key the machine holds. */
+export async function pack(input: Input, connect: () => Promise<BridgeClient> = bridge, saves = true): Promise<Result> {
   const paths = input.paths ?? [];
   if (!paths.length) throw new UsageError('noacg pack needs "paths".');
   if (typeof input.name !== 'string' || !input.name.trim()) throw new UsageError('noacg pack needs "name".');
   const origin = noacgUrl();
-  const save = Boolean(await resolveKey(origin));
+  if (!saves && !input.out) throw new UsageError('noacg pack needs "out": this server writes the package to a file and does not send it.');
+  const save = saves && Boolean(await resolveKey(origin));
   if (!save && !input.out) return refuse(notLoggedIn(origin));
   const { cues: rundown, ...handover } = input.rundown !== undefined ? rundownInput(input.rundown, 'rundown') : { cues: undefined };
   const problem = input.share
@@ -359,22 +415,49 @@ export async function pack(input: Input, connect: () => Promise<BridgeClient> = 
 
 const VERBS: Record<McpCommand, (input: Input) => Promise<Result>> = { types, scaffold, validate, inspect, screenshot, docs, save, pack };
 
+/** The input with every path in it absolute and inside `--root`, or the refusal. Before the verb
+ *  runs, so nothing is read and no browser starts for a path outside. */
+async function pathsInsideRoot(input: Input): Promise<Input> {
+  const placed = { ...input };
+  if (input.path) placed.path = await insideRoot(input.path);
+  if (input.out) placed.out = await insideRoot(input.out);
+  if (input.background && isImageFile(input.background)) placed.background = await insideRoot(input.background.trim());
+  if (input.paths) placed.paths = await Promise.all(input.paths.map(insideRoot));
+  return placed;
+}
+
+/** `--root <dir>` and `--no-save`, the only flags `noacg mcp` takes. Anything else is refused: a
+ *  misspelt `--root` must not start a server that is not held to a folder. */
+function serverFlags(args: ParsedArgs): { root?: string; saves: boolean } {
+  refuseStrayArgs(args, 0, 'noacg mcp --root "./My show"');
+  const unknown = Object.keys(args.flags).filter((f) => !['root', 'save', 'json'].includes(f));
+  if (unknown.length) throw new UsageError(`mcp does not take ${unknown.map((f) => `--${f}`).join(', ')}. It takes --root <dir> and --no-save.`);
+  const { root } = args.flags;
+  if (root !== undefined && (typeof root !== 'string' || !root)) throw new UsageError('--root needs one folder: noacg mcp --root <dir>.');
+  return { root, saves: flagBool(args, 'save', true) };
+}
+
 export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
-  refuseStrayArgs(args, 0);
+  const flags = serverFlags(args);
+  const root = flags.root === undefined ? null : await stayInside(flags.root);
+  const offer = offerOf(flags.saves);
+  const verbs = { ...VERBS, pack: (input: Input) => pack(input, bridge, flags.saves) };
   const server = new McpServer({ name: 'noacg', version: cliVersion() });
 
   server.registerTool(
     'noacg',
     {
       title: 'NoaCG broadcast graphics',
-      description: 'NoaCG Studio broadcast graphics (lower third, scoreboard, ticker, countdown, any on-air graphic; SPX/CasparCG/OGraf packages): make, check and deliver them. The verbs of the `noacg` CLI; docs "skill" is the procedure, "contract" the rulebook.',
-      inputSchema: inputShape(),
+      description: 'NoaCG Studio broadcast graphics (lower third, scoreboard, ticker, countdown, any on-air graphic; SPX/CasparCG/OGraf packages): make, check and deliver them. The verbs of the `noacg` CLI; docs "skill" is the procedure, "contract" the rulebook.'
+        + (root ? ` Works only inside ${root}, where relative paths start.` : '')
+        + (flags.saves ? '' : ' Cannot save to NoaCG: the user does that.'),
+      inputSchema: inputShape(offer),
     },
     // A throw - a usage error, an IO error, the bridge refusing - becomes a tool error carrying
     // the message; the SDK does that itself, so nothing is caught here.
     async (input) => {
       refuseUnreadArgs(input);
-      return VERBS[input.command](input);
+      return verbs[input.command](root ? await pathsInsideRoot(input) : input);
     },
   );
 

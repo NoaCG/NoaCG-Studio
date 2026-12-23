@@ -70,6 +70,10 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  name, take, next, out, field=value (an update, e.g. "f1=Popcorn")
                                  or wait:<time>; --at is how long after the last one: 1.5s, 800ms,
                                  2m or 1:30.
+  screenshot <dir|zip> --event <op>... --screenshots <dir>
+                                 A frame after EVERY op, all from one Take: presses.jpg shows them
+                                 side by side, and the text says what each press moved, that it was
+                                 refused, and which of the graphic's actions were not pressed.
   preview <dir> [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;
@@ -129,7 +133,11 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
                                  drive a playout server (docs/BRIDGE.md). 127.0.0.1 only.
   caspar status|send|play|stop   Talk AMCP to a CasparCG server from the terminal, no browser.
-  mcp                            Run as an MCP server over stdio: one tool, noacg, command = the verb.
+  mcp [--root <dir>] [--no-save]
+                                 Run as an MCP server over stdio: one tool, noacg, command = the verb.
+                                 --root holds it to one folder: it reads and writes packages nowhere
+                                 else, links included. --no-save leaves out save and never sends
+                                 anything to your NoaCG; pack still writes its file.
 
 Environment: NOACG_URL (default https://noacg.studio), NOACG_BROWSER (a Chromium executable),
              NOACG_AGENT_KEY (a key for CI - beats the stored one),
