@@ -171,11 +171,6 @@ and a line under it says to mark a folder.
   the scene is published. Its foot says how many of its graphics are on, and the link's load state.
 - A card says **Not ready** with the list its scene's Ready would send. A shared collection's card
   says Shared and, like its dock block, where its link has been on Program.
-- Under each picture is a row for every graphic the scene has published, with its own **Out**. A row
-  is red while its graphic is on air and dim while it is not, and it never moves. One press takes
-  that graphic off. A graphic that is in several scenes says **Out in 2**: the press takes it off in
-  all of them. If another operator puts a different cue on air as you press, nothing is sent and the
-  page says so.
 - Click a card to select its folder in the rundown. The cards never move when you cut.
 - A card scrolled out of view draws nothing, and is rebuilt from what is on air when it comes back.
 - The **Multiview** row's **Watch** gives the same pictures in a tab of their own, for a director or
@@ -190,6 +185,11 @@ page to run the show from, alone or beside another operator on the production pa
 
 - The left side is every scene with its picture and its Outs. The right side is PREVIEW and the cues
   of the scene you clicked, each with **Take** and **Out**.
+- Under each picture on this page is a row for every graphic the scene has published, with its own **Out**. A row
+  is red while its graphic is on air and dim while it is not, and it never moves. One press takes
+  that graphic off. A graphic that is in several scenes says **Out in 2**: the press takes it off in
+  all of them. If another operator puts a different cue on air as you press, nothing is sent and the
+  page says so.
 - Click a cue's name to see it on PREVIEW, over what its scene has on. That puts nothing on air.
 - Everyone sees the same air. A Take or an Out pressed on either page shows on the other.
 - **Ready** and **All out** work as they do on the production page and the Live dock.

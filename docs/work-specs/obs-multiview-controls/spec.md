@@ -13,8 +13,9 @@ PREVIEW and takes it. A third person on the Watch tab sees both changes and can 
 
 ## Owner decisions
 
-- Out buttons on the production page's multiview and a separate Operate tab ship together. Watch
-  links stay passive, with no control switch in them.
+- Take and Out stand on the separate Operate page only (2026-12-23). The production page's pictures
+  are too small for them and stay as they were. Watch links stay passive, with no control switch in
+  them.
 - One press takes a graphic off, with its known reach on the button.
 - An Out refused because something changed needs a new press. It is never resent by itself.
 - Red is the scene on OBS Program, green is OBS Studio Mode Preview, both with words.
@@ -47,7 +48,7 @@ wrong is up. A confirm can be added to the row without moving anything.
 
 ### AC-1: The wrong graphic goes off with one press under its scene
 
-Each scene card and the Program card has a row and an Out per published graphic. The row is live only
+On Operate, each scene card and the Program card has a row and an Out per published graphic. The row is live only
 while its graphic is on air, and stands in the same place on and off. An Out selects nothing. In
 several scenes the button says so ("Out in 3") and its title names them. Layer: Node test for the
 rows, journey in `e2e/playout-folders.spec.ts`.

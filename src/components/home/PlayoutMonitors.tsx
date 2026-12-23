@@ -104,7 +104,8 @@ export interface MultiviewFeed {
   onCardReady: (cardId: string, graphics: string[]) => void;
   onSelect: (cardId: string) => void;
   onCopy: ((cardId: string) => void) | null;
-  outs: CardOuts;
+  /** Operate: the Out rows under each picture. */
+  outs?: CardOuts;
   /** The Operate page's address, or null on that page. */
   operateHref: string | null;
   /** Operate: the card whose cues are on show, the Program card among them. */

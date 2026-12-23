@@ -5551,12 +5551,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         error: gridPayload.error,
         faceAsset: gridPayload.faceAsset,
         onCardReady: restoreCard,
-        outs: {
+        // Operate only: the production page's pictures are too small to stand Outs under.
+        outs: operate ? {
           rows: new Map(cards.map((card) => [card.id, outRows(card, { published: publishedScenes, onAir: liveCue, labelOf: cueLabelOf })] as const)),
           presses: cardOutPresses,
           now,
           onOut: pressCardOut,
-        },
+        } : undefined,
         selected: operateScene?.id ?? null,
         selectsProgram: operate,
         onSelect: (sceneId: string) => {

@@ -1055,25 +1055,9 @@ test('OBS scenes: Operate shows every scene with its Outs, and the picked one\'s
     folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }, { labels: ['Score'], name: 'Desk', scene: true }],
     obsScenes: true,
   });
-  // The production page's own cards have the Outs too: Hand is in no scene, so the Program card has it,
-  // and its row stands in the same place on air and off.
-  const program = page.getByTestId('multiview').getByTestId('mv-card').nth(2);
-  const hand = program.getByTestId('mv-row');
-  await expect(hand).toHaveCount(1);
-  await expect(hand).toHaveAttribute('data-on', 'false');
-  await expect(hand.getByTestId('mv-out')).toBeDisabled();
-  const idle = (await hand.boundingBox())!;
-  await cue(page, 'Hand').click();
-  await parkFocusOffControls(page);
-  await page.getByTestId('verb-take').click();
-  await expect(hand).toHaveAttribute('data-on', 'true');
-  expect(await hand.boundingBox()).toEqual(idle);
-  // One press, and it selects nothing in the rundown.
-  await cue(page, 'Score').click();
-  await hand.getByTestId('mv-out').click();
-  await expect(hand).toHaveAttribute('data-on', 'false');
-  await expect(program.getByTestId('mv-on')).toHaveText('Nothing on');
-  await expect(cue(page, 'Score')).toHaveClass(/selected/);
+  // The production page's pictures stay pictures: no Out under them.
+  await expect(page.getByTestId('multiview').getByTestId('mv-card')).toHaveCount(3);
+  await expect(page.getByTestId('mv-out')).toHaveCount(0);
 
   // Operate, at its own address.
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -1096,9 +1080,14 @@ test('OBS scenes: Operate shows every scene with its Outs, and the picked one\'s
   await expect(operate.getByTestId('production-preview')).toBeVisible();
   const card = operate.getByTestId('mv-card').nth(2);
   await expect(card.getByTestId('mv-on')).toHaveText('Nothing on');
+  // Hand's Out stands in the same place on air and off.
+  await expect(card.getByTestId('mv-row')).toHaveCount(1);
+  await expect(card.getByTestId('mv-out')).toBeDisabled();
+  const idle = await card.getByTestId('mv-row').boundingBox();
   // Take beside the pictures, Out under the picture, and SPACE does nothing here.
   await row.getByTestId('dock-take').click();
   await expect(card.getByTestId('mv-row')).toHaveAttribute('data-on', 'true');
+  expect(await card.getByTestId('mv-row').boundingBox()).toEqual(idle);
   await expect(row).toHaveAttribute('data-on', 'true');
   await operate.getByTestId('operate-title').click();
   await page.keyboard.press(' ');
