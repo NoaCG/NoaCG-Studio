@@ -72,12 +72,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, '..', 'dist', 'index.js');
 
 /** The verbs the one tool speaks, in the order the loop uses them. */
-const EXPECTED_COMMANDS = ['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'];
+const EXPECTED_COMMANDS = ['types', 'scaffold', 'picture', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'];
 
 /** Every argument the tool promises, and the verbs that read it - what each description must
  *  open with. Only `command` is required at the schema level; each verb checks its own. */
 const EXPECTED_ARGUMENTS = {
-  path: ['validate', 'inspect', 'screenshot', 'save'],
+  path: ['picture', 'validate', 'inspect', 'screenshot', 'save'],
+  file: ['picture'],
   paths: ['save', 'pack'],
   out: ['scaffold', 'pack'],
   type: ['types', 'scaffold'],

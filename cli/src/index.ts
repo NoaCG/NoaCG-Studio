@@ -25,6 +25,7 @@ import { runCoverage } from './commands/coverage.js';
 import { runPreview } from './commands/preview.js';
 import { runRecord } from './commands/record.js';
 import { runPack } from './commands/pack.js';
+import { runPicture } from './commands/picture.js';
 import { runDocs } from './commands/docs.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
@@ -60,6 +61,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Your artwork as it is: layer names, then the drawing itself, decide
                                  fields and behaviour; prints the mapping. --as says what it is
                                  (quiz, score, vote, none...) when you know. --fill fills empty boxes from layer positions.
+  picture <file> <dir>           Copy a picture you made into the graphic's images/ folder and print the
+                                 path to use. PNG, JPEG, WebP or GIF; never replaces a file.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
@@ -134,10 +137,11 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
                                  drive a playout server (docs/BRIDGE.md). 127.0.0.1 only.
   caspar status|send|play|stop   Talk AMCP to a CasparCG server from the terminal, no browser.
-  mcp [--root <dir>] [--no-save]
+  mcp [--root <dir> [--pictures-from <dir>]...] [--no-save]
                                  Run as an MCP server over stdio: one tool, noacg, command = the verb.
                                  --root holds it to one folder: it reads and writes packages nowhere
-                                 else, links included. --no-save leaves out save and never sends
+                                 else, links included; --pictures-from lets
+                                 picture also read from that folder. --no-save leaves out save and never sends
                                  anything to your NoaCG; pack still writes its file.
 
 Environment: NOACG_URL (default https://noacg.studio), NOACG_BROWSER (a Chromium executable),
@@ -167,6 +171,7 @@ const COMMANDS: Record<string, Command> = {
   types: runTypes,
   fonts: (args, out) => runFonts(args, out),
   scaffold: runScaffold,
+  picture: runPicture,
   validate: runValidate,
   inspect: runInspect,
   screenshot: runScreenshot,

@@ -1,7 +1,7 @@
 # NoaCG MCP server
 
 Optional local companion to the noacg skill plugin. It exposes the existing NoaCG CLI as one
-stdio MCP tool, noacg, with the CLI's eight verbs: types, scaffold, validate, inspect,
+stdio MCP tool, noacg, with the CLI's nine verbs: types, scaffold, picture, validate, inspect,
 screenshot, docs, save and pack.
 It starts a process in every session where enabled. Keep the main plugin for the skill and
 install this companion only when an always-on tool and warm browser are useful.

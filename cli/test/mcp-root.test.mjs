@@ -30,6 +30,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, '..', 'dist', 'index.js');
 const fixture = path.join(here, 'fixtures', 'state-timer');
 
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
 /** A link to a folder: a junction on Windows, which needs no special rights. */
 const linkDir = (target, at) => fs.symlink(target, at, 'junction');
 
@@ -43,6 +45,7 @@ before(async () => {
   await fs.cp(fixture, path.join(project, 'pkg'), { recursive: true });
   await fs.cp(fixture, path.join(outside, 'pkg'), { recursive: true });
   await fs.writeFile(path.join(outside, 'photo.png'), 'not yours');
+  await fs.writeFile(path.join(project, 'real.png'), PNG);
   // A way out on the path itself, and one inside a package.
   await linkDir(outside, path.join(project, 'way-out'));
   if (process.platform !== 'win32') await fs.symlink(path.join(outside, 'photo.png'), path.join(project, 'photo.png'));
@@ -81,6 +84,7 @@ const REFUSED = /the only folder this server works in/;
 /** Every argument that carries a path, on every verb that reads it. */
 const CALLS = {
   'scaffold out': (p) => ({ command: 'scaffold', type: 'scoreboard', out: p }),
+  'picture path': (p) => ({ command: 'picture', file: 'gone.png', path: p }),
   'validate path': (p) => ({ command: 'validate', path: p }),
   'inspect path': (p) => ({ command: 'inspect', path: p }),
   'screenshot path': (p) => ({ command: 'screenshot', path: p }),
@@ -189,13 +193,63 @@ test('--no-save offers no save verb or argument, and pack only writes its file, 
   await withServer(['--no-save'], async (call, client) => {
     const [tool] = (await client.listTools()).tools;
     const { properties } = tool.inputSchema;
-    assert.deepEqual(properties.command.enum, ['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'pack']);
+    assert.deepEqual(properties.command.enum, ['types', 'scaffold', 'picture', 'validate', 'inspect', 'screenshot', 'docs', 'pack']);
     for (const gone of ['folder', 'production', 'replace', 'share']) assert.ok(!(gone in properties), `${gone} is still offered`);
     assert.doesNotMatch(JSON.stringify(tool.inputSchema), /\bsave\b/, 'the schema still speaks of save');
     assert.match(tool.description, /Cannot save to NoaCG/);
     assert.equal((await call({ command: 'save', path: 'pkg' })).isError, true);
     assert.match(said(await call({ command: 'pack', name: 'Show', paths: ['pkg'] })), /needs "out"/);
   }, undefined, 'noacg_ak_held');
+});
+
+test('picture reads from the project and from the folders named at the start, links followed first', async () => {
+  const made = path.join(base, 'generated');
+  const later = path.join(base, 'later'); // not there when the server starts
+  await fs.mkdir(path.join(made, 'today'), { recursive: true });
+  await fs.writeFile(path.join(made, 'today', 'stadium.png'), PNG);
+  await fs.writeFile(path.join(outside, 'secret.png'), PNG);
+  await linkDir(outside, path.join(made, 'out'));
+  await linkDir(made, path.join(project, 'art'));
+  const pkg = path.join(project, 'pictures');
+  await fs.cp(fixture, pkg, { recursive: true });
+  const add = (file) => ({ command: 'picture', file, path: 'pictures' });
+  const NOT_READ = /outside the folders this server reads pictures from/;
+  await withServer(['--root', project, '--pictures-from', made, '--pictures-from', later], async (call, client) => {
+    const [tool] = (await client.listTools()).tools;
+    assert.ok(tool.description.includes(`picture also reads from ${made}, ${later}.`), tool.description);
+    for (const [file, saved] of [['real.png', 'real.png'], [path.join(made, 'today', 'stadium.png'), 'stadium.png'], ['art/today/stadium.png', 'stadium.png']]) {
+      const result = await call(add(file));
+      assert.ok(!result.isError, said(result));
+      assert.match(said(result), new RegExp(`^images/${saved} `));
+      assert.deepEqual(await fs.readFile(path.join(pkg, 'images', saved)), PNG);
+    }
+    for (const file of [path.join(outside, 'secret.png'), '../show-private/secret.png', 'way-out/secret.png', path.join(made, 'out', 'secret.png'), path.join(made, '..', 'show-private', 'secret.png')]) {
+      assert.match(said(await call(add(file))), NOT_READ, file);
+    }
+    // The folder that was not there: read once it is, but not when a link took its place.
+    await linkDir(outside, later);
+    assert.match(said(await call(add(path.join(later, 'secret.png')))), NOT_READ);
+    await fs.rm(later);
+    await fs.mkdir(later);
+    await fs.writeFile(path.join(later, 'new.png'), PNG);
+    assert.match(said(await call(add(path.join(later, 'new.png')))), /^images\/new\.png /);
+    // For pictures only: no other verb reads there, and nothing is written there.
+    assert.match(said(await call({ command: 'validate', path: made })), REFUSED);
+    assert.match(said(await call({ command: 'picture', file: 'real.png', path: made })), REFUSED);
+  });
+  await withServer(['--root', project], async (call) => {
+    assert.match(said(await call(add(path.join(made, 'today', 'stadium.png')))), NOT_READ);
+    assert.match(said(await call(add('art/today/stadium.png'))), NOT_READ);
+  });
+  assert.ok(!(await fs.readdir(path.join(pkg, 'images'))).includes('secret.png'));
+});
+
+test('--pictures-from needs a folder and goes with --root', async () => {
+  const start = (...flags) => exec(process.execPath, [cli, 'mcp', ...flags], { timeout: 10_000 }).then(() => 'started', (e) => `${e.code} ${e.stderr}`);
+  assert.match(await start('--pictures-from', outside), /^2 .*goes with --root/s);
+  assert.match(await start('--root', project, '--pictures-from'), /^2 .*--pictures-from needs a value/s);
+  assert.match(await start('--root', project, '--pictures-from='), /^2 .*--pictures-from needs a folder/s);
+  assert.match(await start('--root', project, '--pictures-from', path.join(outside, 'photo.png')), /^2 .*not a folder/s);
 });
 
 test('the tool says which folder it is held to', async () => {
