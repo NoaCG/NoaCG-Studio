@@ -54,6 +54,10 @@ export interface OgrafPlaceState {
   answered: number;
   /** A Take or a clear had no clear answer, and until this time (ms) it may still happen here. */
   unsureUntil?: number;
+  /** The newest Take, and the newest Out or clear, by their press. One pressed before them that has not
+   *  gone yet never goes (./ografVerbs.ts). */
+  lastTake?: number;
+  lastOff?: number;
   /** The Take last pressed here, while it is unanswered: its press and its item. */
   taking?: { press: number; item: string };
   /** The last reading found a graphic of this production here that no cue of the rundown can be named

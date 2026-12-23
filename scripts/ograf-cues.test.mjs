@@ -225,7 +225,8 @@ function model() {
       m.places.delete(address); m.mine.delete(address); m.showing.delete(address);
       if (fault === 'cleared') return fail({ ograf: { cleared: true } });
       const instance = `i${++m.n}`;
-      m.places.set(address, { graphic: action.item.name, graphicInstanceId: instance });
+      // The Bridge's id for its take is never the server's id for the graphic.
+      m.places.set(address, { graphic: action.item.name, graphicInstanceId: `gi-${instance}` });
       m.showing.add(address);
       m.mine.set(address, { instance, slot: action.slot, graphic: action.item.name, cueId: action.cueId, ...(m.steps ? { step: 0 } : {}), ...(fault === 'loaded' ? { unconfirmed: true } : {}) });
       if (fault === 'loaded') return fail({ instance, ograf: { cleared: true, loaded: true } });
@@ -261,7 +262,7 @@ function model() {
       if (unread.has(address)) return { slot, read: false };
       const there = m.places.get(address);
       const held = m.mine.get(address);
-      const alive = held && there?.graphicInstanceId === held.instance;
+      const alive = held && there?.graphicInstanceId === `gi-${held.instance}`;
       return { slot, read: true, graphics: there ? [there] : [], ...(alive ? { ...held, slot } : {}) };
     }),
   };
@@ -466,7 +467,7 @@ test('AC-3 a server that names no graphic, after a Bridge restart: the cue stand
   const r = rig(ONE());
   await r.press('take', 'a');
   r.bridge.restart();
-  r.bridge.places.set(addressOf(strap), { graphicInstanceId: 'i1' });
+  r.bridge.places.set(addressOf(strap), { graphicInstanceId: 'gi-i1' });
   r.read();
   assert.deepEqual(r.up(), { a: 'Loaded, may be on air' });
 });
@@ -911,4 +912,54 @@ test('nothing goes on air after All out: a Take, an Update or a Next that had no
   go();
   assert.equal((await moving).ok, false);
   assert.equal(r.bridge.showing.size, 0);
+});
+
+test('presses reach the Bridge as they were made: one a newer press overtook never goes', async () => {
+  const slowFirst = (r) => {
+    const waits = [];
+    r.bridge.health = () => (waits.length ? undefined : new Promise((resolve) => waits.push(resolve)));
+    return () => waits[0]();
+  };
+  // A Re-take, then Out, whose request gets there first.
+  const r = rig(ONE());
+  await r.press('take', 'a');
+  let release = slowFirst(r);
+  const retake = r.press('take', 'a');
+  assert.equal((await r.press('out', 'a')).ok, true);
+  release();
+  assert.match((await retake).note, /a newer press on this place replaced it/);
+  r.read();
+  assert.deepEqual(r.up(), {});
+  assert.equal(r.bridge.showing.size, 0);
+  // Two Takes on one place.
+  const two = rig(ONE());
+  release = slowFirst(two);
+  const older = two.press('take', 'a');
+  await two.press('take', 'b');
+  release();
+  assert.equal((await older).ok, false);
+  assert.equal(two.bridge.places.get(addressOf(strap)).graphic, 'other');
+  assert.deepEqual(two.up(), { b: 'ON AIR' });
+  // An Out, then a new Take: the Out must not take that one off.
+  const three = rig(ONE());
+  await three.press('take', 'a');
+  release = slowFirst(three);
+  const out = three.press('out', 'a');
+  await three.press('take', 'a');
+  release();
+  await out;
+  assert.deepEqual(three.up(), { a: 'ON AIR' });
+  assert.equal(three.bridge.showing.size, 1);
+});
+
+test('All out leaves another production’s graphic that came after this one’s unconfirmed Take', async () => {
+  const r = rig(ONE());
+  r.read();
+  r.bridge.fault.take = 'lost';
+  await r.press('take', 'a');
+  r.bridge.fault = {};
+  await rig({ ...ONE(), bridge: r.bridge, showId: 'p2' }).press('take', 'a');
+  r.read();
+  assert.deepEqual(await r.allOut(), []);
+  assert.equal(r.bridge.showing.size, 1);
 });

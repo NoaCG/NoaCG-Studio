@@ -59,13 +59,21 @@ const allOutsOf = (store: Store) => allOuts.get(store) ?? 0;
 async function send(store: Store, io: Pick<OgrafVerbIo, 'act' | 'now'>, settings: PlayoutSettings, server: string, action: OgrafAction, of: Pick<OgrafPress, 'cueId' | 'item'> = {}, stopped: () => string | null = () => null): Promise<PlayoutResult> {
   let press = 0;
   store.apply((parts) => {
-    const pressed = ografPressed(parts, server, action.slot, action.verb === 'take' ? of.item?.id : undefined);
+    const pressed = ografPressed(parts, server, action.slot, action.verb, action.verb === 'take' ? of.item?.id : undefined);
     press = pressed.press;
     return pressed.parts;
   });
+  // Each action asks the Bridge if it is there before it goes, so a later press can get there first. A
+  // Take, an Update or a Next that went after a newer Take or Out would put the wrong graphic on air,
+  // and an Out that went after a newer Take would take that one off.
+  const overtaken = () => {
+    const place = store.ownership.get().ograf?.[slotAddress(action.slot)];
+    const newest = Math.max(place?.lastTake ?? 0, action.verb === 'out' || action.verb === 'clear' ? 0 : place?.lastOff ?? 0);
+    return action.verb !== 'clear' && newest > press ? 'a newer press on this place replaced it.' : null;
+  };
   let result: PlayoutResult;
   try {
-    result = await io.act(settings, server, action, stopped);
+    result = await io.act(settings, server, action, () => stopped() ?? overtaken());
   } catch {
     result = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer.', uncertain: true };
   }

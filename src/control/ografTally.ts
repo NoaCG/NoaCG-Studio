@@ -77,11 +77,11 @@ const land = (parts: ServerParts, onAir: ServerOwnership['onAir'], ograf: Places
 
 /** A press on its way: its number on this place, handed back with its answer. `takes` is the item a Take
  *  puts up. */
-export function ografPressed(parts: ServerParts, server: string, slot: OgrafSlot, takes?: string): { parts: ServerParts; press: number } {
+export function ografPressed(parts: ServerParts, server: string, slot: OgrafSlot, verb: OgrafPress['verb'], takes?: string): { parts: ServerParts; press: number } {
   const own = parts.ownership;
   const place = placeOf(own, server, slot);
   const press = place.presses + 1;
-  return { press, parts: land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...place, presses: press, out: place.out + 1, ...(takes ? { taking: { press, item: takes } } : {}) } }) };
+  return { press, parts: land(parts, own.onAir, { ...own.ograf, [slotAddress(slot)]: { ...place, presses: press, out: place.out + 1, ...(verb === 'take' ? { lastTake: press } : verb === 'out' || verb === 'clear' ? { lastOff: press } : {}), ...(takes ? { taking: { press, item: takes } } : {}) } }) };
 }
 
 export interface OgrafPress {
@@ -126,8 +126,7 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
 
   if (!late) {
     if (r.state === 'ok') delete place.unsureUntil;
-    const here = mineHere?.instance ?? mineHere?.ograf?.lost;
-    const off = () => { place.off = { graphic: p.item!.name, ...(here ? { at: here } : {}) }; };
+    const off = () => { place.off = { graphic: p.item!.name }; };
     if (p.verb === 'take' && p.item && p.cueId) {
       if (r.state === 'ok' || answer.cleared || r.uncertain) delete place.off;
       if (r.state === 'ok' || answer.cleared) clearPlace();
@@ -211,6 +210,13 @@ export function applyOgrafReading(parts: ServerParts, reading: OgrafReading, ctx
   return land(parts, onAir, places);
 }
 
+/** A graphic taken off, bound to the server's own id for it when one is listed. `instance` is the
+ *  Bridge's id for its take, never the server's `graphicInstanceId`. */
+const listedAs = (listed: readonly { graphicInstanceId?: string }[], graphic: string): OgrafPlaceState['off'] => {
+  const at = listed.length === 1 ? listed[0].graphicInstanceId : undefined;
+  return { graphic, ...(at ? { at } : {}) };
+};
+
 function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: OgrafPlaceRow, reading: OgrafReading, ctx: OgrafReadingContext): OgrafPlaceState {
   const { server, session } = reading;
   const next: OgrafPlaceState = { ...place };
@@ -236,7 +242,10 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
     const named = row.stopped || row.ended ? null : readOgrafIdentity(row.cueId, ctx.showId);
     if (!named) {
       leave();
-      if ((row.stopped || row.ended) && row.graphic) next.off = { graphic: row.graphic, at: row.instance };
+      // Another production's take: the Bridge runs a place's actions in order, so this page's earlier
+      // press cannot land after it, and the place is no longer this production's to clear.
+      if (!row.stopped && !row.ended) delete next.unsureUntil;
+      if ((row.stopped || row.ended) && row.graphic) next.off = listedAs((row.graphics ?? []).filter((g) => g.graphic === row.graphic), row.graphic);
       return next;
     }
     const item = ctx.items.find((i) => i.id === named.itemId);
@@ -259,7 +268,7 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
   // The Bridge holds no take here: what is loaded says only which graphic it is.
   const isOff = (g: { graphic?: string; graphicInstanceId?: string }) => !!place.off && g.graphic === place.off.graphic && (!place.off.at || g.graphicInstanceId === place.off.at);
   const off = (row.graphics ?? []).find(isOff);
-  if (off) next.off = { graphic: place.off!.graphic, ...(off.graphicInstanceId ? { at: off.graphicInstanceId } : {}) };
+  if (off) next.off = listedAs([off], place.off!.graphic);
   const graphics = (row.graphics ?? []).filter((g) => g !== off);
   const ids = new Set(graphics.map((g) => g.graphic));
   if (place.holds !== undefined && (ids.has(place.holds) || ids.has(undefined) || (place.holds === '' && graphics.length))) next.holds = place.holds;
