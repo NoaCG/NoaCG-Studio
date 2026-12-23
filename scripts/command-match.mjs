@@ -137,7 +137,7 @@ export const SWEEP_SCRIPTS =
   // workload as the shots scripts above, under a name that matches no family here.
   // `ograf-spx-walk` is its SPX 1.4.1 sibling: four pages (app, renderer, controller and a bare
   // reference page) and two servers.
-  + '|ograf-external-walk|ograf-spx-walk|ograf-server-check|ograf-devtool-check'
+  + '|ograf-external-walk|ograf-spx-walk|ograf-server-check|ograf-bridge-check|ograf-devtool-check'
   + `|render-smoke[\\w-]*|(?!(?:${SERVER_SCRIPTS})\\.)[\\w-]*bench[\\w-]*`
   + '|[\\w-]*spike[\\w-]*';
 

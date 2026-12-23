@@ -153,11 +153,13 @@ type DeleteMarks = Record<string, string>;
  * `team`). ADDITIVE OPTIONAL in both envelopes: an older build rewrites a store without it, and its
  * entries are then unowned. An entry that exists with no owner (written before this, or rewritten
  * by an older build) is never given one: its history is unknown, so `sweepOrphanedAudience` never
- * removes it.
+ * removes it. A `team` entry also names WHICH team, from the first team read that lists its
+ * production: the only way to ask the server later whether that team still has it.
  */
 export interface EntryOwner {
   by: string;
   at: string;
+  team?: string;
 }
 type Owners = Record<string, EntryOwner>;
 
@@ -169,7 +171,7 @@ function readOwners(raw: unknown): Owners {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return owners;
   for (const [showId, o] of Object.entries(raw as Record<string, unknown>)) {
     const r = o as Partial<EntryOwner> | null;
-    if (r && text(r.by) && r.by && text(r.at)) owners[showId] = { by: r.by, at: r.at };
+    if (r && text(r.by) && r.by && text(r.at)) owners[showId] = { by: r.by, at: r.at, ...(text(r.team) && r.team ? { team: r.team } : {}) };
   }
   return owners;
 }
@@ -187,7 +189,7 @@ function stampOwner(owners: Owners, showId: string, had: boolean, now: string | 
   const known = owners[showId];
   if (known ? false : had || !now) return owners;
   const by = now === TEAM_OWNER ? TEAM_OWNER : known?.by ?? (now as string);
-  return { ...owners, [showId]: { by, at: new Date().toISOString() } };
+  return { ...owners, [showId]: { ...known, by, at: new Date().toISOString() } };
 }
 
 /** Only the owners of entries the store still holds. */
@@ -528,11 +530,12 @@ export const SWEEP_AFTER_MS = 24 * 60 * 60 * 1000;
  * library loaded here, it is not in `present`, and it has not been written for SWEEP_AFTER_MS. So a
  * tombstoned production keeps its entries until its purge, a production moved to a team is kept
  * (it is a team production the account can see), and unowned, `team`, `signed-out` and other
- * accounts' entries are never touched. Answers the ids it removed.
+ * accounts' entries are never removed. Answers the ids it removed. `teamOf` names the team of each
+ * production in `present.team`, which the team's own entries then record.
  */
 export async function sweepOrphanedAudience(
   account: string,
-  present: { personal?: readonly string[]; team: readonly string[] },
+  present: { personal?: readonly string[]; team: readonly string[]; teamOf?: Readonly<Record<string, string>> },
   now = Date.now(),
 ): Promise<string[]> {
   if (!account || account !== libraryAccount()) return [];
@@ -542,18 +545,23 @@ export async function sweepOrphanedAudience(
   // An entry of a production the account sees in a team is the team's from now on (a move made
   // here or on another device), so leaving that team later never reads as its delete.
   const adopt = (owners: Owners): Owners =>
-    Object.fromEntries(Object.entries(owners).map(([id, o]) => [id, team.has(id) && o.by === account ? { ...o, by: TEAM_OWNER } : o]));
+    Object.fromEntries(Object.entries(owners).map(([id, o]) => {
+      if (!team.has(id) || (o.by !== account && o.by !== TEAM_OWNER)) return [id, o];
+      const teamId = present.teamOf?.[id] ?? o.team;
+      return [id, o.by === TEAM_OWNER && o.team === teamId ? o : { ...o, by: TEAM_OWNER, ...(teamId ? { team: teamId } : {}) }];
+    }));
+  const adopted = (was: Owners, next: Owners) => Object.keys(was).some((id) => was[id] !== next[id]);
   const orphaned = (owners: Owners, held: object) =>
     Object.keys(held).filter((id) => {
       const owner = owners[id];
       return !!known && owner?.by === account && !known.has(id) && now - Date.parse(owner.at) >= SWEEP_AFTER_MS;
     });
-  const ownsAny = (owners: Owners) => Object.values(owners).some((o) => o.by === account);
+  const ownsAny = (owners: Owners) => Object.values(owners).some((o) => o.by === account || o.by === TEAM_OWNER);
   const removed = new Set<string>();
   const { store, writable, marks, owners } = readInbox();
   const fromInbox = writable ? orphaned(owners, store) : [];
   const inboxOwners = adopt(owners);
-  if (writable && (fromInbox.length > 0 || Object.keys(owners).some((id) => owners[id].by !== inboxOwners[id].by))) {
+  if (writable && (fromInbox.length > 0 || adopted(owners, inboxOwners))) {
     for (const id of fromInbox) {
       delete store[id];
       delete marks[id];
@@ -565,7 +573,7 @@ export async function sweepOrphanedAudience(
     if (!roomWritable || !globalThis.localStorage || !ownsAny(roomOwners)) return;
     const fromRooms = orphaned(roomOwners, rooms);
     const nextOwners = adopt(roomOwners);
-    if (fromRooms.length === 0 && Object.keys(roomOwners).every((id) => roomOwners[id].by === nextOwners[id].by)) return;
+    if (fromRooms.length === 0 && !adopted(roomOwners, nextOwners)) return;
     const next = { ...rooms };
     for (const id of fromRooms) delete next[id];
     try {
@@ -579,6 +587,35 @@ export async function sweepOrphanedAudience(
   return [...removed];
 }
 
+/** A team production this browser keeps an entry for, and the team it was in. */
+export interface TeamEntry {
+  id: string;
+  team: string;
+}
+
+/**
+ * A TEAM OWNER DELETED IT ELSEWHERE (#3553). A complete team read no longer lists a production
+ * whose entry names a team this account is still in. That is only a reason to ASK: a membership
+ * that ended between the reads looks the same. `deleted` answers the ones the server shows are
+ * gone while this account is in their team, and only those are forgotten. A failed or missing
+ * answer, or a team this account is no longer in, keeps everything.
+ */
+export async function forgetDeletedTeamAudience(
+  present: { team: readonly string[]; memberOf: readonly string[] },
+  deleted: (asked: TeamEntry[]) => Promise<readonly string[]>,
+): Promise<void> {
+  const listed = new Set(present.team);
+  const asked = new Map<string, TeamEntry>();
+  for (const { owners } of [readInbox(), readRooms()]) {
+    for (const [id, o] of Object.entries(owners)) {
+      if (o.by === TEAM_OWNER && o.team && present.memberOf.includes(o.team) && !listed.has(id)) asked.set(id, { id, team: o.team });
+    }
+  }
+  if (asked.size === 0) return;
+  const gone = (await deleted([...asked.values()])).filter((id) => asked.has(id));
+  if (gone.length > 0) await forgetKeptAudience(gone);
+}
+
 /** Announced by the backend, which may not import this plane: `{ purged }` from the sync
  *  controller's tombstone purge, `{ final }` from a team owner's server delete, `{ present }` from
  *  a complete read of the signed-in account's team productions (backend/teamProductions.ts). */
@@ -587,7 +624,16 @@ export const PRODUCTIONS_GONE_EVENT = 'spx-productions-gone';
 interface ProductionsGone {
   purged?: Array<{ id: string; updatedAt: string }>;
   final?: string[];
-  present?: { account: string; personal?: string[]; team: string[] };
+  present?: {
+    account: string;
+    personal?: string[];
+    team: string[];
+    /** Each listed team production's team. */
+    teamOf?: Record<string, string>;
+    /** The teams the account is in, and the server's word on which of their productions are deleted. */
+    memberOf?: string[];
+    deleted?: (asked: TeamEntry[]) => Promise<string[]>;
+  };
   /** Moved into a team here: its entries are the team's from now on. */
   toTeam?: string[];
 }
@@ -621,7 +667,13 @@ export function followProductionsGone(): () => void {
     if (detail.purged?.length) void forgetPurgedAudience(detail.purged).catch(() => undefined);
     if (detail.final?.length) void forgetKeptAudience(detail.final).catch(() => undefined);
     if (detail.toTeam?.length) void adoptForTeam(detail.toTeam).catch(() => undefined);
-    if (detail.present) void sweepOrphanedAudience(detail.present.account, detail.present).catch(() => undefined);
+    const { present } = detail;
+    if (present) {
+      const { account, team, memberOf, deleted } = present;
+      void sweepOrphanedAudience(account, present)
+        .then(() => (memberOf && deleted ? forgetDeletedTeamAudience({ team, memberOf }, deleted) : undefined))
+        .catch(() => undefined);
+    }
   };
   window.addEventListener(PRODUCTIONS_GONE_EVENT, onGone);
   return () => window.removeEventListener(PRODUCTIONS_GONE_EVENT, onGone);

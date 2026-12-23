@@ -357,11 +357,17 @@ async function capSelfcheck() {
     if (before.status !== 201) fail(`a write below the cap was refused (${before.status} ${before.code})`);
     made.push(before.id);
 
-    // A cap just above today's size, then enough rows to pass it, then the watcher's own rule.
+    // A cap just above today's size, then rows until the database passes it, then the watcher's own
+    // rule. Not one fixed fill: Postgres can hand back several MB of its own while the check runs
+    // (a stack minutes old shrank by 6.7 MB under a 10 MB fill), which left the total under the cap.
     const startBytes = await dbBytes(container);
     const capBytes = startBytes + 4 * MB;
-    await psql('drop schema if exists hosted_like_fill cascade; create schema hosted_like_fill; create table hosted_like_fill.rows as select md5(random()::text) || md5(random()::text) || md5(random()::text) as v from generate_series(1, 80000);', container);
-    const seen = { bytes: await dbBytes(container) };
+    await psql('drop schema if exists hosted_like_fill cascade; create schema hosted_like_fill; create table hosted_like_fill.rows (v text);', container);
+    const seen = { bytes: startBytes };
+    for (let fills = 0; fills < 5 && !overCap(seen.bytes, capBytes); fills++) {
+      await psql('insert into hosted_like_fill.rows select md5(random()::text) || md5(random()::text) || md5(random()::text) from generate_series(1, 80000);', container);
+      seen.bytes = await dbBytes(container);
+    }
     if (!overCap(seen.bytes, capBytes)) fail(`${fmtMb(seen.bytes)} did not pass a ${fmtMb(capBytes)} cap, so the cap never acted`);
     await psql(flagSql(true), container);
 

@@ -108,7 +108,9 @@ test('the Bridge names the OGraf adapter, and status and list read the server, i
         description: 'A layered renderer',
         renderTargetSchema: {
           type: 'object',
-          properties: { layerId: { type: 'string', enum: ['1', '2', '3', '4', '5'] } },
+          properties: {
+            layerId: { type: 'string', enum: ['1', '2', '3', '4', '5'], gddType: 'select', gddOptions: { labels: { 1: 'Layer 1', 2: 'Layer 2', 3: 'Layer 3', 4: 'Layer 4', 5: 'Layer 5' } } },
+          },
           required: ['layerId'],
         },
         targets: ['1', '2', '3', '4', '5'].map((layerId) => ({ renderTarget: { layerId }, name: `Layer ${layerId}` })),
@@ -148,11 +150,12 @@ test('take, update, next, out and All out each put exactly the standard request 
       expect(r.fake.requests, `${String(action.verb)} on the wire`).toEqual(wire);
     };
 
-    // TAKE replaces what is on the render target, loads the graphic with the cue's data, and
+    // TAKE makes sure the server has the graphic, replaces what is on the render target, loads the graphic with the cue's data, and
     // plays it from its own first step.
     await step(
       { verb: 'take', item: GRAPHIC, slot: SLOT, data: { f0: 'Ada Lovelace', f1: 'Analyst' } },
       [
+        { method: 'GET', path: '/graphics/hairline-l3' },
         { method: 'PUT', path: AT('clear'), body: { filters: [{ renderTarget: { layerId: '2' } }] }, contentType: JSON_BODY },
         {
           method: 'POST',

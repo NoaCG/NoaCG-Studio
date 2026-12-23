@@ -529,6 +529,11 @@ a run compares with it. First recorded on 2026-12-23 against the commit the matr
 export plays, updates, stops and clears as it should there, except that a placed Lottie is on screen
 before play and after stop (#3960).
 
+**`scripts/ograf-bridge-check.mjs`** has NoaCG Bridge drive the same server: list, take, update,
+next, out and All out, with the renderer's page read after each (`docs/BRIDGE.md` §3a). Give a
+renderer page an id of its own (`/renderer/default/?id=program`): without one the server numbers it,
+and gives it a new number at every reload.
+
 Two things about the server that cost an hour and are written down so they do not again: the
 renderer page is **`/renderer/default/`**, not `/renderer/renderer-layer/` - its route matcher
 reads the renderer's TYPE and the only type it serves is `default` - and `clear` takes

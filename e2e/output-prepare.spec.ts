@@ -9,7 +9,7 @@
 //
 // The last test is landing c's ping (R9, AC-12): a `{t: 'ping'}` row in the log, answered in the
 // Presence entry and never handed to the stage.
-// covers: src/output/prepare.ts, src/output/swap.ts, src/output/swapPlan.ts, src/output/main.ts, src/output/stage.ts
+// covers: src/output/prepare.ts, src/output/swap.ts, src/output/swapPlan.ts, src/output/main.ts, src/output/stage.ts, src/control/cueAdjust.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
 
@@ -59,8 +59,8 @@ function production(n: number, graphics: Spec[], digests: Record<string, string>
 
 /** The stood-in backend; `current()` is what the resolve answers at the moment it is asked, and
  *  `tail` the log rows a tail read answers (none by default). */
-async function standInBackend(page: Page, current: () => unknown, tail: unknown[] = []): Promise<{ resolves: number }> {
-  const seen = { resolves: 0 };
+async function standInBackend(page: Page, current: () => unknown, tail: unknown[] = []): Promise<{ resolves: number; reported: { appearance?: unknown; design?: string }[] }> {
+  const seen = { resolves: 0, reported: [] as { appearance?: unknown; design?: string }[] };
   await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
   await page.route(`${BACKEND}/**`, async (route: Route) => {
     const req = route.request();
@@ -79,12 +79,13 @@ async function standInBackend(page: Page, current: () => unknown, tail: unknown[
       body = [current()];
     }
     if (path.endsWith('/rpc/control_output_tail')) body = tail;
+    if (/\/rpc\/control_output_report(_seq)?$/.test(path)) seen.reported.push(req.postDataJSON().p_state ?? {});
     return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   });
   return seen;
 }
 
-type Msg = { t: string; data?: Record<string, string> };
+type Msg = { t: string; data?: Record<string, string>; appearance?: unknown; place?: unknown };
 type ReadyWindow = {
   __noacgLive?: {
     ready: () => { n: number; of: number; v: { n: number; h: string } | null; chg?: { s: string; n: number; of: number; air?: number; w?: string[]; is?: { k: string; g?: string }[] } };
@@ -209,6 +210,82 @@ test('a Take that replaces an on-air graphic airs its waiting change at once (AC
   await expect(page.locator('iframe')).toHaveCount(1);
   await expect.poll(async () => (await readyOf(page))?.v).toEqual({ n: 2, h: 'h2' });
   expect(documents).toHaveLength(1);
+});
+
+// ── A MOVED GRAPHIC whose new design is another width (#1733): the preset holds, not the pixels. ──
+
+/** A strap `width` px wide at the bottom left, its information box an image that fills it. */
+const strap = (width: number, body: string): Spec => ({
+  ...graphic('Strap', body),
+  html: `<div id="root" style="opacity:0"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><span id="f0">-</span><b id="body">${body}</b></div>`,
+  css: `#root { position: absolute; left: 120px; bottom: 119px; width: ${width}px; height: 96px; font: 20px sans-serif }
+#root img { position: absolute; left: 0; top: 0; width: ${width}px; height: 96px }`,
+});
+const HD = { width: 1920, height: 1080 };
+const BOTTOM_RIGHT = { v: 1, place: 'br', anchor: 'bl', frame: HD, stage: HD };
+/** Bottom right as resolved for a strap `width` px wide: its right edge on the safe area at 1800. */
+const placedFor = (width: number) => ({ v: 1, frame: { dx: 1680 - width, dy: 0, s: 1, ox: 120 + width, oy: 961 } });
+const placed = async (page: Page) => JSON.parse((await frameEl(page, 'Strap').getAttribute('data-appearance')) ?? 'null') as unknown;
+
+test('a graphic published in another width while on air: an output that restarts puts it back at its preset', async ({ page }) => {
+  const appearance = { ...placedFor(400), from: BOTTOM_RIGHT };
+  let design = 'a1';
+  await standInBackend(page, () =>
+    production(2, [strap(800, 'v2')], { Strap: 'a2' }, { Strap: { data: { f0: 'Ada' }, state: { groups: { main: 'in' }, appearance, design }, event: 0 } }),
+  );
+  await boot(page, 1);
+  await expect.poll(() => placed(page), { timeout: 15_000 }).toEqual(placedFor(800));
+  expect((await shows(page, 'Strap')).f0).toBe('Ada');
+  // A page still holding the older place sends it back with a new style alone: the place holds.
+  await command(page, 'Strap', { t: 'update', data: {}, appearance: { ...appearance, vars: { accent: '#ff0000' } } });
+  await expect.poll(() => placed(page)).toEqual({ ...placedFor(800), vars: { accent: '#ff0000' } });
+  // A report of the design published now is restored exactly as it was applied.
+  design = 'a2';
+  await boot(page, 1);
+  await expect.poll(() => placed(page), { timeout: 15_000 }).toEqual(placedFor(400));
+});
+
+test('a place the new design was never measured for is reported with the design it was made for, so the next restart tries again', async ({ page }) => {
+  const appearance = { ...placedFor(400), from: BOTTOM_RIGHT };
+  // Nothing of this design shows, so it has no box to measure.
+  const empty = { ...strap(800, 'v2'), css: '#root { display: none }' };
+  let published: unknown = production(2, [empty], { Strap: 'a2' }, { Strap: { data: { f0: 'Ada' }, state: { groups: { main: 'in' }, appearance, design: 'a1' }, event: 0 } });
+  const { reported: states } = await standInBackend(page, () => published);
+  await boot(page, 1);
+  await expect.poll(() => placed(page), { timeout: 15_000 }).toEqual(placedFor(400));
+  await command(page, 'Strap', { t: 'update', data: { f0: 'Grace' } });
+  await expect.poll(() => states[states.length - 1]).toMatchObject({ appearance, design: 'a1' });
+  // A design that swaps in off air under a place that stays applied is no different.
+  published = production(1, [strap(400, 'v1')], { Strap: 'a1' });
+  await boot(page, 1);
+  await command(page, 'Strap', { t: 'update', data: { f0: 'Ada' }, appearance });
+  await expect.poll(() => states[states.length - 1]).toMatchObject({ appearance, design: 'a1' });
+  published = production(2, [strap(800, 'v2')], { Strap: 'a2' });
+  await prepare(page, 'p6', 2);
+  await expect.poll(async () => (await readyOf(page))?.v?.n, { timeout: 30_000 }).toBe(2);
+  const before = states.length;
+  await command(page, 'Strap', { t: 'update', data: { f0: 'Grace' } });
+  await expect.poll(() => states.length).toBeGreaterThan(before);
+  expect(states[states.length - 1]).toMatchObject({ appearance, design: 'a1' });
+});
+
+test('a Take whose play brings a waiting change in lands at the preset of the new design, though its place began measuring on the old one', async ({ page }) => {
+  let published: unknown = production(1, [strap(400, 'v1')], { Strap: 'a1' });
+  await standInBackend(page, () => published);
+  await boot(page, 1);
+  await command(page, 'Strap', { t: 'update', data: { f0: 'Ada' }, appearance: placedFor(400) });
+  await command(page, 'Strap', { t: 'play' });
+  await expect.poll(() => shows(page, 'Strap')).toEqual({ body: 'v1', f0: 'Ada', state: 'in' });
+  published = production(2, [strap(800, 'v2')], { Strap: 'a2' });
+  await prepare(page, 'p5', 2);
+  await expect.poll(async () => (await readyOf(page))?.chg?.s, { timeout: 30_000 }).toBe('waiting');
+  expect(await placed(page), 'on air it keeps its design and its place').toEqual(placedFor(400));
+  await command(page, 'Strap', { t: 'update', data: { f0: 'Grace' }, appearance: placedFor(400), place: BOTTOM_RIGHT });
+  // Until the measurement of the old design has begun: a frame of its own beside the stage's.
+  await expect(page.locator('body > iframe[aria-hidden="true"]')).toHaveCount(1);
+  await command(page, 'Strap', { t: 'play' });
+  await expect.poll(() => shows(page, 'Strap'), { timeout: 15_000 }).toEqual({ body: 'v2', f0: 'Grace', state: 'in' });
+  expect(await placed(page)).toEqual(placedFor(800));
 });
 
 test('a change that fails keeps its old frame and is named; the other changes still swap (AC-4)', async ({ page }) => {
