@@ -38,6 +38,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAND_LABEL, REVIEW_CONTEXT, pullRequestFor, spawnRunner } from './queue-pr.mjs';
+import { parseHeads, stackedRefusal, unacceptedParents, unlandedParents } from './stacked-branch.mjs';
 import { observeVerification } from './verification-dispatch.mjs';
 
 /** A full 40-hex sha - a short one could name a commit the session never saw. */
@@ -87,6 +88,7 @@ export function cloudQueue({
   branch,
   sha,
   review,
+  landsToo = '',
   git = spawnRunner('git'),
   gh = spawnRunner('gh'),
   sleep = sleepSync,
@@ -112,6 +114,12 @@ export function cloudQueue({
 
   const pr = pullRequestFor(branch, gh, 'open');
   if (!pr) throw new Error(`${branch} has no open pull request against main - open one first, then dispatch again.`);
+
+  // The commits come from GitHub, not git: the workflow's checkout of main is one commit deep.
+  const compared = gh(['api', '--paginate', `repos/{owner}/{repo}/compare/main...${sha}?per_page=100`, '--jq', '.commits[].sha']);
+  const refs = parseHeads(git(['ls-remote', '--heads', 'origin']).out);
+  const parents = unacceptedParents(unlandedParents({ branch, tip: sha, own: compared.out.split('\n'), refs }), landsToo);
+  if (parents.length > 0) throw new Error(stackedRefusal(branch, parents, `dispatch again with lands_too=${parents.join(',')}`));
 
   gh(['api', `repos/{owner}/{repo}/statuses/${sha}`, '-f', 'state=success', '-f', `context=${REVIEW_CONTEXT}`, '-f', `description=${cloudDescription(review)}`]);
   gh(['label', 'create', LAND_LABEL, '--force', '--color', 'F5A623', '--description', 'Queued for the landing queue']);
@@ -159,7 +167,7 @@ export function reviveReviewed({ branch, sha, gh, sleep = sleepSync, now = Date.
 
 if (path.resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   try {
-    const { number, url, reviewed } = cloudQueue({ branch: process.env.BRANCH, sha: process.env.SHA, review: process.env.REVIEW });
+    const { number, url, reviewed } = cloudQueue({ branch: process.env.BRANCH, sha: process.env.SHA, review: process.env.REVIEW, landsToo: process.env.LANDS_TOO });
     console.log(`Pull request #${number} (${url}): stamped and labelled \`${LAND_LABEL}\`. Turn auto-merge on from the session to queue it.`);
     const said = {
       passing: `Reviewed on its run ${reviewed.run} reads the stamp.`,

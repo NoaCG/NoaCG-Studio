@@ -26,9 +26,10 @@ declares the work finished, so only the session that owns the branch queues it.
 
     git fetch origin && git merge-tree --write-tree origin/main HEAD
 
-Conflicted paths mean reconcile now (section 4) before queueing. `node scripts/merge-order.mjs
---branch <branch>` refuses a branch that contains another branch that has not landed (exit 3):
-rebase onto `origin/main` or wait for that branch, because queueing would land its commits too.
+Conflicted paths mean reconcile now (section 4) before queueing. Queueing refuses a branch that
+contains another branch that has not landed, because it would land those commits too: rebase onto
+`origin/main` or wait for that branch. Only when that work is finished and yours to land with this
+one, name it: `--lands-too <branch>` (`lands_too` on the cloud dispatch).
 
 ## 3. Queue
 
@@ -171,8 +172,8 @@ writes work; the `cloud-queue-merge.yml` dispatch in step 3 stays the fallback w
    **One push per review round.** Fix every finding of a round, from every reviewer, in one push.
    Do not push while your head's CI is running; once it has finished red, push one fix for every
    failure it reported (verify.md section 3). Each push cancels the running run and starts anew.
-3. If status writes work, post `noacg/reviewed` on that SHA from the actual passing check and add
-   `land`. Otherwise dispatch `.github/workflows/cloud-queue-merge.yml` **on main** with `branch`,
+3. If status writes work, run `npm run queue:merge`; never post `noacg/reviewed` or add `land` by
+   hand, which would skip its refusals. Otherwise dispatch `.github/workflows/cloud-queue-merge.yml` **on main** with `branch`,
    `sha` and the actual review verdict. Observe existing verification first (verify.md);
    use `node scripts/verification-dispatch.mjs -- workflow run cloud-queue-merge.yml --ref main
    -f branch=<branch> -f sha=<sha> -f review="<verdict>"`. Observe the dispatched run and its jobs;

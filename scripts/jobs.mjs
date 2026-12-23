@@ -37,6 +37,7 @@ import { mainRef } from './main-ref.mjs';
 import { closedIssues, isGeneratedBody, pullRequestBody, pullRequestTitle, riskFromBody } from './pr-description.mjs';
 import { reviveReviewed } from './cloud-queue.mjs';
 import { spawnRunner } from './queue-pr.mjs';
+import { parseHeads, stackedRefusal, unacceptedParents, unlandedParents } from './stacked-branch.mjs';
 import { addLandLabel, createPullRequest, editPullRequestBody, enableAutoMerge, findOpenPullRequest } from './session-pr.mjs';
 import { dispatchRecovery } from './verification-dispatch.mjs';
 import { RECLAIM_AFTER_MS, describeReclaim, planReclaim } from './ram-reclaim.mjs';
@@ -440,7 +441,7 @@ async function cmdAddMerge() {
   const named = Boolean(args[1] && !args[1].startsWith('-'));
   const target = named ? args[1] : currentBranch();
   if (!target || target === 'main' || target === 'HEAD') {
-    console.error('Usage: node scripts/jobs.mjs add-merge [branch] [--risk "<what could break>"] [--why "<reason>"] [--unreviewed "<reason>"]');
+    console.error('Usage: node scripts/jobs.mjs add-merge [branch] [--risk "<what could break>"] [--why "<reason>"] [--unreviewed "<reason>"] [--lands-too <branch>]');
     console.error('  With no branch it queues this worktree\'s. It refuses main and a detached HEAD.');
     process.exit(1);
   }
@@ -500,6 +501,11 @@ async function cmdAddMerge() {
     console.error(`add-merge refused: ${target} has no local tip to push.`);
     process.exit(1);
   }
+  const parents = unacceptedParents(stackedOn(target, tipForReview), sentenceFlag('--lands-too', 'claude/the-other-branch') ?? '');
+  if (parents.length > 0) {
+    console.error(`add-merge refused: ${stackedRefusal(target, parents, `--lands-too ${parents.join(',')}`)}`);
+    process.exit(1);
+  }
   const description = review.stamp === 'reviewed'
     ? `reviewed by /check at ${String(review.reviewedSha).slice(0, 8)} (${review.verdict ?? 'pass'})`
     : `UNREVIEWED: ${review.reason}`;
@@ -534,6 +540,23 @@ async function cmdAddMerge() {
   console.log(`queued on GitHub: ${queued.url}${review.stamp === 'unreviewed' ? ` (UNREVIEWED: ${review.reason})` : ''}`);
   console.log('  auto-merge is on: GitHub\'s merge queue takes it once CI gate and Reviewed pass, and merges it in turn.');
   console.log(`  ${job.id} watches it here:  node scripts/jobs.mjs log ${job.id}   |   gh pr view ${queued.number}`);
+}
+
+/**
+ * The unlanded branches this tip contains, here or on origin (scripts/stacked-branch.mjs). Origin is
+ * asked rather than read off tracking refs, which keep a branch long after it was deleted there.
+ */
+function stackedOn(branch, tip) {
+  const git = spawnRunner('git');
+  try {
+    git(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+    const own = git(['rev-list', `refs/remotes/origin/main..${tip}`]).out.split('\n');
+    const refs = [...parseHeads(git(['show-ref', '--heads']).out), ...parseHeads(git(['ls-remote', '--heads', 'origin']).out)];
+    return unlandedParents({ branch, tip, own, refs });
+  } catch (error) {
+    console.error(`add-merge refused: could not check whether ${branch} contains another unlanded branch (${String(error?.message ?? error).trim()}).`);
+    process.exit(1);
+  }
 }
 
 /**

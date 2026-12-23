@@ -28,7 +28,7 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describeFailureSet, fetchFailureSet, ghJsonLines, jobIdentity, mainPushRuns, runSuperseded, setHash } from './ci-failure-set.mjs';
+import { describeFailureSet, everyFailurePassedAgain, fetchFailureSet, ghJsonLines, jobIdentity, mainPushRuns, runJobs, runSuperseded, setHash } from './ci-failure-set.mjs';
 import { spawnRunner } from './queue-pr.mjs';
 import { actOnReverts, failureSetMarker, planOpenReverts, readOpenReverts, revertLanding, revertNote } from './revert-landing.mjs';
 
@@ -113,6 +113,11 @@ function unconfirmedJob(rerun) {
  * main moved past cancels itself, and two landings a minute apart finish in either order, so the
  * newest completed run can belong to a commit AFTER the one being judged. Only pushes count - a
  * dispatched run on main is somebody asking a question, not a landing.
+ *
+ * A `failure` whose every failed job passed its second run on that commit counts as `success`: the
+ * commit is proven, and one flaky test must not shield the next landing's real break (#804). Green
+ * rather than "no verdict", because walking past it would revert that innocent landing too. Its jobs
+ * are read only when it is the run the walk stops at, so this costs at most one API call.
  */
 export function lastVerdictBefore({ repo, sha, gh = ghJsonLines, git = gitLines, limit = 40 } = {}) {
   const none = { sha: null, conclusion: 'unknown' };
@@ -122,10 +127,13 @@ export function lastVerdictBefore({ repo, sha, gh = ghJsonLines, git = gitLines,
   // walk goes on to the nearest commit that was actually judged.
   const verdicts = new Map();
   for (const run of mainPushRuns({ repo, limit, gh })) {
-    if (run.conclusion === 'success' || run.conclusion === 'failure') verdicts.set(run.head_sha, run.conclusion);
+    if (run.conclusion === 'success' || run.conclusion === 'failure') verdicts.set(run.head_sha, run);
   }
   for (const ancestor of git(['log', '--first-parent', '--format=%H', `--max-count=${limit}`, `${sha}^`])) {
-    if (verdicts.has(ancestor)) return { sha: ancestor, conclusion: verdicts.get(ancestor) };
+    const run = verdicts.get(ancestor);
+    if (!run) continue;
+    const flaked = run.conclusion === 'failure' && everyFailurePassedAgain(runJobs(run.id, { repo, gh }));
+    return { sha: ancestor, conclusion: flaked ? 'success' : run.conclusion };
   }
   return none;
 }
@@ -203,10 +211,10 @@ export function planRedMainComment({ existing = null, bodies = [], sha = '', has
 }
 
 /** The issue body / comment text. The failing specs are IN it, so the alarm names the fault. */
-export function issueBody({ sha, runUrl, items, hash, cancelled = [], retry = 'skipped', retried = 0, rerun = 'skipped', revert = null, revertNotes = [] }) {
+export function issueBody({ sha, runUrl, items, hash, reason = null, cancelled = [], retry = 'skipped', retried = 0, rerun = 'skipped', revert = null, revertNotes = [] }) {
   const outOfTime = items.length === 0 && cancelled.length > 0;
   const lines = [`Commit ${sha} ${outOfTime ? 'did not finish CI inside its time limits' : 'failed CI'}: ${runUrl}`];
-  if (!outOfTime) lines.push('', `Failing: ${describeFailureSet(items, { max: 12 })}`);
+  if (!outOfTime) lines.push('', `Failing: ${describeFailureSet(items, { max: 12, reason })}`);
   if (cancelled.length > 0) {
     lines.push('', `Out of time: ${cancelled.join(', ')} hit the job time limit and ${cancelled.length === 1 ? 'was' : 'were'} cancelled.`);
     if (outOfTime && retry === 'success') {
@@ -344,7 +352,7 @@ if (isMain && process.argv.includes('--green')) {
   const runUrl = process.env.RUN_URL ?? '';
   const repo = process.env.GH_REPO;
   const retry = process.env.RETRY_RESULT ?? 'skipped';
-  const { items, hash, exhausted, cancelled } = fetchFailureSet(process.env.RUN_ID, { repo });
+  const { items, hash, reason, exhausted, cancelled } = fetchFailureSet(process.env.RUN_ID, { repo });
   // What the issue reports and deduplicates on: the failures plus any job that hit its time limit.
   // The revert below reads the failures alone - running out of time names no culprit.
   const alarm = alarmSet({ items, hash, cancelled });
@@ -379,7 +387,7 @@ if (isMain && process.argv.includes('--green')) {
   const reverts = exhausted || items.length === 0
     ? { notes: [], news: false }
     : handleOpenReverts({ green: false, sha, hash: alarm.hash, runUrl, justCreated: revert.status === 'queued' && !revert.existing ? revert.number : null });
-  const body = issueBody({ sha, runUrl, items, hash: alarm.hash, cancelled, retry, retried, rerun, revert, revertNotes: reverts.notes });
+  const body = issueBody({ sha, runUrl, items, hash: alarm.hash, reason, cancelled, retry, retried, rerun, revert, revertNotes: reverts.notes });
   // `readBodies` on a live issue returns the body plus every comment; joined with newlines by the
   // jq filter above, so a comment is one element per line - which is enough for both the substring
   // checks the decision makes, and cheaper than paging structured comment objects.
