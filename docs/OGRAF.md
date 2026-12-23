@@ -119,8 +119,9 @@ Stated plainly, because the alternative is finding out during a show:
   folder per graphic; the cue order, the layers and the timing live in NoaCG and do not travel in
   an OGraf package. To move those too, the graphics pack (`docs/GRAPHICS_PACKS.md`) is the
   re-importable file, and it only means anything to NoaCG.
-- **A round trip is one-way in practice.** NoaCG can re-import its own OGraf package losslessly
-  (that is what the `v_noacg` block is for), but a graphic edited inside somebody else's renderer
+- **A round trip is one-way in practice.** NoaCG re-imports the CLI's package folder losslessly
+  (that is what the `v_noacg` block and the sources beside it are for). A plain OGraf export and the
+  starters carry neither, so they come back as a package that plays and cannot be edited. A graphic edited inside somebody else's renderer
   is not coming back.
 
 ### Working the other way: a graphic NoaCG has never seen
