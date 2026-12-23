@@ -6,7 +6,8 @@
 // that correction's save has reached their page, and while the page is still reading it: the
 // corrected name goes out both times. A name typed here afterwards is this page's again. The rules
 // themselves are scripts/graphic-verbs.test.mjs's and scripts/air-corrections.test.mjs's.
-// The second test is the same between the production page and Operate, each way round.
+// The second test is the same between the production page and Operate, each way round. The third is
+// a Re-take, a place nudged on air, and the other page's own fresh Take (#3998).
 // covers: src/control/airCorrections.ts, src/control/graphicVerbs.ts, src/control/cueShare.ts
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -16,6 +17,17 @@ import { clearPublishedShows, haveCreds, openSecondProductionPage, settleSync, s
 import { shutStatusPanel } from './_panel';
 
 test.skip(!haveCreds || !SUPABASE_URL, 'E2E_EMAIL / E2E_PASSWORD and the Supabase pair unset - configured-mode spec');
+
+/** The name and place of every Update and Take in the log, oldest first. */
+async function sentToAir(p: Page, slug: string): Promise<{ name: string | undefined; dy: number }[]> {
+  return p.evaluate(async (slug) => {
+    const { hostedControlTail } = await __noacgImport('/src/control/hostedControl.ts');
+    return ((await hostedControlTail(slug, 0)) ?? []).flatMap((row) => {
+      const msg = row.msg as { t: string; data?: Record<string, string>; appearance?: { frame?: { dy: number } } };
+      return msg.t === 'update' ? [{ name: msg.data?.f0, dy: msg.appearance?.frame?.dy ?? 0 }] : [];
+    });
+  }, slug);
+}
 
 /** The name every Update and Take in the log sent, oldest first. */
 async function namesSent(p: Page, slug: string): Promise<string[]> {
@@ -63,7 +75,7 @@ test('an Update pressed right after another page corrected the name on air sends
   await expect(onAir(page)).toContainText('Corrected Name', { timeout: 15_000 });
   await page.getByTestId('verb-update').click();
   await expect.poll(() => namesSent(page, slug), { timeout: 15_000 }).toEqual(['Older Name', 'Corrected Name', 'Corrected Name']);
-  await expect(page.getByTestId('production-page')).toContainText('another page just corrected this text');
+  await expect(page.getByTestId('production-page')).toContainText('another page just corrected this cue');
   let announced = other.waitForResponse(/rpc\/control_stage/);
   letSave();
   await announced;
@@ -148,4 +160,62 @@ test('a name corrected on Operate stays on air when the production page presses 
     await expect(box[to]).toHaveValue(name, { timeout: 30_000 });
   }
   await device.close();
+});
+
+test('a Re-take, and an Update after a nudge or a fresh Take on another page, keep what that page corrected', async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const id = await openProductionWithCurrent(page, `Kept correction ${Date.now()}`);
+  await page.getByTestId('cue-field-f0').fill('Older Name');
+  await publishProduction(page);
+  await shutStatusPanel(page);
+  const slug = await page.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.hostedSlug ?? '', id);
+  await page.getByTestId('verb-take').click();
+  await expect.poll(async () => (await sentToAir(page, slug)).length).toBe(1);
+  const other = await openSecondProductionPage(page, id);
+  const onAir = page.getByTestId('program-monitor').locator('iframe[title="Hairline"]').contentFrame().locator('body');
+  await expect(other.getByTestId('program-monitor').locator('iframe[title="Hairline"]').contentFrame().locator('body')).toContainText('Older Name', { timeout: 30_000 });
+  // None of the other page's saves arrives until the end: every press here is made before them.
+  let letSaves = () => {};
+  const held = new Promise<void>((resolve) => (letSaves = resolve));
+  await other.route(/\/rest\/v1\/(documents|rpc\/documents)/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  /** The other page's press, heard here, then this page's: what the two sent. */
+  const pair = async (theirs: string, mine: string, name: string) => {
+    const before = (await sentToAir(page, slug)).length;
+    await other.getByTestId(theirs).click();
+    await expect.poll(async () => (await sentToAir(page, slug)).length, { timeout: 15_000 }).toBe(before + 1);
+    await expect(onAir).toContainText(name, { timeout: 15_000 });
+    await page.getByTestId(mine).click();
+    await expect.poll(async () => (await sentToAir(page, slug)).length, { timeout: 15_000 }).toBe(before + 2);
+    return (await sentToAir(page, slug)).slice(before);
+  };
+
+  await other.getByTestId('cue-field-f0').fill('Corrected Name');
+  expect((await pair('verb-update', 'verb-retake', 'Corrected Name')).map((s) => s.name)).toEqual(['Corrected Name', 'Corrected Name']);
+  await expect(page.getByTestId('production-page')).toContainText('another page just corrected this cue');
+
+  if (!(await other.getByTestId('cue-adjust-body').isVisible())) await other.getByTestId('cue-adjust-toggle').click();
+  await other.getByTestId('adjust-nudge-up').click();
+  await expect(other.getByTestId('adjust-reset')).toBeVisible();
+  const [theirs, mine] = await pair('verb-update', 'verb-update', 'Corrected Name');
+  expect(theirs.dy).toBeLessThan(0);
+  expect(mine).toEqual(theirs);
+
+  await page.getByTestId('verb-out').click();
+  await expect(other.getByTestId('verb-retake')).toBeDisabled({ timeout: 15_000 });
+  await other.getByTestId('cue-field-f0').fill('Name At The Take');
+  expect((await pair('verb-take', 'verb-update', 'Name At The Take')).map((s) => s.name)).toEqual(['Name At The Take', 'Name At The Take']);
+  // The saves reach this page at once, the place included, so nothing is held for long.
+  letSaves();
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue('Name At The Take', { timeout: 30_000 });
+  await expect.poll(() => page.evaluate(async (key) => {
+    const show = (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)!;
+    return [show.cues![0], ...show.graphics].some((x) => x.adjust !== undefined);
+  }, id), { timeout: 15_000 }).toBe(true);
 });

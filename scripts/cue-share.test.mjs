@@ -205,6 +205,15 @@ test('cuesHash is the same for the same cues whatever order their values were wr
   assert.match(a, /^[0-9a-f]{8}$/);
 });
 
+test('cuesHash moves with a cue\'s typed data and with a place or size, of the cue or its graphic (#3998)', () => {
+  const cue = { id: 'q1', label: 'Q1', values: { f0: 'A' } };
+  const plain = cuesHash([cue]);
+  assert.equal(cuesHash([cue], [{ id: 'g1' }]), plain, 'nothing adjusted hashes as on an older page');
+  const hashes = [plain, cuesHash([{ ...cue, adjust: { x: 1, y: 2 } }]), cuesHash([{ ...cue, typed: { values: { f1: 2 } } }]), cuesHash([cue], [{ id: 'g1', adjust: { x: 1 } }])];
+  assert.equal(new Set(hashes).size, hashes.length);
+  assert.equal(cuesHash([{ ...cue, adjust: { y: 2, x: 1 } }]), hashes[1]);
+});
+
 test('dispose drops an announcement still waiting for its gap', () => {
   const r = rig();
   r.cues.hash = 'h1';
