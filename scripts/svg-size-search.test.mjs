@@ -9,6 +9,9 @@
 // first step that fitted, so a question could air at 27 px in a box that held it at 31. Here every
 // value that had to shrink is painted again a little larger, and must not fit there.
 //
+// And a line drawn exactly on its box's middle stays there when it shrinks: smaller type has a
+// shorter box over the same baseline, so the line stood up to 6 px low.
+//
 //   node --test scripts/svg-size-search.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,6 +48,12 @@ const PAGE = `<!doctype html><html><head><style>
   <rect x="100" y="450" width="800" height="260" fill="#fc0"/>
   <rect x="1000" y="450" width="500" height="320" fill="#fc0"/>
   <text id="f3" x="1030" y="520" font-size="70">Mayor on</text>
+  <rect x="900" y="300" width="600" height="70" fill="#fc0"/>
+  <text id="f4" x="1200" y="0" text-anchor="middle" font-size="44">Final score</text>
+  <rect x="900" y="100" width="600" height="70" fill="#fc0"/>
+  <text id="f5" x="1200" y="0" dy="15" text-anchor="middle" font-size="44">Final score</text>
+  <rect x="900" y="200" width="600" height="70" fill="#fc0"/>
+  <text x="920" y="0" font-size="44"><tspan id="f6">Final</tspan><tspan x="1400">22:40</tspan></text>
   <text id="f0" x="600" y="181" text-anchor="middle" font-size="46">Who won the cup?</text>
   <text id="f1" x="130" y="350" font-size="44">Anna Virtanen</text>
   <text id="f2" x="140" y="530" font-size="60">Mayor resigns</text>
@@ -53,6 +62,15 @@ const PAGE = `<!doctype html><html><head><style>
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 await page.setContent(PAGE);
+// f4 to f6 are set down exactly on their plates' middles, in whatever face this machine has.
+const MIDDLES = { f4: 335, f5: 135, f6: 235 };
+await page.evaluate((middles) => {
+  for (const [id, middle] of Object.entries(middles)) {
+    const el = document.getElementById(id);
+    const b = el.getBBox();
+    el.closest('text').setAttribute('y', String(middle - (b.y + b.height / 2)));
+  }
+}, MIDDLES);
 await page.addScriptTag({ content: FIT });
 test.after(() => browser.close());
 
@@ -106,4 +124,49 @@ test('a wrapped block that fills its room keeps the margin of its plate, top and
     assert.ok(r.top > -1 && r.bottom > -1, `${length}: ${r.lines} lines stand ${r.top.toFixed(1)} px under the top and ${r.bottom.toFixed(1)} px over the bottom of the room`);
   }
   assert.ok(wrapped >= 2, `only ${wrapped} value(s) wrapped`);
+});
+
+test('a centred line that shrank stands on the middle of its box, and keeps its value', async () => {
+  for (const value of [LADDER_VALUES.unbroken, 'Lounais-Suomen aluehallintovirasto', LADDER_VALUES.over1]) {
+    const r = await page.evaluate((text) => {
+      const el = document.getElementById('f4');
+      el.textContent = text;
+      window.refitSvgText();
+      const once = el.outerHTML;
+      window.refitSvgText();
+      const b = el.getBBox();
+      return {
+        off: b.y + b.height / 2 - 335, size: parseFloat(getComputedStyle(el).fontSize),
+        value: window.svgFitValue(el), settled: once === el.outerHTML,
+      };
+    }, value);
+    assert.ok(r.size < 44, `"${value}" did not shrink, so nothing was asked`);
+    assert.ok(Math.abs(r.off) < 0.6, `"${value}" stands ${r.off.toFixed(1)} px off the middle`);
+    assert.equal(r.value, value);
+    assert.ok(r.settled, 'a second fit gives the same artwork');
+  }
+  const plain = await page.evaluate(() => {
+    const el = document.getElementById('f4');
+    el.textContent = 'Final score';
+    window.refitSvgText();
+    return el.children.length;
+  });
+  assert.equal(plain, 0, 'at its drawn size it is plain text');
+});
+
+test('a shrunk centred line keeps the start of its text, and the text\'s own dy', async () => {
+  for (const id of ['f5', 'f6']) {
+    for (const value of ['Lounais-Suomen aluehallintovirasto ja muut', LADDER_VALUES.over1]) {
+      const r = await page.evaluate(({ id, value }) => {
+        const el = document.getElementById(id);
+        el.textContent = value;
+        window.refitSvgText();
+        const b = el.getBBox();
+        return { left: b.x, right: b.x + b.width, middle: b.y + b.height / 2, size: parseFloat(getComputedStyle(el).fontSize) };
+      }, { id, value });
+      assert.ok(r.size < 44, `${id}: "${value}" did not shrink, so nothing was asked`);
+      assert.ok(Math.abs(r.middle - MIDDLES[id]) < 0.6, `${id}: "${value}" stands ${(r.middle - MIDDLES[id]).toFixed(1)} px off the middle`);
+      assert.ok(r.left > 899 && r.right < 1501, `${id}: "${value}" runs from ${r.left.toFixed(0)} to ${r.right.toFixed(0)}, off its plate`);
+    }
+  }
 });
