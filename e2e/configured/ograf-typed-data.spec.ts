@@ -59,6 +59,17 @@ const storedTyped = (page: Page, showId: string) =>
 
 test('a typed cue saves, reloads, takes and updates with its envelope on the log, takes an E5 number as a number, and an old output is sent none', async ({ page, context, baseURL }) => {
   test.setTimeout(120_000);
+  // Holds back the log's rows from the production page while `holding` (the reload below).
+  let holding = false;
+  let held = 0;
+  await page.routeWebSocket(/\/realtime\//, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    server.onMessage((message) => {
+      if (holding && /(?:seq|log)-[0-9a-f]{8}-/.test(message.toString())) held += 1;
+      else socket.send(message);
+    });
+  });
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
@@ -163,6 +174,8 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
   await output.reload();
   await expect(output.frameLocator('iframe').first().locator('#f1')).toHaveText('5', { timeout: 30_000 });
   const afterReload = (await updates(showId)).length;
+  // The page reloads below before this Update's own row reaches it (#4021): the follow must hold.
+  holding = true;
   await expect(page.getByTestId('verb-update')).toBeEnabled({ timeout: 30_000 });
   await page.getByTestId('verb-update').click();
   await expect.poll(async () => (await updates(showId)).slice(afterReload).filter((r) => r.msg.typed).length, { timeout: 20_000 }).toBe(1);
@@ -170,6 +183,8 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
 
   // A RELOAD KEEPS THE FOLLOW (#3085): the page whose Update aired it reloads, the agent reports a
   // new number, and the graphic on air takes it typed with no ✎ Update pressed.
+  await expect.poll(() => held, { timeout: 10_000 }).toBeGreaterThan(0);
+  page.on('framenavigated', (frame) => frame === page.mainFrame() && (holding = false));
   await page.reload();
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('5', { timeout: 30_000 });
   const reloaded = (await updates(showId)).length;

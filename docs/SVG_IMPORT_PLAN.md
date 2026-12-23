@@ -436,6 +436,9 @@ is its own graphic type so the derived machine/timeline stays the standard linea
     panel holds one 44px line and three 24px ones), so the ladder re-asks on every pass, and a
     block that does not fit loses a LINE rather than printing through the layer below it. A name
     with a role under it can never wrap; a question alone on a board wraps as it shrinks.
+  - **THE SIZE IS THE LARGEST THAT HOLDS THE VALUE** (#778), to a fiftieth. The steps down are
+    coarse and used to be the answer, so a question aired at 27 px in a box that held it at 31. The
+    gap between the size that fitted and the last one that did not is now halved until it closes.
   - **THE ROOM DOWNWARD KEEPS THE DESIGNER'S OWN GAPS** (owner walk 2026-08-29: "the panel
     doesn't have a safe space"). Sideways a line already stopped one drawn left-inset short of
     its bound; downwards there was NO margin rule at all, so a wrapped block ran to the panel's
