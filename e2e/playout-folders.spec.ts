@@ -982,10 +982,8 @@ test('OBS scenes: the multiview takes PROGRAM\'s place once a folder is a scene,
   await expect(gameplay.getByTestId('mv-frame')).toHaveAttribute('data-frames', '0');
   await expect(gameplay.getByTestId('mv-copy')).toHaveCount(0);
 
-  // The Program card draws Hand, settled, and counts what is on. Each card has its Out row, so in
-  // this window the third card is below the fold until it is scrolled to.
+  // The Program card draws Hand, settled, and counts what is on.
   const program = cards.nth(2);
-  await program.getByTestId('mv-frame').scrollIntoViewIfNeeded();
   await expect(program.getByTestId('mv-stage')).toHaveCount(1);
   await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '1');
   await expect(program.getByTestId('mv-on')).toHaveText('Nothing on');
