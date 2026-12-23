@@ -286,7 +286,7 @@ After restarting Bridge, check any still-playing input in vMix before taking the
 
 ### OBS on this computer
 
-OBS needs the NoaCG Bridge release after 0.14.0 (its changelog's Unreleased section) on the same
+OBS needs NoaCG Bridge 0.15.0 or newer on the same
 computer as OBS 28 or later. In OBS, open **Tools > WebSocket Server Settings**, tick **Enable
 WebSocket server** and press OK. Nothing else is typed: the Bridge reads the port and password from
 OBS's own settings at every connect, so a port or password changed in OBS is followed without a
@@ -498,8 +498,8 @@ Routes, all JSON:
 | `POST /state` | yes | `{ target, channel }` -> what each layer of the channel holds, one `SlotState` per layer (`INFO <channel>`); not logged, since it runs twice a second |
 | `POST /act` | yes | `{ target, action }` -> one action, one or more commands; the reply carries the slot's `generation`, the Bridge's `session`, for a take or a sequence its `instance`, and a `warning` when a later command of the action was refused after the first went through |
 | `POST /amcp` | yes | one raw line, the terminal's route |
-| `POST /osc` | yes | Unreleased: `{ sendId, host, port, address, args }` -> `{ sent: { to, bytes } }`, one OSC message as one UDP datagram; no target, no adapter. A repeated `sendId` answers the first outcome with `repeat: true` and sends nothing. Destinations: loopback, private, link-local and 100.64/10 IPv4 unicast; public only with `--allow-public-osc`; broadcast, multicast and `0.0.0.0` never (`docs/work-specs/osc-control-cues/spec.md` D6, D7) |
-| `POST /http` | yes | Unreleased: `{ sendId, method, url, body? }` -> `{ sent: { to, status } }`, one HTTP request for an HTTP cue (issue #3151); no target, no adapter. `method` is GET, POST, PUT, PATCH or DELETE; no body on GET; URL http or https, at most 2048 characters, no user name or password; body at most 8192 bytes, sent as `application/json` when it reads as a JSON object or list, else `text/plain`. The host is resolved once and the request goes to that checked address (the OSC destination rule, plus `169.254.169.254` refused; public only with `--allow-public-osc`); no redirect is followed. A 2xx answer is `sent`; any other status is an error with hop `target`, code `refused` and the status line as `raw`. Nothing connected is `unreachable` (not sent); a connection that opened and then gave no answer within 3 s is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC and HTTP sends share one rate limit. Loopback is allowed, so a cue can reach a program's web API on this computer directly (vMix's included), outside the Bridge's vMix checks |
+| `POST /osc` | yes | From 0.13.0: `{ sendId, host, port, address, args }` -> `{ sent: { to, bytes } }`, one OSC message as one UDP datagram; no target, no adapter. A repeated `sendId` answers the first outcome with `repeat: true` and sends nothing. Destinations: loopback, private, link-local and 100.64/10 IPv4 unicast; public only with `--allow-public-osc`; broadcast, multicast and `0.0.0.0` never (`docs/work-specs/osc-control-cues/spec.md` D6, D7) |
+| `POST /http` | yes | From 0.15.0: `{ sendId, method, url, body? }` -> `{ sent: { to, status } }`, one HTTP request for an HTTP cue (issue #3151); no target, no adapter. `method` is GET, POST, PUT, PATCH or DELETE; no body on GET; URL http or https, at most 2048 characters, no user name or password; body at most 8192 bytes, sent as `application/json` when it reads as a JSON object or list, else `text/plain`. The host is resolved once and the request goes to that checked address (the OSC destination rule, plus `169.254.169.254` refused; public only with `--allow-public-osc`); no redirect is followed. A 2xx answer is `sent`; any other status is an error with hop `target`, code `refused` and the status line as `raw`. Nothing connected is `unreachable` (not sent); a connection that opened and then gave no answer within 3 s is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC and HTTP sends share one rate limit. Loopback is allowed, so a cue can reach a program's web API on this computer directly (vMix's included), outside the Bridge's vMix checks |
 
 **Two lists, two questions** (0.4.2, `CLIP_PLAYBACK_PLAN.md` §6.9). `features` on `/health` is what
 this Bridge build understands; it names no server, so it says nothing about one. `capabilities` on
@@ -617,7 +617,8 @@ faded clips. `ending-player-held` changes how a playing clip ends, and needs the
 no live ending. Which clip settings the page offers follows `/status` `capabilities`: from 0.15.0
 vMix lists `state`, `end`, `fade`, `trim` and `level`, and not `sequence`, so the page keeps Play next
 off on vMix, and folders that play through with it. The page can already send a vMix `sequence` and
-follow it from file to file: both turn on with the first Bridge that lists `sequence`. All of this is tested against the simulated
+follow it from file to file: both turn on with the first Bridge that lists `sequence`, which waits
+for the check on a real vMix; 0.15.1 does not list it. All of this is tested against the simulated
 vMix only; the checks on a real one are open (issue #760).
 
 vMix reports a length only for the selected file, so a Take with a start point or a fade first reads
@@ -645,7 +646,7 @@ the second again. vMix output control runs on the same Windows computer as vMix.
 If vMix did not confirm the addition, the Bridge leaves the overlay alone. Check vMix for an
 unused Browser input before pressing Load again. A new Load uses a fresh local address.
 
-**The OBS adapter** (`adapters/obs.ts`, `obsSocket.ts`, `obsSettings.ts`; unreleased, see "OBS on
+**The OBS adapter** (`adapters/obs.ts`, `obsSocket.ts`, `obsSettings.ts`; from 0.15.0, see "OBS on
 this computer" in §2) speaks obs-websocket 5 to OBS on 127.0.0.1. The target is
 `{ adapter: 'obs', port? }`. Without `port` it is the port in OBS's own settings, read again at
 every connect, so one OBS stays one target however its port moves; the page sends none. The slot
