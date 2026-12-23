@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "notes": "The winner card recipe's bench round (docs/work-specs/agent-graphic-recipes/spec.md, D6 and AC-4): five short prompts typed the way they arrive during a show. None names what the checklist (benchmarks/agent/recipes/checklist.mjs) looks for, so it comes only from what the agent knows about this kind of graphic. Each runs with and without the recipe (scripts/short-bench.mjs --set recipe-winner). Ids are stable.",
+  "briefs": [
+    {"id": "winner-and-is", "kind": "noacg", "type": null, "chassis": null, "prompt": "and the winner is", "stress": {}, "expect": {"actions": []}, "judge": "a winner reveal that keeps the name back until the host says it"},
+    {"id": "winner-tournament", "kind": "noacg", "type": null, "chassis": null, "prompt": "champion graphic for our tournament", "stress": {}, "expect": {"actions": []}, "judge": "a champion card that feels like the high point"},
+    {"id": "winner-raffle", "kind": "noacg", "type": null, "chassis": null, "prompt": "raffle winner on screen", "stress": {}, "expect": {"actions": []}, "judge": "a raffle winner reveal"},
+    {"id": "winner-best-film", "kind": "noacg", "type": null, "chassis": null, "prompt": "best film award winner", "stress": {}, "expect": {"actions": []}, "judge": "an award winner reveal"},
+    {"id": "winner-talent-show", "kind": "noacg", "type": null, "chassis": null, "prompt": "winner of the talent show, full screen", "stress": {}, "expect": {"actions": []}, "judge": "a full-frame winner reveal"}
+  ]
+}

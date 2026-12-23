@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "notes": "The scoreboard recipe's bench round (docs/work-specs/agent-graphic-recipes/spec.md, D6 and AC-4): five short prompts typed the way they arrive during a show. None names what the checklist (benchmarks/agent/recipes/checklist.mjs) looks for, so it comes only from what the agent knows about this kind of graphic. Each runs with and without the recipe (scripts/short-bench.mjs --set recipe-scoreboard). Ids are stable.",
+  "briefs": [
+    {"id": "scoreboard-basketball", "kind": "noacg", "type": null, "chassis": null, "prompt": "score graphic for the basketball final", "stress": {}, "expect": {"actions": []}, "judge": "a basketball score that reads at a glance and is quick to run"},
+    {"id": "scoreboard-football", "kind": "noacg", "type": null, "chassis": null, "prompt": "scorebug for our local derby", "stress": {}, "expect": {"actions": []}, "judge": "a football score that reads at a glance and is quick to run"},
+    {"id": "scoreboard-volleyball", "kind": "noacg", "type": null, "chassis": null, "prompt": "volleyball scoreboard", "stress": {}, "expect": {"actions": []}, "judge": "a volleyball score that shows where the match stands"},
+    {"id": "scoreboard-floorball", "kind": "noacg", "type": null, "chassis": null, "prompt": "score for the floorball game, top left", "stress": {}, "expect": {"actions": []}, "judge": "a compact floorball score that is quick to run"},
+    {"id": "scoreboard-kids", "kind": "noacg", "type": null, "chassis": null, "prompt": "simple score for a kids tournament", "stress": {}, "expect": {"actions": []}, "judge": "a friendly score that one volunteer can run"}
+  ]
+}
