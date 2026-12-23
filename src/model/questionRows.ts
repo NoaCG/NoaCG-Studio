@@ -26,10 +26,10 @@ export const rowText = (body: string): string => body.replace(/\s*\n\s*/g, ' ').
 /** The message ids a cue's rows were written from. */
 export const rowIds = (cue: RowsCue): string[] => (cue.stagedFrom?.rows ?? []).map((r) => r.id).filter(Boolean);
 
-/** Every filled row as the cue holds it now, with the message it is. Matched by its words first, so a
+/** Every row as the cue holds it now, empty ones included, with the message it is. Matched by its words first, so a
  *  row the operator moved keeps its message; a row whose words were typed over is the message written
  *  in that place. */
-function held(cue: RowsCue): { question: string; upvotes: string; id: string }[] {
+function slotsOf(cue: RowsCue): { question: string; upvotes: string; id: string }[] {
   const receipt = cue.stagedFrom!;
   const rows = receipt.rows ?? [];
   const slots: { question: string; upvotes: string; id: string }[] = [];
@@ -43,14 +43,14 @@ function held(cue: RowsCue): { question: string; upvotes: string; id: string }[]
     return !slot;
   });
   for (const row of loose) if (slots[row.i] && !slots[row.i].id) slots[row.i].id = row.id;
-  return slots.filter((s) => s.question.trim() !== '');
+  return slots;
 }
 
 /** Take these messages off the cue's rows and close the gap. True when a row went. */
 export function dropRows(cue: RowsCue, ids: ReadonlySet<string>): boolean {
   const receipt = cue.stagedFrom;
   if (!receipt?.rows?.some((r) => ids.has(r.id))) return false;
-  const left = held(cue).filter((s) => !ids.has(s.id));
+  const left = slotsOf(cue).filter((s) => s.question.trim() !== '' && !ids.has(s.id));
   const values = { ...cue.values };
   for (let i = 0; i < receipt.fields.length; i += 2) {
     values[receipt.fields[i]] = left[i / 2]?.question ?? '';
@@ -62,16 +62,17 @@ export function dropRows(cue: RowsCue, ids: ReadonlySet<string>): boolean {
   return true;
 }
 
-/** Write a message's new words on the row still holding the words it was written with. True when one
- *  changed. */
+/** Write a message's new words on its row while that still holds the words it was written with; a
+ *  message left with no words leaves the board. True when a row changed. */
 export function rewordRow(cue: RowsCue, id: string, body: string): boolean {
   const receipt = cue.stagedFrom;
   const row = receipt?.rows?.find((r) => r.id === id);
   const text = rowText(body);
-  if (!receipt || !row || !text || row.text === text) return false;
-  const field = receipt.fields.find((f, i) => i % 2 === 0 && cue.values[f] === row.text);
-  if (!field) return false;
-  cue.values = { ...cue.values, [field]: text };
+  if (!receipt || !row || row.text === text) return false;
+  const at = slotsOf(cue).findIndex((s) => s.id === id && s.question === row.text);
+  if (at < 0) return false;
+  if (!text) return dropRows(cue, new Set([id]));
+  cue.values = { ...cue.values, [receipt.fields[at * 2]]: text };
   cue.stagedFrom = { ...receipt, rows: receipt.rows!.map((r) => (r.id === id ? { ...r, text } : r)) };
   return true;
 }

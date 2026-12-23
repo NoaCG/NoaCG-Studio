@@ -254,6 +254,13 @@ test('stopped Sheet readers merge by name: an added stop is never lost to a team
   assert.equal(mergeTeamShow(base, theirs, theirs, AT).doc.ownReaderStops, undefined);
 });
 
+test("two teammates deleting different Questions and answers keep both rounds", () => {
+  const base = show([], { pastQaRounds: ['r0'] });
+  const { doc, lost } = mergeTeamShow(base, show([], { pastQaRounds: ['r0', 'r1'] }), show([], { pastQaRounds: ['r0', 'r2'] }), AT);
+  assert.deepEqual([...doc.pastQaRounds].sort(), ['r0', 'r1', 'r2']);
+  assert.deepEqual(lost, []);
+});
+
 test('a binding the merge leaves on a stopped graphic is dropped and reported', () => {
   const base = show([graphic('G', 20)], { hostedSlug: 'slug' });
   const ours = show(base.graphics, { hostedSlug: 'slug', bindings: { G: { f0: 'guest.name' } } });

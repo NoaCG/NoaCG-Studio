@@ -333,7 +333,8 @@ export function mergeTeamShow(
       else delete doc[key];
       continue;
     }
-    if (key === 'ownReaderStops') {
+    // The deleted Questions and answers' rounds merge the same way: each side's are kept.
+    if (key === 'ownReaderStops' || key === 'pastQaRounds') {
       const stops = mergeStops(b[key], o[key], t[key]);
       if (stops.length > 0) doc[key] = stops;
       else delete doc[key];

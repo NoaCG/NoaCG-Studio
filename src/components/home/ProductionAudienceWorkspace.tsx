@@ -2195,12 +2195,12 @@ export default function ProductionAudienceWorkspace({
       );
       setChoosingTop(!result.ok && result.choose ? q.id : null);
       setNote(!result.ok && result.choose ? null : result.message);
-      // One hidden while this press was writing found no row of it yet: read once more, and take off
-      // every question that is not approved now (all of them when that cannot be read).
+      // One hidden while this press was writing found no row of it yet: read once more, and take it
+      // off. When that read fails the page's next reading does it, so nothing approved is emptied.
       if (result.ok && written.length) {
-        const again = await backend.list().catch(() => null);
-        const ok = new Set((again ?? []).filter((r) => r.status === 'approved').map((r) => r.id));
-        await emptyHidden(new Set(written.map((w) => w.id).filter((id) => !ok.has(id))));
+        const again = (await backend.list().catch(() => null)) ?? [];
+        const ids = new Set(written.map((w) => w.id));
+        await emptyHidden(new Set(again.filter((r) => ids.has(r.id) && r.status !== 'approved').map((r) => r.id)));
       }
     } finally {
       endTurn();

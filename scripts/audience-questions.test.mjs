@@ -220,4 +220,13 @@ test('a hidden question leaves its row and the rows below move up; a reworded on
   assert.equal(rewordRow(worded, 'b', 'Again'), false, "the operator's own words stay");
   assert.equal(dropRows(worded, new Set(['b'])), true);
   assert.equal(worded.values.f4, 'C');
+
+  // Two alike: each keeps its own row and count. One left with no words leaves the board.
+  const twins = cue();
+  Object.assign(twins.values, { f4: 'A' });
+  twins.stagedFrom.rows[1].text = 'A';
+  assert.equal(rewordRow(twins, 'b', 'Doors?'), true);
+  assert.deepEqual([twins.values.f2, twins.values.f4, twins.values.f5], ['A', 'Doors?', '2']);
+  assert.equal(rewordRow(twins, 'a', '  '), true);
+  assert.deepEqual([twins.values.f2, twins.values.f3, twins.values.f4], ['Doors?', '2', 'C']);
 });
