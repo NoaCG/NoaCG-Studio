@@ -50,6 +50,7 @@
     "control_output_report",
     "control_output_report_seq",
     "control_output_resolve",
+    "control_output_scene",
     "control_output_seen",
     "control_output_tail",
     "control_output_tail_seq",
