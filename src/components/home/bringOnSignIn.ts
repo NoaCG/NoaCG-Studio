@@ -1,4 +1,5 @@
 import type { AuthStatus } from '../../backend/auth';
+import type { JsonObject } from '../../model/productionData';
 import type { Show } from '../../model/shows';
 import { parseRoute } from '../../app/router.ts';
 
@@ -35,6 +36,9 @@ export type BringSettings = Partial<Pick<Show, 'look' | 'lookApplied' | 'outputS
   /** Each exported cue's own exception (`ShowCue.adjust`), in the package's cue order: the cues
    *  of a pool graphic, as `buildPack` writes them. Null where the cue has none. */
   cueAdjust?: unknown[];
+  /** The shared data as it runs (model/productionState.ts). The package carries the seed alone, and
+   *  the publish that follows the sign-in airs what the page showed (#4048). */
+  liveData?: JsonObject;
 };
 
 export interface BringStash {

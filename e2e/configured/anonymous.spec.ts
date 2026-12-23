@@ -729,6 +729,9 @@ test.describe('signing up (configured)', () => {
     test.setTimeout(120_000);
     await withAccount('bring-publish', async (email, password) => {
       const anonymous = await buildSignedOutProduction(page, 'Published After Move');
+      // A shared value as it runs, which is not the seed the package carries (#4048).
+      await page.evaluate(async (id) => (await __noacgImport('/src/model/productionState.ts')).saveLiveData(id, { guest: { name: 'Typed signed out' } }), anonymous);
+      await page.reload();
       await page.getByTestId('production-publish').click();
       await expect(page.locator('.auth-card').getByTestId('auth-reason')).toContainText('moves into your account and publishes');
       await signInOnCard(page, email, password);
@@ -736,6 +739,12 @@ test.describe('signing up (configured)', () => {
       await expect(page).toHaveURL((url) => url.hash.startsWith('#/production/') && !url.hash.includes(anonymous), { timeout: 60_000 });
       await expect(page.getByTestId('production-name')).toHaveText('Published After Move', { timeout: 30_000 });
       await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 60_000 });
+      const started = await page.evaluate(async () => {
+        const sb = (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!;
+        const id = location.hash.split('/')[2];
+        return (await sb.from('control_shows').select('data').eq('id', id).single()).data?.data;
+      });
+      expect(started, 'the first publish starts from what the signed-out page held').toEqual({ guest: { name: 'Typed signed out' } });
       await unpublishForCleanup(page);
     });
   });

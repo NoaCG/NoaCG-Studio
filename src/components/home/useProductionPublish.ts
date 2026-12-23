@@ -25,6 +25,7 @@ import {
   type Show,
 } from '../../model/shows';
 import { commitDurableKey } from '../../model/durableStore';
+import type { JsonObject } from '../../model/productionData';
 import { keptWrite } from '../../model/keptWrite';
 import { accountCasparDefault, casparDestinationId, destinationUrl, outputSetupForFirstPublish, readOutputSetup, wantsAccountOutputDefault } from '../../model/outputSetup';
 import { readDefaultOutput } from '../../backend/auth';
@@ -176,6 +177,9 @@ interface PublishActionsIo {
   onFirstPublish: (rehearsed: string[]) => void;
   /** The first publish started the server's shared data: the page's data session starts from it. */
   onDataStarted: ProductionDataSession['startedWith'];
+  /** The shared data the page shows now, which a first publish starts the server from; undefined
+   *  while a published tree is unread. */
+  shownData: () => JsonObject | undefined;
   /** A publish landed: the page takes the graphics it put in an OBS scene (obs-scenes #2489). */
   onPublished: (published: PublishedCapabilities) => void;
   prepareFlow: Pick<PrepareFlow, 'run'>;
@@ -505,7 +509,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
               if (confirmed && 'wait' in confirmed) throw new Error('Your latest change is still saving. Publish again in a moment.');
             }
             const rev = confirmed && 'rev' in confirmed ? confirmed.rev : undefined;
-            return await publishControlShow(record, await io.appearanceFor?.(record), rev);
+            return await publishControlShow(record, await io.appearanceFor?.(record), rev, io.shownData);
           } catch (e) {
             if (!(e instanceof PublishBehind) || attempt > 0) throw e;
           }

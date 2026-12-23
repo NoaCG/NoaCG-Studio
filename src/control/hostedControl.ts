@@ -681,7 +681,14 @@ export async function copyDigest(show: Show, index: number, template: GraphicDoc
  *  the two surfaces must agree on the cue list). Prunes log rows older than 7 days (the 0029
  *  owner DELETE policy) so a 24/7 output URL never grows the log without bound.
  *  Returns every capability slug, or null offline. */
-export async function publishControlShow(show: Show, publishedOf?: CuePublished, rev?: number): Promise<PublishedCapabilities | null> {
+export async function publishControlShow(
+  show: Show,
+  publishedOf?: CuePublished,
+  rev?: number,
+  /** The shared data the publishing page shows, read as the write leaves: what a new row starts from.
+   *  Absent, or undefined where the page has not read it, this browser's stored tree does. */
+  shownData?: () => JsonObject | undefined,
+): Promise<PublishedCapabilities | null> {
   // THE LIBRARY->AIR GATE, before anything else - including the backend check: an invalid
   // graphic cannot publish, and that is true of this function whoever calls it and wherever it
   // runs (validation/productionGate.ts - the same publishGate the community door runs). A
@@ -807,10 +814,10 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     }
     forgetOwnPublish(show.id);
   }
-  // THE FIRST PUBLISH STARTS THE SERVER'S TREE from the one this browser ran unpublished, or from the
-  // seed when nobody changed it (#4048): bound fields air what the page showed. Only a new row names
-  // the column. A republish that did would put old values over the ones on air.
-  const startedData = expected.exists ? undefined : loadLiveData(show.id, show.data);
+  // THE FIRST PUBLISH STARTS THE SERVER'S TREE from the one the page shows, which is the seed when
+  // nobody changed it (#4048): bound fields air what PREVIEW did. Only a new row names the column. A
+  // republish that did would put old values over the ones on air.
+  const startedData = expected.exists ? undefined : (shownData?.() ?? loadLiveData(show.id, show.data));
   const firstRow = startedData ? { ...published, data: startedData } : published;
   const error = await writeControlShow(sb, firstRow, expected);
   // AN INSTANCE THAT HAS NOT RUN 0058 (or 0097, for `sources`) MUST STILL BE ABLE TO PUBLISH. PostgREST refuses the WHOLE

@@ -3950,6 +3950,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       },
       // REHEARSAL ENDS AT THE FIRST PUBLISH: the live map and PROGRAM stay this page's.
       onDataStarted: dataSession.startedWith,
+      shownData: () => {
+        const data = session.data.get();
+        return hostedSlug && !data.treeRead ? undefined : data.liveData;
+      },
       onFirstPublish: (rehearsed) => {
         applyProgram(clearAllCueBatches(rehearsed).flat());
         setLiveCue({});
