@@ -1798,3 +1798,56 @@ test('in a browser: an open page follows when its graphics are stacked in anothe
     await noacg('preview', 'stop', ...dirs);
   }
 });
+
+test('another window on this computer can frame the graphics in place of the preview page, and nobody else', async () => {
+  const dir = await writePackage();
+  const own = 'http://127.0.0.1:5999';
+  const running = await preview(dir, { embedIn: own });
+  const res = await fetch(`${running.contentUrl}mini.html`);
+  assert.match(res.headers.get('content-security-policy'), /frame-ancestors http:\/\/127\.0\.0\.1:5999$/);
+  assert.ok((await res.text()).includes(`(${JSON.stringify(own)});</script>`), 'the graphic speaks to that window');
+  // A desktop app's own scheme.
+  const app = await preview(dir, { embedIn: 'my-app://main' });
+  assert.match((await fetch(`${app.contentUrl}mini.html`)).headers.get('content-security-policy'), /frame-ancestors my-app:\/\/main$/);
+  // Anything looser would let another site frame the graphics, or write into their page.
+  for (const bad of ['*', '', 'https://example.com', `${own}/`, 'http://127.0.0.1.example.com', 'null', `${own}; script-src *`, 'my-app://main/', 'My-app://main', 'my-app://', 'my-app://main:80', 'my-app://a b', 'my-app://main\n', 'http://main', 'file://main']) await assert.rejects(preview(dir, { embedIn: bad }), /embedIn takes an origin/, bad);
+  // Without it, the preview's own page and only that one.
+  const plain = await preview(dir);
+  assert.ok((await fetch(`${plain.contentUrl}mini.html`)).headers.get('content-security-policy').endsWith(`frame-ancestors ${plain.url.replace(/\/$/, '')}`));
+});
+
+test('in a browser: a window that frames the graphics itself hears a click in them', async (t) => {
+  let browser;
+  try {
+    browser = await launchBrowser();
+  } catch (e) {
+    return t.skip(`no Chromium to open the page in (${String(e.message).split('\n')[0]}); set NOACG_BROWSER to run this`);
+  }
+  const host = http.createServer((_req, res) => res.setHeader('content-type', 'text/html').end('<!doctype html><title>window</title>'));
+  await new Promise((resolve) => host.listen(0, '127.0.0.1', resolve));
+  const page = await browser.newPage();
+  try {
+    const origin = `http://127.0.0.1:${host.address().port}`;
+    const running = await preview(await writePackage(), { embedIn: origin });
+    await page.goto(origin);
+    await page.evaluate((src) => {
+      window.heard = [];
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'width:1280px;height:720px';
+      addEventListener('message', (event) => {
+        if (event.data.ready) event.source.postMessage({ noacgPreview: 1, scale: 1, select: null }, event.origin);
+        if (event.data.clicked) window.heard.push(event.data.seen.selected?.selector);
+      });
+      frame.src = src;
+      document.body.append(frame);
+    }, `${running.contentUrl}mini.html`);
+    const graphic = page.frameLocator('iframe');
+    await until(async () => {
+      await graphic.locator('#f0').dispatchEvent('click');
+      return (await page.evaluate(() => window.heard)).includes('#f0');
+    }, 'the window never heard the click');
+  } finally {
+    await page.close();
+    host.close();
+  }
+});

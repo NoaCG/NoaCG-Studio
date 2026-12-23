@@ -416,6 +416,20 @@ export interface PreviewOptions {
   idleMs?: number;
   /** Where the registry file goes (a test's own folder). */
   stateDir?: string;
+  /** The origin of another window on this computer that frames the graphics itself, in place of
+   *  this server's page: only it may frame them, and only it hears their clicks. */
+  embedIn?: string;
+}
+
+/** An origin on this computer, written as a browser writes it: a loopback address, or a desktop
+ *  app's own scheme and a plain host name (`my-app://main`). It goes into a policy header and a
+ *  script, and whoever it names can drive the graphics, so nothing looser is taken. */
+function localOrigin(value: string): string {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  const loopback = url !== null && url.origin === value && /^https?:$/.test(url.protocol) && isLoopbackHostHeader(url.host);
+  const appScheme = /^(?!(?:https?|wss?|ftp|file):)[a-z][a-z0-9+.-]*:\/\/[a-z0-9-]+$/.test(value);
+  if (!loopback && !appScheme) throw new Error(`embedIn takes an origin on this computer, such as http://127.0.0.1:5000 or my-app://main, not "${value}".`);
+  return value;
 }
 
 export interface RunningPreview {
@@ -783,6 +797,7 @@ async function openGraphic(dir: string, host: Host) {
 export async function startPreview(options: PreviewOptions): Promise<RunningPreview> {
   const stateDir = options.stateDir ?? previewStateDir();
   const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
+  const embedIn = options.embedIn === undefined ? undefined : localOrigin(options.embedIn);
   const token = randomBytes(24).toString('hex');
   // A second secret, for the page alone: it is in the page's own HTML, which the graphic's
   // origin cannot read. The registry's token stops the server; this one writes a tuned value.
@@ -798,7 +813,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   for (const [at, dir] of dirs.entries()) {
     graphics.push(
       await openGraphic(dir, {
-        pageOrigin: () => pageOrigin,
+        pageOrigin: () => embedIn ?? pageOrigin,
         active: () => (lastActive = Date.now()),
         watchedNow: () => streams.size > 0,
         say: (change) => tell(at, change),
