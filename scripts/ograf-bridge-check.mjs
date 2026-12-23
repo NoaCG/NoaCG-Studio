@@ -4,7 +4,8 @@
 // (cli/test/ograf.test.mjs, e2e/bridge-ograf.spec.ts). This is the real one: the `noacg bridge`
 // command itself, told over its own HTTP routes to list, take, update, step, take off and clear
 // graphics on ograf-server, with the server's renderer page read after every verb. A NoaCG export
-// with one step, one with several, and a package written in another tool's shape go through it.
+// with one step, one with several, and two packages in other tools' shapes go through it, one of
+// them with a table of rows, whose data has to arrive typed.
 //
 // The server and the CLI are built first: scripts/ograf-reference-server.mjs says how for the
 // server, and `npm --prefix cli run build` makes the CLI.
@@ -20,14 +21,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { GRAPHIC_BODY_SCRIPT } from '../e2e/_graphicBody.ts';
-import { interopPackages } from './ograf-interop-matrix.mjs';
+import { interopPackages, matrix } from './ograf-interop-matrix.mjs';
 import { freePort, HAS_PIXELS, READ_LAYER, referenceServer, startOgrafServer, uploadPackage } from './ograf-reference-server.mjs';
 import { defaults, prepareOut, root, say, startChild, stopChildren, waitFor } from './ograf-walk-common.mjs';
 
 const checkout = referenceServer();
 const outDir = join(root, 'ograf-external-out/bridge');
 /** The rows of the interop matrix this drives. */
-const ROWS = ['hairline-live', 'clean-steps', 'two-step'];
+const ROWS = ['hairline-live', 'clean-steps', 'two-step', 'nested-table'];
 const TOKEN = 'ograf-bridge-check-token';
 /** Long enough for any of these graphics to come to rest. */
 const REST_MS = 2_500;
@@ -75,8 +76,9 @@ async function drive(p, origin, call) {
     const has = (seen, text) => squash(seen.text ?? '').includes(squash(text));
 
     const props = p.manifest.schema?.properties ?? {};
-    const data = Object.fromEntries(Object.entries(defaults(props)).filter(([, v]) => typeof v === 'string'));
-    const field = Object.keys(data)[0];
+    const data = defaults(props);
+    const field = Object.keys(data).find((k) => typeof data[k] === 'string');
+    const table = Object.keys(data).find((k) => Array.isArray(data[k]));
     const item = { kind: 'template', name: p.id };
 
     const take = await act({ verb: 'take', item, data: { ...data, [field]: 'Bridge Take' } });
@@ -86,6 +88,15 @@ async function drive(p, origin, call) {
     const update = await act({ verb: 'update', data: { ...data, [field]: 'Bridge Update' } });
     seen = await look();
     check(`${p.name}: update changes the text on air`, update.ok && seen.drawn && has(seen, 'Bridge Update'), { update, seen });
+
+    if (table) {
+      const [first, ...others] = data[table];
+      const word = Object.keys(first).find((k) => typeof first[k] === 'string');
+      const rows = await act({ verb: 'update', data: { ...data, [table]: [{ ...first, [word]: 'Zed Row' }, ...others] } });
+      const shown = await look();
+      check(`${p.name}: a table's rows arrive as rows`, rows.ok && has(shown, 'Zed Row') && has(shown, others[0][word]), { rows, shown });
+      await act({ verb: 'update', data: { ...data, [field]: 'Bridge Update' } });
+    }
 
     const missing = await act({ verb: 'take', item: { ...item, name: 'no-such-graphic' } });
     const still = await look();
@@ -99,8 +110,11 @@ async function drive(p, origin, call) {
     }
 
     const out = await act({ verb: 'out' });
+    // One package keeps its title up after a stop, by its own code: the matrix records it.
+    const stays = [...matrix.packages, ...matrix.exports].find((row) => row.name === p.name).server.some((cell) => /^stop: 200, drawn/.test(cell));
+    const before = seen;
     seen = await look();
-    check(`${p.name}: out takes it off air`, out.ok && !seen.drawn, { out, seen });
+    check(`${p.name}: out takes it off air`, out.ok && (stays ? seen.boxes !== before.boxes : !seen.drawn), { out, seen });
 
     const clear = await act({ verb: 'clear' });
     check(`${p.name}: All out removes it`, clear.ok && (await look()).text === null, clear);

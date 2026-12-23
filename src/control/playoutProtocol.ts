@@ -167,6 +167,11 @@ export interface SequenceEntry {
   media: { kind: 'movie' | 'audio'; seconds: number };
 }
 
+/** A graphic's field values. An OGraf slot takes the JSON types the graphic's manifest declares
+ *  (a list, a number, a switch) from a Bridge that lists the `ograf-types` feature; one without it
+ *  turns them into text. Every other slot takes text, and the Bridge makes it so. */
+export type SlotData = Record<string, unknown>;
+
 /**
  * One operator verb. Each one is one command on the target, and the payload carries no page
  * state, so the same object can later travel as a row in the durable command log. A slot-only
@@ -178,8 +183,8 @@ export type PlayoutAction =
    *  match the slot back to its cue after a reload (docs/CLIP_PLAYBACK_PLAN.md §6.7). A Bridge
    *  from before it reads the action field by field and never sees it. `playback` is for media
    *  only; a Bridge that does not list the `playback` feature must never be sent one. */
-  | { verb: 'take'; item: ItemRef; slot: Slot; data?: Record<string, string>; loop?: boolean; cueId?: string; playback?: MediaPlayback; imageFit?: 'fit' | 'stretch'; expectedOverlayInput?: string | null }
-  | { verb: 'update'; slot: Slot; data: Record<string, string> }
+  | { verb: 'take'; item: ItemRef; slot: Slot; data?: SlotData; loop?: boolean; cueId?: string; playback?: MediaPlayback; imageFit?: 'fit' | 'stretch'; expectedOverlayInput?: string | null }
+  | { verb: 'update'; slot: Slot; data: SlotData }
   | { verb: 'next' | 'pause' | 'resume'; slot: Slot; item?: ItemRef; expectedPlayerInstance?: string }
   /** `fadeOut` fades a clip to nothing. A vMix panel Out carries the displayed input key. */
   | { verb: 'out'; slot: Slot; item?: ItemRef; fadeOut?: number; expectedOverlayInput?: string; expectedPlayerInstance?: string }
@@ -268,7 +273,7 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  one UDP datagram (docs/work-specs/osc-control-cues). `http` is `/http`: one HTTP request for an
  *  HTTP cue, under the OSC cue's destination rules (issue #3151). `media-copy` is `/media/copy` and
  *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http';
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'ograf-types';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */

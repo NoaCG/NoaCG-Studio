@@ -11,7 +11,7 @@
 // `refreshnocache`. The operator cuts scenes, and Put on air never reloads a page already on its URL.
 
 import { openSync, readSync, closeSync } from 'node:fs';
-import type { AgentError, ItemRef, ListItem, ObsInfo, ObsSlot, ObsSlotState, ObsTarget, PlayoutAction, Slot } from '../protocol.js';
+import type { AgentError, ItemRef, ListItem, ObsInfo, ObsSlot, ObsSlotState, ObsTarget, PlayoutAction, Slot, SlotData } from '../protocol.js';
 import { ObsConnection, ObsFailure, type ObsReply } from '../obsSocket.js';
 import { obsConfigDirs, readObsSettings, type ObsSettingsRead } from '../obsSettings.js';
 import { isLoopbackHost } from '../loopback.js';
@@ -279,7 +279,7 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
 
   /** Take a template: its data and play in one event, then show the item if it was hidden. Emitting
    *  first means a page that comes on program is already under the operator's command. */
-  async function takeTemplate(run: Run, slot: ObsSlot, graphic: string, data: Record<string, string> | undefined): Promise<string> {
+  async function takeTemplate(run: Run, slot: ObsSlot, graphic: string, data: SlotData | undefined): Promise<string> {
     await requireScene(run, slot.scene);
     const id = await itemOf(run, slot.scene, slot.source);
     if (id === null) throw new ObsFailure({ hop: 'target', code: 'not-found', detail: `OBS has no source "${slot.source}" in the scene "${slot.scene}".` });
@@ -291,7 +291,7 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
 
   /** update, next, out and clear, with or without an item: the source's own page says which slot it
    *  is. A bare `out` on a NoaCG graphic plays its exit rather than hiding it. */
-  async function slotVerb(connection: ObsConnection, run: Run, verb: 'update' | 'next' | 'out' | 'clear', slot: ObsSlot, data?: Record<string, string>): Promise<string> {
+  async function slotVerb(connection: ObsConnection, run: Run, verb: 'update' | 'next' | 'out' | 'clear', slot: ObsSlot, data?: SlotData): Promise<string> {
     await requireScene(run, slot.scene);
     const p = await pageOf(connection, run, slot.source);
     const hide = async () => {

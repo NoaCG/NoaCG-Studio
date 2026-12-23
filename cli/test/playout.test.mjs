@@ -85,6 +85,12 @@ test('an action from the wire is read field by field, never forwarded on trust',
     data: { f0: '1' },
     loop: false,
   });
+  // An OGraf graphic declares its fields' types, so its values stay the JSON they came as (#3968).
+  const typed = { rows: [{ name: 'Zed', points: 9 }], live: false, count: 12, title: 'Table' };
+  const ograf = { adapter: 'ograf', rendererId: 'r', renderTarget: { layerId: '1' } };
+  assert.deepEqual(readAction({ action: { verb: 'take', item: { kind: 'template', name: 'g' }, slot: ograf, data: typed } }).data, typed);
+  assert.deepEqual(readAction({ action: { verb: 'update', slot: ograf, data: typed } }).data, typed);
+  assert.throws(() => readAction({ action: { verb: 'update', slot: ograf, data: [1] } }), /carries data/);
   assert.throws(() => readAction({ action: { verb: 'take', item: { kind: 'scene', name: 'x' }, slot } }), /Unknown item kind/);
   assert.throws(() => readAction({ action: { verb: 'take', item: { kind: 'media', name: 'x' }, slot: { adapter: 'casparcg', channel: '1', layer: 20 } } }), /whole channel/);
   assert.throws(() => readAction({ action: { verb: 'update', slot } }), /carries data/);
