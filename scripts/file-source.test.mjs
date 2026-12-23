@@ -594,3 +594,49 @@ test('a cell without a value holds its field, and its list’s other rows go on 
   assert.deepEqual(sheetContent('standings', table.rows, table.noValue).leaves, {});
   assert.deepEqual(offeredValues('f1', 'standings', sheetContent('standings', table.rows, table.noValue), 'file'), []);
 });
+
+test('standings never show a team in the wrong place or a figure under the wrong heading', async () => {
+  const board = async (rows) => {
+    const read = await parseXlsx(await workbook(rows));
+    return sheetContent('standings', read.rows, read.noValue).leaves;
+  };
+  const N = (ref, v) => `<c r="${ref}"><v>${v}</v></c>`;
+  const head = row(1, T('A1', 'Team'), T('B1', 'P'), T('C1', 'Pts'));
+  const ajax = row(2, T('A2', 'Ajax'), N('B2', 1), N('C2', 9));
+  const all = { headers: 'P | Pts', rows: 'Ajax | 1 | 9\nPSV | 1 | 3' };
+  assert.deepEqual(await board(head + ajax + row(3, T('A3', 'PSV'), N('B3', 1), N('C3', 3))), all);
+  // A whole row lost between two teams would move the next one up a place; at the end it is only gone.
+  assert.deepEqual(await board(head + ajax + row(3, ERR('A3'), ERR('B3'), ERR('C3')) + row(4, T('A4', 'PSV'), N('B4', 1), N('C4', 3))), {});
+  assert.deepEqual(await board(head + ajax + row(3, T('A3', 'PSV'), N('B3', 1), N('C3', 3)) + row(4, ERR('A4'), ERR('B4'))), all);
+  // A lost heading would move the others over the wrong figures.
+  assert.deepEqual(await board(row(1, T('A1', 'Team'), ERR('B1'), T('C1', 'Pts')) + ajax), {});
+  // One lost figure is an empty cell, and a cell beside or above the table is nothing to it.
+  assert.deepEqual((await board(head + row(2, T('A2', 'Ajax'), ERR('B2'), N('C2', 9)))).rows, 'Ajax |  | 9');
+  assert.deepEqual(await board(row(1, UNSAVED('H1')) + row(2, T('A2', 'Team'), T('B2', 'P')) + row(3, T('A3', 'Ajax'), N('B3', 1))), { headers: 'P', rows: 'Ajax | 1' });
+});
+
+test('a file written a row at a time is not taken half way, and an empty moment is believed only twice running', async () => {
+  const all = Array.from({ length: 6 }, (_, i) => `Row ${i}\n`);
+  const handle = fakeHandle('ticker.csv', all[0]);
+  const r = reader(handle);
+  let n = 1;
+  const append = () => {
+    handle.save(all.slice(0, (n += 1)).join(''));
+    if (n < all.length) r.clock.setTimer(append, 400);
+  };
+  r.clock.setTimer(append, 300);
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: all.join('').trim() } } }]);
+
+  // Empty, then content that cannot be used yet, then empty again: the first was not the second.
+  await r.clock.advance(FILE_SETTLE_MS);
+  const cut = new TextEncoder().encode('One\nMiljä').slice(0, -1);
+  for (const body of ['', cut, '']) {
+    handle.save(body);
+    await r.clock.advance(SHEET_READ_MS);
+    assert.equal(r.writes.length, 1);
+  }
+  await r.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: '' } } });
+  r.reader.stop();
+});

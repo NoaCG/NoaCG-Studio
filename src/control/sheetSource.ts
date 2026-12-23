@@ -226,19 +226,23 @@ const isBlank = (row: readonly string[]): boolean => row.every((c) => c.trim() =
  * Read a tab's rows in a shape. A cell without a value (`noValue`) never clears anything by itself:
  * a keyed field keeps what it has, a list leaves the cell empty and drops a row left with nothing
  * (a blank row would read as a section break), and a list left with nothing at all keeps what it has.
+ * Standings also keep what they have when a heading is lost or a whole row between others is: the
+ * board counts its places by line and its columns by heading, so either would show wrong ones.
  */
 export function sheetContent(shape: SheetShape, rows: string[][], noValue: readonly NoValueCell[] = []): SheetContent {
   if (shape === 'values') return { ...keyedValues(rows, noValue), empty: rows.every(isBlank) && noValue.length === 0 };
   const format: ListFormat = shape === 'standings' ? { adapter: shape, main: 'rows', headers: 'headers' } : { adapter: shape, main: 'lines' };
-  // Only the columns the list reads: an error beside a two-column list is nothing to it.
-  const read = shape === 'lines' || shape === 'schedule' ? noValue.filter((c) => c.col < 2) : noValue;
+  // Only the columns the list reads: an error beside a list is nothing to it.
+  const table = Math.max(0, ...rows.map((r) => r.reduce((end, c, i) => (c.trim() === '' ? end : i + 1), 0)));
+  const width = shape === 'lines' || shape === 'schedule' ? 2 : table || Infinity;
+  const read = noValue.filter((c) => c.col < width);
   const lost = new Set(read.map((c) => c.row));
   const kept = read.length === 0 ? rows : rows.filter((r, i) => !lost.has(i) || !isBlank(r));
   const fill = fillList(format, kept);
-  // Standings take their first row as the header, so a lost header must not promote the next row.
-  const first = rows.findIndex((r, i) => lost.has(i) || !isBlank(r));
-  const headless = shape === 'standings' && first >= 0 && isBlank(rows[first]);
-  const hold = read.length > 0 && (headless || fill.values[format.main] === '');
+  const heading = rows.findIndex((r, i) => lost.has(i) || !isBlank(r));
+  const gap = (row: number) => isBlank(rows[row] ?? []) && rows.some((r, i) => i > row && !isBlank(r));
+  const torn = shape === 'standings' && [...lost].some((row) => row === heading || gap(row));
+  const hold = read.length > 0 && (torn || fill.values[format.main] === '');
   return {
     leaves: hold ? {} : fill.values,
     // A list's labels are its adapter's (`listLeaves`), so the read carries none.

@@ -196,7 +196,7 @@ test('files: a CSV with Excel\'s BOM and semicolons, an .xlsx, and what is refus
   // An error cell is empty and named.
   zip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" t="e"><v>#N/A</v></c></row></sheetData></worksheet>');
   assert.deepEqual(await readSheetFile(asFile('quiz.xlsx', await zip.generateAsync({ type: 'uint8array' }))),
-    { ok: true, rows: [['1']], note: 'No value in B1 (#N/A), left empty.' });
+    { ok: true, rows: [['1']], note: 'No value in B1 (#N/A), read as empty.' });
 
   assert.deepEqual(await readSheetFile(asFile('quiz.xls', 'x')), { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' });
   assert.equal((await readSheetFile(asFile('quiz.xlsx', 'not a zip'))).ok, false);

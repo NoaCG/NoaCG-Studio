@@ -329,7 +329,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
 } {
   const wait = o.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let last: { stamp: FileStamp; read: SheetRead } | null = null;
-  /** The last read found the file empty and has not yet believed it. */
+  /** The file was empty when last seen, and that is not believed yet: any content forgets it. */
   let foundEmpty = false;
   let parses = 0;
   /** Why this page cannot read the file at all: no handle here, or no permission yet. */
@@ -361,9 +361,9 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     parses += 1;
     if (o.format === 'xlsx') return parseXlsx(bytes);
     const text = decodeText(bytes);
-    if (text === null) return CUT_LETTER;
-    const doubted = text.trim() === '' && !foundEmpty && !o.once;
+    const doubted = text?.trim() === '' && !foundEmpty && !o.once;
     foundEmpty = doubted;
+    if (text === null) return CUT_LETTER;
     return doubted ? EMPTY_NOW : { ok: true, rows: parseCsvFile(text) };
   };
   const read = async (signal: AbortSignal): Promise<SheetRead> => {
@@ -382,16 +382,19 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
       foundEmpty = false;
       return last.read;
     }
+    let grows = true;
     try {
       for (let looks = 1; looks <= SETTLE_LOOKS; looks += 1) {
         await untilAborted(wait(FILE_SETTLE_MS), signal);
         const again = await look(handle, signal);
         if (!('file' in again)) return again;
         const settled = unmoved(file, again.file);
+        grows &&= again.file.size >= file.size;
         file = again.file;
         // Still moving: looked at once more, then taken between two writes, so a file written all
-        // the time goes on updating. Never while it is empty, which is how many writes begin.
-        if (!settled && (looks === 1 || file.size === 0)) continue;
+        // the time goes on updating. One that only grows is more likely half written, so it gets
+        // every look first; an empty one is never taken, because that is how many writes begin.
+        if (!settled && (looks === 1 || file.size === 0 || (grows && looks < SETTLE_LOOKS))) continue;
         let bytes: ArrayBuffer;
         try {
           bytes = await untilAborted(file.arrayBuffer(), signal);

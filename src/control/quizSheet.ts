@@ -211,7 +211,7 @@ export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: 
       return text === null ? { ok: false, error: CUT_FILE } : { ok: true, rows: parseCsvFile(text) };
     }
     const read = await parseXlsx(bytes);
-    return read.ok ? { ok: true, rows: read.rows, ...(read.noValue ? { note: `No value in ${cellNames(read.noValue)}, left empty.` } : {}) } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
+    return read.ok ? { ok: true, rows: read.rows, ...(read.noValue ? { note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {}) } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
   } catch {
     // A damaged workbook part, or a file changed or removed since it was chosen.
     return { ok: false, error: 'That file could not be read. Save it again as .xlsx or CSV.' };
