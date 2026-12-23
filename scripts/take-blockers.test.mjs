@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { serverCueOffRefusal, directBlocker, stepBlocker, takeBlockerFor, takePlans } = await import('../src/control/takeBlockers.ts');
-const { throughPlaces } = await import('../src/control/serverPlayout.ts');
+const { foldersForCueTakes, throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { NO_OWNERSHIP } = await import('../src/control/serverState.ts');
 
@@ -228,6 +228,14 @@ test('a folder of vMix clips plays through on their player, once a Bridge lists 
   const ctx = { ...context({ cues, items, folders: [folder], casparOn: false, ability: released }), vmixOn: true, slots: { itemSlot: () => player, folderSlot: () => player } };
   assert.match(takeBlockerFor(folder, ctx), /plays its clips one after another|one after another/);
   const able = { ...ctx, ability: { ...released, capabilities: [...released.capabilities, 'sequence'] } };
+  // Until then each clip plays by its own Take, as it did before the folder could hold it.
+  const alone = foldersForCueTakes(cues, items, ctx.folders, released);
+  const own = { ...ctx, folders: alone, places: throughPlaces(cues, items, alone) };
+  assert.deepEqual([own.places.size, takeBlockerFor(cues[0], own)], [0, null]);
+  assert.match(takeBlockerFor(folder, own), /one after another/);
+  const caspar = items.map(i => ({ ...i, adapter: 'casparcg' }));
+  assert.equal(foldersForCueTakes(cues, items, ctx.folders, able.ability), ctx.folders);
+  assert.equal(foldersForCueTakes(cues, caspar, ctx.folders, released), ctx.folders, 'a CasparCG folder is as it was');
   assert.equal(takeBlockerFor(folder, able), null);
   assert.deepEqual(takePlans(folder, able).map(plan => plan.slot), ['NoaCG Clips']);
   // The production on CasparCG: the folder is not taken at all.

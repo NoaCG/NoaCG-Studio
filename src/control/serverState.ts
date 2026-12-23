@@ -75,6 +75,18 @@ export interface VmixUnnamed {
   file: string;
 }
 
+/** Every vMix playback of this production that no cue of the rundown names, so only All out can end it:
+ *  what a reading found (`vmixUnnamed`), and a clip this page took whose cue has gone since, which
+ *  the next reading would find. */
+export function vmixWithoutCue(own: ServerOwnership, cues: readonly { id: string }[], items: readonly { id: string; name: string }[]): VmixUnnamed[] {
+  const found: Record<string, VmixUnnamed> = { ...own.vmixUnnamed };
+  for (const [itemId, live] of Object.entries(own.onAir)) {
+    if (!('player' in live.slot) || !live.instance || cues.some((c) => c.id === live.cueId)) continue;
+    found[slotAddress(live.slot)] = { slot: live.slot, instance: live.instance, file: items.find((i) => i.id === itemId)?.name ?? 'a removed clip' };
+  }
+  return Object.values(found);
+}
+
 /** A cue as it was up when OBS stopped showing its source. */
 export interface ObsHidden {
   itemId: string;

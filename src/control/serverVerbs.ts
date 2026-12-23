@@ -75,21 +75,25 @@ export async function finishVmixAllOut(
   store: ServerPlayoutStore,
   settings: PlayoutSettings,
   watchPairing: (changed: () => void) => () => void,
-  allOut: (cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>) => Promise<void>,
+  allOut: (cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>, report: (note: string) => void) => Promise<void>,
   cut: (cue: ShowCue, scope: VmixAllOutCut) => Promise<ServerVerbOutcome | null>,
-  cutUnnamed?: (held: VmixUnnamed, scope: Pick<VmixAllOutCut, 'settings' | 'pairing' | 'current'>) => Promise<string | null>,
-  report?: (note: string) => void,
+  /** What no cue of the rundown names (./serverState.ts `vmixWithoutCue`), and how each is cut. */
+  unnamed: { held: readonly VmixUnnamed[]; cut: (held: VmixUnnamed, scope: Pick<VmixAllOutCut, 'settings' | 'pairing' | 'current'>) => Promise<string | null> } = { held: [], cut: async () => null },
+  report: (note: string) => void = () => {},
 ): Promise<void> {
   const pairing = store.vmixBinding();
-  const { onAir: original, vmixUnnamed } = store.ownership.get();
+  const { onAir: original } = store.ownership.get();
   let paired = true;
   const stop = watchPairing(() => { paired = false; });
+  // Said together, so neither what the cues came to nor what has no cue covers the other.
+  let ofCues = '';
+  let ofUnnamed = '';
+  const say = () => report([ofCues, ofUnnamed].filter(Boolean).join(' '));
   // At once, on its own: a graphic's clear below may wait for the network.
-  const unnamed = pairing && cutUnnamed ? Object.values(vmixUnnamed ?? {}).map(held => cutUnnamed(held, { settings, pairing, current: () => paired })) : [];
-  const said = Promise.all(unnamed).then(notes => {
-    const failed = notes.filter(Boolean).join(' ');
-    if (failed) report?.(failed);
-    return failed;
+  const cuts = pairing ? unnamed.held.map(held => unnamed.cut(held, { settings, pairing, current: () => paired })) : [];
+  const settled = Promise.all(cuts).then(notes => {
+    ofUnnamed = notes.filter(Boolean).join(' ');
+    if (ofUnnamed) say();
   });
   try {
     await allOut(async cue => {
@@ -98,17 +102,15 @@ export async function finishVmixAllOut(
       const owns = () => !!vmixPlaybackNow(store, owner);
       const result = await cut(cue, { settings, pairing, instance: owner.instance, current: () => paired, owns });
       return result ?? { ok: false, note: 'All out: The vMix connection or playback instance changed before the cut.', accepted: [] };
-    });
+    }, note => { ofCues = note; say(); });
   } finally {
-    const failed = await said;
+    await settled;
     stop();
-    // Again, so what All out said of its cues meanwhile does not cover it.
-    if (failed) report?.(failed);
   }
 }
 
 /** All out for a vMix playback this production took whose cue has left the rundown since
- *  (./serverState.ts `vmixUnnamed`), so no cue can take it off: cut by its instance, in the player's
+ *  (./serverState.ts `vmixWithoutCue`), so no cue can take it off: cut by its instance, in the player's
  *  own turn. The Bridge refuses it once anything else plays there. */
 export function outVmixUnnamed(
   store: ServerPlayoutStore,

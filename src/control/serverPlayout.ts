@@ -17,7 +17,7 @@ import type { PlayoutResult } from './playoutLink';
 import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type SequenceEntry, type Slot } from './playoutProtocol.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
 import { namedOnce } from './liveControls.ts';
-import { folderIdOf, folderMembers, folderMode, liveFolderIds, membersByFolder, throughRefusal, togetherDelayMs } from '../model/showFolders.ts';
+import { folderIdOf, folderMembers, folderMode, liveFolderIds, membersByFolder, throughPlayer, throughRefusal, togetherDelayMs } from '../model/showFolders.ts';
 import {
   asFolderMember,
   effectiveEnd,
@@ -387,6 +387,26 @@ export function throughFolderOf(
   const id = folderIdOf(cue, liveFolderIds(cues, folders));
   const folder = id ? folders?.find((f) => f.id === id) : undefined;
   return folder?.mode === 'through' && !throughRefusal(cue, items, cues.filter((c) => c.folderId === id)) ? folder : undefined;
+}
+
+/**
+ * The folders as a Take of ONE CUE reads them. A Play-through folder of vMix clips whose Bridge cannot
+ * play them one after another holds none of them back: each still plays by its own Take, as in a
+ * One-by-one folder. The folder's own Take stays refused, with the reason. The same array when no
+ * folder is one.
+ */
+export function foldersForCueTakes(
+  cues: readonly ShowCue[],
+  items: readonly PlayoutItem[],
+  folders: readonly ShowFolder[],
+  ability: PlaybackAbility | null,
+): readonly ShowFolder[] {
+  if (ability?.state !== 'ok' || !playbackBlocker([NEEDS.through], ability, 'This folder')) return folders;
+  const held = new Set(folders.filter((f) => {
+    const members = f.mode === 'through' ? cues.filter((c) => c.folderId === f.id) : [];
+    return members.length > 1 && !!throughPlayer(members, items);
+  }));
+  return held.size ? folders.map((f) => (held.has(f) ? { ...f, mode: 'manual' as const } : f)) : folders;
 }
 
 /** A clip's place in a Play-through folder, which decides what its row and its panel say of its end. */

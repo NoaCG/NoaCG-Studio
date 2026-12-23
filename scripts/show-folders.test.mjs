@@ -119,13 +119,14 @@ test('only a clip or an audio file may play through, and the reason names the cu
   assert.equal(throughRefusal({ label: 'Lower third', sourceId: 'g' }, items), 'Lower third is a graphic, and a folder that plays through plays clips and audio files only.');
 });
 
-test('a folder that plays through keeps to CasparCG or to one vMix player, by its first clip', () => {
+test('a folder that plays through keeps to CasparCG or to one vMix player', () => {
   const media = (id, mediaKind, adapter = 'vmix') => ({ id, kind: 'media', mediaKind, adapter });
   const playoutItems = [media('v1', 'movie'), media('v2', 'movie'), media('song', 'audio'), media('still', 'still'), media('caspar', 'movie', 'casparcg')];
   const on = (id, folderId) => ({ id, label: id.toUpperCase(), source: 'playout', sourceId: id, ...(folderId ? { folderId } : {}) });
   assert.equal(throughPlayer([on('v1'), on('v2')], playoutItems), 'clips');
   assert.equal(throughPlayer([on('song')], playoutItems), 'audio');
   assert.equal(throughPlayer([on('caspar'), on('v1')], playoutItems), null);
+  assert.equal(throughPlayer([on('v1'), on('caspar')], playoutItems), null, 'one CasparCG clip keeps the folder on CasparCG, wherever it stands');
   assert.equal(throughPlayer([on('still')], playoutItems), undefined, 'a still decides nothing');
   assert.equal(throughRefusal(on('v2'), playoutItems, [on('v1'), on('v2')]), null);
   assert.match(throughRefusal(on('still'), playoutItems, [on('v1')]), /a still, which never ends/);
@@ -135,6 +136,8 @@ test('a folder that plays through keeps to CasparCG or to one vMix player, by it
   assert.equal(into('v2'), null);
   assert.equal(into('song'), 'SONG plays on the vMix player NoaCG Audio, and this folder plays on the vMix player NoaCG Clips. A folder that plays through keeps to one of them.');
   assert.equal(into('caspar'), 'CASPAR plays on CasparCG, and this folder plays on the vMix player NoaCG Clips. A folder that plays through keeps to one of them.');
+  const mixed = { ...record, cues: [on('v1', 'F'), on('caspar', 'F'), on('v2')] };
+  assert.match(placeRefusal(mixed, { cueId: 'v2' }, { into: 'F' }), /this folder plays on CasparCG/);
   // Several joining an empty folder are held to the first of them.
   assert.match(placeRefusal({ ...record, cues: [on('v2'), on('song')], folders: [{ ...record.folders[0], empty: true }] }, { cueIds: ['v2', 'song'] }, { into: 'F' }), /^SONG plays on/);
 });

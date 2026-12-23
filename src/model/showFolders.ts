@@ -173,7 +173,7 @@ export function settleFolders<T extends FolderMember, F extends Pick<ShowFolder,
  * after another on one slot, so only a clip or an audio file joins. A graphic is taken by the
  * operator, a server template has no end, and a still never ends. A clip whose kind the server's list
  * has not given yet may join; the folder's Take waits for its kind (control/serverPlayout.ts).
- * `others` are the folder's cues in order: the first that plays through decides where the folder plays,
+ * `others` are the folder's cues in order, which decide where it plays (`throughPlayer`),
  * and a clip that plays elsewhere - on the other server, or on the other vMix player - is refused.
  */
 export function throughRefusal(
@@ -201,13 +201,14 @@ const playsOn = (item: ThroughItem | undefined): 'clips' | 'audio' | null =>
   item?.adapter === 'vmix' ? (item.mediaKind === 'audio' ? 'audio' : 'clips') : null;
 
 /** The vMix player a Play-through folder of these cues plays on, by the first that plays through; null
- *  when that one plays on CasparCG, and undefined when none plays through. */
+ *  when any plays on CasparCG, so a vMix clip an older record or a merge left there changes nothing of
+ *  that folder's run; and undefined when none plays through. */
 export function throughPlayer(
   members: readonly Pick<ShowCue, 'source' | 'sourceId' | 'control'>[],
   items: readonly ThroughItem[],
 ): 'clips' | 'audio' | null | undefined {
-  const first = members.find((c) => !throughMisfit(c, items));
-  return first ? playsOn(items.find((i) => i.id === first.sourceId)) : undefined;
+  const places = members.filter((c) => !throughMisfit(c, items)).map((c) => playsOn(items.find((i) => i.id === c.sourceId)));
+  return places.includes(null) ? null : places[0];
 }
 
 /** What a cue is that keeps it out of a Play-through folder, in words (`a graphic`), or null. */
@@ -564,11 +565,13 @@ export function joinRefusal(
 ): string | null {
   const folder = joining ? record.folders?.find((f) => f.id === joining) : undefined;
   if (!folder || folderMode(folder) !== 'through') return null;
-  const joined = [...(record.cues ?? []).filter((c) => c.folderId === joining), ...cues];
+  // Each is held to those there before it, never to itself.
+  const there = (record.cues ?? []).filter((c) => c.folderId === joining);
   for (const cue of cues) {
     if ((live ? folderIdOf(cue, live) : cue.folderId) === joining) continue;
-    const why = throughRefusal(cue, record.playoutItems ?? [], joined);
+    const why = throughRefusal(cue, record.playoutItems ?? [], there);
     if (why) return why;
+    there.push(cue);
   }
   return null;
 }
