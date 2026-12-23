@@ -22,8 +22,8 @@ internal names.
   not replaced, and a new version that reaches your other productions names them. If a script of yours relied on saving the same graphic twice, add `--again`.
 
 - A save can carry large pictures and video. What does not fit one delivery goes to your account's
-  storage first, in parts, and an upload that was interrupted goes on where it stopped. One file may
-  be 20 MB, and your account's storage limit still counts.
+  storage first, in parts, and an upload that was interrupted goes on where it stopped. One graphic
+  still holds about 9 MB of pictures and video, and your account's storage limit still counts.
 
 - A rundown file can bring shared data along: values several graphics show, such as a score, and the
   fields that follow them. `noacg docs skill` shows the format. It comes with a new production.

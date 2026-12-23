@@ -86,6 +86,8 @@ export interface SaveOutcome {
   graphics?: SavedGraphic[];
   /** The production the same delivery made, when one was asked for - or added to (`added`). */
   production?: { id: string; name: string; url: string; added?: true };
+  /** Shared data came with the new production. */
+  sharedData?: true;
   /** With a production: how the operator takes it to air, for the player when it was named. */
   nextSteps?: OnAirSteps;
   /** The operation the delivery went under; the same command again resumes it. */
@@ -243,11 +245,14 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     }
   };
   if (!opts.plan && opts.repeat === 'add') return deliverSet(session, prepared, opts, reports);
-  const sentBefore = !opts.plan && !opts.repeat && (await knownOperation(setFingerprint(origin, found.key, docs, opts.production)));
+  const sentBefore = opts.plan || opts.repeat ? null : await knownOperation(setFingerprint(origin, found.key, docs, opts.production));
   const plan = await ask();
-  // The same set sent before is resumed, unless the production holds another version of it by now:
-  // answering "already saved" would then hide that this one is not there.
-  if (sentBefore && !(plan && 'graphics' in plan && !('ok' in plan) && plan.graphics.some((g) => g.action === 'ask' && !g.same))) return deliverSet(session, prepared, opts, reports);
+  if (sentBefore) {
+    // The same set sent before is resumed. Graphics that are there already are its own only when it
+    // landed, and "already saved" would be wrong once the production holds another version of them.
+    const there = plan && !('ok' in plan) ? plan.graphics.filter((g) => g.action === 'ask') : [];
+    if (!there.length || (there.every((g) => g.same) && (await readDelivery(origin, found.key, sentBefore).catch(() => null)))) return deliverSet(session, prepared, opts, reports);
+  }
   if (plan && 'ok' in plan) return plan;
   if (!plan) {
     // A deployment from before the plan: a plain save is what it always was, and nothing else is.
@@ -306,7 +311,11 @@ async function updateSet(session: Session, prepared: Prepared[], opts: SaveOptio
     if (!outcome.ok) return outcome;
   }
   for (const i of indexes('update')) {
-    const one = await replaceOne(session.origin, session.key, plan.graphics[i].graphicId!, prepared[i].input, prepared[i].doc, {}, session.log);
+    const send = () => replaceOne(session.origin, session.key, plan.graphics[i].graphicId!, prepared[i].input, prepared[i].doc, {}, session.log, undefined, true);
+    let one = await send();
+    // An earlier update to this same version answered, and the production has moved on since: the
+    // operation is forgotten by now, so this send writes it.
+    if (one.replayed) one = await send();
     if (!one.ok) {
       const done = [...(outcome.graphics ?? []), ...updated].map((g) => `"${g.name}"`);
       return { ...outcome, ok: false, reason: one.reason, updated, kept, error: `"${prepared[i].name}": ${one.error}${done.length ? ` Done before it: ${done.join(', ')}.` : ''} Run the same command again to finish the rest.` };
@@ -401,6 +410,7 @@ async function deliverSet({ origin, key, log }: Session, prepared: Prepared[], o
     ...(graphics.length === 1 ? { id: graphics[0].id, url: graphics[0].url, name: graphics[0].name } : {}),
     graphics,
     ...(sent.production ? { production: sent.production } : {}),
+    ...(opts.production?.bindings ? { sharedData: true as const } : {}),
     operationId,
     replayed: Boolean(sent.replayed),
     receipt: sent.receipt,
@@ -443,6 +453,8 @@ export async function replaceOne(
   reports: Pick<SaveOutcome, 'validation'>,
   log: (line: string) => void,
   delays = REPLACE_RETRY_MS,
+  /** Refused when somebody changed the design in the studio since it was delivered. */
+  unedited = false,
 ): Promise<SaveOutcome> {
   const sending = await fitted(origin, key, [doc], ([graphic]) => ({ replace: graphicId, graphic }), log);
   if ('ok' in sending) return { ...sending, ...reports };
@@ -453,7 +465,7 @@ export async function replaceOne(
   for (let attempt = 0; attempt <= delays.length; attempt += 1) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, delays[attempt - 1]));
     try {
-      const done = await patiently(() => replaceGraphic(origin, key, graphicId, sending.docs[0], operationId), log);
+      const done = await patiently(() => replaceGraphic(origin, key, graphicId, sending.docs[0], operationId, unedited), log);
       const g = done.graphic;
       // Landed: forgotten, so the same content sent later (an undo to this version) is a new
       // version, not this operation's replay. An answer to this run's own resend is this run's write.
@@ -573,11 +585,15 @@ export function describeSave(outcome: SaveOutcome): string[] {
   if (outcome.brief) lines.push(outcome.brief === 'kept' ? 'The brief was kept for review: this account allows NoaCG to use its data to improve NoaCG.' : 'The brief was not kept for review.');
   // The steps are the operator's: the save itself publishes and airs nothing.
   if (outcome.nextSteps) lines.push(...describeOnAir(outcome.nextSteps), 'The production link opens it ready to run; nothing is published or on air until the operator does that.');
+  if (outcome.sharedData) lines.push(AFTER_PUBLISH);
   // Said as it is: the save takes nothing to air, but a published production's open page puts a new
   // graphic on its outputs, ready to Take, as it does for one the operator adds by hand.
   if (production?.added) lines.push('Nothing was taken or put on air. If the production is published and open, the new cues are ready on its outputs for the operator to Take.');
   return lines;
 }
+
+/** The first publish does not carry the shared values (docs/AGENT_SAVE.md §13). */
+const AFTER_PUBLISH = 'After the first publish, press Reset to seed on the Data page once to send the shared values to the outputs.';
 
 /** What a save would do, in the order a person asks it: where, what of it, and is it on air. */
 export function describePlan(plan: DeliveryPlan): string[] {
@@ -606,7 +622,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
   lines.push(...notDone(plan));
   if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);
   if (plan.pins.length) lines.push(`${count(plan.pins.length, 'pin')}: ${plan.pins.map((p) => `"${'cue' in p ? p.cue : p.folder}"`).join(', ')}`);
-  if (plan.bound) lines.push(`Shared data fills ${count(plan.bound.fields, 'field')} on ${count(plan.bound.graphics, 'graphic')}.`);
+  if (plan.bound) lines.push(`Shared data fills ${count(plan.bound.fields, 'field')} on ${count(plan.bound.graphics, 'graphic')}.`, AFTER_PUBLISH);
   if (plan.storage) {
     const { used, limit, adds } = plan.storage;
     const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);

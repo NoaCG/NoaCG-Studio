@@ -76,6 +76,7 @@ async function world() {
       assert.equal(res.status, 201);
       return (await res.json()) as { graphics: Array<{ id: string }>; production: { id: string } };
     },
+    update: async (id: string) => replace.fetch(post('graphic-replace', FULL, { replace: id, graphic: record(NEXT_ITEM, 'v2'), unedited: true })),
     replace: async (id: string, item: string, mark: string) => assert.equal((await replace.fetch(post('graphic-replace', FULL, { replace: id, graphic: record(item, mark) }))).status, 201),
     ask: (over: { token?: string | null; item?: string; repeat?: string; production?: unknown; graphics?: unknown } = {}) =>
       plan.fetch(post('delivery-plan', over.token === undefined ? FULL : over.token, {
@@ -162,6 +163,19 @@ test('a record from before design stamps is untouched only while it still has th
   assert.equal(await action(), 'update');
   doc.updatedAt = '2027-01-01T00:00:00.000Z';
   assert.equal(await action(), 'blocked');
+});
+
+test('an update looks again before it writes, so an edit made after its plan is kept', async () => {
+  const w = await world();
+  const id = (await w.save()).graphics[0].id;
+  const entry = w.store.productions[0].body.graphics[0];
+  entry.template = { ...entry.template, css: 'p{}' };
+  const refused = await w.update(id);
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /was edited in the studio/);
+  assert.equal(w.store.graphics[0].doc.template.html, template('Strap').html);
+  entry.template = { ...entry.template, css: '' };
+  assert.equal((await w.update(id)).status, 201);
 });
 
 test('an update names the other productions it reaches, stops at an edited copy there, and needs its own permission', async () => {

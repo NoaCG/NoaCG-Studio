@@ -17,7 +17,7 @@ const show = (over = {}) => ({
   cues: [{ id: 'c1', label: 'Anna' }, { id: 'c2', label: 'Goodbye' }],
   ...over,
 });
-const plan = (over = {}) => planDelivery({ show: show(), request: { name: 'News' }, graphics: [strap, clock], records: [], ...over });
+const plan = (over = {}) => planDelivery({ show: show(), request: { name: 'News' }, graphics: [strap, clock], records: [delivered({ origin: null })], ...over });
 const actions = (p) => p.graphics.map((g) => g.action);
 
 test('a new production is planned whole: its layers, its cues in order, its folders and pins', () => {
@@ -99,6 +99,14 @@ test('shared data is counted for a new production, and named as something an exi
   const there = plan({ request });
   assert.deepEqual(there.onlyForNew, ['data']);
   assert.match(there.refused, /shared data comes with a new production/);
+});
+
+test('a copy whose library record cannot be read is asked about, and never updated', () => {
+  const asked = plan({ records: [] });
+  assert.deepEqual(actions(asked), ['ask', 'add']);
+  assert.match(asked.refused, /"Strap" is in this production already\. Say whether/);
+  assert.match(plan({ records: [], repeat: 'update' }).refused, /not in your library/);
+  assert.deepEqual(actions(plan({ records: [], repeat: 'add' })), ['add', 'add']);
 });
 
 test('the pool\'s library links are listed once each', () => {

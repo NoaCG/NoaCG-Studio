@@ -2214,6 +2214,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // `runVerb`, the sender it is handed.
   const startsFrom = useRef<JsonObject | undefined>(undefined);
   startsFrom.current = hostedSlug ? undefined : show?.data;
+  /** The seed this page holds as its live tree, until somebody changes a value. */
+  const seedTree = useRef<JsonObject | null>(null);
   const dataSession = useMemo(
     () =>
       createProductionDataSession(session, {
@@ -2221,7 +2223,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         // A production this browser has not run yet starts from its own seed, so shared values that
         // came with it (a delivery, a copy) are there without Reset. Unpublished only: published, the
         // server's tree is the authority.
-        loadLiveData: (showId) => loadLiveData(showId, startsFrom.current),
+        loadLiveData: (showId) => {
+          const tree = loadLiveData(showId, startsFrom.current);
+          seedTree.current = tree === startsFrom.current ? tree : null;
+          return tree;
+        },
+        startsFrom: (tree) => tree === seedTree.current,
         saveLiveData,
         productionDataKey,
         fetchProductionData,
@@ -3707,7 +3714,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       {
         typedAired,
         unpublished: !published,
-        readable: !published || (treeRead && !treeOptimistic),
+        readable: published ? treeRead && !treeOptimistic : liveData !== seedTree.current,
         // The values alone (`published: false`): the outputs are asked only when something moved.
         decide: (graphic, aired) =>
           typedFollowMemo.current({ typed: aired }, { declared: declaredOf(graphic), bindings: bindings?.[graphic], tree: liveData, treeRead, published: false, presence: NO_PRESENCE, showId: id }),

@@ -99,6 +99,7 @@ export function runBench(template: SpxTemplate, production = false): ValidationR
   // 1. Every asset must be a data-URL string. A Blob (or any non-string) silently serializes to "{}"
   //    through JSON, losing the font/image — so it can never be published.
   let assetBytes = 0;
+  let largest = { path: '', chars: 0 };
   for (const asset of sent.assets) {
     if (asset.audio) {
       if (!production || !isSoundAssetRef(asset.audio) || asset.data !== AUDIO_REF_PREFIX + asset.audio.hash) errors.push({ rule: 'sound-asset-reference', message: 'Private production sound references cannot be shared as community media. Export the production pack to carry its sounds.' });
@@ -113,6 +114,7 @@ export function runBench(template: SpxTemplate, production = false): ValidationR
     }
     const data: string = asset.data;
     assetBytes += data.length;
+    if (data.length > largest.chars) largest = { path: asset.path, chars: data.length };
     if (!data.startsWith('data:')) {
       warnings.push({
         rule: 'asset-unusual',
@@ -143,7 +145,7 @@ export function runBench(template: SpxTemplate, production = false): ValidationR
   if (assetBytes > MAX_ASSET_BYTES) {
     errors.push({
       rule: 'assets-too-large',
-      message: `The bundled media is ~${Math.round(assetBytes / (1024 * 1024))} MB, over the ${Math.round(MAX_ASSET_BYTES / (1024 * 1024))} MB share limit.`,
+      message: `The bundled media is ~${Math.round(assetBytes / (1024 * 1024))} MB, over the ${Math.round(MAX_ASSET_BYTES / (1024 * 1024))} MB share limit. The largest is "${largest.path}": make it smaller.`,
     });
   }
 

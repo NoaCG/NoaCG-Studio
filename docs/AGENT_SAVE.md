@@ -640,11 +640,14 @@ An update never replaces work done by hand. A delivery stamps the design it wrot
 (`origin.design`: a hash of the code and the content names of the files, `api/_lib/me/designStamp.ts`),
 and a graphic whose library record or production copy no longer matches it is `blocked`, with the
 reason. §12 writes every production of the account's that holds the graphic, so the plan names the
-others (`alsoIn`) and an edited copy in one of them blocks the update too. What a graphic that is there
+others (`alsoIn`) and an edited copy in one of them blocks the update too. The update is sent with
+`unedited: true`, and §12's door looks at the record and the copies again just before it writes, so an
+edit synced after the plan is kept too. A copy whose library record the caller cannot read, deleted
+since or a teammate's, is asked about by its name and never updated. What a graphic that is there
 does not take, its rundown rows and another layer, is said in the plan and in the result (`leftOut`).
 
-A lost answer is not a repeat: the same command resumes its operation (§10) without asking, unless the
-production holds another version of the graphic by then. `--update` never takes an earlier delivery's
+A lost answer is not a repeat: the same command resumes its operation (§10) without asking, unless it
+never landed or the production holds another version of the graphic by then. `--update` never takes an earlier delivery's
 answer for an add: a graphic taken out of the production since is added again.
 
 ### Shared data
@@ -655,7 +658,8 @@ They become the new production's seed and links (`Show.data`, `Show.bindings`,
 docs/PRODUCTION_DATA_PLAN.md). A graphic, field or path that does not exist, and a graphic that reads a
 Sheet in its own code, are refused by name before anything is written (`src/model/deliveredData.ts`).
 As folders and pins, they come with a new production only, and the request hashes as before without
-them. An unpublished production that a browser has not opened yet starts from its seed. The first
+them. An unpublished production that a browser has not opened yet starts from its seed: a Take carries the
+values, and nothing already on an output is sent them until somebody changes one. The first
 publish does not send those values: until someone changes or resets the data, a linked field on a
 published output keeps what its cue holds, as for every production made in the studio.
 
@@ -670,7 +674,8 @@ the reference the studio's own sync writes. A set that fits goes as it always di
 2. Each part is a raw body of at most 4 MB, `?file=&type=&bytes=&part=`. The part that completes a file
    puts it together, and it is stored only when its content hash is its name.
 
-No limit moved: one request 4 MB, one file 20 MB, one account what `storage_quotas` says, one team
+No limit moved: about 9 MB of files in one graphic (`noacg validate` refuses more, naming the largest,
+before anything is sent), one request 4 MB, one file 20 MB, one account what `storage_quotas` says, one team
 200 MB, and the save's own rate limits. Storage policies do not hold the service role, so the route
 measures the folder before each write and refuses when it cannot. The ceiling of the whole bucket is not
 checked here. A record may refer only to the caller's own stored files. A team production gets

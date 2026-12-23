@@ -778,7 +778,7 @@ test.describe('agent access (configured)', () => {
       const bigName = `CLI large ${tag}`;
       const bigShow = `CLI production ${tag} large`;
       expect((await noacg(['scaffold', '--type', 'lower-third', '--name', bigName, '--out', bigPkg, '--json'], env)).code).toBe(0);
-      const photo = randomBytes(4_500_000);
+      const photo = randomBytes(6_000_000);
       await mkdir(path.join(bigPkg, 'images'), { recursive: true });
       await writeFile(path.join(bigPkg, 'images', 'photo.png'), photo);
       const bigRundown = path.join(work, 'big.json');
@@ -797,8 +797,16 @@ test.describe('agent access (configured)', () => {
       expect(await libraryIds(page, bigName), 'a plan saves nothing').toEqual([]);
       const big = await noacg(bigArgs, bigEnv);
       expect(big.code, big.stderr + big.stdout).toBe(0);
-      expect(big.stderr).toMatch(/Sending a file of 4\.5 MB in 2 parts/);
+      expect(big.stderr).toMatch(/Sending a file of 6\.0 MB in 2 parts/);
       const bigOutcome = JSON.parse(big.stdout) as ProdOutcome;
+      // Several pictures that fit one by one and not together go the same way.
+      const manyPkg = pkg('Many');
+      expect((await noacg(['scaffold', '--type', 'lower-third', '--name', `CLI pictures ${tag}`, '--out', manyPkg, '--json'], env)).code).toBe(0);
+      await mkdir(path.join(manyPkg, 'images'), { recursive: true });
+      for (const n of [1, 2, 3]) await writeFile(path.join(manyPkg, 'images', `${n}.png`), randomBytes(2_000_000));
+      const many = await noacg(['save', manyPkg, '--no-bench', '--json'], bigEnv);
+      expect(many.code, many.stderr + many.stdout).toBe(0);
+      expect(many.stderr.match(/Sending a file of 2\.0 MB in one part/g)).toHaveLength(3);
       const readBig = () => page.evaluate(async (id) => {
         const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
         const sb = (await getSupabase())!;

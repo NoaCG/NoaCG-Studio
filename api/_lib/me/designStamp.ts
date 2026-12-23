@@ -9,6 +9,7 @@
 // does not match, which reads as edited: the safe side, since nothing is then replaced.
 
 import { sha256 } from '../http.js';
+import type { LibraryRecordFacts } from '../agentAccessStore.js';
 import type { DesignStamp } from '../../../src/model/graphicDoc.js';
 
 interface Design {
@@ -71,4 +72,15 @@ export function sameDesign(template: Design, stamp: DesignStamp): boolean {
 export function readDesignStamp(origin: unknown): DesignStamp | null {
   const design = (origin as { design?: unknown } | null | undefined)?.design as Partial<DesignStamp> | undefined;
   return design && typeof design.code === 'string' && Array.isArray(design.files) && design.files.every((f) => Array.isArray(f) && f.length === 3) ? (design as DesignStamp) : null;
+}
+
+/** Was this record's design changed by hand since a delivery wrote it - in the library, or in the
+ *  production's own copy (`copy`)? A record from before design stamps is untouched only while it
+ *  still carries the stamp it was made with. */
+export function editedSince(record: LibraryRecordFacts, copy: unknown): boolean {
+  if (!record.template) return true;
+  const stored = readDesignStamp(record.origin);
+  if (stored ? !sameDesign(record.template, stored) : record.createdAt !== record.updatedAt) return true;
+  const stamp = stored ?? designStamp(record.template);
+  return copy !== null && typeof copy === 'object' && !sameDesign(copy, stamp);
 }

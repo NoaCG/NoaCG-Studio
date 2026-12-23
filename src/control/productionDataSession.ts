@@ -90,6 +90,9 @@ export interface ProductionDataIo {
   /** False in a build with no backend: then no production has a key to read. */
   backendConfigured: boolean;
   loadLiveData: (productionId: string) => JsonObject;
+  /** Whether this tree is the one the production STARTS from, nobody having changed it yet: a Take
+   *  carries its values, and nothing already on an output is sent them. */
+  startsFrom?: (tree: JsonObject) => boolean;
   saveLiveData: (productionId: string, data: JsonObject) => void;
   /** The doors of control/productionDataApi.ts, as they are there. */
   productionDataKey: typeof productionDataKey;
@@ -831,6 +834,10 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // would double every write. `undefined` = the key has not resolved yet, so we do not know
       // which world we are in and must not guess: guessing "offline" airs the stale local tree.
       if (dataKey !== null) return;
+      if (io.startsFrom?.(tree)) {
+        lastResolved = resolved;
+        return;
+      }
       const changes = diffResolved(lastResolved, resolved);
       const graphics = Object.keys(changes);
       if (graphics.length === 0) return;

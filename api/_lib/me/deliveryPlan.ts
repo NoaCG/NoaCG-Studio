@@ -17,7 +17,7 @@
 
 import { apiError, json, methodGuard, readJson } from '../http.js';
 import { checkAgentDeliveriesRateLimit } from '../rateLimit.js';
-import { agentAccessConfigured, supabaseAgentAccessStore, type AgentAccessStore, type LibraryRecordFacts } from '../agentAccessStore.js';
+import { agentAccessConfigured, supabaseAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
 import { findDestination, MAX_SET_GRAPHICS, NO_EDIT_SCOPE, NO_PRODUCTION_SCOPE } from './graphicSets.js';
@@ -26,7 +26,7 @@ import { graphicLink, isUuid, productionLink } from './deliveryReceipt.js';
 import { productionRequestShape } from './packageShape.js';
 import { accountStorage, addedBytes, type AccountStorage } from './media.js';
 import { supabaseMediaStore } from './mediaStore.js';
-import { designStamp, readDesignStamp, sameDesign } from './designStamp.js';
+import { editedSince } from './designStamp.js';
 import { SHAPE_LIMITS } from './graphicShape.js';
 import { permits } from '../../../src/entitlements/permissions.js';
 import { ITEM_IDENTITY } from '../../../src/model/graphicDoc.js';
@@ -67,17 +67,6 @@ function plannedGraphics(raw: unknown): AskedGraphic[] | string {
     out.push({ name, type: g.type as TemplateType, ...(g.fields ? { fields: g.fields as string[] } : {}), ...(typeof g.item === 'string' ? { item: g.item } : {}), ...(g.ownReader === true ? { ownReader: true } : {}) });
   }
   return out;
-}
-
-/** Was this record's design changed by hand since a delivery wrote it - in the library, or in the
- *  production's own copy (`copy`)? A record from before design stamps is untouched only while it
- *  still carries the stamp it was made with. */
-function editedSince(record: LibraryRecordFacts, copy: unknown): boolean {
-  if (!record.template) return true;
-  const stored = readDesignStamp(record.origin);
-  if (stored ? !sameDesign(record.template, stored) : record.createdAt !== record.updatedAt) return true;
-  const stamp = stored ?? designStamp(record.template);
-  return copy !== null && typeof copy === 'object' && !sameDesign(copy, stamp);
 }
 
 export function createDeliveryPlanHandler(deps: GraphicsDeps = {}): { fetch(req: Request): Promise<Response> } {

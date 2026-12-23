@@ -374,8 +374,8 @@ export interface ReplaceResult {
 
 /** POST a new version of one library graphic (`noacg save ./g --replace <id>`). A deployment without
  *  the door answers 404: never read that as leave to save a copy instead. */
-export function replaceGraphic(origin: string, key: string, graphicId: string, doc: Record<string, unknown>, operationId: string): Promise<ReplaceResult> {
-  return postAsAgent(origin, key, 'graphic-replace', { replace: graphicId, graphic: doc }, operationId);
+export function replaceGraphic(origin: string, key: string, graphicId: string, doc: Record<string, unknown>, operationId: string, unedited = false): Promise<ReplaceResult> {
+  return postAsAgent(origin, key, 'graphic-replace', { replace: graphicId, graphic: doc, ...(unedited ? { unedited } : {}) }, operationId);
 }
 
 /** POST a body (JSON, or bytes as they are) to one of the agent doors under /api/me as this key,

@@ -110,7 +110,7 @@ const list = (names: string[]) => names.map((n) => `"${n}"`).join(', ');
 
 /**
  * Plan a delivery of `graphics` into `show`, or into a new production when it is null. `records` are
- * the caller's own live library records the pool links to. `team` is a team production, whose copies
+ * the caller's own live library records the pool links to, all of them. `team` is a team production, whose copies
  * a new version does not reach (the studio offers its own Update there).
  */
 export function planDelivery(input: {
@@ -129,7 +129,14 @@ export function planDelivery(input: {
       const record = input.records.find((r) => r.id === entry?.graphicId && deliveredBefore(r, g));
       return record ? [{ entry, record }] : [];
     });
-    if (!there.length) return { name: g.name, action: 'add', poolName: g.name };
+    if (!there.length) {
+      // A copy whose library record is not the caller's to read (deleted since, or a teammate's) may
+      // be an earlier delivery: asked about by its name, and never updated.
+      const copy = pool.find((entry) => entry?.name === g.name && typeof entry.graphicId === 'string' && !input.records.some((r) => r.id === entry.graphicId));
+      if (!copy) return { name: g.name, action: 'add', poolName: g.name };
+      const found = { name: g.name, same: false, poolName: g.name, ...(typeof copy.layer === 'number' ? { layer: copy.layer } : {}) };
+      return repeat === undefined ? { ...found, action: 'ask' } : { ...found, action: 'blocked', reason: `The "${g.name}" in this production is not in your library, so it cannot be updated from here.` };
+    }
     const match = there.find(({ record }) => !!g.item && record.origin?.item === g.item) ?? there[0];
     const same = !!g.item && match.record.origin?.item === g.item;
     const { edited } = match.record;
@@ -186,7 +193,7 @@ export function planDelivery(input: {
   const asked = actions.filter((a) => a.action === 'ask');
   const blocked = actions.filter((a) => a.action === 'blocked');
   if (asked.length) {
-    plan.refused = `${list(asked.map((a) => a.name))} ${asked.length === 1 ? 'is' : 'are'} in this production already from an earlier delivery${asked.every((a) => a.same && !a.edited) ? ', with the same design' : ''}. Say whether to update what is there or to add ${asked.length === 1 ? 'it' : 'them'} again as new.`;
+    plan.refused = `${list(asked.map((a) => a.name))} ${asked.length === 1 ? 'is' : 'are'} in this production already${asked.every((a) => a.graphicId) ? ' from an earlier delivery' : ''}${asked.every((a) => a.same && !a.edited) ? ', with the same design' : ''}. Say whether to update what is there or to add ${asked.length === 1 ? 'it' : 'them'} again as new.`;
   } else if (blocked.length) {
     plan.refused = blocked.map((a) => a.reason).join(' ');
   }

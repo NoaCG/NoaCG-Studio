@@ -1415,9 +1415,9 @@ test('one graphic on a deployment without the set door asks about its operation 
 /** A deployment's set door that answers a production too - or, with `old`, one from before the
  *  production destination, which reads the graphics and ignores the rest. `refuse` answers 403,
  *  `replays` answers an operation sent before as one, `slowDown` turns that many replaces away first. */
-function productionDeployment({ old = false, refuse = null, plan = null, replays = false, slowDown = 0 } = {}) {
+function productionDeployment({ old = false, refuse = null, plan = null, replays = false, slowDown = 0, landed = true } = {}) {
   const known = new Set();
-  const seen = { bodies: [], reads: [], plans: [], replaced: [] };
+  const seen = { bodies: [], reads: [], plans: [], replaced: [], replaceOps: [], unedited: [] };
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       let body = '';
@@ -1448,7 +1448,12 @@ function productionDeployment({ old = false, refuse = null, plan = null, replays
           }
           const sent = JSON.parse(body);
           seen.replaced.push(sent.replace);
-          return answer(201, { operationId: op, replayed: false, graphic: { id: sent.replace, name: sent.graphic.name, url: `https://noacg.test/app#/graphic/${sent.replace}` }, productions: [{ id: 'p1', name: 'News', url: 'https://noacg.test/app#/production/p1' }, { id: 'p2', name: 'Late show', url: 'https://noacg.test/app#/production/p2' }], dropped: [] });
+          seen.replaceOps.push(op);
+          seen.unedited.push(sent.unedited === true);
+          const replayed = replays && known.has(op);
+          known.add(op);
+          if (known.lost) return req.socket.destroy();
+          return answer(201, { operationId: op, replayed, graphic: { id: sent.replace, name: sent.graphic.name, url: `https://noacg.test/app#/graphic/${sent.replace}` }, productions: [{ id: 'p1', name: 'News', url: 'https://noacg.test/app#/production/p1' }, { id: 'p2', name: 'Late show', url: 'https://noacg.test/app#/production/p2' }], dropped: [] });
         }
         if (req.method === 'POST') {
           seen.bodies.push(JSON.parse(body));
@@ -1458,10 +1463,10 @@ function productionDeployment({ old = false, refuse = null, plan = null, replays
           return answer(201, { operationId: op, replayed, graphics, ...(made ? { production: { id: 'p1', name: 'News', url: 'https://noacg.test/app#/production/p1' } } : {}), receipt: receipt(false) });
         }
         seen.reads.push(new URL(req.url, 'http://x').searchParams.get('id'));
-        return answer(200, { receipt: receipt(true) });
+        return landed ? answer(200, { receipt: receipt(true) }) : answer(404, { error: { code: 'not_found', message: 'Not found' } });
       });
     });
-    server.listen(0, '127.0.0.1', () => resolve({ server, seen, origin: `http://127.0.0.1:${server.address().port}` }));
+    server.listen(0, '127.0.0.1', () => resolve({ server, seen, known, origin: `http://127.0.0.1:${server.address().port}` }));
   });
 }
 
@@ -1694,7 +1699,7 @@ test('a rundown file carries shared data to save, sends the field ids it is chec
   assert.throws(() => refuseSharedData(rundown, '--rundown show.json'), /a package cannot carry them/);
   const outcome = await savePackages(inputs, { bench: false, plan: true, production: { name: 'Match', ...rundown } }, fakeBridge, () => undefined);
   assert.deepEqual(d.seen.plans[0].graphics[0].fields, []);
-  assert.match(describeSave(outcome).join('\n'), /Shared data fills 1 field on 1 graphic\.\nStorage: 10\.0 of 50\.0 MB used, and this adds at most 45\.0 MB\. That does not fit/);
+  assert.match(describeSave(outcome).join('\n'), /Shared data fills 1 field on 1 graphic\.\nAfter the first publish, .*\nStorage: 10\.0 of 50\.0 MB used, and this adds at most 45\.0 MB\. That does not fit/);
   await fs.writeFile(file, JSON.stringify({ cues: [], data: [1] }));
   await assert.rejects(readRundown(file), /"data" must be an object/);
 });
@@ -1760,6 +1765,28 @@ test('save --update adds what is new, replaces what changed, leaves what is the 
   const no = await savePackages(await productionWorld(t, blocked.origin), { bench: false, repeat: 'update', production: { name: 'News' } }, fakeBridge, () => undefined);
   assert.deepEqual([no.ok, no.reason, no.error], [false, 'refused', 'Not saved: "N0" was edited in the studio since.']);
   assert.deepEqual([blocked.seen.bodies.length, blocked.seen.replaced.length], [0, 0]);
+});
+
+test('an update answered by an earlier one to the same version is sent again, and the repeat of a save that never landed asks', async (t) => {
+  const { savePackages } = await import('../dist/commands/save.js');
+  let there = false;
+  const plan = (body) => planOf(body.repeat ? { N0: { action: 'update', same: false } } : there ? { N0: { action: 'ask', same: true } } : {}, there && !body.repeat ? { refused: 'there already.' } : {})(body);
+  const d = await productionDeployment({ plan, replays: true, refuse: 'no', landed: false });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const save = (extra = {}) => savePackages([inputs[0]], { bench: false, production: { name: 'News' }, ...extra }, fakeBridge, () => undefined);
+  assert.equal((await save()).ok, false, 'refused, and kept in the journal');
+  there = true;
+  assert.equal((await save()).reason, 'already-there', 'another delivery put it there since');
+
+  // Version 2 landed and its answer was lost; the production went on to version 3 and now goes back.
+  d.known.lost = true;
+  assert.equal((await save({ repeat: 'update' })).reason, 'unverified');
+  d.known.lost = false;
+  const back = await save({ repeat: 'update' });
+  assert.equal(back.ok, true, back.error);
+  assert.equal(new Set(d.seen.replaceOps).size, 2, 'a new operation writes it');
+  assert.ok(d.seen.unedited.every(Boolean), 'an update is never written over a hand edit');
 });
 
 test('--update puts back a graphic that was taken out of the production, though the same save was sent before', async (t) => {

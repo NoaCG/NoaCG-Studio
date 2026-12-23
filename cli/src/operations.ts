@@ -86,9 +86,9 @@ export async function operationFor(fingerprint: string, now = Date.now()): Promi
   });
 }
 
-/** Whether this set was sent, or about to be, in the last day: sending it now resumes that delivery. */
-export async function knownOperation(fingerprint: string, now = Date.now()): Promise<boolean> {
-  return (await readJournal()).entries.some((e) => e.fingerprint === fingerprint && now - Date.parse(e.at) < OPERATION_REUSE_MS);
+/** The operation this set was sent under, or about to be, in the last day: sending it now resumes it. */
+export async function knownOperation(fingerprint: string, now = Date.now()): Promise<string | null> {
+  return (await readJournal()).entries.find((e) => e.fingerprint === fingerprint && now - Date.parse(e.at) < OPERATION_REUSE_MS)?.operationId ?? null;
 }
 
 /** Forget the operation a set was tied to, after the deployment refused it as a conflict, so the

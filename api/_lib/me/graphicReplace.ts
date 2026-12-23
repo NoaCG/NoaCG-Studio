@@ -22,6 +22,7 @@ import { apiError, json, methodGuard, readJson, sha256 } from '../http.js';
 import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../rateLimit.js';
 import { agentAccessConfigured, GraphicLocked, GraphicMissing, GraphicTypeChanged, SetDoorUnavailable, supabaseAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
+import { editedSince } from './designStamp.js';
 import { graphicSaveShape } from './graphicShape.js';
 import { ownFile, referencedFiles } from './media.js';
 import { supabaseMediaStore } from './mediaStore.js';
@@ -90,7 +91,7 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
             ? refused(`The graphic exceeds ${Math.round(MAX_SAVE_BODY_BYTES / 1e6)} MB - keep inline assets small (a logo, not a video).`, 413, 'too_large')
             : refused('The body must be JSON.');
         }
-        const b = (body && typeof body === 'object' ? body : {}) as { replace?: unknown; graphic?: unknown };
+        const b = (body && typeof body === 'object' ? body : {}) as { replace?: unknown; graphic?: unknown; unedited?: unknown };
         const graphicId = typeof b.replace === 'string' ? b.replace.trim().toLowerCase() : '';
         if (!isUuid(graphicId)) return refused('`replace` must be the id of the library graphic to save a new version of.');
         const shaped = graphicSaveShape(b.graphic, (data) => ownFile(data, userId) !== null);
@@ -107,6 +108,14 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
         };
         const payloadHash = replaceHash(graphicId, design);
         const store = storeOf();
+        // `noacg save --update` planned this a while ago, and may have waited since: looked at again
+        // here, so what somebody changed in the studio meanwhile is not written over.
+        if (b.unedited === true) {
+          const [[stored], holding] = await Promise.all([store.libraryRecords(userId, [graphicId], () => true), store.productionsHolding(userId, graphicId)]);
+          if (stored && holding.flatMap((p) => p.copies).concat(null).some((copy) => editedSince(stored, copy))) {
+            return apiError('invalid', `"${stored.name}" was edited in the studio since it was delivered, and this version would replace that work, so it was not written.`, 400);
+          }
+        }
         const answer = await store.replaceGraphic({
           userId: principal.userId,
           keyId: principal.keyId ?? null,

@@ -118,6 +118,19 @@ function dispatchNow(t, b) {
   t.data.dispatch(resolveBindings(tree, b), tree, t.send);
 }
 
+test('unpublished: a seed nobody has changed yet is held and never sent; a change sends that change alone', () => {
+  const seed = { home: 3, away: 2 };
+  const t = setup({ local: { 'prod-1': seed } });
+  t.io.startsFrom = (tree) => tree === seed;
+  t.data.published(null);
+  const both = { bug: { f1: 'home', f2: 'away' } };
+  dispatchNow(t, both);
+  assert.equal(t.sent.length, 0, 'what is on an output keeps its picture');
+  t.data.setLiveData({ home: 4, away: 2 });
+  dispatchNow(t, both);
+  assert.deepEqual(t.sent, [{ label: 'Data', batches: [[{ graphic: 'bug', msg: { t: 'update', data: { f1: '4' } } }]] }]);
+});
+
 test('unpublished: the local tree seeds, its changes dispatch once each, and only the changes', () => {
   const t = setup({ local: { 'prod-1': { home: 1, away: 0 } } });
   t.data.published(null);
