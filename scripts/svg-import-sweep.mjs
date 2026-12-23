@@ -752,8 +752,11 @@ function judgeLadder({ mode, name, value, rest, r, restAll, now }) {
   //    margin is a true statement about a start-anchored line and a wrong one about a centred
   //    line, which spends half of every extra unit on its other side. Asked as spill BEYOND the
   //    rest pose, because artwork legitimately overhangs its own box - a headline drawn wider
-  //    than the rule under it is a composition, and only growing that overhang is a defect.
-  const spill = (f) => Math.abs(f.offX ?? 0) + f.blockW / 2 - f.boxW / 2;
+  //    than the rule under it is a composition, and only growing that overhang is a defect. Text
+  //    inside its box spills nothing, however close to the edge it comes: a name after a time on its
+  //    row fills the row to the margin the row starts with (owner, 2026-12-23,
+  //    https://github.com/NoaCG/NoaCG-Studio/issues/3987).
+  const spill = (f) => Math.max(0, Math.abs(f.offX ?? 0) + f.blockW / 2 - f.boxW / 2);
   if (rest.boxW > 0 && spill(r) > spill(rest) + 1) {
     out.push(`spills ${(spill(r) - spill(rest)).toFixed(0)} further out of its box than the design does`);
   }
