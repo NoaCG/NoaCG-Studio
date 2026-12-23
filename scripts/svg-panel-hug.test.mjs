@@ -229,6 +229,32 @@ test('a centred title closes up from both sides and stays centred', async () => 
   assert.ok(seen[0].plate.width < 1000);
 });
 
+test('plates drawn against the side they would leave keep their width, a whole row or stack alike', async () => {
+  const plate = (n, x, y, w, h = 120) => `<rect id="p${n}" data-noacg-el="g${n}" x="${x}" y="${y}" width="${w}" height="${h}" fill="#123"/>
+    <text id="f${n}" x="${x + 30}" y="${y + h * 0.7}" font-size="36">NEWS ${n}</text>`;
+  const rail = '<rect x="1092" y="80" width="8" height="120" fill="#fc0"/>';
+  const logo = '<rect x="600" y="800" width="168" height="168" fill="#c33"/>';
+  for (const [what, art] of Object.entries({
+    'an ident in the corner': plate(0, 1100, 80, 700),
+    'one with a rail before it': rail + plate(0, 1100, 80, 700),
+    'two in a row': plate(0, 1000, 80, 400) + plate(1, 1408, 80, 392),
+    'two in a stack beside a logo': logo + plate(0, 848, 800, 900, 100) + plate(1, 848, 908, 900, 60),
+  })) {
+    const two = art.includes('id="p1"');
+    const rules = two ? [row('g0'), row('g1')] : [row('g0')];
+    const { drawn, seen } = await drive(art, rules, [two ? { f0: 'A', f1: 'A' } : { f0: 'A' }]);
+    assert.deepEqual(seen[0].p0, drawn.p0, what);
+    if (two) assert.deepEqual(seen[0].p1, drawn.p1, what);
+  }
+  // The second plate of a row that starts on the left closes up, and so does one the author capped.
+  const follows = await drive(plate(0, 120, 800, 800) + plate(1, 928, 800, 700), [row('g0'), row('g1')], [{ f1: 'A' }]);
+  assert.ok(follows.seen[0].p1.width < 300, `${follows.seen[0].p1.width}`);
+  const ticker = await drive('<rect x="120" y="940" width="1760" height="60" fill="#c33"/>' + plate(0, 120, 800, 800, 100), [row('g0')], [{ f0: 'A' }]);
+  assert.ok(ticker.seen[0].p0.width < 300, `beside a long ticker: ${ticker.seen[0].p0.width}`);
+  const capped = await drive(plate(0, 1100, 80, 700), [row('g0', 'x', { cap: 0.05 })], [{ f0: 'A' }]);
+  assert.ok(capped.seen[0].p0.width < 300, `${capped.seen[0].p0.width}`);
+});
+
 test('text painted under the smallest size is reported, and 0 turns that off', async () => {
   const art = `<rect id="box" x="120" y="800" width="300" height="40" fill="#123"/><text id="f0" x="130" y="830" font-size="30">Anna Virtanen</text>`;
   const long = [{ f0: 'Anna' }, { f0: 'Anna Maria Virtanen-Lindqvist' }];

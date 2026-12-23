@@ -961,6 +961,43 @@ function svgHugsItself(o) {
   return false;
 }
 
+/** ARE THIS PANEL AND WHAT IT IS PART OF DRAWN NEARER THE SIDE ITS EDGE MOVES ON than the other (an ident in the
+ *  top right corner)? Its mirrored margin (svgGrowCap) leaves it no room to widen that way, and closing up
+ *  would take it off that side, so it keeps its width (#3987). Asked of the whole composition, everything
+ *  drawn within a twentieth of the frame of the panel or of each other, so the plates of one row or
+ *  stack answer alike and a rail or a logo before them counts. A bar as wide as the frame joins nothing.
+ *  The author's own cap replaces the mirrored margin, and this with it. */
+function svgLeansOut(rule, dir, box) {
+  if (!dir || rule.cap != null) return false;
+  var art = document.querySelector('.__PREFIX__-art');
+  var frame = art.getBoundingClientRect();
+  var leans = function (b) { return (b.left - frame.left - (frame.right - b.right)) * dir > frame.width * 0.02; };
+  if (!leans(box)) return false;
+  var near = frame.width * 0.05;
+  var all = { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+  var left = [];
+  var drawn = art.querySelectorAll('text, image, use, path, polygon, polyline, line, ellipse, circle, ' + SVG_DRAWN_RECT);
+  for (var i = 0; i < drawn.length; i++) {
+    if (svgFitWidths[drawn[i].id] != null) continue;   // a line the operator fills: its shape speaks
+    var r = drawn[i].getBoundingClientRect();
+    if ((r.width > 0 || r.height > 0) && r.width < frame.width * 0.94) left.push(r);
+  }
+  for (var again = true; again;) {
+    again = false;
+    for (var j = left.length - 1; j >= 0; j--) {
+      var o = left[j];
+      if (o.left > all.right + near || o.right < all.left - near || o.top > all.bottom + near || o.bottom < all.top - near) continue;
+      all.left = Math.min(all.left, o.left);
+      all.right = Math.max(all.right, o.right);
+      all.top = Math.min(all.top, o.top);
+      all.bottom = Math.max(all.bottom, o.bottom);
+      left.splice(j, 1);
+      again = true;
+    }
+  }
+  return leans(all);
+}
+
 /** How far the panel's edge may come in, in screen px: never past anything else drawn in it (an icon,
  *  words that are not a field), never to a panel narrower than 1.6 of its height, never so far that
  *  what comes with the edge meets something that stays, and not at all for a cut, a turned or a
@@ -968,7 +1005,7 @@ function svgHugsItself(o) {
  *  run to give up. */
 function svgHugRoom(rule, panel, rest, box) {
   var m = panel.getScreenCTM ? panel.getScreenCTM() : null;
-  if (!m || rule.cut != null || Math.abs(m.b) > Math.abs(m.a) * 0.001 || !(m.a > 0) || svgShownThrough(panel, box)) return 0;
+  if (!m || rule.cut != null || Math.abs(m.b) > Math.abs(m.a) * 0.001 || !(m.a > 0) || svgShownThrough(panel, box) || svgLeansOut(rule, rest.dir, box)) return 0;
   var most = Math.min(box.width - 1.6 * box.height, svgStraightRun(panel) * m.a);
   // What is made shorter with the panel has a straight run of its own to give, or none.
   for (var s = 0; s < rest.followers.length; s++) {
