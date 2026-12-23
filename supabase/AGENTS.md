@@ -17,10 +17,10 @@ vendor's default privileges is a product defect, not a test-environment quirk.
 Verify with `information_schema.role_table_grants` on a LOCAL stack, never on production - the
 hosted project's answer is the one that hides the omission.
 
-**Only a CLI before 2.119.0 still gives you that local stack.** From 2.119.0 the CLI's Postgres 15
-image carries the hosted default privileges too, on Docker and on the experimental native runtime
+**Only a CLI before 2.116.0 still gives you that local stack.** From 2.116.0 the CLI's Postgres 15
+stack has the hosted default privileges too, on Docker and on the experimental native runtime
 alike, so a migration that grants nothing passes locally there. `configured-suite.yml` fails on
-such a stack rather than going quietly blind. Before raising that workflow's CLI pin past 2.118,
+such a stack rather than going quietly blind. Before raising that workflow's CLI pin past 2.115,
 revoke those default privileges before the migrations apply: start with the migrations and
 `seed.sql` held back, run `alter default privileges for role postgres in schema public revoke all
 on tables from anon, authenticated, service_role`, put the files back, then run
@@ -307,7 +307,7 @@ STARTS with `create [unique] index concurrently` or `reindex ... concurrently`. 
   ledger row while the steps before it stay applied. Drop the leftover with a plain `drop index if
   exists` before building (it takes no lock when there is nothing to drop), and prove the index
   valid before anything reads through it. `0074` is the worked example.
-- **Reset a local database with CLI 2.113.0 or later** (2.112.0 resets too, but cannot push; next bullet). `db push`, `migration up` and `start`
+- **Reset a local database with CLI 2.113.0 or later**, and before 2.116.0 to see a missing grant (2.112.0 resets too, but cannot push; next bullet). `db push`, `migration up` and `start`
   split the file on 2.111.0 already, but 2.111.0's local `supabase db reset` hands every file to its
   older Go applier as one pipeline, so from 0074 on it stops with `CREATE INDEX CONCURRENTLY cannot
   be executed within a pipeline (SQLSTATE 25001)`. On an older CLI, upgrade it or run `npx -y supabase@2.113.0 db
