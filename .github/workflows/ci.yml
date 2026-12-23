@@ -133,8 +133,8 @@ jobs:
           REUSE_SWITCH: ${{ vars.CI_REUSE_MAIN_BUILD }}
         run: node scripts/ci-build-reuse.mjs
 
-      # Node 24 (LTS) is the version the project is developed on, so npm validates the
-      # lockfile exactly the way the machine that wrote it does.
+      # Node 24 (LTS) is the version the project is developed on. Its bundled npm varies by release,
+      # so the install below uses the npm version package.json pins.
       - uses: actions/setup-node@v5
         if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.reused == 'true') }}
         with:
