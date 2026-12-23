@@ -36,14 +36,29 @@ function jpegEnds(b: Buffer): boolean {
   return false;
 }
 
+/** Whether a GIF reaches its own end marker, block by block: the marker's byte is common inside them. */
+function gifEnds(b: Buffer): boolean {
+  const colours = (flags: number) => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
+  let at = 13 + colours(b[10]);
+  while (at < b.length && b[at] !== 0x3b) {
+    if (b[at] === 0x21) at += 2;
+    else if (b[at] === 0x2c) at += 11 + colours(b[at + 9]);
+    else return false;
+    // Its data: runs of a length and that many bytes, up to an empty one.
+    while (b[at]) at += 1 + b[at];
+    at++;
+  }
+  return at < b.length;
+}
+
 /** The type of a whole picture, read off its bytes, or null. The end counts as well as the start: a
  *  file still being written begins like a picture too. */
 export function pictureType(b: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | null {
   const ascii = (from: number, to: number) => b.toString('latin1', from, to);
-  if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return b.includes('IEND', 8, 'latin1') ? 'png' : null;
+  if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return b.includes('IEND\xaeB`\x82', 8, 'latin1') ? 'png' : null;
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return jpegEnds(b) ? 'jpg' : null;
   if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return b.length >= b.readUInt32LE(4) + 8 ? 'webp' : null;
-  if (/^GIF8[79]a$/.test(ascii(0, 6))) return b.subarray(6).toString('latin1').replace(/\0+$/, '').endsWith(';') ? 'gif' : null;
+  if (/^GIF8[79]a$/.test(ascii(0, 6))) return gifEnds(b) ? 'gif' : null;
   return null;
 }
 
