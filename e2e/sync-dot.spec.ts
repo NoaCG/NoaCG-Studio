@@ -434,6 +434,11 @@ test('a failed team save goes again by itself within its backoff, one at a time,
   // Still failed meanwhile, and the reason still shown.
   await expect(chip(page)).toHaveText('Not synced');
   await expect(page.getByTestId('production-team-note')).toHaveText(/statement timeout/);
+  // A save that left on the last step may still be on its way here, with the label before this one.
+  // Once one more has failed, the next is a whole wait away and carries the last edit.
+  const failed = state.saves;
+  for (let second = 0; second < 45 && state.saves === failed; second++) await step(page, state);
+  await expect.poll(() => state.saves).toBe(failed + 1);
   await expect.poll(() => state.savesOut).toBe(0);
   state.saveTimeout = false;
   const before = state.saves;
