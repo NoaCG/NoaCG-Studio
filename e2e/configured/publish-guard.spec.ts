@@ -1020,10 +1020,10 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     await page.reload();
     await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
     await expect.poll(async () => (await server(showId)).labels.includes('Held for a press'), { timeout: 60_000, message: 'the waiting save published' }).toBe(true);
+    await expect.poll(() => seen.parts(), { message: 'published in parts' }).toBeGreaterThan(0);
     seen.stop();
     const after = await server(showId);
     expect(after.published).toBe(after.rev);
-    expect(seen.parts(), 'published in parts').toBeGreaterThan(0);
     expect(seen.whole, 'no whole write').toEqual([]);
     await expectHeadPublished(showId);
   });
@@ -1202,6 +1202,10 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
         return { seen, stop: () => ctx.off('request', on) };
       };
       const rpcs = (seen: Seen[], name: string) => seen.filter((x) => x.url.includes(`/rpc/${name}`));
+      /** Playwright can hear of a request later than this test reads the row it wrote: in 25 of 1,331
+       *  presses measured on CI machines the row was there first (#3800). So a call is waited for
+       *  before what was sent is judged. */
+      const heard = (seen: Seen[], name: string, message: string) => expect.poll(() => rpcs(seen, name).length, { message }).toBeGreaterThan(0);
 
       /** R23: what a publish in parts left is what the whole path writes for the same record: the
        *  served publication (less its stamp; since 0134 composed from the head, `output` is not
@@ -1324,6 +1328,8 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       await edit(page, showId, 'label', 'L'.repeat(2048));
       await settled('the 2 kB cue edit');
       await caught();
+      await heard(pageSeen.seen, 'documents_show_patch', 'the save went as a patch');
+      await heard(pageSeen.seen, 'control_publish_parts', 'the publish went in parts');
       pageSeen.stop();
       outSeen.stop();
       const each = await Promise.all(pageSeen.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, url: x.url, bytes: await x.bytes })));
@@ -1335,8 +1341,6 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       const bytes = each.filter((x) => !polls.test(x.what) && !shaped.test(x.url)).reduce((a, b) => a + b.bytes, 0);
       test.info().annotations.push({ type: 'cue-edit-bytes', description: `${bytes} over ${each.length} requests: ${each.sort((a, b) => b.bytes - a.bytes).slice(0, 12).map((x) => `${x.what} ${x.bytes}`).join('; ')}` });
       console.log('cue-edit-bytes', bytes, JSON.stringify(each.slice(0, 20)));
-      expect(rpcs(pageSeen.seen, 'documents_show_patch').length, 'the save went as a patch').toBeGreaterThan(0);
-      expect(rpcs(pageSeen.seen, 'control_publish_parts').length, 'the publish went in parts').toBeGreaterThan(0);
       expect(bytes, 'a 2 kB cue edit, save and publish together').toBeLessThan(20_000);
       expect(rpcs(outSeen.seen, 'control_output_head').length).toBeGreaterThan(0);
       await sameAsWhole('the cue edit');
@@ -1374,6 +1378,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       const coldSeen = watch(page.context());
       await edit(page, showId, 'label', 'Cold, in parts');
       await settled('the first edit after a cold reload');
+      await heard(coldSeen.seen, 'control_publish_parts', 'the first edit after a cold reload went in parts');
       coldSeen.stop();
       expect(await storedBoxes(), 'in parts: every stored box kept').toEqual(boxesBefore);
       const cuesSent = rpcs(coldSeen.seen, 'control_publish_parts').flatMap((x) => ((JSON.parse(x.body) as { p_head?: { ops?: { m: string; put?: unknown[] }[] } }).p_head?.ops ?? []).filter((o) => o.m === 'cues').map((o) => o.put?.length ?? -1));
@@ -1482,6 +1487,8 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
         await commitDurableWrites();
       }, { id: showId, gid: graphicId });
       await settled('the design update');
+      await heard(update.seen, 'documents_show_patch', 'the design update was saved as a patch');
+      await heard(update.seen, 'control_publish_parts', 'the design update went in parts');
       update.stop();
       const sentParts = rpcs(update.seen, 'control_publish_parts').map((x) => (JSON.parse(x.body) as { p_parts: unknown[] }).p_parts.length);
       expect(sentParts, 'one graphic sent').toEqual([1]);
@@ -1532,33 +1539,15 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       const oldServed = await served(showId);
       expect(oldServed?.ver?.n, 'the old page\'s write is served').toBe(stale.ver.n);
       expect(JSON.stringify(oldServed?.graphics), 'a stale head is not served').toContain(marker);
-      // The Publish press, automatic updates off, goes in parts too (R21). It writes whole, with no
-      // word on the page, when the switch read or a read before the parts call fails, so a failure
-      // here names what the page was answered from the reload on (#3800; the first attempt keeps no trace).
-      const answers: string[] = [];
-      const onResponse = (r: import('@playwright/test').Response) => {
-        const path = r.url().replace(/^https?:\/\/[^/]+/, '').slice(0, 160);
-        if (path.includes('/rpc/partial_writes_state')) void r.text().catch(() => 'no body').then((body) => answers.push(`${r.status()} ${path} ${body.slice(0, 160)}`));
-        else if (r.status() >= 400) answers.push(`${r.status()} ${path}`);
-      };
-      const onFailed = (r: import('@playwright/test').Request) => answers.push(`${r.failure()?.errorText} ${r.url().slice(0, 160)}`);
-      const onConsole = (m: import('@playwright/test').ConsoleMessage) => {
-        if (m.text().includes('went whole')) answers.push(m.text());
-      };
-      page.on('response', onResponse);
-      page.on('requestfailed', onFailed);
-      page.on('console', onConsole);
+      // The Publish press, automatic updates off, goes in parts too (R21).
       await page.reload();
       await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
       const press = watch(page.context());
       await edit(page, showId, 'label', 'Pressed');
       await pressPublishChanges(page);
       await expect.poll(async () => (await server(showId)).labels.includes('Pressed'), { timeout: 60_000 }).toBe(true);
+      await heard(press.seen, 'control_publish_parts', 'the press went in parts');
       press.stop();
-      page.off('response', onResponse);
-      page.off('requestfailed', onFailed);
-      page.off('console', onConsole);
-      expect(rpcs(press.seen, 'control_publish_parts').length, `the press went in parts; answered: ${answers.join(' | ')}`).toBeGreaterThan(0);
       // The press path's bytes, reported beside AC-5 (coordinator, #2361): this press follows a reload
       // and a stale head, so it reads the stored stamp.
       const pressEach = await Promise.all(press.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, bytes: await x.bytes })));
@@ -1608,9 +1597,9 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
         await publishControlShow(loadShows().find((x) => x.id === id)!);
       }, showId);
       await expect.poll(async () => (await server(showId)).labels.includes('Team two'), { timeout: 30_000, message: 'the team edit published' }).toBe(true);
+      await heard(teamSaves.seen, 'team_production_patch', 'a team save went as a patch');
+      await heard(teamSaves.seen, 'control_publish_parts', 'a team publish went in parts');
       teamSaves.stop();
-      expect(rpcs(teamSaves.seen, 'team_production_patch').length, 'a team save went as a patch').toBeGreaterThan(0);
-      expect(rpcs(teamSaves.seen, 'control_publish_parts').length, 'a team publish went in parts').toBeGreaterThan(0);
       const teamEach = await Promise.all(teamSaves.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, bytes: await x.bytes })));
       const teamBytes = teamEach.filter((x) => !/\/rpc\/audience_list$/.test(x.what)).reduce((a, b) => a + b.bytes, 0);
       test.info().annotations.push({ type: 'team-edits-bytes', description: `${teamBytes} over ${teamEach.length} requests for two team edits, every team read counted (reported, not judged)` });
