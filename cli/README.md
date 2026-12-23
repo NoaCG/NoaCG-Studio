@@ -105,7 +105,7 @@ npx @noacg/cli save ./football-scoreboard
 | Command | What it does |
 |---|---|
 | `doctor` | Which browser and which NoaCG deployment (`NOACG_URL`) this tool will use, the bridge version it found, and whether a key is held - plus a line for each folder copy of the skill a session started here loads, one for an installed plugin whose skill is behind this CLI, and one for a CLI behind npm's `latest`. Both silent when there is nothing to update. |
-| `types` | The graphic types the deployment knows: fields, operator events, designs, neutral scaffold. |
+| `types` | The graphic types the deployment knows: fields, operator events, designs, neutral scaffold. `types <id> --sheet designs.jpg` draws one type's designs side by side. |
 | `fonts` | The faces NoaCG ships with every graphic: the id `--font` takes, weights, and whether the digits hold one width. |
 | `fonts add "<family>" <dir>` | A Google font into the package: the files under `fonts/`, its licence beside them and in the stylesheet, and its `@font-face` rules. A family whose open licence cannot be checked is refused, with nothing written. |
 | `scaffold --type <id> [--design <id>\|neutral] [--name N] [--set key=value]... --out <dir>` | A complete, valid package from a type: a catalog chassis or the NEUTRAL scaffold (fields, machine, controls and runtime on a plain spine). |

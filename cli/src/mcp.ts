@@ -35,7 +35,7 @@ import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } from './commands/validate.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, parseArgs, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
-import { describeSequence, describeShotFailure, describeUnreached, mimeTypeOf, parseDuration, resolveBackground, shoot, shootEvents, shootValidateFrames, type ArgNames, type Thumbnail, type ValidateFrames } from './screenshot.js';
+import { describeSequence, describeShotFailure, describeUnreached, mimeTypeOf, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootValidateFrames, type ArgNames, type Thumbnail, type ValidateFrames } from './screenshot.js';
 import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspace.js';
 
 /** The verbs the tool speaks - the authoring verbs of the terminal, in the order the loop uses
@@ -62,7 +62,7 @@ const ARGUMENTS = {
   zone: arg(z.string()),
   bench: arg(z.boolean(), 'runtime bench (default true)'),
   houseContract: arg(z.boolean(), 'editability errors (default true)'),
-  screenshots: arg(z.boolean(), 'off/onair/stress + each state, as images'),
+  screenshots: arg(z.boolean(), 'designs | off/onair/stress + states'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
   data: arg(z.record(z.string(), z.string()), 'field values'),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
@@ -83,7 +83,7 @@ type ArgName = keyof typeof ARGUMENTS;
 
 /** Which verb reads which argument - the one source for the descriptions and the refusals. */
 const READS: Record<McpCommand, readonly ArgName[]> = {
-  types: ['type'],
+  types: ['type', 'screenshots'],
   scaffold: ['out', 'type', 'design', 'fields', 'name', 'values', 'palette', 'font', 'zone'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
@@ -181,11 +181,15 @@ function refuseUnreadArgs(input: Input): void {
 }
 
 async function types(input: Input): Promise<Result> {
+  if (input.type === undefined && input.screenshots) throw new UsageError('noacg types takes "screenshots" only with "type": they show one type\'s designs.');
   const b = await bridge();
   const all = await b.types();
   if (input.type === undefined) return { content: text(JSON.stringify(all, null, 2)) };
   // One type (#3201): the whole list is over 30 KB.
-  return { content: text(JSON.stringify(findType(all, input.type), null, 2)) };
+  const type = findType(all, input.type);
+  const content = text(JSON.stringify(type, null, 2));
+  if (input.screenshots) content.push(image(await shootDesigns(b, type)));
+  return { content };
 }
 
 async function scaffold(input: Input): Promise<Result> {
