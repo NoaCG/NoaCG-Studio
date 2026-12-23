@@ -153,7 +153,7 @@ export function RendererRows({
  *  the source, and the walk-through's tick. The longer account sits in the row's tooltip. Each
  *  copies its own link, and the Live dock's link and the multiview's have rows under them
  *  (obs-scene-operations AC-10). */
-export function ObsSceneRows({ rows, onDismiss, copied, onCopy, onCopyDock, multiview, onCopyMultiview }: {
+export function ObsSceneRows({ rows, onDismiss, copied, onCopy, onCopyDock, multiview, operate, onCopyMultiview }: {
   rows: readonly SceneRow[];
   onDismiss: (row: SceneRow) => void;
   /** What was copied last (`scene:<id>`, `dock`). */
@@ -163,6 +163,8 @@ export function ObsSceneRows({ rows, onDismiss, copied, onCopy, onCopyDock, mult
   onCopyDock: () => void;
   /** The multiview tab's address, opened from its row. */
   multiview: string;
+  /** Operate's address. */
+  operate: string;
   onCopyMultiview: () => void;
 }) {
   if (rows.length === 0) {
@@ -218,11 +220,14 @@ export function ObsSceneRows({ rows, onDismiss, copied, onCopy, onCopyDock, mult
       <div className="pd-pp-row pd-pp-row--quiet" data-testid="obs-multiview-row">
         <Dot tone="idle" />
         <span className="pd-pp-name">Multiview</span>
+        <a className="pd-pp-link" href={operate} target="_blank" rel="noopener" title="Every scene with Take and Out, in a tab of its own" data-testid="obs-operate-open">
+          Operate
+        </a>
         <a className="pd-pp-link" href={multiview} target="_blank" rel="noopener" title="Every scene in a tab of its own, view only" data-testid="obs-multiview-open">
-          Open
+          Watch
         </a>
         <button type="button" className="pd-pp-link" onClick={onCopyMultiview} data-testid="obs-multiview-copy">
-          {copied === 'multiview' ? 'Copied' : 'Copy'}
+          {copied === 'multiview' ? 'Copied' : 'Copy Watch link'}
         </button>
       </div>
     </>

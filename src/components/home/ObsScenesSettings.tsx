@@ -30,6 +30,11 @@ export function multiviewLink(showId: string, location: Pick<Location, 'origin' 
   return `${location.origin}${location.pathname}${routeHash({ view: 'multiview', id: showId })}`;
 }
 
+/** Operate's address: running the show from its scenes, for anyone who can open the production. */
+export function operateLink(showId: string, location: Pick<Location, 'origin' | 'pathname'> = window.location): string {
+  return `${location.origin}${location.pathname}${routeHash({ view: 'operate', id: showId })}`;
+}
+
 /**
  * PLAYOUT SETTINGS' OBS SCENES SECTION (obs-scenes OS3 M7), shown while the switch is on: each scene
  * with its graphics and its own link, Copy per link, Copy all links, and the guide. A copy goes

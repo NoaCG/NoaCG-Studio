@@ -11,7 +11,8 @@
 // Publish press (#3389), and so does a published graphic put into it from outside any scene (#3528) or
 // ticked "Also in" a second published scene (#3671). The offline half (modes, cards, selection) is
 // e2e/playout-folders.spec.ts; the panel's and settings' link is e2e/publish-output-setup.spec.ts.
-// covers: src/components/home/usePublishedMoved.ts, src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx, src/control/additivePublish.ts, src/control/publishNewGraphics.ts, src/components/home/usePublishNewGraphics.ts, src/output/main.ts
+// The second test is Operate (`#/operate/<id>`) beside the production page: two operators, one air.
+// covers: src/components/home/Operate.tsx, src/control/operate.ts, src/components/home/usePublishedMoved.ts, src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx, src/control/additivePublish.ts, src/control/publishNewGraphics.ts, src/components/home/usePublishNewGraphics.ts, src/output/main.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
@@ -371,4 +372,108 @@ test('the multiview draws the published scene, and its tab follows air and sends
     await expect(mate.getByTestId('multiview')).toHaveCount(0);
     await mateCtx.close();
   }
+});
+
+test('Operate beside the production page: Take and Out from the scenes reach both, an Out pressed as another cue went on air is not sent, and it publishes and claims nothing', async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const id = await openProductionWithCurrent(page, `Operate ${Date.now()}`);
+  await addCatalogGraphic(page, id, 'Underline');
+  // Desk holds two cues of Hairline, Game holds Underline.
+  const { desk, game, first, other } = await page.evaluate(async (key) => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const cues = () => S.loadShows().find((s) => s.id === key)!.cues!;
+    const first = cues()[0];
+    const under = cues()[1];
+    const added = S.addShowCue(key, first.sourceId, { label: 'Second name' });
+    const second = cues().find((c) => c.id === added.cueId);
+    if (!second) throw new Error(added.error ?? 'no cue');
+    const scene = (ids: string[], name: string) => {
+      const made = S.addFolderFromSelection(key, ids, name);
+      if (!made.folderId) throw new Error(made.error ?? 'no folder');
+      const marked = S.setFolderObsScene(key, made.folderId, true);
+      if (marked.error) throw new Error(marked.error);
+      return made.folderId;
+    };
+    const desk = scene([first.id, second.id], 'Desk');
+    const game = scene([under.id], 'Game');
+    S.setShowObsScenes(key, true);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+    return { desk, game, first: first.id, other: second.id };
+  }, id);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 60_000 });
+  await publishProduction(page);
+  await shutStatusPanel(page);
+  const op = (scene: string) => page.getByTestId('multiview').locator(`[data-testid="mv-card"][data-card="${scene}"]`);
+  await expect(op(desk).getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 60_000 });
+  await expect(op(game).getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 60_000 });
+
+  const tab = await context.newPage();
+  const said = writesOf(tab);
+  await tab.goto(`/app#/operate/${encodeURIComponent(id)}`);
+  const operate = tab.getByTestId('operate');
+  await expect(operate).toBeVisible({ timeout: 60_000 });
+  const card = (scene: string) => operate.locator(`[data-testid="mv-card"][data-card="${scene}"]`);
+  await expect(card(desk).getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 30_000 });
+  await expect(operate.getByTestId('operate-connection')).toHaveCount(0, { timeout: 30_000 });
+
+  // Out under Desk's picture: Desk goes off on both pages, Game stays on both.
+  // Desk is then not ready, and saying so makes its card no taller, so no Out below it moves.
+  const tall = (await card(desk).boundingBox())!.height;
+  await card(desk).getByTestId('mv-out').click();
+  await expect(card(desk).getByTestId('mv-on')).toHaveText('Nothing on', { timeout: 15_000 });
+  await expect(op(desk).getByTestId('mv-on')).toHaveText('Nothing on', { timeout: 15_000 });
+  await expect(card(desk).getByTestId('mv-row')).toHaveAttribute('data-state', 'idle');
+  await expect(op(game).getByTestId('mv-on')).toHaveText('1 of 1 on');
+  await expect(card(desk).getByTestId('mv-words')).toContainText('Not ready');
+  expect((await card(desk).boundingBox())!.height).toBe(tall);
+
+  // Desk's cues beside the pictures: a click previews one, and Take puts it on for both.
+  await card(desk).getByTestId('mv-select').click();
+  const beside = operate.getByTestId('operate-cues');
+  await expect(beside.getByTestId('dock-cue')).toHaveCount(3);
+  const row = (cueId: string) => beside.locator(`[data-testid="dock-cue"][data-cue="${cueId}"]`);
+  await row(other).getByTestId('dock-cue-select').click();
+  await expect(operate.getByTestId('preview-what')).toHaveText('Second name');
+  await expect(op(desk).getByTestId('mv-on')).toHaveText('Nothing on');
+  await row(first).getByTestId('dock-take').click();
+  await expect(op(desk).getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 15_000 });
+  await expect(card(desk).getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 15_000 });
+
+  // Out held down here while the production page takes the other cue of that graphic: letting go
+  // takes nothing off, and says why.
+  const out = (await card(desk).getByTestId('mv-out').boundingBox())!;
+  await tab.mouse.move(out.x + out.width / 2, out.y + out.height / 2);
+  await tab.mouse.down();
+  await page.getByTestId('cue-list').locator('.pd-cue', { hasText: 'Second name' }).getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await expect(row(other)).toHaveAttribute('data-on', 'true', { timeout: 15_000 });
+  await tab.mouse.up();
+  await expect(operate.getByTestId('production-note')).toContainText('Out was not sent: Second name went on air as you pressed.');
+  await tab.waitForTimeout(2_000);
+  await expect(op(desk).getByTestId('mv-on')).toHaveText('1 of 1 on');
+  // A press made on what is there goes.
+  await card(desk).getByTestId('mv-out').click();
+  await expect(op(desk).getByTestId('mv-on')).toHaveText('Nothing on', { timeout: 15_000 });
+
+  // A field connected on the production page reaches Operate's copy of the record, and Operate writes
+  // nothing to the published production for it.
+  await page.evaluate(async (key) => {
+    (await __noacgImport('/src/model/shows.ts')).setFieldBinding(key, 'Hairline', 'f0', 'guest.name');
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, id);
+  await expect
+    .poll(() => tab.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.bindings?.Hairline?.f0, id), { timeout: 30_000 })
+    .toBe('guest.name');
+  await tab.waitForTimeout(3_000);
+  // Only commands left this page: no publish, and no claim on the panels and Stream Decks.
+  expect(said.filter((w) => /control_send/.test(w)).length, 'the recorder saw its commands').toBeGreaterThan(0);
+  expect(said.filter((w) => /panel_relay|documents_show|\/api\/publish|control_shows/.test(w)), said.join(', ')).toEqual([]);
+  await tab.close();
 });
