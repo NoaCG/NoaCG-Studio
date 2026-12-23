@@ -138,6 +138,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    operator steps through is a number. **With an authored machine this is the remaining gate,
    and it is the one with a human in it**: SHOW the user the buttons - "these
    are your buttons" - so a person confirms the operator surface before it is saved.
+   **A request with several parts** (more than one graphic, live actions, a list of wishes): check
+   it part by part before you deliver, in at most two repair rounds, as `references/self-check.md` says.
 5. **Deliver.** When every requested graphic is validated and inspected, save them ALL in ONE
    command: `noacg save ./opener ./name-strap ./scorebug`. It validates each once more, refuses
    the whole set on one error, and puts every graphic in the user's NoaCG library in one
@@ -161,7 +163,9 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
 
 When the user asks for a SET - "graphics for my esports night", "a news package", "everything a
 fight show needs" - make each graphic with the loop above (steps 1-4, one package folder each,
-one shared look), then deliver them all with ONE `noacg save` (step 5).
+one shared look), then deliver them all with ONE `noacg save` (step 5). When the user watches,
+`noacg preview ./opener ./name-strap ./scorebug` shows the set on one page, side by side or in
+layers, back to front (`references/preview.md`).
 
 **Into a production the user already has**, when they name it (or it is the one open): add the
 graphics to it in the same save. Each becomes one new cue at the end of its rundown, Off;
@@ -437,6 +441,8 @@ does not apply to a fixed broadcast frame.
   the control layer reads; the OGraf contract (`schema`, `customActions`, `stepCount`).
 - `references/preview.md` - the live preview: showing it to the user, reading what they clicked
   or tuned (`noacg preview status`), and which values to give them as sliders.
+- `references/self-check.md` - checking what was asked, part by part, in at most two repair rounds;
+  and a fresh reviewer, only when the user or your host asks for an independent check.
 - `references/hand-in.md` - handing in a record when the host saves, not you: the coverage, a
   verdict for every frame, `noacg record --review`.
 - `references/critique.md`, `references/design-notes.md` and `references/share.md` - the three

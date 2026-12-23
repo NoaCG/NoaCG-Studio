@@ -160,7 +160,7 @@ function frameClient(pageOrigin: string): void {
    *  selected going away). Only such a report changes the preview's one selection; the others
    *  say how things look, and a second page of the same preview must not undo a click with them. */
   let acted = false;
-  const report = () => {
+  const report = (clicked = false) => {
     if (!paired) return;
     if (selected && !selected.isConnected) {
       selected = null;
@@ -170,7 +170,7 @@ function frameClient(pageOrigin: string): void {
     const key = JSON.stringify(seen);
     if (key === last && !acted) return;
     last = key;
-    toPage({ seen, acted });
+    toPage({ seen, acted, clicked });
     acted = false;
   };
 
@@ -182,7 +182,7 @@ function frameClient(pageOrigin: string): void {
       selected = !el || el === root || el === document.body || el === selected ? null : el;
       acted = true;
       draw();
-      report();
+      report(true);
     },
     true,
   );

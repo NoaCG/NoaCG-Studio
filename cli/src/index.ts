@@ -74,14 +74,15 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  A frame after EVERY op, all from one Take: presses.jpg shows them
                                  side by side, and the text says what each press moved, that it was
                                  refused, and which of the graphic's actions were not pressed.
-  preview <dir> [--open] [--port N] [--foreground]
+  preview <dir>... [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;
+                                 Several folders share one page, side by side or stacked back to front.
                                  --open also opens it in your browser. It needs no account and no
                                  network. Its Tune tab writes colours, sizes and speed to the files.
-  preview status <dir>           What the person did on that page: the element they clicked, the
+  preview status <dir>...        What the person did on that page: the element they clicked, the
                                  values they tuned since the last status, field values, on air or not.
-  preview stop <dir>             Stop it. It also stops by itself after 30 minutes with no page open.
+  preview stop <dir>...          Stop it. It also stops by itself after 30 minutes with no page open.
   coverage <dir|zip> --out <dir> [--stress <values.json>] [--frames]
                                  The frames to look at before handing in: each value set on dark
                                  and light grounds; the Take, every event and step, an update, Out
@@ -108,7 +109,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  or {"folder": name}]} to hand the operator folders and pins as well.
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
                                  its first row naming the graphic's fields by their labels.
-  docs [skill|contract|package|validator|control|preview|setup|critique|hand-in|share|design-notes]
+  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|design-notes]
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.

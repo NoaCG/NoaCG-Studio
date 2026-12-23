@@ -420,7 +420,13 @@ deploys stay continuous; nothing is batched, frozen or held for the window.
   in the last 15 minutes holds the files for everyone, since a migration applies to the whole
   database, and the next window tries again. The window counts at the moment `db:push` reads it,
   whatever started the run (the window's own retry, a landing, a scheduled tick).
-- **Outside the window** the rule is the one above, unchanged (`QUIET_WINDOW_SQL`).
+- **Outside the window** the rule is the one above (`QUIET_WINDOW_SQL`), with one exception (owner
+  decision of 2026-12-23): a graphic or cue left on, or a missing command head, does not hold
+  while every output of the production reports from OBS that it is hidden and that OBS is neither
+  streaming nor recording. An output that does not report all of that holds as before, and so does a
+  command, or an output's own report, in the last 10 minutes. The exception starts once 0170 is
+  applied: before it, an output that reports nothing could go unseen beside a hidden one.
+  The virtual camera is reported as streaming, so it holds too; NDI and SDI are not reported.
 - **Skip.** The owner's private Live dashboard has one line that shows the next window and the
   files it would apply, with a "Skip" button. It writes the window's Helsinki date to the
   `system_settings` row `update_window_skip`; a window whose date matches, or a skip row that
@@ -443,8 +449,8 @@ Acceptance criteria (W-1 to W-5 run in `scripts/db-push.test.mjs` and `api/_lib/
   and with no command for 15 minutes, does not hold a live-path file.
 - **W-2.** Inside the window, a production with an operator command in the last 15 minutes holds
   it; a renderer report or a data feed row alone does not count as a command.
-- **W-3.** Outside the window, the quiet window is read with the same query and decides the same
-  way as before.
+- **W-3.** Outside the window, the quiet window is read with `QUIET_WINDOW_SQL`: a production with a
+  graphic on holds, unless every one of its outputs reports hidden, not streaming and not recording.
 - **W-4.** With the skip row set to the window's date, or unreadable, the window uses the outside
   rule.
 - **W-5.** The window follows the time zone: 02:45 UTC on a winter day and 01:45 UTC on a summer
