@@ -97,6 +97,21 @@ test('OBS answers getStatus: streaming and recording are reported, and flip with
   assert.deepEqual(await watch.read(), { streaming: true, recording: false, active: null, visible: true });
 });
 
+test('OBS\'s virtual camera is reported as streaming, and only while it runs', async () => {
+  let status = { streaming: false, recording: false, virtualcam: true };
+  const watch = watchHost(obsWindow((cb) => cb(status)), noTimer);
+  assert.deepEqual(await watch.read(), { streaming: true, recording: false, active: null, visible: true });
+  status = { recording: false, virtualcam: true };
+  assert.equal((await watch.read()).streaming, true);
+  status = { streaming: false, recording: false, virtualcam: false };
+  assert.equal((await watch.read()).streaming, false);
+  // An OBS too old to have one, and one that answers nonsense: streaming's own answer stands.
+  status = { streaming: false, recording: false };
+  assert.equal((await watch.read()).streaming, false);
+  status = { recording: false, virtualcam: 'yes' };
+  assert.equal((await watch.read()).streaming, null);
+});
+
 test('OBS says whether the source is active and visible through its events', async () => {
   const win = obsWindow((cb) => cb({ streaming: true, recording: false }));
   const watch = watchHost(win, noTimer);

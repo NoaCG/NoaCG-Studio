@@ -8,6 +8,9 @@
 //                       by a user agent that says so or by `&name=vMix` on the output URL.
 //   streaming, recording   what OBS answers `getStatus` (obs-browser; needs the source's page
 //                          permission at "Read access to OBS status information", its default).
+//                          The virtual camera counts as streaming: it takes the picture out of OBS
+//                          too, and a push reads `streaming: false` as "nobody watches"
+//                          (QUIET_WINDOW_SQL, scripts/db-push.mjs).
 //   active, visible     OBS's `obsSourceActiveChanged` and `obsSourceVisibleChanged` events. OBS sends
 //                       none for the state a page loads in (docs/OBS_ON_A_REAL_HOST.md section 3), so
 //                       before the first one visible is the document's own visibility, and active is
@@ -150,6 +153,7 @@ export function outputProgram(
 interface ObsStatus {
   streaming?: unknown;
   recording?: unknown;
+  virtualcam?: unknown;
 }
 interface ObsStudio {
   getStatus?: (answer: (status: ObsStatus | null | undefined) => void) => void;
@@ -241,7 +245,8 @@ export function watchHost(
         setTimer(OBS_ANSWER_MS, () => settle(none));
         obs.getStatus((answer) => {
           settle({
-            streaming: answer && typeof answer.streaming === 'boolean' ? answer.streaming : null,
+            streaming: answer && answer.virtualcam === true ? true
+              : answer && typeof answer.streaming === 'boolean' ? answer.streaming : null,
             recording: answer && typeof answer.recording === 'boolean' ? answer.recording : null,
           });
         });
