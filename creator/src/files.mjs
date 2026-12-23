@@ -2,8 +2,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** Every file under a folder with its bytes. A link is its target's name, never followed. */
-export function snapshot(root) {
+/** Every file under a folder with its bytes. A link is its target's name, never followed. An agent
+ *  may be writing at this moment, and Windows then refuses for a while, so it tries again. */
+export function snapshot(root, tries = 5) {
+  try {
+    return read(root);
+  } catch (error) {
+    if (tries <= 1) throw error;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    return snapshot(root, tries - 1);
+  }
+}
+
+function read(root) {
   const files = new Map();
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

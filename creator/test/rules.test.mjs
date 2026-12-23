@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { AGENTS, agentEnv, findAgent, fits, startable } from '../src/agents.mjs';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, startable } from '../src/agents.mjs';
 import { onlyLabel } from '../src/files.mjs';
 import { decide, insideProject } from '../src/policy.mjs';
 
@@ -34,6 +34,7 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     codex({ command: 'scaffold', out: path.join(project, 'x') }),
     claude({ command: 'validate', path: 'x', background: 'checker' }),
     claude({ command: 'docs', topic: 'skill' }),
+    { ...claude({ command: 'docs', topic: 'skill' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
     { kind: 'other', name: 'noacg__noacg', rawInput: { command: 'inspect', path: 'x' } },
   ];
   const asked = [
@@ -47,8 +48,8 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     {},
     codex({ command: 'scaffold', out: elsewhere }),
     codex({ command: 'save', path: 'x' }),
-    codex({ command: 'pack', paths: ['x', elsewhere] }),
-    codex({ command: 'pack', paths: ['x'], share: {} }),
+    codex({ command: 'pack', paths: ['x'], out: 'x.noacgpack.json' }),
+    { kind: 'search', rawInput: { path: '.', pattern: '../../**' } },
     codex({ command: 'screenshot', path: 'x', background: path.join(elsewhere, 'a.png') }),
     codex({ command: 'something-new' }),
     { rawInput: { server: 'other', tool: 'noacg', arguments: { command: 'docs' } } },
@@ -71,9 +72,23 @@ test('only the label may differ', () => {
 });
 
 test('paid keys and other servers never reach an agent', () => {
-  const { env, removed } = agentEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'a', openai_api_key: 'b', OPENAI_BASE_URL: 'c', CLAUDE_CODE_USE_BEDROCK: '1', GEMINI_API_KEY: 'd', NODE_OPTIONS: 'e', CODEX_HOME: '/c' });
+  const { env, removed } = agentEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'a', openai_api_key: 'b', OPENAI_BASE_URL: 'c', CLAUDE_CODE_USE_BEDROCK: '1', GEMINI_API_KEY: 'd', NOACG_AGENT_KEY: 'f', NODE_OPTIONS: 'e', CODEX_HOME: '/c' });
   assert.deepEqual(env, { PATH: '/bin', CODEX_HOME: '/c' });
   assert.deepEqual(removed, ['ANTHROPIC_API_KEY', 'openai_api_key', 'OPENAI_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'GEMINI_API_KEY']);
+});
+
+test('Codex gets protection on Windows only where the person chose none', () => {
+  const at = (name, text) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir);
+    if (text !== undefined) fs.writeFileSync(path.join(dir, 'config.toml'), text);
+    return codexProtection({ CODEX_HOME: dir }, { windows: true });
+  };
+  assert.deepEqual(at('none'), { windows: { sandbox: 'unelevated' } });
+  assert.deepEqual(at('other', 'model = "x"\nsandbox_mode = "read-only"\n'), { windows: { sandbox: 'unelevated' } });
+  assert.equal(at('chosen', '[windows]\r\nsandbox = "elevated"\r\n'), null);
+  assert.equal(at('mxc', '[features]\nprefer_mxc = true\n'), null);
+  assert.equal(codexProtection({}, { windows: false }), null);
 });
 
 test('versions', () => {

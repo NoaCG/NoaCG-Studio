@@ -15,9 +15,10 @@ function next(message, n, project, all) {
   if (message.startsWith('Make')) {
     return [
       { noacg: { command: 'scaffold', fields: 'Name:text=Ada Lindqvist,Role:text=Science editor,Label:text=STUDIO NEWS', name: 'School News', out: dir } },
-      { noacg: { command: 'screenshot', path: dir } },
       { read: css },
       { edit: css, change: () => [[firstRule(), `${firstRule()}\n.trial-note { letter-spacing: 0.02em; }`]] },
+      { noacg: { command: 'screenshot', path: dir } },
+      { edit: css, change: () => [['.trial-note { letter-spacing: 0.02em; }', '.trial-note { letter-spacing: 0.04em; }']] },
       { noacg: { command: 'validate', path: dir, screenshots: true } },
     ][n] ?? { say: 'Made it and corrected the spacing.' };
   }

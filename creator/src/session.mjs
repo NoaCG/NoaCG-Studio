@@ -37,6 +37,8 @@ export class AgentSession {
   agentVersion = null;
   text = '';
   requests = [];
+  /** How many finished tool calls of each kind came without a question. */
+  unasked = {};
   #child;
   #agent;
   #calls = new Map();
@@ -44,6 +46,7 @@ export class AgentSession {
   #lost;
   #stderr = '';
   #replaying = false;
+  #inTurn = false;
 
   /**
    * @param {object} options
@@ -99,7 +102,7 @@ export class AgentSession {
     const connection = acp.client({ name: 'noacg-creator-test' })
       .onNotification(acp.methods.client.session.update, ({ params }) => this.#update(params))
       .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = params?.authStatus?.kind ?? this.signIn; })
-      .onRequest(acp.methods.client.session.requestPermission, ({ params }) => this.#permission(params))
+      .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) => this.#permission(params, signal))
       // A question with a form. This program has no form to show, so the agent chooses itself.
       .onRequest(acp.methods.client.elicitation.create, () => ({ action: 'decline' }))
       .connect(acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)));
@@ -111,11 +114,13 @@ export class AgentSession {
       clientInfo: { name: 'noacg-creator-test', version: '0.1.0' },
     });
     this.agentVersion = hello.agentInfo?.version ?? null;
-    if (resume && !hello.agentCapabilities?.loadSession) throw new Error(`${this.agent.name} cannot continue an earlier conversation`);
+    const can = hello.agentCapabilities ?? {};
+    const back = can.loadSession ? acp.methods.agent.session.load : can.sessionCapabilities?.resume ? acp.methods.agent.session.resume : null;
+    if (resume && !back) throw new Error(`${this.agent.name} cannot continue an earlier conversation`);
     this.#replaying = Boolean(resume);
     const where = { cwd: this.project, mcpServers };
     const opened = resume
-      ? await this.#ask(acp.methods.agent.session.load, { ...where, sessionId: resume })
+      ? await this.#ask(back, { ...where, sessionId: resume })
       : await this.#ask(acp.methods.agent.session.new, where);
     this.#replaying = false;
     this.sessionId = resume ?? opened.sessionId;
@@ -129,11 +134,13 @@ export class AgentSession {
   async #useMode(modes) {
     this.mode = modes?.currentModeId ?? null;
     if (this.mode === this.agent.mode) return;
-    if (!modes?.availableModes?.some((mode) => mode.id === this.agent.mode)) {
+    if (modes && !modes.availableModes?.some((mode) => mode.id === this.agent.mode)) {
       throw new Error(`${this.agent.name} does not offer the mode "${this.agent.mode}", which asks first`);
     }
-    await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: this.agent.mode });
+    // Set first, so that a different mode that the agent reports after this is not lost.
     this.mode = this.agent.mode;
+    await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: this.agent.mode });
+    if (this.mode !== this.agent.mode) throw new Error(`${this.agent.name} went on in the mode "${this.mode}" instead of "${this.agent.mode}"`);
   }
 
   #ask(method, params, limit = START_LIMIT) {
@@ -157,32 +164,46 @@ export class AgentSession {
       const before = this.#calls.get(update.toolCallId) ?? {};
       const call = { ...before, ...Object.fromEntries(Object.entries(update).filter(([, value]) => value != null)) };
       this.#calls.set(update.toolCallId, call);
+      call.picture ||= hasPicture([update.content, update.rawOutput, update._meta]);
       const done = call.status === 'completed' || call.status === 'failed';
       if (done && !before.done) {
         call.done = true;
-        this.onEvent({ type: 'tool', call, picture: hasPicture(update.content) || hasPicture(update.rawOutput) || hasPicture(update._meta) });
+        // An agent's own settings can allow things before this program hears of them.
+        if (!call.asked) {
+          const { what } = decide(call, this.project);
+          this.unasked[what] = (this.unasked[what] ?? 0) + 1;
+        }
+        this.onEvent({ type: 'tool', call });
       }
     }
   }
 
-  async #permission({ toolCall, options }) {
+  async #permission({ toolCall, options }, signal) {
     // The request can be short: what the call does was told when the call began.
     const call = { ...this.#calls.get(toolCall.toolCallId), ...Object.fromEntries(Object.entries(toolCall).filter(([, value]) => value != null)) };
+    call.asked = true;
+    this.#calls.set(toolCall.toolCallId, call);
     const rule = decide(call, this.project);
     const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow ? 'rule' : 'person', answer: rule.allow ? 'allow' : 'none' };
+    // What an unknown agent tells about a call, by name only, to make sense of a question later.
+    if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
     this.requests.push(request);
     if (!rule.allow) {
       this.#set('waiting');
-      const ended = new Promise((resolve) => { this.#waiting.add(resolve); request.end = resolve; });
+      let end;
+      const ended = new Promise((resolve) => { end = () => resolve('none'); });
+      this.#waiting.add(end);
+      // The agent can take its question back.
+      signal?.addEventListener('abort', end, { once: true });
       request.answer = await Promise.race([this.answer(request, call), ended]);
-      this.#waiting.delete(request.end);
-      delete request.end;
-      if (this.state === 'waiting' && this.#waiting.size === 0) this.#set('working');
+      this.#waiting.delete(end);
+      if (this.state === 'waiting' && this.#waiting.size === 0) this.#set(this.#inTurn ? 'working' : 'ready');
     }
     this.onEvent({ type: 'request', request });
     // Only ever this one time: an "always" answer would outlive the question.
     const kind = { allow: 'allow_once', refuse: 'reject_once' }[request.answer];
     const option = options.find((one) => one.kind === kind);
+    if (!option && request.answer === 'allow') request.answer = 'none (the agent offered no yes for this one time)';
     return { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } };
   }
 
@@ -192,17 +213,26 @@ export class AgentSession {
   }
 
   #endWaiting() {
-    for (const end of this.#waiting) end('none');
+    for (const end of this.#waiting) end();
     this.#waiting.clear();
   }
 
   /** Sends one message and waits for the end of the turn.
    *  @returns {Promise<{ end: string, text: string }>} `end` is ACP's stop reason, 'timeout' or 'lost' */
   async prompt(text, limit) {
+    try {
+      return await this.#turn(text, limit);
+    } finally {
+      this.#inTurn = false;
+    }
+  }
+
+  async #turn(text, limit) {
     if (this.state !== 'ready') throw new Error(`${this.agent.name} is ${this.state}, not ready`);
     if (!this.signInFits()) throw new Error(`${this.agent.name} is not using a subscription sign-in (${this.signIn ?? 'not reported'}). Nothing was sent.`);
     // Checked again each time: an agent can change its own mode.
     if (this.mode !== this.agent.mode) await this.#useMode({ currentModeId: this.mode, availableModes: [{ id: this.agent.mode }] });
+    this.#inTurn = true;
     this.text = '';
     this.#set('working');
     const turn = Promise.race([

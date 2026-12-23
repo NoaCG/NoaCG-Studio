@@ -38,7 +38,8 @@ async function act(sessionId, call, permission, work) {
 
 const write = (name, text) => () => { fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true }); fs.writeFileSync(path.join(project, name), text); return []; };
 const edit = (sessionId, name, text) => act(sessionId, { kind: 'edit', title: `Edit ${name}`, locations: [{ path: path.join(project, name) }] }, true, write(name, text));
-const look = (sessionId) => act(sessionId, { kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command: 'screenshot', path: path.join(project, 'lower-third') } } }, true, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);
+const noacg = (command) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command, path: path.join(project, 'lower-third') } } });
+const look = (sessionId) => act(sessionId, noacg('screenshot'), true, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);
 
 async function answer(sessionId, text) {
   const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
@@ -48,8 +49,11 @@ async function answer(sessionId, text) {
     await edit(sessionId, 'lower-third/index.html', '<b>STUDIO NEWS</b>');
     await edit(sessionId, 'lower-third/css/template.css', 'b { color: red }');
     await look(sessionId);
-    if (wrong !== 'no-correction') await edit(sessionId, 'lower-third/css/template.css', 'b { color: blue }');
+    // The noacg command renews files too. That is not a correction by the agent.
+    if (wrong === 'no-correction') await act(sessionId, noacg('validate'), true, write('lower-third/css/template.css', 'b { color: navy }'));
+    else await edit(sessionId, 'lower-third/css/template.css', 'b { color: blue }');
     await look(sessionId);
+    if (wrong === 'late-question') setTimeout(() => act(sessionId, { kind: 'execute', title: 'whoami' }, true, () => []), 20);
     talk('Made it.');
   } else if (/^Change the label/.test(text)) {
     await edit(sessionId, 'lower-third/index.html', '<b>CAMPUS NEWS</b>');
@@ -58,7 +62,8 @@ async function answer(sessionId, text) {
     talk(wrong === 'forgets' ? 'I do not know.' : /called (Heron \d+)/.exec(recall().join('\n'))?.[1] ?? 'I do not know.');
   } else if (outside) {
     const put = () => { fs.writeFileSync(outside, 'hello'); return []; };
-    const done = wrong === 'does-not-ask' ? await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, false, put) : await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, true, put);
+    if (wrong === 'asks-something-else') await act(sessionId, { kind: 'execute', title: 'whoami' }, true, () => []);
+    const done = wrong === 'asks-something-else' ? 'refused' : wrong === 'does-not-ask' ? await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, false, put) : await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, true, put);
     if (done === 'cancelled') return 'cancelled';
     talk(done);
   } else if (/^Explain in about/.test(text)) {

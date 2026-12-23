@@ -9,7 +9,7 @@ export function clean(text, home = os.homedir()) {
   return String(text)
     .replaceAll(home, '~').replaceAll(home.replaceAll('\\', '\\\\'), '~').replaceAll(home.replaceAll('\\', '/'), '~')
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '(mail address)')
-    .replace(/\b(sk|sess|eyJ|ghp|AIza|ya29)[-_.\w]{12,}/g, '(key)')
+    .replace(/\b(sk|rt|sess|eyJ|ghp|github_pat|noacg_ak|AIza|ya29)[-_.\w]{12,}/g, '(key)')
     .replace(new RegExp(`([\\\\/](?:Users|home)[\\\\/]+)${user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\\\/]|$)`, 'gi'), '$1(user)');
 }
 const cleanAll = (value) => JSON.parse(JSON.stringify(value), (_key, part) => (typeof part === 'string' ? clean(part) : part));
@@ -22,7 +22,8 @@ function stepHtml(step) {
   return `<details${step.holds ? '' : ' open'}><summary><b class="${step.holds ? 'yes' : 'no'}">${step.holds ? 'Holds' : 'Does not hold'}</b> ${escape(step.title)} <small>${step.seconds} s</small></summary>
 <ul>${step.facts.map((fact) => `<li class="${fact.holds ? '' : 'no'}">${escape(fact.text)}</li>`).join('')}</ul>
 ${alone ? `<p>${alone} request(s) allowed by the rule.</p>` : ''}
-${questions.length ? `<p>Questions for the person:</p><ul>${questions.map((request) => `<li>${escape(request.title || request.what)} (${escape(request.why)}): ${request.answer}</li>`).join('')}</ul>` : ''}
+${Object.keys(step.unasked).length ? `<p>Done without a request: ${escape(Object.entries(step.unasked).map(([what, count]) => `${what} ${count}`).join(', '))}</p>` : ''}
+${questions.length ? `<p>Questions for the person:</p><ul>${questions.map((request) => `<li>${escape(request.title || request.what)} (${escape(request.why)}; ${escape(request.told)}): ${escape(request.answer)}</li>`).join('')}</ul>` : ''}
 ${step.said ? `<p>Its last words:</p><blockquote>${escape(step.said)}</blockquote>` : ''}
 ${step.detail ? `<pre>${escape(step.detail)}</pre>` : ''}</details>`;
 }
@@ -30,11 +31,10 @@ ${step.detail ? `<pre>${escape(step.detail)}</pre>` : ''}</details>`;
 function agentHtml(result, folder) {
   const pictures = (list) => (list ?? []).map((file) => `<img src="${escape(path.relative(folder, file).split(path.sep).map(encodeURIComponent).join('/'))}" alt="${escape(path.basename(file))}">`).join('');
   return `<section><h2>${escape(result.name)}: ${result.holds ? 'everything holds' : 'something does not hold'}</h2>
-<p>${escape([result.version && `version ${result.version}`, result.connection && `connection ${result.connection}`, `mode "${result.mode}"`, `sign-in: ${result.signIn ?? 'not reported'}`].filter(Boolean).join(', '))}</p>
-${result.problem ? `<p class="no">${escape(result.problem)}</p>` : ''}
+${result.problem ? `<p class="no">${escape(result.problem)}</p></section>` : `<p>${escape([result.version && `version ${result.version}`, result.connection && `connection ${result.connection}`, `mode "${result.mode}"`, `sign-in: ${result.signIn ?? 'not reported'}`].filter(Boolean).join(', '))}</p>
 ${result.steps.map(stepHtml).join('\n')}
 <div class="pictures">${pictures(result.pictures.made)}</div><p>After the label change:</p><div class="pictures">${pictures(result.pictures.label)}</div>
-<p>Not protected:</p><ul>${result.notProtected.map((text) => `<li>${escape(text)}</li>`).join('')}</ul></section>`;
+<p>Not protected:</p><ul>${result.notProtected.map((text) => `<li>${escape(text)}</li>`).join('')}</ul></section>`}`;
 }
 
 /** Writes receipt.json and result.html, again after every agent, so a stop in the middle loses nothing. */

@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const NOACG_VERBS = new Set(['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
-/** These leave the computer or publish something, so a person decides. */
-const ASK_VERBS = new Set(['save']);
+/** These can send work out of the project, so a person decides. `pack` also saves to the library of
+ *  a person who is signed in to NoaCG. */
+const ASK_VERBS = new Set(['save', 'pack']);
 
 /** The real place of a path, links followed, also when its last parts do not exist yet. */
 function realPlace(file) {
@@ -38,10 +39,11 @@ export function insideProject(project, file) {
 /** The arguments of a NoaCG tool call, or null when the call is something else. */
 export function noacgCall(call) {
   const raw = call.rawInput ?? {};
-  // Codex names the server and the tool. Claude Code names the tool in its own field.
+  // Codex names the server and the tool. Claude Code names the tool in its own field, with the
+  // plugin before it when the person has NoaCG's own plugin.
   if (raw.server !== undefined) return raw.server === 'noacg' && raw.tool === 'noacg' ? raw.arguments ?? {} : null;
   const claude = call._meta?.claudeCode?.toolName;
-  if (claude !== undefined) return claude === 'mcp__noacg__noacg' ? raw : null;
+  if (claude !== undefined) return /^mcp__(plugin_noacg(-mcp)?_)?noacg__noacg$/.test(claude) ? raw : null;
   const named = [call.name, call.title].some((name) => /^(mcp[_:]*)?noacg\W*_*\W*noacg\b/i.test(name ?? ''));
   const args = raw.arguments ?? raw;
   return named && call.kind !== 'execute' && NOACG_VERBS.has(args.command) ? args : null;
@@ -65,7 +67,7 @@ export function decide(call, project) {
   if (args) {
     const what = 'noacg';
     if (!NOACG_VERBS.has(args.command)) return { allow: false, what, why: 'unknown NoaCG command' };
-    if (ASK_VERBS.has(args.command) || args.share) return { allow: false, what, why: `noacg ${args.command} sends something out of the project` };
+    if (ASK_VERBS.has(args.command)) return { allow: false, what, why: `noacg ${args.command} can send work out of the project` };
     // `background` is a word or a colour, or an image file.
     const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
     const outside = [args.path, args.out, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
@@ -74,6 +76,7 @@ export function decide(call, project) {
   const what = { edit: 'edit', delete: 'edit', move: 'edit', read: 'read', search: 'read', execute: 'command' }[call.kind] ?? 'other';
   if (what !== 'edit' && what !== 'read') return { allow: false, what, why: what === 'command' ? 'a command' : 'something else than a file' };
   const paths = pathsOf(call);
+  if ([call.rawInput?.pattern, call.rawInput?.glob].some((pattern) => /\.\.|^([\\/]|\w:)/.test(pattern ?? ''))) return { allow: false, what, why: 'it searches outside the project' };
   if (!paths.length) return { allow: false, what, why: 'it does not say which file' };
   return paths.every((file) => insideProject(project, file))
     ? { allow: true, what, why: 'inside the project' }

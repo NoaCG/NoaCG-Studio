@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENTS, findAgent } from '../src/agents.mjs';
+import { AGENTS, codexProtection, findAgent } from '../src/agents.mjs';
 import { writeReceipt } from '../src/receipt.mjs';
 import { runTrial } from '../src/trial.mjs';
 import { pretendModel } from './pretend-model.mjs';
@@ -32,7 +32,7 @@ async function run(id) {
     CODEX_HOME: home,
     MODEL_PROVIDER: 'pretend',
     PRETEND_KEY: 'not-a-real-key',
-    CODEX_CONFIG: JSON.stringify({ ...(process.platform === 'win32' ? { windows: { sandbox: 'unelevated' } } : {}), model_provider: 'pretend', model_providers: { pretend: { name: 'Pretend', base_url: `${model.address}/v1`, env_key: 'PRETEND_KEY', wire_api: 'responses', request_max_retries: 0, stream_max_retries: 0, supports_websockets: false } } }),
+    CODEX_CONFIG: JSON.stringify({ ...codexProtection({ CODEX_HOME: home }), model_provider: 'pretend', model_providers: { pretend: { name: 'Pretend', base_url: `${model.address}/v1`, env_key: 'PRETEND_KEY', wire_api: 'responses', request_max_retries: 0, stream_max_retries: 0, supports_websockets: false } } }),
   };
   const lines = [];
   const result = await runTrial({

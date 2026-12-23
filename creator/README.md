@@ -9,6 +9,7 @@ npm ci --omit=optional   # without the copies of the agents that the adapters br
 node src/main.mjs check  # finds the agents and starts each one, sends no message
 node src/main.mjs run    # the whole test, uses your subscriptions, asks first
 npm test                 # against a stand-in agent, no account and no browser
+npm run test:programs    # the real Claude Code and Codex programs with a pretend model, no account
 ```
 
 `run` sends about 10 messages to each agent, 13 at most. It never passes on an API key, and it stops
@@ -28,7 +29,8 @@ no account names, but look at it before you pass it on.
 
 The rule: edits inside the project and NoaCG tools on places inside the project go ahead. Links are
 followed first, and dot folders such as `.claude` do not count as inside. Everything else is a
-question. The test answers no, except in the one step that tries a yes.
+question, `noacg save` and `noacg pack` too, because they can send work to a library. While a graphic
+is made, the person at the computer answers in the window. In the later steps the test answers.
 
 ## Traps
 
@@ -36,6 +38,9 @@ question. The test answers no, except in the one step that tries a yes.
   mode and refuses to go on without it.
 - Codex sends a short permission request. What it is about was told when the tool call began.
 - In Codex, a no ends the whole turn.
+- On Windows, Codex asks before every command, even to read a project file, until its own protection
+  is set up. Without a choice by the person, the test turns on the light form for its conversation.
+- What a person's own agent settings allow never reaches this program. The receipt counts such calls.
 - Claude Code reports its sign-in a moment after the start.
 - `noacg validate` also renews the generated parts of a package, so two moments are compared by
   validated copies.

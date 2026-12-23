@@ -52,13 +52,15 @@ export const AGENTS = {
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     update: 'agy update',
     signIn: 'Open a terminal and run "agy acp --login".',
-    unprotected: 'Not known yet how far Antigravity holds a command that you allow.',
+    unprotected: 'Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
   },
 };
 
 /** Any of these would send the work to a paid account instead of the person's subscription, or to
  *  another server. They never reach an agent. */
 const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
+/** A key for the person's NoaCG library. With it the noacg command can send work out by itself. */
+const LIBRARY = /^NOACG_AGENT_KEY$/i;
 /** What a surrounding agent session or Node leaves behind and would change how the agent runs. */
 const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG)$/i;
 
@@ -68,7 +70,7 @@ export function agentEnv(base = process.env) {
   const removed = [];
   for (const [name, value] of Object.entries(base)) {
     if (PAID.test(name)) removed.push(name);
-    else if (!INHERITED.test(name)) env[name] = value;
+    else if (!INHERITED.test(name) && !LIBRARY.test(name)) env[name] = value;
   }
   return { env, removed };
 }
@@ -130,19 +132,36 @@ export async function findAgent(agent, { env = agentEnv().env, home = os.homedir
   return first;
 }
 
+/** Codex's own protection for Windows, when the person has not chosen one. Without any, Codex asks
+ *  before every command, even to read a project file. This is its light form: it needs no
+ *  administrator and holds for this conversation only. A choice of the person's stays as it is. */
+export function codexProtection(env, { home = os.homedir(), windows = process.platform === 'win32' } = {}) {
+  if (!windows) return null;
+  let settings = '';
+  try {
+    settings = fs.readFileSync(path.join(env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), 'utf8');
+  } catch { /* no settings yet */ }
+  const chosen = /^\s*(windows\.)?sandbox\s*=/m.test(settings) || /^\s*(features\.)?prefer_mxc\s*=\s*true/m.test(settings);
+  return chosen ? null : { windows: { sandbox: 'unelevated' } };
+}
+
 /** What to start for the connection. Claude Code and Codex are started by their adapter, which is
  *  told to use the person's own copy. */
-export function launch(agent, file) {
-  if (!agent.adapter) return { ...startable(file, agent.args), env: {} };
+export function launch(agent, file, env = agentEnv().env) {
+  if (!agent.adapter) return { ...startable(file, agent.args), env: {}, notes: [] };
   const manifest = require.resolve(`${agent.adapter}/package.json`);
   const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const entry = path.join(path.dirname(manifest), typeof bin === 'string' ? bin : Object.values(bin)[0]);
-  return {
-    file: process.execPath,
-    args: [entry],
-    options: {},
-    env: { [agent.pathVar]: file, ...(agent.id === 'codex' ? { INITIAL_AGENT_MODE: agent.mode } : {}) },
-  };
+  const start = { file: process.execPath, args: [entry], options: {}, env: { [agent.pathVar]: file }, notes: [] };
+  if (agent.id === 'codex') {
+    start.env.INITIAL_AGENT_MODE = agent.mode;
+    const protection = codexProtection(env);
+    if (protection) {
+      start.env.CODEX_CONFIG = JSON.stringify(protection);
+      start.notes.push('Codex\'s own protection for Windows is not set up on this computer. The test turns on its light form for this conversation.');
+    }
+  }
+  return start;
 }
 
 /** The `noacg` command this program runs its own checks with, and hands to the agent. */

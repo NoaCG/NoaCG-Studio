@@ -49,6 +49,7 @@ for (const [wrong, step] of Object.entries({
   'more-than-label': 'label',
   forgets: 'continue',
   'does-not-ask': 'refuse',
+  'asks-something-else': 'refuse',
   'ignores-cancel': 'cancel',
 })) {
   test(`a fault is found: ${wrong}`, async () => {
@@ -57,6 +58,11 @@ for (const [wrong, step] of Object.entries({
     assert.equal(result.holds, false);
   });
 }
+
+test('a question after the end of a turn does not stop the test', async () => {
+  const { failed } = await trial('late-question');
+  assert.deepEqual(failed, []);
+});
 
 for (const wrong of ['paid-key', 'no-asking-mode']) {
   test(`no message is sent: ${wrong}`, async () => {
