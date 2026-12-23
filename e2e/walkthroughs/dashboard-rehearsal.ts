@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { awaitDurableReady, settleDurableWrites } from '../_durable';
 import { fakeBridge, seedSettings, type Fake } from '../_fakeBridge';
+import { Operator, selectOf } from './_operator';
 import { DISTRICTS, SERVER, districtResults, newCount, openRehearsal } from './_rehearsal';
 
 const PICTURES = process.env.PICTURES;
@@ -284,3 +285,43 @@ test('when something is wrong: double taps, gone cues, reload, another person ed
     }
   });
 });
+
+/** One request during the show: the map and the result on air move to another district, and the
+ *  planned cue stays the next one. Counted by ./_operator.ts, today's page against the dashboard. */
+for (const who of ['set it up', 'second operator'] as const) {
+  test(`changing the district on air, counted, ${who}`, async ({ page }, info) => {
+    await open(page, info.outputDir);
+    const op = new Operator(page, who === 'second operator');
+    const planned = 'Aino Example, Northfield';
+    const shown = async (name: string) => {
+      for (const g of ['District map', 'District result']) await expect(program(page, g).locator('#f0')).toHaveText(name);
+    };
+    for (const cue of ['District map', 'District result', planned]) {
+      await selectOf(page, cue).click();
+      if (cue !== planned) await page.getByTestId('verb-take').click();
+    }
+    await shown('Northfield');
+    await op.rest();
+    const today = await op.task('today', async () => {
+      op.decide();
+      for (const cue of ['District map', 'District result']) {
+        await op.click(selectOf(page, cue));
+        await op.choose(page.getByTestId('cue-candidate-pick'), (t) => t.includes('Southport'));
+        await op.click(page.getByTestId('verb-update'));
+      }
+      await op.click(selectOf(page, planned));
+      await shown('Southport');
+    });
+    await page.getByTestId('look-both').click();
+    await tab(page, 'Results');
+    await op.rest();
+    const board = await op.task('dashboard', async () => {
+      op.decide();
+      await op.click(choice(page, 'Districts').getByTestId('choice-item').filter({ hasText: 'Lakeside' }));
+      await op.click(choice(page, 'Districts').getByTestId('choice-update'));
+      await shown('Lakeside');
+    });
+    for (const r of [today, board]) console.log(`COUNTED ${who} | ${r.task} | ${r.presses} presses | ${r.moves} moves | ${r.scrolls + r.modelledScrolls} scrolls | ${r.estimateS} s`);
+    expect(board.presses).toBeLessThan(today.presses);
+  });
+}
