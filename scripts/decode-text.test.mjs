@@ -26,6 +26,7 @@ test('every usual encoding gives the same text, without its mark', () => {
 
 test('UTF-8 is never taken for Windows-1252: not with one broken byte, nor by a U+FFFD of its own', () => {
   assert.equal(decodeText(Uint8Array.from([...utf8('ä'), 0xe4, 0x61])), 'ä\uFFFDa');
+  assert.equal(decodeText(Uint8Array.from([...utf8('🏆 Jos'), 0xe9, 0x20])), '🏆 Jos\uFFFD ');
   assert.equal(decodeText(utf8('a\uFFFDb')), 'a\uFFFDb');
   assert.equal(decodeText(utf8('a\uFFFDbä').slice(0, -1)), null);
   assert.equal(decodeText(Uint8Array.from([0xef, 0xbb, 0xbf, 0xe4, 0x61])), '\uFFFDa');

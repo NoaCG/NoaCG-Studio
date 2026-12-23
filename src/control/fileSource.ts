@@ -329,6 +329,9 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
 } {
   const wait = o.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let last: { stamp: FileStamp; read: SheetRead } | null = null;
+  /** The file as the read before this one last saw it: unchanged since, it has already settled. So a
+   *  slow network folder, where one read has no time for every look, still gets there. */
+  let seen: FileStamp | null = null;
   /** The file was empty when last seen, and that is not believed yet: any content forgets it. */
   let foundEmpty = false;
   let parses = 0;
@@ -382,15 +385,19 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
       foundEmpty = false;
       return last.read;
     }
+    const known = seen !== null && unmoved(seen, file);
     let grows = true;
     try {
       for (let looks = 1; looks <= SETTLE_LOOKS; looks += 1) {
-        await untilAborted(wait(FILE_SETTLE_MS), signal);
-        const again = await look(handle, signal);
-        if (!('file' in again)) return again;
-        const settled = unmoved(file, again.file);
-        grows &&= again.file.size >= file.size;
-        file = again.file;
+        let settled = known && looks === 1;
+        if (!settled) {
+          await untilAborted(wait(FILE_SETTLE_MS), signal);
+          const again = await look(handle, signal);
+          if (!('file' in again)) return again;
+          settled = unmoved(file, again.file);
+          grows &&= again.file.size > file.size;
+          file = again.file;
+        }
         // Still moving: looked at once more, then taken between two writes, so a file written all
         // the time goes on updating. One that only grows is more likely half written, so it gets
         // every look first; an empty one is never taken, because that is how many writes begin.
@@ -415,6 +422,8 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
       }
     } catch (error) {
       return errorName(error) === 'TimeoutError' ? TIMED_OUT : NOT_NOW;
+    } finally {
+      seen = { lastModified: file.lastModified, size: file.size };
     }
     return STILL_WRITTEN;
   };

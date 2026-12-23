@@ -582,7 +582,7 @@ test('a cell without a value holds its field, and its list’s other rows go on 
   // The row left with nothing goes, so no blank line opens in the list.
   const some = await lines(row(1, T('A1', 'One')) + row(2, ERR('A2')) + row(3, T('A3', 'Three'), ERR('B3')));
   assert.deepEqual(some.leaves, { lines: 'One\nThree' });
-  assert.deepEqual(some.problems, ['No value in A2 (#DIV/0!) and B3 (#DIV/0!), left empty in the list']);
+  assert.deepEqual(some.problems, ['No value in A2 (#DIV/0!) and B3 (#DIV/0!), left out of the list']);
   // Nothing left at all is not an empty list.
   const none = await lines(row(1, ERR('A1')) + row(2, ERR('A2')));
   assert.deepEqual([none.leaves, none.empty, none.held], [{}, false, ['lines']]);
@@ -638,5 +638,52 @@ test('a file written a row at a time is not taken half way, and an empty moment 
   }
   await r.clock.advance(SHEET_READ_MS);
   assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: '' } } });
+  r.reader.stop();
+});
+
+test('a list is never blanked, nor a credit moved, by cells without a value', async () => {
+  const content = async (shape, rows) => {
+    const read = await parseXlsx(await workbook(rows));
+    return sheetContent(shape, read.rows, read.noValue);
+  };
+  // What is left has text, but nothing its graphic would draw: the list on air stays.
+  const blanks = {
+    schedule: row(1, T('A1', '20:00'), UNSAVED('B1')) + row(2, T('A2', '21:00'), UNSAVED('B2')),
+    lines: row(1, ERR('A1'), T('C1', 'a note')) + row(2, ERR('A2'), T('C2', 'another')),
+    standings: row(1, T('A1', 'Team'), T('B1', 'P')) + row(2, ERR('A2'), T('B2', '3')) + row(3, ERR('A3'), T('B3', '1')),
+  };
+  for (const [shape, rows] of Object.entries(blanks)) {
+    const made = await content(shape, rows);
+    assert.deepEqual([made.leaves, made.problems.length], [{}, 1], shape);
+  }
+  // One bad programme takes its row alone.
+  assert.deepEqual((await content('schedule', row(1, T('A1', '20:00'), UNSAVED('B1')) + row(2, T('A2', '21:00'), T('B2', 'News')))).leaves, { lines: '21:00 | News' });
+  // A name whose role is lost never joins the role above it.
+  assert.deepEqual((await content('credits', row(1, T('A1', 'Director'), T('B1', 'Ann')) + row(2, ERR('A2'), T('B2', 'Bob')) + row(3, T('A3', 'Camera'), T('B3', 'Cy')))).leaves,
+    { lines: 'Director | Ann\nCamera | Cy' });
+  // A last column lost whole is still the table's.
+  assert.match((await content('credits', row(1, T('A1', 'Director'), ERR('B1')) + row(2, T('A2', 'Producer'), ERR('B2')))).problems[0], /B1 .* and B2/);
+  assert.deepEqual((await content('standings', row(1, T('A1', 'Team'), T('B1', 'P'), ERR('C1')) + row(2, T('A2', 'Ajax'), T('B2', '3'), ERR('C2')))).leaves, {});
+});
+
+test('a very long list reads, with and without a cell that has no value', () => {
+  const rows = Array.from({ length: 200_000 }, (_, i) => [`${i}`, 'x']);
+  for (const shape of ['lines', 'schedule', 'standings', 'credits']) {
+    assert.notEqual(Object.values(sheetContent(shape, rows).leaves)[0], '');
+    assert.notEqual(Object.values(sheetContent(shape, rows, [{ row: 5, col: 1, why: '#N/A' }]).leaves)[0], '');
+  }
+});
+
+test('a folder too slow for every look in one read is still read by the next', async () => {
+  const handle = fakeHandle('ticker.csv', 'One\n');
+  const r = reader(handle);
+  const getFile = handle.getFile;
+  handle.getFile = async () => {
+    await new Promise((resolve) => r.clock.setTimer(resolve, 3_000));
+    return getFile();
+  };
+  await r.clock.advance(60_000);
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: 'One' } } }]);
+  assert.equal(r.status().state, 'ok');
   r.reader.stop();
 });

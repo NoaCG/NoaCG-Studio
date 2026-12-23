@@ -47,7 +47,7 @@ export function decodeText(data: ArrayBuffer | Uint8Array): string | null {
   } catch {
     if (!mark) {
       const text = new TextDecoder(encoding).decode(bytes, { stream: true });
-      if (count(text, /\uFFFD/g) > count(text, /[\u0080-\uFFFC]/gu)) return new TextDecoder('windows-1252').decode(bytes);
+      if (count(text, /\uFFFD/g) > count(text, /[\u0080-\uFFFC\u{10000}-\u{10FFFF}]/gu)) return new TextDecoder('windows-1252').decode(bytes);
     }
     return loose(encoding, bytes);
   }

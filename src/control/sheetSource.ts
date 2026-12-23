@@ -222,33 +222,69 @@ export function listLeaves(shape: ListAdapter, graphic?: GraphicShape): { leaf: 
 
 const isBlank = (row: readonly string[]): boolean => row.every((c) => c.trim() === '');
 
+/** Whether a list's graphic draws a row at all: a schedule board skips a row without a time or a
+ *  programme, a standings board one without a name, and a ticker reads two cells. */
+function draws(shape: ListAdapter, row: readonly string[]): boolean {
+  const [a = '', b = ''] = row.map((c) => c.trim());
+  if (shape === 'lines') return a !== '' || b !== '';
+  if (shape === 'schedule') return (a !== '' && b !== '') || a.includes('|');
+  return shape === 'standings' ? a !== '' : !isBlank(row);
+}
+
+/** The first column past the table: the first one, after its first text, holding nothing at all. */
+function tableEnd(rows: readonly (readonly string[])[], noValue: readonly NoValueCell[]): number {
+  const used = new Set(noValue.map((c) => c.col));
+  for (const row of rows) for (let col = 0; col < row.length; col += 1) if (row[col].trim() !== '') used.add(col);
+  let end = 0;
+  while (end < rows[0]?.length && !used.has(end)) end += 1;
+  while (used.has(end)) end += 1;
+  return end;
+}
+
+/**
+ * A list's rows without those a cell without a value took the point of, and whether what is left
+ * may be shown. A cell like that is left empty and the other rows go on updating, but:
+ *  - a row its graphic would then not draw goes, since a blank one reads as a section break, and so
+ *    does a credit whose role is lost, since its name would join the role above;
+ *  - the list keeps what it has when no row is left to draw;
+ *  - standings also do when a heading is lost, or a whole row between others: the board counts its
+ *    columns by heading and its places by line, so either would show wrong ones.
+ */
+function withoutLost(shape: ListAdapter, rows: string[][], lost: readonly NoValueCell[]): { rows: string[][]; hold: boolean } {
+  if (lost.length === 0) return { rows, hold: false };
+  const inRow = new Set(lost.map((c) => c.row));
+  if (shape === 'standings') {
+    const heading = rows.findIndex((r, i) => inRow.has(i) || !isBlank(r));
+    const filled = rows.map((r) => !isBlank(r));
+    const hold = inRow.has(heading) || !rows.some((r, i) => i > heading && draws(shape, r)) || filled.slice(0, filled.lastIndexOf(true)).some((f, i) => !f && inRow.has(i));
+    return { rows, hold };
+  }
+  const roles = new Set(shape === 'credits' ? lost.filter((c) => c.col === 0).map((c) => c.row) : []);
+  const kept = rows.filter((r, i) => !inRow.has(i) || (draws(shape, r) && !roles.has(i)));
+  return { rows: kept, hold: !kept.some((r) => draws(shape, r)) };
+}
+
 /**
  * Read a tab's rows in a shape. A cell without a value (`noValue`) never clears anything by itself:
- * a keyed field keeps what it has, a list leaves the cell empty and drops a row left with nothing
- * (a blank row would read as a section break), and a list left with nothing at all keeps what it has.
- * Standings also keep what they have when a heading is lost or a whole row between others is: the
- * board counts its places by line and its columns by heading, so either would show wrong ones.
+ * a keyed field keeps what it has, and a list goes by `withoutLost`.
  */
 export function sheetContent(shape: SheetShape, rows: string[][], noValue: readonly NoValueCell[] = []): SheetContent {
   if (shape === 'values') return { ...keyedValues(rows, noValue), empty: rows.every(isBlank) && noValue.length === 0 };
   const format: ListFormat = shape === 'standings' ? { adapter: shape, main: 'rows', headers: 'headers' } : { adapter: shape, main: 'lines' };
-  // Only the columns the list reads: an error beside a list is nothing to it.
-  const table = Math.max(0, ...rows.map((r) => r.reduce((end, c, i) => (c.trim() === '' ? end : i + 1), 0)));
-  const width = shape === 'lines' || shape === 'schedule' ? 2 : table || Infinity;
-  const read = noValue.filter((c) => c.col < width);
-  const lost = new Set(read.map((c) => c.row));
-  const kept = read.length === 0 ? rows : rows.filter((r, i) => !lost.has(i) || !isBlank(r));
-  const fill = fillList(format, kept);
-  const heading = rows.findIndex((r, i) => lost.has(i) || !isBlank(r));
-  const gap = (row: number) => isBlank(rows[row] ?? []) && rows.some((r, i) => i > row && !isBlank(r));
-  const torn = shape === 'standings' && [...lost].some((row) => row === heading || gap(row));
-  const hold = read.length > 0 && (torn || fill.values[format.main] === '');
+  // A ticker and a schedule read two columns, so an error past them is nothing to them. One apart
+  // from any other list is named, and changes nothing.
+  const twoCells = shape === 'lines' || shape === 'schedule';
+  const read = twoCells ? noValue.filter((c) => c.col < 2) : noValue;
+  const end = twoCells || read.length === 0 ? 2 : tableEnd(rows, read);
+  const left = withoutLost(shape, rows, read.filter((c) => c.col < end));
+  const fill = fillList(format, left.rows);
+  const hold = left.hold || (read.length > 0 && fill.values[format.main] === '');
   return {
     leaves: hold ? {} : fill.values,
     // A list's labels are its adapter's (`listLeaves`), so the read carries none.
     labels: {},
     preview: hold ? [] : fill.rows,
-    problems: read.length === 0 ? [] : [`No value in ${cellNames(read)}${hold ? ', so the list keeps what it has' : ', left empty in the list'}`],
+    problems: read.length === 0 ? [] : [`No value in ${cellNames(read)}${hold ? ', so the list keeps what it has' : ', left out of the list'}`],
     ...(hold ? { held: Object.keys(fill.values) } : {}),
     empty: rows.every(isBlank) && read.length === 0,
     byFieldId: false,
