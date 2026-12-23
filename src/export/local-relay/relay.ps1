@@ -70,12 +70,8 @@ $types = @{
 }
 
 function Send-Json($ctx, $obj, $status) {
-  Send-Text $ctx ($obj | ConvertTo-Json -Depth 12 -Compress) $status
-}
-
-function Send-Text($ctx, $json, $status) {
   if ($null -eq $status) { $status = 200 }
-  $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+  $bytes = [Text.Encoding]::UTF8.GetBytes(($obj | ConvertTo-Json -Depth 12 -Compress))
   $ctx.Response.StatusCode = $status
   $ctx.Response.ContentType = 'application/json; charset=utf-8'
   $ctx.Response.ContentLength64 = $bytes.Length
@@ -96,6 +92,7 @@ function Append-Row($item) {
 # The rows after an id, at most 500. Every open graphic asks ten times a second, so this must not
 # scan the whole log, which is never trimmed.
 function Get-RowsAfter($after) {
+  if ($after -ge $script:head) { return }
   if (-not $ordered) { return $rows | Where-Object { $_.id -gt $after } | Select-Object -First 500 }
   $low = 0
   $high = $rows.Count
@@ -118,12 +115,7 @@ while ($listener.IsListening) {
       $after = 0
       $q = $ctx.Request.QueryString['after']
       if ($q) { $after = [int]$q }
-      if ($after -ge $script:head) {
-        # Nothing new: nearly every read, so it is answered without building any JSON.
-        Send-Text $ctx "{`"rows`":[],`"head`":$($script:head)}"
-      } else {
-        Send-Json $ctx @{ rows = @(Get-RowsAfter $after); head = $script:head }
-      }
+      Send-Json $ctx @{ rows = @(Get-RowsAfter $after); head = $script:head }
     } elseif ($path -eq '/relay/send' -and $ctx.Request.HttpMethod -eq 'POST') {
       $body = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8).ReadToEnd()
       $parsed = $body | ConvertFrom-Json

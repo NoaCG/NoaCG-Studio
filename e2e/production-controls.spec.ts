@@ -1188,8 +1188,9 @@ test('± LIVE NUMBERS on the EXPORTED controller: the bump is a partial, carryin
   await expect(scoreSteps.first()).toBeEnabled({ timeout: 10_000 });
 
   // ONE LOG READ AT A TIME: while an answer is out, no second read asks for the same rows.
+  // The page's own reads; its monitors are frames that follow the log themselves.
   const parked: Route[] = [];
-  await ctl.route(`${origin}/relay/log**`, (route) => void parked.push(route));
+  await ctl.route(`${origin}/relay/log**`, (route) => (route.request().frame() === ctl.mainFrame() ? void parked.push(route) : route.fallback()));
   await expect.poll(() => parked.length).toBe(1);
   await ctl.waitForTimeout(600);
   expect(parked.length).toBe(1);
