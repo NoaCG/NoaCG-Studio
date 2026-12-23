@@ -34,7 +34,7 @@ import {
 } from '../preview/previewProtocol';
 import type { ControlEventRow, OutputGraphicSpec, OutputPayload } from '../control/hostedControl';
 import type { ControlMessage } from '../control/controlModel';
-import { frameCss, isIdentity, MEASURE_QUALIFY, readAppearance, styleKey, withSource, type AppliedAppearance, type Measurement } from '../control/cueAdjust';
+import { frameCss, isIdentity, MEASURE_QUALIFY, placedAppearance, readAppearance, samePlace, styleKey, withSource, type AppliedAppearance, type Measurement, type PlaceHint } from '../control/cueAdjust';
 import { facesCss } from '../control/cueStyle';
 import { readTypedWire, typedValuesOf } from '../model/ografTyped';
 import { fittedTransform, mountForeignOgraf, type ForeignFit, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
@@ -97,9 +97,10 @@ export interface OutputStage {
   /** The place and size each graphic holds applied (playout adjustments): the last `update` that
    *  carried an `appearance`, kept across a stop, a rebuilt document and a swap. Absent: none. */
   appearances: ReadonlyMap<string, AppliedAppearance>;
-  /** The box a graphic's current design gives `values` in the style of `look`, measured in a hidden
-   *  frame of its own within PLACE_CAP_MS; null when it could not be. */
-  measure(graphic: string, values: Record<string, string>, look: AppliedAppearance | null): Promise<Measurement | null>;
+  /** `look`, applied to an older design of the graphic, resolved again for the box its current one
+   *  gives `values`; null when that could not be measured within PLACE_CAP_MS. A page still holding
+   *  the older place sends it back with a new style alone, and the graphic then keeps this one. */
+  placeAgain(graphic: string, values: Record<string, string>, look: AppliedAppearance & { from: PlaceHint }): Promise<AppliedAppearance | null>;
   /** The field ids each document last reported as TOO LONG to fit (`noacgTextOverflow()`, see
    *  PreviewStateMessage.overflow). Empty for a graphic that fits, and for every template that
    *  answers no such question. */
@@ -250,6 +251,8 @@ export interface OutputStageOptions {
    *  it: the production page's PROGRAM monitor, whose payload is built once per pool, hands the
    *  production look's own face in here, so a look turned on later reaches it with no rebuild. */
   faceAsset?: (src: string) => string | null;
+  /** A graphic took another place or size than the one it held. */
+  onPlaced?: (graphic: string) => void;
 }
 
 /** How long a warm pass waits for the document's answer once it has loaded: the document caps its
@@ -354,6 +357,8 @@ export function createOutputStage(
   const graphics: string[] = [];
   const states = new Map<string, PreviewMachineState | null>();
   const appearances = new Map<string, AppliedAppearance>();
+  /** Per graphic, the place `placeAgain` resolved again and what it became. */
+  const placedAgain = new Map<string, { was: AppliedAppearance; now: AppliedAppearance }>();
   /** THE FRAME TRANSFORM (playout adjustments): place and size live on the frame NoaCG owns, never
    *  in the document, so no template code, reset or snap can undo them. The applied record is
    *  written on the frame as `data-appearance`, what a test reads; the identity writes nothing. */
@@ -1055,11 +1060,17 @@ export function createOutputStage(
       case 'update': {
         // Rule 1: an update without an appearance keeps the one applied; rule 3: one that carries
         // it replaces it. Applied at once, before the data, with no replay (a cut, as a Take is).
-        const look = 'appearance' in msg && msg.appearance !== undefined ? readAppearance(msg.appearance) : null;
+        const sent = 'appearance' in msg && msg.appearance !== undefined ? readAppearance(msg.appearance) : null;
         // AN APPEARANCE-ONLY UPDATE (empty `data`, a send to on-air graphics) carries no values of
         // its own: its style refits at once with the values the document last took.
-        const alone = !!look && !typedData && Object.keys(msg.data ?? {}).length === 0;
+        const alone = !!sent && !typedData && Object.keys(msg.data ?? {}).length === 0;
+        const again = placedAgain.get(graphic);
+        const look = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
         if (look) {
+          if (!samePlace(look, appearances.get(graphic))) {
+            if (again && !samePlace(look, again.now)) placedAgain.delete(graphic);
+            options.onPlaced?.(graphic);
+          }
           if (isIdentity(look)) appearances.delete(graphic);
           else appearances.set(graphic, look);
           paintAppearance(frames.get(graphic)!.iframe, graphic);
@@ -1114,7 +1125,8 @@ export function createOutputStage(
     if (at !== undefined && outcome !== 'queued') settleAt(at, outcome);
   };
 
-  /** `OutputStage.measure`: a graphic's box, in its current design. */
+  /** A graphic's box in its current design, with `values` in the style of `look`; null when it could
+   *  not be measured within PLACE_CAP_MS. */
   const measure = async (graphic: string, values: Record<string, string>, look: AppliedAppearance | null): Promise<Measurement | null> => {
     const deadline = Date.now() + PLACE_CAP_MS;
     for (;;) {
@@ -1221,7 +1233,16 @@ export function createOutputStage(
     },
     states,
     appearances,
-    measure,
+    placeAgain: async (graphic, values, look) => {
+      const frame = frames.get(graphic);
+      const box = await measure(graphic, values, look);
+      if (!frame || !box) return null;
+      const from = { ...look.from, frame: frame.spec.resolution, stage: payload.resolution };
+      const now = readAppearance(placedAppearance({ ...look, from }, from, box));
+      if (!now) return null;
+      placedAgain.set(graphic, { was: look, now });
+      return now;
+    },
     overflow,
     motion,
     replies,
@@ -1347,7 +1368,7 @@ export function createOutputStage(
       frames.delete(graphic);
       const at = graphics.indexOf(graphic);
       if (at >= 0) graphics.splice(at, 1);
-      for (const map of [states, appearances, overflow, waiting, motion, replies, held, errors, sounds] as Map<string, unknown>[]) map.delete(graphic);
+      for (const map of [states, appearances, placedAgain, overflow, waiting, motion, replies, held, errors, sounds] as Map<string, unknown>[]) map.delete(graphic);
       dispose(frame);
     },
     destroy: () => {

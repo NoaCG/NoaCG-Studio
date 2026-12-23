@@ -80,7 +80,7 @@ import { readPublishedViaWorker } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
 import { PROBE_MS, reloadWhenClear, within } from './reload';
 import { FRAME_LOAD_MS, createOutputStage, heldLine } from './stage';
-import { lookOfOlderDesign, placedAppearance, reportedLook, type AppliedAppearance } from '../control/cueAdjust';
+import { lookOfOlderDesign, reportedLook, type AppliedAppearance } from '../control/cueAdjust';
 import { createSwapper } from './swap';
 import { ENTRANCE_MS, HELD_PER_GRAPHIC, HELD_PER_OUTPUT, afterOutcome, compact, demandFor, giveUp, heldLate, isCancelled, isTake, liveStep, quietEntrances, releaseMode, type Failure, type HeldRow, type HoldFailure } from './hold';
 import { epochTag, listed, type HeldEntry, type RunReport } from '../control/runReport';
@@ -341,8 +341,12 @@ async function boot(): Promise<void> {
   } catch {
     // No session storage (a locked-down browser source): nothing is named, and nothing breaks.
   }
+  /** Per graphic, the digest of the design its place was applied to: a design that takes over later
+   *  under the same place does not change it. */
+  const placedOn = new Map<string, string>();
   const stage = createOutputStage(document.body, payload, {
     ografReplaced,
+    onPlaced: (graphic) => void placedOn.set(graphic, swapper.design(graphic)),
     // A scene link draws every Take settled (OS1a R9): no entrance frame on OBS preview or program.
     // …and finds a face the production ships with a graphic of another scene.
     ...(scene !== null ? { settled: true, faceAsset: (src: string) => sceneFaces.get(src) ?? null } : {}),
@@ -942,7 +946,7 @@ async function boot(): Promise<void> {
           const machine = stage.states.get(graphic) ?? null;
           const look = stage.appearances.get(graphic);
           // The design it is applied to goes with it, for a restart on a newer one (`replaced`).
-          const design = look?.from ? swapper.design(graphic) : '';
+          const design = look?.from ? placedOn.get(graphic) : '';
           const withLook = look ? { ...(machine ?? {}), appearance: look, ...(design ? { design } : {}) } : machine;
           const typedState = airingTyped ? { ...(withLook ?? {}), typed: typedEnvelope.get(graphic), steps: stepsSince.get(graphic) ?? 0, on: liveGraphics.has(graphic) } : withLook;
           // AN IMPORTED OGRAF PACKAGE reports what its Graphic answered (E3.2a, control/ografOutcome.ts):
@@ -1959,17 +1963,16 @@ async function boot(): Promise<void> {
   // A GRAPHIC PUBLISHED AGAIN WHILE IT WAS ON AIR kept its old design here (per-graphic replacement
   // G1), and this restart builds it from the new one: its preset or size is resolved again, against
   // the new design's box, before anything of it shows. What was applied stays what is restored (rule
-  // 4), only its box is the new one; not measured in time, it goes back as it was. Typed data is
-  // left as it was: a measurement takes native values.
-  const replaced = new Map<string, AppliedAppearance | null>();
+  // 4), only its box is the new one; not measured in time, it goes back as it was and
+  // keeps its older design in the report, for the next restart. So does typed data: a measurement
+  // takes native values.
+  const replaced = new Map<string, AppliedAppearance>();
   await Promise.all(
     recoverable.map(async (key) => {
       const mine = resolved.live[key];
-      const look = lookOfOlderDesign(mine, payload.ver?.g[key]);
-      const spec = payload.graphics.find((g) => g.key === key);
-      if (!look || !spec || reportedTyped(mine)) return;
-      const from = { ...look.from, frame: spec.resolution, stage: payload.resolution };
-      replaced.set(key, placedAppearance({ ...look, from }, from, await stage.measure(key, mine?.data ?? {}, look)));
+      const look = reportedTyped(mine) ? null : lookOfOlderDesign(mine, payload.ver?.g[key]);
+      const now = look && (await stage.placeAgain(key, mine?.data ?? {}, look));
+      if (now) replaced.set(key, now);
     }),
   );
   /** The newest data of a graphic rebuilt with a held credits list, restated after its entrance. */
@@ -2013,6 +2016,9 @@ async function boot(): Promise<void> {
         if (first !== mine.data) heldRestates.set(key, restate);
       }
     }
+    // Put back as it was: still a place of the design the report names.
+    const placedDesign = mine.state?.design;
+    if (look && !replaced.has(key) && placedDesign) placedOn.set(key, placedDesign);
     // A held graphic's pose is not put back: nothing but a stop reaches it until its data does.
     // The pose, with a score board's latched scoring row beside it (#1908, `reportedSnap`).
     const pose = reportedSnap(mine);

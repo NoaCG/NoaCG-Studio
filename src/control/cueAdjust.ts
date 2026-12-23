@@ -444,6 +444,11 @@ export function appearanceEquals(a: AppliedAppearance | null | undefined, b: App
   return (['dx', 'dy', 's', 'ox', 'oy'] as const).every((k) => r2(fa[k]) === r2(fb[k]));
 }
 
+/** Whether two appearances put a graphic at the same place and size, resolved from the same thing. */
+export function samePlace(a: AppliedAppearance | null | undefined, b: AppliedAppearance | null | undefined): boolean {
+  return appearanceEquals({ v: 1, frame: a?.frame }, { v: 1, frame: b?.frame }) && JSON.stringify(a?.from) === JSON.stringify(b?.from);
+}
+
 /**
  * RULE 2: what a Take or a full Update carries. The resolved appearance when it moves anything; an
  * explicit identity when it does not but something might still hold an older one (a record at
@@ -478,7 +483,7 @@ export function lookAfter(looks: AppliedLooks, graphic: string, msg: { t: string
     delete next[graphic];
     return next;
   }
-  if (appearanceEquals(looks[graphic], read) && JSON.stringify(looks[graphic]?.from) === JSON.stringify(read.from)) return looks;
+  if (appearanceEquals(looks[graphic], read) && samePlace(looks[graphic], read)) return looks;
   return { ...looks, [graphic]: read };
 }
 

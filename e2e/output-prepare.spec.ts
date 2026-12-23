@@ -224,6 +224,14 @@ const HD = { width: 1920, height: 1080 };
 const BOTTOM_RIGHT = { v: 1, place: 'br', anchor: 'bl', frame: HD, stage: HD };
 /** Bottom right as resolved for a strap `width` px wide: its right edge on the safe area at 1800. */
 const placedFor = (width: number) => ({ v: 1, frame: { dx: 1680 - width, dy: 0, s: 1, ox: 120 + width, oy: 961 } });
+/** The state each report this page writes from here on carries for the strap. */
+function reportsOf(page: Page) {
+  const states: { appearance?: unknown; design?: string }[] = [];
+  page.on('request', (req) => {
+    if (/\/rpc\/control_output_report/.test(req.url()) && req.method() === 'POST') states.push(req.postDataJSON().p_state ?? {});
+  });
+  return states;
+}
 const placed = async (page: Page) => JSON.parse((await frameEl(page, 'Strap').getAttribute('data-appearance')) ?? 'null') as unknown;
 
 test('a graphic published in another width while on air: an output that restarts puts it back at its preset', async ({ page }) => {
@@ -235,10 +243,38 @@ test('a graphic published in another width while on air: an output that restarts
   await boot(page, 1);
   await expect.poll(() => placed(page), { timeout: 15_000 }).toEqual(placedFor(800));
   expect((await shows(page, 'Strap')).f0).toBe('Ada');
+  // A page still holding the older place sends it back with a new style alone: the place holds.
+  await command(page, 'Strap', { t: 'update', data: {}, appearance: { ...appearance, vars: { accent: '#ff0000' } } });
+  await expect.poll(() => placed(page)).toEqual({ ...placedFor(800), vars: { accent: '#ff0000' } });
   // A report of the design published now is restored exactly as it was applied.
   design = 'a2';
   await boot(page, 1);
   await expect.poll(() => placed(page), { timeout: 15_000 }).toEqual(placedFor(400));
+});
+
+test('a place the new design was never measured for is reported with the design it was made for, so the next restart tries again', async ({ page }) => {
+  const appearance = { ...placedFor(400), from: BOTTOM_RIGHT };
+  const states = reportsOf(page);
+  // Nothing of this design shows, so it has no box to measure.
+  const empty = { ...strap(800, 'v2'), css: '#root { display: none }' };
+  let published: unknown = production(2, [empty], { Strap: 'a2' }, { Strap: { data: { f0: 'Ada' }, state: { groups: { main: 'in' }, appearance, design: 'a1' }, event: 0 } });
+  await standInBackend(page, () => published);
+  await boot(page, 1);
+  await expect.poll(() => placed(page), { timeout: 15_000 }).toEqual(placedFor(400));
+  await command(page, 'Strap', { t: 'update', data: { f0: 'Grace' } });
+  await expect.poll(() => states[states.length - 1]).toMatchObject({ appearance, design: 'a1' });
+  // A design that swaps in off air under a place that stays applied is no different.
+  published = production(1, [strap(400, 'v1')], { Strap: 'a1' });
+  await boot(page, 1);
+  await command(page, 'Strap', { t: 'update', data: { f0: 'Ada' }, appearance });
+  await expect.poll(() => states[states.length - 1]).toMatchObject({ appearance, design: 'a1' });
+  published = production(2, [strap(800, 'v2')], { Strap: 'a2' });
+  await prepare(page, 'p6', 2);
+  await expect.poll(async () => (await readyOf(page))?.v?.n, { timeout: 30_000 }).toBe(2);
+  const before = states.length;
+  await command(page, 'Strap', { t: 'update', data: { f0: 'Grace' } });
+  await expect.poll(() => states.length).toBeGreaterThan(before);
+  expect(states[states.length - 1]).toMatchObject({ appearance, design: 'a1' });
 });
 
 test('a Take whose play brings a waiting change in lands at the preset of the new design, though its place began measuring on the old one', async ({ page }) => {
