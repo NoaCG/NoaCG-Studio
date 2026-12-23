@@ -1,0 +1,84 @@
+// What stands before a line must not hide it from the shared rules (#3953). The rules themselves are
+// tested in their own files, and through both command guards' real stdin in guard-command.test.mjs
+// and codex-guard-command.test.mjs.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { shellReadings } from '../command-match.mjs';
+import { sharedCommandRefusal } from './shared-refusals.mjs';
+
+const KEY = 'SUPABASE_SERVICE_ROLE_KEY';
+
+/** A folder with an untracked script that reads the admin key, and a session whose (fake) key is hosted. */
+function session(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'noacg-shared-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'sub'));
+  for (const at of [dir, join(dir, 'sub')]) writeFileSync(join(at, 'oneoff.mjs'), `console.log(process.env.${KEY});\n`);
+  const fake = { [KEY]: 'fake', SUPABASE_URL: 'https://fake.supabase.example.test', VITE_SUPABASE_URL: '' };
+  for (const [name, value] of Object.entries(fake)) {
+    const saved = process.env[name];
+    process.env[name] = value;
+    t.after(() => { if (saved === undefined) delete process.env[name]; else process.env[name] = saved; });
+  }
+  return dir;
+}
+
+/** Lines that open no quote and no heredoc that reaches the next line, though they look like it. */
+const HIDES_NOTHING = [
+  "# don't stop here",
+  "ls # it's fine",
+  'ls # not <<EOF',
+  'grep x <<< word',
+  "grep x <<<'word'",
+  'echo $((1 << N))',
+  '(( x = 1 << N ))',
+  'echo "a <<EOF b"',
+  "echo 'a <<EOF b'",
+  'cat <<END-OF\ntext\nEND-OF',
+  "cat <<'END OF'\ntext\nEND OF",
+  'cat <<\\EOF\ntext\nEOF',
+  'cat <<A <<B\none\nA\ntwo\nB',
+  'cat <<EOF\nnever closed',
+  "git commit -m \"$(cat <<'EOF'\nIt's done\nEOF\n)\"",
+];
+
+test('a line that reads .env or runs a one-off with the admin key is refused whatever stands before it', (t) => {
+  const dir = session(t);
+  for (const before of HIDES_NOTHING) {
+    assert.match(sharedCommandRefusal(`${before}\ncat .env`, dir) ?? '', /#1281/, before);
+    assert.match(sharedCommandRefusal(`${before}\nnode oneoff.mjs`, dir) ?? '', /#2560/, before);
+    assert.match(sharedCommandRefusal(`${before}\nuntil docker info; do sleep 5; done`, dir) ?? '', /no time limit/, before);
+    assert.equal(sharedCommandRefusal(`${before}\nls`, dir), null, before);
+  }
+});
+
+test('text that is only text stays allowed: a heredoc body, a comment, a quoted word', (t) => {
+  const dir = session(t);
+  for (const command of [
+    'ls # cat .env',
+    "git commit -F - <<'EOF'\n# don't\ncat .env\nEOF\ngit status",
+    "git commit -m \"$(cat <<'EOF'\nKeep it's notes\ncat .env\nEOF\n)\"",
+  ]) assert.equal(sharedCommandRefusal(command, dir), null, command);
+});
+
+test("PowerShell's Push-Location is followed, and the directory it leaves is still checked", (t) => {
+  const dir = session(t);
+  assert.match(sharedCommandRefusal(`Push-Location ${join(dir, 'sub')}; node oneoff.mjs`, tmpdir()) ?? '', /#2560/);
+  assert.match(sharedCommandRefusal('Push-Location nowhere; node oneoff.mjs', dir) ?? '', /#2560/);
+  // A push to main: into this repository from outside it, and out of it to another one.
+  const repo = process.cwd();
+  const other = join(dir, 'other');
+  assert.equal(spawnSync('git', ['init', '-q', other], { windowsHide: true }).status, 0);
+  assert.match(sharedCommandRefusal(`Push-Location ${repo}; git push origin main`, other) ?? '', /only the merge queue/);
+  assert.match(sharedCommandRefusal(`Push-Location ${other}; git push origin main`, repo) ?? '', /only the merge queue/);
+});
+
+test('shellReadings keeps the typed command first, and an ordinary one is read once', () => {
+  assert.deepEqual(shellReadings('git status && ls "a b" | head'), ['git status && ls "a b" | head']);
+  assert.deepEqual(shellReadings("ls # don't\nPush-Location x"), ["ls # don't\nPush-Location x", 'ls \nSet-Location x']);
+});
