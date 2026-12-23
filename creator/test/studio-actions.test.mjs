@@ -1,0 +1,60 @@
+// The window's side of "Add to Studio": what the page may ask, and that nothing is added unseen.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { studioActions } from '../app/studio.mjs';
+import { readRundown } from '../src/studio.mjs';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-actions-'));
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+const project = { id: 'one', name: 'Evening', folder: root };
+const bench = {
+  project,
+  graphics: [{ name: 'strap', title: 'Strap' }, { name: 'clock', title: 'Clock' }],
+  graphic(name) { if (!this.graphics.some((one) => one.name === name)) throw new Error('This graphic is not there any more'); return { folder: path.join(root, name) }; },
+  step: (label, work) => work({ project }),
+  say: () => {},
+  remember: async (change) => { Object.assign(project, change); },
+};
+const rest = { bench, scratch: root, onChange: () => {}, open: () => {}, where: async () => null, command: async () => ({ ok: true, output: '' }) };
+
+test('nothing is added before its plan was seen, and then exactly that', async () => {
+  const asked = [];
+  const opened = [];
+  const studio = { plan: async (what) => ({ leftOut: ['pins'], ask: false, what }), add: async (what) => { asked.push(what); return { ok: true, production: 'News', url: 'https://noacg.studio/app#/production/1' }; } };
+  const { actions } = studioActions({ ...rest, studio, open: (url) => opened.push(url) });
+  await assert.rejects(actions.addtostudio(), /Look at what will be added/);
+  await assert.rejects(actions.plan({ graphics: ['../else'], production: 'News' }), /not there any more/);
+  await actions.plan({ graphics: ['clock', 'strap'], production: ' News ', repeat: 'update' });
+  await actions.addtostudio();
+  assert.deepEqual(asked, [{ project: root, graphics: ['clock', 'strap'], production: 'News', repeat: 'update', leftOut: ['pins'] }]);
+  await assert.rejects(actions.addtostudio(), /Look at what/);
+  assert.equal(actions.production(), 'News', 'offered the next time');
+  actions.openstudio();
+  assert.equal(opened.length, 1);
+});
+
+test('the order is kept with the project, from the graphics when nobody arranged them', async () => {
+  const { actions } = studioActions({ ...rest, studio: {} });
+  await actions.cue(1, 0);
+  assert.deepEqual((await readRundown(root)).cues.map((one) => one.label), ['Clock', 'Strap']);
+});
+
+test('the button is there only when the command can plan, and the exports go where the person says', async () => {
+  const run = [];
+  const parts = (output) => ({ ...rest, studio: {}, where: async (name) => path.join(root, name), command: async (args) => { run.push(args); return { ok: true, output }; } });
+  let told = 0;
+  const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
+  const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false }, { studio: true }, 1]);
+  await now.actions.ograf('strap');
+  await now.actions.pack();
+  assert.deepEqual(run.slice(2), [
+    ['validate', path.join(root, 'strap'), '--zip', path.join(root, 'strap.zip')],
+    ['pack', path.join(root, 'strap'), path.join(root, 'clock'), '--name', 'Evening', '--out', path.join(root, 'Evening.json')],
+  ]);
+  assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
+});

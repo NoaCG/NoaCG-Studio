@@ -2,6 +2,7 @@
 // window: which graphic is on the picture and which part of it is selected.
 import { above, by, fresh, icon, make } from './dom.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
+import { drawStudio, startStudio } from './studio.mjs';
 
 const { creator } = window;
 const EYE = 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z';
@@ -460,6 +461,7 @@ function draw() {
   if (!project) {
     drawProjects();
     drawMaterial(view, null);
+    drawStudio(view, null);
     keep(null, frames, []);
     keep(null, panels, []);
     drawn.clear();
@@ -480,6 +482,7 @@ function draw() {
   by('which').textContent = graphic ? `${graphic.title} ⌄` : '';
   drawAgent();
   drawMaterial(view, current());
+  drawStudio(view, current());
   by('send').disabled = !view.agent;
   by('stop').hidden = state === 'idle' || state === 'checking';
 }
@@ -529,6 +532,7 @@ window.addEventListener('keydown', (event) => {
 });
 
 startMaterial(act, (files) => told(() => creator.add(files)));
+startStudio(act);
 view = await act('view');
 project = view?.project?.id;
 draw();

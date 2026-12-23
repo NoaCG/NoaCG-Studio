@@ -1,0 +1,124 @@
+// "Add to Studio": a small list below its button. It says what will be added and where, and then does it.
+import { by, make } from './dom.mjs';
+
+const UP = 'Move up';
+let act; // how ui.mjs asks the program for something
+let view = null;
+let graphic = null;
+let asked = 0; // only the answer to the last question is shown
+let project = null;
+
+const say = (...lines) => by('studioplan').replaceChildren(...lines.filter(Boolean));
+const line = (text, props = {}) => make('p', props, text);
+const mb = (bytes) => Math.round(bytes / (1024 * 1024));
+const count = (list, one) => (list?.length ? `${list.length} ${one}${list.length === 1 ? '' : 's'}` : null);
+const action = (text, onclick, first = true) => make('button', { type: 'button', class: first ? 'first' : '', onclick }, text);
+const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data' };
+const STATE = { update: 'gets this version', keep: 'already there', ask: 'already there', blocked: 'cannot be updated' };
+
+/** What the person reads before they press the button. */
+function drawPlan({ plan, ask, error, leftOut }) {
+  if (!plan) return say(line(error ?? 'NoaCG Studio did not answer.', { class: 'bad' }));
+  const { production, graphics, cues, storage } = plan;
+  const place = plan.position?.beside ? `${plan.position.place === 'first' ? 'Before' : 'After'} “${plan.position.beside}”` : null;
+  // The order can be changed while everything is new. What is in a production is moved there.
+  const moves = production.isNew && cues.length > 1;
+  const there = graphics.filter((one) => one.action !== 'add');
+  const also = [...new Set(graphics.flatMap((one) => one.alsoIn ?? []))];
+  const left = leftOut.map((name) => LEFT[name] ?? name);
+  const stop = !ask && error;
+  say(
+    line(production.isNew ? 'A new production' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
+    cues.length > 0 && make('ol', {}, cues.map(({ label, graphic: name }, i) => make('li', {},
+      make('span', {}, label),
+      make('small', {}, `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}`),
+      moves && make('button', { type: 'button', class: 'quiet', ariaLabel: `${UP}: ${label}`, title: UP, disabled: i === 0, onclick: async () => { await act('cue', i, i - 1); await look(); } }, '↑')))),
+    there.length > 0 && make('ul', {}, there.map((one) => make('li', {}, make('span', {}, one.poolName), make('small', {}, one.edited ? 'edited in Studio' : STATE[one.action])))),
+    place && line(`${place} in the rundown`, { class: 'dim' }),
+    [count(plan.folders, 'folder'), count(plan.pins, 'pin')].some(Boolean) && line([count(plan.folders, 'folder'), count(plan.pins, 'pin')].filter(Boolean).join(', '), { class: 'dim' }),
+    also.length > 0 && line(`Changes in ${also.map((name) => `“${name}”`).join(', ')} too`),
+    left.length > 0 && line(`Not added, since the production exists already: ${left.join(', ').toLowerCase()}`),
+    storage && line(`Storage: ${mb(storage.used)} of ${storage.limit ? mb(storage.limit) : '?'} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
+    stop && line(error, { class: 'bad' }),
+    !stop && make('div', { class: 'row' }, ask
+      ? [action('Update', () => look('update')), action('Add again', () => look('add'), false)]
+      : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action('Add to Studio', add)),
+  );
+}
+
+/** Asks what would happen, for the name that is there now. */
+async function look(repeat) {
+  const mine = asked += 1;
+  const production = by('production').value.trim();
+  if (!production) return say();
+  say(line('Looking at the production…', { class: 'now' }));
+  const plan = await act('plan', { graphics: view.graphics.map(({ name }) => name), production, ...(repeat && { repeat }) });
+  if (mine === asked) { if (plan) drawPlan(plan); else say(); }
+}
+
+async function add() {
+  const mine = asked += 1;
+  by('production').disabled = true;
+  say(line('Adding…', { class: 'now' }));
+  const result = await act('addtostudio');
+  by('production').disabled = false;
+  if (mine !== asked) return;
+  if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => look(), false));
+  say(line(result.message), make('div', { class: 'row' }, action('Open in Studio', () => { by('studio').hidePopover(); void act('openstudio'); })));
+}
+
+async function signIn() {
+  const mine = asked += 1;
+  say(line('Go on in your browser…', { class: 'now' }));
+  await act('signinstudio');
+  if (mine === asked) await opened();
+}
+
+async function opened() {
+  const mine = asked += 1;
+  by('studioname').hidden = true;
+  say(line('One moment…', { class: 'now' }));
+  const [account, last] = await Promise.all([act('account'), act('production')]);
+  if (mine !== asked) return;
+  if (!account?.signedIn) return say(line('Add these graphics to a production in NoaCG Studio.'), make('div', { class: 'row' }, action('Sign in', signIn)));
+  by('studioname').hidden = false;
+  if (!by('production').value) by('production').value = last ?? view.project.name;
+  await look();
+}
+
+/** A file is written where the person says. */
+const exported = async (button, ...what) => {
+  button.disabled = true;
+  await act(...what);
+  button.disabled = false;
+};
+
+/** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask */
+export function startStudio(ask) {
+  act = ask;
+  const list = by('studio');
+  list.addEventListener('toggle', ({ newState }) => {
+    if (newState !== 'open') { asked += 1; return; }
+    const { right, bottom } = by('tostudio').getBoundingClientRect();
+    Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
+    void opened();
+  });
+  by('production').addEventListener('input', () => { asked += 1; say(); });
+  const typed = () => { if (!by('studioplan').childElementCount) void look(); };
+  by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
+  by('production').addEventListener('blur', typed);
+  by('ograf').addEventListener('click', () => exported(by('ograf'), 'ograf', (graphic ?? view.graphics[0]).name));
+  by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
+}
+
+/** @param {object} next what the program shows
+ *  @param {object|null} current the graphic that is chosen, for the export of one */
+export function drawStudio(next, current) {
+  view = next;
+  graphic = current;
+  if (project !== view.project?.id) { project = view.project?.id; by('production').value = ''; }
+  const ready = Boolean(view.studio && view.project && view.graphics.length);
+  by('tostudio').hidden = !ready;
+  by('tostudio').disabled = view.state !== 'idle';
+  if ((!ready || by('tostudio').disabled) && by('studio').matches(':popover-open')) by('studio').hidePopover();
+}

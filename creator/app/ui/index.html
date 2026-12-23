@@ -11,6 +11,7 @@
   <span class="space"></span>
   <button id="undo" class="quiet"><svg viewBox="0 0 16 16"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg>Undo</button>
   <button id="redo" class="quiet"><svg viewBox="0 0 16 16"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9"/></svg>Redo</button>
+  <button id="tostudio" popovertarget="studio" hidden>Add to Studio</button>
 </header>
 <div id="notice" role="status" hidden></div>
 <main id="projects" hidden>
@@ -64,6 +65,11 @@
   <input id="called" aria-label="Name" maxlength="80">
   <div class="row"><button type="button" id="remove"></button><span class="space"></span><button class="first">Rename</button></div>
 </form>
+<div id="studio" popover aria-label="Add to Studio">
+  <form id="studioname" hidden><label>Production <input id="production" maxlength="120"></label></form>
+  <div id="studioplan" aria-live="polite"></div>
+  <div class="files"><button type="button" id="ograf" class="quiet">Export OGraf</button><button type="button" id="pack" class="quiet">NoaCG package</button></div>
+</div>
 <dialog id="kits" aria-label="Templates"></dialog>
 <script type="module" src="ui.mjs"></script>
 </body>

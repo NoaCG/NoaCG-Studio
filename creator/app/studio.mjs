@@ -1,0 +1,79 @@
+// The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. Nothing is
+// asked of NoaCG Studio before the person opens the list, and nothing is added before they saw the plan.
+import path from 'node:path';
+import { noacg } from '../src/check.mjs';
+import { moved, readRundown, Studio, writeRundown } from '../src/studio.mjs';
+
+/**
+ * @param {object} parts
+ * @param {import('../src/workbench.mjs').Workbench} parts.bench
+ * @param {string} parts.scratch a folder of Creator's own
+ * @param {() => void} parts.onChange
+ * @param {(url: string) => unknown} parts.open Electron's shell.openExternal
+ * @param {(name: string) => Promise<string | null>} parts.where asks for the place of a file to write
+ * @param {Studio} [parts.studio]
+ * @param {typeof noacg} [parts.command]
+ */
+export function studioActions({ bench, scratch, onChange, open, where, studio = new Studio({ scratch }), command = noacg }) {
+  /** Whether the installed `noacg` can say what a save would do. Without that the button is not there. */
+  let able = false;
+  void command(['--help']).then(({ output }) => { able = output.includes('--plan'); if (able) onChange(); });
+  /** The last plan the person saw. What it left out, the add leaves out too. */
+  let seen = null;
+  let added = null;
+  // Only graphics that are really there: the names come from the window.
+  const folderOf = (name) => path.basename(bench.graphic(String(name)).folder);
+  const what = ({ graphics, production, repeat }) => ({
+    project: bench.project.folder,
+    graphics: graphics.map(folderOf),
+    production: String(production).trim(),
+    ...(repeat === 'update' || repeat === 'add' ? { repeat } : {}),
+  });
+  const write = async (name, args) => {
+    const file = await where(name);
+    if (!file) return false;
+    const { ok, output } = await command(args(file));
+    if (!ok) throw new Error(`It could not be written. ${output.split('\n')[0]}`);
+    return true;
+  };
+  return {
+    /** What the page has to know besides the view of the workbench. */
+    also: () => ({ studio: able }),
+    actions: {
+      account: () => studio.account(),
+      signinstudio: () => studio.signIn((line) => bench.say(line)),
+      /** Where the graphics of this project went last. */
+      production: () => bench.project?.production ?? null,
+      /** Puts one cue in another place, as one step of undo. */
+      cue: (from, to) => bench.step('Order of the cues', async ({ project }) => {
+        const rundown = await readRundown(project.folder) ?? { cues: bench.graphics.map(({ title }) => ({ graphic: title, label: title })) };
+        await writeRundown(project.folder, moved(rundown, Number(from), Number(to)));
+        return [];
+      }),
+      /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add' }} asked */
+      plan: async (asked) => {
+        const one = what(asked);
+        seen = null;
+        const plan = await studio.plan(one);
+        seen = { one, id: bench.project.id, leftOut: plan.leftOut };
+        return plan;
+      },
+      /** What was planned, and only that: anything else has to be planned first. */
+      addtostudio: async () => {
+        if (!seen || seen.id !== bench.project?.id) throw new Error('Look at what will be added first.');
+        const { one, leftOut } = seen;
+        const result = await studio.add({ ...one, leftOut });
+        if (result.ok) {
+          [added, seen] = [result.url, null];
+          await bench.remember({ production: result.production });
+        }
+        return result;
+      },
+      openstudio: () => (added && /^https?:\/\//.test(added) ? open(added) : undefined),
+      /** One graphic as a file that OGraf players and NoaCG Studio open. */
+      ograf: (graphic) => write(`${folderOf(graphic)}.zip`, (file) => ['validate', bench.graphic(String(graphic)).folder, '--zip', file]),
+      /** All the graphics in one file for NoaCG Studio. */
+      pack: () => write(`${bench.project.name}.json`, (file) => ['pack', ...bench.graphics.map(({ name }) => bench.graphic(name).folder), '--name', bench.project.name, '--out', file]),
+    },
+  };
+}
