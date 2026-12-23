@@ -16,6 +16,14 @@ internal names.
   UTF-8 keeps its accented letters, and an Excel cell holding an error such as `#DIV/0!` is left
   empty and named, where the error used to become the cue's text.
 
+- `noacg coverage` no longer reports a button as dead because it leaves the graphic in the same state,
+  such as +1 min on a timer. It looks at the picture instead: a press that changes something passes,
+  and one that changes nothing is named. It also finds buttons that need two others first, such as
+  Resume after Start and Pause.
+
+- `noacg scaffold --help` lists `--font`, and `noacg coverage --help` says how to give a stand-in
+  picture with `--stress`, and that the Take and each button are also shot at 10 seconds.
+
 - `noacg validate` given the folder above a graphic, such as `.` in a folder that holds one, now
   refuses and names the graphic's own folder. Before, it wrote a second copy of the whole graphic
   into the folder it was given.
