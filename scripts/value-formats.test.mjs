@@ -51,8 +51,8 @@ describe('what is offered', () => {
       assert.deepEqual(times.filter((c) => c.format.hours === 12).map((c) => plain(c.label)), expected, language);
       assert.ok(all.some((c) => c.group === 'Date and time' && plain(c.label) === '12/23/2026, 8:14 PM'), language);
       for (const c of all) assert.equal(mapping.usableFormat(c.format), true, c.label);
-      assert.equal(review({}).format.hours, undefined);
     }
+    assert.equal(review({}).format.hours, undefined);
     const at = (value) => formats.formatChoices({ value, current: undefined, saved: undefined, locale: 'en-US', zone: 'UTC' }).filter((c) => c.format.hours === 12 && c.group === 'Time').map((c) => c.label);
     assert.deepEqual([at('2026-12-23T00:05:00Z'), at('2026-12-23T12:00:00Z')], [['12:05 AM'], ['12:00 PM']]);
   });
@@ -254,6 +254,8 @@ test('the plan writes a set format, takes one away, keeps a fallback, and leaves
       formats: formatsSet,
     }).source.config.mapping.outputs;
   assert.deepEqual(plan({}), outputs);
+  const twelve = { kind: 'date', locale: 'en-US', timeZone: ZONE, show: 'time', hours: 12 };
+  assert.deepEqual(plan({ votes: twelve }), { ...outputs, votes: { from: 'votes', fallback: '-', format: twelve } });
   const english = { ...format, locale: 'en-GB' };
   assert.deepEqual(plan({ votes: english }), { ...outputs, votes: { from: 'votes', fallback: '-', format: english } });
   assert.deepEqual(plan({ votes: null }), { ...outputs, votes: { from: 'votes', fallback: '-' } });

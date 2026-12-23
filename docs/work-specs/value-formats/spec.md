@@ -155,5 +155,6 @@ deployed gate, when a changed format airs, and the last risk. None changes what 
 `reviewFormats` in `src/control/valueFormats.ts`; phase 3 extends that, not the component. A
 source is read by the server or by an open production page, so R8's gate leaves one case: a
 production page opened before phase 1 and never reloaded. If it holds a source's reading lease when
-a colleague saves a 12-hour format, that source's fields keep their last value until that page is
-reloaded or closed.
+a 12-hour format is saved elsewhere (a colleague's page, the operator's second tab), every field
+of that source keeps its last value and the source's line turns amber ("the mapping cannot be
+used"), until the old page is reloaded or closed.
