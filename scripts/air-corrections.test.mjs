@@ -274,9 +274,12 @@ test('a correction stands through an Out and the Take that puts the cue back up,
   r.at.live = 'c1';
   assert.deepEqual(r.kept(), { f0: 'Corrected' });
   r.out();
-  r.take('c2', { f0: 'Other' })();
-  assert.deepEqual(r.kept(), { f0: 'Corrected' }, 'that Take was refused');
-  r.take('c2', { f0: 'Other' });
+  const refused = r.take('c2', { f0: 'Other' });
+  assert.deepEqual(r.kept(), {});
+  // Refused, with c2's values left in air's record: they are never sent as c1's correction.
+  r.at.aired = { f0: 'Other' };
+  refused();
+  r.at.live = 'c1';
   assert.deepEqual(r.kept(), {});
 });
 

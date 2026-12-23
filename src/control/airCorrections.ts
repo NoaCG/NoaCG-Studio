@@ -163,11 +163,9 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     sent: (graphic, cueId, figures, moved = {}) => {
       const hold = standing(graphic);
       const undo: (() => void)[] = [];
-      // Another cue goes on the layer: what the last one was corrected to is over, once it is up.
-      if (hold && hold.cue !== cueId) {
-        holds.delete(graphic);
-        undo.push(() => void (holds.has(graphic) || holds.set(graphic, hold)));
-      }
+      // Another cue goes on the layer: what the last one was corrected to is over. Not given back if
+      // that Take is refused: air's record on this page then still shows the other cue's values.
+      if (hold && hold.cue !== cueId) holds.delete(graphic);
       for (const [key, raw] of Object.entries(figures)) {
         const figure = String(raw);
         const field = at(cueId, key);
