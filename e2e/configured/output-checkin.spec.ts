@@ -2,7 +2,9 @@
 // in control_output_sessions, with the program rendering it and what that program says. Only the
 // real stack can show it: the rows are written by control_output_checkin and read with the admin
 // key, and the page that sends them is the real output page on the real log.
-// covers: src/output/checkin.ts, src/output/main.ts
+// It also reads what is running on the production, by build (migration 0170): the outputs and the
+// production page, which reports itself.
+// covers: src/output/checkin.ts, src/output/main.ts, src/control/clientSeen.ts, src/control/clientSeenSend.ts, src/components/home/useClientReport.ts
 
 import { createClient } from '@supabase/supabase-js';
 import { publishProduction } from '../_publish';
@@ -141,8 +143,9 @@ async function walk(page: Page, context: BrowserContext, browser: Browser, made:
   };
   await expect.poll(async () => (await running()).map((r) => r.role).sort(), { timeout: 30_000 }).toEqual(['output', 'output', 'output', 'production']);
   const mine = (await running()).find((r) => r.role === 'production')!;
+  // The page has resolved the numbered log by the time it reports.
   expect(mine.build).toMatch(/^([0-9a-f]{7}|dev)$/);
-  expect(mine.protocol).toBe(1);
+  expect(mine.protocol).toBe(2);
 
   // ── A server without the new function: the page sends the old heartbeat instead. The other
   // outputs close first, so the stamp below can only be this page's. ──

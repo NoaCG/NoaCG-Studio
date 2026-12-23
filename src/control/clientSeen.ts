@@ -14,8 +14,12 @@ export const REPORT_EVERY_MS = 5 * 60_000;
 export const SOON_MS = 5_000;
 /** Reports skipped after a server answered that it has no such function: an hour. */
 export const ABSENT_SKIPS = 11;
+/** How long a report may take before it is given up. */
+export const GIVE_UP_MS = 10_000;
 
 export type ClientRole = 'production' | 'multiview';
+/** `absent` is a server without the function. */
+export type ReportAnswer = 'ok' | 'absent' | 'failed';
 
 /** The version each Bridge address last answered with. Told in every report, not once: a page goes
  *  on using a Bridge without asking its version again. */
@@ -31,9 +35,23 @@ export function noteBridge(address: string, version: unknown): void {
 }
 
 export interface ClientReportIo {
-  /** `absent` is a server without the function. */
-  send: (bridges: string[]) => Promise<'ok' | 'absent' | 'failed'>;
+  /** Must settle: the next report is armed only then (`reportWithin`). */
+  send: (bridges: string[]) => Promise<ReportAnswer>;
   setTimer: (ms: number, run: () => void) => () => void;
+}
+
+/** The whole send, given up after `ms`: signing in and loading the client can hang before any
+ *  request the signal could cancel. */
+export function reportWithin(ms: number, send: (signal: AbortSignal) => Promise<ReportAnswer>): Promise<ReportAnswer> {
+  const giveUp = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<ReportAnswer>((resolve) => {
+    timer = setTimeout(() => {
+      giveUp.abort();
+      resolve('failed');
+    }, ms);
+  });
+  return Promise.race([send(giveUp.signal), late]).finally(() => clearTimeout(timer));
 }
 
 /** Reports until the returned stop is called. Never throws. */

@@ -40,8 +40,7 @@ import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, heldRowsHave, logTopic, oidOf, readCommandFrame, resolvedOrAfter, resolving, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
-import type { ClientRole } from './clientSeen';
-import { LIVE_BUILD, LIVE_PROTOCOL, liveInstanceId, noteSend, withSender } from './livePath';
+import { noteSend, withSender } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
@@ -1771,24 +1770,6 @@ export async function controlOutputCheckin(outputSlug: string, session: string, 
   const sb = await getSupabase();
   if (!sb) return 'failed';
   const { error } = await sb.rpc('control_output_checkin', { p_output_slug: outputSlug, p_session: session, p_info: info });
-  if (!error) return 'ok';
-  return error.code === 'PGRST202' ? 'absent' : 'failed';
-}
-
-/** How long a client report may take before it is given up. */
-const CLIENT_SEEN_MS = 10_000;
-
-/** This operator page's build, its protocol and the Bridge versions it reached (migration 0170).
- *  `absent`: the instance has no such function yet. */
-export async function controlClientSeen(slug: string, role: ClientRole, bridges: string[]): Promise<'ok' | 'absent' | 'failed'> {
-  const sb = await getSupabase();
-  if (!sb) return 'failed';
-  const giveUp = new AbortController();
-  const timer = setTimeout(() => giveUp.abort(), CLIENT_SEEN_MS);
-  const { error } = await sb
-    .rpc('control_client_seen', { p_slug: slug, p_client: liveInstanceId(), p_info: { role, build: LIVE_BUILD, protocol: LIVE_PROTOCOL, bridges } })
-    .abortSignal(giveUp.signal);
-  clearTimeout(timer);
   if (!error) return 'ok';
   return error.code === 'PGRST202' ? 'absent' : 'failed';
 }

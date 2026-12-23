@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { ABSENT_SKIPS, REPORT_EVERY_MS, SOON_MS, noteBridge, startClientReport } = await import('../src/control/clientSeen.ts');
+const { ABSENT_SKIPS, REPORT_EVERY_MS, SOON_MS, noteBridge, reportWithin, startClientReport } = await import('../src/control/clientSeen.ts');
 
 /** A page whose clock runs only when told: `next` fires the one armed timer. */
 function page(answers) {
@@ -110,4 +110,12 @@ test('a server without the function is asked again after an hour', async () => {
   await p.next();
   assert.equal(p.sent.length, 2);
   p.stop();
+});
+
+test('a send that never settles is given up and cancelled, so the next report still comes', async () => {
+  let signal;
+  assert.equal(await reportWithin(5, (s) => { signal = s; return new Promise(() => {}); }), 'failed');
+  assert.equal(signal.aborted, true);
+  assert.equal(await reportWithin(1_000, async () => 'absent'), 'absent');
+  await assert.rejects(reportWithin(1_000, async () => { throw new Error('offline'); }), /offline/);
 });

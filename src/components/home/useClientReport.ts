@@ -3,7 +3,7 @@
 
 import { useEffect } from 'react';
 import { startClientReport, type ClientRole } from '../../control/clientSeen';
-import { controlClientSeen } from '../../control/hostedControl';
+import { controlClientSeen } from '../../control/clientSeenSend';
 
 /** `slug`: the published production's control slug, or null while there is none to report on. */
 export function useClientReport(slug: string | null, role: ClientRole): void {
