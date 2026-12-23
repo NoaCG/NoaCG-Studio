@@ -12,7 +12,8 @@ import './lib/tsResolve.mjs';
 
 const formats = await import('../src/control/valueFormats.ts');
 const mapping = await import('../src/control/sourceMapping.ts');
-const { connectorPlan } = await import('../src/control/connectorReview.ts');
+const { connectorPlan, plannedRead } = await import('../src/control/connectorReview.ts');
+const { DATA_SOURCE_CLASS } = await import('../src/templates/shared/base.ts');
 const { clockRuntimeJs } = await import('../src/templates/shared/clock.ts');
 
 const RAW = '2026-12-23T18:14:00Z';
@@ -21,7 +22,8 @@ const plain = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
 const labels = (value, language, current, saved) =>
   formats.formatChoices({ value, current, saved, locale: formats.formatLocale(language), zone: ZONE }).map((c) => `${c.group}: ${plain(c.label)}`);
 const inGroup = (list, group) => list.filter((l) => l.startsWith(`${group}: `)).map((l) => l.slice(group.length + 2));
-const review = (over) => formats.reviewFormat({ value: RAW, stored: undefined, wasBound: false, joins: true, shown: 'all', drawn: true, picked: undefined, zone: ZONE, ...over });
+const AS_SENT = { shows: false, draws: true };
+const review = (over) => formats.reviewFormat({ value: RAW, stored: undefined, wasBound: false, joins: true, readers: [{ shows: true, draws: true }], picked: undefined, zone: ZONE, ...over });
 
 describe('what is offered', () => {
   test('a number, in the browser\'s own language first, with its own decimals', () => {
@@ -106,7 +108,7 @@ describe('what a value starts as', () => {
 
   test('a value something is connected to never starts formatted; one left behind by a disconnected field does', () => {
     assert.equal(mapping.formattedText(review({ stored: { from: 'at' } }).format, RAW), '20:14');
-    assert.deepEqual(review({ drawn: false }), { offered: true, format: undefined, sets: false }, 'the graphic may read it in its script');
+    assert.deepEqual(review({ readers: [{ shows: true, draws: false }] }), { offered: true, format: undefined, sets: false }, 'the graphic may read it in its script');
     assert.deepEqual(review({ wasBound: true }), { offered: true, format: undefined, sets: false });
     const format = { kind: 'date', locale: 'fi-FI', timeZone: ZONE, show: 'time' };
     assert.deepEqual(review({ stored: { from: 'at', format }, wasBound: true }), { offered: true, format, sets: false });
@@ -117,7 +119,7 @@ describe('what a value starts as', () => {
 
 describe('a field that takes the value as sent', () => {
   const field = (key, kind = 'text') => ({ key, kind, label: key, defaultValue: '' });
-  const template = { html: '<div class="box" id="f0"></div><div id="f2" class="noacg-data-source x"></div><p id="f20"></p>', js: '', fields: [{ field: 'f0', ftype: 'textfield' }] };
+  const template = { html: `<div class="box" id="f0"></div><div id="f2" class="${DATA_SOURCE_CLASS} x"></div><p id="f20"></p>`, js: '', fields: [{ field: 'f0', ftype: 'textfield' }] };
 
   test('one the graphic never draws, a countdown\'s Start time, a number, a choice and a typed one', () => {
     assert.equal(formats.showsText(template, field('f0')), true);
@@ -130,18 +132,18 @@ describe('a field that takes the value as sent', () => {
   });
 
   test('it is offered nothing, starts as sent, and a pick made before it was connected sets nothing', () => {
-    assert.deepEqual(review({ shown: 'none' }), { offered: false, format: undefined, sets: false });
-    assert.deepEqual(review({ shown: 'some', picked: { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' } }), { offered: false, format: undefined, sets: false });
+    assert.deepEqual(review({ readers: [AS_SENT] }), { offered: false, format: undefined, sets: false });
+    assert.deepEqual(review({ readers: [AS_SENT, { shows: true, draws: true }], picked: { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' } }), { offered: false, format: undefined, sets: false });
   });
 });
 
 test('a format whose readers are gone is dropped for a field that takes the value as sent, and kept while one reads it', () => {
   const format = { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' };
   const stored = { from: 'at', format };
-  assert.deepEqual(review({ stored, shown: 'none' }), { offered: false, format: undefined, sets: true });
-  assert.deepEqual(review({ stored, shown: 'none', wasBound: true }), { offered: false, format: undefined, sets: true }, 'its text field moved off in this review');
-  assert.deepEqual(review({ stored, shown: 'some', wasBound: true }), { offered: false, format, sets: false });
-  assert.deepEqual(review({ stored, shown: 'none', wasBound: true, joins: false }), { offered: false, format, sets: false }, 'saved that way, and not touched here');
+  assert.deepEqual(review({ stored, readers: [AS_SENT] }), { offered: false, format: undefined, sets: true });
+  assert.deepEqual(review({ stored, readers: [AS_SENT], wasBound: true }), { offered: false, format: undefined, sets: true }, 'its text field moved off in this review');
+  assert.deepEqual(review({ stored, readers: [AS_SENT, { shows: true, draws: true }], wasBound: true }), { offered: false, format, sets: false });
+  assert.deepEqual(review({ stored, readers: [AS_SENT], wasBound: true, joins: false }), { offered: false, format, sets: false }, 'saved that way, and not touched here');
 });
 
 test('a hidden input takes the value as sent, and one the graphic does not draw never starts formatted', () => {
@@ -149,6 +151,55 @@ test('a hidden input takes the value as sent, and one the graphic does not draw 
   const template = { html, js: '', fields: [{ field: 'f0', ftype: 'hidden' }] };
   assert.equal(formats.showsText(template, { key: 'f0', kind: 'text' }), false);
   assert.deepEqual(['f0', 'f1', 'f2', 'f3', 'f9'].map((key) => formats.drawsText(template, key)), [true, false, false, true, false]);
+});
+
+test('one format per value, over every field in the production that is on it', () => {
+  const format = { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' };
+  const graphics = {
+    Strap: { html: '<b id="f0"></b><b id="f1"></b>', js: '', fields: [{ field: 'f0', ftype: 'textfield', title: 'Time' }, { field: 'f1', ftype: 'textfield', title: 'Name' }] },
+    Count: { html: '<b id="f0"></b>', js: clockRuntimeJs('ss', 'f0', 'f0'), fields: [{ field: 'f0', ftype: 'textfield', title: 'Start time' }] },
+    Hold: { html: '<b id="f0"></b>', js: '', fields: [{ field: 'f0', ftype: 'hidden', title: 'Target' }] },
+  };
+  const field = (graphic, key) => ({ key, kind: 'text', label: key, defaultValue: '', graphic });
+  const run = (graphic, before, after, over = {}) =>
+    formats.reviewFormats({
+      rows: Object.entries(after[graphic]).map(([key, path]) => ({ field: field(graphic, key), leaf: path.slice('external.e1.'.length), current: before[graphic]?.[key] ?? null })),
+      graphic,
+      prefix: 'external.e1.',
+      before,
+      after,
+      templateOf: (name) => graphics[name],
+      fieldsOf: (name) => (graphics[name] ? graphics[name].fields.filter((f) => f.ftype !== 'hidden').map((f) => field(name, f.field)) : null),
+      outputs: {},
+      sample: { at: RAW, constructor: 5 },
+      picked: {},
+      zone: ZONE,
+      ...over,
+    });
+  const at = 'external.e1.at';
+  const own = run('Strap', {}, { Strap: { f0: at, f1: at } });
+  assert.deepEqual(own.byLeaf.get('at').format, format);
+  // A Start time or a hidden input on the value, in any graphic, keeps it as sent; a graphic gone from the show does not.
+  for (const other of ['Count', 'Hold']) {
+    const r = run('Strap', { [other]: { f0: at } }, { [other]: { f0: at }, Strap: { f0: at } });
+    assert.deepEqual([r.byLeaf.get('at').offered, r.byLeaf.get('at').format], [false, undefined], other);
+  }
+  assert.equal(run('Strap', { Gone: { f0: at } }, { Gone: { f0: at }, Strap: { f0: at } }).byLeaf.get('at').offered, true);
+  // A Start time joining a formatted value is refused while a text shows it, and drops a format nothing shows.
+  const outputs = { at: { from: 'at', format } };
+  const refused = run('Count', { Strap: { f0: at } }, { Strap: { f0: at }, Count: { f0: at } }, { outputs });
+  assert.deepEqual([[...refused.needsAsSent], refused.byLeaf.get('at').sets], [['f0'], false]);
+  const dropped = run('Count', {}, { Count: { f0: at } }, { outputs });
+  assert.deepEqual([dropped.needsAsSent.size, dropped.byLeaf.get('at').sets, dropped.byLeaf.get('at').format], [0, true, undefined]);
+  assert.equal(run('Strap', {}, { Strap: { f0: 'external.e1.constructor' } }).byLeaf.get('constructor').value, 5);
+});
+
+test('an adapter the source keeps is planned also where the review does not offer it', () => {
+  const stored = { read: { everyMs: 30000 }, adapter: { kind: 'x' } };
+  assert.equal(plannedRead(stored, {}).shaped, true);
+  assert.equal(plannedRead(stored, { read: null }).shaped, false);
+  assert.equal(plannedRead(stored, { adapter: null }).shaped, false);
+  assert.equal(plannedRead(null, { read: { everyMs: 30000 }, adapter: { kind: 'x' } }).shaped, true);
 });
 
 test('the election figures from the page: the runbook\'s mapping, from an English browser in Helsinki', () => {

@@ -8,19 +8,19 @@
 //
 // Pure: the caller passes the browser's language and zone. scripts/value-formats.test.mjs.
 
-import type { JsonValue, RecipeFormat, RecipeValue } from '../model/productionData.ts';
+import type { JsonValue, ProductionBindings, RecipeFormat, RecipeList, RecipeValue } from '../model/productionData.ts';
 import type { FieldDescriptor } from '../model/fieldModel.ts';
 import type { SpxTemplate } from '../model/types.ts';
 import { typedPublishedFields } from '../model/ografTyped.ts';
+import { fieldDescriptors } from './controlModel.ts';
+import { atPath } from './externalSource.ts';
 import { startTimeField } from './liveDock.ts';
-import { formatKind, formattedText, usableFormat } from './sourceMapping.ts';
+import { connectedFields, formatKind, formattedText, formatters, MAX_DECIMALS, usableFormat } from './sourceMapping.ts';
 
 /** The locale a time starts in, whatever the browser's: it writes `20:14`, where Finnish and
  *  Danish write a dot and Arabic writes other digits. */
 const START_LOCALE = 'en-GB';
 const NUMBER_LOCALES = ['fi-FI', 'en-GB', 'de-DE'];
-/** Time of day: a colon first, then the browser's own, then a dot. */
-const CLOCK_LOCALES = { first: START_LOCALE, last: 'fi-FI' };
 const DATE_LOCALES = ['en-GB', 'en-US', 'de-DE', 'sv-SE'];
 
 /** The browser's language as a locale the evaluator takes, reduced to its region or language when
@@ -41,7 +41,7 @@ type FieldTemplate = Pick<SpxTemplate, 'html' | 'js' | 'fields'> & { ograf?: unk
 
 /** The opening tag of the element that carries a field, or undefined. */
 const fieldTag = (template: FieldTemplate, key: string): string | undefined =>
-  (template.html.match(/<[a-z][^>]*>/gi) ?? []).find((t) => new RegExp(`\\sid\\s*=\\s*["']${key}["']`).test(t));
+  new RegExp(`<[a-z][^>]*\\sid\\s*=\\s*["']${key.replace(/[^\w-]/g, '\\$&')}["'][^>]*>`, 'i').exec(template.html)?.[0];
 
 /** Whether a field shows its text to a viewer, so a formatted value may reach it. A field the
  *  graphic only reads (a countdown's Start time takes a raw time, an SPX `hidden` field is an
@@ -68,7 +68,7 @@ export function drawsText(template: FieldTemplate, key: string): boolean {
 const usableZone = (zone: string): string => (usableFormat({ kind: 'date', locale: START_LOCALE, timeZone: zone, show: 'time' }) ? zone : 'UTC');
 
 /** The format a newly connected value starts with: a raw time as its time of day, nothing else. */
-export function startFormat(value: JsonValue | undefined, zone: string): RecipeFormat | undefined {
+function startFormat(value: JsonValue | undefined, zone: string): RecipeFormat | undefined {
   if (formatKind(value) !== 'date') return undefined;
   return { kind: 'date', locale: START_LOCALE, timeZone: usableZone(zone), show: 'time' };
 }
@@ -84,27 +84,94 @@ export function reviewFormat(o: {
   wasBound: boolean;
   /** This review connects a field to the value that was not on it. */
   joins: boolean;
-  /** The fields the review would leave on the value: all show their text (`showsText`), some do,
-   *  or none. */
-  shown: 'all' | 'some' | 'none';
-  /** All of them are drawn (`drawsText`), so a raw time may start formatted. */
-  drawn: boolean;
+  /** The fields the review would leave on the value (`showsText`, `drawsText`). */
+  readers: { shows: boolean; draws: boolean }[];
   /** The operator's pick in this review: null is as sent, undefined no pick. */
   picked: RecipeFormat | null | undefined;
   zone: string;
 }): { offered: boolean; format: RecipeFormat | undefined; sets: boolean } {
   const saved = o.stored?.format;
-  if (o.shown !== 'all') {
+  if (!o.readers.every((r) => r.shows)) {
     // A format left on a value whose readers are gone would stand in the way of a field that takes
     // it as sent, with no control to remove it.
-    const drops = saved !== undefined && o.joins && o.shown === 'none';
+    const drops = saved !== undefined && o.joins && !o.readers.some((r) => r.shows);
     return { offered: false, format: drops ? undefined : saved, sets: drops };
   }
   const offered = saved !== undefined || formatKind(o.value) !== null;
   if (o.picked !== undefined) return { offered, format: o.picked ?? undefined, sets: true };
-  const start = o.wasBound || saved || !o.drawn ? undefined : startFormat(o.value, o.zone);
+  const start = o.wasBound || saved || !o.readers.every((r) => r.draws) ? undefined : startFormat(o.value, o.zone);
   return { offered, format: start ?? saved, sets: start !== undefined };
 }
+
+/** One connected value in the review: `reviewFormat`'s answer, with what the sample and the source
+ *  hold for it. */
+export type ReviewedFormat = ReturnType<typeof reviewFormat> & { value: JsonValue | undefined; saved: RecipeFormat | undefined };
+
+/**
+ * Every value a review connects, by its leaf, and the fields it must refuse: one that takes the
+ * value as sent, picked for a value other fields read formatted (R4).
+ */
+export function reviewFormats(o: {
+  /** The review's rows on a value, as picked; `current` is what the field was connected to. */
+  rows: { field: FieldDescriptor; leaf: string; current: string | null }[];
+  graphic: string;
+  /** The source's part of a connected path, dot included. */
+  prefix: string;
+  before: ProductionBindings;
+  /** The bindings as the review would leave them. */
+  after: ProductionBindings;
+  /** A pool graphic's template, undefined when the graphic is gone. */
+  templateOf: (graphic: string) => FieldTemplate | undefined;
+  /** A pool graphic's fields as the editor draws them. */
+  fieldsOf: (graphic: string) => FieldDescriptor[] | null;
+  outputs: Record<string, RecipeValue | RecipeList>;
+  sample: unknown;
+  /** The operator's picks, by leaf. */
+  picked: Record<string, RecipeFormat | null>;
+  zone: string;
+}): { byLeaf: Map<string, ReviewedFormat>; needsAsSent: Set<string> } {
+  const byLeaf = new Map<string, ReviewedFormat>();
+  const needsAsSent = new Set<string>();
+  for (const row of o.rows) {
+    const path = o.prefix + row.leaf;
+    const stored = own(o.outputs, row.leaf);
+    if (stored && 'columns' in stored) continue;
+    let review = byLeaf.get(row.leaf);
+    if (!review) {
+      // Every field left on the value, hidden inputs too; one that is gone from its graphic, or
+      // whose graphic is gone, takes nothing.
+      const readers = Object.entries(o.after).flatMap(([graphic, on]) => {
+        const template = o.templateOf(graphic);
+        if (!template) return [];
+        return connectedFields({ [graphic]: on }, path, () => [...(o.fieldsOf(graphic) ?? []), ...fieldDescriptors(template.fields, { includeHidden: true })]).map((field) => ({
+          shows: showsText(template, field),
+          draws: drawsText(template, field.key),
+        }));
+      });
+      const value = atPath(o.sample as JsonValue, stored?.from ?? row.leaf);
+      review = {
+        ...reviewFormat({
+          value,
+          stored,
+          wasBound: Object.values(o.before).some((on) => Object.values(on).includes(path)),
+          joins: o.rows.some((r) => r.leaf === row.leaf && r.current !== path),
+          readers,
+          picked: own(o.picked, row.leaf),
+          zone: o.zone,
+        }),
+        value,
+        saved: stored?.format,
+      };
+      byLeaf.set(row.leaf, review);
+    }
+    const template = o.templateOf(o.graphic);
+    if (review.format && row.current !== path && template && !showsText(template, row.field)) needsAsSent.add(row.field.key);
+  }
+  return { byLeaf, needsAsSent };
+}
+
+/** A leaf's own entry: `constructor` is a leaf, never what every object inherits. */
+const own = <T>(by: Record<string, T>, leaf: string): T | undefined => (Object.prototype.hasOwnProperty.call(by, leaf) ? by[leaf] : undefined);
 
 export interface FormatChoice {
   group: 'Number' | 'Time' | 'Date' | 'Date and time';
@@ -122,7 +189,7 @@ const PROBES: Record<RecipeFormat['kind'], JsonValue[]> = {
 const GROUP = { time: 'Time', date: 'Date', datetime: 'Date and time' } as const;
 
 /** Decimals a number is sent with: what the format starts from. */
-const decimalsOf = (value: JsonValue | undefined): number => (typeof value === 'number' ? Math.min(6, (/\.(\d+)$/.exec(String(value))?.[1] ?? '').length) : 0);
+const decimalsOf = (value: JsonValue | undefined): number => (typeof value === 'number' ? Math.min(MAX_DECIMALS, (/\.(\d+)$/.exec(String(value))?.[1] ?? '').length) : 0);
 
 /** The formats a value can take, written out from the value, the browser's own first; `current`
  *  is always one of them, and so is the way of the `saved` one, whose zone and decimals stand
@@ -131,38 +198,43 @@ export function formatChoices(o: { value: JsonValue | undefined; current: Recipe
   // A saved format whose value is missing from the sample, or no longer fits it, is still shown.
   const kind = o.current?.kind ?? formatKind(o.value) ?? o.saved?.kind;
   if (!kind) return [];
+  const from = o.current ?? o.saved;
   let formats: RecipeFormat[];
   if (kind === 'number') {
-    const from = [o.current, o.saved].find((f) => f?.kind === 'number');
     const decimals = from?.kind === 'number' ? from.decimals : decimalsOf(o.value);
     formats = [o.locale, ...NUMBER_LOCALES].map((locale) => ({ kind, locale, decimals }));
     if (o.saved?.kind === 'number') formats.push({ ...o.saved, decimals });
   } else {
-    const from = [o.current, o.saved].find((f) => f?.kind === 'date');
     const timeZone = from?.kind === 'date' ? from.timeZone : usableZone(o.zone);
     const dates = [o.locale, ...DATE_LOCALES];
     formats = [
-      ...[CLOCK_LOCALES.first, o.locale, CLOCK_LOCALES.last].map((locale) => ({ kind, locale, timeZone, show: 'time' as const })),
+      // A colon first, then the browser's own, then a dot.
+      ...[START_LOCALE, o.locale, 'fi-FI'].map((locale) => ({ kind, locale, timeZone, show: 'time' as const })),
       ...dates.map((locale) => ({ kind, locale, timeZone, show: 'date' as const })),
       ...dates.map((locale) => ({ kind, locale, timeZone, show: 'datetime' as const })),
     ];
     if (o.saved?.kind === 'date') formats.push({ ...o.saved, timeZone });
   }
-  const reads = (format: RecipeFormat) => JSON.stringify([format.kind === 'date' ? format.show : '', ...PROBES[kind].map((p) => formattedText(format, p))]);
+  const made = formatters();
+  const text = (format: RecipeFormat, value: JsonValue) => formattedText(format, value, made);
+  const reads = (format: RecipeFormat) => JSON.stringify([format.kind === 'date' ? format.show : '', ...PROBES[kind].map((p) => text(format, p))]);
   const byText = new Map<string, RecipeFormat>();
-  for (const format of formats) if (!byText.has(reads(format))) byText.set(reads(format), format);
+  for (const format of formats) {
+    const key = reads(format);
+    if (!byText.has(key)) byText.set(key, format);
+  }
   // The saved format stands for the choice that reads as it does, or is a choice of its own.
   if (o.current) byText.set(reads(o.current), o.current);
   const [short, long] = PROBES[kind];
-  const own = formatKind(o.value) === kind ? o.value! : long;
+  const sample = formatKind(o.value) === kind ? o.value! : long;
   const choices = [...byText.values()].map((format) => ({
     group: format.kind === 'date' ? GROUP[format.show] : ('Number' as const),
-    label: formattedText(format, own) ?? '',
+    label: text(format, sample) ?? '',
     format,
   }));
   // Alike as they stand, then with one example (Spanish and German part only at four digits).
   const apart = (list: FormatChoice[], as: (format: RecipeFormat) => string) =>
     list.map((c, i) => (list.some((other) => other !== c && other.label === c.label) ? { ...c, label: `${choices[i].label} (as ${as(c.format)})` } : c));
-  const once = apart(choices, (format) => formattedText(format, long) ?? '');
-  return apart(once, (format) => `${formattedText(format, short)}, ${formattedText(format, long)}`);
+  const once = apart(choices, (format) => text(format, long) ?? '');
+  return apart(once, (format) => `${text(format, short)}, ${text(format, long)}`);
 }

@@ -278,6 +278,18 @@ export function usableOutputs(raw: unknown, sourceId: string, configRevision: nu
   return { outputs, lost };
 }
 
+/** How a source is read once a review is saved: what the review sets (null for none), else what the
+ *  source holds. `shaped`: an adapter's values are read by their own path, with no recipe output,
+ *  so no format either. */
+export function plannedRead<A>(
+  stored: { read?: { everyMs: number }; adapter?: A } | null,
+  set: { read?: { everyMs: number } | null; adapter?: A | null },
+): { read: { everyMs: number } | undefined; adapter: A | undefined; shaped: boolean } {
+  const read = set.read === undefined ? stored?.read : (set.read ?? undefined);
+  const adapter = set.adapter === undefined ? stored?.adapter : (set.adapter ?? undefined);
+  return { read, adapter, shaped: Boolean(read && adapter !== undefined) };
+}
+
 /**
  * The one write a confirmation makes: the reviewed mapping's bindings and the recipe for every
  * leaf of the source still bound after them. This graphic's leaves read what the review chose (a
@@ -342,9 +354,7 @@ export function connectorPlan(o: {
   // leaf), a list's columns follow a pick that fits it, and a leaf it does not read yet is added.
   // NoaCG's read, and an adapter beside it (OS5b, B2). A leaf of an adapter's shape is read by its
   // own path, at any depth: it gets no recipe output, whose paths take at most MAX_SEGMENTS keys.
-  const noacg = o.read === undefined ? stored?.read : (o.read ?? undefined);
-  const kept = o.adapter === undefined ? stored?.adapter : (o.adapter ?? undefined);
-  const shaped = Boolean(noacg && kept !== undefined);
+  const { read: noacg, adapter: kept, shaped } = plannedRead(stored, o);
   const reviewed = new Set(o.rows.map((r) => r.fieldId));
   const mine = sourcePaths(after, id).filter((p) => p.graphic === o.graphic && reviewed.has(p.fieldId));
   for (const { fieldId, path } of mine) {

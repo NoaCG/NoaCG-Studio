@@ -4,7 +4,6 @@ import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFi
 import type { SavedGraphic } from '../../model/packets';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
 import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeFormat, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
-import { fieldDescriptors } from '../../control/controlModel';
 import { nextRow, type CueDataRow } from '../../control/cueData';
 import { groupHeading, type CueFieldGroup } from '../../control/cueFieldGroups';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
@@ -39,16 +38,16 @@ import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../.
 import { fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
 import { canPickFiles, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
-import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource } from '../../control/connectorReview';
+import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, plannedRead, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource } from '../../control/connectorReview';
 import { collectionReads, JSON_DEFAULT_EVERY_MS, jsonEveryMs } from '../../control/jsonSource';
 import { bracketReviewSample, bracketRowKeys, bracketRowPaths, bracketSectionKeys, bracketSectionPaths, FIELDS_FOR, PLAYER_FIELD_KEYS, readSourceAdapter, type BracketAdapter, type BracketFieldKey, type PlayerFieldKey } from '../../control/bracketAdapter';
-import { projectSource, type CollectionEntity } from '../../control/sourceMapping';
-import { drawsText, formatChoices, formatLocale, reviewFormat, showsText } from '../../control/valueFormats';
+import { MAX_DECIMALS, projectSource, type CollectionEntity } from '../../control/sourceMapping';
+import { formatChoices, formatLocale, reviewFormats } from '../../control/valueFormats';
 import { localTimeZone, timeZones } from '../../control/clockTarget';
 import type { SelectionAir } from '../../control/selectionAir';
 import type { StorePart } from '../../control/storePart';
 import { useStorePart } from './useStorePart';
-import { atPath, type SourceListAdapter } from '../../control/externalSource';
+import type { SourceListAdapter } from '../../control/externalSource';
 import { productionDataKey } from '../../control/productionDataApi';
 import { viewOf, type CueDraft, type CueText } from '../../control/cueDraft';
 import { FileAskButton, ago, sourceHasProblem, statusWords, useSourceStatus } from './SourcesLine';
@@ -253,7 +252,7 @@ function CueConnectReview({
   );
   /** A list field's columns, by field, as the operator picked them (a connector's list). */
   const [columns, setColumns] = useState<Record<string, string[]>>({});
-  /** A value's format as the operator picked it (null: as sent), by the value's path. */
+  /** A value's format as the operator picked it (null: as sent), by the value's leaf. */
   const [formats, setFormats] = useState<Record<string, RecipeFormat | null>>({});
   const [read, setRead] = useState<ConnectRead | null>(null);
   const [reading, setReading] = useState(false);
@@ -300,10 +299,7 @@ function CueConnectReview({
   // offers and previews is then the adapter's shape, as each read will be.
   const [bracketSetting, setBracketSetting] = useState<{ for: string; adapter: BracketAdapter | null } | null>(null);
   const storedAdapter = reusedConnector?.config.adapter ?? null;
-  const keptAdapter = bracketSetting?.for === id ? bracketSetting.adapter : storedAdapter;
-  const bracket = noacgEvery === undefined || noacgEvery === null ? null : keptAdapter;
-  /** The plan keeps an adapter, also where the review does not offer one: its values take no output. */
-  const shaped = keptAdapter !== null && (noacgEvery === undefined ? storedEvery : noacgEvery) !== null;
+  const bracket = noacgEvery === undefined || noacgEvery === null ? null : bracketSetting?.for === id ? bracketSetting.adapter : storedAdapter;
   const reviewed = useMemo(() => {
     if (!json) return null;
     const read = bracket === null ? null : readSourceAdapter(bracket);
@@ -364,36 +360,32 @@ function CueConnectReview({
     const leaf = leafOf(path);
     return Object.prototype.hasOwnProperty.call(outputs, leaf) ? outputs[leaf] : undefined;
   };
-  // How each connected value is written (docs/work-specs/value-formats/spec.md): one format per
-  // value, offered only when every field on it shows its text. A bracket's values have none.
-  const formatted = new Map<string, ReturnType<typeof reviewFormat> & { value: JsonValue | undefined; saved: RecipeFormat | undefined }>();
-  /** A field that takes a value as sent, picked for a value its other fields read formatted. */
-  const needsAsSent = new Set<string>();
-  if (json && !shaped) {
-    const boundPaths = new Set(sourcePaths(show.bindings, id).map((p) => p.path));
-    for (const row of mapping) {
-      const path = chosen(row);
-      if (row.status === 'refused' || path === null || adapters[row.fieldId] || !isSourcePath(id, path)) continue;
-      const stored = outputAt(savedOutputs, path);
-      if (stored && 'columns' in stored) continue;
-      // Every field the review would leave on the value, hidden inputs too; one that is gone from
-      // its graphic, or whose graphic is gone, takes nothing.
-      const readers = Object.entries(proposed).flatMap(([graphic, on]) => {
-        const template = show.graphics.find((g) => g.name === graphic)?.template;
-        if (!template) return [];
-        const all = [...(drawn(graphic) ?? []), ...fieldDescriptors(template.fields, { includeHidden: true })];
-        return Object.keys(on)
-          .filter((key) => on[key] === path)
-          .flatMap((key) => all.find((d) => d.key === key) ?? [])
-          .map((field) => ({ shows: showsText(template, field), draws: drawsText(template, field.key) }));
-      });
-      const shown = readers.every((r) => r.shows) ? 'all' : readers.some((r) => r.shows) ? 'some' : 'none';
-      const value = atPath(reviewed!.sample as JsonValue, stored?.from ?? leafOf(path));
-      const review = reviewFormat({ value, stored, wasBound: boundPaths.has(path), joins: mapping.some((r) => chosen(r) === path && r.current !== path), shown, drawn: readers.every((r) => r.draws), picked: formats[path], zone: localTimeZone() });
-      formatted.set(path, { ...review, value, saved: stored?.format });
-      if (review.format && path !== row.current && !showsText(poolGraphic.template, byKey.get(row.fieldId)!)) needsAsSent.add(row.fieldId);
-    }
-  }
+  // How each connected value is written (docs/work-specs/value-formats/spec.md). A bracket's values
+  // have no formats, also where the review does not offer the bracket.
+  const readSet = {
+    // Not offered: whatever the source holds stays (R13).
+    ...(noacgEvery === undefined ? {} : { read: noacgEvery === null ? null : { everyMs: jsonEveryMs(noacgEvery) } }),
+    ...(bracketSetting?.for === id ? { adapter: bracketSetting.adapter } : {}),
+  };
+  const { byLeaf: formatted, needsAsSent } = reviewFormats({
+    rows:
+      !json || plannedRead(reusedConnector?.config ?? null, readSet).shaped
+        ? []
+        : mapping.flatMap((row) => {
+            const path = chosen(row);
+            return row.status === 'refused' || path === null || adapters[row.fieldId] || !isSourcePath(id, path) ? [] : [{ field: byKey.get(row.fieldId)!, leaf: leafOf(path), current: row.current }];
+          }),
+    graphic: poolGraphic.name,
+    prefix: `external.${id}.`,
+    before: show.bindings ?? {},
+    after: proposed,
+    templateOf: (graphic) => show.graphics.find((g) => g.name === graphic)?.template,
+    fieldsOf: drawn,
+    outputs: savedOutputs,
+    sample: reviewed?.sample,
+    picked: formats,
+    zone: localTimeZone(),
+  });
   const planInput: Parameters<typeof connectorPlan>[0] | null = json
     ? {
         graphic: poolGraphic.name,
@@ -404,10 +396,8 @@ function CueConnectReview({
         collections: offers!.collections,
         adapters,
         columns,
-        formats: Object.fromEntries([...formatted].filter(([, f]) => f.sets).map(([path, f]) => [leafOf(path), f.format ?? null])),
-        // Not offered: whatever the source holds stays (R13).
-        ...(noacgEvery === undefined ? {} : { read: noacgEvery === null ? null : { everyMs: jsonEveryMs(noacgEvery) } }),
-        ...(bracketSetting?.for === id ? { adapter: bracketSetting.adapter } : {}),
+        formats: Object.fromEntries([...formatted].filter(([, f]) => f.sets).map(([leaf, f]) => [leaf, f.format ?? null])),
+        ...readSet,
       }
     : null;
   const plan = planInput ? connectorPlan(planInput) : null;
@@ -420,9 +410,8 @@ function CueConnectReview({
   /** A field already showing this source's value whose output the review changes says when that
    *  airs: at the next read of a source NoaCG reads, which writes what differs; else only when the
    *  provider's answer changes (docs/DATA_API.md). */
-  const storedOutputs = savedOutputs;
   const plannedOutputs = plan && !('error' in plan) ? (plan.source.config.mapping?.outputs ?? {}) : {};
-  const changesOutput = (path: string) => JSON.stringify(outputAt(storedOutputs, path)) !== JSON.stringify(outputAt(plannedOutputs, path));
+  const changesOutput = (path: string) => JSON.stringify(outputAt(savedOutputs, path)) !== JSON.stringify(outputAt(plannedOutputs, path));
   const waitsForChange = (fieldId: string, path: string | null): boolean =>
     reusedConnector !== null &&
     path !== null &&
@@ -432,7 +421,7 @@ function CueConnectReview({
   const airsAtNextRead = Boolean(plan && !('error' in plan) && plan.source.config.read);
   /** The other graphics showing a value whose format this review changes. */
   const alsoChanges = (path: string | null): string[] =>
-    path !== null && formatted.get(path)?.sets && changesOutput(path) ? [...new Set(sourcePaths(show.bindings, id).filter((p) => p.path === path && p.graphic !== poolGraphic.name).map((p) => p.graphic))] : [];
+    path !== null && formatted.get(leafOf(path))?.sets && changesOutput(path) ? [...new Set(sourcePaths(show.bindings, id).filter((p) => p.path === path && p.graphic !== poolGraphic.name).map((p) => p.graphic))] : [];
   const writes = (path: string): string | null =>
     projection ? (projection.writes[path] ?? null) : pathValue(connectedFields(proposed, path, drawn), sample.get(path) ?? '');
   /** Whether the read says anything for a path: a connector's whole sample, else its offered values. */
@@ -942,6 +931,8 @@ function CueConnectReview({
               {mapping.map((row) => {
                 // A list field reading one of the sample's lists picks its columns on a line of its own.
                 const path = chosen(row);
+                const written = path === null ? undefined : formatted.get(leafOf(path));
+                const also = alsoChanges(path);
                 const list = offers && adapters[row.fieldId] ? offers.collections.find((c) => c.path === path) : undefined;
                 const options = optionsFor(row.fieldId);
                 const problem = projection && path !== null ? projection.problems[leafOf(path)] : undefined;
@@ -994,18 +985,18 @@ function CueConnectReview({
                       {waitsForChange(row.fieldId, path) && (
                         <span className="status-warn" data-testid={`cue-connect-next-change-${row.fieldId}`}> · on air at the {airsAtNextRead ? 'next read' : 'provider’s next change'}</span>
                       )}
-                      {alsoChanges(path).length > 0 && (
-                        <span className="status-warn" data-testid={`cue-connect-also-${row.fieldId}`}> · also changes {alsoChanges(path).join(', ')}</span>
+                      {also.length > 0 && (
+                        <span className="status-warn" data-testid={`cue-connect-also-${row.fieldId}`}> · also changes {also.join(', ')}</span>
                       )}
                     </span>
-                    {path !== null && formatted.get(path)?.offered && (
+                    {path !== null && written?.offered && (
                       <ValueFormat
                         fieldId={row.fieldId}
                         label={row.label}
-                        value={formatted.get(path)!.value}
-                        format={formatted.get(path)!.format}
-                        saved={formatted.get(path)!.saved}
-                        onPick={(format) => setFormats((f) => ({ ...f, [path]: format }))}
+                        value={written.value}
+                        format={written.format}
+                        saved={written.saved}
+                        onPick={(format) => setFormats((f) => ({ ...f, [leafOf(path)]: format }))}
                       />
                     )}
                   </td>
@@ -1017,7 +1008,7 @@ function CueConnectReview({
                       <ConnectorColumns
                         fieldId={row.fieldId}
                         collection={list}
-                        picked={columnsFor(list, adapters[row.fieldId], columns[row.fieldId], path === null ? undefined : outputAt(storedOutputs, path))}
+                        picked={columnsFor(list, adapters[row.fieldId], columns[row.fieldId], path === null ? undefined : outputAt(savedOutputs, path))}
                         onPick={(next) => setColumns((c) => ({ ...c, [row.fieldId]: next }))}
                       />
                     </td>
@@ -1135,7 +1126,7 @@ function ValueFormat({
       </select>
       {format?.kind === 'number' && (
         <select value={format.decimals} onChange={(e) => onPick({ ...format, decimals: Number(e.target.value) })} aria-label={`${label} decimals`} data-testid={`cue-connect-decimals-${fieldId}`}>
-          {[0, 1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n === 1 ? '1 decimal' : `${n} decimals`}</option>)}
+          {Array.from({ length: MAX_DECIMALS + 1 }, (_, n) => n).map((n) => <option key={n} value={n}>{n === 1 ? '1 decimal' : `${n} decimals`}</option>)}
         </select>
       )}
       {format?.kind === 'date' && (

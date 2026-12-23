@@ -165,7 +165,7 @@ const MAX_OUTPUTS = MAX_RECIPE_OUTPUTS;
 const MAX_COLUMNS = 8;
 const MAX_LIMIT = 500;
 export const MAX_SEGMENTS = 8;
-const MAX_DECIMALS = 6;
+export const MAX_DECIMALS = 6;
 const MAX_TEXT = 200;
 const LOCALE = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-[A-Z]{2})?$/;
 const SHOWS = new Set(['date', 'time', 'datetime']);
@@ -300,7 +300,7 @@ export function readSourceRecipe(raw: unknown, sourceId: string, configRevision:
 type Cell = { text: string } | { problem: string };
 
 /** One evaluation's formatters, made once per format rather than once per cell. */
-function formatters(): (format: RecipeFormat) => (value: number) => string {
+export function formatters(): (format: RecipeFormat) => (value: number) => string {
   // Keyed by the recipe's own format object, which stays the same for the whole evaluation.
   const made = new WeakMap<RecipeFormat, (value: number) => string>();
   return (format) => {
@@ -348,9 +348,10 @@ function instant(value: JsonValue): number {
   return at.getTime() - (m[8] === '-' ? -1 : 1) * (oh * 60 + om) * 60_000;
 }
 
-/** The text `format` gives a value, or null when it is not a number or time that format takes. */
-export function formattedText(format: RecipeFormat, value: JsonValue): string | null {
-  const cell = cellOf({ from: '', format }, value, formatters());
+/** The text `format` gives a value, or null when it is not a number or time that format takes.
+ *  A caller writing several values passes one `formatters()`. */
+export function formattedText(format: RecipeFormat, value: JsonValue, made = formatters()): string | null {
+  const cell = cellOf({ from: '', format }, value, made);
   return 'text' in cell ? cell.text : null;
 }
 
