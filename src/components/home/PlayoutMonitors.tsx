@@ -18,7 +18,7 @@ import { useCueView } from './CueEditor';
 import { useStorePart } from './useStorePart';
 import { storePart, type StorePart } from '../../control/storePart';
 import { isForeignGraphic } from '../../model/foreignPackage';
-import Multiview, { type MultiviewHandle } from './Multiview';
+import Multiview, { type CardOuts, type MultiviewHandle } from './Multiview';
 import type { MultiviewCard } from '../../control/multiview';
 import type { OutputPayload } from '../../control/hostedControl';
 import { composeDocument } from '../../preview/composeDocument';
@@ -104,6 +104,13 @@ export interface MultiviewFeed {
   onCardReady: (cardId: string, graphics: string[]) => void;
   onSelect: (cardId: string) => void;
   onCopy: ((cardId: string) => void) | null;
+  /** Operate: the Out rows under each picture. */
+  outs?: CardOuts;
+  /** The Operate page's address, or null on that page. */
+  operateHref: string | null;
+  /** Operate: the card whose cues are on show, the Program card among them. */
+  selected?: string | null;
+  selectsProgram?: boolean;
 }
 
 /** A part nobody writes, for a monitor with nothing to subscribe to (hooks run unconditionally). */
@@ -523,6 +530,11 @@ export default function PlayoutMonitors({
           {airChip}
           {serverBadge}
           {programChip}
+          {multiview.operateHref && (
+            <a className="pd-mv-operate" href={multiview.operateHref} target="_blank" rel="noopener" title="Run the show from its scenes, in its own tab" data-testid="mv-operate">
+              Operate
+            </a>
+          )}
         </>
       }
       programExtra={<ServerStill thumb={programClip ? programThumb : null} testId="program" />}
@@ -531,6 +543,9 @@ export default function PlayoutMonitors({
       onCardReady={multiview.onCardReady}
       onSelect={multiview.onSelect}
       onCopy={multiview.onCopy ?? undefined}
+      outs={multiview.outs}
+      selected={multiview.selected}
+      selectsProgram={multiview.selectsProgram}
       foot={confirmedList}
     />
   ) : null;

@@ -68,7 +68,8 @@ to, without anyone pressing Take or Out on a cut. The rest of this guide is that
 
 1. Publish the production. The links exist from the first publish.
 2. Open the Playout panel: each scene row has **Copy link**, the **Live dock** row copies the
-   dock's permanent address (the same for every production, below), and the **Multiview** row opens or copies the multiview tab. **Playout settings** lists every scene with its graphics and its link, **Copy all
+   dock's permanent address (the same for every production, below), and the **Multiview** row opens
+   the scenes to operate or to watch. **Playout settings** lists every scene with its graphics and its link, **Copy all
    links** copies every link with its scene name, and **Whole production** has the link and the
    template file for every graphic in one source (for another playout system, or a production
    without scenes). Once a scene exists, the panel's Browser source row is not shown; with OBS
@@ -172,10 +173,29 @@ and a line under it says to mark a folder.
   says Shared and, like its dock block, where its link has been on Program.
 - Click a card to select its folder in the rundown. The cards never move when you cut.
 - A card scrolled out of view draws nothing, and is rebuilt from what is on air when it comes back.
-- The **Multiview** row's **Open** gives the same cards in a tab of their own, for a director or a
-  second screen. The tab only watches: it follows Takes pressed anywhere, sends nothing, answers no
+- The **Multiview** row's **Watch** gives the same pictures in a tab of their own, for a director or
+  a second screen. The tab only watches: it follows Takes pressed anywhere, sends nothing, answers no
   playout key and does not count as an output or an operator. It needs a published production and
   an account that can open it.
+
+### Operate
+
+**Operate**, on the multiview's heading or in the panel's **Multiview** row, opens the scenes as a
+page to run the show from, alone or beside another operator on the production page.
+
+- The left side is every scene with its picture and its Outs. The right side is PREVIEW and the
+  rundown's graphic cues in order, each with **Take** and **Out**. Clicking a scene brings its cues
+  into view.
+- Under each picture on this page is a row for every graphic the scene has published, with its own **Out**. A row
+  is red while its graphic is on air and dim while it is not, and it never moves. One press takes
+  that graphic off. A graphic that is in several scenes says **Out in 2**: the press takes it off in
+  all of them. If another operator puts a different cue on air as you press, nothing is sent and the
+  page says so.
+- Click a cue's name to see it on PREVIEW, over what its scene has on. That puts nothing on air.
+- Everyone sees the same air. A Take or an Out pressed on either page shows on the other.
+- **Ready** and **All out** work as they do on the production page and the Live dock.
+- The page never publishes, never cuts OBS, and never answers a Stream Deck or the playout keys.
+  Prepare and publish on the production page.
 
 ### The walk-through
 

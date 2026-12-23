@@ -73,6 +73,9 @@ export interface MultiviewInput {
   productionPublished: boolean;
   /** Every pool graphic name, in pool order. */
   pool: readonly string[];
+  /** Operate: every graphic the published output carries. One a saved scene has taken over but no
+   *  published scene draws yet then stays on the Program card, so its Out stays until the publish. */
+  carried?: ReadonlySet<string>;
   /** What is on air, by graphic name (the `air` part's `liveCue`). */
   onAir: Readonly<Record<string, string | null | undefined>>;
   /** The OBS scene rows (control/obsSceneRows.ts `sceneRows`), by scene id. */
@@ -128,7 +131,8 @@ export function multiviewCards(input: MultiviewInput): MultiviewCard[] {
     };
   });
   const owned = new Set(input.scenes.flatMap((s) => s.graphics));
-  const rest = input.pool.filter((g) => !owned.has(g));
+  const inPublishedScene = new Set((input.published ?? []).flatMap((s) => s.graphics));
+  const rest = input.pool.filter((g) => !owned.has(g) || (!!input.published && !!input.carried?.has(g) && !inPublishedScene.has(g)));
   if (rest.length > 0 || input.server) {
     cards.push({
       id: PROGRAM_CARD,
@@ -180,6 +184,55 @@ export { instanceWords } from './obsSceneRows';
 export function onWords(card: MultiviewCard): string {
   if (card.drawn.length === 0) return card.kind === 'program' ? 'No graphics' : 'Nothing to show';
   return card.on === 0 ? 'Nothing on' : `${card.on} of ${card.drawn.length} on`;
+}
+
+/**
+ * ONE OF A CARD'S GRAPHICS AND ITS OUT. Every graphic the card draws has a row in pool order, on air
+ * or not, so an Out never moves: what goes on or off air changes a row's words, never its place.
+ */
+export interface OutRow {
+  graphic: string;
+  /** The cue on air there, or null. What a press of this row's Out was made on. */
+  cueId: string | null;
+  /** The cue on air as the rundown names it, else the graphic's name. */
+  label: string;
+  /** The other published scenes this graphic is in: an Out takes it off in those too. */
+  also: string[];
+}
+
+export function outRows(
+  card: Pick<MultiviewCard, 'id' | 'drawn'>,
+  input: {
+    published: readonly ObsScene[] | null;
+    onAir: MultiviewInput['onAir'];
+    labelOf: (cueId: string) => string | null;
+  },
+): OutRow[] {
+  return card.drawn.map((graphic) => {
+    const cueId = input.onAir[graphic] || null;
+    return {
+      graphic,
+      cueId,
+      label: (cueId && input.labelOf(cueId)) || graphic,
+      also: (input.published ?? []).filter((s) => s.id !== card.id && s.graphics.includes(graphic)).map((s) => s.name),
+    };
+  });
+}
+
+/** The most Out rows a card shows at once; more scroll inside the card. */
+const OUT_ROWS = 4;
+
+/** How many rows every card keeps room for, so nothing going on or off air changes a card's height.
+ *  The scenes decide it: a long Program card scrolls past two rather than shrink every picture. */
+export function outRoom(cards: readonly { program: boolean; rows: number }[]): number {
+  const most = (program: boolean) => Math.max(0, ...cards.filter((c) => c.program === program).map((c) => c.rows));
+  return Math.min(OUT_ROWS, Math.max(most(false), Math.min(2, most(true))));
+}
+
+/** What an Out says when what it was pressed on is not what is on air any more; null when it is. */
+export function outMoved(seen: string | null, now: string | null, labelOf: (cueId: string) => string | null): string | null {
+  if (!now || seen === now) return null;
+  return `Out was not sent: ${labelOf(now) ?? 'another cue'} went on air as you pressed.`;
 }
 
 /** The space the cards have and what each card needs besides its picture. */

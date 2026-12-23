@@ -81,12 +81,12 @@
 }
 .live-dock-scene-head[aria-disabled='true'] { cursor: default; }
 .live-dock-fold { width: 7px; flex: none; font-size: 10px; }
-/* The playout page's monitor marks (playout-dashboard.css `.pd-monitor h2`, `.pd-pgm`, `.pd-pvw`). */
+/* OBS's own Studio Mode colours: red on Program, green on Preview. */
 .live-dock-mark { flex: none; font-size: 10.5px; letter-spacing: 0.16em; font-weight: 700; }
 .live-dock-scene--program .live-dock-scene-head { color: #ef4444; }
 .live-dock-scene--program .pd-dot { background: #ef4444; }
-.live-dock-scene--preview .live-dock-scene-head { color: var(--amber); }
-.live-dock-scene--preview .pd-dot { background: var(--amber); }
+.live-dock-scene--preview .live-dock-scene-head { color: #4ade80; }
+.live-dock-scene--preview .pd-dot { background: #4ade80; }
 .live-dock-scene-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .live-dock-scene-on { flex: none; font-size: 11px; color: #ef4444; }
 .live-dock-unknown { flex: none; }

@@ -293,7 +293,7 @@ import { type ProgramStageHandle } from './ProgramStage';
 import PlayoutMonitors, { type PreviewCompanionFrame } from './PlayoutMonitors';
 import type { MultiviewHandle } from './Multiview';
 import { useLocalPayload } from './ProgramStage';
-import { multiviewCards, multiviewMode, poseClock } from '../../control/multiview';
+import { multiviewCards, multiviewMode, outMoved, outRows, poseClock } from '../../control/multiview';
 import { composeDocument } from '../../preview/composeDocument';
 import { previewCompanions } from '../../control/previewScene';
 import { isBackendConfigured } from '../../backend/config';
@@ -311,7 +311,9 @@ import ActionLog from './ActionLog';
 import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
-import { dockLink, multiviewLink } from './ObsScenesSettings';
+import Operate from './Operate';
+import { rundownRuns, sceneBeside } from '../../control/operate';
+import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
@@ -817,8 +819,12 @@ type ReaderPlan = [
  * page; only the render at the end differs. `dockSwitch`: opened from the permanent link (bare
  * `#/dock`, obs-scene-operations AC-9), the dock can switch production; the page judges the switch
  * (control/dockPick.ts) and the host performs it.
+ *
+ * `operate`: the same page drawn for running the show from its scenes (./Operate.tsx). It airs as this
+ * page does and leaves the preparing to it: it publishes nothing and answers no panel, so it can stay
+ * open beside a production page.
  */
-export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; dockSwitch?: DockSwitchHost }) {
+export default function ProductionPage({ id, sub, dock = false, operate = false, dockSwitch }: { id: string; sub?: ProductionSub | null; dock?: boolean; operate?: boolean; dockSwitch?: DockSwitchHost }) {
   const navigate = useRouter((s) => s.navigate);
   const goBack = useRouter((s) => s.goBack);
   // The mutators return the fresh list — holding it in state (the ControlPanel pattern) keeps
@@ -871,10 +877,11 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const backendConfigured = isBackendConfigured();
   const { needsSignIn, status: authStatus, user } = useAuthState();
   // The Live dock runs in OBS's own browser: an edit saved from another browser reaches it only
-  // from the server, so it follows its record there (#3377). The re-read above draws what arrives.
+  // from the server, so it follows its record there (#3377), and so does Operate, which edits
+  // nothing. The re-read above draws what arrives.
   // Signed in only: the saved record is the account's, and a signed-out dock reads nothing an
   // account alone may read (e2e/configured/anonymous.spec.ts). One follow per account.
-  const followAs = dock && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
+  const followAs = (dock || operate) && backendConfigured && authStatus === 'signed-in' ? (user?.id ?? null) : null;
   useEffect(() => (followAs ? followShowRecord(() => loadShows().find((s) => s.id === id) ?? null) : undefined), [followAs, id]);
   /**
    * A PRODUCTION LINK OPENED COLD. `noacg save --production` prints `#/production/<id>`, so the
@@ -976,7 +983,12 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
    * reload. A FOLDER goes there too, standing for what its Take airs (issue #3381).
    */
   const [staged, setStaged] = useState<{ kind: 'cue' | 'folder'; id: string } | null>(null);
-  const [spaceMode, setSpaceMode] = useSpaceMode();
+  const [chosenSpaceMode, setSpaceMode] = useSpaceMode();
+  // Operate has no Space key: the cue picked there is the one on PREVIEW.
+  const spaceMode = operate ? 'take' : chosenSpaceMode;
+  /** Operate's picked scene, or the Program card. */
+  const [operateSceneId, setOperateSceneId] = useState<string | null>(null);
+  const [operateJump, setOperateJump] = useState(0);
   /** Which cue the editor is pointed at: the one on PREVIEW (the default — edits air on Take),
    *  or the one already ON AIR on that layer, where ✎ Update pushes edits live (§2). */
   const [editTarget, setEditTarget] = useState<'preview' | 'air'>('preview');
@@ -1457,6 +1469,10 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     [id],
   );
   useEffect(() => () => dockPresses.dispose(), [dockPresses]);
+  /** The multiview cards' Outs, by graphic name: a graphic's Out takes off whichever cue holds it. */
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
+  const cardOutPresses = useMemo(() => createDockPresses(DOCK_PRESS_IO), [id]);
+  useEffect(() => () => cardOutPresses.dispose(), [cardOutPresses]);
   useEffect(() => setSceneWatch(EMPTY_WATCH), [show?.id]);
   const sceneWatchJoined = livePresence.status === 'joined' && livePresence.showId === (show?.id ?? null);
   // Only while the switch is on (M1): a production without OBS scenes reads nothing new.
@@ -1504,7 +1520,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   const sceneJoinRef = useRef<((published: { version: PayloadVersion; scenes: { before: ObsScene[]; after: ObsScene[] } }) => void) | null>(null);
   const autoPublish = useAutoPublish({
     show,
-    mayPublish: backendConfigured && authStatus === 'signed-in' && authoringAllowed,
+    mayPublish: !operate && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
     account: user?.id ?? null,
     appearanceFor: appearanceForRef,
     // The same after-publish steps a press's publish runs (useProductionPublish): the stamp, which
@@ -1543,7 +1559,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     show,
     // Only while automatic updates are switched off: with the switch on they are the designed path,
     // and a page whose publisher does not run yet keeps Publish changes (live-publishing G3 section 8).
-    enabled: !!hostedSlug && autoPublish.switchOn === false && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
+    enabled: !operate && !!hostedSlug && autoPublish.switchOn === false && backendConfigured && authStatus === 'signed-in' && authoringAllowed,
     names: notOnOutputs,
     moves: sceneMoves,
     // A readiness run waits for the outputs to settle on the version it read: a publish in between
@@ -2795,14 +2811,15 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // time with the newest value last (control/sheetSource.ts `latestWriter`). The value the page
   // opens with (or publishes) is not written, so a page holding an older copy cannot overwrite
   // newer sources, unless the row has never had any (published before migration 0097); every
-  // change after it is, a return to that first value included.
+  // change after it is, a return to that first value included. Operate writes none: it follows the
+  // record a little behind, so its write could put an older binding over the production page's.
   // Keys sorted: a record read back from the server (jsonb reorders keys) is not a change.
   const sourcesPlan = hostedSlug ? canonical({ bindings: bindings ?? {}, sources: show?.sources ?? [], collections: show?.collections ?? [] }) : null;
   const sourcesPlanRef = useRef(sourcesPlan);
   sourcesPlanRef.current = sourcesPlan;
   const sourcesWriter = useRef<ReturnType<typeof latestWriter<string>> | null>(null);
   useEffect(() => {
-    if (!hostedSlug) return;
+    if (!hostedSlug || operate) return;
     let noted = false;
     const writer = latestWriter(
       async (plan: string) => {
@@ -2847,13 +2864,13 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       writer.stop();
       if (sourcesWriter.current === writer) sourcesWriter.current = null;
     };
-  }, [hostedSlug, id, sourceStatus]);
+  }, [hostedSlug, id, sourceStatus, operate]);
   /** The first value seen for this slug, and whether the page has changed it since: the first
    *  value seen again before any change is no change (an effect run twice, as React does in
    *  development, or a reload), and after one it is (Resume back to it). */
   const firstFor = useRef<{ slug: string; plan: string; changed: boolean } | null>(null);
   useEffect(() => {
-    if (!sourcesPlan || !hostedSlug) return;
+    if (!sourcesPlan || !hostedSlug || operate) return;
     const first = firstFor.current;
     if (first?.slug !== hostedSlug) {
       firstFor.current = { slug: hostedSlug, plan: sourcesPlan, changed: false };
@@ -2866,7 +2883,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     if (!first.changed && first.plan === sourcesPlan) return;
     first.changed = true;
     sourcesWriter.current?.push(sourcesPlan);
-  }, [sourcesPlan, hostedSlug]);
+  }, [sourcesPlan, hostedSlug, operate]);
   /** A Connect review's values, shown on the PREVIEW monitor while the review is open. */
   const [connectPreview, setConnectPreview] = useState<{ graphic: string; values: Record<string, string> } | null>(null);
 
@@ -3703,7 +3720,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // A hardware panel (docs/work-specs/hardware-panel-control/): fed below, once the page knows what it
   // shows. A server clip's clock moves in its store without re-rendering this page, so the answer
   // hears that part directly; it publishes only when a key would show a difference.
-  const panel = usePanelAnswer({ slug: hostedSlug, where: 'production', label: dock ? 'Live dock' : 'Production page', runs: PRODUCTION_PANEL_VERBS, auto: true });
+  const panel = usePanelAnswer({ slug: operate ? null : hostedSlug, where: 'production', label: dock ? 'Live dock' : 'Production page', runs: PRODUCTION_PANEL_VERBS, auto: true });
   const [panelOpen, setPanelOpen] = useState(false);
   const audienceInbox = useAudienceInbox(show);
   // While answering, the panel also hears the timing part, after the whole fold: a reading moves
@@ -4042,7 +4059,8 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       : null,
     graphicOf: previewGraphicName,
     // A cue in several scenes (obs-overlay-default AC-4) previews in the scene it lives in.
-    sceneOf: (graphic) => (previewCue?.folderId && scenesOfGraphic.get(graphic)?.includes(previewCue.folderId) ? previewCue.folderId : (scenesOfGraphic.get(graphic)?.[0] ?? null)),
+    // Operate previews in the scene on show, whichever the cue lives in.
+    sceneOf: (graphic) => operate && operateSceneId && scenesOfGraphic.get(graphic)?.includes(operateSceneId) ? operateSceneId : (previewCue?.folderId && scenesOfGraphic.get(graphic)?.includes(previewCue.folderId) ? previewCue.folderId : (scenesOfGraphic.get(graphic)?.[0] ?? null)),
     sceneGraphics: (scene) => obsSceneList.find((x) => x.id === scene)?.graphics ?? [],
     liveCue,
     cueById: (cueId) => cues.find((c) => c.id === cueId),
@@ -5412,6 +5430,21 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     const judged = await dockPresses.press(cue.id, action, view, async () => (outcome = await verbs.press(cue, action)));
     return { judged, outcome: outcome as DockOutcome | null };
   };
+  /** A cue row's Take or Out, on the dock and Operate. */
+  const pressBoundCue = (cueId: string, action: DockAction) => {
+    const cue = cues.find((c) => c.id === cueId);
+    if (!cue) return;
+    // A refusal before sending says why in the note line, as a refused send already does.
+    void pressDockCue(cue, action).then(({ judged }) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
+  };
+  const cueLabelOf = (cueId: string) => cues.find((c) => c.id === cueId)?.label ?? null;
+  /** A card's Out (control/multiview.ts `outRows`), judged on what is on air as it is pressed. */
+  const pressCardOut = (graphic: string, seen: string | null) => {
+    const onNow = session.air.get().liveCue[graphic] || null;
+    const moved = outMoved(seen, onNow, cueLabelOf);
+    if (moved) return setNote(moved);
+    void cardOutPresses.press(graphic, 'out', { onAir: !!onNow, takeRefusal: null }, () => verbs.outGraphic(graphic)).then((judged) => 'refused' in judged && setNote(`${graphic}: ${judged.refused}`));
+  };
   /** THE PIN STRIP (docs/work-specs/show-control-surfaces/spec.md AC-1, AC-2, D2): each pinned cue or
    *  folder as a chip whose presses are the rundown's own paths, never the selection: a cue's Play is
    *  its shortcut's `trigger-cue`, a graphic cue's Out the Live dock's bound Out, a folder's Play and
@@ -5498,29 +5531,52 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     if (note) setNote(note);
   };
   /** The multiview's cards (obs-scene-operations AC-5): each scene as published, and Program. */
-  const multiview = gridShown
+  const cards = gridShown
+    ? multiviewCards({
+        scenes: obsSceneList,
+        published: hostedSlug ? publishedScenes : null,
+        productionPublished: !!hostedSlug,
+        pool: show.graphics.map((g) => g.name),
+        carried: operate && publishedStamp?.g ? new Set(Object.keys(publishedStamp.g)) : undefined,
+        onAir: liveCue,
+        rows: scenePanel?.rows ?? [],
+        server: livePlayoutLayers.length > 0 || cues.some((c) => !!playoutItemFor(c)),
+        notReady: readyViews ? notReadyWords(readyViews) : undefined,
+      })
+    : null;
+  /** Operate's scene beside the pictures: the one picked, else PREVIEW's; without one, every graphic cue. */
+  const operateScene = operate ? sceneBeside(show, cards, operateSceneId, previewCue?.id) : null;
+  const multiview = cards
     ? {
         handle: multiviewRef,
-        cards: multiviewCards({
-          scenes: obsSceneList,
-          published: hostedSlug ? publishedScenes : null,
-          productionPublished: !!hostedSlug,
-          pool: show.graphics.map((g) => g.name),
-          onAir: liveCue,
-          rows: scenePanel?.rows ?? [],
-          server: livePlayoutLayers.length > 0 || cues.some((c) => !!playoutItemFor(c)),
-          notReady: readyViews ? notReadyWords(readyViews) : undefined,
-        }),
+        cards,
         payload: gridPayload.payload,
         error: gridPayload.error,
         faceAsset: gridPayload.faceAsset,
         onCardReady: restoreCard,
-        // A click on a card selects its scene in the rundown, as a click on the folder's row does.
+        // Operate only: the production page's pictures are too small to stand Outs under.
+        outs: operate ? {
+          rows: new Map(cards.map((card) => [card.id, outRows(card, { published: publishedScenes, onAir: liveCue, labelOf: cueLabelOf })] as const)),
+          presses: cardOutPresses,
+          now,
+          onOut: pressCardOut,
+        } : undefined,
+        selected: operateScene?.id ?? null,
+        selectsProgram: operate,
         onSelect: (sceneId: string) => {
+          if (operate) {
+            setOperateSceneId(sceneId);
+            setOperateJump((n) => n + 1);
+            const first = sceneBeside(show, cards, sceneId)?.cues[0];
+            if (first) selectCue(first.id);
+            return;
+          }
+          // A click on a card selects its scene in the rundown, as a click on the folder's row does.
           const row = rundown.rows.find((r) => r.kind === 'folder' && r.folder.id === sceneId);
           if (row) selectFolder(sceneId, row.id);
         },
-        onCopy: copySceneLink,
+        onCopy: operate ? null : copySceneLink,
+        operateHref: operate ? null : operateLink(show.id),
       }
     : null;
   /** The OBS scenes switch (obs-scenes OS1a R2): folders may be OBS scenes, each with its own link. */
@@ -5619,17 +5675,143 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         onReady={sendSceneReadyNow}
         // AC-2: a bound press, the Take or the Out its button showed, never a toggle; judged against
         // the air the page holds at the press, and refused in words when it no longer matches.
-        onPress={(cueId, action) => {
-          const cue = cues.find((c) => c.id === cueId);
-          if (!cue) return;
-          // A refusal before sending says why in the note line, as a refused send already does.
-          void pressDockCue(cue, action).then(({ judged }) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
-        }}
+        onPress={pressBoundCue}
         // K7: read from the tree, written through the current match's road.
         deadlineValue={(path) => getPath(liveData, path)}
         writeDeadline={(path, value) => writeTree(path, value, 'The break deadline was not set')}
         noLinks={!!hostedSlug && livePresence.status === 'joined' && dockLinks.length === 0}
         switcher={switcher}
+      />,
+    );
+  }
+
+  const monitors = (
+    <PlayoutMonitors
+      // Server media goes through NoaCG Bridge whether or not the production is started, so
+      // with a clip up the monitor is showing air even offline (studio-day-playout D16).
+      live={started || airingServerLayers.length > 0}
+      graphicsAir={started}
+      stage={stage}
+      previewDoc={previewDoc}
+      previewTemplate={previewTemplate}
+      previewCue={previewCue}
+      previewZ={previewCue ? previewZ(previewGraphicName(previewCue) ?? '') : 0}
+      previewCompanions={previewCompanionList}
+      overlap={{
+        part: overlapBoxes,
+        measurer: overlapMeasurer,
+        // The previewed cue as its saved values draw it, not the draft: typing re-measures nothing.
+        cue: (() => {
+          const g = previewCompanionList.some((f) => f.live) && previewCue && isGraphicCue(previewCue) ? graphicByPoolId.get(previewCue.sourceId) : undefined;
+          if (!previewCue || !g || isForeignGraphic(g.template)) return null;
+          return overlapJob(previewCue, g, JSON.parse(settleOf(previewCue, previewCue.values)) as Record<string, string>, previewStyleOf(adjustStateOf(previewCue)));
+        })(),
+      }}
+      draft={cueDraft}
+      previewLabel={(label) =>
+        label !== null
+          ? previewFolder
+            ? `${label} · ${previewStep ? 'next' : 'first'} in ${folderName(previewFolder)}`
+            : label
+          : previewFolder
+            ? folderName(previewFolder)
+            : spaceMode === 'preview-then-take'
+              ? PREVIEW_EMPTY_LABEL
+              : 'nothing selected'
+      }
+      settleOf={settleOf}
+      previewLook={{ part: session.geometry as StorePart<unknown>, of: () => (previewCue ? (adjustStateOf(previewCue)?.look ?? null) : null) }}
+      previewStyle={previewStyleOf(previewCue ? adjustStateOf(previewCue) : null)}
+      guides={adjustOpen && !!previewCue && previewCue.id === editingCue?.id}
+      measure={(() => {
+        const g = previewCue && isGraphicCue(previewCue) ? graphicByPoolId.get(previewCue.sourceId) : undefined;
+        if (!previewCue || !g || (!adjustOpen && g.adjust === undefined && previewCue.adjust === undefined)) return null;
+        const cueId = previewCue.id;
+        const styleId = adjustStateOf(previewCue)?.measureStyleId ?? '';
+        return {
+          keyOf: (data: string) => measureId(g.id, designEditedAt(g, library), cueId, JSON.parse(data) as Record<string, string>, stage, styleId),
+          onMeasured: (key: string, m: Measurement) => session.geometry.set((part) => measured(part, cueId, g.id, key, m)),
+        };
+      })()}
+      hasCues={cues.length > 0}
+      emptyHint={
+        previewFolder && !previewCue && previewStep
+          ? previewStep.kind === 'top'
+            ? `${folderName(previewFolder)} has no cue left to take: SPACE goes back to its first cue.`
+            : `Everything in ${folderName(previewFolder)} is on air.`
+          : undefined
+      }
+      liveLayers={liveLayers}
+      confirmed={hostedSlug ? confirmedLines(show.graphics.filter((g) => isForeignGraphic(g.template)).map((g) => g.name), outputOgraf).map((line) => ({ ...line, recue: !!liveCue[line.name] })) : []}
+      onRecue={(name) => {
+        const cue = cues.find((c) => c.id === liveCue[name]);
+        if (cue) void takeCue(cue);
+      }}
+      serverLayers={airingServerLayers}
+      previewServer={previewCue ? playoutItemFor(previewCue) : null}
+      previewSeconds={(() => {
+        const item = previewCue ? playoutItemFor(previewCue) : null;
+        return previewCue && item ? segmentSeconds(previewCue, item) : undefined;
+      })()}
+      programClip={followedClip(serverOwnership, playoutItems)?.item ?? null}
+      show={show}
+      library={library}
+      programRef={programRef}
+      onState={noteProgramState}
+      onWaits={noteProgramWaits}
+      onReady={programReady}
+      onOverflow={notePreviewOverflow}
+      air={programAir({ published: !!hostedSlug, sending: sendingNow, owed: sendOwed, unsent: pressesUnsent, stillSending, loggedAt, lost: !!hostedSlug && (offline || resolveWaiting), ran: ranLast })}
+      onStopSending={stopEverySend}
+      serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
+      multiview={multiview}
+      noSceneLine={monitorMode === 'monitors-no-scene'}
+      programChip={
+        chipGraphic ? (
+          <ProgramAutoChip
+            arm={cueArms[chipGraphic]}
+            label={chipLabel ?? chipGraphic}
+            onToggle={() => toggleHold(chipGraphic)}
+            onManual={() => manualLane(chipGraphic)}
+          />
+        ) : null
+      }
+    />
+  );
+
+  if (operate) {
+    return withTeamEdits(
+      <Operate
+        name={show.name}
+        published={!!hostedSlug}
+        connection={
+          !hostedSlug ? null : offline ? 'Offline' : resolveWaiting ? 'The server is not answering' : follow?.status !== 'SUBSCRIBED' ? 'Connecting' : null
+        }
+        monitors={<PanelBoundary name="monitors">{monitors}</PanelBoundary>}
+        scene={operateScene}
+        rundown={rundownRuns(show)}
+        jump={operateJump}
+        cues={cues}
+        cueOnAir={cueOnAirNow}
+        takeRefusal={ownTakeRefusal}
+        presses={dockPresses}
+        onPress={pressBoundCue}
+        selected={selectedCue?.id ?? null}
+        onSelect={(cueId) => {
+          // A cue of another scene brings its own scene along, so the marked picture and PREVIEW agree.
+          if (!operateScene?.cues.some((c) => c.id === cueId)) setOperateSceneId(null);
+          selectCue(cueId);
+        }}
+        ready={readyViews ?? undefined}
+        onReady={sendSceneReadyNow}
+        now={now}
+        note={note}
+        stillSending={stillSending}
+        onStopSending={stopEverySend}
+        onAllOut={() => void outAll()}
+        allOutEnabled={view.allOutEnabled}
+        clearing={clearing}
+        productionHref={routeHash({ view: 'production', id: show.id })}
       />,
     );
   }
@@ -5703,6 +5885,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
                   onCopy={copySceneLink && ((row) => copySceneLink(row.id))}
                   onCopyDock={() => copy('dock', dockLink())}
                   multiview={multiviewLink(show.id)}
+                  operate={operateLink(show.id)}
                   onCopyMultiview={() => copy('multiview', multiviewLink(show.id))}
                   onDismiss={(row) => {
                     for (const id of row.gone) forgetOutput(id);
@@ -5887,97 +6070,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         />
         <div className="pd-stagehead">
         <PanelBoundary name="monitors">
-        <PlayoutMonitors
-          // Server media goes through NoaCG Bridge whether or not the production is started, so
-          // with a clip up the monitor is showing air even offline (studio-day-playout D16).
-          live={started || airingServerLayers.length > 0}
-          graphicsAir={started}
-          stage={stage}
-          previewDoc={previewDoc}
-          previewTemplate={previewTemplate}
-          previewCue={previewCue}
-          previewZ={previewCue ? previewZ(previewGraphicName(previewCue) ?? '') : 0}
-          previewCompanions={previewCompanionList}
-          overlap={{
-            part: overlapBoxes,
-            measurer: overlapMeasurer,
-            // The previewed cue as its saved values draw it, not the draft: typing re-measures nothing.
-            cue: (() => {
-              const g = previewCompanionList.some((f) => f.live) && previewCue && isGraphicCue(previewCue) ? graphicByPoolId.get(previewCue.sourceId) : undefined;
-              if (!previewCue || !g || isForeignGraphic(g.template)) return null;
-              return overlapJob(previewCue, g, JSON.parse(settleOf(previewCue, previewCue.values)) as Record<string, string>, previewStyleOf(adjustStateOf(previewCue)));
-            })(),
-          }}
-          draft={cueDraft}
-          previewLabel={(label) =>
-            label !== null
-              ? previewFolder
-                ? `${label} · ${previewStep ? 'next' : 'first'} in ${folderName(previewFolder)}`
-                : label
-              : previewFolder
-                ? folderName(previewFolder)
-                : spaceMode === 'preview-then-take'
-                  ? PREVIEW_EMPTY_LABEL
-                  : 'nothing selected'
-          }
-          settleOf={settleOf}
-          previewLook={{ part: session.geometry as StorePart<unknown>, of: () => (previewCue ? (adjustStateOf(previewCue)?.look ?? null) : null) }}
-          previewStyle={previewStyleOf(previewCue ? adjustStateOf(previewCue) : null)}
-          guides={adjustOpen && !!previewCue && previewCue.id === editingCue?.id}
-          measure={(() => {
-            const g = previewCue && isGraphicCue(previewCue) ? graphicByPoolId.get(previewCue.sourceId) : undefined;
-            if (!previewCue || !g || (!adjustOpen && g.adjust === undefined && previewCue.adjust === undefined)) return null;
-            const cueId = previewCue.id;
-            const styleId = adjustStateOf(previewCue)?.measureStyleId ?? '';
-            return {
-              keyOf: (data: string) => measureId(g.id, designEditedAt(g, library), cueId, JSON.parse(data) as Record<string, string>, stage, styleId),
-              onMeasured: (key: string, m: Measurement) => session.geometry.set((part) => measured(part, cueId, g.id, key, m)),
-            };
-          })()}
-          hasCues={cues.length > 0}
-          emptyHint={
-            previewFolder && !previewCue && previewStep
-              ? previewStep.kind === 'top'
-                ? `${folderName(previewFolder)} has no cue left to take: SPACE goes back to its first cue.`
-                : `Everything in ${folderName(previewFolder)} is on air.`
-              : undefined
-          }
-          liveLayers={liveLayers}
-          confirmed={hostedSlug ? confirmedLines(show.graphics.filter((g) => isForeignGraphic(g.template)).map((g) => g.name), outputOgraf).map((line) => ({ ...line, recue: !!liveCue[line.name] })) : []}
-          onRecue={(name) => {
-            const cue = cues.find((c) => c.id === liveCue[name]);
-            if (cue) void takeCue(cue);
-          }}
-          serverLayers={airingServerLayers}
-          previewServer={previewCue ? playoutItemFor(previewCue) : null}
-          previewSeconds={(() => {
-            const item = previewCue ? playoutItemFor(previewCue) : null;
-            return previewCue && item ? segmentSeconds(previewCue, item) : undefined;
-          })()}
-          programClip={followedClip(serverOwnership, playoutItems)?.item ?? null}
-          show={show}
-          library={library}
-          programRef={programRef}
-          onState={noteProgramState}
-          onWaits={noteProgramWaits}
-          onReady={programReady}
-          onOverflow={notePreviewOverflow}
-          air={programAir({ published: !!hostedSlug, sending: sendingNow, owed: sendOwed, unsent: pressesUnsent, stillSending, loggedAt, lost: !!hostedSlug && (offline || resolveWaiting), ran: ranLast })}
-          onStopSending={stopEverySend}
-          serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
-          multiview={multiview}
-          noSceneLine={monitorMode === 'monitors-no-scene'}
-          programChip={
-            chipGraphic ? (
-              <ProgramAutoChip
-                arm={cueArms[chipGraphic]}
-                label={chipLabel ?? chipGraphic}
-                onToggle={() => toggleHold(chipGraphic)}
-                onManual={() => manualLane(chipGraphic)}
-              />
-            ) : null
-          }
-        />
+        {monitors}
         </PanelBoundary>
 
         {/* THE VERB COLUMN: the verbs, and under them the clip clock while a server clip is on

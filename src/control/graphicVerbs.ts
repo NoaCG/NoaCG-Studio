@@ -350,6 +350,7 @@ export interface GraphicVerbs {
   step: (sel: VerbSelection, op: OgrafStepOp) => Promise<void>;
   out: (sel: VerbSelection) => Promise<void>;
   takeOff: (graphic: string) => Promise<void>;
+  outGraphic: (graphic: string) => Promise<DockOutcome>;
   allOut: (server?: { cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>; report: (note: string) => void }) => Promise<void>;
   /** `named`: the cue a panel key was drawn for (control/panelActions.ts), held to as the selection's
    *  own cue is, for a layer whose cue the selection could not draw. */
@@ -1213,6 +1214,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     await clearOne(s, graphic);
   };
 
+  /** A named graphic's Out and what it came to, whichever cue holds it (a multiview card's row). */
+  const outGraphic = (graphic: string): Promise<DockOutcome> => clearOne(sender(), graphic);
+
   /** Play a named graphic off air, if it is up. Removal goes through this first: the output page
    *  follows the LOG, so a graphic deleted while live would keep rendering on its layer. */
   const takeOff = async (graphic: string) => {
@@ -1537,5 +1541,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return result;
   };
 
-  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out };
+  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out };
 }
