@@ -1579,12 +1579,12 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await expect.poll(() => sent(onAir).map((m) => m.t)).toEqual(['event']);
   expect(sent(onAir)[0].payload!.f1).toBe('3');
   await f1.fill('2');
-  before = rows.length - 2;
+  before = rows.length;
 
   // After an Out and a Take, two quick goals wait for both to be back in the log: the Out clears what
   // is on air, and one goal must not count from before it.
   await ctl.locator('#v-update').click();
-  await expect.poll(() => program(before).length).toBe(3);
+  await expect.poll(() => program(before).length).toBe(1);
   let release = () => {};
   const until = new Promise<void>((resolve) => (release = resolve));
   await ctl.route(
