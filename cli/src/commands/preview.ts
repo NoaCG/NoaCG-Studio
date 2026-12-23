@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchUrl } from '../openUrl.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagNumber, refuseBareFlags, refuseStray, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { DEFAULT_IDLE_MS, findRunningPreview, previewPagesOpen, previewRoot, previewStatus, readPreviewPackage, startPreview, stopPreview, type GraphicStatus, type PreviewRecord, type PreviewStatus } from '../preview/server.js';
+import { DEFAULT_IDLE_MS, findRunningPreview, previewPagesOpen, previewRoot, previewsSharing, previewStatus, readPreviewPackage, restackPreview, startPreview, stopPreview, type GraphicStatus, type PreviewRecord, type PreviewStatus } from '../preview/server.js';
 
 const EXAMPLE = 'noacg preview "./my graphic"';
 
@@ -64,10 +64,11 @@ function sayGraphic(out: Out, status: GraphicStatus, open: boolean): void {
   if (status.edited) out.say('Edited since the last validate: run noacg validate before saving.');
 }
 
-/** The folders by their real paths, or null when one of them is not there. */
-async function rootsOf(dirs: string[]): Promise<string[] | null> {
-  const roots = await Promise.all(dirs.map(previewRoot));
-  return roots.every((r) => r !== null) ? (roots as string[]) : null;
+/** Other previews that show one of these folders, each with the command that names it whole. */
+async function sayShared(out: Out, roots: string[], sub: 'status' | 'stop'): Promise<string[]> {
+  const others = await previewsSharing(roots);
+  for (const other of others) out.log(`noacg: ${other.url} also shows ${(other.dirs ?? [other.dir]).filter((dir) => roots.includes(dir)).join(' ')}: noacg preview ${sub} ${(other.dirs ?? [other.dir]).map((dir) => `"${dir}"`).join(' ')}`);
+  return others.map((other) => other.url);
 }
 
 export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
@@ -76,10 +77,16 @@ export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
   const stop = sub === 'stop';
   const dirs = args._.slice(sub ? 2 : 1);
   if (!dirs.length) throw new UsageError(`Usage: noacg preview <dir>... [--open] [--port N] [--foreground]   or   noacg preview status <dir>...   or   noacg preview stop <dir>...`);
+  // `--open ./a ./b` reads "./a" as the flag's value, and would show the others without it.
+  for (const flag of ['open', 'foreground', 'json']) {
+    const value = [args.flags[flag] ?? true].flat().find((v) => typeof v === 'string' && !/^(true|false|0|1|yes|no|on|off)$/i.test(v));
+    if (value !== undefined) throw new UsageError(`--${flag} takes no value, and "${value}" was read as one. Put --${flag} after the folders.`);
+  }
   // A word after the first that is no folder is far more often half of a path with a space in it.
   const stray: string[] = [];
   for (const word of dirs.slice(1)) if (!(await fs.stat(path.resolve(word)).catch(() => null))?.isDirectory()) stray.push(word);
-  refuseStray(sub ? `preview ${sub}` : 'preview', stray, 'package folders', EXAMPLE);
+  const refuseStrays = () => refuseStray(sub ? `preview ${sub}` : 'preview', stray, 'package folders', EXAMPLE);
+  if (!sub) refuseStrays();
   const shown = dirs.join(' ');
   const asked = flagNumber(args, 'port');
   // 0 asks for any free port, as it does everywhere else.
@@ -87,21 +94,25 @@ export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
 
   if (stop) {
     // By the folder alone: a preview must be stoppable after its graphic was renamed or removed.
-    const roots = await rootsOf(dirs);
-    const record = roots ? await findRunningPreview(roots) : null;
+    const roots = await Promise.all(dirs.map(previewRoot));
+    const record = await findRunningPreview(roots);
+    if (!record) refuseStrays();
     const stopped = record ? await stopPreview(record) : false;
-    out.result({ ok: true, stopped, ...(dirs.length > 1 ? { dirs: roots ?? dirs.map((d) => path.resolve(d)) } : { dir: roots?.[0] ?? path.resolve(dirs[0]) }) });
-    out.say(stopped ? `Stopped the preview of ${shown}.` : `No preview of ${shown} was running.`);
+    const also = stopped ? [] : await sayShared(out, roots, 'stop');
+    out.result({ ok: true, stopped, ...(dirs.length > 1 ? { dirs: roots } : { dir: roots[0] }), ...(also.length ? { also } : {}) });
+    out.say(stopped ? `Stopped the preview of ${shown}.` : `No preview of ${also.length ? 'exactly ' : ''}${shown} was running.`);
     return EXIT_OK;
   }
 
   if (sub === 'status') {
-    const roots = await rootsOf(dirs);
-    const record = roots ? await findRunningPreview(roots) : null;
+    const roots = await Promise.all(dirs.map(previewRoot));
+    const record = await findRunningPreview(roots);
+    if (!record) refuseStrays();
     const status = record ? await previewStatus(record) : null;
     if (!status) {
-      const message = `No preview of ${shown} is running. Start it with: noacg preview ${shown}`;
-      out.result({ ok: false, running: false, error: message });
+      const also = await sayShared(out, roots, 'status');
+      const message = also.length ? `No preview of exactly ${shown} is running, but ${also.join(' and ')} shows it with other graphics: name all of its folders.` : `No preview of ${shown} is running. Start it with: noacg preview ${shown}`;
+      out.result({ ok: false, running: false, error: message, ...(also.length ? { also } : {}) });
       out.log(`noacg: ${message}`);
       return EXIT_FINDINGS;
     }
@@ -118,18 +129,15 @@ export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
     if (roots.includes(root)) throw new UsageError(`"${dir}" is named twice.`);
     roots.push(root);
   }
-  let port = asked;
-  let running = await findRunningPreview(roots);
-  // The same graphics in another order: started again at the same address, and an open page follows.
-  if (running?.dirs && running.dirs.join('\n') !== roots.join('\n') && (await stopPreview(running))) {
-    port ??= running.port;
-    const until = Date.now() + 3_000;
-    while ((await findRunningPreview(roots)) && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
-    running = null;
-  }
-
+  const port = asked;
+  const running = await findRunningPreview(roots);
   const open = flagBool(args, 'open', false);
   if (running) {
+    // The same graphics in another order: the page restacks what it shows.
+    if (running.dirs && running.dirs.join('\n') !== roots.join('\n')) {
+      if (!(await restackPreview(running, roots))) throw new Error(`${running.url} did not take the new order. Stop it with: noacg preview stop ${shown}`);
+      running.dirs = roots;
+    }
     report(out, running, shown, true);
     if (port && port !== running.port) out.say(`--port ${port} was not used: stop it first to move it.`);
     // Asked for again while a page is already showing it: a second tab would only be a second
@@ -139,6 +147,7 @@ export async function runPreview(args: ParsedArgs, out: Out): Promise<number> {
     return EXIT_OK;
   }
 
+  await sayShared(out, roots, 'stop');
   if (flagBool(args, 'foreground', false)) {
     const preview = await startPreview({ dir: roots, port });
     report(out, preview.record, shown, false);

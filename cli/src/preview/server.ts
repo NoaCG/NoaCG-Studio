@@ -202,13 +202,12 @@ export async function previewPagesOpen(record: PreviewRecord): Promise<number> {
   return (await hello(record.port, 2_000))?.open ?? 0;
 }
 
-/** A folder as the registry names it: symlinks resolved. Null when it is not there. */
-export async function previewRoot(dir: string): Promise<string | null> {
-  try {
-    return await fs.realpath(path.resolve(dir));
-  } catch {
-    return null;
-  }
+/** A folder as the registry names it: symlinks resolved. One that is gone keeps the name it had,
+ *  so a preview can still be read and stopped after a graphic of it was removed. */
+export async function previewRoot(dir: string): Promise<string> {
+  const named = path.resolve(dir);
+  const real = (p: string) => fs.realpath(p).catch(() => null);
+  return (await real(named)) ?? path.join((await real(path.dirname(named))) ?? path.dirname(named), path.basename(named));
 }
 
 /** The preview already serving this folder, or exactly these folders, or null. A record nothing
@@ -231,12 +230,26 @@ export async function findRunningPreview(root: string | string[], stateDir = pre
   return null;
 }
 
-/** Ask a running preview to stop. True when it did. */
-export async function stopPreview(record: PreviewRecord): Promise<boolean> {
+/** The running previews that show any of these folders in another set than exactly this one. */
+export async function previewsSharing(roots: string[], stateDir = previewStateDir()): Promise<PreviewRecord[]> {
+  const own = path.basename(recordFile(roots, stateDir));
+  const files = (await fs.readdir(stateDir).catch(() => [])).filter((name) => name.endsWith('.json') && name !== own);
+  const found = await Promise.all(
+    files.map(async (name) => {
+      const record = await fs.readFile(path.join(stateDir, name), 'utf8').then((text) => JSON.parse(text) as PreviewRecord).catch(() => null);
+      const dirs = record ? (record.dirs ?? [record.dir]) : [];
+      return dirs.some((dir) => roots.includes(dir)) ? findRunningPreview(dirs, stateDir) : null;
+    }),
+  );
+  return found.filter((record) => record !== null);
+}
+
+async function askPreview(record: PreviewRecord, what: string, body?: object): Promise<boolean> {
   try {
-    const res = await fetch(`http://127.0.0.1:${record.port}/stop`, {
+    const res = await fetch(`http://127.0.0.1:${record.port}/${what}`, {
       method: 'POST',
-      headers: { 'x-noacg-preview-token': record.token },
+      headers: { 'x-noacg-preview-token': record.token, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(2_000),
     });
     return res.ok;
@@ -244,6 +257,13 @@ export async function stopPreview(record: PreviewRecord): Promise<boolean> {
     return false;
   }
 }
+
+/** Ask a running preview to stop. True when it did. */
+export const stopPreview = (record: PreviewRecord): Promise<boolean> => askPreview(record, 'stop');
+
+/** Stack a running preview's graphics in another order, back to front. The page keeps its frames,
+ *  so what is on air, selected and tuned stays. True when it did. */
+export const restackPreview = (record: PreviewRecord, dirs: string[]): Promise<boolean> => askPreview(record, 'order', { dirs });
 
 /** One graphic of a preview: what the person did to it on the page since the agent last looked. */
 export interface GraphicStatus {
@@ -431,7 +451,12 @@ interface Host {
   say(change: Change): void;
   /** The folder can no longer be followed. */
   lost(): void;
+  /** The preview outlives this folder: look for it to come back. */
+  outlives: boolean;
 }
+
+/** How often a shared preview looks whether a graphic's folder was removed and made again. */
+const RETURN_CHECK_MS = 1_000;
 
 /**
  * One package in a preview: its own origin, its own tuned values and undo, and its own watcher.
@@ -672,7 +697,19 @@ async function openGraphic(dir: string, host: Host) {
     return true;
   };
   let watcher: FSWatcher | null = null;
+  /** Which folder is at the path now: one that was removed and made again is another one, and a
+   *  watcher stays with the old. */
+  const folderId = (): string | null => {
+    try {
+      const { ino, birthtimeMs } = statSync(pkg.root);
+      return `${ino}:${birthtimeMs}`;
+    } catch {
+      return null;
+    }
+  };
+  let followed: string | null = null;
   const follow = () => {
+    followed = folderId();
     try {
       watcher = watch(pkg.root, { recursive: true }, (_event, file) => {
         if (!file) return;
@@ -695,6 +732,20 @@ async function openGraphic(dir: string, host: Host) {
       // No watcher on this filesystem: the page still plays, and a browser reload shows an edit.
     }
   };
+  let returning: NodeJS.Timeout | undefined;
+  const followAgain = () => {
+    const there = folderId();
+    if (there === followed) return;
+    watcher?.close();
+    watcher = null;
+    followed = null;
+    if (there === null) return;
+    seen.clear();
+    follow();
+    graphicChanged = panelChanged = true;
+    if (pending) clearTimeout(pending);
+    pending = setTimeout(announce, 120);
+  };
 
   return {
     pkg: () => pkg,
@@ -712,9 +763,11 @@ async function openGraphic(dir: string, host: Host) {
       const port = await listen(content, preferred);
       contentOrigin = `http://127.0.0.1:${port}`;
       follow();
+      if (host.outlives) returning = setInterval(followAgain, RETURN_CHECK_MS).unref();
       return port;
     },
     stop() {
+      clearInterval(returning);
       if (pending) clearTimeout(pending);
       watcher?.close();
     },
@@ -734,7 +787,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   let pageOrigin = '';
 
   const graphics: Array<Awaited<ReturnType<typeof openGraphic>>> = [];
-  for (const [at, dir] of [options.dir].flat().entries()) {
+  const dirs = [options.dir].flat();
+  const several = dirs.length > 1;
+  for (const [at, dir] of dirs.entries()) {
     graphics.push(
       await openGraphic(dir, {
         pageOrigin: () => pageOrigin,
@@ -742,11 +797,14 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         watchedNow: () => streams.size > 0,
         say: (change) => tell(at, change),
         lost: () => void (allGone() && close()),
+        outlives: several,
       }),
     );
   }
-  const several = graphics.length > 1;
   const started = graphics.map((g) => g.pkg());
+  /** How the graphics stack, back to front, by their numbers. A graphic's number never changes, so
+   *  a page that has not heard of a new order still writes to the right files. */
+  let order = graphics.map((_, at) => at);
   /** One folder that goes away ends its own preview, never the one it shares with others. */
   const allGone = () => !several || graphics.every((g) => !existsSync(g.pkg().root));
 
@@ -823,6 +881,18 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         res.once('finish', () => void close());
         return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
       }
+      if (req.method === 'POST' && pathname === '/order') {
+        const presented = req.headers['x-noacg-preview-token'];
+        if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
+        const wanted = (await jsonBody(req, 262_144))?.dirs;
+        const next = Array.isArray(wanted) ? wanted.map((dir) => started.findIndex((pkg) => pkg.root === dir)) : [];
+        if (next.length !== graphics.length || new Set(next).size !== next.length || next.includes(-1)) return send(res, 400, 'Expected every folder of this preview once.');
+        order = next;
+        Object.assign(record, folders());
+        await saveRecord();
+        for (const stream of streams.keys()) stream.write(`event: order\ndata: ${JSON.stringify(order)}\n\n`);
+        return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
+      }
       if (req.method === 'POST' && (pathname === '/tune' || pathname === '/tune/undo')) {
         const presented = req.headers['x-noacg-tune-token'];
         if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
@@ -859,7 +929,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         // The command's secret, from the registry: field values are what a person typed.
         const presented = req.headers['x-noacg-preview-token'];
         if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
-        const all = await Promise.all(graphics.map(statusOf));
+        const all = await Promise.all(order.map((n) => statusOf(graphics[n], n)));
         const status: PreviewStatus = { ok: true, url: `${pageOrigin}/`, open: streams.size, ...(several ? { graphics: all } : all[0]) };
         return send(res, 200, JSON.stringify(status), 'application/json; charset=utf-8');
       }
@@ -870,6 +940,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
         if (req.headers.host !== new URL(pageOrigin).host) return send(res, 302, '', 'text/plain; charset=utf-8', { location: `${pageOrigin}/` });
         const html = previewPage({
           graphics: await Promise.all(graphics.map(shown)),
+          order,
           tuneToken,
           run: process.pid,
           selected: selection ? { at: selection.at, selector: selection.selected.selector } : null,
@@ -898,7 +969,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
       return send(res, 404, 'Not found.');
     })().catch(() => res.destroy());
   });
-  const folders = () => ({ dir: started[0].root, ...(several ? { dirs: started.map((pkg) => pkg.root) } : {}) });
+  const folders = () => ({ dir: started[order[0]].root, ...(several ? { dirs: order.map((n) => started[n].root) } : {}) });
 
   const port = await listen(page, options.port ?? DEFAULT_PREVIEW_PORT);
   pageOrigin = `http://127.0.0.1:${port}`;
@@ -908,17 +979,20 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
 
   const heartbeat = setInterval(() => {
     for (const stream of streams.keys()) stream.write(': still here\n\n');
-    if (graphics.every((g) => !existsSync(g.pkg().root))) return void close();
+    if (started.every((pkg) => !existsSync(pkg.root))) return void close();
     if (streams.size === 0 && Date.now() - lastActive > idleMs) void close();
   }, Math.min(20_000, Math.max(250, idleMs / 2)));
   heartbeat.unref();
 
   const record: PreviewRecord = { url: `${pageOrigin}/`, port, contentPort: contentPorts[0], pid: process.pid, ...folders(), token };
   const file = recordFile(started.map((pkg) => pkg.root), stateDir);
-  await fs.mkdir(stateDir, { recursive: true });
   // Written whole or not at all: the command that started this is already polling for it.
-  await fs.writeFile(`${file}.tmp`, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  await fs.rename(`${file}.tmp`, file);
+  const saveRecord = async () => {
+    await fs.writeFile(`${file}.tmp`, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    await fs.rename(`${file}.tmp`, file);
+  };
+  await fs.mkdir(stateDir, { recursive: true });
+  await saveRecord();
 
   function close(): Promise<void> {
     closing ??= (async () => {

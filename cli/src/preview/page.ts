@@ -34,8 +34,9 @@ export interface PageGraphic {
 }
 
 export interface PreviewPageConfig {
-  /** Back to front. */
   graphics: PageGraphic[];
+  /** Their numbers, back to front. */
+  order: number[];
   /** What a write from this page has to present (./server.ts). */
   tuneToken: string;
   /** Which run of the server built this page. */
@@ -122,6 +123,8 @@ function previewClient(config: ClientConfig): void {
   // frames: taking one out of the page would load it again and lose what is on air.
   let stacked = several && remember('noacg-preview-view') === 'layers';
   const scales = graphics.map(() => 1);
+  /** The graphics' numbers, back to front. */
+  let order = config.order;
   const fit = () => {
     const pad = 16;
     const caption = several && !stacked ? 24 : 0;
@@ -141,7 +144,7 @@ function previewClient(config: ClientConfig): void {
     const top = (stage.clientHeight - cell.y * lines + pad) / 2;
     graphics.forEach((g, at) => {
       scales[at] = Math.min((width * scale) / g.width, (height * scale) / g.height);
-      const place = stacked ? 0 : at;
+      const place = stacked ? 0 : order.indexOf(at);
       const [w, h] = [Math.round(g.width * scales[at]), Math.round(g.height * scales[at])];
       const holder = part('holder', at);
       holder.style.width = `${w}px`;
@@ -377,7 +380,7 @@ function previewClient(config: ClientConfig): void {
   window.addEventListener('message', (event) => {
     const at = frames.findIndex((frame) => frame.contentWindow === event.source);
     if (at < 0 || event.origin !== graphics[at].contentOrigin) return;
-    const message = event.data as { noacgPreview?: number; ready?: boolean; acted?: boolean; seen?: { selected: { selector: string; tag: string; text: string; field: { title: string } | null } | null } } | null;
+    const message = event.data as { noacgPreview?: number; ready?: boolean; acted?: boolean; clicked?: boolean; seen?: { selected: { selector: string; tag: string; text: string; field: { title: string } | null } | null } } | null;
     if (!message || message.noacgPreview !== 1) return;
     // A graphic that just loaded: hand it the size it is shown at and the selection to draw.
     if (message.ready) {
@@ -392,8 +395,10 @@ function previewClient(config: ClientConfig): void {
         const elsewhere = selected && selected.at !== at;
         selected = said ? { at, selector: said.selector } : null;
         if (elsewhere) drawSelected(at);
-        pick(at);
       }
+      // Only a real click: an edit that removes the selected element must not turn the side away
+      // from the graphic somebody is working on.
+      if (message.clicked) pick(at);
       // The other graphics say what they show too, and hold no selection.
       if (acted || !selected || selected.at === at) showSelected(said);
       void fetch(`/seen${query(at)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-noacg-tune-token': config.tuneToken }, body: JSON.stringify({ ...message.seen, acted, page: me }) }).catch(() => null);
@@ -433,6 +438,17 @@ function previewClient(config: ClientConfig): void {
   };
   for (const button of views) button.addEventListener('click', () => view(button.dataset.view ?? 'side'));
   if (several) view(stacked ? 'layers' : 'side');
+  /** Back to front, by position alone: moving a frame in the page would load it again. */
+  const stack = () => {
+    order.forEach((at, place) => {
+      const holder = part('holder', at);
+      holder.style.zIndex = String(place);
+      holder.classList.toggle('back', place === 0);
+      for (const button of picks) if (Number(button.dataset.pick) === at) button.parentElement?.append(button);
+    });
+    fit();
+  };
+  if (several) stack();
   /** A graphic whose size, name, file or panel changed, put in place without touching the others. */
   const replace = (at: number, is: (typeof graphics)[number]) => {
     const was = graphics[at];
@@ -489,6 +505,10 @@ function previewClient(config: ClientConfig): void {
     // An edit may have added, removed or changed a value; a tuned one is already in the file.
     if (change.graphic || change.tuned) void refresh(at, change.tuned);
   };
+  events.addEventListener('order', (message) => {
+    order = JSON.parse(String((message as MessageEvent).data)) as number[];
+    stack();
+  });
   // Another page of this preview selected something, or cleared it: there is one selection.
   events.addEventListener('selected', (message) => {
     const said = JSON.parse(String((message as MessageEvent).data)) as { selector: string | null; at?: number };
@@ -557,7 +577,7 @@ export function previewPage(config: PreviewPageConfig): string {
   .ground, .canvas iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .caption { position: absolute; left: 0; right: 0; top: calc(100% + 4px); font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .holder.now .caption { color: var(--text); }
-  .stacked .caption, .stacked .holder ~ .holder .ground { display: none; }
+  .stacked .caption, .stacked .holder:not(.back) .ground { display: none; }
   .stacked .holder { outline: none; }
   .stacked .holder:not(.now) { pointer-events: none; }
   .views { flex: none; display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }

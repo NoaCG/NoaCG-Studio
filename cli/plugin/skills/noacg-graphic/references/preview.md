@@ -38,7 +38,7 @@ The user switches between Side by side and Layers (on top of each other, as on a
 graphic whose controls and Tune tab the side shows. In Layers a click goes to the picked graphic.
 Your edit to one reloads only that one. `status` and `stop` take the same folders; `status --json`
 then has a `graphics` list with everything below per folder, and only the graphic the user clicked
-in has a `selected`. The same folders in another order restack the open page. The page does not
+in has a `selected`. The same folders in another order restack the open page, and what is on air stays. The page does not
 move or reorder anything: when two graphics collide, the user tells you and you change the sources.
 For another set of graphics, stop the old page first.
 (A CLI that answers it takes one package folder is older: start a preview per graphic.)

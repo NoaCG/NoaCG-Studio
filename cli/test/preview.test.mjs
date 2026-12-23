@@ -1598,9 +1598,19 @@ test('several graphics share one page, each on an origin of its own, and a chang
   const status = await previewStatus(running.record);
   assert.deepEqual(status.graphics.map((g) => [g.dir, g.selected?.selector ?? null, g.tuned.length]), [[dirs[0], null, 0], [dirs[1], '#f0', 1], [dirs[2], null, 0]]);
 
-  // One folder going away leaves the others on show; the last one ends the preview.
-  await fs.rm(dirs[0], { recursive: true });
+  // One folder going away leaves the others on show, and one made again is followed again.
+  await fs.rename(dirs[0], `${dirs[0]}-old`);
   assert.equal((await fetch(`${running.url}hello`)).status, 200);
+  wait = nextChange(running.url);
+  await wait.listening;
+  await fs.cp(`${dirs[0]}-old`, dirs[0], { recursive: true });
+  const back = await wait.change;
+  assert.deepEqual([back.at, back.graphic, back.panel], [0, true, true]);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  wait = nextChange(running.url);
+  await wait.listening;
+  await fs.appendFile(path.join(dirs[0], 'css', 'template.css'), '\n/* new folder */\n');
+  assert.deepEqual([(await wait.change).at], [0]);
 });
 
 test('the command shows several folders, finds them again in any order, and restacks them at the same address', async () => {
@@ -1616,12 +1626,21 @@ test('the command shows several folders, finds them again in any order, and rest
     const turned = [...dirs].reverse();
     assert.deepEqual((await noacg('preview', 'status', ...turned)).graphics.map((g) => g.dir), dirs);
     const restacked = await noacg('preview', ...turned);
-    assert.deepEqual([restacked.url, restacked.reused, restacked.dirs], [first.url, false, turned]);
-    assert.notEqual(restacked.pid, first.pid);
+    assert.deepEqual([restacked.url, restacked.pid, restacked.dirs], [first.url, first.pid, turned]);
+    assert.deepEqual((await noacg('preview', 'status', ...dirs)).graphics.map((g) => g.dir), turned);
     const text = await run(process.execPath, [CLI, 'preview', 'status', ...dirs], { env });
     assert.match(text.stdout, /Mini strap \(.*back\)\nSelected: nothing/);
     const twice = await run(process.execPath, [CLI, 'preview', dirs[0], dirs[0], '--json'], { env }).catch((e) => e);
     assert.match(JSON.parse(twice.stdout).error, /named twice/);
+    // A folder read as a flag's value would leave that graphic out without a word.
+    const swallowed = await run(process.execPath, [CLI, 'preview', '--open', ...dirs, '--json'], { env }).catch((e) => e);
+    assert.match(JSON.parse(swallowed.stdout).error, /Put --open after the folders/);
+    // One folder of a set on show: the answer names the preview that has it.
+    const part = await run(process.execPath, [CLI, 'preview', 'status', dirs[1], '--json'], { env }).catch((e) => e);
+    assert.deepEqual(JSON.parse(part.stdout).also, [first.url]);
+    // A graphic that was removed does not keep the preview from being read or stopped.
+    await fs.rm(dirs[0], { recursive: true });
+    assert.equal((await noacg('preview', 'status', ...dirs)).ok, true);
   } finally {
     assert.equal((await noacg('preview', 'stop', ...dirs)).stopped, true);
   }
@@ -1731,9 +1750,27 @@ test('in a browser: an open page follows when its graphics are stacked in anothe
   const page = await browser.newPage();
   try {
     await page.goto(first.url);
-    await page.locator('[data-pick="0"]', { hasText: 'back' }).waitFor();
+    const names = () => page.locator('[data-pick]').allTextContents();
+    assert.match((await names()).join(), /back.*middle.*front/);
+    await page.locator('[data-view="layers"]').click();
+    await page.frameLocator('#panel').locator('#name').fill('Kept');
+    await page.frameLocator('#panel').locator('#play').click();
+    await page.frameLocator('#graphic').locator('body[data-state="on"]').waitFor();
+    await page.frameLocator('#graphic').locator('#f0').click();
+    await page.locator('#selected').waitFor({ state: 'visible' });
     await noacg('preview', ...[...dirs].reverse());
-    await page.locator('[data-pick="0"]', { hasText: 'front' }).waitFor({ timeout: 15_000 });
+    await until(async () => /front.*middle.*back/.test((await names()).join()), 'the page is still in the old order');
+    const depth = (id) => page.locator(id).evaluate((el) => Number(getComputedStyle(el).zIndex));
+    assert.ok((await depth('#holder')) > (await depth('#holder-1')) && (await depth('#holder-1')) > (await depth('#holder-2')));
+    assert.deepEqual([await page.locator('#ground').isVisible(), await page.locator('#ground-2').isVisible()], [false, true]);
+    // Restacking is not a reload: what is on air, typed and selected stays.
+    assert.equal(await page.frameLocator('#graphic').locator('#f0').textContent(), 'Kept');
+    assert.equal((await noacg('preview', 'status', ...dirs)).graphics[2].selected.selector, '#f0');
+    // An edit that removes the selected element does not turn the side away from another graphic.
+    await page.locator('[data-pick="1"]').click();
+    await fs.writeFile(path.join(dirs[0], 'mini.html'), GRAPHIC.replace('id="f0"', 'id="f9"'));
+    await page.locator('#selected').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('[data-pick="1"]').getAttribute('aria-pressed'), 'true');
   } finally {
     await page.close();
     await noacg('preview', 'stop', ...dirs);
