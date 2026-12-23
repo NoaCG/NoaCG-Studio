@@ -117,7 +117,9 @@ change" for an agent's. Layer: the journey in `e2e/production-api-mapping.spec.t
 
 ### AC-6: The 12-hour clock is a choice
 
-`8:14 PM` is offered in every browser and is the start in none.
+`8:14 PM` is offered in every browser and is the start in none, alone and after a date. A browser
+whose language writes the 12-hour clock its own way (`8:14 pm` in Australia) is offered that too.
+Layer: `scripts/value-formats.test.mjs`, and the journey in `e2e/production-api-mapping.spec.ts`.
 
 ### AC-7: A list's column takes a format
 
@@ -148,3 +150,10 @@ changed format on air at once (#1679).
 **Before phase 1.** An independent review of this spec agreed with corrections, all taken: R3's
 fixed locale, R4's number, typed and shared fields, R6's bracket, R7's reduced language, R8's
 deployed gate, when a changed format airs, and the last risk. None changes what the owner decided.
+
+**After phase 1** (#4004). The review, the picks and the refusal are one pure function,
+`reviewFormats` in `src/control/valueFormats.ts`; phase 3 extends that, not the component. A
+source is read by the server or by an open production page, so R8's gate leaves one case: a
+production page opened before phase 1 and never reloaded. If it holds a source's reading lease when
+a colleague saves a 12-hour format, that source's fields keep their last value until that page is
+reloaded or closed.

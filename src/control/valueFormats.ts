@@ -21,6 +21,7 @@ import { connectedFields, formatKind, formattedText, formatters, MAX_DECIMALS, u
  *  Danish write a dot and Arabic writes other digits. */
 const START_LOCALE = 'en-GB';
 const NUMBER_LOCALES = ['fi-FI', 'en-GB', 'de-DE'];
+const TWELVE_HOUR_LOCALE = 'en-US';
 const DATE_LOCALES = ['en-GB', 'en-US', 'de-DE', 'sv-SE'];
 
 /** The browser's language as a locale the evaluator takes, reduced to its region or language when
@@ -207,11 +208,16 @@ export function formatChoices(o: { value: JsonValue | undefined; current: Recipe
   } else {
     const timeZone = from?.kind === 'date' ? from.timeZone : usableZone(o.zone);
     const dates = [o.locale, ...DATE_LOCALES];
+    // The 12-hour clock in every browser, after the start: in the browser's own way where that is how
+    // it writes a time, and `8:14 PM`.
+    const twelve = [...(new Intl.DateTimeFormat(o.locale, { hour: 'numeric' }).resolvedOptions().hour12 ? [o.locale] : []), TWELVE_HOUR_LOCALE];
     formats = [
       // A colon first, then the browser's own, then a dot.
       ...[START_LOCALE, o.locale, 'fi-FI'].map((locale) => ({ kind, locale, timeZone, show: 'time' as const })),
+      ...twelve.map((locale) => ({ kind, locale, timeZone, show: 'time' as const, hours: 12 as const })),
       ...dates.map((locale) => ({ kind, locale, timeZone, show: 'date' as const })),
       ...dates.map((locale) => ({ kind, locale, timeZone, show: 'datetime' as const })),
+      ...twelve.map((locale) => ({ kind, locale, timeZone, show: 'datetime' as const, hours: 12 as const })),
     ];
     if (o.saved?.kind === 'date') formats.push({ ...o.saved, timeZone });
   }

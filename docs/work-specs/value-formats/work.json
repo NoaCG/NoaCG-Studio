@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "f3c9c31f6427369a3d19c06d5b69032462680d3a430901ab08326b6bf657b50e",
+  "specSha256": "559f8ada3309cce287766b96fbcd59fb250586bb48da55df883c18cd68bb4268",
   "authority": {
     "status": "agreed",
     "source": "Owner, 2026-12-23: approved the proposal in three updates (single values, the 12-hour clock, columns in lists): only a raw time is formatted without asking, times start as 20:14 with 20.14 one pick away, the 12-hour clock is a choice. Recorded on issue #3876."

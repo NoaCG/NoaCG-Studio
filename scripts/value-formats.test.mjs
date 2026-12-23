@@ -34,12 +34,27 @@ describe('what is offered', () => {
 
   test('a time: the colon first, the dot one pick away, dates in the browser\'s own way first', () => {
     const finnish = labels(RAW, 'fi-FI');
-    assert.deepEqual(inGroup(finnish, 'Time'), ['20:14', '20.14']);
+    assert.deepEqual(inGroup(finnish, 'Time'), ['20:14', '20.14', '8:14 PM']);
     assert.deepEqual(inGroup(finnish, 'Date').slice(0, 2), ['23.12.2026', '23/12/2026']);
     assert.equal(inGroup(finnish, 'Date and time')[0], '23.12.2026 klo 20.14');
     const american = labels(RAW, 'en-US');
-    assert.deepEqual(inGroup(american, 'Time'), ['20:14', '20.14']);
+    assert.deepEqual(inGroup(american, 'Time'), ['20:14', '20.14', '8:14 PM']);
     assert.equal(inGroup(american, 'Date')[0], '12/23/2026');
+  });
+
+  test('the 12-hour clock is a choice in every browser, in its own way where that is the custom, and the start in none', () => {
+    const twelve = { fi: ['8:14 PM'], 'en-US': ['8:14 PM'], 'en-AU': ['8:14 pm', '8:14 PM'], 'es-419': ['8:14 PM'], 'de-DE': ['8:14 PM'] };
+    for (const [language, expected] of Object.entries(twelve)) {
+      const all = formats.formatChoices({ value: RAW, current: undefined, saved: undefined, locale: formats.formatLocale(language), zone: ZONE });
+      const times = all.filter((c) => c.group === 'Time');
+      assert.equal(times[0].label, '20:14', language);
+      assert.deepEqual(times.filter((c) => c.format.hours === 12).map((c) => plain(c.label)), expected, language);
+      assert.ok(all.some((c) => c.group === 'Date and time' && plain(c.label) === '12/23/2026, 8:14 PM'), language);
+      for (const c of all) assert.equal(mapping.usableFormat(c.format), true, c.label);
+      assert.equal(review({}).format.hours, undefined);
+    }
+    const at = (value) => formats.formatChoices({ value, current: undefined, saved: undefined, locale: 'en-US', zone: 'UTC' }).filter((c) => c.format.hours === 12 && c.group === 'Time').map((c) => c.label);
+    assert.deepEqual([at('2026-12-23T00:05:00Z'), at('2026-12-23T12:00:00Z')], [['12:05 AM'], ['12:00 PM']]);
   });
 
   test('a value that reads the same in several formats shows an example that tells them apart', () => {
@@ -69,7 +84,7 @@ describe('what is offered', () => {
     assert.deepEqual(became.map((c) => c.group), ['Number', 'Number', 'Number', 'Time'], 'a value that changed kind keeps the saved one');
     const danish = { kind: 'date', locale: 'da-DK', timeZone: 'UTC', show: 'time' };
     const times = formats.formatChoices({ value: RAW, current: danish, locale: 'fi-FI', zone: ZONE }).filter((c) => c.group === 'Time');
-    assert.deepEqual(times.map((c) => c.label), ['18:14', '18.14'], 'it stands for the choice that reads as it does');
+    assert.deepEqual(times.map((c) => c.label), ['18:14', '18.14', '6:14 PM'], 'it stands for the choice that reads as it does');
     assert.equal(times[1].format, danish);
   });
 });
