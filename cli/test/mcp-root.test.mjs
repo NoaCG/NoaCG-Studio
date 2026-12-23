@@ -45,6 +45,7 @@ before(async () => {
   await fs.writeFile(path.join(outside, 'photo.png'), 'not yours');
   // A way out on the path itself, and one inside a package.
   await linkDir(outside, path.join(project, 'way-out'));
+  if (process.platform !== 'win32') await fs.symlink(path.join(outside, 'photo.png'), path.join(project, 'photo.png'));
   await fs.cp(fixture, path.join(project, 'leaky'), { recursive: true });
   await fs.rm(path.join(project, 'leaky', 'css'), { recursive: true });
   await linkDir(path.join(outside, 'pkg', 'css'), path.join(project, 'leaky', 'css'));
@@ -112,7 +113,7 @@ test('--root refuses every way out of the folder, for every argument that takes 
       }
     }
     for (const [argument, args] of Object.entries(IMAGE_CALLS)) {
-      for (const p of ['../show-private/photo.png', path.join(outside, 'photo.png'), 'way-out/photo.png']) {
+      for (const p of ['../show-private/photo.png', path.join(outside, 'photo.png'), 'way-out/photo.png', 'way-out/photo.png ', ...(process.platform === 'win32' ? [] : ['photo.png', ' photo.png '])]) {
         assert.match(said(await call(args(p))), REFUSED, `${argument}, ${p}`);
       }
     }

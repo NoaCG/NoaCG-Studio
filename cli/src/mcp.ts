@@ -399,7 +399,7 @@ async function pathsInsideRoot(input: Input): Promise<Input> {
   const placed = { ...input };
   if (input.path) placed.path = await insideRoot(input.path);
   if (input.out) placed.out = await insideRoot(input.out);
-  if (input.background && isImageFile(input.background)) placed.background = await insideRoot(input.background);
+  if (input.background && isImageFile(input.background)) placed.background = await insideRoot(input.background.trim());
   if (input.paths) placed.paths = await Promise.all(input.paths.map(insideRoot));
   return placed;
 }

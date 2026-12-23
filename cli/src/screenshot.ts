@@ -24,6 +24,7 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
 import type { BridgeClient, BridgeTypeSummary, ControlButton, SpxTemplate } from './bridgeClient.js';
+import { mustBeInside } from './folderGuard.js';
 import { UsageError } from './output.js';
 import { readStandings, standingsProblem } from './standings.js';
 
@@ -132,6 +133,7 @@ export async function resolveBackground(spec: string | undefined, arg = TERMINAL
   if (Object.hasOwn(GROUND_PLATES, s)) return GROUND_PLATES[s as keyof typeof GROUND_PLATES];
   const type = IMAGE_TYPES[path.extname(s).toLowerCase()];
   if (type) {
+    await mustBeInside(s);
     const bytes = await fs.readFile(path.resolve(s)).catch(() => null);
     if (!bytes) throw new UsageError(`${arg}: no image at ${path.resolve(s)}.`);
     return `url("data:${type};base64,${bytes.toString('base64')}") center / cover no-repeat`;

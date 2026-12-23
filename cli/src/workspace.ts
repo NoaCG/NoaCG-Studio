@@ -94,6 +94,7 @@ export async function zipDirectory(dir: string): Promise<Uint8Array> {
 /** Read a package argument: a `.zip` file as-is, or a directory zipped. */
 export async function readPackageInput(input: string): Promise<{ bytes: Uint8Array; fileName: string; isDirectory: boolean }> {
   const abs = path.resolve(input);
+  await mustBeInside(abs);
   const stat = await fs.stat(abs).catch(() => null);
   if (!stat) throw new Error(`${input}: no such file or directory.`);
   if (stat.isDirectory()) return { bytes: await zipDirectory(abs), fileName: `${path.basename(abs)}.zip`, isDirectory: true };
@@ -160,6 +161,7 @@ export async function unzipTo(bytes: Uint8Array, dir: string, opts: UnzipOptions
  */
 export async function removeStaleGenerated(dir: string, written: string[]): Promise<Array<{ file: string; kind: 'manifest' | 'html' }>> {
   const abs = path.resolve(dir);
+  await mustBeInside(abs);
   const keep = new Set(written);
   const removed: Array<{ file: string; kind: 'manifest' | 'html' }> = [];
   type StaleManifest = { v_noacg?: { format?: string; source?: { html?: string } } };
@@ -175,7 +177,8 @@ export async function removeStaleGenerated(dir: string, written: string[]): Prom
     await fs.rm(path.join(abs, name));
     removed.push({ file: name, kind: 'manifest' });
     const html = manifest.v_noacg.source?.html;
-    if (html && !html.includes('/') && !keep.has(html) && /\.html?$/i.test(html)) {
+    // A bare name only: `..\\` climbs out of the folder on Windows as `../` does everywhere.
+    if (html && !/[\\/]/.test(html) && !keep.has(html) && /\.html?$/i.test(html)) {
       await fs.rm(path.join(abs, html), { force: true });
       removed.push({ file: html, kind: 'html' });
     }

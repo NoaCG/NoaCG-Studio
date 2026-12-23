@@ -5,11 +5,11 @@
 // set, a path that leaves the folder is refused, however it leaves: `..`, an absolute path, or a
 // link (a Windows junction too) anywhere along it or inside the package it names.
 //
-// The root belongs to the process, not to a call: the two places that write a package
-// (`unzipTo`, `makePack`) ask here again just before each write, so a link made while a verb was
-// running is caught as well. What this cannot stop is a program on the same machine that swaps a
-// folder for a link between that check and the write, and a hard link, which looks like any file.
-// Without a root nothing here does anything; the terminal commands never set one.
+// The root belongs to the process, not to a call: the places that open or write a file ask here
+// again just before they do, so a link made while a verb was running is caught as well. What this
+// cannot stop is a program on the same machine that swaps a folder for a link between that check
+// and the write, and a hard link, which looks like any file. Without a root nothing here does
+// anything; the terminal commands never set one.
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
