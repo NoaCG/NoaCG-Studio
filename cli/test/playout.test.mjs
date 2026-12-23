@@ -3,6 +3,7 @@
 // browser, no CasparCG. Run `npm run build` first.
 
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { test } from 'node:test';
@@ -21,7 +22,7 @@ import {
 import { createOgrafAdapter } from '../dist/playout/adapters/ograf.js';
 import { amcpQuote } from '../dist/playout/amcp.js';
 import { PLAYOUT_V } from '../dist/playout/protocol.js';
-import { allowedOrigins, createBridgeServer, originAllowed, readAction } from '../dist/playout/server.js';
+import { allowedOrigins, createBridgeServer, originAllowed, readAction, readBody } from '../dist/playout/server.js';
 import { PairingCodes } from '../dist/playout/token.js';
 import { fakeCaspar } from './_fakeCaspar.mjs';
 import { fakeCasparServer } from './_fakeCasparServer.mjs';
@@ -585,6 +586,26 @@ test('a letter split across two pieces of a request reaches the server whole', a
       assert.equal(status, 200);
     }
     assert.deepEqual(caspar.seen, cuts.map(() => `CG 1-20 UPDATE 1 "{\\"f0\\":\\"${name}\\"}"`));
+  });
+});
+
+test('a request over the size limit is refused once and nothing more of it is kept', async () => {
+  const req = Object.assign(new EventEmitter(), { setEncoding: () => undefined });
+  const refused = assert.rejects(readBody(req), /too large/);
+  let kept = 0;
+  // A piece that counts each time it is added to the text.
+  const piece = { [Symbol.toPrimitive]: () => (kept++, 'x'.repeat(16_000)) };
+  for (let i = 0; i < 50; i++) req.emit('data', piece);
+  req.emit('end');
+  await refused;
+  assert.equal(kept, 5, 'four pieces fit, the fifth is over the limit');
+
+  // Over the wire: the sender still gets its answer, and the Bridge goes on.
+  await withBridge(async (base) => {
+    const res = await post(base, '/status', { pad: 'x'.repeat(2_000_000) });
+    assert.equal(res.status, 400);
+    assert.match(JSON.stringify(await res.json()), /too large/);
+    assert.equal((await post(base, '/status', { target: target(1) })).status, 200);
   });
 });
 

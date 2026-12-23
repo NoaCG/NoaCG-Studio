@@ -27,23 +27,28 @@ import { closeBrowser } from './browser.js';
 import { cliVersion, noacgUrl } from './config.js';
 import { describeInspection } from './commands/inspect.js';
 import { docTopics, readDoc } from './commands/docs.js';
-import { fieldListNotes, scaffoldRequestFrom } from './commands/scaffold.js';
+import { describeMapping, fieldListNotes, refuseIgnoredAs, scaffoldRequestFrom } from './commands/scaffold.js';
 import { describePack, makePack, shareProblem } from './commands/pack.js';
+import { addPicture, describePicture } from './commands/picture.js';
 import { rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } from './commands/validate.js';
-import { insideRoot, stayInside } from './folderGuard.js';
+import { insideRoot, picturesFrom, stayInside } from './folderGuard.js';
 import { ografBench } from './ografBench.js';
-import { EXIT_OK, flagBool, parseArgs, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
+import { EXIT_OK, flagBool, flagList, parseArgs, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
 import { describePresses, describeSequence, describeShotFailure, describeUnpressed, describeUnreached, isImageFile, mimeTypeOf, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootPresses, shootValidateFrames, type ArgNames, type PressedShots, type Thumbnail, type ValidateFrames } from './screenshot.js';
 import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspace.js';
 
 /** The verbs the tool speaks - the authoring verbs of the terminal, in the order the loop uses
  *  them. `caspar` and `bridge` are deliberately absent: they drive live playout hardware, which is an operator's
  *  decision and not an authoring agent's (pinned by cli/test/mcp.test.mjs). */
-export const MCP_COMMANDS = ['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'] as const;
+export const MCP_COMMANDS = ['types', 'scaffold', 'picture', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack'] as const;
 export type McpCommand = (typeof MCP_COMMANDS)[number];
+
+/** Text by name. Not `z.record`, whose JSON Schema also says that a key is a string, 37 characters
+ *  that tell the model nothing. */
+const texts = () => z.object({}).catchall(z.string());
 
 const arg = <S extends z.ZodTypeAny>(schema: S, about = '') => ({ schema, about });
 
@@ -51,13 +56,17 @@ const arg = <S extends z.ZodTypeAny>(schema: S, about = '') => ({ schema, about 
  *  read it are prefixed from READS, never typed here. */
 const ARGUMENTS = {
   path: arg(z.string(), 'package dir or .zip'),
+  file: arg(z.string()),
   paths: arg(z.array(z.string()), 'package dirs or .zips, in order'),
   out: arg(z.string(), 'new dir, or .noacgpack.json (pack)'),
   type: arg(z.string(), 'type id'),
   design: arg(z.string(), 'design id, or "neutral"'),
-  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select: Label:select=a|b|c; comma in a value: \\,'),
+  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; Label:select=a|b|c; comma in a value: \\,'),
+  svg: arg(z.string(), 'artwork .svg to import'),
+  as: arg(z.string(), "with svg: what it is, e.g. quiz|score|vote|none"),
+  fill: arg(z.boolean(), 'with svg: fill empty boxes from layer positions'),
   name: arg(z.string(), 'graphic/production name'),
-  values: arg(z.record(z.string(), z.string()), 'field values'),
+  values: arg(texts(), 'field values'),
   palette: arg(z.string()),
   font: arg(z.string()),
   zone: arg(z.string()),
@@ -65,7 +74,7 @@ const ARGUMENTS = {
   houseContract: arg(z.boolean(), 'editability errors (default true)'),
   screenshots: arg(z.boolean(), 'designs | off/onair/stress + states | per event'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
-  data: arg(z.record(z.string(), z.string()), 'field values'),
+  data: arg(texts(), 'field values'),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
   at: arg(z.string(), 'time since last op, e.g. 4s'),
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
@@ -74,18 +83,19 @@ const ARGUMENTS = {
   // A list of cues, or { cues, folders?, pins? } as the --rundown file takes (show-control-surfaces
   // AC-6): typed as a list or an object, and checked in full by `rundownInput`.
   rundown: arg(z.array(z.unknown()).or(z.looseObject({})), '[{graphic,label,values}] | {cues,…}'),
-  production: arg(z.string(), 'production name or id'),
-  replace: arg(z.string(), 'graphic id: save as its new version'),
+  production: arg(z.string(), 'name or id'),
+  replace: arg(z.string(), 'graphic id it updates'),
   // Sharing to Community packs is opt-in and never offered (docs/AGENT_SAVE.md §8): the schema
   // says only where the instructions live, so a session that never shares pays one line for it.
-  share: arg(z.object({ license: z.string(), shownAs: z.string(), description: z.string() }), "see the skill's references/share.md"),
+  share: arg(z.object({ license: z.string(), shownAs: z.string(), description: z.string() }), "see references/share.md"),
 };
 type ArgName = keyof typeof ARGUMENTS;
 
 /** Which verb reads which argument - the one source for the descriptions and the refusals. */
 const READS: Record<McpCommand, readonly ArgName[]> = {
   types: ['type', 'screenshots'],
-  scaffold: ['out', 'type', 'design', 'fields', 'name', 'values', 'palette', 'font', 'zone'],
+  scaffold: ['out', 'type', 'design', 'fields', 'svg', 'as', 'fill', 'name', 'values', 'palette', 'font', 'zone'],
+  picture: ['file', 'path'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
   screenshot: ['path', 'state', 'data', 'events', 'screenshots', 'at', 'background'],
@@ -97,28 +107,36 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
 const VERB_ABOUT: Record<McpCommand, string> = {
   types: 'graphic types',
   scaffold: 'write a package',
+  picture: 'image file into images/',
   validate: 'gate + bench, regenerates it',
   inspect: 'operator surface',
-  screenshot: 'one frame, as an image',
+  screenshot: 'one frame',
   docs: 'reference',
   save: 'validate, deliver to library (+production)',
   pack: 'graphics + rundown to Home',
 };
 
-/** What one server offers: all of it, or (`--no-save`) nothing that sends to the user's account. */
+/** Read a file the agent names into a graphic, so only a server held to a folder (`--root`) offers
+ *  them; the schema other sessions pay for stays as it was. */
+const HELD_ONLY: readonly ArgName[] = ['svg', 'as', 'fill'];
+
+/** What one server offers: all of it, less what needs `--root` when there is none, and less what
+ *  sends to the user's account with `--no-save`. */
 interface Offer {
   verbs: readonly McpCommand[];
   reads: Record<McpCommand, readonly ArgName[]>;
   about: Record<McpCommand, string>;
 }
-const offerOf = (saves: boolean): Offer =>
-  saves
-    ? { verbs: MCP_COMMANDS, reads: READS, about: VERB_ABOUT }
+const offerOf = (saves: boolean, held: boolean): Offer => {
+  const reads = held ? READS : { ...READS, scaffold: READS.scaffold.filter((a) => !HELD_ONLY.includes(a)) };
+  return saves
+    ? { verbs: MCP_COMMANDS, reads, about: VERB_ABOUT }
     : {
         verbs: MCP_COMMANDS.filter((v) => v !== 'save'),
-        reads: { ...READS, pack: READS.pack.filter((a) => a !== 'share') },
+        reads: { ...reads, pack: reads.pack.filter((a) => a !== 'share') },
         about: { ...VERB_ABOUT, pack: 'graphics + rundown as one file, "out"' },
       };
+};
 
 const commandSchema = ({ verbs, about }: Offer) =>
   z.enum(verbs as typeof MCP_COMMANDS).describe(verbs.map((v) => `${v}: ${about[v]}`).join(' | '));
@@ -222,7 +240,7 @@ export function openedPictures(result: Result): Result {
 const refuse = (s: string): Result => ({ content: text(s), isError: true });
 
 /** A string argument the verb cannot do without - the terminal's usage error, in the tool's words. */
-function need(input: Input, key: 'path' | 'out' | 'topic'): string {
+function need(input: Input, key: 'path' | 'file' | 'out' | 'topic'): string {
   const value = input[key];
   if (typeof value !== 'string' || value === '') throw new UsageError(`noacg ${input.command} needs "${key}".`);
   return value;
@@ -249,11 +267,14 @@ async function types(input: Input): Promise<Result> {
 async function scaffold(input: Input): Promise<Result> {
   const out = need(input, 'out');
   // `--key=value` in one word: as two, a value that begins with `--` is read as a flag of its own,
-  // and `--svg=<file>` in a name would read a file this tool never offers to.
+  // and `--svg=<file>` in a name would read a file nobody checked.
   const argv: string[] = ['scaffold', `--out=${out}`];
   if (input.type) argv.push(`--type=${input.type}`);
   if (input.design) argv.push(`--design=${input.design}`);
   if (input.fields) argv.push(`--fields=${input.fields}`);
+  if (input.svg) argv.push(`--svg=${input.svg}`);
+  if (input.as) argv.push(`--as=${input.as}`);
+  if (input.fill) argv.push('--fill');
   if (input.name) argv.push(`--name=${input.name}`);
   for (const [k, v] of Object.entries(input.values ?? {})) argv.push(`--set=${k}=${v}`);
   if (input.palette) argv.push(`--palette=${input.palette}`);
@@ -262,10 +283,17 @@ async function scaffold(input: Input): Promise<Result> {
   const request = scaffoldRequestFrom(parseArgs(argv));
   if (!(await isEmptyDir(out))) return refuse(`${out} is not empty - scaffold into a new directory.`);
   const b = await bridge();
-  const { template, notes: bridgeNotes } = await b.scaffold(request);
+  const { template, notes: bridgeNotes, mapping } = await b.scaffold(request);
+  refuseIgnoredAs(request, mapping);
   const notes = [...(input.fields ? fieldListNotes(input.fields) : []), ...bridgeNotes];
   const files = await unzipTo(await b.exportPackage(template), out);
-  return { content: text(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(out)}\n\n${notes.map((n) => `- ${n}`).join('\n')}\n\nFiles:\n${files.map((f) => `  ${f}`).join('\n')}`) };
+  const mapped = describeMapping(mapping).map((line) => `${line}\n`).join('');
+  return { content: text(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(out)}\n\n${notes.map((n) => `- ${n}`).join('\n')}\n\n${mapped && `${mapped}\n`}Files:\n${files.map((f) => `  ${f}`).join('\n')}`) };
+}
+
+async function picture(input: Input): Promise<Result> {
+  const file = need(input, 'file');
+  return { content: text(describePicture(await addPicture(file, need(input, 'path')))) };
 }
 
 async function validate(input: Input): Promise<Result> {
@@ -421,7 +449,7 @@ export async function pack(input: Input, connect: () => Promise<BridgeClient> = 
   return { content: text(describePack(outcome)), isError: !outcome.ok };
 }
 
-const VERBS: Record<McpCommand, (input: Input) => Promise<Result>> = { types, scaffold, validate, inspect, screenshot, docs, save, pack };
+const VERBS: Record<McpCommand, (input: Input) => Promise<Result>> = { types, scaffold, picture, validate, inspect, screenshot, docs, save, pack };
 
 /** The input with every path in it absolute and inside `--root`, or the refusal. Before the verb
  *  runs, so nothing is read and no browser starts for a path outside. */
@@ -429,26 +457,32 @@ async function pathsInsideRoot(input: Input): Promise<Input> {
   const placed = { ...input };
   if (input.path) placed.path = await insideRoot(input.path);
   if (input.out) placed.out = await insideRoot(input.out);
+  if (input.svg) placed.svg = await insideRoot(input.svg);
   if (input.background && isImageFile(input.background)) placed.background = await insideRoot(input.background.trim());
   if (input.paths) placed.paths = await Promise.all(input.paths.map(insideRoot));
   return placed;
 }
 
-/** `--root <dir>` and `--no-save`, the only flags `noacg mcp` takes. Anything else is refused: a
+/** `--root <dir>`, `--pictures-from <dir>` and `--no-save`, the only flags `noacg mcp` takes. Anything else is refused: a
  *  misspelt `--root` must not start a server that is not held to a folder. */
-function serverFlags(args: ParsedArgs): { root?: string; saves: boolean } {
+function serverFlags(args: ParsedArgs): { root?: string; pictures: string[]; saves: boolean } {
   refuseStrayArgs(args, 0, 'noacg mcp --root "./My show"');
-  const unknown = Object.keys(args.flags).filter((f) => !['root', 'save', 'json'].includes(f));
-  if (unknown.length) throw new UsageError(`mcp does not take ${unknown.map((f) => `--${f}`).join(', ')}. It takes --root <dir> and --no-save.`);
+  const unknown = Object.keys(args.flags).filter((f) => !['root', 'pictures-from', 'save', 'json'].includes(f));
+  if (unknown.length) throw new UsageError(`mcp does not take ${unknown.map((f) => `--${f}`).join(', ')}. It takes --root <dir>, --pictures-from <dir> and --no-save.`);
   const { root } = args.flags;
   if (root !== undefined && (typeof root !== 'string' || !root)) throw new UsageError('--root needs one folder: noacg mcp --root <dir>.');
-  return { root, saves: flagBool(args, 'save', true) };
+  refuseBareFlags(args, ['pictures-from']);
+  const pictures = flagList(args, 'pictures-from');
+  if (pictures.includes('')) throw new UsageError('--pictures-from needs a folder.');
+  if (pictures.length && root === undefined) throw new UsageError('--pictures-from goes with --root <dir>: without it the server reads pictures from anywhere.');
+  return { root, pictures, saves: flagBool(args, 'save', true) };
 }
 
-export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
+export async function runMcp(args: ParsedArgs, out: Out): Promise<number> {
   const flags = serverFlags(args);
   const root = flags.root === undefined ? null : await stayInside(flags.root);
-  const offer = offerOf(flags.saves);
+  const pictures = await picturesFrom(flags.pictures, (line) => out.log(line));
+  const offer = offerOf(flags.saves, root !== null);
   const verbs = { ...VERBS, pack: (input: Input) => pack(input, bridge, flags.saves) };
   const server = new McpServer({ name: 'noacg', version: cliVersion() });
 
@@ -458,6 +492,7 @@ export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
       title: 'NoaCG broadcast graphics',
       description: 'NoaCG Studio broadcast graphics (lower third, scoreboard, ticker, countdown, any on-air graphic; SPX/CasparCG/OGraf packages): make, check and deliver them. The verbs of the `noacg` CLI; docs "skill" is the procedure, "contract" the rulebook.'
         + (root ? ` Works only inside ${root}, where relative paths start.` : '')
+        + (pictures.length ? ` picture also reads from ${pictures.join(', ')}.` : '')
         + (flags.saves ? '' : ' Cannot save to NoaCG: the user does that.'),
       inputSchema: inputShape(offer),
     },

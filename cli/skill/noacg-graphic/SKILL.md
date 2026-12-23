@@ -90,7 +90,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      drawing, change the SVG. Layer names: https://noacg.studio/docs#svg-layers.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
-   `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them.
+   `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them. A picture you
+   made yourself goes in with `noacg picture <file> <dir>`, which prints the path to use.
 2. **Design and build.** Map the operator's actions to In, Hold and Out first
    (see "Motion follows the show"). Edit the sources with your ordinary tools. Keep the contract
    (`references/contract.md`): the SPX definition with its DataFields, one element `id="fN"` per
