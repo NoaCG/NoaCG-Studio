@@ -562,7 +562,8 @@ targets in use, so the `targets` of an idle one come from its schema: one per va
 a single list to pick from. A take of a graphic the server does not have is refused before
 anything is cleared, so what is on air stays; that look has 1.5 s of its own. The cue's data goes
 as the JSON types the graphic's manifest declares; a Bridge that does so lists the `ograf-types`
-feature, and one that does not sends every value as text. The adapter keeps nothing: a take
+feature, and one that does not sends every value as text. Data that is no object is refused before
+anything is sent. The adapter keeps nothing: a take
 replaces what the render target holds, the way a CasparCG take replaces its layer, and later verbs
 read the target for its graphic instance rather than remembering an id, so a Bridge restart or a
 second controller strands nothing; update, next and out act on whatever graphic the target holds,

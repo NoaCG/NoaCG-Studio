@@ -121,8 +121,8 @@ Stated plainly, because the alternative is finding out during a show:
   re-importable file, and it only means anything to NoaCG.
 - **A round trip is one-way in practice.** NoaCG re-imports the CLI's package folder losslessly
   (that is what the `v_noacg` block and the sources beside it are for). A plain OGraf export and the
-  starters carry neither, so they come back as a package that plays and cannot be edited. A graphic edited inside somebody else's renderer
-  is not coming back.
+  starters carry neither, so they come back as a package that plays and cannot be edited. A graphic
+  edited inside somebody else's renderer is not coming back.
 
 ### Working the other way: a graphic NoaCG has never seen
 
@@ -545,7 +545,8 @@ only what the standard defines. What is lost is on the authoring side:
   graphic type is not known. (Only packages that carry their sources can be edited again at all: the
   CLI's folder, not the plain OGraf export.)
 - A field no standard type describes shows as a plain text box, and an action loses its group and
-  its warning that it cannot be taken back.
+  its warning that it cannot be taken back. A button that adds to a field, resets it or moves an
+  entry in it no longer knows how: it asks the operator for the value instead.
 - SPX 1.4 no longer gets the layer, the out mode and its own field types, and has no buttons for the
   custom actions.
 - The licence text for the bundled fonts was among the files left out. A package passed on to others

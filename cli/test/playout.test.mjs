@@ -90,7 +90,12 @@ test('an action from the wire is read field by field, never forwarded on trust',
   const ograf = { adapter: 'ograf', rendererId: 'r', renderTarget: { layerId: '1' } };
   assert.deepEqual(readAction({ action: { verb: 'take', item: { kind: 'template', name: 'g' }, slot: ograf, data: typed } }).data, typed);
   assert.deepEqual(readAction({ action: { verb: 'update', slot: ograf, data: typed } }).data, typed);
-  assert.throws(() => readAction({ action: { verb: 'update', slot: ograf, data: [1] } }), /carries data/);
+  // Data that is no object is refused before anything is sent: a take that dropped it would play blank.
+  for (const data of [[1], 'x', 5, null]) {
+    assert.throws(() => readAction({ action: { verb: 'take', item: { kind: 'template', name: 'g' }, slot: ograf, data } }), /carries data as an object/);
+    assert.throws(() => readAction({ action: { verb: 'update', slot: ograf, data } }), /carries data as an object/);
+  }
+  assert.equal(readAction({ action: { verb: 'take', item: { kind: 'template', name: 'g' }, slot: ograf } }).data, undefined);
   assert.throws(() => readAction({ action: { verb: 'take', item: { kind: 'scene', name: 'x' }, slot } }), /Unknown item kind/);
   assert.throws(() => readAction({ action: { verb: 'take', item: { kind: 'media', name: 'x' }, slot: { adapter: 'casparcg', channel: '1', layer: 20 } } }), /whole channel/);
   assert.throws(() => readAction({ action: { verb: 'update', slot } }), /carries data/);
@@ -470,6 +475,15 @@ test('presence answers any origin without a token and says nothing about the stu
     const wrong = await post(base, '/status', {}, { Authorization: 'Bearer nope' });
     assert.equal(wrong.status, 401);
   }, { audio: async () => null });
+});
+
+test('presence lists ograf-types only when the Bridge has the OGraf adapter', async () => {
+  for (const [adapters, listed] of [[[createOgrafAdapter()], true], [[casparcgAdapter], false]]) {
+    await withBridge(async (base) => {
+      const { features } = await (await fetch(`${base}/health`)).json();
+      assert.equal(features.includes('ograf-types'), listed);
+    }, { audio: async () => null, adapters });
+  }
 });
 
 test('a foreign origin is refused with no CORS headers at all, so a guessed token still reads nothing', async () => {

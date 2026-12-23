@@ -182,9 +182,12 @@ function stringMap(v: unknown): Record<string, string> | undefined {
 }
 
 /** A cue's values as its slot takes them: an OGraf graphic declares its types, so they pass as the
- *  JSON they came as; every other slot's are text. */
+ *  JSON they came as, and data that is no object is refused rather than dropped; every other
+ *  slot's are text. */
 function readData(v: unknown, slot: Slot): SlotData | undefined {
-  return slot.adapter === 'ograf' && isRecord(v) ? v : stringMap(v);
+  if (slot.adapter !== 'ograf') return stringMap(v);
+  if (v !== undefined && !isRecord(v)) throw new UsageError('An ograf cue carries data as an object of field values.');
+  return v;
 }
 
 /** The port a vmix or obs target names on this computer. */
