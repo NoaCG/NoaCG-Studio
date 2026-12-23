@@ -232,11 +232,11 @@ test('a third-party OGraf package is inspected and driven in the OGraf host', { 
   assert.equal(v.code, 0);
   assert.ok(Array.isArray(vj.steps) && vj.steps.length >= 6, `expected the host steps, got ${JSON.stringify(vj.steps)}`);
   assert.ok(vj.steps.every((s) => s.statusCode < 400), `a host step failed: ${JSON.stringify(vj.steps)}`);
-  assert.equal(vj.contract.descriptors.length, 4);
+  assert.equal(vj.contract.descriptors.length, 5);
   assert.equal(vj.contract.buttons.length, 2);
   const i = await run(['inspect', fixture, '--json']);
   assert.equal(i.code, 0, i.stderr);
-  assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 4);
+  assert.equal(JSON.parse(i.stdout).inspection.descriptors.length, 5);
 });
 
 test('preview: a real scaffold plays from its own generated panel and keeps its place through an edit, a selection, a tuned value and a validate', { skip }, async (t) => {

@@ -150,6 +150,12 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether a failed write was ANSWERED, so nothing was written by it: a refusal the server sent
+ *  (4xx), or a deployment saying it has no account backend. Any other 5xx may have landed. */
+export function isRefusal(e: unknown): e is ApiError {
+  return e instanceof ApiError && ((e.failure.status >= 400 && e.failure.status < 500) || (e.failure.status === 503 && e.failure.code === 'unavailable'));
+}
+
 async function failureOf(response: Response): Promise<ApiFailure> {
   let code = 'error';
   let message = `HTTP ${response.status}`;
