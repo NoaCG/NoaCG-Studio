@@ -134,6 +134,7 @@ jobs:
       # the latest audit reset (selector code, a focus or critical header line, or a
       # `Selection-audit-reset:` trailer) and is `blocked` while any quarantine incident is open.
       # Report only, bounded to 100 API calls, like the step above.
+      # Who acts on its rows is written in docs/CI_STABILITY.md, "Reading the weekly miss audit".
       - name: Selection misses this week (report only)
         timeout-minutes: 6
         continue-on-error: true

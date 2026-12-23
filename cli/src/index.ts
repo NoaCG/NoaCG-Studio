@@ -45,7 +45,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
 
   doctor                         What browser and which NoaCG deployment (NOACG_URL) will be used.
   types [<id>]                   The graphic types NoaCG knows: fields, events, designs, neutral scaffold.
-                                 With an id, that one type in full.
+                                 With an id, that one type in full; --sheet <file.jpg> adds a picture of
+                                 its designs side by side, to choose --design by its look.
   fonts                          The bundled faces: id for --font, weights, whether digits hold one width.
   fonts add "<family>" <dir>     Download a Google Fonts family into the package's fonts/ with its licence
                                  text, and add its @font-face rules to template.css. A family whose open
