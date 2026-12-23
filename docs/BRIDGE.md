@@ -544,19 +544,23 @@ look at the output before repeating it. The Bridge never retries one.
 **The OGraf adapter** (`adapters/ograf.ts`) speaks the EBU OGraf Server API, with every route and
 body taken from the pinned OpenAPI (`ebu/ograf` at `c821671`, `v1/specification/open-api/server-api.yaml`).
 `baseUrl` gets `/ograf/v1` appended unless it already ends in it, so `http://gfx:8080` and
-SuperFly.tv's `http://gfx:8080/api/ograf/v1` both work. Paths below are under that root:
+SuperFly.tv's `http://gfx:8080/api/ograf/v1` both work; that server's address alone does not, and
+the error says so. Paths below are under that root:
 
 | verb | Server API |
 |---|---|
 | status | `GET /` |
 | list template | `GET /graphics`, then `GET /renderers` and `GET /renderers/{id}` for each: the graphics, and where they can play |
-| take | `PUT .../clear` (filter: the render target), `POST .../load` (`params.data` = the cue's data), `POST .../playAction` (`params: {}`) |
+| take | `GET /graphics/{id}`, then `PUT .../clear` (filter: the render target), `POST .../load` (`params.data` = the cue's data), `POST .../playAction` (`params: {}`) |
 | update | `GET /renderers/{id}/target?renderTarget=<json>`, then `POST .../updateAction` (`params.data`) |
 | next | the target read, then `POST .../playAction` (`params: { delta: 1 }`) |
 | out | the target read, then `POST .../stopAction` (`params: {}`); nothing loaded is already out |
 | clear (All out) | `PUT .../clear` (filter: the render target) |
 
-`...` is `/renderers/{rendererId}/target/graphicInstance`. The adapter keeps nothing: a take
+`...` is `/renderers/{rendererId}/target/graphicInstance`. A renderer reports only the render
+targets in use, so the `targets` of an idle one come from its schema: one per value, where that is
+a single list to pick from. A take of a graphic the server does not have is refused before
+anything is cleared, so what is on air stays. The adapter keeps nothing: a take
 replaces what the render target holds, the way a CasparCG take replaces its layer, and later verbs
 read the target for its graphic instance rather than remembering an id, so a Bridge restart or a
 second controller strands nothing; update, next and out act on whatever graphic the target holds,
@@ -1299,9 +1303,11 @@ Stated plainly, because this doc's whole purpose is to not overstate.
   recovery never re-rolls one. The vMix and OBS adapters are in (§2 and §3a); OBS still needs
   a round against a real OBS.
 - **OGraf, the rest of it.** The protocol and `adapters/ograf.ts` landed on 2026-09-26 (§3a),
-  proved against a fake server by `e2e/bridge-ograf.spec.ts`. Still to come: a playout target of
-  kind OGraf in Settings, a cue's "Plays on" pick of renderer and render target built from the
-  renderer's schema, and a real round against a pinned SuperFly.tv `ograf-server`
+  proved request by request against a fake server (`e2e/bridge-ograf.spec.ts`), and since
+  2026-12-23 on a pinned SuperFly.tv `ograf-server` with its renderer page in a browser
+  (`scripts/ograf-bridge-check.mjs`). Still to come: a playout target of kind OGraf in Settings,
+  a cue's "Plays on" pick of renderer and render target built from the renderer's schema, and
+  the same round with the renderer page in CasparCG's HTML producer
   ([issue #790](https://github.com/NoaCG/NoaCG-Studio/issues/790)).
 - **Not part of this**: uploading or syncing files to the server's folders. AMCP has no upload;
   that is a helper on the server box or a share the Bridge writes to, a separate design.

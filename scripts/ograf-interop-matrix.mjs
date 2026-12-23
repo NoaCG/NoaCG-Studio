@@ -46,15 +46,16 @@ function folderFiles(dir) {
   return files;
 }
 
-/** Every row's package as files: the ones written for the matrix, and NoaCG's own exports built now. */
-export async function interopPackages() {
-  const all = matrix.packages.map((p) => ({ name: p.name, files: folderFiles(join(INTEROP, p.name, 'package')) }));
+/** Every row's package as files: the ones written for the matrix, and NoaCG's own exports built now. `only` keeps the rows it names. */
+export async function interopPackages(only) {
+  const wanted = ({ name }) => !only || only.includes(name);
+  const all = matrix.packages.filter(wanted).map((p) => ({ name: p.name, files: folderFiles(join(INTEROP, p.name, 'package')) }));
   const server = await startDevServer();
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
     await page.goto(`${appOrigin}/app`);
-    for (const e of matrix.exports) all.push({ name: e.name, files: await exportFiles(page, e.build) });
+    for (const e of matrix.exports.filter(wanted)) all.push({ name: e.name, files: await exportFiles(page, e.build) });
   } finally {
     await browser.close();
     stopChild(server);

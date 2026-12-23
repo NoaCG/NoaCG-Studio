@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import {
   clearRequest,
   createOgrafAdapter,
+  graphicRequest,
   instanceRequest,
   loadRequest,
   ografApiBase,
@@ -54,6 +55,7 @@ test('every verb is the standard route with the standard body', () => {
   assert.deepEqual(on('next'), { method: 'POST', path: '/renderers/renderer-0/target/graphicInstance/playAction', body: body({ delta: 1 }) });
   assert.deepEqual(on('out'), { method: 'POST', path: '/renderers/renderer-0/target/graphicInstance/stopAction', body: body({}) });
   assert.throws(() => on('pause'), /no "pause"/);
+  assert.deepEqual(graphicRequest('a b/c'), { method: 'GET', path: '/graphics/a%20b%2Fc' });
   // The render target is read with its identifier JSON-stringified in the query, and a renderer
   // id is a path segment, escaped.
   assert.deepEqual(targetInfoRequest({ ...slot, rendererId: 'a b/c' }), {
@@ -119,6 +121,7 @@ test('take replaces the target, loads and plays; update, next and out find the i
     const at = (route) => `/renderers/renderer-0/target/graphicInstance/${route}`;
     const instance = (params) => ({ renderTarget: { layerId: '1' }, graphicInstanceId: 'gi-1', params });
     assert.deepEqual(server.requests, [
+      { method: 'GET', path: '/graphics/hairline-l3' },
       { method: 'PUT', path: at('clear'), body: { filters: [{ renderTarget: { layerId: '1' } }] }, contentType: 'application/json' },
       { method: 'POST', path: at('load'), body: { renderTarget: { layerId: '1' }, graphicId: 'hairline-l3', params: { data: { f0: 'Ada' } } }, contentType: 'application/json' },
       { method: 'POST', path: at('playAction'), body: instance({}), contentType: 'application/json' },
@@ -159,6 +162,7 @@ test('what an OGraf server cannot do is refused before anything is sent', () =>
       { verb: 'take', item: { kind: 'media', name: 'CLIP' }, slot },
       { verb: 'take', item: { kind: 'url', name: 'https://noacg.studio/output' }, slot },
       { verb: 'pause', slot },
+      { verb: 'take', item: { kind: 'template', name: '..' }, slot },
       { verb: 'take', item: graphic, slot: { adapter: 'casparcg', channel: 1, layer: 20 } },
     ]) {
       const r = await ograf.act(target, action);
@@ -221,6 +225,60 @@ test('a gateway timeout is uncertain, a redirect is refused and never followed, 
     assert.equal(server.requests.length, 0);
   }));
 
+test('a take of a graphic the server does not have leaves what is on air alone', () =>
+  withServer(async (server, target) => {
+    const ograf = createOgrafAdapter();
+    assert.equal((await ograf.act(target, { verb: 'take', item: graphic, slot })).ok, true);
+    server.requests.length = 0;
+    const missing = await ograf.act(target, { verb: 'take', item: { kind: 'template', name: 'gone' }, slot });
+    assert.match(missing.error.detail, /has no graphic "gone"\. Nothing was sent/);
+    assert.deepEqual(server.requests, [{ method: 'GET', path: '/graphics/gone' }]);
+    assert.equal(server.instances.length, 1);
+  }));
+
+test("a renderer's targets are the ones its schema lists, then any others it reports", async () => {
+  const layer = (layerId, name) => ({ renderTarget: { layerId }, name });
+  const listed = (type, values, labels) => ({ type: 'object', properties: { layerId: { type, enum: values, ...(labels ? { gddOptions: { labels } } : {}) } } });
+  const renderers = [
+    { id: 'labelled', name: 'A', renderTargetSchema: listed('string', ['a', 'b'], { a: 'Lower' }), targets: [layer('b', 'Its own name'), layer('x', 'Not in the list')] },
+    { id: 'numbers', name: 'B', renderTargetSchema: listed('number', [1, 2]), targets: [] },
+    // Two things to choose: no list of targets says it, so only the reported ones are there.
+    { id: 'two', name: 'C', renderTargetSchema: { type: 'object', properties: { bank: { enum: [1] }, layer: { enum: [1, 2] } } }, targets: [{ renderTarget: { bank: 1, layer: 2 }, name: 'Bank 1' }] },
+    { id: 'none', name: 'D', targets: [] },
+  ];
+  await withServer(async (server, target) => {
+    const ograf = createOgrafAdapter();
+    for (const { id, targets } of renderers) {
+      for (const { renderTarget } of targets) assert.equal((await ograf.act(target, { verb: 'take', item: graphic, slot: { ...slot, rendererId: id, renderTarget } })).ok, true);
+    }
+    const found = (await ograf.renderers(target)).value;
+    assert.deepEqual(found.map((r) => r.targets), [
+      [layer('a', 'Lower'), layer('b', 'Its own name'), layer('x', 'Not in the list')],
+      [layer(1, '1'), layer(2, '2')],
+      [{ renderTarget: { bank: 1, layer: 2 }, name: 'Bank 1' }],
+      [],
+    ]);
+  }, { renderers });
+});
+
+test('renderers are read together, so a slow one does not cost the others their targets', () =>
+  withServer(async (server, target) => {
+    // Three reads of 250 ms fit the 600 ms budget side by side, and not one after another.
+    server.fault('renderer', { delayMs: 250 });
+    const found = (await createOgrafAdapter({ timeoutMs: 600 }).renderers(target)).value;
+    assert.deepEqual(found.map((r) => r.targets?.length), [0, 0, 0]);
+  }, { renderers: ['a', 'b', 'c'].map((id) => ({ id, name: id, targets: [] })) }));
+
+test('silence says what to look at: the address, the path the API is under, or the renderer', () =>
+  withServer(async (server, target) => {
+    const ograf = createOgrafAdapter({ timeoutMs: 300 });
+    server.fault('target', 'hang');
+    assert.match((await ograf.act(target, { verb: 'out', slot })).error.detail, /is its renderer open and awake\?/);
+    const elsewhere = await ograf.status({ ...target, baseUrl: `${server.url}/other` });
+    assert.equal(elsewhere.error.code, 'not-found');
+    assert.match(elsewhere.error.detail, /no OGraf Server API at .*\/other\/ograf\/v1.*put that in the address/);
+  }));
+
 test('out stops whatever the render target holds, even a graphic another controller put there', () =>
   withServer(async (server, target) => {
     const ograf = createOgrafAdapter();
@@ -242,6 +300,7 @@ test('the graphic refusing, the server refusing, and no server at all', () =>
     server.clearFaults();
     const missing = await ograf.act(target, { verb: 'take', item: { kind: 'template', name: 'nope' }, slot });
     assert.equal(missing.error.code, 'not-found');
+    assert.equal(missing.error.raw, '404 Graphic not found');
     const elsewhere = await ograf.act(target, { verb: 'take', item: graphic, slot: { ...slot, rendererId: 'renderer-9' } });
     assert.equal(elsewhere.error.code, 'not-found');
     await server.close();
