@@ -337,7 +337,12 @@ export class Conversation {
       const words = this.#session?.text.slice(this.#said) ?? '';
       this.#said += words.length;
       if (this.#speaking) this.#tell(this.#speaking, { text: this.#speaking.text + words });
-      else if (words.trim()) this.#speaking = this.#add({ type: 'agent', agent: agent.id, text: words });
+      else if (words.trim()) {
+        this.#speaking = this.#add({ type: 'agent', agent: agent.id, text: words });
+        // An agent waits at its question. Words that come now were said before it, only reported late.
+        const asked = this.entries.indexOf(this.#questions[0]?.entry);
+        if (asked >= 0) this.entries.splice(asked, 0, this.entries.pop());
+      }
     } else if (event.type === 'tool') {
       this.#speaking = null;
       const at = performance.timeOrigin + performance.now();
@@ -352,6 +357,9 @@ export class Conversation {
       const made = event.call.status === 'completed' && madePicture(event.call.raw ?? event.call);
       const picture = made && this.shrink(made);
       if (picture) this.#add({ type: 'made', agent: agent.id, picture });
+    } else if (event.type === 'notice') {
+      this.#speaking = null;
+      this.#add({ type: 'warned', agent: agent.id, text: event.text });
     } else if (event.type === 'request') {
       // Also when the agent took its question back, or the turn was stopped.
       this.#questions.find(({ request }) => request === event.request)?.resolve('none');

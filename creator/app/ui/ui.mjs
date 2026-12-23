@@ -130,6 +130,7 @@ const DRAW = {
   noticed: (entry) => did(PEN, `Changed outside Creator: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),
   forgot: (entry) => did(WARN, `${agentName(entry.agent)} started a new conversation and does not know the earlier one`),
   trouble,
+  warned: (entry) => did(WARN, `${agentName(entry.agent)}: ${entry.text}`),
 };
 const WORKING = { starting: 'Starting', working: 'Working', waiting: null, checking: 'Checking the graphics' };
 

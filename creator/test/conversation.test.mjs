@@ -353,6 +353,22 @@ test('a picture that the agent makes itself is no question and is shown, but is 
   assert.equal(last(conversation, 'done').pictures, 0);
 });
 
+test('what the program of an agent says about itself is not taken for the agent, and only a warning is shown', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Tell me');
+  assert.equal(last(conversation, 'agent').text, 'Told it.');
+  assert.deepEqual(conversation.entries.filter(({ type }) => type === 'warned').map(({ text }) => text), ['A tool did not start. noacg']);
+});
+
+test('what an agent said before its question stands above it', async () => {
+  const conversation = await talk();
+  const sent = conversation.send(agent, 'Speak late');
+  await until(() => conversation.waiting.length && last(conversation, 'agent'));
+  conversation.answer(conversation.waiting[0].id, 'allow');
+  await sent;
+  assert.deepEqual(conversation.entries.map(({ type, text }) => (type === 'agent' ? text : type)), ['person', 'I need the list first.', 'question', 'Done.', 'done']);
+});
+
 test('the first message says that everything may be used and that nothing has to be set up', async () => {
   const conversation = await talk();
   await conversation.send(agent, 'Hello');
