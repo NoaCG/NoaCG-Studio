@@ -1824,9 +1824,10 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
  * because 0169 and 0170 themselves wait on this query.
  *
  * A command still holds for QUIET_MINUTES, so a source hidden between two uses holds while somebody
- * operates. Past that it does not, unless OBS streams or records: a show that leaves OBS another way
- * (virtual camera, NDI, SDI) says neither. A source shown again is known at its next check-in (a
- * minute; five for an output without a command for a day; QUIET_MINUTES if the check-ins fail).
+ * operates. Past that it does not, unless OBS streams or records. The virtual camera is reported as
+ * streaming (src/output/checkin.ts); a show that leaves OBS by NDI or SDI says neither. A source shown
+ * again is known at its next check-in (a minute; five for an output without a command for a day;
+ * QUIET_MINUTES if the check-ins fail).
  *
  * A really airing show has something on air, so it still holds, and a function this reads that a
  * later migration renames makes the query fail, which holds too.

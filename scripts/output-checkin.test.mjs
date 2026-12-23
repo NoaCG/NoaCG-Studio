@@ -97,6 +97,23 @@ test('OBS answers getStatus: streaming and recording are reported, and flip with
   assert.deepEqual(await watch.read(), { streaming: true, recording: false, active: null, visible: true });
 });
 
+test('OBS\'s virtual camera is reported as streaming, and only while it runs', async () => {
+  let status = { streaming: false, recording: false, virtualcam: true };
+  const watch = watchHost(obsWindow((cb) => cb(status)), noTimer);
+  assert.deepEqual(await watch.read(), { streaming: true, recording: false, active: null, visible: true });
+  status = { recording: false, virtualcam: true };
+  assert.equal((await watch.read()).streaming, true);
+  status = { streaming: false, recording: false, virtualcam: false };
+  assert.equal((await watch.read()).streaming, false);
+  // An OBS that does not report it, or answers nonsense, has not said that nothing leaves it.
+  status = { streaming: false, recording: false };
+  assert.equal((await watch.read()).streaming, null);
+  status = { streaming: false, recording: false, virtualcam: 'yes' };
+  assert.equal((await watch.read()).streaming, null);
+  status = { recording: false, virtualcam: false };
+  assert.equal((await watch.read()).streaming, null);
+});
+
 test('OBS says whether the source is active and visible through its events', async () => {
   const win = obsWindow((cb) => cb({ streaming: true, recording: false }));
   const watch = watchHost(win, noTimer);
@@ -118,7 +135,7 @@ test('OBS says whether the source is active and visible through its events', asy
 test('what OBS last said about active is kept across this page\'s reload, and only then', async () => {
   const kept = new Map();
   const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
-  const status = (cb) => cb({ streaming: false, recording: false });
+  const status = (cb) => cb({ streaming: false, recording: false, virtualcam: false });
   const first = obsWindow(status);
   watchHost(first, noTimer, storage, false);
   first.fire('obsSourceActiveChanged', { active: true });

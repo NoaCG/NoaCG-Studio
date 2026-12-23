@@ -426,6 +426,7 @@ deploys stay continuous; nothing is batched, frozen or held for the window.
   streaming nor recording. An output that does not report all of that holds as before, and so does a
   command, or an output's own report, in the last 10 minutes. The exception starts once 0170 is
   applied: before it, an output that reports nothing could go unseen beside a hidden one.
+  The virtual camera is reported as streaming, so it holds too; NDI and SDI are not reported.
 - **Skip.** The owner's private Live dashboard has one line that shows the next window and the
   files it would apply, with a "Skip" button. It writes the window's Helsinki date to the
   `system_settings` row `update_window_skip`; a window whose date matches, or a skip row that
