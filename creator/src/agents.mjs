@@ -43,6 +43,8 @@ export const AGENTS = {
     update: 'codex update',
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
     signInArgs: ['login'],
+    // Where its image model puts what it makes.
+    pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
     asks: 'Commands run on this computer. Codex holds them in its own sandbox and asks before one leaves it. One that you allow can do everything your account can.',
     unprotected: 'Codex holds its own commands in its sandbox. A command that you allow runs outside it.',
   },

@@ -21,6 +21,13 @@ export async function look(agent) {
   };
 }
 
+/** The NoaCG tools for one project: they stay inside it, save to no library, and take in the pictures
+ *  that the agent's own image model made. */
+export const toolServer = (agent, project, env = process.env) => {
+  const pictures = agent.pictures?.(env);
+  return { name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp', '--root', project, '--no-save', ...(pictures ? ['--pictures-from', pictures] : [])], env: Object.entries(AS_NODE).map(([name, value]) => ({ name, value })) };
+};
+
 export async function connect({ agent, project, resume, answer, ask, onEvent }) {
   const { file, problem, help } = await look(agent);
   if (problem) throw new Error([problem, help].filter(Boolean).join('. '));
@@ -30,7 +37,7 @@ export async function connect({ agent, project, resume, answer, ask, onEvent }) 
     return await AgentSession.start({
       agent, start, project, resume, answer, ask, onEvent,
       env: { ...env, ...start.env },
-      mcpServers: [{ name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp', '--root', project, '--no-save'], env: Object.entries(AS_NODE).map(([name, value]) => ({ name, value })) }],
+      mcpServers: [toolServer(agent, project, env)],
     });
   } catch (error) {
     if (/authenticat|log ?in|sign ?in/i.test(error.message)) error.message = `${error.message}. ${agent.signIn}`;

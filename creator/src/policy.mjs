@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const NOACG_VERBS = new Set(['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
+const NOACG_VERBS = new Set(['types', 'scaffold', 'picture', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
 /** These can send work out of the project, so a person decides. `pack` also saves to the library of
  *  a person who is signed in to NoaCG. */
 const ASK_VERBS = new Set(['save', 'pack']);
@@ -94,9 +94,11 @@ export function decide(call, project) {
     const what = 'noacg';
     if (!NOACG_VERBS.has(args.command)) return { allow: false, what, why: 'unknown NoaCG command' };
     if (ASK_VERBS.has(args.command)) return { allow: false, what, why: `noacg ${args.command} can send work out of the project` };
+    // `file` is not looked at: the tool server itself reads pictures only from the project and from the
+    // folder where the agent's own image model puts them (src/connect.mjs).
     // `background` is a word or a colour, or an image file.
     const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
-    const outside = [args.path, args.out, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
+    const outside = [args.path, args.out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
     return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
   }
   if (makesPicture(call)) {
