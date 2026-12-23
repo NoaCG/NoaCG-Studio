@@ -244,6 +244,11 @@ describe('the columns of a list', () => {
     assert.deepEqual(formats.formatsSet(cols({ stored: saved, wasBound: true, picked: { start: null } })), { start: null });
   });
 
+  test('a number column starts with room for every row\'s decimals', () => {
+    const { value } = cols({ columns: ['n'], sample: { programme: [{ n: 12 }, { n: 7.25 }, { n: 3.5 }] } }).get('n');
+    assert.equal(formats.formatChoices({ value, current: undefined, saved: undefined, locale: 'en-GB', zone: ZONE })[0].format.decimals, 2);
+  });
+
   test('a column one shown record of which is no time is offered nothing: it would hold the list', () => {
     const late = [...programme, { id: 3, start: 'TBD', title: 'Film' }];
     assert.equal(cols({ sample: { programme: late } }).get('start').offered, false);

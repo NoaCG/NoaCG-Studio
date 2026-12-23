@@ -195,7 +195,8 @@ export function reviewColumns(o: {
     [...new Set(o.columns)].map((key) => {
       const stored = o.stored?.columns.find((c) => c.from === key);
       const values = items.map((item) => atPath(item, key));
-      const value = values.every((v) => formatKind(v) === formatKind(values[0])) ? values[0] : undefined;
+      // The value with the most decimals stands for the column, so a format starts with room for them all.
+      const value = values.every((v) => formatKind(v) === formatKind(values[0])) ? values.reduce((a, b) => (decimalsOf(b) > decimalsOf(a) ? b : a), values[0]) : undefined;
       // A list always shows its text. One read before without a mapping goes on as sent.
       const wasBound = o.wasBound && (stored !== undefined || !o.stored);
       return [key, { ...reviewFormat({ value, stored, wasBound, joins: false, readers: [], picked: o.picked && own(o.picked, key), zone: o.zone }), value, saved: stored?.format }];
