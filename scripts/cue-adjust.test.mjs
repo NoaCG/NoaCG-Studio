@@ -341,6 +341,9 @@ describe('a place resolved again on a newer design', () => {
       assert.equal('from' in send({ v: 1, x: 12, anchor: 'bl' }), false);
     }
     assert.equal('from' in stateOf({ v: 1, place: 'br' }).send, false, 'what Publish stores is as it was');
+    const board = G.cueAdjustState({ ...graphic({ v: 1, scale: 0.9, anchor: 'mc' }), template: { foreign: {} } }, { id: 'c' }, HD, HD, values, G.NO_GEOMETRY, undefined, false);
+    const sent = G.takeAppearance({ rendered: () => 'r', stateOf: () => board, sizes: () => null }).appearance;
+    assert.deepEqual(Object.keys(sent), ['v', 'frame'], 'a package is its whole frame in every design');
   });
 
   test('it survives the wire, moves nothing, and stays with the place through a look sent alone', () => {

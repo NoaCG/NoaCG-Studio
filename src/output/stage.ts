@@ -34,7 +34,7 @@ import {
 } from '../preview/previewProtocol';
 import type { ControlEventRow, OutputGraphicSpec, OutputPayload } from '../control/hostedControl';
 import type { ControlMessage } from '../control/controlModel';
-import { frameCss, isIdentity, MEASURE_QUALIFY, placedAppearance, readAppearance, samePlace, styleKey, withSource, type AppliedAppearance, type Measurement, type PlaceHint } from '../control/cueAdjust';
+import { frameCss, isIdentity, MEASURE_QUALIFY, placedAppearance, readAppearance, samePlace, styleKey, type AppliedAppearance, type Measurement, type PlaceHint } from '../control/cueAdjust';
 import { facesCss } from '../control/cueStyle';
 import { readTypedWire, typedValuesOf } from '../model/ografTyped';
 import { fittedTransform, mountForeignOgraf, type ForeignFit, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
@@ -1034,7 +1034,7 @@ export function createOutputStage(
       if (msg.t === 'update' && 'appearance' in msg && msg.appearance !== undefined) {
         const look = readAppearance(msg.appearance);
         if (look) {
-          if (look.frame) appearances.set(graphic, withSource({ v: 1, frame: look.frame }, look.from));
+          if (look.frame) appearances.set(graphic, { v: 1, frame: look.frame });
           else appearances.delete(graphic);
           if (foreignLayer) paintAppearance(foreignLayer.frame, graphic, foreignLayer.fit);
         }

@@ -211,7 +211,8 @@ export interface CueAdjustState {
   measureStyleId: string;
   /** What a Take or a full Update carries (rule 2): undefined for a graphic nobody adjusted. */
   send: AppliedAppearance | undefined;
-  /** What `frame` is resolved from, when the graphic's box decides it: a preset or a size. */
+  /** What `frame` is resolved from, when the graphic's box decides it: a preset or a size.
+   *  Null for a package. */
   from: PlaceHint | null;
 }
 
@@ -361,6 +362,7 @@ export function cueAdjustState(
     frame,
     look: appearanceOf(frame, style),
     send: appearanceToSend(frame, eff, applied, adjustedElsewhere, style),
-    from: needsBox(eff) ? placeHintOf(eff, frameSize, stage) : null,
+    // A package's box is its whole frame in every design, so there is nothing to resolve again.
+    from: needsBox(eff) && !isForeignGraphic(graphic.template) ? placeHintOf(eff, frameSize, stage) : null,
   };
 }
