@@ -19,7 +19,7 @@ import { AGE_ISSUE, GATE_CANDIDATES, MAX_ATTEMPTS, REPORT_ISSUE, RETRY, ages, bu
 
 const CEILINGS_FILE = JSON.parse(readFileSync(new URL('./growth-ceilings.json', import.meta.url), 'utf8'));
 // The rule tests below judge fixed tier lines (ci01's version 1 values), so a reviewed change of
-// the real lines (version 4) neither loosens nor breaks a rule's proof. The file's own values are
+// the real lines (version 5) neither loosens nor breaks a rule's proof. The file's own values are
 // asserted in (a), with the reduction plan that brings them back to these.
 const RULE_TIERS = { offline: { perLanding: 535, perDay: 215 }, backend: { perLanding: 117, perDay: 78 }, graphics: { perLanding: 10, perDay: 115 }, overhead: { perLanding: 105, perDay: 10 } };
 const CEILINGS = { ...CEILINGS_FILE, tiers: RULE_TIERS };
@@ -38,20 +38,21 @@ const noExceptions = { ...CEILINGS, exceptions: [] };
 
 // --- (a) ------------------------------------------------------------------------------------
 
-test('(a) the tiers are version 4, owner-approved, and their allocation fits the envelope', () => {
+test('(a) the tiers are version 5, owner-approved, and their allocation fits the envelope', () => {
   // Version 2 (#1951) moved only the owner. Version 3 (owner decision 2026-11-11) raised offline,
   // backend and graphics to the measured cost of the complete report of 2026-11-11, with a dated
   // reduction plan back to the version 2 lines; overhead and every per-day line not named stay.
   // Version 4 (owner decision 2026-12-22, #3811) lowered offline, backend and graphics per landing
-  // to the plan's steps due 2026-12-14.
-  assert.equal(CEILINGS_FILE.version, 4);
-  assert.deepEqual(CEILINGS_FILE.revisions.map((r) => r.version), [2, 3, 4]);
-  assert.deepEqual(CEILINGS_FILE.tiers, { offline: { perLanding: 600, perDay: 215 }, backend: { perLanding: 180, perDay: 88 }, graphics: { perLanding: 19, perDay: 115 }, overhead: { perLanding: 105, perDay: 10 } });
+  // to the plan's steps due 2026-12-14. Version 5 (owner decision 2026-12-23, #2019) raised overhead
+  // per day from 10 to 20, which keeps the production load watch.
+  assert.equal(CEILINGS_FILE.version, 5);
+  assert.deepEqual(CEILINGS_FILE.revisions.map((r) => r.version), [2, 3, 4, 5]);
+  assert.deepEqual(CEILINGS_FILE.tiers, { offline: { perLanding: 600, perDay: 215 }, backend: { perLanding: 180, perDay: 88 }, graphics: { perLanding: 19, perDay: 115 }, overhead: { perLanding: 105, perDay: 20 } });
   assert.equal(CEILINGS_FILE.envelopeRunnerMinutesPerDay, 28800);
   const perLanding = TIERS.reduce((a, t) => a + CEILINGS_FILE.tiers[t].perLanding, 0);
   const perDay = TIERS.reduce((a, t) => a + CEILINGS_FILE.tiers[t].perDay, 0);
   assert.equal(perLanding, 904);
-  assert.equal(perDay, 428);
+  assert.equal(perDay, 438);
   assert.ok(perLanding * 17.4 + perDay <= CEILINGS_FILE.envelopeRunnerMinutesPerDay, 'the reference workload fits');
   // The offline line keeps its own constants: the per-landing tier never replaces or raises it.
   assert.equal(MAIN_RUNNERS, 13);
@@ -2012,10 +2013,12 @@ test('a partial report with no landings still proves its daily floor (Codex revi
 test('version 3: every raised line has a dated reduction step back to its version 2 line, owned by miwco', () => {
   const plan = CEILINGS_FILE.reductionPlan;
   assert.equal(plan.owner, 'miwco');
+  // The one line raised outside the plan (#2019): it has no step back, so it is pinned exactly.
+  const VERSION_5 = { 'overhead perDay': 20 };
   assert.ok(readFileSync(new URL(`../${plan.decision}`, import.meta.url), 'utf8').includes('> Approve v3 and plan (Recommended)'), 'the decision is recorded verbatim');
   for (const t of TIERS) for (const m of ['perLanding', 'perDay']) {
     const steps = plan.steps.filter((s) => s.tier === t && s.measure === m).sort((a, b) => a.by.localeCompare(b.by));
-    if (V3_FILE.tiers[t][m] === RULE_TIERS[t][m]) { assert.equal(steps.length, 0, `${t} ${m} was not raised`); assert.equal(CEILINGS_FILE.tiers[t][m], RULE_TIERS[t][m]); continue; }
+    if (V3_FILE.tiers[t][m] === RULE_TIERS[t][m]) { assert.equal(steps.length, 0, `${t} ${m} was not raised`); assert.equal(CEILINGS_FILE.tiers[t][m], VERSION_5[`${t} ${m}`] ?? RULE_TIERS[t][m]); continue; }
     assert.ok(steps.length, `${t} ${m} was raised, so it has a plan`);
     assert.equal(steps.at(-1).target, RULE_TIERS[t][m], `${t} ${m} comes back to its version 2 line`);
     for (let i = 1; i < steps.length; i++) assert.ok(steps[i].target < steps[i - 1].target, `${t} ${m} steps only go down`);
