@@ -150,6 +150,15 @@ export function emTrim(el: Element): number {
   return Math.max(0, (cell - size) / 2) * (scale || 1);
 }
 
+/** `svgStackSide`: whether `o` is drawn over (-1) or under (1) the line `el`, or beside it (0). */
+export function stackSide(o: Element, at: { top: number; bottom: number }, el: SVGGraphicsElement, own: DOMRect): -1 | 0 | 1 {
+  const ctm = el.getScreenCTM();
+  const scale = (ctm && Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b)) || 1;
+  const trims = isText(o) ? (emTrim(o) + emTrim(el)) / scale : 0;
+  if (at.top >= own.y + own.height - trims - 1) return 1;
+  return at.bottom <= own.y + trims + 1 ? -1 : 0;
+}
+
 /** `svgIsEndCap`, sideways (the only axis the room asks it on). */
 function isEndCap(o: Element, r: Rect, panel: Rect, dir: 1 | -1): boolean {
   if (isText(o)) return false;
@@ -255,9 +264,10 @@ function runBand(drawn: Drawn, el: SVGGraphicsElement, boxEl: Element, panel: Re
     const at = turnedLocal(o, toText);
     if (!at || at.right < run.left + 1 || at.left > run.right - 1) continue;
     // Strictly inside the band: an edge the band already stops at keeps the margin it keeps there.
-    if (at.top >= own.y + own.height - 1 && at.top < band.bottom - 1) {
+    const side = stackSide(o, at, el, own);
+    if (side > 0 && at.top < band.bottom - 1) {
       if (out.bottom === null || at.top < out.bottom) out.bottom = at.top;
-    } else if (at.bottom <= own.y + 1 && at.bottom > band.top + 1) {
+    } else if (side < 0 && at.bottom > band.top + 1) {
       if (out.top === null || at.bottom > out.top) out.top = at.bottom;
     }
   }

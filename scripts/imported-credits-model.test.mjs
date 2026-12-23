@@ -708,11 +708,11 @@ const sha = (o) => hash(JSON.stringify(o));
 // Re-taken for a one-cue graphic entered again (#2377): only the shared interpreter's test for the
 // exit moved in each build's js, and so in the role-above and the faced pins below.
 const PINS = {
-  editable: 'f4d81b86f6bd2625',
-  artwork: '8942adcbf03615d7',
-  'fixed:credits-1': '4b794e44d3e28e58',
-  'fixed:credits-2': 'a3f8073b7e1c5fcf',
-  'fixed:credits-3': '0b6278f7d343de9d',
+  editable: 'ca334be3a2595dd4',
+  artwork: 'dc21fa3c388c2dba',
+  'fixed:credits-1': 'fdc996d8e70163a9',
+  'fixed:credits-2': '430faf65688eaaab',
+  'fixed:credits-3': '7f1fea60e5fbecbb',
 };
 
 if (process.env.CREDITS_PRINT_STYLED) console.log(JSON.stringify({ styled: R.styled, fallbacks: R.fallbacks, issue1941: R.issue1941 }, (k, v) => (['doc', 'html', 'css', 'js', 'sourceMarkup', 'outer'].includes(k) ? undefined : v), 1));
@@ -1124,7 +1124,7 @@ test('#1955: the editable roll\'s list holder keeps its line breaks through the 
  *  last name began closing the roll (creditsDrawnEnd, creditsBounds), html and css unchanged;
  *  e2e/import-svg-credits.spec.ts walks it. Re-taken when a blank line began taking a drawn
  *  section gap before a role, html and css unchanged; the same spec walks it. */
-const ROLE_ABOVE_PINS = { one: '283d6181e5250c3c', bold: 'a99326c8a73bfcce', grouped: 'fcf311bcd69d2c27', roleGroup: '2fb40c01cef5ca21', idGroup: '2e6c382321ff104a' };
+const ROLE_ABOVE_PINS = { one: '15f53c16f4e30816', bold: '6be41e62f2957093', grouped: '07207658517867bc', roleGroup: 'b895a2a2c56d167f', idGroup: '8d8241ce19adc432' };
 const BESIDE = ['beside', 'besideEnd', 'hebrewBeside', 'namesLeft', 'pickBesideName'];
 
 test('row 20: role-above styled credits build exactly as row 19 built them', () => {
@@ -1138,7 +1138,7 @@ test('row 20: role-above styled credits build exactly as row 19 built them', () 
  *  Both re-taken for #2098 and the styled one for #2108 and #2104, as the pins above, and both
  *  for #1795 (the shared interpreter only), and both for the comma rule and the styled one for
  *  creditsRiders and creditsTitle, and the styled one for the closing artwork and the section gap, as the pins above. */
-const FACED_PINS = { styled: '19da0c2b06e26788', editable: '0326123262b8d260' };
+const FACED_PINS = { styled: '43f58852b39443f4', editable: 'db6121b0ae592978' };
 
 test('#1969, #1965: a styled or editable roll whose design ships a face builds as pinned, with its second measure', () => {
   for (const k of ['styled', 'editable']) {
