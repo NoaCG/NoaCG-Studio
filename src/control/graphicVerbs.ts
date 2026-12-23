@@ -406,6 +406,10 @@ const typedKey = (schema: string, field: string) => `#typed ${schema} ${field}`;
 const typedFieldOf = (key: string) => (key.startsWith('#typed ') ? key.slice(key.indexOf(' ', 7) + 1) : null);
 const typedParts = (typed: TypedValues | null): Record<string, string> =>
   typed ? Object.fromEntries(Object.entries(typed.values).map(([field, value]) => [typedKey(typed.schema, field), canonicalJson(value)])) : {};
+/** What a typed part reads as in an envelope that leaves its field out: no value's own text. */
+const ABSENT = '';
+const typedPart = (typed: TypedValues | null, key: string): string | undefined =>
+  typedParts(typed)[key] ?? (typed && key.startsWith(typedKey(typed.schema, '')) ? ABSENT : undefined);
 /** What one command puts on air of its cue, by part. */
 const partsOf = (msg: { t: string }): Record<string, string> => {
   const m = msg as { t: string; typed?: unknown; appearance?: AppliedAppearance };
@@ -429,7 +433,7 @@ function editedParts(before: EditedRundown, after: EditedRundown): { id: string;
     if (!old) return [];
     const parts = { ...cue.values, ...typedParts(typedValuesOf(cue.typed)) };
     const oldParts: Record<string, string> = { ...old.values, ...typedParts(typedValuesOf(old.typed)) };
-    const keys = Object.keys(parts).filter((key) => parts[key] !== oldParts[key]);
+    const keys = [...new Set([...Object.keys(parts), ...Object.keys(oldParts)])].filter((key) => parts[key] !== oldParts[key]);
     if (moved.has(cue.sourceId ?? '') || !same(cue.adjust, old.adjust)) keys.push(LOOK);
     return keys.length > 0 ? [{ id: cue.id, keys }] : [];
   });
@@ -493,13 +497,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     aired: (graphic, key) => {
       const air = session.air.get();
       if (key === LOOK) return askedLook(air.looks?.[graphic]);
-      return typedFieldOf(key) === null ? air.aired[graphic]?.[key] : typedParts(air.typedAired?.[graphic] ?? null)[key];
+      return typedFieldOf(key) === null ? air.aired[graphic]?.[key] : typedPart(air.typedAired?.[graphic] ?? null, key);
     },
     shown: (cueId, key) => {
       const p = page();
       const cue = p.cueById?.(cueId);
       if (!cue) return undefined;
-      if (typedFieldOf(key) !== null) return typedParts(typedValuesOf(cue.typed))[key];
+      if (typedFieldOf(key) !== null) return typedPart(typedValuesOf(cue.typed), key);
       if (key !== LOOK) return p.cueView(cue).values[key];
       const graphic = p.graphicOf(cue);
       return graphic && p.takeAppearanceOf ? askedLook(p.takeAppearanceOf(cue, graphic).appearance) : undefined;
@@ -530,13 +534,31 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       typed: (send: TypedSend): TypedSend => {
         if (send.status !== 'ok' || typed.length === 0) return send;
         const over = { ...send.typed.values };
-        for (const [key, text] of typed) if (key === typedKey(send.typed.schema, typedFieldOf(key)!)) put(over, typedFieldOf(key)!, JSON.parse(text));
+        for (const [key, text] of typed) {
+          const field = typedFieldOf(key)!;
+          if (key !== typedKey(send.typed.schema, field)) continue;
+          if (text === ABSENT) delete over[field];
+          else put(over, field, JSON.parse(text));
+        }
         return { ...send, typed: { ...send.typed, values: over } };
       },
-      /** The look on air in place of this page's: a corrected one, or this page's own preset
-       *  resolved against the text it does not hold yet. Null: this page's stands. */
-      look: (own: AppliedAppearance | undefined): AppliedAppearance | null =>
-        LOOK in held.kept || (Object.keys(values).length > 0 && !!airs.from && askedLook(airs) === askedLook(own)) ? airs : null,
+      /** The look a press sends with these values: a corrected one as it is on air, else this
+       *  page's. A preset is placed against a text's own box: with the text on air as it is, the
+       *  look on air has that place, and with another, `place` asks an output to work it out (only
+       *  a Take can). Null: this page's stands, and its own hint. */
+      look: (own: AppliedAppearance | undefined, sends: { data: Record<string, string>; typed?: TypedValues }): { appearance: AppliedAppearance; place?: PlaceHint } | null => {
+        const corrected = LOOK in held.kept;
+        if (!corrected && parts.length === 0) return null;
+        const air = session.air.get();
+        const now = air.aired[graphic] ?? {};
+        const asAired = sends.typed
+          ? canonicalJson(sends.typed.values) === canonicalJson(air.typedAired?.[graphic]?.values ?? null)
+          : Object.keys(sends.data).every((key) => sends.data[key] === now[key]);
+        const appearance = corrected || (asAired && askedLook(airs) === askedLook(own)) ? airs : own;
+        if (!appearance) return null;
+        const { design: _design, ...hint } = appearance.from ?? {};
+        return { appearance, ...(appearance.from && !asAired ? { place: hint as PlaceHint } : {}) };
+      },
       note: (native: boolean): string | null =>
         (native ? Object.keys(values).length : typed.length) > 0 || LOOK in held.kept ? correctionKeptNote(graphic) : held.lapsed ? correctionReplacedNote(graphic) : null,
     };
@@ -621,6 +643,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   });
   /** Per marker id, what a Take that got no answer does when its row is heard (`heard`). */
   const lateTakes = new Map<string, () => void>();
+  /** The parts one update sets of a cue, with the typed fields it leaves out that the cue or air
+   *  has: a value cleared on purpose is a change too. */
+  const partsOn = (graphic: string, cueId: string, parts: Record<string, string>): Record<string, string> => {
+    const schemas = new Set(Object.keys(parts).filter((key) => typedFieldOf(key) !== null).map((key) => key.slice(0, key.indexOf(' ', 7) + 1)));
+    if (schemas.size === 0) return parts;
+    const known = { ...typedParts(typedValuesOf(page().cueById?.(cueId)?.typed)), ...typedParts(session.air.get().typedAired?.[graphic] ?? null) };
+    return { ...Object.fromEntries(Object.keys(known).filter((key) => schemas.has(key.slice(0, key.indexOf(' ', 7) + 1))).map((key) => [key, ABSENT])), ...parts };
+  };
   /** Per graphic, what another page's last update sent, until its Take's own marker follows. */
   const lastUpdates = new Map<string, Record<string, string>>();
   const heard = <T extends { graphic: string; msg: { t: string } }>(items: readonly T[], applied?: (msg: unknown) => boolean): T[] => {
@@ -642,14 +672,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const { cue } = msg as { cue?: string | null };
         const parts = lastUpdates.get(graphic);
         lastUpdates.delete(graphic);
-        if (cue && cue !== airing && parts) corrections.heard(graphic, cue, cuesOwn(graphic, cue, parts));
+        if (cue && cue !== airing && parts) corrections.heard(graphic, cue, cuesOwn(graphic, cue, partsOn(graphic, cue, parts)));
         continue;
       }
       const parts = partsOf(msg);
       if (Object.keys(parts).length === 0 || (msg as { vote?: unknown }).vote !== undefined) continue;
       if (msg.t === 'update') lastUpdates.set(graphic, parts);
       const named = others.find((item) => item.graphic === graphic && item.msg.t === 'cue')?.msg as { cue?: string | null } | undefined;
-      if (airing && (!named || named.cue === airing)) corrections.heard(graphic, airing, cuesOwn(graphic, airing, parts), movedAlone(graphic, airing, msg, parts));
+      if (airing && (!named || named.cue === airing)) corrections.heard(graphic, airing, cuesOwn(graphic, airing, partsOn(graphic, airing, parts)), movedAlone(graphic, airing, msg, parts));
     }
     // A Take that got no answer and is heard now committed after all: its live candidate is the
     // one on air, so the layer follows it again (#1714).
@@ -731,7 +761,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const marker = items.find((item) => item.msg.t === 'cue')?.msg as { cue?: string | null } | undefined;
         const cueId = marker ? marker.cue : session.air.get().liveCue[graphic];
         const vote = items.some((item) => (item.msg as { vote?: unknown }).vote !== undefined);
-        const unsent = cueId && !vote ? corrections.sent(graphic, cueId, parts, moved) : () => {};
+        const unsent = cueId && !vote ? corrections.sent(graphic, cueId, partsOn(graphic, cueId, parts), moved) : () => {};
         return [{ graphic, batch: index, unsent, entry: Object.keys(figures).length > 0 ? rule.book(graphic, stamp, figures) : null }];
       }),
     );
@@ -992,17 +1022,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const kept = keptOf(graphic, cue);
     const typed = kept.typed(typedOf(p, cue, graphic));
     if (typed.status === 'refused') return { ok: false, note: `${cue.label}: ${typed.reason}` };
-    const look = kept.look(appearance);
-    if (look) {
-      appearance = look;
-      // Its preset is resolved again on the output, against the box of the values this Take sends.
-      const { design: _design, ...hint } = look.from ?? {};
-      place = look.from ? (hint as PlaceHint) : undefined;
-    }
     // Bound fields come from the LIVE tree, not from what this cue stored when it was prepared
     // (plan §2.7): otherwise taking an old cue would re-air a stale score. A typed cue's data is its
     // envelope's, bound values included, and its native `data` is empty.
     const { data: values, typed: envelope } = sendData(p, cue, graphic, selection, typed, kept.values);
+    const look = kept.look(appearance, { data: values, ...envelope });
+    if (look) ({ appearance, place } = look);
     // Captured at the press, so a correction for the cue this replaces cannot follow it on air.
     // What else is up on its layer goes off with it, by its own Out, as on a playout server: the
     // log, every output and this page's marker all see it. In the Take's own batch when they fit in
@@ -1167,7 +1192,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     // Same overlay as Take: ✎ Update must not push a bound field back to its prepared value.
     const { data, typed: envelope } = sendData(p, editingCue, graphic, selection, typed, kept.values);
-    const appearance = kept.look(own) ?? own;
+    const appearance = kept.look(own, { data, ...envelope })?.appearance ?? own;
     const said = kept.note(typed.status !== 'ok');
     const captured = p.selectionAired(graphic, editingCue.id, selection);
     const sent = await sendWith(s, [[{ graphic, msg: { t: 'update', data, ...(appearance ? { appearance } : {}), ...envelope } }]], 'Update');

@@ -241,6 +241,17 @@ test('a corrected cue another page takes fresh is held, one that page holds an o
   typing.type({ f0: 'Mine' });
   typing.hear({ f0: 'Corrected' });
   assert.equal(typing.update(), 'Mine', 'still being typed here');
+  const nudged = rig();
+  nudged.out();
+  nudged.edited(['f0']);
+  nudged.hear({ f0: 'Theirs' });
+  assert.equal(nudged.update(), 'Older', 'edited here a moment ago');
+  const earlier = rig();
+  earlier.out();
+  earlier.edited(['f0']);
+  earlier.at.now = CORRECTION_KEPT_MS;
+  earlier.hear({ f0: 'Theirs' });
+  assert.equal(earlier.update(), 'Theirs', 'edited here long enough ago to have reached the other page');
   const stale = rig();
   stale.out();
   stale.save({ f0: 'Saved elsewhere since' });

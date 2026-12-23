@@ -4672,12 +4672,28 @@ test('a preset placed against text this page does not hold yet goes as it is on 
   const from = { place: 'top', x: 0, y: 0, scale: 1, anchor: null, frame: { width: 1920, height: 1080 }, stage: { width: 1920, height: 1080 } };
   const at = (dx, extra = {}) => ({ v: 1, frame: { dx, dy: 0, s: 1, ox: 0, oy: 0 }, from: { ...from, ...extra } });
   const r = correctedRig();
-  r.page.takeAppearanceOf = () => ({ appearance: at(5), place: from });
+  r.page.takeAppearanceOf = () => ({ appearance: at(5) });
   r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'A much longer name', f1: 'Host' }, appearance: at(-40, { design: 'd1' }) } }]);
   const sent = await pressSent(r, () => r.verbs.take(r.cue));
   assert.equal(sent.data.f0, 'A much longer name');
   assert.equal(sent.appearance.frame.dx, -40);
-  assert.deepEqual(sent.place, from);
+  assert.equal(sent.place, undefined, 'the place on air is of this very text: no output holds the Take to measure it');
+
+  // A text of this page's own beside the corrected one: the place on air is not of these values.
+  const wider = correctedRig();
+  wider.page.takeAppearanceOf = () => ({ appearance: at(5) });
+  wider.page.appearanceOf = () => at(9);
+  wider.draft.c1 = { f1: 'A much longer title' };
+  wider.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' }, appearance: at(-40) } }]);
+  const taken = await pressSent(wider, () => wider.verbs.take(wider.cue));
+  assert.equal(taken.appearance.frame.dx, 5);
+  assert.deepEqual(taken.place, from);
+  const updated = correctedRig();
+  updated.page.takeAppearanceOf = () => ({ appearance: at(5) });
+  updated.page.appearanceOf = () => at(9);
+  updated.draft.c1 = { f1: 'A much longer title' };
+  updated.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' }, appearance: at(-40) } }]);
+  assert.equal((await pressSent(updated, () => updated.update())).appearance.frame.dx, 9, 'as this page measured it');
 });
 
 test('a typed OGraf value another page just corrected stays on air, beside this page\'s own other values (#3998)', async () => {
@@ -4695,6 +4711,9 @@ test('a typed OGraf value another page just corrected stays on air, beside this 
     assert.deepEqual((await pressSent(r, () => press(r))).typed.values, { name: 'Anna', score: 7 });
     assert.ok(r.notes.includes(KEPT_NOTE));
   }
+  const cleared = typedRig();
+  cleared.hear([{ graphic: 'Strap', msg: { t: 'update', data: {}, typed: typed({ name: 'Bea', note: 'new' }) } }]);
+  assert.deepEqual((await pressSent(cleared, () => cleared.verbs.take(cleared.cue))).typed.values, { name: 'Bea', note: 'new' }, 'one cleared and one added');
   const other = typedRig();
   other.hear([{ graphic: 'Strap', msg: { t: 'update', data: {}, typed: typed({ name: 'Anna', score: 7 }, 's2') } }]);
   assert.deepEqual((await pressSent(other, () => other.update())).typed.values, { name: 'Anna', score: 2 }, 'another schema\'s value is not this cue\'s');

@@ -73,8 +73,9 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   /** Per cue and field, the values it had on air, oldest first. */
   const past = new Map<string, string[]>();
   /** Per cue and field, the text typed here and not sent since; null for an edit whose value is
-   *  whatever the cue shows. */
+   *  whatever the cue shows (`edited`), made at `editedAt`. */
   const typed = new Map<string, string | null>();
+  const editedAt = new Map<string, number>();
   /** The cue fields whose last send from here did not land. This page's own record of air holds it
    *  all the same, since a press is applied here first. */
   const notLanded = new Set<string>();
@@ -134,10 +135,11 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const list = pastOf(graphic, cue, key);
         if (figure === aired && figure !== shown) continue;
         const mine = typed.get(field);
-        // A Take of a cue that was off air: text typed here and saved since may be what the other
-        // page corrected, so only the texts it replaced say which is older.
+        // A Take of a cue that was off air: what was prepared here, and has had the time to reach
+        // the other page, may be what that page corrected.
         const fresh = aired === undefined;
-        const prepared = fresh && mine === io.saved(cue)?.[key] && !notLanded.has(field);
+        const reached = mine === null ? io.now() - (editedAt.get(field) ?? 0) >= CORRECTION_KEPT_MS : mine === io.saved(cue)?.[key];
+        const prepared = fresh && reached && !notLanded.has(field);
         const unsent = mine !== undefined && !prepared && (mine === null || mine === shown) && (aired !== shown || notLanded.has(field));
         const listed = list.includes(figure);
         const older = !alone && figure !== shown && ((listed && list.lastIndexOf(shown) > list.lastIndexOf(figure))
@@ -210,6 +212,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     edited: (cueId, keys) => {
       for (const key of keys) {
         typed.set(at(cueId, key), null);
+        editedAt.set(at(cueId, key), io.now());
         for (const hold of holds.values()) if (hold.cue === cueId) hold.fields.delete(key);
       }
     },
