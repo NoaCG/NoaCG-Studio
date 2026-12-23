@@ -1089,25 +1089,25 @@ export function createOutputStage(
         // its own: its style refits at once with the values the document last took.
         const alone = !!sent && !typedData && Object.keys(msg.data ?? {}).length === 0;
         const again = placedAgain.get(graphic);
-        const asked = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
-        if (asked) {
+        const look = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
+        if (look) {
           const before = sentLooks.get(graphic);
           const applied = appearances.get(graphic);
           // A new style under the place it was sent before keeps where that place put it here (none
           // applied: the design it runs needed no move).
-          const look =
-            alone && before && samePlace(asked, before)
-              ? { ...asked, frame: applied?.frame, from: applied?.from ?? asked.from }
-              : (onDesign(graphic, asked, msg.data ?? {}) ?? asked);
-          sentLooks.set(graphic, asked);
-          if (again && !samePlace(look, applied) && !samePlace(look, again.now)) placedAgain.delete(graphic);
-          if (!samePlace(asked, before)) options.onPlaced?.(graphic, asked);
-          holdLook(graphic, look);
+          const placed =
+            alone && before && samePlace(look, before)
+              ? { ...look, frame: applied?.frame, from: applied?.from ?? look.from }
+              : (onDesign(graphic, look, msg.data ?? {}) ?? look);
+          sentLooks.set(graphic, look);
+          if (again && !samePlace(placed, applied) && !samePlace(placed, again.now)) placedAgain.delete(graphic);
+          if (!samePlace(look, before)) options.onPlaced?.(graphic, look);
+          holdLook(graphic, placed);
           paintAppearance(frames.get(graphic)!.iframe, graphic);
           paintStyle(frames.get(graphic)!, alone);
         }
         if (dataless) {
-          if (!asked) return 'skipped';
+          if (!look) return 'skipped';
           break;
         }
         post(graphic, { cmd: 'update', data: JSON.stringify(typedData ?? msg.data ?? {}) });
