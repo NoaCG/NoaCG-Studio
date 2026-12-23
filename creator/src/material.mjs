@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { SaxesParser } from 'saxes';
 import { folderName } from './projects.mjs';
 import { isTable } from './tables.mjs';
 
@@ -35,9 +36,11 @@ async function useOf(file) {
   const name = path.basename(file);
   if (/logo|crest|emblem|badge/i.test(name)) return 'logo';
   if (!/\.svg$/i.test(name)) return 'example';
-  const head = (await fs.readFile(file, 'utf8')).slice(0, 4000);
-  const [, , width, height] = /viewBox\s*=\s*["']\s*([-\d.]+)[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(head)?.map(Number) ?? [];
-  return width >= 1280 && Math.abs(width / height - 16 / 9) < 0.02 ? 'artwork' : 'logo';
+  const svg = await fs.readFile(file, 'utf8');
+  const [, , width, height] = /viewBox\s*=\s*["']\s*([-\d.]+)[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(svg)?.map(Number) ?? [];
+  const full = width >= 1280 && Math.abs(width / height - 16 / 9) < 0.02;
+  // Text that can still be typed, or the layer that NoaCG makes a QR code of, is there to become a field.
+  return full || /<(\w+:)?text[\s>]/.test(svg) || /\s(id|data-name)\s*=\s*["']QR["']/i.test(svg) ? 'artwork' : 'logo';
 }
 
 export const usesOf = (name) => (kindOf(name) !== 'picture' ? [] : Object.keys(USES).filter((use) => use !== 'artwork' || /\.svg$/i.test(name)));
@@ -65,12 +68,29 @@ async function place(folder, name, same) {
   }
 }
 
+/** A browser shows a drawing with a small fault in it, but the import and most programs do not. */
+async function whole(file) {
+  const bytes = await fs.readFile(file);
+  const text = new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(bytes);
+  let root = null;
+  let fault = null;
+  const parser = new SaxesParser();
+  parser.on('opentag', ({ name }) => { root ??= name; });
+  parser.on('error', (error) => {
+    // Illustrator shortens its addresses with entities of its own, which this reader does not follow.
+    if (!(/undefined entity/i.test(error.message) && text.includes('<!ENTITY'))) fault ??= error;
+  });
+  parser.write(text).close();
+  if (fault || root?.split(':').at(-1) !== 'svg') throw new Error(`${path.basename(file)} is damaged${parser.line && fault ? ` near line ${/^(\d+):/.exec(fault.message)?.[1] ?? parser.line}` : ''}, so it cannot be used. Export it again from the program that made it.`);
+}
+
 /** Copies a file into the project. @returns {Promise<{ name: string, kind: string, use?: string }>} */
 export async function bring(project, file) {
   const kind = kindOf(file);
   if (!kind || kind === 'table') throw new Error(`Creator cannot use ${path.basename(file)}. It takes pictures, typefaces, tables, documents, video, sound and NoaCG packages.`);
   const stat = await fs.stat(file);
   if (!stat.isFile()) throw new Error('Choose files, not a folder.');
+  if (/\.svg$/i.test(file)) await whole(file);
   const folder = await folderIn(project);
   const { name, there } = await place(folder, path.basename(file), async (at, { size }) => size === stat.size && size < 100e6 && await sum(at) === await sum(file));
   if (!there) await fs.copyFile(file, path.join(folder, name), fs.constants.COPYFILE_EXCL);
