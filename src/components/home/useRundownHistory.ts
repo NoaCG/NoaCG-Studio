@@ -68,6 +68,8 @@ export function useRundownHistory(
   /** The typing's base moved under it by a write that was not its own (a recovery, another write of
    *  this page): the cue draft moves the base its owed edit is recorded over with it (#2885). */
   rebased?: (from: CueRecord, to: CueRecord) => void,
+  /** A write of this page changed the rundown, other than a typed cue's save: before and after. */
+  edited?: (before: RundownSlice, after: RundownSlice) => void,
 ) {
   const identity = JSON.stringify([show?.id, show?.teamId, libraryInUse()]);
   const owner = useRef(identity); owner.current = identity;
@@ -79,7 +81,7 @@ export function useRundownHistory(
   const [saveOrder] = useState(draftSaveOrder);
   const queue = useRef({ identity, count: 0, tail: Promise.resolve() as Promise<unknown> });
   if (queue.current.identity !== identity) queue.current = { identity, count: 0, tail: Promise.resolve() };
-  const callbacks = useRef({ update, note, safety, cancelDraft, rebased }); callbacks.current = { update, note, safety, cancelDraft, rebased };
+  const callbacks = useRef({ update, note, safety, cancelDraft, rebased, edited }); callbacks.current = { update, note, safety, cancelDraft, rebased, edited };
   const shown = useRef(show); shown.current = show;
   const [, redraw] = useState(0);
   const changed = () => redraw(n => n + 1);
@@ -225,6 +227,7 @@ export function useRundownHistory(
     callbacks.current.update(result.shows);
     const intendedShow = result.shows.find(s => s.id === current.id && s.teamId === current.teamId);
     const intended = intendedShow ? rundownSlice(intendedShow) : null;
+    if (!save && intended) callbacks.current.edited?.(before, intended);
     let error = result.refused ?? result.error;
     const stagedText = draft && !error && intended ? cueTextKey(intended, draft.cueId) : null;
     const receipt = draft && stagedText !== null ? draftReceipt(captured.receipts, current, draft.cueId, stagedText) : undefined;
@@ -465,6 +468,7 @@ export function useRundownHistory(
       // history keeps that, so the next step compares against what is stored.
       const landed = landedReplacement(current, replacement);
       if (!accepted || !sameRundown(rundownView(accepted), landed)) { invalidate(); return false; }
+      callbacks.current.edited?.(expected, landed);
       history.current.accepted(direction, entry, landed); callbacks.current.note(`✓ ${direction === 'undo' ? 'Undid' : 'Redid'}: ${entry.label}`); changed(); return true;
     }, false);
   };
