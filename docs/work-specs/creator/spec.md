@@ -36,6 +36,9 @@ Antigravity. It works with its own tools on real files.
 - Operator dashboards are a prototype and a test. The ordinary rundown stays as it is.
 - No public claim about speed or quality before the trials show it.
 
+Where every idea for Creator stands, with the reasons for what is left out, is in the
+[feature list](features.md).
+
 ## Derived choices
 
 - **New and small, on current `main`.** The branch `codex/noacg-creator` stays as a reference. Single
@@ -108,6 +111,21 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
   agent looked and changed. An agent that never looked is not shown as having checked its work.
 - The same brief given to Creator, the command line and the plugin gives the same kind of fields and
   actions, checked by the same validator version.
+- The window always says in plain words what the agent may do without asking, that its commands run on
+  this computer, and what a given agent does not enforce.
+- An agent's own question to the person appears in the chat with its answers as buttons. Until now the
+  session declines such questions.
+- The agent choice also holds the agent's own models, with its default first. It has a way to sign in,
+  through the official program, and a fresh conversation in the same project.
+- A message written while the agent works waits and goes out afterwards. The person can take it back.
+- Several parts, also of different graphics, can be pointed at in one message.
+- The color of a selected text can be changed by hand, beside the text, typeface and size.
+- A project and a graphic can be renamed and removed by hand. Removing a graphic is a step of undo.
+  Removing a project takes it off the list and leaves its folder.
+- When the window is in the background, a system message says that the agent is done or waits for an
+  answer. The computer does not go to sleep by itself while the agent works.
+- A used-up plan limit is named as such. The project stays whole and another agent can go on.
+- The keys that operators know from Studio play, step, update and clear the graphic in the window.
 
 ### AC-4: The agent checks what was asked before it says it is done
 
@@ -118,6 +136,14 @@ owner agrees before the trial.
 - A known unreadable or misleading result stays marked as not ready.
 - At most two repair rounds, then the better version stays. One failed graphic does not discard the
   others. Zero false "done".
+- A short brief still gives a finished, restrained result.
+- Two briefs are fixed cases, because earlier agents failed them: a basketball board (a clock that runs
+  down, +1, +2, +3, fouls, timeouts, undo) and a quiz (each answer revealed alone, the right answer,
+  next question with the scores kept, full reset).
+- The person can see what was tried: the pictures with long and empty text and the list of actions, in
+  one place that is closed until opened.
+- The time each brief took is reported, against the aim of a set that is ready to rehearse after ten
+  minutes away.
 
 ### AC-5: A show can start from the person's own material
 
@@ -126,6 +152,12 @@ Layer: Node tests and the AC-3 journey, then an owner walk.
 - Spreadsheets with a refresh, brand, logo, reference picture, template or whole kit, an optional
   interview, and projects from earlier test versions.
 - One press on Transcribe turns speech into editable text in the message, with no paid service.
+  It goes in at the cursor and is never sent by itself. Cancel, a refused microphone and a name with
+  accents are tried.
+- Files can be pasted or dropped anywhere on the chat, and each one shows in the message by name.
+- An empty project offers the ways to start on the canvas: a template, a kit, own files, questions.
+- A broken file is refused in words a producer understands. Two sources with the same name can be told
+  apart.
 
 ### AC-6: Add to Studio puts a reviewed set in the right production, off air
 
@@ -138,6 +170,10 @@ of the wording with operators and newcomers.
 - Shared data, bindings, folders and pins arrive. Large media does not depend on the size of one
   request. Unused files are found and cleaned up without touching a used one.
 - Export OGraf stays available.
+  The NoaCG package can be downloaded from the menu.
+- The person sets the order, folders and pins of the set in the summary, or asks the agent for them.
+- The result says "Added. Nothing is on air until you press Take." and has "Open in Studio".
+- The summary shows how much of the account's storage is used and what the set adds.
 
 ### AC-7: The beta decision rests on the exact build
 
@@ -145,12 +181,21 @@ Layer: an owner decision with receipts.
 
 - A signed installer, tested on clean computers: install, update, uninstall, restart and undo.
 - Twenty new briefs for each agent, all outcomes reported.
+- A problem report that the person can read before sending, without sign-ins, private folders or the
+  text of messages.
 
 ### AC-8: An operator can use a dashboard and return to the rundown without losing the show
 
 Layer: the measurements of [show control](../show-control-surfaces/spec.md), then operator trials.
 Runs beside the phases, after the countdown fault below is fixed, and holds back none of them. A
 rollout is a separate decision.
+
+- An agent proposes a dashboard and the person changes it by hand, or makes one without an agent.
+- Rundown alone, both side by side, or the dashboard alone. Several dashboards, switched by hand.
+- It points at cues by their id, also several cues of one graphic, and works in published productions.
+  A missing target is grey and never replaced by another. A long label never moves a button.
+- Creator's window gets no dashboard before the rollout is decided. There it tries graphics, and Studio
+  runs the show.
 
 ## Related work outside this spec
 
