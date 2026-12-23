@@ -6,7 +6,7 @@
 //
 // TWO PORTS ON PURPOSE. The page (and, from phase 2, the route that writes a tuned value) lives
 // on one loopback origin; the graphic and its generated control panel are served read-only from a
-// second. A graphic is code an agent just wrote, and nothing has validated it yet: on its own
+// second (one more for each further graphic when a preview shows several). A graphic is code an agent just wrote, and nothing has validated it yet: on its own
 // origin it cannot reach the page, its token or any route that writes. The two frames still talk
 // to each other, as they do on air, because the panel and the graphic share that second origin
 // and a BroadcastChannel.
@@ -22,7 +22,7 @@ import { isLoopbackHostHeader } from '../playout/loopback.js';
 import { secretMatches } from '../playout/token.js';
 import { FRAMES_MARKER, isGeneratedFile } from '../workspace.js';
 import { withFrameClient, type Live, type Selected } from './frame.js';
-import { FRAME_FEATURES, previewPage, type TuneState } from './page.js';
+import { FRAME_FEATURES, previewPage, type PageGraphic, type TuneState } from './page.js';
 import { controlOf, placementRange, placementValue, readPlacement, readRootSelector, readRootVars, readSpeed, SPEED_RANGE, writePlacement, writeRootVar, writeSpeed } from './tune.js';
 
 /** The ports tried first, so a person's browser meets the same address again tomorrow. Clear of
@@ -170,11 +170,17 @@ export interface PreviewRecord {
   contentPort: number;
   pid: number;
   dir: string;
+  /** Several graphics in one preview: their folders, back to front. */
+  dirs?: string[];
   token: string;
 }
 
-function recordFile(root: string, stateDir: string): string {
-  const key = createHash('sha256').update(process.platform === 'win32' ? root.toLowerCase() : root).digest('hex').slice(0, 16);
+/** Folders as one name, whatever order they are given in: the order is only how they stack. */
+const setKey = (roots: string[]): string => [...roots].sort().join('\n');
+
+function recordFile(roots: string[], stateDir: string): string {
+  const name = setKey(roots);
+  const key = createHash('sha256').update(process.platform === 'win32' ? name.toLowerCase() : name).digest('hex').slice(0, 16);
   return path.join(stateDir, `${key}.json`);
 }
 
@@ -182,10 +188,10 @@ export function previewStateDir(): string {
   return path.join(configDir(), 'preview');
 }
 
-async function hello(port: number, patienceMs = 800): Promise<{ dir?: string; open?: number } | null> {
+async function hello(port: number, patienceMs = 800): Promise<{ dir?: string; dirs?: string[]; open?: number } | null> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/hello`, { signal: AbortSignal.timeout(patienceMs) });
-    return res.ok ? ((await res.json()) as { dir?: string; open?: number }) : null;
+    return res.ok ? ((await res.json()) as { dir?: string; dirs?: string[]; open?: number }) : null;
   } catch {
     return null;
   }
@@ -196,18 +202,19 @@ export async function previewPagesOpen(record: PreviewRecord): Promise<number> {
   return (await hello(record.port, 2_000))?.open ?? 0;
 }
 
-/** A folder as the registry names it: symlinks resolved. Null when it is not there. */
-export async function previewRoot(dir: string): Promise<string | null> {
-  try {
-    return await fs.realpath(path.resolve(dir));
-  } catch {
-    return null;
-  }
+/** A folder as the registry names it: symlinks resolved. One that is gone keeps the name it had,
+ *  so a preview can still be read and stopped after a graphic of it was removed. */
+export async function previewRoot(dir: string): Promise<string> {
+  const named = path.resolve(dir);
+  const real = (p: string) => fs.realpath(p).catch(() => null);
+  return (await real(named)) ?? path.join((await real(path.dirname(named))) ?? path.dirname(named), path.basename(named));
 }
 
-/** The preview already serving this folder, or null. A record nothing answers for is removed. */
-export async function findRunningPreview(root: string, stateDir = previewStateDir()): Promise<PreviewRecord | null> {
-  const file = recordFile(root, stateDir);
+/** The preview already serving this folder, or exactly these folders, or null. A record nothing
+ *  answers for is removed. */
+export async function findRunningPreview(root: string | string[], stateDir = previewStateDir()): Promise<PreviewRecord | null> {
+  const roots = [root].flat();
+  const file = recordFile(roots, stateDir);
   let record: PreviewRecord;
   try {
     record = JSON.parse(await fs.readFile(file, 'utf8')) as PreviewRecord;
@@ -218,17 +225,31 @@ export async function findRunningPreview(root: string, stateDir = previewStateDi
   // gone. It is for a server that is alive and busy: forgetting that one would start a second
   // preview of the same folder and leave the first with no way to be stopped.
   const answer = (await hello(record.port)) ?? (await hello(record.port, 4_000));
-  if (answer?.dir === root) return record;
+  if (answer && setKey(answer.dirs ?? [answer.dir ?? '']) === setKey(roots)) return record;
   await fs.rm(file, { force: true });
   return null;
 }
 
-/** Ask a running preview to stop. True when it did. */
-export async function stopPreview(record: PreviewRecord): Promise<boolean> {
+/** The running previews that show any of these folders in another set than exactly this one. */
+export async function previewsSharing(roots: string[], stateDir = previewStateDir()): Promise<PreviewRecord[]> {
+  const own = path.basename(recordFile(roots, stateDir));
+  const files = (await fs.readdir(stateDir).catch(() => [])).filter((name) => name.endsWith('.json') && name !== own);
+  const found = await Promise.all(
+    files.map(async (name) => {
+      const record = await fs.readFile(path.join(stateDir, name), 'utf8').then((text) => JSON.parse(text) as PreviewRecord).catch(() => null);
+      const dirs = record ? (record.dirs ?? [record.dir]) : [];
+      return dirs.some((dir) => roots.includes(dir)) ? findRunningPreview(dirs, stateDir) : null;
+    }),
+  );
+  return found.filter((record) => record !== null);
+}
+
+async function askPreview(record: PreviewRecord, what: string, body?: object): Promise<boolean> {
   try {
-    const res = await fetch(`http://127.0.0.1:${record.port}/stop`, {
+    const res = await fetch(`http://127.0.0.1:${record.port}/${what}`, {
       method: 'POST',
-      headers: { 'x-noacg-preview-token': record.token },
+      headers: { 'x-noacg-preview-token': record.token, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(2_000),
     });
     return res.ok;
@@ -237,14 +258,17 @@ export async function stopPreview(record: PreviewRecord): Promise<boolean> {
   }
 }
 
-/** What `noacg preview status` prints: what the person did on the page since the agent last looked. */
-export interface PreviewStatus {
-  ok: true;
-  url: string;
+/** Ask a running preview to stop. True when it did. */
+export const stopPreview = (record: PreviewRecord): Promise<boolean> => askPreview(record, 'stop');
+
+/** Stack a running preview's graphics in another order, back to front. The page keeps its frames,
+ *  so what is on air, selected and tuned stays. True when it did. */
+export const restackPreview = (record: PreviewRecord, dirs: string[]): Promise<boolean> => askPreview(record, 'order', { dirs });
+
+/** One graphic of a preview: what the person did to it on the page since the agent last looked. */
+export interface GraphicStatus {
   dir: string;
   name: string;
-  /** Pages showing this preview right now. With none, nothing below the line is known. */
-  open: number;
   /** A source changed after the last `noacg validate`. */
   edited: boolean;
   /** The element the person clicked, or null, with how long ago they clicked it. */
@@ -256,6 +280,15 @@ export interface PreviewStatus {
   /** Field id to the value the graphic shows. */
   fields: Record<string, string | null> | null;
 }
+
+/** What `noacg preview status` prints. */
+interface StatusBase {
+  ok: true;
+  url: string;
+  /** Pages showing this preview right now. With none, what the graphics show is not known. */
+  open: number;
+}
+export type PreviewStatus = StatusBase & (GraphicStatus | { /** Back to front. */ graphics: GraphicStatus[] });
 
 /** Ask a running preview what its page has seen. Null when it does not answer. */
 export async function previewStatus(record: PreviewRecord): Promise<PreviewStatus | null> {
@@ -376,19 +409,36 @@ async function listen(server: http.Server, preferred: number | undefined): Promi
 }
 
 export interface PreviewOptions {
-  dir: string;
+  /** The package folder, or several: one page then shows them all, listed back to front. */
+  dir: string | string[];
   /** The page's port. Unset: DEFAULT_PREVIEW_PORT, or any free port when that one is taken. */
   port?: number;
   idleMs?: number;
   /** Where the registry file goes (a test's own folder). */
   stateDir?: string;
+  /** The origin of another window on this computer that frames the graphics itself, in place of
+   *  this server's page: only it may frame them, and only it hears their clicks. */
+  embedIn?: string;
+}
+
+/** An origin on this computer, written as a browser writes it: a loopback address, or a desktop
+ *  app's own scheme and a plain host name (`my-app://main`). It goes into a policy header and a
+ *  script, and whoever it names can drive the graphics, so nothing looser is taken. */
+function localOrigin(value: string): string {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  const loopback = url !== null && url.origin === value && /^https?:$/.test(url.protocol) && isLoopbackHostHeader(url.host);
+  const appScheme = /^(?!(?:https?|wss?|ftp|file):)[a-z][a-z0-9+.-]*:\/\/[a-z0-9-]+$/.test(value);
+  if (!loopback && !appScheme) throw new Error(`embedIn takes an origin on this computer, such as http://127.0.0.1:5000 or my-app://main, not "${value}".`);
+  return value;
 }
 
 export interface RunningPreview {
   url: string;
+  /** The first graphic's own address, and every graphic's in the order they were given. */
   contentUrl: string;
+  contentUrls: string[];
   record: PreviewRecord;
-  /** The package as it was read at the start. */
+  /** The first package as it was read at the start. */
   pkg: PreviewPackage;
   /** Stop serving and remove the registry file. */
   close(): Promise<void>;
@@ -396,34 +446,54 @@ export interface RunningPreview {
   closed: Promise<void>;
 }
 
-export async function startPreview(options: PreviewOptions): Promise<RunningPreview> {
-  const started = await readPreviewPackage(options.dir);
+/** What the open pages are told when something in a package changed. */
+interface Change {
+  graphic: boolean;
+  panel: boolean;
+  edited: boolean;
+  page: boolean;
+  tuned: boolean;
+}
+
+/** What one graphic needs from the preview it is in. */
+interface Host {
+  pageOrigin(): string;
+  /** Somebody asked for something: the preview is in use. */
+  active(): void;
+  /** Is any page open? */
+  watchedNow(): boolean;
+  say(change: Change): void;
+  /** The folder can no longer be followed. */
+  lost(): void;
+  /** The preview outlives this folder: look for it to come back. */
+  outlives: boolean;
+}
+
+/** How often a shared preview looks whether a graphic's folder was removed and made again. */
+const RETURN_CHECK_MS = 1_000;
+
+/**
+ * One package in a preview: its own origin, its own tuned values and undo, and its own watcher.
+ * An origin each keeps the packages apart as well as the page: two graphics made from one name
+ * share a control channel's name, and would answer each other's buttons on a shared origin.
+ */
+async function openGraphic(dir: string, host: Host) {
   // What the page is built from is read again whenever the folder changes: an edit can change the
   // graphic's size, its name, or which file it is. The folder itself stays the one it was.
-  let pkg = started;
+  let pkg = await readPreviewPackage(dir);
   const reread = async (): Promise<boolean> => {
     const now = await readPreviewPackage(pkg.root).catch(() => pkg); // Mid-rename: keep the last good read.
     const moved = now.entry !== pkg.entry || now.width !== pkg.width || now.height !== pkg.height || now.name !== pkg.name;
     pkg = now;
     return moved;
   };
-  const stateDir = options.stateDir ?? previewStateDir();
-  const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
-  const token = randomBytes(24).toString('hex');
-  // A second secret, for the page alone: it is in the page's own HTML, which the graphic's
-  // origin cannot read. The registry's token stops the server; this one writes a tuned value.
-  const tuneToken = randomBytes(24).toString('hex');
-  /** Each open page's event stream, with the name that page gave itself. */
-  const streams = new Map<ServerResponse, string>();
-  let lastActive = Date.now();
-  let pageOrigin = '';
   let contentOrigin = '';
 
   // The graphic and its panel: package files, read-only, with a policy that keeps their requests
   // on this origin and lets only the preview page frame them.
   const content = http.createServer((req, res) => {
     void (async () => {
-      lastActive = Date.now();
+      host.active();
       if (!isLoopbackHostHeader(req.headers.host) || !originOk(req, contentOrigin)) return send(res, 403, 'Refused.');
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Read-only.');
       // A service worker would outlive this run and sit in front of the next preview on this port.
@@ -446,126 +516,13 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
           "connect-src 'self'",
           "form-action 'none'",
           "base-uri 'none'",
-          `frame-ancestors ${pageOrigin}`,
+          `frame-ancestors ${host.pageOrigin()}`,
         ].join('; '),
       });
       if (req.method === 'HEAD') return void res.end();
       // The graphic's own page carries the preview's few lines (./frame.ts); the file does not.
-      if (path.relative(pkg.root, file) === pkg.entry) return void res.end(withFrameClient(await fs.readFile(file, 'utf8'), pageOrigin));
+      if (path.relative(pkg.root, file) === pkg.entry) return void res.end(withFrameClient(await fs.readFile(file, 'utf8'), host.pageOrigin()));
       createReadStream(file).on('error', () => res.destroy()).pipe(res);
-    })().catch(() => res.destroy());
-  });
-
-  let finish: () => void = () => undefined;
-  const closed = new Promise<void>((resolve) => (finish = resolve));
-  let closing: Promise<void> | null = null;
-
-  const page = http.createServer((req, res) => {
-    void (async () => {
-      lastActive = Date.now();
-      if (!isLoopbackHostHeader(req.headers.host) || !originOk(req, pageOrigin)) return send(res, 403, 'Refused.');
-      const { pathname } = new URL(req.url ?? '/', pageOrigin);
-      if (req.method === 'POST' && pathname === '/stop') {
-        const presented = req.headers['x-noacg-preview-token'];
-        if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
-        // Closing drops every connection, this one included: let the answer leave first.
-        res.once('finish', () => void close());
-        return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
-      }
-      if (req.method === 'POST' && (pathname === '/tune' || pathname === '/tune/undo')) {
-        const presented = req.headers['x-noacg-tune-token'];
-        if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
-        const body = await jsonBody(req);
-        if (!body) return send(res, 400, 'Expected a small JSON object.');
-        const done = await inTurn(() => (pathname === '/tune' ? tune(body) : undoTune()));
-        return send(res, done.ok ? 200 : 400, JSON.stringify(done), 'application/json; charset=utf-8');
-      }
-      if (req.method === 'POST' && pathname === '/seen') {
-        const presented = req.headers['x-noacg-tune-token'];
-        if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
-        const body = await jsonBody(req, 16_384);
-        if (!body) return send(res, 400, 'Expected a small JSON object.');
-        const said = readSeen(body);
-        const from = short(body.page, 40);
-        showing.delete(from); // So the page that spoke last is the last one in the list.
-        showing.set(from, said.live);
-        const was = selection?.selected.selector ?? null;
-        const now = said.selected?.selector ?? null;
-        if (body.acted === true) {
-          // The person clicked in that page, or the element they had selected is gone from it.
-          front = from;
-          selection = said.selected ? { selected: said.selected, at: now === was && selection ? selection.at : Date.now() } : null;
-          // Every other page draws the same selection: there is one, not one per window.
-          if (now !== was) for (const [stream, name] of streams) if (name !== from) stream.write(`event: selected\ndata: ${JSON.stringify({ selector: now })}\n\n`);
-        } else if (said.selected && selection && now === was) {
-          // The same element as it looks now (its text changes with the field's value).
-          selection = { ...selection, selected: said.selected };
-        }
-        return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
-      }
-      if (req.method !== 'GET') return send(res, 405, 'Not allowed.');
-      if (pathname === '/status') {
-        // The command's secret, from the registry: field values are what a person typed.
-        const presented = req.headers['x-noacg-preview-token'];
-        if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
-        const open = streams.size;
-        // The graphic as the page the person last clicked in shows it; when that page has closed,
-        // as any open page shows it. With no page open nobody is looking: nothing is known.
-        const names = new Set(streams.values());
-        for (const name of showing.keys()) if (!names.has(name)) showing.delete(name);
-        const live = (front !== null && showing.get(front)) || [...showing.values()].pop() || NOTHING_SHOWN;
-        const status: PreviewStatus = {
-          ok: true,
-          url: `${pageOrigin}/`,
-          dir: pkg.root,
-          name: pkg.name,
-          open,
-          edited: await edited(),
-          selected: selection ? { ...selection.selected, secondsAgo: Math.max(0, Math.round((Date.now() - selection.at) / 1000)) } : null,
-          tuned: takeTuned(),
-          onAir: live.onAir,
-          state: live.state,
-          fields: live.fields,
-        };
-        return send(res, 200, JSON.stringify(status), 'application/json; charset=utf-8');
-      }
-      if (pathname === '/tune') return send(res, 200, JSON.stringify(await tuneState()), 'application/json; charset=utf-8');
-      if (pathname === '/') {
-        await reread();
-        // The frames may be framed by this address only, so `localhost` has to become it.
-        if (req.headers.host !== new URL(pageOrigin).host) return send(res, 302, '', 'text/plain; charset=utf-8', { location: `${pageOrigin}/` });
-        const html = previewPage({
-          name: pkg.name,
-          width: pkg.width,
-          height: pkg.height,
-          graphicUrl: `${contentOrigin}/${encodeURIComponent(pkg.entry)}`,
-          panelUrl: existsSync(path.join(pkg.root, PANEL)) ? `${contentOrigin}/${PANEL}` : null,
-          edited: await edited(),
-          contentOrigin,
-          tuneToken,
-          selected: selection?.selected.selector ?? null,
-        });
-        // The page frames the second origin and nothing else, and loads nothing from anywhere.
-        return send(res, 200, html, 'text/html; charset=utf-8', {
-          // A page hands a frame only what it holds itself (page.ts FRAME_FEATURES).
-          'permissions-policy': FRAME_FEATURES.map((f) => `${f}=(self "${contentOrigin}")`).join(', '),
-          'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src ${contentOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
-        });
-      }
-      if (pathname === '/hello') {
-        return send(res, 200, JSON.stringify({ ok: true, app: 'noacg-preview', version: cliVersion(), dir: pkg.root, url: `${pageOrigin}/`, pid: process.pid, open: streams.size }), 'application/json; charset=utf-8');
-      }
-      if (pathname === '/events') {
-        res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
-        res.write(': connected\n\n');
-        streams.set(res, short(new URL(req.url ?? '/', pageOrigin).searchParams.get('page'), 40));
-        req.on('close', () => {
-          streams.delete(res);
-          lastActive = Date.now();
-        });
-        return;
-      }
-      return send(res, 404, 'Not found.');
     })().catch(() => res.destroy());
   });
 
@@ -576,13 +533,9 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
   // of the root rule's placing declarations (./tune.ts holds the grammar). It never creates a file: both targets are read first, through the same check that
   // refuses a symlink or a path out of the package.
   const writing = new Set<string>();
-  // What the open pages say they see (./frame.ts). The selection is one thing for the whole
-  // preview, changed only by a click; what the graphic shows is kept per page, because two
-  // browsers can hold different field values and the last one to speak is not the one in use.
-  let selection: { selected: Selected; at: number } | null = null;
+  /** What the graphic shows in each open page: two browsers can hold different field values, and
+   *  the last one to speak is not the one in use. */
   const showing = new Map<string, Live>();
-  /** The page the person last clicked in. */
-  let front: string | null = null;
   /** Every tuned change since the last status read. Undo has its own list: a read empties this. */
   let tunedLog: Array<{ name: string; file: string; from: string; to: string }> = [];
   /** One line per value: where it started and where it is now, dropped when those are the same. */
@@ -725,19 +678,10 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     return done.ok ? answer(done) : done;
   };
 
-  const port = await listen(page, options.port ?? DEFAULT_PREVIEW_PORT);
-  // Next to the page's port when that is free, so the pair reads as one thing in a browser's history.
-  const contentPort = await listen(content, port < 65535 ? port + 1 : undefined);
-  pageOrigin = `http://127.0.0.1:${port}`;
-  contentOrigin = `http://127.0.0.1:${contentPort}`;
-
   // ── Follow the folder ──
-  /** What every open page is told. `tuned`: a value was written from a page, and the graphic
-   *  already shows it, so nothing reloads. */
-  const say = (change: { graphic: boolean; panel: boolean; edited: boolean; page: boolean; tuned: boolean }) => {
-    const line = `data: ${JSON.stringify(change)}\n\n`;
-    for (const stream of streams.keys()) stream.write(line);
-  };
+  /** What every open page is told of this graphic. `tuned`: a value was written from a page, and
+   *  the graphic already shows it, so nothing reloads. */
+  const say = (change: Change) => host.say(change);
   let pending: NodeJS.Timeout | null = null;
   let graphicChanged = false;
   let panelChanged = false;
@@ -745,7 +689,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     pending = null;
     const change = { graphic: graphicChanged, panel: panelChanged };
     graphicChanged = panelChanged = false;
-    if (streams.size === 0) return;
+    if (!host.watchedNow()) return;
     // `page`: the frame's size, name or address changed, so the page around it has to be built again.
     void Promise.all([reread(), edited()]).then(([page, isEdited]) => say({ ...change, edited: isEdited, page, tuned: false }));
   };
@@ -767,51 +711,323 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     return true;
   };
   let watcher: FSWatcher | null = null;
-  try {
-    watcher = watch(pkg.root, { recursive: true }, (_event, file) => {
-      if (!file) return;
-      const rel = file.toString().split(path.sep).join('/');
-      // Of the generated half only the panel and the manifest matter here: the panel is a frame,
-      // and the manifest's time is the time of the last check. The docs change nothing shown.
-      const generated = isGeneratedFile(rel);
-      if (generated ? rel !== PANEL && !MANIFEST.test(rel) : !watched(pkg.root, rel)) return;
-      // A value this server is writing right now: the page that asked already shows it.
-      if (writing.has(rel) || !changed(rel)) return;
-      if (MANIFEST.test(rel)) tunedSinceCheck = false;
-      if (rel === PANEL) panelChanged = true;
-      else if (!generated) graphicChanged = true;
-      // An agent's edit and a validate both write several files in a burst: one reload for it.
+  /** Which folder is at the path now: one that was removed and made again is another one, and a
+   *  watcher stays with the old. */
+  const folderId = (): string | null => {
+    try {
+      const { ino, birthtimeMs } = statSync(pkg.root);
+      return `${ino}:${birthtimeMs}`;
+    } catch {
+      return null;
+    }
+  };
+  let followed: string | null = null;
+  /** Times a watcher has failed while its folder was there. After a few it is the filesystem, and
+   *  starting another each second would only reload the graphic each second. */
+  let failures = 0;
+  const follow = () => {
+    followed = folderId();
+    try {
+      watcher = watch(pkg.root, { recursive: true }, (_event, file) => {
+        if (!file) return;
+        const rel = file.toString().split(path.sep).join('/');
+        // Of the generated half only the panel and the manifest matter here: the panel is a frame,
+        // and the manifest's time is the time of the last check. The docs change nothing shown.
+        const generated = isGeneratedFile(rel);
+        if (generated ? rel !== PANEL && !MANIFEST.test(rel) : !watched(pkg.root, rel)) return;
+        // A value this server is writing right now: the page that asked already shows it.
+        if (writing.has(rel) || !changed(rel)) return;
+        if (MANIFEST.test(rel)) tunedSinceCheck = false;
+        if (rel === PANEL) panelChanged = true;
+        else if (!generated) graphicChanged = true;
+        // An agent's edit and a validate both write several files in a burst: one reload for it.
+        if (pending) clearTimeout(pending);
+        pending = setTimeout(announce, 120);
+      });
+      watcher.on('error', () => {
+        if (failures++ < 5) followed = null; // followAgain starts another.
+        host.lost();
+      });
+    } catch {
+      // No watcher on this filesystem: the page still plays, and a browser reload shows an edit.
+    }
+  };
+  let returning: NodeJS.Timeout | undefined;
+  const followAgain = () => {
+    const there = folderId();
+    if (there === followed) return;
+    watcher?.close();
+    watcher = null;
+    followed = null;
+    if (there === null) return;
+    seen.clear();
+    follow();
+    graphicChanged = panelChanged = true;
+    if (pending) clearTimeout(pending);
+    pending = setTimeout(announce, 120);
+  };
+
+  return {
+    pkg: () => pkg,
+    origin: () => contentOrigin,
+    server: content,
+    showing,
+    reread,
+    edited,
+    tuneState,
+    takeTuned,
+    tune: (body: Record<string, unknown>) => inTurn(() => tune(body)),
+    undoTune: () => inTurn(undoTune),
+    /** Serve it on `preferred` when that port is free, and follow its folder from now on. */
+    async listen(preferred: number | undefined): Promise<number> {
+      const port = await listen(content, preferred);
+      contentOrigin = `http://127.0.0.1:${port}`;
+      follow();
+      if (host.outlives) returning = setInterval(followAgain, RETURN_CHECK_MS).unref();
+      return port;
+    },
+    stop() {
+      clearInterval(returning);
       if (pending) clearTimeout(pending);
-      pending = setTimeout(announce, 120);
-    });
-    watcher.on('error', () => void close());
-  } catch {
-    // No watcher on this filesystem: the page still plays, and a browser reload shows an edit.
+      watcher?.close();
+    },
+  };
+}
+
+export async function startPreview(options: PreviewOptions): Promise<RunningPreview> {
+  const stateDir = options.stateDir ?? previewStateDir();
+  const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
+  const embedIn = options.embedIn === undefined ? undefined : localOrigin(options.embedIn);
+  const token = randomBytes(24).toString('hex');
+  // A second secret, for the page alone: it is in the page's own HTML, which the graphic's
+  // origin cannot read. The registry's token stops the server; this one writes a tuned value.
+  const tuneToken = randomBytes(24).toString('hex');
+  /** Each open page's event stream, with the name that page gave itself. */
+  const streams = new Map<ServerResponse, string>();
+  let lastActive = Date.now();
+  let pageOrigin = '';
+
+  const graphics: Array<Awaited<ReturnType<typeof openGraphic>>> = [];
+  const dirs = [options.dir].flat();
+  const several = dirs.length > 1;
+  for (const [at, dir] of dirs.entries()) {
+    graphics.push(
+      await openGraphic(dir, {
+        pageOrigin: () => embedIn ?? pageOrigin,
+        active: () => (lastActive = Date.now()),
+        watchedNow: () => streams.size > 0,
+        say: (change) => tell(at, change),
+        lost: () => void (allGone() && close()),
+        outlives: several,
+      }),
+    );
   }
+  const started = graphics.map((g) => g.pkg());
+  /** How the graphics stack, back to front, by their numbers. A graphic's number never changes, so
+   *  a page that has not heard of a new order still writes to the right files. */
+  let order = graphics.map((_, at) => at);
+  /** One folder that goes away ends its own preview, never the one it shares with others. */
+  const allGone = () => !several || graphics.every((g) => !existsSync(g.pkg().root));
+
+  /** One graphic as the page draws it. */
+  const shown = async (g: (typeof graphics)[number]): Promise<PageGraphic> => {
+    const pkg = g.pkg();
+    // Two graphics can carry one title; their folders are what tells them apart.
+    const alike = graphics.filter((o) => o.pkg().name === pkg.name).length > 1;
+    return {
+      name: alike ? `${pkg.name} (${path.basename(pkg.root)})` : pkg.name,
+      width: pkg.width,
+      height: pkg.height,
+      graphicUrl: `${g.origin()}/${encodeURIComponent(pkg.entry)}`,
+      panelUrl: existsSync(path.join(pkg.root, PANEL)) ? `${g.origin()}/${PANEL}` : null,
+      edited: await g.edited(),
+      contentOrigin: g.origin(),
+    };
+  };
+  const tell = (at: number, change: Change) => {
+    const send = (data: object) => {
+      for (const stream of streams.keys()) stream.write(`data: ${JSON.stringify(data)}\n\n`);
+    };
+    // With several graphics the page puts a new size, name or panel in place itself: building the
+    // page again would reload the others too.
+    if (!several) send(change);
+    else if (change.page || change.panel) void shown(graphics[at]).then((is) => send({ ...change, at, is }));
+    else send({ ...change, at });
+  };
+
+  // What the open pages say they see (./frame.ts). The selection is one thing for the whole
+  // preview, changed only by a click.
+  let selection: { at: number; selected: Selected; since: number } | null = null;
+  /** The page the person last clicked in. */
+  let front: string | null = null;
+  const statusOf = async (g: (typeof graphics)[number], at: number): Promise<GraphicStatus> => {
+    // The graphic as the page the person last clicked in shows it; when that page has closed,
+    // as any open page shows it. With no page open nobody is looking: nothing is known.
+    const names = new Set(streams.values());
+    for (const name of g.showing.keys()) if (!names.has(name)) g.showing.delete(name);
+    const live = (front !== null && g.showing.get(front)) || [...g.showing.values()].pop() || NOTHING_SHOWN;
+    return {
+      dir: g.pkg().root,
+      name: g.pkg().name,
+      edited: await g.edited(),
+      selected: selection?.at === at ? { ...selection.selected, secondsAgo: Math.max(0, Math.round((Date.now() - selection.since) / 1000)) } : null,
+      tuned: g.takeTuned(),
+      onAir: live.onAir,
+      state: live.state,
+      fields: live.fields,
+    };
+  };
+  /** Which graphic a request is about: `?at=`, the first one when it does not say. */
+  const asked = (query: URLSearchParams): number | null => {
+    const at = query.get('at') ?? '0';
+    return /^\d{1,3}$/.test(at) && Number(at) < graphics.length ? Number(at) : null;
+  };
+
+  let finish: () => void = () => undefined;
+  const closed = new Promise<void>((resolve) => (finish = resolve));
+  let closing: Promise<void> | null = null;
+
+  const page = http.createServer((req, res) => {
+    void (async () => {
+      lastActive = Date.now();
+      if (!isLoopbackHostHeader(req.headers.host) || !originOk(req, pageOrigin)) return send(res, 403, 'Refused.');
+      const { pathname, searchParams } = new URL(req.url ?? '/', pageOrigin);
+      const at = asked(searchParams);
+      if (at === null) return send(res, 400, 'No such graphic in this preview.');
+      const g = graphics[at];
+      if (req.method === 'POST' && pathname === '/stop') {
+        const presented = req.headers['x-noacg-preview-token'];
+        if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
+        // Closing drops every connection, this one included: let the answer leave first.
+        res.once('finish', () => void close());
+        return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
+      }
+      if (req.method === 'POST' && pathname === '/order') {
+        const presented = req.headers['x-noacg-preview-token'];
+        if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
+        const wanted = (await jsonBody(req, 262_144))?.dirs;
+        const next = Array.isArray(wanted) ? wanted.map((dir) => started.findIndex((pkg) => pkg.root === dir)) : [];
+        if (next.length !== graphics.length || new Set(next).size !== next.length || next.includes(-1)) return send(res, 400, 'Expected every folder of this preview once.');
+        order = next;
+        Object.assign(record, folders());
+        await saveRecord();
+        for (const stream of streams.keys()) stream.write(`event: order\ndata: ${JSON.stringify(order)}\n\n`);
+        return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
+      }
+      if (req.method === 'POST' && (pathname === '/tune' || pathname === '/tune/undo')) {
+        const presented = req.headers['x-noacg-tune-token'];
+        if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
+        const body = await jsonBody(req);
+        if (!body) return send(res, 400, 'Expected a small JSON object.');
+        const done = await (pathname === '/tune' ? g.tune(body) : g.undoTune());
+        return send(res, done.ok ? 200 : 400, JSON.stringify(done), 'application/json; charset=utf-8');
+      }
+      if (req.method === 'POST' && pathname === '/seen') {
+        const presented = req.headers['x-noacg-tune-token'];
+        if (typeof presented !== 'string' || !secretMatches(presented, tuneToken)) return send(res, 403, 'Refused.');
+        const body = await jsonBody(req, 16_384);
+        if (!body) return send(res, 400, 'Expected a small JSON object.');
+        const said = readSeen(body);
+        const from = short(body.page, 40);
+        g.showing.delete(from); // So the page that spoke last is the last one in the list.
+        g.showing.set(from, said.live);
+        const now = said.selected?.selector ?? null;
+        const same = now === (selection?.selected.selector ?? null) && (!selection || selection.at === at);
+        if (body.acted === true) {
+          // The person clicked in that page, or the element they had selected is gone from it.
+          front = from;
+          selection = said.selected ? { at, selected: said.selected, since: same && selection ? selection.since : Date.now() } : null;
+          // Every other page draws the same selection: there is one, not one per window.
+          if (!same) for (const [stream, name] of streams) if (name !== from) stream.write(`event: selected\ndata: ${JSON.stringify({ selector: now, ...(several ? { at } : {}) })}\n\n`);
+        } else if (said.selected && selection && same) {
+          // The same element as it looks now (its text changes with the field's value).
+          selection = { ...selection, selected: said.selected };
+        }
+        return send(res, 200, '{"ok":true}', 'application/json; charset=utf-8');
+      }
+      if (req.method !== 'GET') return send(res, 405, 'Not allowed.');
+      if (pathname === '/status') {
+        // The command's secret, from the registry: field values are what a person typed.
+        const presented = req.headers['x-noacg-preview-token'];
+        if (typeof presented !== 'string' || !secretMatches(presented, token)) return send(res, 403, 'Refused.');
+        const all = await Promise.all(order.map((n) => statusOf(graphics[n], n)));
+        const status: PreviewStatus = { ok: true, url: `${pageOrigin}/`, open: streams.size, ...(several ? { graphics: all } : all[0]) };
+        return send(res, 200, JSON.stringify(status), 'application/json; charset=utf-8');
+      }
+      if (pathname === '/tune') return send(res, 200, JSON.stringify(await g.tuneState()), 'application/json; charset=utf-8');
+      if (pathname === '/') {
+        await Promise.all(graphics.map((each) => each.reread()));
+        // The frames may be framed by this address only, so `localhost` has to become it.
+        if (req.headers.host !== new URL(pageOrigin).host) return send(res, 302, '', 'text/plain; charset=utf-8', { location: `${pageOrigin}/` });
+        const html = previewPage({
+          graphics: await Promise.all(graphics.map(shown)),
+          order,
+          tuneToken,
+          run: process.pid,
+          selected: selection ? { at: selection.at, selector: selection.selected.selector } : null,
+        });
+        const origins = graphics.map((each) => each.origin());
+        // The page frames the graphics' origins and nothing else, and loads nothing from anywhere.
+        return send(res, 200, html, 'text/html; charset=utf-8', {
+          // A page hands a frame only what it holds itself (page.ts FRAME_FEATURES).
+          'permissions-policy': FRAME_FEATURES.map((f) => `${f}=(self ${origins.map((o) => `"${o}"`).join(' ')})`).join(', '),
+          'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src ${origins.join(' ')}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+        });
+      }
+      if (pathname === '/hello') {
+        return send(res, 200, JSON.stringify({ ok: true, app: 'noacg-preview', version: cliVersion(), ...folders(), url: `${pageOrigin}/`, pid: process.pid, open: streams.size }), 'application/json; charset=utf-8');
+      }
+      if (pathname === '/events') {
+        res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        res.write(': connected\n\n');
+        streams.set(res, short(searchParams.get('page'), 40));
+        req.on('close', () => {
+          streams.delete(res);
+          lastActive = Date.now();
+        });
+        return;
+      }
+      return send(res, 404, 'Not found.');
+    })().catch(() => res.destroy());
+  });
+  const folders = () => ({ dir: started[order[0]].root, ...(several ? { dirs: order.map((n) => started[n].root) } : {}) });
+
+  const port = await listen(page, options.port ?? DEFAULT_PREVIEW_PORT);
+  // Next to the page's port when that is free, so they read as one thing in a browser's history.
+  // Handed out by folder name, not by place: a panel keeps its values in its origin's storage, and
+  // the same set stopped and started in another order must find each graphic where it was.
+  const contentPorts: number[] = [];
+  const byFolder = graphics.map((_, at) => at).sort((a, b) => (started[a].root < started[b].root ? -1 : 1));
+  for (const [i, at] of byFolder.entries()) contentPorts[at] = await graphics[at].listen(port + 1 + i <= 65535 ? port + 1 + i : undefined);
+  // Last: a page left open from an earlier run asks the moment the port answers, and is refused
+  // until every graphic has an address to be shown at.
+  pageOrigin = `http://127.0.0.1:${port}`;
 
   const heartbeat = setInterval(() => {
     for (const stream of streams.keys()) stream.write(': still here\n\n');
-    if (!existsSync(pkg.root)) return void close();
+    if (started.every((pkg) => !existsSync(pkg.root))) return void close();
     if (streams.size === 0 && Date.now() - lastActive > idleMs) void close();
   }, Math.min(20_000, Math.max(250, idleMs / 2)));
   heartbeat.unref();
 
-  const record: PreviewRecord = { url: `${pageOrigin}/`, port, contentPort, pid: process.pid, dir: pkg.root, token };
-  const file = recordFile(pkg.root, stateDir);
-  await fs.mkdir(stateDir, { recursive: true });
+  const record: PreviewRecord = { url: `${pageOrigin}/`, port, contentPort: contentPorts[0], pid: process.pid, ...folders(), token };
+  const file = recordFile(started.map((pkg) => pkg.root), stateDir);
   // Written whole or not at all: the command that started this is already polling for it.
-  await fs.writeFile(`${file}.tmp`, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  await fs.rename(`${file}.tmp`, file);
+  const saveRecord = async () => {
+    await fs.writeFile(`${file}.tmp`, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    await fs.rename(`${file}.tmp`, file);
+  };
+  await fs.mkdir(stateDir, { recursive: true });
+  await saveRecord();
 
   function close(): Promise<void> {
     closing ??= (async () => {
       clearInterval(heartbeat);
-      if (pending) clearTimeout(pending);
-      watcher?.close();
+      for (const g of graphics) g.stop();
       for (const stream of streams.keys()) stream.end();
       await fs.rm(file, { force: true });
       await Promise.all(
-        [page, content].map(
+        [page, ...graphics.map((g) => g.server)].map(
           (server) =>
             new Promise<void>((resolve) => {
               server.close(() => resolve());
@@ -824,5 +1040,6 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
     return closing;
   }
 
-  return { url: record.url, contentUrl: `${contentOrigin}/`, record, pkg: started, close, closed };
+  const contentUrls = graphics.map((g) => `${g.origin()}/`);
+  return { url: record.url, contentUrl: contentUrls[0], contentUrls, record, pkg: started[0], close, closed };
 }

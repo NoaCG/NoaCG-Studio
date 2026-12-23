@@ -2569,3 +2569,15 @@ test('whoami says whether the account allows NoaCG to use its data to improve No
   improve = undefined;
   assert.equal(JSON.parse((await run(['whoami', '--json'], env)).stdout).improve, false);
 });
+
+// Two checks an agent is sent to by name, from the loop and from an app that runs it.
+test('the self-check reference keeps its limits: two repair rounds, opened pictures, a reviewer who was not there', async () => {
+  const text = (await readDoc('self-check')).replace(/\s+/g, ' ');
+  assert.match(text, /Repair in at most two rounds/);
+  assert.match(text, /counts only once you have OPENED it/);
+  assert.match(text, /do not play the reviewer yourself/);
+  assert.match(text, /Do NOT give it your reasons/);
+  assert.match(text, /runs only when the user, or the app you work in, asks/);
+  const skill = await readDoc('skill');
+  assert.ok(skill.includes('`noacg docs self-check`'), 'the loop no longer points at it');
+});
