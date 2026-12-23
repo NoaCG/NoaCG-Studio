@@ -5828,7 +5828,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 editingCue && poolGraphic
                   ? fieldGroups.flatMap((g) => g.keys).map((key) => ({
                       descriptor: descriptorByKey.get(key)!,
-                      source: !!boundFields(poolGraphic.name)[key] || candidateFields(editingCue).includes(key),
+                      source: !!boundFields(poolGraphic.name)[key] || !!candidateOf(editingCue)?.fields.has(key),
                     }))
                   : []
               }
