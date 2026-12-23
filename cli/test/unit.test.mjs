@@ -2073,6 +2073,9 @@ test('scaffold --svg reads the artwork file into the request, and refuses a seco
   // --fill asks the mapping step's Fill them in; it means nothing without artwork.
   assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--fill', '--out', 'x'])), { svg: markup, fileName: 'board.svg', fill: true });
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--fields', 'A:text', '--fill'])), /--fill belongs to --svg/);
+  // --as says what the artwork is; it means nothing without artwork either.
+  assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--as', 'vote', '--out', 'x'])), { svg: markup, fileName: 'board.svg', as: 'vote' });
+  assert.throws(() => scaffoldRequestFrom(parseArgs(['--fields', 'A:text', '--as', 'vote'])), /--as belongs to --svg/);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--type', 'scoreboard'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--set', 'question=Hi'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', path.join(dir, 'missing.svg')])), /cannot read/);
@@ -2174,6 +2177,14 @@ test('validate names the line behind an engine requirement, not only the engines
   });
   const why = text.split('\n').filter((l) => l.includes('inset'));
   assert.deepEqual(why, ['           inset (Chromium 87) in the CSS: inset: 0;'], 'each cause once, under the headline');
+});
+
+test('validate says how much text each line takes, and nothing where the deployment does not measure it', async () => {
+  const { describeValidation } = await import('../dist/commands/validate.js');
+  const base = { ok: true, merged: { errors: [], warnings: [] }, text: '', readiness: [], unclaimed: [], benchSkipped: null, engineHeadline: '', engines: [] };
+  const lines = describeValidation({ ...base, textRoomLines: ['Name: 120 characters or more', 'Title: up to about 24 characters'] }).split('\n');
+  assert.deepEqual(lines.filter((l) => l.includes('characters')), ['Text:      Name: 120 characters or more', '           Title: up to about 24 characters']);
+  assert.doesNotMatch(describeValidation(base), /Text:/);
 });
 
 test('save --replace sends one new version to its own door, says where it shows, and never falls back to a copy (#3432)', async (t) => {

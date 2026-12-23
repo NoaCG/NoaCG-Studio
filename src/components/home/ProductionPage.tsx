@@ -255,6 +255,7 @@ import {
   controlPingSeq,
   outputPageUrl,
   publishedLeaseDoor,
+  publishedScenesNow,
   firstPublishedSources,
   sendControlVerbs,
   sendStopGeneration,
@@ -359,6 +360,7 @@ import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepa
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
+import { usePublishedMoved } from './usePublishedMoved';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
@@ -1461,6 +1463,26 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   useEffect(() => {
     if (watchingScenes) setSceneWatch((w) => watchScenes(w, livePresence.peers, Date.now()));
   }, [watchingScenes, livePresence.peers]);
+  // Another operator's publish: the scenes and the version it stored, or this page's multiview and
+  // Ready would go on judging the scenes by what this page last read or published itself.
+  const heldStamp = useRef({ id, stamp: publishedStamp });
+  heldStamp.current = { id, stamp: publishedStamp };
+  usePublishedMoved({
+    id,
+    topic: livePresence,
+    held: publishedVer,
+    active: watchingScenes && !!publishedVer,
+    read: async () => {
+      const from = heldStamp.current.stamp;
+      const stored = await publishedScenesNow(id);
+      if (!stored || heldStamp.current.id !== id) return false;
+      // A publish of this page's own that landed meanwhile stands over an older read.
+      if (stampAfterAdd(heldStamp.current.stamp, stored.ver, from) !== stored.ver) return true;
+      setPublishedStamp(stored.ver);
+      setPublishedScenes(stored.scenes);
+      return true;
+    },
+  });
   /** PREPARE FOR LIVE (components/control/PrepareForLive.tsx): the last stamp, kept per production
    *  in this browser, and the request to the outputs while a run is out. Both are announced. */
   const [readyStamp, setReadyStamp] = useState<ReadyStamp | null>(null);
@@ -4780,7 +4802,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
   // the refresh. Nothing there airs; a removal takes its graphic or server cue off through these verbs. ──
   const {
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, editIds, removeCues, cutIds,
-    newFolder, newEmptyFolder, duplicateCues, importQuestions, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
+    newFolder, newEmptyFolder, duplicateCues, importSheet, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
     id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
@@ -6562,7 +6584,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
         newFolder={newFolder}
         newEmptyFolder={newEmptyFolder}
         duplicateCues={duplicateCues}
-        importQuestions={importQuestions}
+        importSheet={importSheet}
         takeOutOfFolders={takeOutOfFolders}
         removeFolder={removeFolderOf}
         obsScenes={

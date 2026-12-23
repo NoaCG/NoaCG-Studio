@@ -11,13 +11,13 @@
 // Publish press (#3389), and so does a published graphic put into it from outside any scene (#3528) or
 // ticked "Also in" a second published scene (#3671). The offline half (modes, cards, selection) is
 // e2e/playout-folders.spec.ts; the panel's and settings' link is e2e/publish-output-setup.spec.ts.
-// covers: src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx, src/control/additivePublish.ts, src/control/publishNewGraphics.ts, src/components/home/usePublishNewGraphics.ts, src/output/main.ts
+// covers: src/components/home/usePublishedMoved.ts, src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx, src/control/additivePublish.ts, src/control/publishNewGraphics.ts, src/components/home/usePublishNewGraphics.ts, src/output/main.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { installDoor } from '../_door';
 import { publishProduction } from '../_publish';
-import { clearPublishedShows, E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD, haveCreds, haveTeammateCreds, signIn, signInAs, SUPABASE_URL } from './_helpers';
+import { clearPublishedShows, E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD, haveCreds, haveTeammateCreds, openSecondProductionPage, signIn, signInAs, SUPABASE_URL } from './_helpers';
 import { ANON_KEY, shutStatusPanel } from './_panel';
 
 test.skip(!haveCreds || !SUPABASE_URL || !ANON_KEY, 'E2E_EMAIL / E2E_PASSWORD and the Supabase pair unset - configured-mode spec');
@@ -316,6 +316,10 @@ test('the multiview draws the published scene, and its tab follows air and sends
     await new Promise((r) => setTimeout(r));
     return made.folderId;
   }, id);
+  // A second operator's page, open since before the publish: its card for Wide waits for one.
+  const second = await openSecondProductionPage(page, id);
+  const theirs = second.getByTestId('multiview').locator(`[data-testid="mv-card"][data-card="${wide}"]`);
+  await expect(theirs.getByTestId('mv-words')).toContainText('Not in the published production yet', { timeout: 30_000 });
   // A scene not published yet waits for Publish changes, as before. A published graphic put in it
   // changes the record only, so the Playout panel offers the press (the header's slot is for what
   // the outputs render differently).
@@ -324,6 +328,10 @@ test('the multiview draws the published scene, and its tab follows air and sends
   await expect.poll(async () => (await scenesNow()).published.Wide ?? null, { timeout: 60_000 }).toEqual(['Index Strip']);
   await expect(page.getByTestId('panel-publish-changes')).toHaveCount(0, { timeout: 30_000 });
   await shutStatusPanel(page);
+  // It draws the published scene by itself, with nothing published or reloaded there.
+  await expect(theirs.getByTestId('mv-words')).toHaveCount(0, { timeout: 30_000 });
+  await expect(theirs.getByTestId('mv-on')).toContainText('of 1 on');
+  await second.close();
   const deskBefore = (await scenesNow()).published.Desk;
   await page.evaluate(
     async ({ key, wide }) => {

@@ -75,7 +75,7 @@ const ROWS: { id: string; label: string; rules: string[]; live: boolean }[] = [
   {
     id: 'stress',
     label: 'Survives text twice as long',
-    rules: ['bench-stress'],
+    rules: ['bench-stress', 'text-room'],
     live: true,
   },
   {

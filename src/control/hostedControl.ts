@@ -846,6 +846,17 @@ async function smallPublishedRead(sb: NonNullable<Awaited<ReturnType<typeof getS
   return { ver: data.ver, scenes: data.scenes, panel };
 }
 
+/** The publication's stamp and OBS scenes as stored now: what a page reads when another page
+ *  published. A resolve would answer them too, with the whole payload and the log's head. Null: not
+ *  published, or the read failed. */
+export async function publishedScenesNow(id: string): Promise<{ ver: PayloadVersion; scenes: ObsScene[] } | null> {
+  const sb = await getSupabase().catch(() => null);
+  if (!sb) return null;
+  const row = await readPublishedWhole(sb, id, null).catch(() => null);
+  const ver = readPayloadVersion(row?.ver);
+  return ver ? { ver, scenes: readObsScenes(row?.scenes) ?? [] } : null;
+}
+
 /** What a press's publish does once its write landed, whole or in parts: the prune, the slugs read
  *  back, the join page's brand and its readable name. */
 async function afterPublishWrite(
@@ -1197,8 +1208,9 @@ function behindPublicationGuard(error: { code?: string; message?: string } | nul
 export async function readPublishedWhole(
   sb: NonNullable<Awaited<ReturnType<typeof getSupabase>>>,
   id: string,
+  columns: 'panel' | null = 'panel',
 ): Promise<{ ver?: unknown; scenes?: unknown; panel?: unknown } | null> {
-  const read = () => readPublishedKeys(sb, id, ['scenes'], { columns: 'panel', stamp: stampColumn });
+  const read = () => readPublishedKeys(sb, id, ['scenes'], { ...(columns ? { columns } : {}), stamp: stampColumn });
   let previous = await read();
   if (stampColumn === 'published_ver' && behindPublicationGuard(previous.error)) {
     stampColumn = 'output->ver';
@@ -1442,6 +1454,10 @@ function roadDecided(slug: string, deadline: number): Promise<boolean> {
  *  current by the follow's frames and by every answer; `sendControlVerb` sends proto 2 when one
  *  exists for its slug. */
 const seqSessions = new Map<string, SeqSession>();
+
+/** Each followed session's read of its log's tail, now (`followControlLog`): a refused press reads
+ *  what overtook it at once, and only then can the press be made again (seqSend.ts `settleAnswer`). */
+const followReads = new WeakMap<SeqSession, () => void>();
 
 /** Whether this page's sends for `slug` go in order per graphic (protocol 2: each press numbered,
  *  an older one skipped once a later one applied). Not before the first resolve, and never on a
@@ -2445,7 +2461,9 @@ async function sendSeqVerb(
           // An All out is refused only as superseded (a later All out of this page stands over it:
           // said as it is) or across a republish (read below).
           const answer = await sendSeqBatch(slug, wire, copy, signal, held);
-          settled = settleAnswer(session, answer, graphics, sender.id, uncertain() && !allOut ? { press: sender.press } : undefined);
+          const readLog = followReads.get(session);
+          if (answer && !answer.ok) readLog?.();
+          settled = settleAnswer(session, answer, graphics, sender.id, uncertain() && !allOut ? { press: sender.press } : undefined, !!readLog);
           // A late copy of an All out that landed earlier leaves alone what was pressed over it since.
           if (allOut) settled = { ...settled, skipped: [...new Set([...settled.skipped, ...standingOver(answer, graphics, sender)])] };
         } catch (e) {
@@ -2702,8 +2720,13 @@ export async function followControlLog(opts: {
   if (opts.seq) {
     const plan = opts.seq;
     const { showId } = opts;
-    return followSeqLog({
+    let readLog: (() => void) | undefined;
+    const stop = followSeqLog({
       showId,
+      onFollower: (read) => {
+        readLog = read;
+        followReads.set(plan.session, read);
+      },
       from: plan.from,
       epoch: plan.epoch,
       tail: plan.tail,
@@ -2737,6 +2760,11 @@ export async function followControlLog(opts: {
       onLevel: opts.onLevel,
       onStatus: opts.onStatus,
     });
+    return () => {
+      // A later follow of the same session may have started before this one ended.
+      if (followReads.get(plan.session) === readLog) followReads.delete(plan.session);
+      stop();
+    };
   }
   // Dedupe by row id, the reorder window, hole recovery and the late-commit window all live in
   // `createLogFollower` (logFollow.ts, run in Node by scripts/log-follow.test.mjs). What stays here
@@ -2819,6 +2847,8 @@ export function followSeqLog(opts: {
   /** A tail read reached the end of the log (seqFollow.ts `onLevel`). */
   onLevel?: () => void;
   onStatus?: (status: ControlFollowStatus) => void;
+  /** Handed a read of the log's tail, for a page that has to know the log now. */
+  onFollower?: (read: () => void) => void;
 }): () => void {
   const follower = createSeqFollower<SeqLogRow>({
     from: opts.from,
@@ -2831,6 +2861,7 @@ export function followSeqLog(opts: {
     onHole: opts.onHole,
     onLevel: opts.onLevel,
   });
+  opts.onFollower?.(() => void follower.refill());
   let everJoined = false;
   let status = '';
   const report = () => opts.onStatus?.({ status, everJoined });
