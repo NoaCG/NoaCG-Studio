@@ -34,9 +34,18 @@ followed first, and dot folders such as `.claude` do not count as inside. Everyt
 question, `noacg save` and `noacg pack` too, because they can send work to a library. While a graphic
 is made, the person at the computer answers in the window. In the later steps the test answers.
 
-## The window's own parts
+## The window
 
-Phase 3 builds the window on the parts above. These have no interface either.
+`npm run window` opens it, on Electron: the chat on the left, the graphic on a large picture, its fields
+below. `app/start.mjs` is the program, `app/ui/` the page. The page has no access to files or programs:
+it draws what the program sends and asks for the few actions that `start.mjs` lists.
+
+The graphic and its fields are the pages of `noacg preview`, each graphic on an address of its own. The
+fields are the control panel that NoaCG generated, in the window's colors, so what works there is what
+an operator gets. `npm run test:window` walks through all of it with a stand-in agent and the real NoaCG
+tools (on Linux without a screen: `xvfb-run npm run test:window`).
+
+It needs `embedIn` of `startPreview`, which is not in a released `@noacg/cli` yet.
 
 | File | What it does |
 | --- | --- |
@@ -44,6 +53,10 @@ Phase 3 builds the window on the parts above. These have no interface either.
 | `src/history.mjs` | Undo and redo of a whole project, large media included, also after a restart |
 | `src/conversation.mjs` | What the window shows of a conversation: messages, what the agent did, checks and open questions |
 | `src/explain.mjs` | A permission question in plain words |
+| `src/workbench.mjs` | All of the above for the window: what it shows, and each thing a person can do |
+| `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |
+| `src/stage.mjs` | The previews of a project's graphics |
+| `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
 
 Everything that changes a project goes through `history.turn()`. An agent's message and the `noacg
 validate` after it are one turn, so they are one step. A change by another program becomes a step of

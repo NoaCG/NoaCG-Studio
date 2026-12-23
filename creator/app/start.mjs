@@ -1,0 +1,156 @@
+// NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
+// ui/ draws it. The page has no access to files or programs, only to the actions listed here.
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, shell } from 'electron';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AGENTS } from '../src/agents.mjs';
+import { noacg } from '../src/check.mjs';
+import { connect, look } from '../src/connect.mjs';
+import { Stage } from '../src/stage.mjs';
+import { Workbench } from '../src/workbench.mjs';
+import { firstPlay, measure, panelLook } from './frames.mjs';
+import { closed, Thumbnails } from './thumbnails.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const ORIGIN = 'noacg-creator://app';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png' };
+const POLICY = [
+  "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'",
+  "img-src 'self' data:", 'frame-src http://127.0.0.1:*',
+  "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+].join('; ');
+
+/** The page's own files, and nothing else on the disk. */
+async function page(request) {
+  const { pathname } = new URL(request.url);
+  const name = pathname === '/' ? 'index.html' : pathname.slice(1);
+  if (!/^[\w-]+\.\w+$/.test(name)) return new Response('Not found', { status: 404 });
+  const bytes = await fs.readFile(path.join(HERE, 'ui', name)).catch(() => null);
+  return bytes ? new Response(bytes, { headers: { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'content-security-policy': POLICY } }) : new Response('Not found', { status: 404 });
+}
+
+/** @param {object} options replaces parts of the workbench, for the tests */
+export async function start(options = {}) {
+  app.setName('NoaCG Creator');
+  if (options.data) app.setPath('userData', options.data);
+  // Two windows on one project would undo each other's work.
+  if (!app.requestSingleInstanceLock()) return app.quit();
+  protocol.registerSchemesAsPrivileged([{ scheme: 'noacg-creator', privileges: { standard: true, secure: true } }]);
+  await app.whenReady();
+
+  // In memory: what a graphic's own pages store is gone when Creator closes.
+  const own = session.fromPartition('creator');
+  own.protocol.handle('noacg-creator', page);
+  closed(own);
+
+  const window = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 960, minHeight: 620, show: false,
+    backgroundColor: '#0d0f13', autoHideMenuBar: true, title: 'NoaCG Creator', icon: path.join(HERE, 'ui', 'icon.png'),
+    webPreferences: { session: own, preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  });
+  const { webContents } = window;
+  window.removeMenu();
+  webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  webContents.on('will-navigate', (event) => event.preventDefault());
+
+  const data = app.getPath('userData');
+  let planned = null;
+  const tell = () => {
+    // An answer arrives word by word, so the page hears of it a few times a second.
+    planned ??= setTimeout(async () => {
+      planned = null;
+      thumbnails.follow(bench.graphics);
+      const now = await view().catch(() => null);
+      if (now && !webContents.isDestroyed()) webContents.send('view', now);
+    }, 80);
+  };
+  const thumbnails = new Thumbnails(tell);
+  const bench = new Workbench({
+    data,
+    documents: path.join(app.getPath('documents'), 'NoaCG Creator'),
+    agents: Object.values(AGENTS),
+    look,
+    connect,
+    validate: (folder, signal) => noacg(['validate', folder], { signal }),
+    addTypeface: async (family, folder) => {
+      const { ok, output } = await noacg(['fonts', 'add', family, folder]);
+      if (!ok) throw new Error(`The typeface could not be added. ${output.split('\n')[0]}`);
+    },
+    stage: ({ project, onChange }) => new Stage({ project, onChange, embedIn: ORIGIN, state: path.join(data, 'preview') }),
+    ...options.bench,
+    onChange: tell,
+  });
+  const view = async () => {
+    const now = await bench.view();
+    return { ...now, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
+  };
+
+  const frame = (name) => {
+    const one = bench.graphics.find((graphic) => graphic.name === name);
+    return one && webContents.mainFrame.frames.find((child) => child.url.split('?')[0] === `${one.origin}/${encodeURIComponent(one.entry)}`);
+  };
+  const run = (child, code) => child?.executeJavaScript(code).catch(() => null) ?? null;
+
+  const actions = {
+    view,
+    create: (name) => bench.create(String(name)),
+    open: (id) => bench.open(String(id)),
+    close: () => bench.close(),
+    folder: async () => {
+      const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+      if (!canceled) await bench.adopt(filePaths[0]);
+    },
+    find: async (id) => {
+      const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+      if (!canceled) { await bench.projects.moved(String(id), filePaths[0]); await bench.open(String(id)); }
+    },
+    agents: () => bench.findAgents(),
+    agent: (id) => bench.pickAgent(String(id)),
+    help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
+    send: (text, selected) => bench.send(String(text), selected && { graphic: String(selected.graphic), selector: String(selected.selector), text: String(selected.text) }),
+    answer: (id, yes) => bench.answer(String(id), yes === true ? 'allow' : 'refuse'),
+    stop: () => bench.stop(),
+    undo: () => bench.undo(),
+    redo: () => bench.redo(),
+    /** What can be edited of the selected element, and how it looks now. */
+    about: async (graphic, selector) => ({ ...await run(frame(graphic), measure(selector)), ...await bench.about(graphic, selector) }),
+    text: (graphic, selector, text) => bench.setText({ graphic, selector, text: String(text) }),
+    typeface: (graphic, selector, family) => bench.setTypeface({ graphic, selector, family: String(family) }),
+    size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
+  };
+  ipcMain.handle('do', async (event, name, ...args) => {
+    // Only the page itself, never a graphic in one of its frames.
+    if (event.senderFrame !== webContents.mainFrame || !Object.hasOwn(actions, name)) throw new Error('Refused');
+    try { return { value: await actions[name](...args) ?? null }; } catch (error) { return { error: error.message }; }
+  });
+
+  // The graphic loads again whenever its files change, by an edit, an undo or an agent. Its panel then
+  // hears which values the files hold now.
+  webContents.on('did-frame-finish-load', async () => {
+    for (const child of webContents.mainFrame.frames) {
+      const one = bench.graphics.find(({ origin }) => child.url.startsWith(`${origin}/`));
+      if (!one) continue;
+      if (child.url.startsWith(`${one.origin}/controlpanel.html`)) void run(child, panelLook(await bench.valuesOf(one.name).catch(() => ({}))));
+      else if (!one.panel) void run(child, firstPlay());
+    }
+  });
+
+  let closing = false;
+  window.on('close', (event) => {
+    if (closing) return;
+    event.preventDefault();
+    closing = true;
+    thumbnails.close();
+    // An agent that does not answer must not keep the window open.
+    const patience = new Promise((resolve) => setTimeout(resolve, 10_000));
+    void Promise.race([bench.close().catch(() => {}), patience]).finally(() => window.destroy());
+  });
+  app.on('second-instance', () => { if (window.isMinimized()) window.restore(); window.focus(); });
+  app.on('window-all-closed', () => app.quit());
+
+  await window.loadURL(`${ORIGIN}/`);
+  window.show();
+  void bench.findAgents();
+  return { window, bench };
+}

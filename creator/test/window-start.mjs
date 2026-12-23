@@ -1,0 +1,22 @@
+// The window for the journey in window.mjs. Everything is the real program, except the agent.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { start } from '../app/start.mjs';
+import { AS_NODE } from '../src/agents.mjs';
+import { AgentSession } from '../src/session.mjs';
+
+const root = process.env.CREATOR_TEST;
+start({
+  data: path.join(root, 'data'),
+  bench: {
+    documents: path.join(root, 'documents'),
+    home: root,
+    agents: [{ id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' }],
+    look: async () => ({ version: '1.2.3', problem: null, help: '' }),
+    connect: (options) => AgentSession.start({
+      ...options, mcpServers: [],
+      start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+      env: { ...process.env, ...AS_NODE, STAND_IN_MEMORY: path.join(root, 'memory.json') },
+    }),
+  },
+});

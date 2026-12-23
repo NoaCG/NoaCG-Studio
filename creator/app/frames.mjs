@@ -1,0 +1,79 @@
+// Small scripts that run inside a graphic's own frames. The control panel is the one NoaCG generated
+// for the graphic, so what a person presses here is what an operator gets. Creator only gives it the
+// look of the window and keeps the values it remembers in step with the files.
+
+const LOOK = `
+  :root { --bg:#0d0f13; --panel:#0d0f13; --line:#33394a; --text:#e8edf2; --dim:#8b98a8; --accent:#f6a623; }
+  body { font:14px/1.5 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
+  header, .nolisten, .card > h2 { display:none !important; }
+  main { max-width:none; padding:2px; }
+  .card { border:0; padding:0; border-radius:0; box-shadow:none !important; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
+  .card > div:has(> .field) { flex:1 1 380px; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
+  .field { flex:1 1 180px; min-width:0; border:0; padding:0; }
+  .field > label { text-transform:none; letter-spacing:0; font-size:12.5px; margin-bottom:5px; }
+  input, textarea, select, button { border-radius:8px; }
+  input, textarea, select { background:#0e1014; }
+  button { background:transparent; color:#c6ccd6; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .events { flex:1 1 100%; }
+  .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
+  .actions { padding:0; }
+  .actions button { min-height:39px; padding:8px 16px; }
+  .actions .primary { flex:none; color:#1a1204; font-weight:600; }
+`;
+
+/** Runs in the panel, each time it or its graphic has loaded. `files` holds the values in the files. */
+function panel(look, files) {
+  const press = (name) => [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(name))?.click();
+  if (!window.creatorLook) {
+    window.creatorLook = true;
+    const style = document.createElement('style');
+    style.textContent = look;
+    document.head.append(style);
+    // What this panel still has to press. It outlives a load in between. The graphic may load a
+    // moment later than its panel.
+    setTimeout(() => {
+      const name = sessionStorage.getItem('creator-press');
+      sessionStorage.removeItem('creator-press');
+      if (name) press(name);
+    }, 400);
+  }
+  let again = false;
+  for (const { channel, controls } of typeof GRAPHICS === 'undefined' ? [] : GRAPHICS) {
+    const own = `creator-${channel}`;
+    const now = Object.fromEntries(controls.map(({ key, defaultValue }) => [key, typeof defaultValue === 'string' && typeof files[key] === 'string' ? files[key] : defaultValue]));
+    const before = JSON.parse(localStorage.getItem(own) ?? 'null');
+    localStorage.setItem(own, JSON.stringify(now));
+    if (!before) { sessionStorage.setItem('creator-press', 'Play'); continue; }
+    // A value that changed in the files wins over the one that this panel remembers.
+    const changed = Object.keys(now).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(now[key]));
+    if (!changed.length) continue;
+    const key = `noacg-log-${channel}`;
+    const log = JSON.parse(localStorage.getItem(key) ?? 'null') ?? { v: 1, seq: 0, sent: [], data: null, state: null };
+    log.data = { ...log.data, ...Object.fromEntries(changed.map((name) => [name, now[name]])) };
+    localStorage.setItem(key, JSON.stringify(log));
+    again = true;
+  }
+  if (!again) return;
+  if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
+  location.reload();
+}
+export const panelLook = (files) => `(${panel})(${JSON.stringify(LOOK)}, ${JSON.stringify(files)})`;
+
+/** A graphic without a panel yet, because it was never checked: it still shows itself. */
+export const firstPlay = () => '(() => { if (window.creatorPlayed) return; window.creatorPlayed = true; setTimeout(() => { if (typeof play === "function") play(); }, 200); })()';
+
+/** The size and typeface of an element, at the graphic's own size. */
+function look(selector) {
+  const element = document.querySelector(selector);
+  if (!element) return null;
+  const style = getComputedStyle(element);
+  const root = getComputedStyle(document.documentElement);
+  const factor = ['--scale', '--type-scale'].map((name) => Number.parseFloat(root.getPropertyValue(name)) || 1).reduce((a, b) => a * b);
+  return {
+    // A size that the graphic sets itself, to make a text fit, cannot be set from outside.
+    size: element.style.fontSize || !(element instanceof HTMLElement) ? null : Math.round(Number.parseFloat(style.fontSize) / factor),
+    typeface: style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''),
+  };
+}
+export const measure = (selector) => `(${look})(${JSON.stringify(selector)})`;

@@ -78,8 +78,13 @@ async function answer(sessionId, prompt) {
   const { text } = prompt.at(-1);
   const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
   fs.writeFileSync(memory, JSON.stringify([...recall(), ...prompt.map((part) => part.text)]));
+  const graphic = process.env.STAND_IN_GRAPHIC;
   const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
-  if (/^Make a lower third/.test(text) && wrong === 'needs-a-second-word') {
+  if (/^Make a lower third/.test(text) && graphic) {
+    await act(sessionId, { kind: 'edit', title: 'Edit lower-third', locations: [{ path: path.join(project, 'lower-third') }] }, true, () => { fs.cpSync(graphic, path.join(project, 'lower-third'), { recursive: true }); return []; });
+    await look(sessionId);
+    talk('Made it.');
+  } else if (/^Make a lower third/.test(text) && wrong === 'needs-a-second-word') {
     await act(sessionId, noacg('scaffold'), true, write('lower-third/index.html', '<b>STUDIO NEWS</b>'));
     await look(sessionId);
   } else if (/^Make a lower third/.test(text) || (/^Look at a new picture/.test(text) && wrong === 'needs-a-second-word')) {

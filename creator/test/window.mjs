@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// One walk through the real window, with the real NoaCG tools and a stand-in for the agent: a project,
+// a message, a question, a graphic on the picture, edits by hand, undo and redo, and all of it again
+// after a restart. Needs a screen (on Linux: xvfb-run) and a browser for `noacg validate`.
+//   node test/window.mjs [folder for pictures]
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import electron from 'electron';
+import { _electron } from 'playwright-core';
+import { noacg } from '../src/check.mjs';
+
+const pictures = process.argv[2];
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator window ')));
+const project = path.join(root, 'documents', 'Evening news');
+const strap = path.join(project, 'lower-third');
+const files = (folder) => fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).sort().map((file) => [path.relative(folder, file), fs.readFileSync(file, 'base64')]);
+
+async function graphic(name, label) {
+  const folder = path.join(root, 'ready', name);
+  for (const args of [['scaffold', '--type', 'lower-third', '--name', label, '--out', folder], ['validate', folder]]) {
+    const { ok, output } = await noacg(args);
+    assert.ok(ok, output);
+  }
+  return folder;
+}
+
+let app; let window; let step = 'start';
+async function open() {
+  app = await _electron.launch({
+    executablePath: electron,
+    args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), fileURLToPath(new URL('window-start.mjs', import.meta.url))],
+    env: { ...process.env, CREATOR_TEST: root, STAND_IN_GRAPHIC: path.join(root, 'ready', 'lower-third') },
+  });
+  window = await app.firstWindow();
+  window.setDefaultTimeout(20_000);
+  window.on('pageerror', (error) => { throw error; });
+}
+const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
+const say = async (text) => { await window.fill('#message', text); await window.press('#message', 'Enter'); };
+const view = () => window.evaluate(() => window.creator.do('view'));
+const graphicFrame = () => window.frameLocator('#picture iframe');
+const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
+const until = async (what, wanted) => {
+  let now;
+  for (let left = 100; left; left -= 1) {
+    now = await what().catch((error) => error.message);
+    if (now === wanted) return;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.equal(now, wanted);
+};
+/** The text of an element that is on air, not only in the page. */
+const shown = (selector) => () => graphicFrame().locator(selector).evaluate((element) => (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? element.innerText : 'not on air'));
+/** Presses on the picture where the element is. The frame is drawn smaller than it is. */
+async function press(selector) {
+  const at = await graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [x + width / 2, y + height / 2, innerWidth]; });
+  const box = await window.locator('#picture').boundingBox();
+  await window.mouse.click(box.x + at[0] * box.width / at[2], box.y + at[1] * box.width / at[2]);
+}
+
+try {
+  if (pictures) fs.mkdirSync(pictures, { recursive: true });
+  const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter')]);
+  await open();
+
+  await window.fill('#name', 'Evening news');
+  await window.click('#new button');
+  await window.waitForSelector('#work');
+  await say('Make a lower third');
+  await window.waitForSelector('text=Looked at the result');
+  await window.waitForSelector('text=Changed Strap');
+  await until(async () => (await view()).state, 'idle');
+  const made = files(strap);
+  await until(async () => await shown('#f0')() !== 'not on air', true);
+  const name = await shown('#f0')();
+  await until(() => field('f0').inputValue(), name);
+  await see('1 made');
+
+  // A question waits, and the answer is no.
+  const outside = path.join(root, 'outside.txt');
+  await say(`Write hello into the file ${outside}. It is outside`);
+  await window.waitForSelector('text=Waiting for your answer');
+  assert.equal((await view()).state, 'waiting');
+  assert.equal(await window.isDisabled('#undo'), true);
+  await see('2 question');
+  await window.click('text=Don’t allow');
+  await window.waitForSelector('text=Not allowed');
+  await until(async () => (await view()).state, 'idle');
+  assert.equal(fs.existsSync(outside), false);
+
+  // Another program puts a second graphic beside it. Nothing below may touch it.
+  fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
+  const untouched = files(path.join(project, 'reporter'));
+  await say('Hello');
+  await window.waitForSelector('text=Changed outside Creator: Reporter');
+  await window.click('#strip button:has-text("Strap")');
+
+  await until(shown('#f0'), name);
+  await press('#f0');
+  await window.waitForSelector('#bar');
+  await window.fill('#text', 'Anna Virtanen');
+  await window.press('#text', 'Enter');
+  await until(shown('#f0'), 'Anna Virtanen');
+  await until(() => field('f0').inputValue(), 'Anna Virtanen');
+  const size = () => graphicFrame().locator('#f0').evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+  const before = await size();
+  await window.click('#larger');
+  await window.click('#larger');
+  await until(async () => await size() > before * 1.1, true);
+  await window.selectOption('#typeface', 'JetBrains Mono');
+  await until(() => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).fontFamily.includes('JetBrains Mono') && document.fonts.check('20px "JetBrains Mono"')), true);
+  // The check that follows an edit writes the graphic's own control panel anew.
+  await until(async () => fs.readFileSync(path.join(strap, 'controlpanel.html'), 'utf8').includes('Anna Virtanen'), true);
+  await window.waitForTimeout(500);
+  await see('3 edited');
+  assert.equal(await window.isVisible('#notice'), false);
+  assert.deepEqual(files(path.join(project, 'reporter')), untouched);
+  const edited = files(strap);
+
+  for (const label of ['Typeface: JetBrains Mono', /^Size/, /^Size/, 'Text: Anna Virtanen']) {
+    await until(async () => { const { undo } = await view(); return undo && (label.test?.(undo) ?? undo === label); }, true);
+    if (label === 'Text: Anna Virtanen') await window.click('#undo');
+    // The keys work after a click on the picture too.
+    else { await press('#f0'); await window.waitForTimeout(200); await window.keyboard.press('Control+z'); }
+  }
+  await until(shown('#f0'), name);
+  await until(() => field('f0').inputValue(), name);
+  assert.deepEqual(files(strap), made);
+
+  // The whole of it is still there after a restart.
+  await app.close();
+  await open();
+  await window.click('#list button:has-text("Evening news")');
+  await window.waitForSelector('text=Not allowed');
+  for (let left = 4; left; left -= 1) {
+    await until(() => window.isEnabled('#redo'), true);
+    const { redo } = await view();
+    await window.click('#redo');
+    await until(async () => (await view()).undo, redo);
+  }
+  await window.click('#strip button:has-text("Strap")');
+  await until(shown('#f0'), 'Anna Virtanen');
+  await until(() => field('f0').inputValue(), 'Anna Virtanen');
+  await until(() => window.evaluate(() => [...document.querySelectorAll('#strip img')].filter((one) => one.naturalWidth > 100).length), 2);
+  await see('4 again');
+  assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
+  assert.deepEqual(files(path.join(project, 'reporter')), untouched);
+  await app.close();
+  app = null;
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  console.log('The whole walk went through.');
+} catch (error) {
+  console.error(`After "${step}":`, error);
+  if (app) {
+    await see('failed').catch(() => {});
+    console.error(JSON.stringify(await view().catch(() => null), null, 1));
+    await app.close().catch(() => {});
+  }
+  process.exitCode = 1;
+}
