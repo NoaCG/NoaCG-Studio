@@ -44,7 +44,8 @@ for (const name of ['koffi', '@koromix/koffi-win32-x64']) {
   if (packed.integrity !== integrity) throw new Error(`${name} is not the file that package-lock.json names`);
   const place = path.join(app, 'node_modules', ...name.split('/'));
   fs.mkdirSync(place, { recursive: true });
-  execFileSync('tar', ['-xzf', packed.filename, '--strip-components=1', '-C', place], { cwd: scratch, stdio: 'inherit' });
+  // Without a Windows path, which the tar of Git takes for another computer.
+  execFileSync('tar', ['-xz', '--strip-components=1', '-f', '-'], { cwd: place, input: fs.readFileSync(path.join(scratch, packed.filename)) });
 }
 fs.rmSync(scratch, { recursive: true, force: true });
 // Links, which a zip for Windows cannot hold.
