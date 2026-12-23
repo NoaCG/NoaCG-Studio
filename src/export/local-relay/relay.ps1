@@ -128,7 +128,7 @@ while ($listener.IsListening) {
       $rel = $path.TrimStart('/')
       if ($rel -eq '') { $rel = $panel }
       $full = [IO.Path]::GetFullPath((Join-Path $root ($rel -replace '/', '\')))
-      $rootFull = [IO.Path]::GetFullPath($root)
+      $rootFull = [IO.Path]::GetFullPath($root).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
       if (-not $full.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path $full -PathType Leaf)) {
         Send-Json $ctx @{ error = 'not found' } 404
       } else {

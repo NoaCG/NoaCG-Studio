@@ -101,10 +101,12 @@ def rows_after(after):
 
 
 class Handler(BaseHTTPRequestHandler):
-    # Each page keeps its connection instead of opening one per read, and an answer leaves in one
-    # write, so a kept connection never waits on the other side's delayed acknowledgement.
+    # Each page keeps its connection instead of opening one per read. Nagle is off because an answer
+    # over the write buffer goes out in two parts, and the second would wait about 40 ms for the
+    # other side to acknowledge the first.
     protocol_version = 'HTTP/1.1'
     wbufsize = -1
+    disable_nagle_algorithm = True
 
     def log_message(self, *args):  # keep the terminal readable for operators
         pass
@@ -137,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
         # Static: this folder is the web root. Resolve inside it only (no .. escapes).
         rel = url.path.lstrip('/') or PANEL
         full = os.path.realpath(os.path.join(ROOT, rel))
-        if not full.startswith(os.path.realpath(ROOT)) or not os.path.isfile(full):
+        if not full.startswith(os.path.join(os.path.realpath(ROOT), '')) or not os.path.isfile(full):
             return self.send_json({'error': 'not found'}, 404)
         ext = os.path.splitext(full)[1].lower()
         with open(full, 'rb') as f:

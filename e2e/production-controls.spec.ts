@@ -1194,8 +1194,10 @@ test('± LIVE NUMBERS on the EXPORTED controller: the bump is a partial, carryin
   await expect.poll(() => parked.length).toBe(1);
   await ctl.waitForTimeout(600);
   expect(parked.length).toBe(1);
+  // A read that is never answered does not stop the page following the log.
+  await expect.poll(() => parked.length, { timeout: 10_000 }).toBe(2);
   await ctl.unroute(`${origin}/relay/log**`);
-  await serve(parked[0]);
+  for (const route of parked) await serve(route);
 
   /** Every PROGRAM `update` this page has sent, newest last. */
   const programUpdates = () =>
