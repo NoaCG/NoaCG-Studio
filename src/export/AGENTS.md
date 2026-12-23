@@ -192,6 +192,13 @@ export-time reflow, stretching, or cropping.
   non-real-time call on an element not in the document is too early (the Renderer calls `load()`
   once the Graphic is in the DOM, and the render frame never loads in a detached element, #3251). A renderer
   can log a status code; it cannot log an unhandled rejection.
+  **The renderer's size.** `load()` reads `renderCharacteristics.resolution` (#791): on a render
+  area that is not the authored canvas the element takes the area's size and the canvas is shown
+  whole inside it, scaled evenly and centred (`fitToRenderer`), by the appearance runtime, so text
+  fits measure what they measure at the design's own size; a baked place and size folds into that one
+  transform (`fittedFrame`). Viewport units become px of the canvas, for that copy only
+  (`canvasUnits`). No stated size, or the design's own, adds nothing. Pinned in
+  `e2e/playout-adjust-documents.spec.ts`.
   THREE MORE, the first two found only by loading a package into a renderer we did not write
   (docs/OGRAF.md "What an external renderer said", 2026-08-18) and the third in the checker round
   after it, because a Graphic is a COMPONENT INSIDE SOMEBODY ELSE'S DOCUMENT while under SPX the
@@ -206,7 +213,7 @@ export-time reflow, stretching, or cropping.
   one rewrote the other. **The design mounts in an open shadow root on the element**
   (docs/work-specs/ograf-shadow-root/spec.md, the only mount since phase 4): `_claimCanvas()`
   stamps the element with `data-noacg-graphic`, attaches the root once (a later `load()` reuses
-  it) and puts ONE stylesheet in it (`HOST_CSS`'s `:host` box, `GRAPHIC_BOX_CSS`, the scoped sheet)
+  it) and puts ONE stylesheet in it (`hostCss`'s `:host` box, `GRAPHIC_BOX_CSS`, the scoped sheet)
   and ONE canvas `div` carrying the same attribute, and the markup becomes the canvas's own
   children with no wrapper, so `body > .x` matches and `body.children` lists only the design. A
   renderer page's rules reach only the element, so its `body` font size, its `*` reset and its
