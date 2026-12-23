@@ -229,8 +229,8 @@ export function readTarget(body: Record<string, unknown>, adapters: PlayoutAdapt
   if (adapter === 'ograf') {
     const baseUrl = typeof t.baseUrl === 'string' ? t.baseUrl.trim() : '';
     if (!baseUrl) throw new UsageError('The target has no base URL.');
-    ografApiBase(baseUrl);
-    return { adapter: 'ograf', baseUrl };
+    // The API's root, however the address was spelled: the slots of one server are one target.
+    return { adapter: 'ograf', baseUrl: ografApiBase(baseUrl) };
   }
   const host = typeof t.host === 'string' && t.host.trim() ? t.host.trim() : '';
   if (!host) throw new UsageError('The target has no host.');

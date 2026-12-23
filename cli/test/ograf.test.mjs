@@ -70,7 +70,7 @@ test('every verb is the standard route with the standard body', () => {
 
 test('the Bridge reads an ograf target and slot field by field', () => {
   const adapters = [casparcgAdapter, createOgrafAdapter()];
-  assert.deepEqual(readTarget({ target: { adapter: 'ograf', baseUrl: ' http://gfx:8080 ' } }, adapters), { adapter: 'ograf', baseUrl: 'http://gfx:8080' });
+  assert.deepEqual(readTarget({ target: { adapter: 'ograf', baseUrl: ' http://gfx:8080 ' } }, adapters), { adapter: 'ograf', baseUrl: 'http://gfx:8080/ograf/v1' });
   assert.throws(() => readTarget({ target: { adapter: 'ograf' } }, adapters), /no base URL/);
   assert.throws(() => readTarget({ target: { adapter: 'ograf', baseUrl: 'file:///etc/passwd' } }, adapters), /http or https/);
   assert.throws(() => readTarget({ target: { adapter: 'ograf', baseUrl: 'http://x' } }, [casparcgAdapter]), /no adapter "ograf"/);

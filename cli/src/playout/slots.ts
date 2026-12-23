@@ -31,7 +31,6 @@
 import { randomBytes } from 'node:crypto';
 import type { ActResult, OgrafReading } from './adapters/casparcg.js';
 import type { ObsSourceReading } from './adapters/obs.js';
-import { ografApiBase } from './adapters/ograf.js';
 import type { ItemRef, ObsSlot, ObsSlotState, ObsTarget, OgrafLoaded, OgrafPlaceState, OgrafSlot, OgrafTarget, PlayoutAction, SequenceEntry, Slot, SlotState, Target } from './protocol.js';
 
 /** One INFO layer as the adapter read it, before the Bridge adds what only it knows. `starting` is
@@ -167,7 +166,7 @@ export const PENDING_MS = 30_000;
 function targetKey(target: Target): string {
   if (target.adapter === 'vmix') return `vmix ${target.port ?? ''}`;
   if (target.adapter === 'obs') return `obs ${target.port ?? 'config'}`;
-  return target.adapter === 'ograf' ? `ograf ${ografApiBase(target.baseUrl)}` : `casparcg ${target.host}:${target.port}`;
+  return target.adapter === 'ograf' ? `ograf ${target.baseUrl}` : `casparcg ${target.host}:${target.port}`;
 }
 
 /** One slot's identity on its target, for the memory's keys. */
