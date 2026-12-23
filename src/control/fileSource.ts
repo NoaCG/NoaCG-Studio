@@ -332,7 +332,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
   /** The file as the read before this one last saw it: unchanged since, it has already settled. So a
    *  slow network folder, where one read has no time for every look, still gets there. */
   let seen: FileStamp | null = null;
-  /** The file was empty when last seen, and that is not believed yet: any content forgets it. */
+  /** The last read found the file empty and did not believe it yet: any other end to a read forgets it. */
   let foundEmpty = false;
   let parses = 0;
   /** Why this page cannot read the file at all: no handle here, or no permission yet. */
@@ -360,16 +360,19 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     return { file };
   };
   /** What a settled file's bytes hold. */
-  const parse = async (bytes: ArrayBuffer): Promise<SheetRead> => {
+  const parse = async (bytes: ArrayBuffer, wasEmpty: boolean): Promise<SheetRead> => {
     parses += 1;
     if (o.format === 'xlsx') return parseXlsx(bytes);
     const text = decodeText(bytes);
-    const doubted = text?.trim() === '' && !foundEmpty && !o.once;
+    const doubted = text?.trim() === '' && !wasEmpty && !o.once;
     foundEmpty = doubted;
     if (text === null) return CUT_LETTER;
     return doubted ? EMPTY_NOW : { ok: true, rows: parseCsvFile(text) };
   };
   const read = async (signal: AbortSignal): Promise<SheetRead> => {
+    // Only a file that is empty and still for this whole read counts as empty for the second time.
+    let wasEmpty = foundEmpty;
+    foundEmpty = false;
     let can: Awaited<ReturnType<typeof access>>;
     try {
       can = await untilAborted(access(), signal);
@@ -381,10 +384,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     const found = await look(handle, signal);
     if (!('file' in found)) return found;
     let { file } = found;
-    if (last && unmoved(last.stamp, file)) {
-      foundEmpty = false;
-      return last.read;
-    }
+    if (last && unmoved(last.stamp, file)) return last.read;
     const known = seen !== null && unmoved(seen, file);
     let grows = true;
     try {
@@ -395,6 +395,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
           const again = await look(handle, signal);
           if (!('file' in again)) return again;
           settled = unmoved(file, again.file);
+          wasEmpty &&= settled;
           grows &&= again.file.size > file.size;
           file = again.file;
         }
@@ -410,13 +411,18 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
           // Chrome refuses the bytes of a file that changed since it was looked at.
           continue;
         }
-        const after = await look(handle, signal);
-        if (!('file' in after)) return after;
-        if (!unmoved(file, after.file)) {
-          file = after.file;
-          continue;
+        // Not for a file unchanged since the last read: Chrome's own refusal covers it, and a slow
+        // folder may have no time for one more look.
+        if (!known || looks > 1) {
+          const after = await look(handle, signal);
+          if (!('file' in after)) return after;
+          if (!unmoved(file, after.file)) {
+            wasEmpty = false;
+            file = after.file;
+            continue;
+          }
         }
-        const answer = await untilAborted(parse(bytes), signal);
+        const answer = await untilAborted(parse(bytes, wasEmpty), signal);
         if (answer.ok) last = { stamp: { lastModified: file.lastModified, size: file.size }, read: answer };
         return answer;
       }

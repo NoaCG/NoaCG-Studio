@@ -638,6 +638,20 @@ test('a file written a row at a time is not taken half way, and an empty moment 
   }
   await r.clock.advance(SHEET_READ_MS);
   assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: '' } } });
+  // Nor when the content between could not be read at all.
+  handle.save('Back\n');
+  await r.clock.advance(SHEET_READ_MS);
+  const getFile = handle.getFile;
+  const held = r.writes.length;
+  handle.save('');
+  await r.clock.advance(SHEET_READ_MS);
+  handle.save('More\n');
+  handle.getFile = async () => ({ ...(await getFile()), arrayBuffer: async () => Promise.reject(new Error('busy')) });
+  await r.clock.advance(SHEET_READ_MS + 3_000);
+  handle.getFile = getFile;
+  handle.save('');
+  await r.clock.advance(SHEET_READ_MS - 3_000);
+  assert.equal(r.writes.length, held);
   r.reader.stop();
 });
 
@@ -688,7 +702,7 @@ test('a folder too slow for every look in one read is still read by the next', a
   const r = reader(handle);
   const getFile = handle.getFile;
   handle.getFile = async () => {
-    await new Promise((resolve) => r.clock.setTimer(resolve, 3_000));
+    await new Promise((resolve) => r.clock.setTimer(resolve, 6_000));
     return getFile();
   };
   await r.clock.advance(60_000);
