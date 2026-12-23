@@ -129,8 +129,10 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    if an action is missing, it belongs in the machine - a type's, or one you author
    (`references/contract.md` §5). Read the printed BUTTONS against what the brief's operator must
    do live - a clean validate does not prove the actions exist - then press each one it names
-   (goal, final, pause, resume, switch speaker, close voting, skip) with `noacg screenshot --event`
-   and look at the state it airs. Read the INPUTS against
+   (goal, final, pause, resume, switch speaker, close voting, skip) in one run, in the order a show
+   would: `noacg screenshot ./my-graphic --event goalA --event goalA --event final --background video --screenshots ./presses`.
+   Open `presses/presses.jpg`, a frame per press, and read the text: a press that changed nothing
+   on screen is a fault or a wrong order, and an action it lists as not tested is not tested. Read the INPUTS against
    "Fields and behaviour" below: a word set once per show is not a live input, and a counter the
    operator steps through is a number. **With an authored machine this is the remaining gate,
    and it is the one with a human in it**: SHOW the user the buttons - "these
@@ -273,7 +275,8 @@ arguments, same answers either way; use whichever your client gives you. The rep
 are lists: `--event` is `"events": ["clockStart", "goalA"]`, with `"at"` (a time) and
 `"background": "video"` beside them on `screenshot` (and `background` on `validate`). Over MCP a
 frame on a background comes back as JPEG, and one validate answer carries at most six state
-frames, naming any it left out; shoot those with `screenshot` and their `events`.
+frames, naming any it left out; shoot those with `screenshot` and their `events`. A frame per press is
+`{ "command": "screenshot", "path": "./my-graphic", "events": ["goalA", "final"], "screenshots": true }`.
 
 ## The one content rule
 

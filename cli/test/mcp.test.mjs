@@ -61,9 +61,12 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 import { cliVersion } from '../dist/config.js';
 import { docTopics } from '../dist/commands/docs.js';
-import { framesContent, MCP_LIMITS } from '../dist/mcp.js';
+import { framesContent, MCP_LIMITS, pressesContent } from '../dist/mcp.js';
 import { UsageError } from '../dist/output.js';
-import { shootValidateFrames } from '../dist/screenshot.js';
+import { BridgeClient } from '../dist/bridgeClient.js';
+import { closeBrowser } from '../dist/browser.js';
+import { describePresses, shootPresses, shootValidateFrames, TERMINAL_ARGS } from '../dist/screenshot.js';
+import { readPackageInput } from '../dist/workspace.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, '..', 'dist', 'index.js');
@@ -87,7 +90,7 @@ const EXPECTED_ARGUMENTS = {
   zone: ['scaffold'],
   bench: ['validate', 'save', 'pack'],
   houseContract: ['validate', 'save', 'pack'],
-  screenshots: ['types', 'validate'],
+  screenshots: ['types', 'validate', 'screenshot'],
   state: ['screenshot'],
   data: ['screenshot'],
   events: ['screenshot'],
@@ -324,6 +327,8 @@ test('the state-render arguments are checked before any bridge is reached', asyn
     [{ command: 'screenshot', path: fixture, state: 'off', events: ['reveal'] }, /start from a Take/],
     [{ command: 'screenshot', path: fixture, at: 'soon' }, /"at" expects a duration/],
     [{ command: 'screenshot', path: fixture, background: 'red;x' }, /^"background" is transparent, checker, video/],
+    [{ command: 'screenshot', path: fixture, screenshots: true }, /needs "events"/],
+    [{ command: 'screenshot', path: fixture, events: ['reveal'], at: '2s', screenshots: true }, /put "wait:2s" among/],
     [{ command: 'types', screenshots: true }, /"screenshots" only with "type"/],
     [{ command: 'validate', path: fixture, background: 'video' }, /"background" only with "screenshots"/],
   ];
@@ -371,6 +376,34 @@ test('a frame answer says its type per frame, keeps to its image budget, and say
   assert.ok(said.some((t) => t.startsWith('This answer carries at most 2 state frames. Not shot: main: Revealed.')), said.join(' | '));
   const timed = framesContent({ frames: [], unshot: ['main: Revealed'], stopped: 'time' }, limits).map((c) => c.text).join('\n');
   assert.match(timed, /stopped at its 20 s limit for one answer\. Not shot: main: Revealed/);
+});
+
+test('a press answer says what each press did, and names what it did not press or could not return', () => {
+  const press = (op, more = {}) => ({ op, moved: [], values: [], threw: [], unchanged: false, image: jpeg(1), ...more });
+  const shot = {
+    presses: [press('take', { moved: [{ group: 'main', from: 'off', to: 'on' }] }), press('goal', { values: [{ key: 'f1', from: '0', to: '1' }] }), press('reset', { unchanged: true, threw: ['noacgDispatch() threw: no'] })],
+    sheets: [jpeg(100), jpeg(200), jpeg(10)],
+    notRun: ['final'],
+    stopped: 'time',
+    notAsked: ['undo'],
+  };
+  const { content, isError } = pressesContent(shot, { stateFrames: 6, imageBytes: 250, walkMs: 20_000 });
+  assert.equal(isError, true, 'a press that was asked for and not made is not a pass');
+  const lines = content[0].text.split('\n');
+  assert.equal(lines[0], '1. take: main off > on');
+  assert.equal(lines[1], '2. goal: f1 "0" > "1"');
+  assert.equal(lines[2], '3. reset: noacgDispatch() threw: no; NOTHING CHANGED ON SCREEN');
+  assert.match(lines[3], /^NOT TESTED, the time for one answer ran out: final\./);
+  assert.equal(lines[4], 'Not asked for, so not tested: undo.');
+  assert.equal(content.filter((c) => c.type === 'image').length, 1);
+  assert.match(content.at(-1).text, /^Pictures 2 to 3 not returned/);
+  assert.equal(pressesContent({ ...shot, notRun: [], stopped: undefined }).isError, false);
+});
+
+test('validate names the buttons its state frames do not show pressed', () => {
+  const said = framesContent({ frames: [], unshot: [], unpressed: ['addPoint'] }).map((c) => c.text).join('\n');
+  assert.match(said, /^Buttons no frame above shows pressed: addPoint\./);
+  assert.deepEqual(framesContent({ frames: [], unshot: [], unpressed: [] }), []);
 });
 
 test('a state walk that fails part way keeps what came before it; a usage error still refuses', async () => {
@@ -465,6 +498,45 @@ test('validate with screenshots returns a frame per state the events reach, and 
   assert.deepEqual(types(overVideo), ['image/jpeg']);
   assert.deepEqual(types(transparent), ['image/png']);
   assert.ok(JSON.stringify(overVideo).length < 1_000_000, `the answer over the plate is ${JSON.stringify(overVideo).length} characters`);
+});
+
+test('a graphic with more buttons than validate has frames gets every asked action pressed and pictured, and the rest named', { skip: live }, async () => {
+  const pkg = path.join(scratch, 'scorebug');
+  const ops = ['goalA', 'goalA', 'goalB', 'clockStart', 'wait:3s', 'clockStop', 'clockReset', 'interval', 'resumePlay', 'final'];
+  const [made, all, some] = await withServer(
+    async (client) => [
+      await call(client, { command: 'scaffold', type: 'scorebug', out: pkg }),
+      await call(client, { command: 'screenshot', path: pkg, events: ops, screenshots: true, background: 'video' }),
+      await call(client, { command: 'screenshot', path: pkg, events: ['goalA'], screenshots: true }),
+    ],
+    liveUrl,
+  );
+  assert.notEqual(made.isError, true, textOf(made));
+  assert.notEqual(all.isError, true, textOf(all));
+  const lines = textOf(all).split('\n');
+  assert.equal(lines.length, ops.length + 1, `the Take and every press, and nothing left to name: ${textOf(all)}`);
+  assert.match(lines[2], /^3\. goalA: .*"1" > "2"/, 'the second goal counts from the first');
+  assert.equal(all.content.filter((c) => c.type === 'image').length, 2, 'eleven frames, nine to a picture');
+  assert.ok(JSON.stringify(all).length < 2_000_000);
+  assert.match(textOf(some), /Not asked for, so not tested: .*clockReset.*final/);
+});
+
+test('presses the time ran out for are named, never passed over', { skip: live }, async () => {
+  const before = process.env.NOACG_URL;
+  process.env.NOACG_URL = liveUrl;
+  const bridge = await BridgeClient.connect();
+  try {
+    const { bytes, fileName } = await readPackageInput(fixture);
+    const { template } = (await bridge.readPackage(bytes, fileName)).imported;
+    const shot = await shootPresses(bridge, template, { state: 'onair', values: null, events: ['addPoint', 'reveal'], args: TERMINAL_ARGS, until: Date.now() - 1 });
+    assert.deepEqual([shot.presses.length, shot.sheets.length], [0, 0]);
+    assert.deepEqual(shot.notRun, ['take', 'addPoint', 'reveal']);
+    assert.match(describePresses(shot, 'Again.')[0], /^NOT TESTED, the time for one answer ran out: take, addPoint, reveal\. Again\./);
+  } finally {
+    await bridge.close();
+    await closeBrowser();
+    process.env.NOACG_URL = before;
+  }
 });
 
 test('a refusal names the argument the caller used, not the terminal flag', { skip: live }, async () => {

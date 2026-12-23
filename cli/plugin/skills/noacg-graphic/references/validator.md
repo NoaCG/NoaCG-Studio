@@ -87,8 +87,16 @@ state at a later moment, `noacg screenshot <dir> --event <name>... --at <time> -
 (a clock 2 minutes on, a timer that ran out). A declared state the walk did not reach (it stops
 at three presses) is named after the frames; reach it with `--event`.
 
+The frames are one per STATE, so a button that moves no state (a goal that adds one, a reset) has
+none: validate names those buttons. Press them, and every action the user asked for, in the order a
+show would: `noacg screenshot <dir> --event goalA --event goalA --event final --screenshots <dir>`
+starts from one Take and shoots after each press. `presses.jpg` has them side by side, and the text
+says what each press moved. `NOTHING CHANGED ON SCREEN` is a dead button or a press out of order;
+`NOT TESTED` and `Not asked for, so not tested` name what you have not seen.
+
 Over MCP the same frames come back as images: `{ "command": "validate", "path": "<dir>",
 "screenshots": true, "background": "video" }`, and one state with `{ "command": "screenshot",
 "path": "<dir>", "events": ["startTimer"], "at": "4s", "background": "video" }`. A frame on a
 background is JPEG there (a transparent one stays PNG), and a validate answer carries at most six
-state frames, naming the states it left out.
+state frames, naming the states it left out. `"screenshots": true` beside `"events"` is the frame
+per press.

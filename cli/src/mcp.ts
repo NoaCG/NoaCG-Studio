@@ -36,7 +36,7 @@ import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } f
 import { insideRoot, stayInside } from './folderGuard.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, flagBool, parseArgs, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
-import { describeSequence, describeShotFailure, describeUnreached, isImageFile, mimeTypeOf, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootValidateFrames, type ArgNames, type Thumbnail, type ValidateFrames } from './screenshot.js';
+import { describePresses, describeSequence, describeShotFailure, describeUnpressed, describeUnreached, isImageFile, mimeTypeOf, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootPresses, shootValidateFrames, type ArgNames, type PressedShots, type Thumbnail, type ValidateFrames } from './screenshot.js';
 import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspace.js';
 
 /** The verbs the tool speaks - the authoring verbs of the terminal, in the order the loop uses
@@ -63,7 +63,7 @@ const ARGUMENTS = {
   zone: arg(z.string()),
   bench: arg(z.boolean(), 'runtime bench (default true)'),
   houseContract: arg(z.boolean(), 'editability errors (default true)'),
-  screenshots: arg(z.boolean(), 'designs | off/onair/stress + states'),
+  screenshots: arg(z.boolean(), 'designs | off/onair/stress + states | per event'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
   data: arg(z.record(z.string(), z.string()), 'field values'),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
@@ -88,21 +88,21 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
   scaffold: ['out', 'type', 'design', 'fields', 'name', 'values', 'palette', 'font', 'zone'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
-  screenshot: ['path', 'state', 'data', 'events', 'at', 'background'],
+  screenshot: ['path', 'state', 'data', 'events', 'screenshots', 'at', 'background'],
   docs: ['topic'],
   save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract', 'replace'],
   pack: ['paths', 'name', 'rundown', 'out', 'bench', 'houseContract', 'share'],
 };
 
 const VERB_ABOUT: Record<McpCommand, string> = {
-  types: 'the graphic types',
+  types: 'graphic types',
   scaffold: 'write a package',
-  validate: 'gate + bench, regenerates the package',
-  inspect: 'the operator surface',
+  validate: 'gate + bench, regenerates it',
+  inspect: 'operator surface',
   screenshot: 'one frame, as an image',
-  docs: 'a reference',
+  docs: 'reference',
   save: 'validate, deliver to library (+production)',
-  pack: 'graphics + rundown to Home, to Install',
+  pack: 'graphics + rundown to Home',
 };
 
 /** What one server offers: all of it, or (`--no-save`) nothing that sends to the user's account. */
@@ -187,9 +187,25 @@ export function framesContent(shot: ValidateFrames, limits = MCP_LIMITS): Conten
   if (shot.stopped === 'frames') content.push({ type: 'text', text: `This answer carries at most ${limits.stateFrames} state frames. Not shot: ${left}. ${elsewhere}` });
   else if (shot.stopped === 'time') content.push({ type: 'text', text: `The state walk stopped at its ${limits.walkMs / 1000} s limit for one answer. Not shot: ${left}. ${elsewhere}` });
   else if (left && !shot.failure) content.push({ type: 'text', text: describeUnreached(shot.unshot, 'Shoot one with screenshot "events".') });
+  if (shot.unpressed?.length) content.push({ type: 'text', text: describeUnpressed(shot.unpressed, 'Press them with screenshot "events" and "screenshots": true.') });
   // The validation report comes before all of this: a walk that failed part way costs its frames, never the report.
   if (shot.failure) content.push({ type: 'text', text: describeShotFailure(shot.failure, shot.unshot) });
   return content;
+}
+
+/** The presses of a sequence as an MCP answer: what each did, then the pictures that fit. */
+export function pressesContent(shot: PressedShots, limits = MCP_LIMITS): Result {
+  const content = text(describePresses(shot, 'Press them in another call; each call starts from a new Take.').join('\n'));
+  let room = limits.imageBytes;
+  for (const [i, sheet] of shot.sheets.entries()) {
+    room -= sheet.length;
+    if (room < 0) {
+      content.push({ type: 'text', text: `Pictures ${i + 1} to ${shot.sheets.length} not returned: this answer is at its ${limits.imageBytes / 1e6} MB of images. Send fewer events in a call.` });
+      break;
+    }
+    content.push(image(sheet));
+  }
+  return { content, isError: shot.notRun.length > 0 };
 }
 
 /** The save arguments as this tool names them, for a refusal about one. */
@@ -302,6 +318,8 @@ async function screenshot(input: Input): Promise<Result> {
   const events = input.events ?? [];
   const sequence = events.length > 0 || input.at !== undefined;
   if (sequence && input.state === 'off') throw new UsageError('"events" and "at" start from a Take, so they go with state onair or stress (or data), not off.');
+  if (input.screenshots && !events.length) throw new UsageError('"screenshots" on screenshot is a frame per press, so it needs "events".');
+  if (input.screenshots && input.at !== undefined) throw new UsageError('"at" is for one frame. With "screenshots", put "wait:2s" among the "events".');
   const atMs = input.at !== undefined ? parseDuration(input.at, '"at"') : undefined;
   const background = await resolveBackground(input.background, MCP_ARGS.background);
   const b = await bridge();
@@ -315,6 +333,10 @@ async function screenshot(input: Input): Promise<Result> {
   if (!sequence) {
     const still = await shoot(b.bench, b.origin, await b.compose(t, data ?? input.state ?? 'onair'), undefined, { ...frame, width: t.resolution.width, height: t.resolution.height });
     return { content: [image(still)] };
+  }
+  if (input.screenshots) {
+    const shot = await shootPresses(b, t, { ...frame, state: input.state === 'stress' ? 'stress' : 'onair', values: data, events, args: MCP_ARGS, until: Date.now() + MCP_LIMITS.walkMs });
+    return pressesContent(shot);
   }
   // A sequence: Take with the state's data (and `data` over it), then the events, as an operator.
   const shot = await shootEvents(b, t, { ...frame, state: input.state === 'stress' ? 'stress' : 'onair', values: data, events, atMs, args: MCP_ARGS });

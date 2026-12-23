@@ -70,6 +70,10 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  name, take, next, out, field=value (an update, e.g. "f1=Popcorn")
                                  or wait:<time>; --at is how long after the last one: 1.5s, 800ms,
                                  2m or 1:30.
+  screenshot <dir|zip> --event <op>... --screenshots <dir>
+                                 A frame after EVERY op, all from one Take: presses.jpg shows them
+                                 side by side, and the text says what each press moved, that it changed
+                                 nothing, and which of the graphic's actions were not pressed.
   preview <dir> [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;
