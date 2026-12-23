@@ -269,24 +269,27 @@ test('a value whose face lands late ends at the size its face gives it', async (
 // the middle of their ring. `saved` is the same graphic with the runtime it was saved with before
 // the fix, which every preview, output and export upgrades (src/blocks/stageFitUpgrade.ts).
 const HIDDEN_CASES: Record<string, string[]> = {
-  gt03: ['own words', 'long words', 'hidden before its fonts are in'],
+  gt03: ['own words', 'long words'],
   gt04: ['own words', 'long words'],
   gt07: ['own words', 'long words'],
   gt08: ['own words', 'long words'],
   al01: ['own words', 'long words'],
-  qz01: ['own words', 'long words', 'hidden before its fonts are in'],
+  qz01: ['own words', 'long words'],
   card80: ['own words', 'long words'],
   // These drop an empty line or tile by a class their own code sets, which moves the lines around it.
   sb22: ['cleared, then filled'],
   lb02: ['cleared, then filled'],
   // Its rows are rebuilt on every update.
   pl11: ['more rows'],
+  // A changed answer count lets the panel's reserve go (quiz/shared.ts applyAnswerCount).
+  qz13: ['two answers'],
+  card62: ['a picture'],
 };
 test('a graphic loaded before it is shown ends exactly where one loaded on the page does', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/app');
   await page.keyboard.press('Escape');
-  const got = (await page.evaluate(`(async (ids) => {
+  const look = (ids: Record<string, string[]>) => page.evaluate(`(async (ids) => {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const fit = await __noacgImport('/src/templates/shared/stageFit.ts');
@@ -310,7 +313,7 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
       return row;
     });
     // typed is sent before anyone has seen the graphic, values once it is shown. glimpse hides
-    // it again after its first layout, before the fonts that layout asked for are in.
+    // it again while the fonts its first layout asked for are still on their way.
     const run = async (html, size, { typed, values, glimpse }, early) => {
       const frame = document.createElement('iframe');
       frame.setAttribute('aria-hidden', 'true');
@@ -326,9 +329,11 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
         if (early) {
           frame.style.display = '';
           if (glimpse) {
-            doc.body.getBoundingClientRect();
+            await frames(window);
+            const loading = doc.fonts.status;
             frame.style.display = 'none';
-            await new Promise((r) => setTimeout(r, 80));
+            if (loading !== 'loading') throw new Error('the fonts landed before the graphic was hidden');
+            await new Promise((r) => setTimeout(r, 600));
             frame.style.display = '';
           }
         }
@@ -347,9 +352,10 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
         return [shown, once, read(doc)];
       } finally { frame.remove(); }
     };
+    const square = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22300%22 height=%22300%22/%3E';
     const out = [];
     for (const [id, only] of Object.entries(ids)) {
-      const template = all.find((v) => v && v.id === id).create({});
+      const template = all.find((v) => v && v.id === id).create(only.includes('a picture') ? { logoEnabled: true } : {});
       const saved = { ...template, js: template.js
         .split(fit.STAGE_FIT_HEAD_V2).join(fit.STAGE_FIT_HEAD_V1).split(fit.STAGE_READY_V2).join(fit.STAGE_READY_V1) };
       if (saved.js === template.js) { out.push(id + ': no longer carries the wait'); continue; }
@@ -360,10 +366,14 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
       const bare = Object.fromEntries(template.fields.map((f, i) => [f.field, i && /^text/.test(f.ftype) ? '' : f.value]));
       const rows = Object.fromEntries(template.fields.map((f) =>
         [f.field, f.value.includes('\\n') ? (f.value + '\\n' + f.value).split('\\n').slice(0, 6).join('\\n') : f.value]));
+      const two = Object.fromEntries(template.fields.map((f) => [f.field, f.title === 'Answers shown' ? '2' : f.value]));
+      const pictured = Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'filelist' ? square : f.value]));
       const cases = {
         'own words': { typed: own, values: own },
         'long words': { typed: long, values: long },
         'cleared, then filled': { typed: bare, values: own },
+        'two answers': { typed: two, values: two },
+        'a picture': { typed: pictured, values: pictured },
         'more rows': { typed: rows, values: rows },
         'hidden before its fonts are in': { typed: long, values: long, glimpse: true },
       };
@@ -380,7 +390,14 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
       }
     }
     return out;
-  })(${JSON.stringify(HIDDEN_CASES)})`)) as string[];
+  })(${JSON.stringify(ids)})`) as Promise<string[]>;
+  const got = await look(HIDDEN_CASES);
+  // Fonts slow enough that a glimpse of the graphic is over before they land.
+  await page.route('**/fonts/*.woff2*', async (route) => {
+    await new Promise((r) => setTimeout(r, 300));
+    await route.continue();
+  });
+  got.push(...await look({ gt03: ['hidden before its fonts are in'], qz01: ['hidden before its fonts are in'] }));
   expect(got, 'Loaded before it was shown, a staged graphic kept different room for its words (the ' +
     'first number list is the graphic loaded on the page: left, top, width, height, size, words from ' +
     'the middle). The calibration has to wait for the page: STAGE_HOLD_JS in stageFit.ts.').toEqual([]);

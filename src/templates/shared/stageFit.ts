@@ -85,14 +85,20 @@ function stageOnPage() {
 }
 
 // What an element holds: its children (a text set on it is a new text node, a rebuilt row a new
-// element) and the attributes a design's stylesheet reads. Not its style, which the animation owns.
+// element), the attributes a design's stylesheet reads, and for a picture which one it is and
+// whether its slot is open. Not the rest of its style, which the animation owns.
 function stageContentOf(el) {
   var attrs = {};
   for (var i = 0; i < el.attributes.length; i++) {
     var name = el.attributes[i].name;
     if (name === 'class' || name === 'hidden' || /^data-(?!stage-)/.test(name)) attrs[name] = el.attributes[i].value;
   }
-  return { el: el, nodes: [].slice.call(el.childNodes), attrs: attrs };
+  var is = { el: el, nodes: [].slice.call(el.childNodes), attrs: attrs };
+  if (el.tagName === 'IMG') {
+    is.src = el.getAttribute('src');
+    is.display = el.style.display;
+  }
+  return is;
 }
 
 // Puts every element from \`from\` to \`to\`, two lists of the same elements, and says if any differed.
@@ -102,6 +108,8 @@ function stageSwapContent(from, to) {
     var el = to[i].el, name;
     for (name in from[i].attrs) if (!(name in to[i].attrs)) { el.removeAttribute(name); changed = true; }
     for (name in to[i].attrs) if (from[i].attrs[name] !== to[i].attrs[name]) { el.setAttribute(name, to[i].attrs[name]); changed = true; }
+    if (from[i].display !== to[i].display) { el.style.display = to[i].display; changed = true; }
+    if (to[i].src != null && el.getAttribute('src') !== to[i].src) { el.setAttribute('src', to[i].src); changed = true; }
     if (!to[i].nodes) continue;
     var same = from[i].nodes.length === to[i].nodes.length;
     for (var n = 0; same && n < to[i].nodes.length; n++) same = from[i].nodes[n] === to[i].nodes[n];
@@ -120,15 +128,22 @@ function stageHoldForPage(calibrate) {
   var boxes = stageFitBoxes();
   for (var b = 0; b < boxes.length; b++) {
     var els = [boxes[b]].concat([].slice.call(boxes[b].querySelectorAll('*')));
-    for (var k = 0; k < els.length; k++) drawn.push(stageContentOf(els[k]));
+    for (var k = 0; k < els.length; k++) {
+      var is = stageContentOf(els[k]);
+      if (is.display === 'none') is.src = null;    // a closed slot takes no room, whatever is in it
+      drawn.push(is);
+    }
     // A class above the panel can change its layout too; what else is up there is not the panel's.
     for (var up = boxes[b].parentElement; up; up = up.parentElement) {
       var above = stageContentOf(up);
       above.nodes = null;
       drawn.push(above);
     }
+    // A design lets the panel's reserve go when a value changes what the board is (a quiz with
+    // fewer answers). There is none yet, so this stands in for it: gone later means let go.
+    boxes[b].setAttribute('data-stage-room', 'held');
   }
-  stageHeld = { calibrate: calibrate, drawn: drawn };
+  stageHeld = { calibrate: calibrate, drawn: drawn, letGo: [] };
   // Without this a graphic shown again with no update would stay unmeasured until the next one. It
   // watches until nothing is owed: a graphic can be hidden again before its fonts are in.
   if (typeof ResizeObserver === 'function') {
@@ -154,6 +169,9 @@ function stageStillHeld() {
     ['room', 'fill', 'selfh', 'selffill'].forEach(function (kept) { lines[l].removeAttribute('data-stage-' + kept); });
     ['fontSize', 'maxWidth', 'height', 'whiteSpace', 'overflowWrap', 'textAlign', 'display'].forEach(function (set) { lines[l].style[set] = ''; });
   }
+  stageFitBoxes().forEach(function (box) {
+    if (!box.hasAttribute('data-stage-room')) held.letGo.push(box);
+  });
   // Everything is read before anything moves, so an element that changed parents finds its way back.
   var typed = held.drawn.map(function (was) {
     var now = stageContentOf(was.el);
@@ -167,6 +185,8 @@ function stageStillHeld() {
   } finally {
     stageSwapContent(held.drawn, typed);     // whatever happens, the operator's content is what shows
   }
+  // The operator's board is not the one just measured, so its own height is reserved next.
+  held.letGo.forEach(function (box) { box.removeAttribute('data-stage-room'); box.style.minHeight = ''; });
   // A hidden page fetches no fonts, so they may start only now. This measurement is then the
   // substitute's, and the calibration is owed once more when they are in. The timeout lets the
   // late-face refit below run first: it clears reserves, and the calibration must come after.
@@ -174,7 +194,7 @@ function stageStillHeld() {
     stageHeld = held;
     document.fonts.ready.then(function () { setTimeout(function () { if (stageHeld) fitStagedText(); }, 0); });
   }
-  return !changed;
+  return !changed && !held.letGo.length;
 }
 
 `;
