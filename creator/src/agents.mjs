@@ -1,0 +1,180 @@
+// The three agent programs: where the person's own copy is, whether it is new enough, and how it
+// is started. Nothing here reads, stores or passes on a sign-in; the agent program does that.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+
+/** `mode` is always one that asks. Without it the Claude Code and Codex adapters start in a mode
+ *  that approves by itself. */
+export const AGENTS = {
+  claude: {
+    id: 'claude',
+    name: 'Claude Code',
+    command: 'claude',
+    // Claude Code takes its tool servers at start only from this version on, and the adapter is
+    // built for the 2.1 line.
+    minVersion: '2.1.327',
+    line: '2.1',
+    mode: 'default',
+    adapter: '@agentclientprotocol/claude-agent-acp',
+    pathVar: 'CLAUDE_CODE_EXECUTABLE',
+    install: 'https://code.claude.com/docs/en/setup',
+    update: 'claude update',
+    signIn: 'Open a terminal, run "claude" and sign in with your subscription.',
+    unprotected: process.platform === 'win32'
+      ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
+      : 'A command that you allow can do everything your account can.',
+  },
+  codex: {
+    id: 'codex',
+    name: 'Codex',
+    command: 'codex',
+    minVersion: '0.179.0',
+    mode: 'read-only',
+    adapter: '@agentclientprotocol/codex-acp',
+    pathVar: 'CODEX_PATH',
+    install: 'https://learn.chatgpt.com/docs/codex/cli',
+    update: 'codex update',
+    signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
+    unprotected: 'Codex holds its own commands in its sandbox. A command that you allow runs outside it.',
+  },
+  antigravity: {
+    id: 'antigravity',
+    name: 'Antigravity',
+    command: 'agy',
+    minVersion: '1.5.0',
+    mode: 'default',
+    args: ['acp', '--process-per-session'],
+    install: 'https://antigravity.google/docs/getting-started?tab=cli',
+    update: 'agy update',
+    signIn: 'Open a terminal and run "agy acp --login".',
+    unprotected: 'Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
+  },
+};
+
+/** Any of these would send the work to a paid account instead of the person's subscription, or to
+ *  another server. They never reach an agent. */
+const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
+/** A key for the person's NoaCG library. With it the noacg command can send work out by itself. */
+const LIBRARY = /^NOACG_AGENT_KEY$/i;
+/** What a surrounding agent session or Node leaves behind and would change how the agent runs. */
+const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG)$/i;
+
+/** The environment for an agent, and the names (never the values) of the paid settings left out. */
+export function agentEnv(base = process.env) {
+  const env = {};
+  const removed = [];
+  for (const [name, value] of Object.entries(base)) {
+    if (PAID.test(name)) removed.push(name);
+    else if (!INHERITED.test(name) && !LIBRARY.test(name)) env[name] = value;
+  }
+  return { env, removed };
+}
+
+export const parseVersion = (text) => /(\d+)\.(\d+)\.(\d+)/.exec(text ?? '')?.slice(1, 4).map(Number) ?? null;
+
+/** 'ok', 'older' or 'newer' than what the connection is built for. */
+export function fits(agent, version) {
+  const have = parseVersion(version);
+  const min = parseVersion(agent.minVersion);
+  if (!have) return 'older';
+  const at = have.findIndex((n, i) => n !== min[i]);
+  if (at >= 0 && have[at] < min[at]) return 'older';
+  if (agent.line && have.slice(0, 2).join('.') !== agent.line) return 'newer';
+  return 'ok';
+}
+
+/** Node cannot start a Windows batch file directly (npm installs agents as one). */
+export function startable(file, args, windows = process.platform === 'win32') {
+  if (!windows || !/\.(cmd|bat)$/i.test(file)) return { file, args, options: {} };
+  const quoted = [file, ...args].map((part) => `"${part}"`).join(' ');
+  return { file: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${quoted}"`], options: { windowsVerbatimArguments: true } };
+}
+
+export function readVersion(file, env, timeout = 30_000) {
+  const start = startable(file, ['--version']);
+  return new Promise((resolve) => {
+    execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (_error, stdout) => {
+      resolve(parseVersion(String(stdout))?.join('.') ?? null);
+    });
+  });
+}
+
+function folders(env, home, windows) {
+  const list = (env.PATH ?? env.Path ?? '').split(path.delimiter);
+  for (const dir of ['.local/bin', '.claude/local', '.npm-global/bin', '.bun/bin']) list.push(path.join(home, dir));
+  if (windows) {
+    if (env.APPDATA) list.push(path.join(env.APPDATA, 'npm'));
+    if (env.LOCALAPPDATA) list.push(path.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'));
+  } else list.push('/opt/homebrew/bin', '/usr/local/bin');
+  return [...new Set(list.filter((dir) => dir && path.isAbsolute(dir)))];
+}
+
+/** The person's own copy. A copy that fits wins over an older one found earlier, because an old
+ *  install is often left behind in front of the one in use. */
+export async function findAgent(agent, { env = agentEnv().env, home = os.homedir(), windows = process.platform === 'win32' } = {}) {
+  let first = null;
+  for (const dir of folders(env, home, windows)) {
+    for (const ending of windows ? ['.exe', '.cmd'] : ['']) {
+      const file = path.join(dir, agent.command + ending);
+      if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+      const version = await readVersion(file, env);
+      if (!version) continue;
+      const found = { file, version, fit: fits(agent, version) };
+      if (found.fit === 'ok') return found;
+      first ??= found;
+    }
+  }
+  return first;
+}
+
+/** Codex's own protection for Windows, when the person has not chosen one. Without any, Codex asks
+ *  before every command, even to read a project file. This is its light form: it needs no
+ *  administrator and holds for this conversation only. A choice of the person's stays as it is. */
+export function codexProtection(env, { home = os.homedir(), windows = process.platform === 'win32' } = {}) {
+  if (!windows) return null;
+  let settings = '';
+  try {
+    settings = fs.readFileSync(path.join(env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), 'utf8');
+  } catch { /* no settings yet */ }
+  const table = /^\s*\[windows\]([^[]*)/m.exec(settings)?.[1] ?? '';
+  const chosen = /^\s*sandbox\s*=/m.test(table) || /^\s*windows(\.sandbox\s*=|\s*=.*\bsandbox\s*=)/m.test(settings) || /^\s*(features\.)?prefer_mxc\s*=\s*true/m.test(settings);
+  return chosen ? null : { windows: { sandbox: 'unelevated' } };
+}
+
+/** What to start for the connection. Claude Code and Codex are started by their adapter, which is
+ *  told to use the person's own copy. */
+export function launch(agent, file, env = agentEnv().env) {
+  if (!agent.adapter) return { ...startable(file, agent.args), env: {}, notes: [] };
+  const manifest = require.resolve(`${agent.adapter}/package.json`);
+  const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  const entry = path.join(path.dirname(manifest), typeof bin === 'string' ? bin : Object.values(bin)[0]);
+  const start = { file: process.execPath, args: [entry], options: {}, env: { [agent.pathVar]: file }, notes: [] };
+  if (agent.id === 'codex') {
+    start.env.INITIAL_AGENT_MODE = agent.mode;
+    const protection = codexProtection(env);
+    if (protection) {
+      start.env.CODEX_CONFIG = JSON.stringify(protection);
+      start.notes.push('Codex\'s own protection for Windows is not set up on this computer. The test turns on its light form for this conversation.');
+    }
+  }
+  return start;
+}
+
+/** The `noacg` command this program runs its own checks with, and hands to the agent. */
+export function noacgEntry() {
+  const manifest = require.resolve('@noacg/cli/package.json');
+  return path.join(path.dirname(manifest), JSON.parse(fs.readFileSync(manifest, 'utf8')).bin.noacg);
+}
+
+export const packageVersion = (name) => {
+  try {
+    return JSON.parse(fs.readFileSync(require.resolve(`${name}/package.json`), 'utf8')).version;
+  } catch {
+    return null;
+  }
+};

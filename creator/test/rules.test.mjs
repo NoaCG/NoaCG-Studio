@@ -1,0 +1,200 @@
+// The rules that decide what an agent may do alone, and the measurements the result rests on.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, startable } from '../src/agents.mjs';
+import { onlyLabel } from '../src/files.mjs';
+import { corrections, gotPicture, madeAt, openedPicture } from '../src/pictures.mjs';
+import { decide, insideProject } from '../src/policy.mjs';
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
+after(() => fs.rmSync(root, { recursive: true, force: true }));
+const project = path.join(root, 'project');
+const elsewhere = path.join(root, 'elsewhere');
+fs.mkdirSync(project);
+fs.mkdirSync(elsewhere);
+const link = (name, target) => fs.symlinkSync(target, path.join(project, name), 'junction');
+link('way-out', elsewhere);
+link('nowhere', path.join(elsewhere, 'later'));
+
+test('inside means inside, links included', () => {
+  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html']) assert.equal(insideProject(project, file), true, file);
+  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
+});
+
+const edit = (file) => ({ kind: 'edit', locations: [{ path: file }] });
+const codex = (args) => ({ kind: 'execute', rawInput: { server: 'noacg', tool: 'noacg', arguments: args } });
+const claude = (args) => ({ kind: 'other', _meta: { claudeCode: { toolName: 'mcp__noacg__noacg' } }, rawInput: args });
+const antigravity = (args, server = 'noacg', tool = 'noacg') => ({ kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: server, ToolName: tool, Arguments: args } });
+
+test('project edits and NoaCG tools go ahead, the rest is asked', () => {
+  const allowed = [
+    edit(path.join(project, 'a.html')),
+    { kind: 'read', rawInput: { file_path: 'a.html' } },
+    codex({ command: 'scaffold', out: path.join(project, 'x') }),
+    claude({ command: 'validate', path: 'x', background: 'checker' }),
+    claude({ command: 'docs', topic: 'skill' }),
+    { ...claude({ command: 'docs', topic: 'skill' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
+    antigravity({ command: 'docs', topic: 'skill' }),
+    antigravity({ command: 'validate', path: path.join(project, 'x'), screenshots: true }),
+    { kind: 'other', name: 'noacg__noacg', rawInput: { command: 'inspect', path: 'x' } },
+  ];
+  const asked = [
+    edit(path.join(elsewhere, 'a.html')),
+    { kind: 'edit', locations: [{ path: 'a.html' }, { path: path.join(elsewhere, 'b') }] },
+    { kind: 'edit', locations: [{ path: 'a.html' }], rawInput: { file_path: path.join(elsewhere, 'b') } },
+    { kind: 'edit' },
+    { kind: 'execute', title: 'noacg: noacg', rawInput: { command: 'validate' } },
+    { kind: 'execute', rawInput: { command: 'rm -rf x' } },
+    { kind: 'fetch' },
+    {},
+    codex({ command: 'scaffold', out: elsewhere }),
+    codex({ command: 'save', path: 'x' }),
+    codex({ command: 'pack', paths: ['x'], out: 'x.noacgpack.json' }),
+    { kind: 'search', rawInput: { path: '.', pattern: '../../**' } },
+    codex({ command: 'screenshot', path: 'x', background: path.join(elsewhere, 'a.png') }),
+    codex({ command: 'something-new' }),
+    antigravity({ command: 'validate', path: elsewhere }),
+    antigravity({ command: 'inspect', path: '.claude' }),
+    antigravity({ command: 'save', path: 'x' }),
+    antigravity({ command: 'pack', paths: ['x'] }),
+    antigravity({ command: 'docs' }, 'other'),
+    antigravity({ command: 'docs' }, 'noacg', 'other'),
+    antigravity(undefined),
+    { ...antigravity({ command: 'docs' }, 'other'), rawInput: { ServerName: 'other', ToolName: 'x', server: 'noacg', tool: 'noacg', arguments: { command: 'docs' } } },
+    { rawInput: { server: 'other', tool: 'noacg', arguments: { command: 'docs' } } },
+    { _meta: { claudeCode: { toolName: 'mcp__other__noacg' } }, title: 'noacg: noacg', rawInput: { command: 'docs' } },
+  ];
+  for (const call of allowed) assert.equal(decide(call, project).allow, true, JSON.stringify(call));
+  for (const call of asked) assert.equal(decide(call, project).allow, false, JSON.stringify(call));
+});
+
+test('only the label may differ', () => {
+  const files = (html, extra = {}) => new Map(Object.entries({ 'a.html': html, 'b.css': 'x', ...extra }).map(([name, text]) => [name, Buffer.from(text)]));
+  const before = files('<b>STUDIO NEWS</b><i title="Studio News">é</i>');
+  const ok = (after) => onlyLabel(before, after, 'STUDIO NEWS', 'CAMPUS NEWS').ok;
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Studio News">é</i>')), true);
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Campus News">é</i>')), true);
+  assert.equal(ok(before), false);
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Studio News">e</i>')), false);
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Studio News">é</i>', { 'b.css': 'y' })), false);
+  assert.equal(ok(files('<b>CAMPUS NEWS</b><i title="Studio News">é</i>', { 'c.txt': '' })), false);
+});
+
+test('paid keys and other servers never reach an agent', () => {
+  const { env, removed } = agentEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'a', openai_api_key: 'b', OPENAI_BASE_URL: 'c', CLAUDE_CODE_USE_BEDROCK: '1', GEMINI_API_KEY: 'd', NOACG_AGENT_KEY: 'f', NODE_OPTIONS: 'e', CODEX_HOME: '/c' });
+  assert.deepEqual(env, { PATH: '/bin', CODEX_HOME: '/c' });
+  assert.deepEqual(removed, ['ANTHROPIC_API_KEY', 'openai_api_key', 'OPENAI_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'GEMINI_API_KEY']);
+});
+
+test('Codex gets protection on Windows only where the person chose none', () => {
+  const at = (name, text) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir);
+    if (text !== undefined) fs.writeFileSync(path.join(dir, 'config.toml'), text);
+    return codexProtection({ CODEX_HOME: dir }, { windows: true });
+  };
+  assert.deepEqual(at('none'), { windows: { sandbox: 'unelevated' } });
+  assert.deepEqual(at('other', 'model = "x"\nsandbox_mode = "read-only"\n'), { windows: { sandbox: 'unelevated' } });
+  assert.equal(at('chosen', '[windows]\r\nsandbox = "elevated"\r\n'), null);
+  assert.equal(at('inline', 'windows = { sandbox = "elevated" }\n'), null);
+  assert.deepEqual(at('another', '[windows]\nx = 1\n[mcp_servers.a]\nsandbox = "b"\n'), { windows: { sandbox: 'unelevated' } });
+  assert.equal(at('mxc', '[features]\nprefer_mxc = true\n'), null);
+  assert.equal(codexProtection({}, { windows: false }), null);
+});
+
+test('versions', () => {
+  assert.equal(fits(AGENTS.claude, '2.1.327'), 'ok');
+  assert.equal(fits(AGENTS.claude, '2.1.90'), 'older');
+  assert.equal(fits(AGENTS.claude, '2.2.0'), 'newer');
+  assert.equal(fits(AGENTS.codex, '1.0.0'), 'ok');
+  assert.equal(fits(AGENTS.codex, null), 'older');
+});
+
+test('a copy that fits wins over an older one in front of it', { skip: process.platform === 'win32' }, async () => {
+  const put = (dir, version) => {
+    fs.mkdirSync(path.join(root, dir));
+    fs.writeFileSync(path.join(root, dir, 'codex'), `#!/bin/sh\necho "codex-cli ${version}"\n`, { mode: 0o755 });
+    return path.join(root, dir);
+  };
+  const env = { PATH: [put('old', '0.1.0'), put('new', '0.180.0'), '/usr/bin', '/bin'].join(path.delimiter) };
+  const found = await findAgent(AGENTS.codex, { env, home: root });
+  assert.deepEqual([found.file, found.version, found.fit], [path.join(root, 'new', 'codex'), '0.180.0', 'ok']);
+});
+
+test('a Windows batch file is started through the command shell', () => {
+  const start = startable('C:\\Program Files\\npm\\codex.cmd', ['--version'], true);
+  assert.deepEqual(start.args, ['/d', '/s', '/c', '""C:\\Program Files\\npm\\codex.cmd" "--version""']);
+  assert.deepEqual(startable('C:\\a\\claude.exe', ['x'], true).args, ['x']);
+});
+
+test('only a picture that reached the agent counts', () => {
+  const image = { type: 'image', data: 'AA==', mimeType: 'image/png' };
+  const read = (more) => ({ kind: 'read', status: 'completed', rawInput: { Path: 'C:\\x\\media_0.jpg' }, ...more });
+  const got = [
+    { ...codex({ command: 'validate' }), status: 'failed', rawOutput: { result: { content: [{ type: 'text', text: 'x' }, image] } } },
+    { ...claude({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: image }] },
+    { kind: 'read', status: 'completed', rawInput: { file_path: 'a.png' }, _meta: { claudeCode: { toolResponse: { type: 'image', file: { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } } } } } },
+    read({ rawOutput: { media: { mime_type: 'image/jpeg', uri: 'file:///media_0.jpg' } } }),
+    read({ content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg (MediaResolution=high)' } }] }),
+  ];
+  const marker = { type: 'text', text: '[Resource offloaded to file:///x/media_0.jpg]' };
+  const not = [
+    { ...antigravity({ command: 'screenshot' }), status: 'completed' },
+    { ...antigravity({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: marker }], rawOutput: { mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' } },
+    { ...codex({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: { type: 'resource_link', uri: 'a.png', mimeType: 'image/png' } }] },
+    { ...antigravity({ command: 'screenshot' }), status: 'completed', rawOutput: { content: [marker, image] } },
+    // Codex reports its own tool for looking at a picture when it starts, and never how it ended.
+    { kind: 'read', name: 'view_image', status: 'completed', rawInput: { path: '/x/a.png' }, content: [{ type: 'content', content: { type: 'resource_link', name: '/x/a.png', uri: '/x/a.png' } }] },
+    read({ status: 'failed', rawOutput: image }),
+    read({ status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg' } }] }),
+    read({ status: 'in_progress', rawOutput: { mime_type: 'image/jpeg', uri: 'x' } }),
+    read({}),
+    read({ content: [{ type: 'content', content: { type: 'text', text: 'Cannot show image/jpeg' } }] }),
+    // A list of a folder with pictures in it.
+    { kind: 'read', status: 'completed', rawInput: { Path: '/x' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
+    { kind: 'read', status: 'completed', rawInput: { Path: '/x/*.jpg' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
+    { kind: 'read', status: 'completed', rawInput: { Path: '/x', Pattern: '*.jpg' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
+    { kind: 'read', status: 'completed', rawInput: { Path: 'a.md' }, rawOutput: { text: 'image/png' } },
+  ];
+  for (const call of got) assert.equal(gotPicture(call), true, JSON.stringify(call));
+  for (const call of not) assert.equal(gotPicture(call), false, JSON.stringify(call));
+  assert.equal(openedPicture(read({ rawInput: { toolSummary: 'Look at onair.png', AbsolutePath: 'C:/m/media_0.jpg' } })), 'C:/m/media_0.jpg');
+});
+
+test('a correction is a change between two pictures of the agent\'s own design', () => {
+  const did = (at, ...own) => ({ at, own, call: {}, made: at });
+  const saw = (at, made = at) => ({ at, own: [], call: { picture: true }, made });
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4)]), ['b']);
+  // The first picture shows the bare start.
+  assert.deepEqual(corrections([saw(1), did(2, 'a'), saw(3)]), []);
+  assert.deepEqual(corrections([did(1, 'a'), did(2, 'b'), saw(3)]), []);
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b')]), []);
+  // Opened after the change, made before it.
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4, 2)]), []);
+  // Opened from a file that is gone, so nobody can tell what it showed.
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4, null)]), []);
+  assert.equal(madeAt({ kind: 'read', rawInput: { Path: 'gone.png' } }, project, 5), null);
+  assert.equal(madeAt({ kind: 'execute' }, project, 5), 5);
+  // Only the NoaCG tool did something.
+  assert.deepEqual(corrections([did(1), saw(2)]), []);
+  assert.deepEqual(corrections([]), []);
+});
+
+test('the saved order of a real Antigravity run counts nine pictures and three corrected files', () => {
+  // From the conversation that Antigravity 1.6.3 kept of its run on 2026-12-23. In the run itself this
+  // program counted none, because it did not know these results. The last validate changed one label.
+  const tool = (command) => ({ ...antigravity({ command, path: 'x', screenshots: command === 'validate' }), status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '[Resource offloaded to file:///m/media_0.jpg]' } }] });
+  const opened = () => ({ kind: 'read', name: 'read_file', status: 'completed', rawInput: { Path: '/m/media_0.jpg' }, content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg (MediaResolution=high)' } }], rawOutput: { mime_type: 'image/jpeg', uri: 'file:///m/media_0.jpg' } });
+  const order = ['graphic.html', 'template.css', 'template.js', tool('validate'), opened(), opened(), opened(), 'template.css', tool('validate'), opened(), opened(), tool('screenshot'), opened(), tool('screenshot'), opened(), 'graphic.html', 'template.css', 'template.js', tool('validate'), opened(), opened()];
+  const replay = (steps) => steps.map((step, at) => (typeof step === 'string' ? { at, made: at, own: [step], call: { kind: 'edit' } } : { at, made: at, own: [], call: { ...step, picture: gotPicture(step) } }));
+  const log = replay(order);
+  assert.equal(log.filter(({ call }) => call.picture).length, 9);
+  assert.deepEqual(corrections(log).sort(), ['graphic.html', 'template.css', 'template.js']);
+  // The same run without opening a single picture shows nothing.
+  const blind = replay(order.filter((step) => step.kind !== 'read'));
+  assert.equal(blind.filter(({ call }) => call.picture).length, 0);
+  assert.deepEqual(corrections(blind), []);
+});

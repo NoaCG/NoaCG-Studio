@@ -1,0 +1,43 @@
+// The checks of the graphic itself: this program runs `noacg validate`, whatever the agent said.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { noacgEntry } from './agents.mjs';
+import { snapshot } from './files.mjs';
+
+export const noacg = (args, { cwd, env, timeout = 180_000 }) => new Promise((resolve) => {
+  execFile(process.execPath, [noacgEntry(), ...args], { cwd, env, timeout, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
+    resolve({ ok: !error, output: `${stdout}${stderr}`.trim() });
+  });
+});
+
+/** Folders that hold a graphic: the highest ones with an HTML file and its style or script beside it. */
+export function packagesIn(project) {
+  const found = [];
+  const walk = (dir) => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => !entry.name.startsWith('.') && entry.name !== 'node_modules');
+    if (entries.some((entry) => entry.isFile() && /\.html$/i.test(entry.name))) return void found.push(dir);
+    for (const entry of entries) if (entry.isDirectory()) walk(path.join(dir, entry.name));
+  };
+  walk(project);
+  return found;
+}
+
+/** Checks every graphic in the project and keeps its pictures. It works on a copy, because `noacg
+ *  validate` also writes: it renews the parts of a package that it generates. The copy after that is
+ *  what two moments are compared by, so a renewed part never looks like a change by the agent. */
+export async function checkProject(project, { env, pictures, scratch }) {
+  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+  fs.cpSync(project, scratch, { recursive: true, verbatimSymlinks: true });
+  const graphics = [];
+  for (const dir of packagesIn(scratch)) {
+    const name = path.relative(scratch, dir).split(path.sep).join('/') || '.';
+    const shots = path.join(pictures, name.replace(/[^\w-]+/g, '-'));
+    const { ok, output } = await noacg(['validate', dir, '--screenshots', shots], { env });
+    const files = fs.existsSync(shots) ? fs.readdirSync(shots).filter((file) => /\.(png|jpe?g)$/i.test(file)) : [];
+    graphics.push({ name, ok, output, pictures: files.map((file) => path.join(shots, file)) });
+  }
+  const files = snapshot(scratch);
+  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+  return { ok: graphics.length > 0 && graphics.every((graphic) => graphic.ok), graphics, files };
+}
