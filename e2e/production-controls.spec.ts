@@ -1473,32 +1473,52 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   expect(program(before).map((r) => (r.msg as { payload?: Record<string, string> }).payload)).toEqual([{ f1: '5' }, { f1: '6' }]);
   await late.close();
 
+  /** A controller whose boot read is held open until `read` is called. */
+  const booting = async () => {
+    const p = await context.newPage();
+    await routeOrigin(p, origin, serve);
+    await p.addInitScript(() => {
+      const real = window.setTimeout;
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 5000 ? 0 : real(run, ms, ...rest))) as typeof window.setTimeout;
+    });
+    const reads: Route[] = [];
+    await p.route(
+      (url) => url.pathname === '/relay/log' && url.searchParams.get('after') === '0',
+      (route) => void reads.push(route),
+    );
+    await p.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    await expect(p.locator('#mode')).toContainText('SHOW');
+    return { p, read: async () => { for (const r of reads) await serve(r); } };
+  };
+  type Msg = { t: string; payload?: Record<string, string>; data?: Record<string, string> };
+  const sent = (from: number) => program(from).map((r) => r.msg as Msg);
+  const goalOn = (p: Page) => p.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' });
+
   // Held for the boot read, a press and the ✎ Update pressed after it still reach the relay in that
   // order, and the Update carries the press's figure.
-  const later = await context.newPage();
-  await routeOrigin(later, origin, serve);
-  await later.addInitScript(() => {
-    const real = window.setTimeout;
-    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 5000 ? 0 : real(run, ms, ...rest))) as typeof window.setTimeout;
-  });
-  const reads: Route[] = [];
-  await later.route(
-    (url) => url.pathname === '/relay/log' && url.searchParams.get('after') === '0',
-    (route) => void reads.push(route),
-  );
-  await later.goto(`${origin}/controller.html`, { waitUntil: 'load' });
-  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  const later = await booting();
   await ctl.locator('#v-retake').click();
-  await expect(later.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
+  await expect(later.p.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
   before = rows.length;
-  await later.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' }).click();
-  await later.locator('#v-update').click();
-  for (const read of reads) await serve(read);
-  await expect.poll(() => program(before).length).toBe(2);
-  const [goalRow, updateRow] = program(before).map((r) => r.msg as { t: string; payload?: Record<string, string>; data?: Record<string, string> });
-  expect([goalRow.t, updateRow.t]).toEqual(['event', 'update']);
-  expect(updateRow.data!.f1).toBe(goalRow.payload!.f1);
-  await later.close();
+  await goalOn(later.p).click();
+  await later.p.locator('#v-update').click();
+  await later.read();
+  await expect.poll(() => sent(before).map((m) => m.t)).toEqual(['event', 'update']);
+  expect(sent(before)[1].data!.f1).toBe(sent(before)[0].payload!.f1);
+  await later.p.close();
+
+  // So do a press off air and the Take after it: the Take never ends or overtakes it.
+  await ctl.locator('#v-out').click();
+  await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).not.toHaveClass(/on-air/, { timeout: 10_000 });
+  const offAir = await booting();
+  before = rows.length;
+  await goalOn(offAir.p).click();
+  await offAir.p.locator('#v-take').click();
+  await offAir.read();
+  await expect.poll(() => sent(before).map((m) => m.t)).toEqual(['event', 'update', 'play', 'cue']);
+  await offAir.p.close();
+  await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
 
   // A press waits for an ✎ Update made while it was already waiting, so the Update's older figure can
   // never land on top of it: goal (out), goal (waiting), Update (out), and the first goal answered.
@@ -1521,6 +1541,45 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
     return Number((m.payload ?? m.data)!.f1);
   });
   expect(figures).toEqual([figures[0], figures[0], figures[0] + 1]);
+
+  // A figure corrected and sent while a press waits stands: that press, made before it, is not sent.
+  await ctl.route(`${origin}/relay/send`, (route) => void queue.push(route), { times: 1 });
+  before = rows.length;
+  await goalA.click();
+  await goalA.click();
+  await expect.poll(() => queue.length).toBe(3);
+  await expect(ctl.locator('#feed')).toContainText('Waiting for the relay: a press on House Score');
+  await f1.fill('2');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(1);
+  await serve(queue[2]);
+  await expect(ctl.locator('#feed')).toContainText('Nothing sent: Kick-off was corrected after the press.');
+  expect(sent(before).map((m) => m.t)).toEqual(['update', 'event']);
+
+  // After an Out and a Take, two quick goals wait for both to be back in the log: the Out clears what
+  // is on air, and one goal must not count from before it.
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(3);
+  let release = () => {};
+  const until = new Promise<void>((resolve) => (release = resolve));
+  await ctl.route(
+    (url) => url.pathname === '/relay/log',
+    async (route) => {
+      await until;
+      await serve(route);
+    },
+  );
+  await ctl.waitForTimeout(300);
+  before = rows.length;
+  await ctl.locator('#v-out').click();
+  await ctl.locator('#v-retake').click();
+  await goalA.click();
+  await goalA.click();
+  await ctl.waitForTimeout(500);
+  expect(sent(before).map((m) => m.t)).toEqual(['stop', 'cue', 'update', 'play', 'cue']);
+  release();
+  await expect.poll(() => program(before).length).toBe(7);
+  expect(sent(before).slice(5).map((m) => m.payload!.f1)).toEqual(['3', '4']);
 
   await ctl.close();
 });
@@ -2759,7 +2818,7 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await expect(ctl.locator('#editor-events').getByRole('button', { name: '⚡ Spotlight' })).toBeVisible();
 
   const program = () => rows.filter((r) => r.stream === 'program');
-  const before = program().length;
+  let before = program().length;
   await goalA.click();
   await expect.poll(() => program().length).toBe(before + 1);
   // The payload shape an editor press sends, on the PINNED graphic, counted from air (0), not 20.
@@ -2812,6 +2871,23 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await serve(slow[0]);
   await expect.poll(() => program().length).toBe(before + 7);
   expect(program().slice(before + 5).map((r) => (r.msg as { payload?: Record<string, string> }).payload)).toEqual([{ f1: '3' }, { f1: '4' }]);
+
+  // A payload field typed and sent while a press waits is what that press carries: the older text
+  // never goes back on air.
+  const spotlight = ctl.locator('#editor-events').getByRole('button', { name: '⚡ Spotlight' });
+  const spot: Route[] = [];
+  await ctl.route(`${origin}/relay/send`, (route) => void spot.push(route), { times: 1 });
+  const from = program().length;
+  await spotlight.click();
+  await spotlight.click();
+  await expect.poll(() => spot.length).toBe(1);
+  await ctl.locator('.field', { hasText: /^F9 · / }).locator('input[type="number"]').fill('3');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program().length).toBe(from + 1);
+  await serve(spot[0]);
+  await expect.poll(() => program().length).toBe(from + 3);
+  expect((program()[from + 2].msg as { payload: Record<string, string> }).payload.f9).toBe('3');
+  before = program().length - 7;
 
   // ■ Out never waits: it goes while a press is still out, and ends the press waiting behind it.
   await ctl.locator('.cue', { hasText: 'Score up' }).click();

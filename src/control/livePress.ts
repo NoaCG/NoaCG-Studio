@@ -95,10 +95,10 @@ export type LivePress = {
   cueDue: (graphic: string) => string | null | undefined;
   /** Ends once none of this page's Takes and Outs is out there. */
   cuesBack: (graphic: string) => Promise<void>;
-  /** A press waiting its turn, made for `cue` (null: a layer holding none). The answer, asked once
+  /** A press waiting its turn, made for `cue`. The answer, asked once
    *  at its turn, is no when this page has since pressed an Out or a Take of another cue there, even
    *  if the cue is back by then. `false` for a press that any Take or Out ends. */
-  claim: (graphic: string, cue: string | null | false) => () => boolean;
+  claim: (graphic: string, cue: string | false) => () => boolean;
   /** A press's moved figures, carried by its cue's values while its send is out. `was` is what the
    *  cue's draft held at the press. Returns what ends it. */
   ride: (cue: string, press: RidingPress) => () => void;
@@ -322,7 +322,7 @@ export function createLivePress(io: LivePressIo): LivePress {
   const ownCues = new Map<string, CueRow[]>();
   const cueWaiters = new Map<string, (() => void)[]>();
   /** The presses waiting their turn, per graphic (`claim`). */
-  const claims = new Map<string, Set<{ cue: string | null | false; gone: boolean }>>();
+  const claims = new Map<string, Set<{ cue: string | false; gone: boolean }>>();
   const keepCues = (graphic: string, rows: CueRow[]) => {
     if (rows.length) return void ownCues.set(graphic, rows);
     ownCues.delete(graphic);
@@ -353,7 +353,7 @@ export function createLivePress(io: LivePressIo): LivePress {
       if (!ownCues.has(graphic)) return resolve();
       cueWaiters.set(graphic, (cueWaiters.get(graphic) || []).concat([resolve]));
     });
-  const claim = (graphic: string, cue: string | null | false) => {
+  const claim = (graphic: string, cue: string | false) => {
     const mine = { cue, gone: false };
     const all = claims.get(graphic) || new Set();
     claims.set(graphic, all.add(mine));

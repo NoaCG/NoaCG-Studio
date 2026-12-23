@@ -324,11 +324,9 @@ for (const [name, create] of builds) {
   test(`${name}: an Out or another cue's Take ends a press waiting its turn, even once the cue is back`, () => {
     const { rule } = page(create);
     const press = rule.claim('Score', 'q1');
-    const offAir = rule.claim('Score', null);
     const next = rule.claim('Score', false);
     const other = rule.claim('Clock', 'q1');
     rule.cueSent('Score', 'q1');
-    assert.equal(offAir(), false);
     assert.equal(next(), false, 'any Take or Out ends a step');
     const later = rule.claim('Score', 'q1');
     assert.equal(later(), true, 'the same cue taken again ends no press of it');
