@@ -259,7 +259,7 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
   /** Whether this tab sent this command, before a reload too. */
   const tabSent = (graphic: string, msg: unknown) => {
     const oid = oidOf(msg);
-    return oid !== null && !!memory?.sent()[graphic]?.includes(oid);
+    return oid !== null && !!entryOf(memory?.sent(), graphic)?.includes(oid);
   };
   return {
     sending: (items) => {
@@ -270,20 +270,27 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
       }
     },
     heard: (items, mine) => {
+      // Read before the ids below are kept, which settles them in the tab's memory.
+      const by = new Map(items.map((item) => [item, mine(item.msg) ? 'own' : tabSent(item.graphic, item.msg) ? 'tab' : 'other'] as const));
       // The durable row's id, even when its broadcast copy came first and decided already.
-      for (const { graphic, msg, id } of items) {
+      for (const item of items) {
+        const { graphic, msg, id } = item;
         const m = msg as { t?: unknown; typed?: unknown } | null;
         if (m?.t !== 'update' || m.typed === undefined) continue;
         // Live beats the boot's restore, a marked command too.
         heardLive.add(graphic);
-        if (!serverFollows(m) && typeof id === 'number' && mine(msg)) memory?.keep(graphic, id, oidOf(msg) ?? undefined);
+        if (!serverFollows(m) && typeof id === 'number' && by.get(item) !== 'other') memory?.keep(graphic, id, oidOf(msg) ?? undefined);
       }
-      decide(items, ({ graphic, msg }) => (mine(msg) ? 'own' : tabSent(graphic, msg) ? 'tab' : 'other'));
+      decide(items, (item) => by.get(item) ?? 'other');
     },
     restore: (graphic, rows) => {
       if (heardLive.has(graphic)) return;
-      const kept = memory?.kept()[graphic];
-      decide(rows, ({ graphic: g, id, msg }) => (g === graphic && (id === kept || tabSent(g, msg)) ? 'tab' : 'other'));
+      const kept = entryOf(memory?.kept(), graphic);
+      const sent = rows.filter(({ graphic: g, msg }) => g === graphic && tabSent(g, msg));
+      decide(rows, (row) => ((row.graphic === graphic && row.id === kept) || sent.includes(row) ? 'tab' : 'other'));
+      // Its log id is known now, for the next reload.
+      const last = sent[sent.length - 1];
+      if (last?.id !== undefined) memory?.keep(graphic, last.id, oidOf(last.msg) ?? undefined);
     },
     alone: (alone) => {
       holdsTab = alone;
@@ -324,11 +331,14 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
   };
 }
 
+/** A graphic's own entry: one may be named `constructor`. */
+const entryOf = <T>(all: Record<string, T> | undefined, graphic: string): T | undefined =>
+  all && Object.prototype.hasOwnProperty.call(all, graphic) ? all[graphic] : undefined;
 const memoryKey = (showId: string) => `noacg-typed-follow:${showId}`;
 const sentKey = (showId: string) => `${memoryKey(showId)}:sent`;
 /** The most graphics a tab remembers, and the most unanswered command ids for each. */
 const KEPT_GRAPHICS = 32;
-const KEPT_SENT = 8;
+const KEPT_SENT = 64;
 const tryIt = <T>(run: () => T, fallback: T): T => {
   try {
     return run();
@@ -340,12 +350,11 @@ const tryIt = <T>(run: () => T, fallback: T): T => {
 /** The tab's memory for one production, in session storage: it survives a reload of the tab.
  *  Storage that throws keeps nothing. */
 export function tabMemory(showId: string, tab: TabStorage | null = browserTab()): TabMemory {
-  const read = <T>(key: string, is: (value: unknown) => value is T): Record<string, T> =>
-    tryIt(() => {
-      const found: unknown = JSON.parse(tab?.storage.getItem(key) ?? '{}');
-      if (!found || typeof found !== 'object') return {};
-      return Object.fromEntries(Object.entries(found).filter((e): e is [string, T] => is(e[1])));
-    }, {});
+  const read = <T>(key: string, is: (value: unknown) => value is T): Record<string, T> => {
+    const found: unknown = tryIt(() => JSON.parse(tab?.storage.getItem(key) ?? '{}'), {});
+    const own = found && typeof found === 'object' ? Object.entries(found).filter((e): e is [string, T] => is(e[1])) : [];
+    return Object.fromEntries(own);
+  };
   /** The graphic's value, newest last. Nothing to keep it in: a reload follows nothing, as before #3085. */
   const write = <T>(key: string, all: Record<string, T>, graphic: string, value: T) => {
     const next = { ...all };
@@ -360,13 +369,14 @@ export function tabMemory(showId: string, tab: TabStorage | null = browserTab())
     keep: (graphic, id, oid) => {
       write(memoryKey(showId), kept(), graphic, id);
       const all = sent();
-      const at = oid === undefined ? -1 : (all[graphic]?.indexOf(oid) ?? -1);
-      if (at >= 0) write(sentKey(showId), all, graphic, all[graphic].slice(at + 1));
+      const oids = entryOf(all, graphic) ?? [];
+      const at = oid === undefined ? -1 : oids.indexOf(oid);
+      if (at >= 0) write(sentKey(showId), all, graphic, oids.slice(at + 1));
     },
     sent,
     send: (graphic, oid) => {
       const all = sent();
-      write(sentKey(showId), all, graphic, [...(all[graphic] ?? []), oid].slice(-KEPT_SENT));
+      write(sentKey(showId), all, graphic, [...(entryOf(all, graphic) ?? []), oid].slice(-KEPT_SENT));
     },
   };
 }
@@ -432,10 +442,9 @@ function browserTab(): TabStorage | null {
 
 /**
  * The boot's restore: each graphic the tab's memory names, read from its kept row to `upTo` (the
- * head the boot resolved; the live follow starts there). A graphic this tab only sent for, with no
- * row heard back before the reload, is read from its newest rows (`after` null). A read that failed,
- * that does not start at the kept row, or that stopped short of `upTo` restores nothing for that
- * graphic.
+ * head the boot resolved; the live follow starts there). A read that failed, that does not start at
+ * the kept row, or that stopped short of `upTo` restores nothing for that graphic, unless this tab
+ * sent for it and never heard the row back: then its newest rows (`after` null) say.
  */
 export async function restoreTab(
   follow: TypedFollow,
@@ -445,19 +454,21 @@ export async function restoreTab(
   read: (graphic: string, after: number | null) => Promise<readonly { graphic: string; msg: unknown; id: number }[] | null>,
 ): Promise<void> {
   const kept = memory.kept();
+  const sent = memory.sent();
   await Promise.all(
     remembered(memory).map(async (graphic) => {
-      const id = kept[graphic];
-      if (id === undefined) {
-        const newest = await read(graphic, null);
-        if (newest) follow.restore(graphic, newestRows(newest, graphic, upTo));
-        return;
+      const id = entryOf(kept, graphic);
+      if (id !== undefined) {
+        if (id > upTo) return;
+        const rows = await read(graphic, id - 1);
+        if (rows?.[0]?.id === id && (rows.length < CONTROL_TAIL_PAGE || rows[rows.length - 1].id >= upTo)) {
+          follow.restore(graphic, rows.filter((row) => row.id <= upTo));
+          return;
+        }
       }
-      if (id > upTo) return;
-      const rows = await read(graphic, id - 1);
-      if (!rows || rows[0]?.id !== id) return;
-      if (rows.length >= CONTROL_TAIL_PAGE && rows[rows.length - 1].id < upTo) return;
-      follow.restore(graphic, rows.filter((row) => row.id <= upTo));
+      if (!entryOf(sent, graphic)?.length) return;
+      const newest = await read(graphic, null);
+      if (newest) follow.restore(graphic, newestRows(newest, graphic, upTo));
     }),
   );
 }

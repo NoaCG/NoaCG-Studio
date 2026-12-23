@@ -172,7 +172,10 @@ const { restoreTab } = await import('../src/control/typedFollow.ts');
 const typedRow = (id, oid, round) => ({ graphic: 'Results', id, msg: { t: 'update', data: {}, oid, typed: envelope({ title: 'Final', round }) } });
 const memoryOf = (kept = {}, sent = {}) => ({
   kept: () => ({ ...kept }),
-  keep: (graphic, id) => (kept[graphic] = id),
+  keep: (graphic, id, oid) => {
+    kept[graphic] = id;
+    if (sent[graphic]?.includes(oid)) sent[graphic] = sent[graphic].slice(sent[graphic].indexOf(oid) + 1);
+  },
   sent: () => ({ ...sent }),
   send: (graphic, oid) => (sent[graphic] = [...(sent[graphic] ?? []), oid]),
 });
@@ -318,6 +321,26 @@ test('a command sent before the reload whose row lands after the boot read is st
   }
 });
 
+test('a row known only by its command id gives the tab its log id, for the next reload', async () => {
+  const boot = await reloaded([typedRow(10, 'a1', 2), typedRow(15, 'a2', 3)], { sent: { Results: ['a2'] } });
+  assert.deepEqual([boot.memory.kept(), boot.memory.sent()], [{ Results: 15 }, { Results: [] }]);
+  const late = await reloaded([typedRow(10, 'a1', 2)], { sent: { Results: ['a2'] } });
+  late.follow.heard([typedRow(30, 'a2', 3)], () => false);
+  assert.deepEqual(late.memory.kept(), { Results: 30 });
+});
+
+test('a full page short of the head still finds a row the tab sent, in the newest rows', async () => {
+  const memory = memoryOf({ Results: 10 }, { Results: ['a2'] });
+  const p = page({ published: true });
+  const follow = createTypedFollow(memory);
+  const steps = Array.from({ length: 500 }, (_, i) => (i === 0 ? typedRow(10, 'a1', 2) : { graphic: 'Results', id: 10 + i, msg: { t: 'next' } }));
+  await restoreTab(follow, memory, 5000, async (_graphic, after) => (after === null ? [typedRow(4999, 'a2', 3)] : steps));
+  follow.alone(true);
+  p.state.tree = { match: { round: 5 } };
+  passWith(p, follow);
+  assert.equal(p.sent.length, 1);
+});
+
 test('the tab keeps the id of an unmarked typed command as it leaves, until its row or a later one is heard', async () => {
   const { tabMemory, openTabPage } = await import('../src/control/typedFollow.ts');
   const storage = new Map();
@@ -332,9 +355,13 @@ test('the tab keeps the id of an unmarked typed command as it leaves, until its 
   assert.deepEqual(memory.sent(), { Results: ['a1', 'a2'] }, 'the broadcast has no log id yet');
   follow.heard([a], () => true);
   assert.deepEqual([memory.kept(), memory.sent()], [{ Results: 10 }, { Results: ['a2'] }]);
-  follow.sending(Array.from({ length: 20 }, (_, i) => typedRow(20 + i, `c${i}`, 2)));
-  assert.equal(memory.sent().Results.length, 8, 'bounded, the newest kept');
-  assert.equal(memory.sent().Results.at(-1), 'c19');
+  follow.sending(Array.from({ length: 80 }, (_, i) => typedRow(20 + i, `c${i}`, 2)));
+  assert.equal(memory.sent().Results.length, 64, 'bounded, the newest kept');
+  assert.equal(memory.sent().Results.at(-1), 'c79');
+  // A graphic named as an object's own machinery is only a name.
+  follow.sending([{ ...a, graphic: 'constructor' }]);
+  assert.deepEqual(memory.sent().constructor, ['a1']);
+  follow.heard([{ ...b, graphic: 'toString' }], () => false);
   // A page still open left its mark: a duplicated tab drops both.
   openTabPage('s1', tab);
   openTabPage('s1', tab);
