@@ -71,8 +71,21 @@ const el = document.createElement('noacg-under-test');
 document.body.appendChild(el);
 const area = /^\\?(\\d+)x(\\d+)$/.exec(location.search);
 const renderCharacteristics = area ? { resolution: { width: Number(area[1]), height: Number(area[2]) } } : {};
-window.__loaded = el.load({ data: {}, renderType: 'realtime', renderCharacteristics }).then((r) => r.statusCode);
+// A renderer that states its size is also one that centres what its layer holds, and that moves
+// the layer after loading it: neither may show.
+if (area) el.style.cssText = 'display: flex; justify-content: center; align-items: center';
+window.__loaded = el.load({ data: {}, renderType: 'realtime', renderCharacteristics }).then(async (r) => {
+  if (area) { el.remove(); document.body.getBoundingClientRect(); document.body.appendChild(el); }
+  await el.updateAction({ data: {} });
+  return r.statusCode;
+});
 window.__tree = () => el.shadowRoot.innerHTML;
+// Where the probe's rect is, by its box and by its matrix: imported artwork reads one against the other.
+window.__probe = () => {
+  const rect = el.shadowRoot.querySelector('#probe rect'), box = rect.getBoundingClientRect(), m = rect.getScreenCTM();
+  const from = new DOMPoint(20, 10).matrixTransform(m), to = new DOMPoint(70, 70).matrixTransform(m);
+  return { box: [box.left, box.top, box.right, box.bottom].map(Math.round), matrix: [from.x, from.y, to.x, to.y].map(Math.round) };
+};
 window.play = () => el.playAction({});
 </script></body></html>`;
 
@@ -375,6 +388,12 @@ test('an OGraf package fits the size its renderer states, and at its own size is
     const out: Record<string, string> = {};
     for (const id of ids) {
       const template = variantById(id)!.create({} as never);
+      // Viewport units in a sheet and in the markup, and text that only looks like one.
+      if (id === 'lt01') {
+        template.css += '\n.w-10vw { margin: -10vw calc(1px + 50vh); inline-size: 10vi; background: url(images/50vw.png); content: "up 50vh" }\n.w\\:50vw { color: red }';
+        const marked = '<i style="width: 10vw"></i><svg id="probe" style="position: absolute; left: 30px; top: 40px; opacity: 0" width="200" height="100"><rect x="20" y="10" width="50" height="60"/></svg>';
+        template.html = template.html.includes('</body>') ? template.html.replace('</body>', `${marked}</body>`) : template.html + marked;
+      }
       for (const appearance of [undefined, look]) {
         const zip = await ografTarget.build(template, { appearance } as never);
         out[`${id}${appearance ? '-placed' : ''}`] = await zip.generateAsync({ type: 'base64' });
@@ -407,6 +426,18 @@ test('an OGraf package fits the size its renderer states, and at its own size is
       }
     }
   }
+  await framesOf(renderer, `${hostOf('lt01')}?1280x720`, null, 'play', [4_000]);
+  const fitted = await tree();
+  const probe = await renderer.evaluate(() => (document.querySelector('#stage iframe') as HTMLIFrameElement & { contentWindow: { __probe(): { box: number[]; matrix: number[] } } }).contentWindow.__probe());
+  expect(probe, 'a box and a matrix both answer in the design\'s own pixels').toEqual({ box: [50, 50, 100, 110], matrix: [50, 50, 100, 110] });
+  expect(fitted).toContain('margin: -192px calc(1px + 540px); inline-size: 192px;');
+  expect(fitted).toMatch(/url\("?[^)]*50vw\.png"?\); content: "up 50vh"/);
+  expect(fitted).toMatch(/\.w-10vw[^{]*\{/);
+  expect(fitted).toContain('.w\\:50vw');
+  expect(fitted).toContain('<i style="width: 192px"></i>');
+  const frame = /<div style="(width: 1920px; height: 1080px; position: absolute;[^"]*)"/.exec(fitted)?.[1];
+  expect(frame).toContain('scale(0.666667)');
+  expect(frame, 'a clip on the frame cuts a frosted panel off from the picture behind it').not.toContain('clip-path');
   console.log(rows.join('\n'));
   for (const row of rows) {
     const [, count, apart] = /painted (\d+) apart (\d+)/.exec(row)!.map(Number);

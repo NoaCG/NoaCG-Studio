@@ -1385,10 +1385,13 @@ function fittedFrame(fit, own) {
 }
 
 // A vw in the design is a hundredth of its own canvas. The browser reads it off the renderer's
-// page, which on a render area of another size is another number.
+// page, which on a render area of another size is another number. Strings, addresses, comments and
+// escaped names are stepped over, and a class name that only ends like a length (.w-100vw) stays.
 function canvasUnits(css) {
-  const base = { vw: CANVAS.width, vh: CANVAS.height, vmin: Math.min(CANVAS.width, CANVAS.height), vmax: Math.max(CANVAS.width, CANVAS.height) };
-  return css.replace(/(^|[\\s:(,+*/-])(\\d*\\.?\\d+)[dsl]?(vw|vh|vmin|vmax)\\b/gi, (whole, lead, n, unit) => lead + (Number(n) * base[unit.toLowerCase()]) / 100 + 'px');
+  const w = CANVAS.width, h = CANVAS.height;
+  const base = { vw: w, vi: w, vh: h, vb: h, vmin: Math.min(w, h), vmax: Math.max(w, h) };
+  const token = /\\/\\*[\\s\\S]*?\\*\\/|"(?:\\\\[\\s\\S]|[^"\\\\])*"|'(?:\\\\[\\s\\S]|[^'\\\\])*'|url\\(\\s*[^"'\\s][^)]*\\)|\\\\[\\s\\S]|(^|[\\s:(,+*/])([+-]?\\d*\\.?\\d+)[dsl]?(vw|vh|vi|vb|vmin|vmax)\\b/gi;
+  return css.replace(token, (whole, lead, n, unit) => (unit ? lead + (Number(n) * base[unit.toLowerCase()]) / 100 + 'px' : whole));
 }
 
 // The canvas is the element in the shadow root that carries the attribute (see _claimCanvas):
@@ -1935,6 +1938,13 @@ class Graphic extends HTMLElement {
     this._endTemplate = null;
     this._holdsHead = false;
     this._fit = null;
+    this._place = null;
+  }
+
+  // The appearance runtime drops a box that is off the page, so a graphic that comes back to it,
+  // or is first put on it after load(), is entered again.
+  connectedCallback() {
+    if (this._place) this._place();
   }
 
   // Queue one action and report its outcome as a ReturnPayload. A thrown error becomes a 500
@@ -2018,10 +2028,18 @@ class Graphic extends HTMLElement {
       const frame = document.createElement('div');
       frame.style.width = CANVAS.width + 'px';
       frame.style.height = CANVAS.height + 'px';
+      // The fit counts from the area's own corner, whatever the renderer's page aligns or reads
+      // right to left.
+      if (this._fit) frame.style.cssText += 'position:absolute;left:0;top:0;';
       root.appendChild(frame);
       frame.appendChild(canvas);
       const noacgApplyAppearance = appearanceRuntime();
-      noacgApplyAppearance({ v: 1, frame: placed }, frame);
+      this._place = () => {
+        noacgApplyAppearance({ v: 1, frame: placed }, frame);
+        // The canvas clips itself, and a clip here cuts a frosted panel off from what is behind it.
+        if (!own) frame.style.clipPath = '';
+      };
+      this._place();
     } else {
       root.appendChild(canvas);
     }
@@ -2067,6 +2085,10 @@ class Graphic extends HTMLElement {
     const canvas = this._claimCanvas(withPackageUrls.css(TEMPLATE_CSS));
     this._holdHeadCss();
     canvas.insertAdjacentHTML('beforeend', withPackageUrls.html(TEMPLATE_HTML));
+    if (this._fit) {
+      canvas.querySelectorAll('style').forEach((el) => { el.textContent = canvasUnits(el.textContent); });
+      canvas.querySelectorAll('[style]').forEach((el) => { el.setAttribute('style', canvasUnits(el.getAttribute('style'))); });
+    }
     return { canvas, ...scopedDocument(canvas, this.shadowRoot, listeners) };
   }
 
@@ -2095,6 +2117,7 @@ class Graphic extends HTMLElement {
       const { canvas, doc, loaded } = this._mountTemplate(listeners);
       this._made = new WeakSet();
       const globals = Object.assign({}, timers, listeners.on(window), listeners.observers);
+      if (this._fit) Object.assign(globals, { innerWidth: CANVAS.width, innerHeight: CANVAS.height });
       this._runtime = initTemplate(doc, scopedWindow(TIMELINE_FUNCTIONS, doc, globals), scopedGsap(canvas, this._made), globals);
       // The template's script has run, so its page has loaded and its DOM-ready code runs now.
       loaded();
@@ -2130,6 +2153,7 @@ class Graphic extends HTMLElement {
     }
     if (this._frame) { this._frame.remove(); this._frame = null; }
     if (tree) tree.innerHTML = '';
+    this._place = null;
     this.removeAttribute('data-noacg-graphic');
     this._releaseHeadCss();
     this._made = null;

@@ -315,8 +315,10 @@ Seek parity is proven for the imported countdown, its pulse and its flash includ
   canvas in that area, scaled evenly and centred, so a 1080p lower third sits where it should on a
   720p page. A renderer that states no size has to place and scale the box itself, and one that
   changes size after `load()` has to load the graphic again. Viewport units (`vw`, `vh`, `vmax`)
-  resolve against the renderer's viewport unless the canvas is fitted, when they are the canvas's
-  own. A renderer that sizes the element smaller than the area it states clips it. Packages exported
+  resolve against the renderer's viewport unless the canvas is fitted: then the ones in the
+  stylesheet and the markup are the canvas's own, while one a graphic's code writes, and a media
+  query, still read the page. A blend mode (`mix-blend-mode`) does not reach what is behind a fitted
+  graphic. A renderer that sizes the element smaller than the area it states clips it. Packages exported
   before 23 December 2026 do not read the size; export them again.
 - **Fonts and registered properties go in the renderer's head.** Chromium applies neither
   `@font-face` nor `@property` from inside a shadow tree, so the export lifts both, from the

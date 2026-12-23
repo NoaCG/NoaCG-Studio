@@ -197,7 +197,8 @@ export-time reflow, stretching, or cropping.
   whole inside it, scaled evenly and centred (`fitToRenderer`), by the appearance runtime, so text
   fits measure what they measure at the design's own size; a baked place and size folds into that one
   transform (`fittedFrame`). Viewport units become px of the canvas, for that copy only
-  (`canvasUnits`). No stated size, or the design's own, adds nothing. Pinned in
+  (`canvasUnits`). `connectedCallback` enters the frame with the runtime again, because the runtime
+  drops a box that is off the page. No stated size, or the design's own, adds nothing. Pinned in
   `e2e/playout-adjust-documents.spec.ts`.
   THREE MORE, the first two found only by loading a package into a renderer we did not write
   (docs/OGRAF.md "What an external renderer said", 2026-08-18) and the third in the checker round
