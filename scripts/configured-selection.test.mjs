@@ -1,4 +1,4 @@
-// guards: scripts/e2e-affected.mjs, scripts/e2e-lists.mjs, scripts/configured-verdict.mjs, scripts/configured-shards.mjs, .github/workflows/ci.yml
+// guards: scripts/e2e-affected.mjs, scripts/e2e-lists.mjs, scripts/configured-verdict.mjs, scripts/configured-shards.mjs, .github/workflows/ci.yml, .github/workflows/configured-suite.yml, .github/actions/configured-stack/action.yml, .github/actions/configured-shard/action.yml, .github/actions/configured-merge/action.yml
 //
 // THE SELECTED CONFIGURED PR CHECK (cicd-improvement ci06), pinned end to end: what the planner
 // selects and why, the manifest the plan carries, the exact verdict over a run's report, and the
@@ -116,6 +116,8 @@ test('ci06: helpers, live config, setup, workflows and the toolchain select the 
     '.github/workflows/ci.yml',
     '.github/workflows/configured-suite.yml',
     '.github/actions/configured-stack/action.yml',
+    '.github/actions/configured-shard/action.yml',
+    '.github/actions/configured-merge/action.yml',
     'package.json',
     'package-lock.json',
     'vite.config.ts',
@@ -386,16 +388,24 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   };
   const shards = job('configured');
   assert.match(shards, /if: \$\{\{ needs\.plan\.outputs\.configured == 'true' \}\}/);
-  assert.match(shards, /uses: \.\/\.github\/actions\/configured-stack/);
+  assert.match(shards, /uses: \.\/\.github\/actions\/configured-shard\n/);
   assert.doesNotMatch(shards, /secrets\./);
-  assert.match(shards, /run: node scripts\/configured-lanes\.mjs run /); // sets NOACG_E2E_EXPECTED_SPECS (configured-lanes.test.mjs)
+  // The shard's own steps, one copy for ci.yml and configured-suite.yml.
+  const action = (name) => readFileSync(new URL(`../.github/actions/${name}/action.yml`, import.meta.url), 'utf8');
+  const shardAction = action('configured-shard');
+  assert.doesNotMatch(shardAction, /secrets\./);
+  assert.match(shardAction, /uses: \.\/\.github\/actions\/configured-stack/);
+  assert.match(shardAction, /run: node scripts\/configured-lanes\.mjs run /); // sets NOACG_E2E_EXPECTED_SPECS (configured-lanes.test.mjs)
   // ...and the reporter that reads it still runs: a CLI --reporter replaces the config's list.
-  assert.match(shards, /--reporter=list,blob,\.\/scripts\/e2e-run-integrity\.mjs/);
-  assert.match(shards, /name: Tests left the tree clean/);
+  assert.match(shardAction, /--reporter=list,blob,\.\/scripts\/e2e-run-integrity\.mjs/);
+  assert.match(shardAction, /name: Tests left the tree clean/);
   const verdictJob = job('configured-verdict');
+  assert.match(verdictJob, /uses: \.\/\.github\/actions\/configured-merge\n/);
+  assert.match(verdictJob, /steps\.merge\.outputs\.missing != ''/);
+  assert.match(action('configured-merge'), /PLAYWRIGHT_JSON_OUTPUT_NAME: configured-report\.json/);
   assert.match(verdictJob, /--manifest configured-manifest\.json/);
-  // The listing writes its own file: inheriting the merge step's PLAYWRIGHT_JSON_OUTPUT_NAME sent it
-  // over the merged report on the first real run (41232694322), and the verdict refused it.
+  // The listing writes its own file: sharing the merge's name sent it over the merged report on the
+  // first real run (41232694322), and the verdict refused it.
   assert.match(verdictJob, /PLAYWRIGHT_JSON_OUTPUT_NAME=configured-manifest\.json\s*\\\s*\n\s*npx --no-install playwright test -c playwright\.live\.config\.ts --list/);
   assert.doesNotMatch(verdictJob, /--quarantine/);
   assert.doesNotMatch(verdictJob, /secrets\./);
@@ -404,7 +414,12 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   const suite = readFileSync(new URL('../.github/workflows/configured-suite.yml', import.meta.url), 'utf8');
   assert.match(suite, /push:\n {4}branches: \[main\]/);
   assert.match(suite, /node scripts\/configured-shards\.mjs --github-output \$REPORTS/);
-  assert.match(suite, /uses: \.\/\.github\/actions\/configured-stack/);
+  assert.match(suite, /uses: \.\/\.github\/actions\/configured-shard\n/);
+  assert.match(suite, /uses: \.\/\.github\/actions\/configured-merge\n/);
+  // Each caller's shards and merge name the same artifacts, and its last step fails on a missing report.
+  assert.deepEqual([...CI_YML.matchAll(/^ {10}artifact: (.+)$/gm)].map((m) => m[1]), ['configured-selected', 'configured-selected']);
+  assert.deepEqual([...suite.matchAll(/^ {10}artifact: (.+)$/gm)].map((m) => m[1]), ['configured', 'configured']);
+  assert.match(suite, /steps\.merge\.outputs\.missing != ''/);
   // The shared stack still asserts migrations, grants and the realtime publication, and the accounts sign in.
   const stack = readFileSync(new URL('../.github/actions/configured-stack/action.yml', import.meta.url), 'utf8');
   for (const must of [/schema_migrations/, /has_table_privilege/, /supabase_realtime/, /pg_default_acl/, /grant_type=password/, /version: 2\.111\.0/]) assert.match(stack, must);
@@ -419,8 +434,8 @@ test('ci06: the configured jobs run on the planner flag and read no hosted secre
   assert.match(shards, teardown);
   assert.match(suite, teardown);
   assert.match(readFileSync(new URL('../.github/workflows/endurance.yml', import.meta.url), 'utf8'), teardown);
-  // ...after the tree-clean guard, so a cleanup failure cannot skip it.
-  assert.ok(shards.indexOf('name: Take the local stack down') > shards.indexOf('name: Tests left the tree clean'));
+  // ...after the shard action, whose tree-clean guard a cleanup failure must not skip.
+  assert.ok(shards.indexOf('name: Take the local stack down') > shards.indexOf('actions/configured-shard'));
 });
 
 // A wide change (#3655, 181 files) made reasons.files 157 KB, past the 128 KiB a single argv or env

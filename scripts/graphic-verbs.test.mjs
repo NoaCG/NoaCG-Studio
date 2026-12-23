@@ -67,6 +67,8 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
+  /** What the sender was told is leaving, and how many sends had gone by then. */
+  const left = [];
   const flushes = [];
   const draft = {};
   const resolved = {};
@@ -96,6 +98,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     showId: 'show-1',
     here: (batch) => log.push(['here', batch.map((i) => i.msg.t).join('+')]),
     logSent: (items) => log.push(['logSent', items.length]),
+    leaving: (items) => left.push({ items, before: sends.length }),
     armSpecFor: (cueId) => (cueId === 'timed' ? { auto: { then: 'out', after: 2.5 }, next: null } : null),
     // The fast road: this page's monitor and marker move at the press (airState.ts `claimAndApply`).
     applyHere: (items) =>
@@ -232,7 +235,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     return press(view, ...rest);
   };
   const verbs = { ...created, event: seeded(created.event), bump: seeded(created.bump), snap: seeded(created.snap) };
-  return { setOwed: (n) => (owedCount = n), setReplacedSince: (v) => (replacedSince = v), timers, inFlight, state, session, verbs, log, sends, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
+  return { setOwed: (n) => (owedCount = n), setReplacedSince: (v) => (replacedSince = v), timers, inFlight, state, session, verbs, log, sends, left, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
 }
 
 // ── The sender ──────────────────────────────────────────────────────────────────────────────────
@@ -1796,6 +1799,10 @@ test('E1.2a: Take and Update of a typed cue send its envelope beside empty nativ
     { graphic: 'Score', msg: { t: 'update', data: {}, typed } },
     { graphic: 'Score', msg: { t: 'play' } },
   ]);
+  // Told to the page before the send, with the id it travels with (#4021: the tab keeps it).
+  const oid = r.sends[0].batches[0][0].msg.oid;
+  assert.equal(typeof oid, 'string');
+  assert.deepEqual(r.left.map(({ items, before }) => [items[0].msg.oid, before]), [[oid, 0]]);
   r.sends[0].answer.resolve({ ...noneLeft });
   await settle();
   const live = sel({ selectedCue: cue, selectedGraphic: 'Score', selectedLayerLive: true, editingCue: cue, editingIsLive: true });

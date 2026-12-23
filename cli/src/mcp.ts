@@ -33,7 +33,7 @@ import { addPicture, describePicture } from './commands/picture.js';
 import { rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
-import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } from './commands/validate.js';
+import { describeNormalize, describeValidation, mustBePackageFolder, regenerateInPlace, sourcesOf } from './commands/validate.js';
 import { insideRoot, picturesFrom, stayInside } from './folderGuard.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, flagBool, flagList, parseArgs, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
@@ -313,6 +313,7 @@ async function validate(input: Input): Promise<Result> {
     return { content, isError: errors.length > 0 };
   }
   const dir = isDirectory ? path.resolve(target) : null;
+  if (dir) await mustBePackageFolder(dir);
   const before = dir ? await sourcesOf(dir, pkg.imported.template) : {};
   const normalized = await b.normalize(pkg.imported.template);
   const template = normalized.template;
