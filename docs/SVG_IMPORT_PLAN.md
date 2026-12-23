@@ -614,6 +614,8 @@ is its own graphic type so the derived machine/timeline stays the standard linea
   the reporting floor or the box may get taller (`lineCanWrap`), and a reimport carries a matched
   line's wrap, alignment and nudge. Pinned by `scripts/svg-step-proposal.test.mjs`, the cases added
   to `scripts/svg-loose-room.test.mjs`, and the corpus file `student-unboxed-live-strap.svg`.
+  A path or polygon whose drawing ends before the line starts, on the line's own rows, is not a
+  shape it sits on (#778): a route's bent rail has a rectangle reaching far past the rail.
 - **Animation:** the standard marked ANIMATION region animating the wrapper (entrance/exit
   presets work day one; the timeline dock reads the CODE as always). Phase 2: per-layer stagger -
   top-level named `<g>`s offered as animation units.

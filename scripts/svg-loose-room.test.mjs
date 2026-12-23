@@ -419,3 +419,56 @@ test('a drawn look showing beside a line takes no room from it, whenever the lin
   assert.ok(got.inside?.[0] > 0 && !got.due, 'and the line inside the look is measured');
   assert.ok(got.shows, 'and the look still shows');
 });
+
+test('a name beside a rail that bends away under it keeps its start, whatever its length', async () => {
+  // The rail's rectangle runs under the name; its drawing, on the name's rows, ends left of it
+  // (e2e/fixtures/svg-shows/station-route.svg, the last stop).
+  const p = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+  await p.setContent(`<!doctype html><html><head><style>
+    body{margin:0} .${TOKENS.PREFIX}-art svg{display:block;width:1000px;height:600px}
+  </style></head><body><div class="${TOKENS.PREFIX}-box"><div class="${TOKENS.PREFIX}-art">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" font-family="sans-serif">
+    <path id="rail" d="M560 590 L560 240 L420 60 L428 54 L570 236 L570 590 Z" fill="#412"/>
+    <path id="plate" d="M100 300 H400 V360 H100 Z" fill="#123"/>
+    <text id="f0" x="480" y="90" font-size="24">Festival Hall</text>
+    <text id="f1" x="94" y="340" font-size="24">Festival Hall</text>
+  </svg></div></div></body></html>`);
+  await p.addScriptTag({ content: FIT });
+  const got = await p.evaluate(() => {
+    const el = document.getElementById('f0');
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    const lefts = ['Festival Hall', 'Quay', 'Festival Hall East'].map((value) => {
+      el.textContent = value;
+      window.fitSvgText();
+      return el.getBoundingClientRect().left;
+    });
+    const id = (o) => (o ? o.id : null);
+    return { lefts, rail: id(window.svgFitPanelOf.f0), plate: id(window.svgFitPanelOf.f1) };
+  });
+  await p.close();
+  assert.equal(got.rail, null, 'the rail is not the box the name sits in');
+  assert.equal(got.plate, 'plate', 'a plate drawn as a path still is, for a name started left of it');
+  for (const left of got.lefts) assert.ok(Math.abs(left - got.lefts[0]) < 3, `the name starts at ${got.lefts.map(Math.round).join(', ')}`);
+});
+
+test('a bar drawn as one thick stroke is still the box of a line that starts on it, at any scale', async () => {
+  const p = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  await p.setContent(`<!doctype html><html><head><style>
+    body{margin:0} .${TOKENS.PREFIX}-art svg{display:block;width:1600px;height:900px}
+  </style></head><body><div class="${TOKENS.PREFIX}-box"><div class="${TOKENS.PREFIX}-art">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 508 285.75" font-family="sans-serif">
+    <path id="bar" d="M60 100 V130" fill="none" stroke="#123" stroke-width="80"/>
+    <text id="f0" x="86" y="119" font-size="12">Hi</text>
+  </svg></div></div></body></html>`);
+  await p.addScriptTag({ content: FIT });
+  const got = await p.evaluate(() => {
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    const before = window.svgEndsBefore(document.getElementById('bar'), document.getElementById('f0').getBoundingClientRect());
+    return { before, room: window.svgFitRoom.f0.width };
+  });
+  await p.close();
+  assert.equal(got.before, false, 'the stroke reaches past the start of the line');
+  assert.ok(got.room < 30, `the line has ${got.room.toFixed(1)} units of room, past the bar's end at 100`);
+});
