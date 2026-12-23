@@ -14,10 +14,9 @@ while Claude Code is open.
 | **Weekly owner session** | **Tuesdays 09:15** | `weekly-owner-session` | **every week - this is his gate** |
 | Competitor review | 1st of the month, 10:00 | `monthly-competitor-review` | monthly |
 | Quality / refactor review | 15th of the month, 10:00 | `monthly-quality-review` | monthly |
-| What's new draft | Mondays and Thursdays 08:30 | `whats-new-twice-weekly` | a pull request to review, when something big landed |
 
-The six Claude Code routines remain. He attends the owner session, and while the What's new style settles he also reviews the
-draft it opens. That is the shape to keep.
+These five Claude Code routines remain. The owner session is the one he attends. That is the shape
+to keep. The What's new update is no longer one of them (see "Every few days" below).
 
 ## Product information after dashboard retirement
 
@@ -42,15 +41,7 @@ finding he does not paste is not lost: the next run measures again, and what sti
 back on its own. Agents write new files readily and almost never delete them, so a routine that
 files nothing is the only kind that cannot pile up.
 
-**The one exception, written here so it cannot widen quietly:**
-
-- The What's new draft writes one new note under `docs/whats-new/`, in its own worktree on a
-  branch, and opens a pull request for the owner. It never queues it, never enables auto-merge and
-  never runs `/queue-merge`: he reviews and lands it (owner, 2026-10-02). It is an exception
-  because the public `/whats-new` page only stays alive if a note appears about twice a week. It
-  may not write anything outside `docs/whats-new/`.
-
-No other routine writes anything.
+No routine writes anything.
 
 **Silence is the default on a daily.** A routine that speaks every morning is a routine that gets
 skimmed and then ignored. The morning brief says nothing on a clean night, and that is not a bug to
@@ -224,16 +215,14 @@ worth a branch says so and prints no prompt. It is deliberately not merged with 
 review, though both are monthly and both produce ranked findings: two reviews in one prompt get
 read as one, then neither.
 
-## Twice weekly - the What's new draft
+## Every few days - the What's new update
 
-`whats-new-twice-weekly`, Mondays and Thursdays 08:30. `npm run whats-new:draft` gathers what
-landed since the newest note and what the CLI and Bridge changelogs say; the run writes a short
-note by `docs/whats-new/README.md`, passes `npm run check:whats-new`, and opens a pull request, or
-says "nothing big landed" and writes nothing. Review-first while the style settles: the owner reads
-every note before it lands, and lands it like any branch, with `/queue-merge` from the worktree
-the run left behind (the required `Reviewed` check waits for the status `/queue-merge` posts, so a
-merge button on GitHub does not get it into the queue). Once he says the style is settled the routine may queue its own pull
-request, and this section and the exception above change in the same commit.
+Not a scheduled task on a machine: it is written as part of the ongoing work, after bigger changes
+and every few days (owner, 2026-12-23). `npm run whats-new:draft` gathers what landed since the newest note and
+what the CLI and Bridge changelogs say; the writer follows `docs/whats-new/README.md` and passes
+`npm run check:whats-new`. When nothing big landed, nothing is written. The note lands through the
+merge queue like any branch and is published without a review first. The scheduled task that drafted
+it twice a week, `whats-new-twice-weekly`, is paused.
 
 ## What the table used to claim
 

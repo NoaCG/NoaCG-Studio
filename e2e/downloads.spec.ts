@@ -406,7 +406,7 @@ test('the top bar is the landing top bar, with Tools as the current page', async
   await page.goto('/tools');
   await expect(page).toHaveTitle('NoaCG Bridge for CasparCG, Companion module and CLI - NoaCG Studio');
   const nav = page.locator('header.top nav');
-  await expect(nav.locator('a')).toHaveText(["What's new", 'Docs', 'Tools']);
+  await expect(nav.locator('a')).toHaveText(["What's new", 'Docs', 'Status', 'Tools']);
   await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute('href', '/tools');
 });
 
@@ -421,15 +421,15 @@ test('the old Downloads address still opens the page, at the card it names', asy
   await expect(page).toHaveURL(/\/tools$/);
 });
 
-// THE BAR ON A PHONE (owner, 2026-12-03): all three links stay, on a row under the logo, and
+// THE BAR ON A PHONE (owner, 2026-12-03): every link stays, on a row under the logo, and
 // Start creating stays beside the logo. Nothing hidden, nothing past the screen's edge.
 for (const width of [320, 390]) {
-  test(`at ${width}px the bar keeps all three links and the button on screen`, async ({ page }) => {
+  test(`at ${width}px the bar keeps every link and the button on screen`, async ({ page }) => {
     await fakeChannels(page, 'down');
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/tools');
     const links = page.locator('header.top nav a');
-    await expect(links).toHaveText(["What's new", 'Docs', 'Tools']);
+    await expect(links).toHaveText(["What's new", 'Docs', 'Status', 'Tools']);
     for (const a of [...(await links.all()), page.locator('header.top a.btn-amber')]) {
       await expect(a).toBeInViewport({ ratio: 1 });
     }
@@ -438,6 +438,7 @@ for (const width of [320, 390]) {
     const tools = await page.locator('header.top nav a.prominent').boundingBox();
     expect(Math.abs(button!.y + button!.height / 2 - (logo!.y + logo!.height / 2))).toBeLessThan(12);
     expect(tools!.y).toBeGreaterThan(logo!.y + logo!.height);
+    expect(tools!.x + tools!.width, "the row ends inside the page's margin").toBeLessThanOrEqual(button!.x + button!.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 }

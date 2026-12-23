@@ -10,18 +10,21 @@
 // The only thing that changes between pages is which link is marked as the current one, and the
 // page's name beside "NoaCG Studio" in the footer.
 //
-// THREE PAGES, NO SECTION LINKS (owner, 2026-12-03). The bar used to carry the landing's sections
-// (Create, Play or export, OGraf) too; the landing is short enough to scroll, and what visitors
-// come back for is What's new, the Docs and the Tools page, so those three are the whole bar.
-// Tools, the page with the things you install (NoaCG Bridge, the Companion module, the CLI, the
-// Template Library), is `prominent`: drawn as an outlined button. All three stay on a phone, on a
-// row of their own under the logo (src/site-chrome.css). The page was called Downloads until
+// FOUR LINKS, NO SECTION LINKS (owner, 2026-12-03 and 2026-12-23). The bar used to carry the
+// landing's sections (Create, Play or export, OGraf) too; the landing is short enough to scroll,
+// and what visitors come back for is What's new, the Docs, the status page (so anyone can check
+// whether NoaCG is working; docs/STATUS_PAGE.md) and the Tools page. Those four are the whole bar.
+// Status is on another host, so it opens in a new tab as the footer's Source does. Tools, the page
+// with the things you install (NoaCG Bridge, the Companion module, the CLI, the Template Library),
+// is `prominent`: drawn as an outlined button. All four stay on a phone, on a row of their own
+// under the logo (src/site-chrome.css). The page was called Downloads until
 // then; /downloads redirects to /tools (vercel.json).
 
 /** The top bar's links, left to right. The Start creating button follows them. */
 export const SITE_NAV = [
   { label: "What's new", href: '/whats-new' },
   { label: 'Docs', href: '/docs' },
+  { label: 'Status', href: 'https://status.noacg.studio', external: true },
   { label: 'Tools', href: '/tools', prominent: true },
 ];
 
@@ -70,13 +73,14 @@ export function pagePath(path) {
 }
 
 const current = (href, here) => (href === here ? ' aria-current="page"' : '');
+const newTab = (link) => (link.external ? ' target="_blank" rel="noopener noreferrer"' : '');
 
 /** The top bar's <nav> for the page at `path`, indented to sit inside the header. */
 export function renderSiteNav(path) {
   const here = pagePath(path);
   const links = SITE_NAV.map((link) => {
     const cls = link.prominent ? ' class="prominent"' : '';
-    return `        <a${cls} href="${link.href}"${current(link.href, here)}>${link.label}</a>`;
+    return `        <a${cls} href="${link.href}"${current(link.href, here)}${newTab(link)}>${link.label}</a>`;
   });
   return ['<nav>', ...links, '      </nav>'].join('\n');
 }
@@ -103,8 +107,7 @@ export function renderSiteFooter(path) {
   const page = SITE_PAGES[here];
   if (!page) throw new Error(`site-nav: ${path} carries the site footer but is not in SITE_PAGES`);
   const links = SITE_FOOTER.map((link) => {
-    const ext = link.external ? ' target="_blank" rel="noopener noreferrer"' : '';
-    return `        <a href="${link.href}"${current(link.href, here)}${ext}>${link.label}</a> &middot;`;
+    return `        <a href="${link.href}"${current(link.href, here)}${newTab(link)}>${link.label}</a> &middot;`;
   });
   return [
     '<footer class="site">',
