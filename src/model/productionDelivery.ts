@@ -262,6 +262,15 @@ export function nextUpdatedAt(stored: unknown, now: string): string {
   return Number.isFinite(before) && before >= at ? new Date(before + 1).toISOString() : new Date(at).toISOString();
 }
 
+/** What a request asks for that only a new production can take, as the refusal; null when nothing.
+ *  The add's database function writes only the pool, the cues and the stamp: a folder or pin over a
+ *  production someone already runs is theirs to make, in the studio. */
+export function refusedOnExisting(request: ProductionRequest): string | null {
+  return hasHandover(request)
+    ? `"${request.name.trim()}" is an existing production, and folders and pins come with a new production. Name a new production, or make the folders and pins in the studio.`
+    : null;
+}
+
 /**
  * The pool entries and cues that add a delivery's graphics to an EXISTING production, under the
  * studio's own add rules (model/shows.ts `addGraphicToShow`): a pool name free against every name the
@@ -283,11 +292,8 @@ export function addedToProduction(input: {
   mintId: () => string;
 }): ProductionAddition {
   const { show, request, graphics, mintId } = input;
-  // The add's database function writes only the pool, the cues and the stamp: a folder or pin over
-  // a production someone already runs is theirs to make, in the studio.
-  if (hasHandover(request)) {
-    return { ok: false, reason: `"${request.name.trim()}" is an existing production, and folders and pins come with a new production. Name a new production, or make the folders and pins in the studio.` };
-  }
+  const onlyNew = refusedOnExisting(request);
+  if (onlyNew) return { ok: false, reason: onlyNew };
   const pool = Array.isArray(show.graphics) ? show.graphics : [];
   const rows = Array.isArray(show.cues) ? show.cues : [];
   // Every pool entry holds the layer the studio airs it on (model/shows.ts `graphicLayer`): its

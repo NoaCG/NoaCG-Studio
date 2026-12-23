@@ -285,6 +285,48 @@ export function saveGraphicSet(
   return postAsAgent(origin, key, 'graphic-sets', { graphics: docs, ...(production ? { production } : {}), ...(brief ? { brief } : {}) }, operationId);
 }
 
+/** What is there already, or not, for one graphic of a planned save (src/model/deliveryPlan.ts). */
+export interface PlannedAction {
+  name: string;
+  action: 'add' | 'update' | 'keep' | 'ask' | 'blocked';
+  graphicId?: string;
+  url?: string;
+  same?: boolean;
+  poolName: string;
+  layer?: number;
+  reason?: string;
+}
+
+/** What a save with a production would do (api/_lib/me/deliveryPlan.ts). Nothing is written by asking. */
+export interface DeliveryPlan {
+  production: { id?: string; url?: string; name: string; isNew: boolean; team?: true; published?: true };
+  graphics: PlannedAction[];
+  cues: Array<{ graphic: string; label: string }>;
+  cuesLeftOut: number;
+  position?: { place: 'last' | 'first'; beside: string | null };
+  folders: NonNullable<ProductionRequest['folders']>;
+  pins: NonNullable<ProductionRequest['pins']>;
+  /** Asked for, but only a new production can take them: the save is refused while they are there. */
+  onlyForNew?: string[];
+  refused?: string;
+}
+
+/** Ask what a save with a production would do. Null from a deployment too old to say. */
+export async function planDelivery(
+  origin: string,
+  key: string,
+  graphics: Array<{ name: string; type: string; item?: string }>,
+  production: ProductionRequest,
+  repeat?: 'update' | 'add',
+): Promise<DeliveryPlan | null> {
+  try {
+    return await postAsAgent(origin, key, 'delivery-plan', { graphics, production, ...(repeat ? { repeat } : {}) });
+  } catch (e) {
+    if (isRefusal(e) && e.failure.status === 404) return null;
+    throw e;
+  }
+}
+
 /** What the replace door answers (api/_lib/me/graphicReplace.ts). */
 export interface ReplaceResult {
   operationId: string;

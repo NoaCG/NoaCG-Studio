@@ -22,9 +22,10 @@
 // key is minted through a one-time code), `graphics` is the save door a key opens,
 // `graphic-sets` the same for several graphics as one idempotent operation (§10),
 // `graphic-replace` a new version of one library graphic (§12),
+// `delivery-plan` what a save with a production would do, writing nothing (§13),
 // `packages` its whole-package sibling (a package waits on Home for Install), `deliveries` reads
 // back what a key delivered and settles a package on Install (docs/AGENT_SAVE.md §9), and
-// `community-packs` sends a pack for review to Community packs when the user asks - all seven
+// `community-packs` sends a pack for review to Community packs when the user asks - all of these
 // resolve a principal through api/_lib/principal.ts and refuse an anonymous caller. They live
 // here because they are things a visitor does ABOUT THEMSELVES, and because this catch-all is
 // where they cost no function slot.
@@ -48,6 +49,7 @@ import communityPacks from '../_lib/me/communityPacks.js';
 import deliveries from '../_lib/me/deliveries.js';
 import graphicSets from '../_lib/me/graphicSets.js';
 import graphicReplace from '../_lib/me/graphicReplace.js';
+import deliveryPlan from '../_lib/me/deliveryPlan.js';
 import mcp, { MCP_PATH, PROTECTED_RESOURCE_PATH, protectedResource } from '../_lib/me/mcp.js';
 import connectors from '../_lib/me/connectors.js';
 import profile from '../_lib/me/profile.js';
@@ -66,6 +68,7 @@ const ROUTES: Record<string, Handler> = {
   deliveries,
   'graphic-sets': graphicSets,
   'graphic-replace': graphicReplace,
+  'delivery-plan': deliveryPlan,
   mcp,
   'oauth-protected-resource': protectedResource,
   connectors,

@@ -121,12 +121,16 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  favourite copies one into a new folder to adapt and save as new.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
+                       [--plan] [--update | --again]
                        [--player obs|vmix|browser|casparcg]]
                                  Validate, then put the graphics in your NoaCG library in one
                                  delivery; the same command again resumes it, never a second copy.
                                  --production also makes a production of them, ready to open,
                                  and says how to take it to air in --player. --rundown as for pack:
                                  folders and pins come with a new production.
+                                 --plan says what the save would do there, and saves nothing.
+                                 A graphic saved into it before is never added twice unasked:
+                                 --update brings it to this version, --again adds it as new.
                                  --brief-file: what the user asked for, kept for review only when
                                  whoami says the account allows it.
   status <id>                    What a save or pack --save delivered, and whether it is there now.

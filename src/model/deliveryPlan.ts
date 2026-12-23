@@ -1,0 +1,213 @@
+// WHAT A DELIVERY WOULD DO, SAID BEFORE IT IS DONE (docs/AGENT_SAVE.md §13): the summary behind
+// `noacg save a b --production <name> --plan`. It names the production, whether it is new, where the
+// cues go, each graphic's layer, and which of the graphics are in that production already from an
+// earlier delivery - so nobody finds a second copy after the fact.
+//
+// It is the delivery's own code asked without writing: an existing production is planned with
+// `addedToProduction`, a new one with `deliveredProduction` (./productionDelivery.ts), so the plan
+// and the save cannot disagree about a layer, a name or a refusal.
+//
+// A GRAPHIC THAT IS THERE ALREADY is one whose library record an earlier delivery wrote and this
+// production pools: the same item identity (the same design), or the same name with another design (a
+// changed one). What then happens is the person's choice, `repeat`:
+//   - 'update': the same design stays as it is, a changed one replaces the design in place (every
+//     cue keeps its values, layer and place), and a graphic that is not there is added;
+//   - 'add': every graphic is added as new, as the first time;
+//   - not said: the plan answers `ask` and the save does nothing until it is.
+// A design somebody edited in the studio since the delivery is never replaced by 'update': it is
+// theirs now, and the plan names it (`blocked`).
+//
+// PURE: no storage, no clock, no ids of its own that anyone keeps.
+
+import type { SpxTemplate, TemplateType } from './types';
+import type { HandoverFolder, HandoverPin } from './productionHandover.js';
+import { addedToProduction, deliveredProduction, refusedOnExisting, type ExistingProduction, type ProductionRequest } from './productionDelivery.js';
+
+export type Repeat = 'update' | 'add';
+
+/** A graphic about to be delivered: no code, only what the plan reads. */
+export interface PlannedGraphic {
+  name: string;
+  type: TemplateType;
+  /** Its item identity (graphicDoc.ts `GraphicOrigin.item`). */
+  item?: string;
+}
+
+/** A library record a pool entry of the production links to, as much of it as the plan reads. */
+export interface PooledRecord {
+  id: string;
+  name: string;
+  type: string;
+  /** Null for a record made in the studio itself: never a delivery's. */
+  origin: { tool: string; item?: string } | null;
+  /** Its design was changed in the studio since the delivery that wrote it. */
+  edited: boolean;
+}
+
+/** What would happen to one graphic. */
+export interface PlannedAction {
+  name: string;
+  /** `add`: new in this production. `update`: the design of `graphicId` is replaced in place.
+   *  `keep`: the same design is there already, nothing to do. `ask`: it is there already and
+   *  `repeat` was not given. `blocked`: an update that may not be made, `reason` says why. */
+  action: 'add' | 'update' | 'keep' | 'ask' | 'blocked';
+  /** The library graphic that is there already. */
+  graphicId?: string;
+  /** That graphic's design is the one being delivered. */
+  same?: boolean;
+  /** Its name in the production, and its layer. */
+  poolName: string;
+  layer?: number;
+  reason?: string;
+}
+
+export interface DeliveryPlan {
+  graphics: PlannedAction[];
+  /** Cues the save would put in, in order. */
+  cues: Array<{ graphic: string; label: string }>;
+  /** Rundown rows left out because their graphic is there already and keeps its own cues. */
+  cuesLeftOut: number;
+  /** Where the new cues go in an existing production: next to which cue (null: it has none). */
+  position?: { place: 'last' | 'first'; beside: string | null };
+  /** The folders and pins asked for, as the save would make them. */
+  folders: HandoverFolder[];
+  pins: HandoverPin[];
+  /** What was asked for that only a new production can take, so the save is refused with it: the
+   *  person makes these in the studio, or the save is sent without them. */
+  onlyForNew?: Array<'folders' | 'pins'>;
+  /** Why the save would be refused. Nothing would be written. */
+  refused?: string;
+}
+
+/** Whether this pooled record is an earlier delivery of `g`: the same design, or its name. */
+export const deliveredBefore = (record: Pick<PooledRecord, 'name' | 'origin'>, g: PlannedGraphic): boolean =>
+  record.origin !== null && ((!!g.item && record.origin.item === g.item) || record.name === g.name);
+
+/** The pool as the plan reads it: names, layers and the library link. */
+type PlannedShow = ExistingProduction & { graphics?: ReadonlyArray<{ name?: unknown; layer?: unknown; graphicId?: unknown }> };
+
+/** The library ids a production's pool links to: the records the caller looks up for the plan. */
+export function pooledGraphicIds(show: PlannedShow): string[] {
+  const pool = Array.isArray(show.graphics) ? show.graphics : [];
+  return [...new Set(pool.flatMap((g) => (typeof g?.graphicId === 'string' ? [g.graphicId] : [])))];
+}
+
+const list = (names: string[]) => names.map((n) => `"${n}"`).join(', ');
+
+/**
+ * Plan a delivery of `graphics` into `show`, or into a new production when it is null. `records` are
+ * the caller's own live library records the pool links to. `team` is a team production, whose copies
+ * a new version does not reach (the studio offers its own Update there).
+ */
+export function planDelivery(input: {
+  show: PlannedShow | null;
+  team?: boolean;
+  request: ProductionRequest;
+  graphics: PlannedGraphic[];
+  records: PooledRecord[];
+  repeat?: Repeat;
+}): DeliveryPlan {
+  const { show, request, graphics, repeat } = input;
+  const pool = Array.isArray(show?.graphics) ? show!.graphics : [];
+  const actions: PlannedAction[] = graphics.map((g) => {
+    if (!show || repeat === 'add') return { name: g.name, action: 'add', poolName: g.name };
+    const there = pool.flatMap((entry) => {
+      const record = input.records.find((r) => r.id === entry?.graphicId && deliveredBefore(r, g));
+      return record ? [{ entry, record }] : [];
+    });
+    if (!there.length) return { name: g.name, action: 'add', poolName: g.name };
+    const match = there.find(({ record }) => !!g.item && record.origin?.item === g.item) ?? there[0];
+    const same = !!g.item && match.record.origin?.item === g.item;
+    const found = {
+      name: g.name,
+      graphicId: match.record.id,
+      same,
+      poolName: typeof match.entry.name === 'string' ? match.entry.name : match.record.name,
+      ...(typeof match.entry.layer === 'number' ? { layer: match.entry.layer } : {}),
+    };
+    if (repeat === undefined) return { ...found, action: 'ask' };
+    if (same) return { ...found, action: 'keep' };
+    const others = new Set(there.map(({ record }) => record.id));
+    const reason = others.size > 1
+      ? `${others.size} graphics named "${g.name}" are in this production from earlier deliveries, so it is not clear which one to update.`
+      : input.team
+        ? 'This is a team production: open it in the studio and use its Update there.'
+        : match.record.edited
+          ? `"${match.record.name}" was edited in the studio since it was delivered, and updating it would lose that work.`
+          : match.record.type !== g.type
+            ? `"${match.record.name}" is another type of graphic (${match.record.type}).`
+            : null;
+    return reason ? { ...found, action: 'blocked', reason } : { ...found, action: 'update' };
+  });
+
+  // Only what is new goes through the add rules: the rest is there, with its own layer and cues. While
+  // a choice is still open, the plan shows the graphics nothing has to be asked about.
+  const isNew = actions.map((a) => a.action === 'add');
+  const adding = graphics.filter((_, i) => isNew[i]);
+  const names = new Set(adding.map((g) => g.name));
+  const cues = (request.cues ?? []).filter((c) => names.has(c.graphic));
+  const plan: DeliveryPlan = {
+    graphics: actions,
+    cues: [],
+    cuesLeftOut: (request.cues ?? []).length - cues.length,
+    folders: request.folders ?? [],
+    pins: request.pins ?? [],
+  };
+  if (show) {
+    const onlyForNew = [...(request.folders?.length ? ['folders' as const] : []), ...(request.pins?.length ? ['pins' as const] : [])];
+    if (onlyForNew.length) plan.onlyForNew = onlyForNew;
+  }
+  const asked = actions.filter((a) => a.action === 'ask');
+  const blocked = actions.filter((a) => a.action === 'blocked');
+  if (asked.length) {
+    plan.refused = `${list(asked.map((a) => a.name))} ${asked.length === 1 ? 'is' : 'are'} in this production already from an earlier delivery${asked.every((a) => a.same) ? ', with the same design' : ''}. Say whether to update what is there or to add ${asked.length === 1 ? 'it' : 'them'} again as new.`;
+  } else if (blocked.length) {
+    plan.refused = blocked.map((a) => a.reason).join(' ');
+  }
+  if (!adding.length) {
+    const onlyNew = show ? refusedOnExisting(request) : null;
+    if (onlyNew) plan.refused = [plan.refused, onlyNew].filter(Boolean).join(' ');
+    return plan;
+  }
+
+  // Ids nobody keeps: the save mints its own.
+  let n = 0;
+  const mintId = () => `plan-${++n}`;
+  const at = '1970-01-01T00:00:00.000Z';
+  const delivering = adding.map((g) => ({
+    id: g.name,
+    name: g.name,
+    template: { name: g.name, type: g.type, fields: [] } as unknown as SpxTemplate,
+  }));
+  const layers = request.layers?.filter((_, i) => isNew[i]);
+  const { cues: _cues, layers: _layers, ...rest } = request;
+  const partial: ProductionRequest = { ...rest, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}) };
+  const labelsOf = (entries: Array<{ id: string; graphicId: string }>, rows: Array<{ sourceId: string; label: string }>) =>
+    rows.map((c) => ({ graphic: entries.find((e) => e.id === c.sourceId)!.graphicId, label: c.label }));
+
+  if (!show) {
+    const made = deliveredProduction({ id: 'plan', at, request: partial, graphics: delivering, mintId });
+    plan.cues = labelsOf(made.graphics, made.cues);
+    place(actions, made.graphics);
+    return plan;
+  }
+  const added = addedToProduction({ show, at, request: partial, graphics: delivering, mintId });
+  if (!added.ok) {
+    plan.refused = [plan.refused, added.reason].filter(Boolean).join(' ');
+    return plan;
+  }
+  plan.cues = labelsOf(added.graphics, added.cues);
+  place(actions, added.graphics);
+  const rows = Array.isArray(show.cues) ? show.cues : [];
+  const beside = added.first ? rows[0] : rows[rows.length - 1];
+  plan.position = { place: added.first ? 'first' : 'last', beside: beside ? (typeof beside.label === 'string' ? beside.label : '') : null };
+  return plan;
+}
+
+/** The name and layer each added graphic takes in the production (`graphicId` is its own name). */
+function place(actions: PlannedAction[], entries: Array<{ graphicId: string; name: string; layer: number }>): void {
+  for (const a of actions) {
+    const entry = a.action === 'add' ? entries.find((e) => e.graphicId === a.name) : undefined;
+    if (entry) Object.assign(a, { poolName: entry.name, layer: entry.layer });
+  }
+}

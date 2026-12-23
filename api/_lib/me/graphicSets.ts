@@ -58,7 +58,7 @@ import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../
 import { agentAccessConfigured, MAX_BRIEF_CHARS, NotTeamMember, ProductionMissing, ProductionMoved, SetDoorUnavailable, supabaseAgentAccessStore, TeamRecordUnwritable, type AgentAccessStore, type StoredProduction, type StoredTeamProduction } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { graphicSaveShape } from './graphicShape.js';
-import { libraryRecord, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
+import { libraryRecord, stampedOrigin, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
 import { accountFor } from './deliveries.js';
 import { buildReceipt, graphicLink, isUuid, productionLink, type DeliveryReceipt } from './deliveryReceipt.js';
 import { productionRequestShape } from './packageShape.js';
@@ -117,8 +117,44 @@ const refusedSet = (reason: string): Response => apiError('invalid', `${reason} 
 /** How many times an add reads the production again when a device saved it in between. */
 const ADD_ATTEMPTS = 3;
 
-const NO_PRODUCTION_SCOPE = 'This key may save graphics to the library but not make productions. Nothing was saved. Run `noacg login` again and allow productions, or save without a production to put the graphics in the library only.';
-const NO_EDIT_SCOPE = 'This key may not add graphics to an existing production. Nothing was saved. Run `noacg login` again and allow adding to productions, or name a new production to make one.';
+const productionGone = (): Response =>
+  apiError('invalid', 'That production is no longer one you can add to: it was deleted, moved to a team, or you left its team since. Nothing was saved.', 400);
+
+export const NO_PRODUCTION_SCOPE = 'This key may save graphics to the library but not make productions. Nothing was saved. Run `noacg login` again and allow productions, or save without a production to put the graphics in the library only.';
+export const NO_EDIT_SCOPE = 'This key may not add graphics to an existing production. Nothing was saved. Run `noacg login` again and allow adding to productions, or name a new production to make one.';
+
+/**
+ * The production a request names among the caller's: one of their own, a team's they are in, or
+ * neither, which makes a new one. A name several share, an id that is nobody's or not theirs, and
+ * `first` with nothing to place cues in are refused with nothing written.
+ */
+export async function findDestination(
+  store: AgentAccessStore,
+  userId: string,
+  request: ProductionRequest,
+): Promise<{ personal: StoredProduction | null; team: StoredTeamProduction | null } | { refused: Response }> {
+  const name = request.name;
+  const found = await store.findProductions(userId, name);
+  const all = [...found.personal.map((p) => p.id), ...found.team.map((t) => t.id)];
+  if (all.length > 1) {
+    return { refused: apiError('duplicate', `${all.length} of your productions are named "${name}" (${all.join(', ')}). Name the one to add to by its id. Nothing was saved.`, 400) };
+  }
+  // An outsider's team id reads as in the studio, which neither lists nor opens it: no production.
+  const unknownId = () => ({ refused: apiError('invalid', `No production of yours has the id ${name.trim()}. Nothing was saved.`, 400) });
+  const teamMatch = found.team[0];
+  if (teamMatch) {
+    if (!teamMatch.member) return unknownId();
+    const team = await store.readTeamProduction(userId, teamMatch.id);
+    if (!team) return { refused: productionGone() };
+    return { personal: null, team };
+  }
+  const personal = found.personal[0] ?? null;
+  if (!personal && isUuid(name.trim().toLowerCase())) return unknownId();
+  if (!personal && request.first) {
+    return { refused: refusedSet(`\`first\` places cues in an existing production, and no production of yours is named "${name}".`) };
+  }
+  return { personal, team: null };
+}
 
 export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: Request): Promise<Response> } {
   const configured = deps.configured ?? agentAccessConfigured;
@@ -193,6 +229,8 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         const store = storeOf();
         const keyId = principal.keyId ?? null;
         const hash = payloadHash(docs, request);
+        // After the hash, so an operation journaled before the stamp existed still replays.
+        for (const doc of docs) doc.origin = stampedOrigin(doc);
         const set = { userId: principal.userId, keyId, operationId, payloadHash: hash, docs };
 
         // Which production, and how: an operation that already delivered says so itself (replayed
@@ -205,29 +243,10 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
           if (prior.length) {
             replayAdd = prior.some((d) => d.productionAdded);
           } else {
-            const found = await store.findProductions(principal.userId, request.name);
-            const all = [...found.personal.map((p) => p.id), ...found.team.map((t) => t.id)];
-            if (all.length > 1) {
-              return apiError('duplicate', `${all.length} of your productions are named "${request.name}" (${all.join(', ')}). Name the one to add to by its id. Nothing was saved.`, 400);
-            }
-            const teamMatch = found.team[0];
-            if (teamMatch && !teamMatch.member) {
-              // As in the studio, which neither lists nor opens it: to an outsider it is no production.
-              return apiError('invalid', `No production of yours has the id ${request.name.trim()}. Nothing was saved.`, 400);
-            }
-            if (teamMatch) {
-              if (!permits(principal, 'productions:edit')) return apiError('forbidden', NO_EDIT_SCOPE, 403);
-              team = await store.readTeamProduction(principal.userId, teamMatch.id);
-              if (!team) throw new ProductionMissing('gone since it was found');
-              target = team;
-            }
-            target ??= found.personal[0] ?? null;
-            if (!target && isUuid(request.name.trim().toLowerCase())) {
-              return apiError('invalid', `No production of yours has the id ${request.name.trim()}. Nothing was saved.`, 400);
-            }
-            if (!target && request.first) {
-              return refusedSet(`\`first\` places cues in an existing production, and no production of yours is named "${request.name}".`);
-            }
+            const found = await findDestination(store, principal.userId, request);
+            if ('refused' in found) return found.refused;
+            team = found.team;
+            target = team ?? found.personal;
           }
         }
         const adding = replayAdd || target !== null;
@@ -331,7 +350,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         // The code is here before its migration: answer as a deployment without the door, which a
         // CLI saving one graphic meets by using the single save door instead.
         if (e instanceof ProductionMissing) {
-          return apiError('invalid', 'That production is no longer one you can add to: it was deleted, moved to a team, or you left its team since. Nothing was saved.', 400);
+          return productionGone();
         }
         if (e instanceof NotTeamMember) {
           return apiError('forbidden', 'That team production is not yours to add to: you are not in its team, or your account may not save there. Nothing was saved.', 403);

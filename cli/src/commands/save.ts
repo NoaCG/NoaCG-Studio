@@ -31,6 +31,13 @@
 // published. Nothing is published or played by it. It needs the key's "new versions" line
 // (`graphics:update`). A deployment without the door refuses it: never saved as a copy instead.
 //
+// BEFORE IT SAVES, AND SAVING AGAIN (docs/AGENT_SAVE.md §13): `--plan` says what a save with a
+// production would do and saves nothing. A graphic an earlier delivery already put in that production
+// is never added a second time unasked: the save stops and says so, and the person chooses. `--update`
+// brings what is there to this version (the same design is left alone, a new graphic is added), and
+// `--again` adds a second copy as new. A double press or a lost answer needs neither: it resumes the
+// operation, as before.
+//
 // Every library record carries its ITEM IDENTITY (`origin.item`, the graphic's source digest), the
 // same one `noacg pack` writes on the graphic's package entry, so installing a package of a graphic
 // a save already delivered pools that record instead of saving it twice.
@@ -43,11 +50,11 @@ import path from 'node:path';
 import { BridgeClient, type BridgeValidation } from '../bridgeClient.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { explainFailure, isRefusal, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type ProductionRequest } from '../auth.js';
+import { explainFailure, isRefusal, planDelivery, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type DeliveryPlan, type ProductionRequest } from '../auth.js';
 import { sourceDigest } from '../digest.js';
 import { cuesFromSheet, readDeliveryRundown, type RundownSheet } from '../rundown.js';
 import { handoverProblem } from '../handover.js';
-import { forgetOperation, operationFor, setFingerprint } from '../operations.js';
+import { forgetOperation, knownOperation, operationFor, setFingerprint } from '../operations.js';
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
 import { readPackageInput } from '../workspace.js';
 import { describeValidation } from './validate.js';
@@ -92,7 +99,13 @@ export interface SaveOutcome {
   error?: string;
   /** For an agent reading `--json`: which of the documented refusals this was. `unverified`: no
    *  answer came and a readback did not find it - run the same command again, it resumes. */
-  reason?: 'not-logged-in' | 'invalid' | 'bad-rundown' | 'refused' | 'not-a-noacg-package' | 'unverified' | 'too-large' | 'conflict' | 'deleted' | 'no-production' | 'no-replace';
+  reason?: 'not-logged-in' | 'invalid' | 'bad-rundown' | 'refused' | 'not-a-noacg-package' | 'unverified' | 'too-large' | 'conflict' | 'deleted' | 'no-production' | 'no-replace' | 'no-plan' | 'already-there';
+  /** With `--plan`, or when the save stopped because of what is there already: what it would do. */
+  plan?: DeliveryPlan;
+  /** With `--update`: the graphics already in the production that got this version, and the ones that
+   *  were this version and were left as they are. `graphics` are then the added ones. */
+  updated?: Array<SavedGraphic & { dropped: string[] }>;
+  kept?: SavedGraphic[];
   /** With `--replace`: the graphic got a new version (`id` is the graphic's own), and these are the
    *  account's productions whose copies now hold it. */
   replaced?: { productions: Array<{ id: string; name: string; url: string }>; dropped: string[] };
@@ -115,6 +128,11 @@ export interface SaveOptions {
   player?: Player;
   /** Save the one graphic as a new version of this library graphic, instead of a new copy. */
   replace?: string;
+  /** Say what the save would do to the production, and save nothing. */
+  plan?: boolean;
+  /** For graphics an earlier delivery put in the production: 'update' brings them to this version,
+   *  'add' saves them again as new. Unsaid, a save that meets one stops and says so. */
+  repeat?: 'update' | 'add';
   /** What the user asked the agent for, sent with a new delivery only (#3436). The deployment keeps
    *  it for review when the account allows it and drops it otherwise; a new version keeps none. */
   brief?: string;
@@ -128,8 +146,8 @@ export function notLoggedIn(origin: string): string {
 /** The usage problem with these arguments, or null - checked before any browser starts. */
 export function saveArgsProblem(
   inputs: string[],
-  opts: Pick<SaveOptions, 'name' | 'production' | 'replace' | 'folder' | 'brief'>,
-  names = { name: '--name', production: '--production', layer: '--layer', replace: '--replace', folder: '--folder', brief: '--brief-file' },
+  opts: Pick<SaveOptions, 'name' | 'production' | 'replace' | 'folder' | 'brief' | 'plan' | 'repeat'>,
+  names = { name: '--name', production: '--production', layer: '--layer', replace: '--replace', folder: '--folder', brief: '--brief-file', plan: '--plan', update: '--update', again: '--again' },
 ): string | null {
   if (!inputs.length) return 'save needs a package directory or .zip.';
   if (opts.replace !== undefined) {
@@ -139,7 +157,10 @@ export function saveArgsProblem(
     if (opts.production) return `${replace} updates the productions that already use the graphic; it does not take ${names.production}.`;
     if (opts.name || opts.folder) return `${replace} keeps the graphic's name and folder in the library; leave out ${names.name} and ${names.folder}.`;
     if (opts.brief) return `${replace} saves a new version, which keeps no brief; leave out ${names.brief}.`;
+    if (opts.repeat || opts.plan) return `${replace} updates one graphic by its id; leave out ${opts.plan ? names.plan : opts.repeat === 'update' ? names.update : names.again}.`;
   }
+  if (!opts.production && opts.plan) return `${names.plan} says what a save would do to a production: add ${names.production}.`;
+  if (!opts.production && opts.repeat === 'update') return `${names.update} updates the graphics already in a production: add ${names.production}. To update one graphic in the library, use ${names.replace}.`;
   if (inputs.length > MAX_SET_GRAPHICS) return `save takes at most ${MAX_SET_GRAPHICS} graphics in one delivery; save the rest in another.`;
   if (opts.name && inputs.length > 1) return `${names.name} names one graphic; with several, each keeps the name its definition gives it.`;
   const production = opts.production;
@@ -160,7 +181,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   const found = await resolveKey(origin);
   if (!found) return { ok: false, reason: 'not-logged-in', error: notLoggedIn(origin) };
 
-  const prepared: Array<{ input: string; name: string; doc: Record<string, unknown>; validation: BridgeValidation }> = [];
+  const prepared: Array<Prepared & { type: string; item: string; validation: BridgeValidation }> = [];
   const failures: NonNullable<SaveOutcome['failures']> = [];
   for (const input of inputs) {
     const { bytes, fileName } = await readPackageInput(input);
@@ -183,7 +204,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     }
     const origin = { tool: 'noacg-cli', version: cliVersion(), item: itemIdentity(template) };
     const doc = await bridge.graphicDoc(template, { name, ...(opts.folder ? { folder: opts.folder } : {}), origin });
-    prepared.push({ input, name, doc, validation });
+    prepared.push({ input, name, doc, type: template.type, item: origin.item, validation });
   }
   const single = inputs.length === 1 ? failures[0]?.validation : undefined;
   if (failures.length) {
@@ -206,6 +227,87 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     const handover = handoverProblem(opts.production, opts.production.cues, names);
     if (handover) return { ok: false, reason: 'invalid', error: `Not saved - ${handover}`, ...reports };
   }
+  const session: Session = { origin, key: found.key, log };
+  if (!opts.production) return deliverSet(session, prepared, opts, reports);
+  const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item }));
+  const ask = async (): Promise<DeliveryPlan | SaveOutcome | null> => {
+    try {
+      return await planDelivery(origin, found.key, planned, opts.production!, opts.repeat);
+    } catch (e) {
+      const why = isRefusal(e) ? explainFailure(e.failure) : `what is in the production could not be read (${e instanceof Error ? e.message : String(e)}). Nothing was saved. Try again.`;
+      return { ok: false, reason: 'refused', error: `Not saved: ${why}`, ...reports };
+    }
+  };
+  if (!opts.plan && opts.repeat !== 'update') {
+    // The same set sent before is resumed, whatever the production holds by now.
+    if (opts.repeat === 'add' || (await knownOperation(setFingerprint(origin, found.key, docs, opts.production)))) return deliverSet(session, prepared, opts, reports);
+  }
+  const plan = await ask();
+  if (plan && 'ok' in plan) return plan;
+  if (!plan) {
+    // A deployment from before the plan: a plain save is what it always was, and nothing else is.
+    if (!opts.plan && !opts.repeat) return deliverSet(session, prepared, opts, reports);
+    return { ok: false, reason: 'no-plan', error: `The NoaCG at ${origin} cannot ${opts.plan ? 'say what a save would do' : 'update the graphics of a production in a save'} yet. Nothing was saved.`, ...reports };
+  }
+  if (opts.plan) return { ok: !plan.refused, plan, ...(plan.refused ? { reason: plan.graphics.some((g) => g.action === 'ask') ? 'already-there' as const : 'refused' as const, error: plan.refused } : {}), ...reports };
+  if (plan.refused) {
+    const asking = plan.graphics.some((g) => g.action === 'ask');
+    return { ok: false, reason: asking ? 'already-there' : 'refused', error: `Not saved: ${plan.refused}${asking ? ' Run the save again with --update or --again.' : ''}`, plan, ...reports };
+  }
+  return opts.repeat === 'update' ? updateSet(session, prepared, opts, plan, reports) : deliverSet(session, prepared, opts, reports);
+}
+
+type Reports = Pick<SaveOutcome, 'validation' | 'validations'>;
+interface Session {
+  origin: string;
+  key: string;
+  log: (line: string) => void;
+}
+interface Prepared {
+  input: string;
+  name: string;
+  doc: Record<string, unknown>;
+}
+
+/**
+ * `--update`: what is new goes in as a set, what is there with another design gets this one, and what
+ * is there already is left alone. Each step is its own operation, so a run that stopped half way is
+ * finished by the same command: it finds what landed and does the rest.
+ */
+async function updateSet(session: Session, prepared: Prepared[], opts: SaveOptions, plan: DeliveryPlan, reports: Reports): Promise<SaveOutcome> {
+  const request = opts.production!;
+  const at = (i: number): SavedGraphic => ({ input: prepared[i].input, id: plan.graphics[i].graphicId ?? '', name: plan.graphics[i].poolName, url: plan.graphics[i].url ?? '' });
+  const indexes = (action: string) => prepared.flatMap((_, i) => (plan.graphics[i].action === action ? [i] : []));
+  const adding = indexes('add');
+  const kept = indexes('keep').map(at);
+  const updated: NonNullable<SaveOutcome['updated']> = [];
+  const { id = '', url = '', name } = plan.production;
+  let outcome: SaveOutcome = { ok: true, graphics: [], production: { id, name, url, added: true }, ...reports };
+  if (adding.length) {
+    const names = new Set(adding.map((i) => prepared[i].name));
+    const cues = request.cues?.filter((c) => names.has(c.graphic));
+    const layers = request.layers?.filter((_, i) => names.has(prepared[i].name));
+    const { cues: _cues, layers: _layers, ...rest } = request;
+    outcome = await deliverSet(session, adding.map((i) => prepared[i]), { ...opts, production: { ...rest, ...(layers?.length ? { layers } : {}), ...(cues?.length ? { cues } : {}) } }, reports);
+    if (!outcome.ok) return outcome;
+  }
+  for (const i of indexes('update')) {
+    const one = await replaceOne(session.origin, session.key, plan.graphics[i].graphicId!, prepared[i].input, prepared[i].doc, {}, session.log);
+    if (!one.ok) {
+      const done = [...(outcome.graphics ?? []), ...updated].map((g) => `"${g.name}"`);
+      return { ...outcome, ok: false, reason: one.reason, updated, kept, error: `"${prepared[i].name}": ${one.error}${done.length ? ` Done before it: ${done.join(', ')}.` : ''} Run the same command again to finish the rest.` };
+    }
+    updated.push({ ...at(i), dropped: one.replaced?.dropped ?? [] });
+  }
+  return { ...outcome, updated, kept };
+}
+
+/** Send a set, with its production when it has one, as one operation. */
+async function deliverSet({ origin, key, log }: Session, prepared: Prepared[], opts: SaveOptions, reports: Reports): Promise<SaveOutcome> {
+  const docs = prepared.map((p) => p.doc);
+  const names = prepared.map((p) => p.name);
+  const inputs = prepared.map((p) => p.input);
+  const again = opts.repeat === 'add';
   const bytes = Buffer.byteLength(JSON.stringify({ graphics: docs, ...(opts.production ? { production: opts.production } : {}), ...(opts.brief ? { brief: opts.brief } : {}) }));
   if (bytes > MAX_SET_BYTES) {
     return {
@@ -215,18 +317,18 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     };
   }
 
-  const fingerprint = setFingerprint(origin, found.key, docs, opts.production);
+  const fingerprint = setFingerprint(origin, key, docs, opts.production, undefined, again);
   const { operationId, resumed } = await operationFor(fingerprint);
   const what = `${docs.length === 1 ? `"${prepared[0].name}"` : `${docs.length} graphics`}${opts.production ? ` and the production "${opts.production.name}"` : ''}`;
   log(`${resumed ? 'Resuming' : 'Saving'} ${what} under operation ${operationId}…`);
-  const sent = await deliverSetAndConfirm(origin, found.key, operationId, names, () => saveGraphicSet(origin, found.key, docs, operationId, opts.production, opts.brief), undefined, opts.production?.name);
+  const sent = await deliverSetAndConfirm(origin, key, operationId, names, () => saveGraphicSet(origin, key, docs, operationId, opts.production, opts.brief), undefined, opts.production?.name);
   // The single door saves a graphic, never a production: a deployment without the production
   // destination is told as such, not silently given the library half.
   if (!sent.ok && sent.reason === 'unsupported' && opts.production) {
     return { ok: false, reason: 'no-production', operationId, receipt: sent.receipt, error: `Not saved: the NoaCG at ${origin} cannot make a production, or add to one, in a delivery yet. Save without --production for the library only, or send it with \`noacg pack --save\` to install on Home.`, ...reports };
   }
   if (!sent.ok && sent.reason === 'unsupported' && docs.length === 1) {
-    const old = await saveOneTheOldWay(origin, found.key, operationId, inputs[0], names[0], docs[0], reports);
+    const old = await saveOneTheOldWay(origin, key, operationId, inputs[0], names[0], docs[0], reports);
     if (old.reason === 'deleted') await forgetOperation(fingerprint, operationId);
     return old;
   }
@@ -278,6 +380,8 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     const error = `This set was saved earlier under operation ${operationId}, and ${gone}, so it is not all there.${kept}`;
     return { ...outcome, ok: false, reason: 'deleted', error };
   }
+  // Added again on purpose, and landed: the same command later means another copy, not this one's replay.
+  if (again) await forgetOperation(fingerprint, operationId);
   // All there: a new production comes with the operator's steps to air. One added to is the
   // operator's already, set up the way they run it: its steps only when a player was named.
   return outcome.production && (!outcome.production.added || opts.player) ? { ...outcome, nextSteps: onAirSteps(opts.player) } : outcome;
@@ -380,6 +484,8 @@ export function describeReports(outcome: SaveOutcome): string[] {
 /** What a finished save says to a person, in the terminal and in the MCP tool. */
 export function describeSave(outcome: SaveOutcome): string[] {
   if (outcome.ok && outcome.replaced) return describeReplace(outcome);
+  if (outcome.plan) return [...(outcome.ok ? [] : [outcome.error ?? 'Not saved.']), ...describePlan(outcome.plan), 'Nothing was saved.'];
+  if (outcome.ok && outcome.updated) return describeUpdate(outcome);
   if (!outcome.ok || !outcome.receipt) {
     const lines = (outcome.failures ?? []).map((f) => `${f.input}:\n${describeValidation(f.validation)}`);
     // What did land is named with its link even when the delivery is not what was asked (an older
@@ -432,6 +538,50 @@ export function describeSave(outcome: SaveOutcome): string[] {
   return lines;
 }
 
+/** What a save would do, in the order a person asks it: where, what of it, and is it on air. */
+export function describePlan(plan: DeliveryPlan): string[] {
+  const { production } = plan;
+  const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  const lines = [
+    production.isNew
+      ? `A new production, "${production.name}".`
+      : `The ${production.team ? 'team ' : ''}production "${production.name}"${production.published ? ', which is published' : ''} -> ${production.url}`,
+  ];
+  for (const g of plan.graphics) {
+    const layer = g.layer === undefined ? '' : ` on layer ${g.layer}`;
+    const says = {
+      add: `new${layer}${g.poolName === g.name ? '' : `, named "${g.poolName}" there`}`,
+      update: `there already${layer}, gets this version; its cues keep their text and place`,
+      keep: `there already${layer} with this design, left as it is`,
+      ask: `there already${layer}, ${g.same ? 'with this design' : 'with another design'}`,
+      blocked: `there already${layer}, cannot be updated: ${g.reason ?? ''}`,
+    }[g.action];
+    lines.push(`- "${g.name}": ${says}`);
+  }
+  if (plan.cues.length) {
+    const place = plan.position ? (plan.position.beside === null ? '' : ` ${plan.position.place === 'last' ? 'after the last cue' : 'before the first cue'} "${plan.position.beside}"`) : '';
+    lines.push(`${count(plan.cues.length, 'new cue')}${place}: ${plan.cues.map((c) => `"${c.label}"`).join(', ')}`);
+  }
+  if (plan.cuesLeftOut) lines.push(`${count(plan.cuesLeftOut, 'cue')} of the rundown left out: their graphics are there already and keep their own cues.`);
+  if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);
+  if (plan.pins.length) lines.push(`${count(plan.pins.length, 'pin')}: ${plan.pins.map((p) => `"${'cue' in p ? p.cue : p.folder}"`).join(', ')}`);
+  if (!plan.refused) lines.push('Off air: a save takes nothing, stops nothing and publishes nothing.');
+  return lines;
+}
+
+/** What `--update` did to each graphic of the production. */
+function describeUpdate(outcome: SaveOutcome): string[] {
+  const { updated = [], kept = [], graphics = [], production } = outcome;
+  const line = (g: SavedGraphic) => `- "${g.name}" -> ${g.url}`;
+  const lines = [updated.length + graphics.length ? `Updated the production "${production?.name}" -> ${production?.url}` : `The production "${production?.name}" already has these versions; nothing was saved -> ${production?.url}`];
+  if (updated.length) lines.push('New version, every cue with its values, layer and place kept:', ...updated.map(line));
+  for (const g of updated) if (g.dropped.length) lines.push(`"${g.name}" no longer has the field ${g.dropped.map((f) => `"${f}"`).join(', ')}: values cues hold for it no longer show.`);
+  if (graphics.length) lines.push('Added as new cues, Off:', ...graphics.map(line));
+  if (kept.length) lines.push('Already this version, left as they were:', ...kept.map(line));
+  if (updated.length) lines.push('Nothing on air changed. The outputs show a new version when the production is next published, and a graphic already on air keeps its frame until its next Take.');
+  return lines;
+}
+
 /** What a new version says: the graphic, the productions that now hold it, and when it reaches air. */
 export function describeReplace(outcome: SaveOutcome): string[] {
   const productions = outcome.replaced?.productions ?? [];
@@ -479,6 +629,9 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
   const inputs = args._.slice(1);
   // A bare `--production` or `--rundown` would otherwise read as absent and save library-only.
   refuseBareFlags(args, ['production', 'rundown', 'layer', 'player', 'replace', 'brief-file']);
+  const update = flagBool(args, 'update', false);
+  const again = flagBool(args, 'again', false);
+  if (update && again) throw new UsageError('--update brings the graphics that are there to this version, and --again adds them as new: give one.');
   const replace = flagString(args, 'replace');
   const first = flagBool(args, 'first', false);
   const productionName = flagString(args, 'production');
@@ -496,6 +649,8 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     bench: flagBool(args, 'bench', true),
     houseContract: flagBool(args, 'house-contract', true),
     ...(replace !== undefined ? { replace } : {}),
+    ...(flagBool(args, 'plan', false) ? { plan: true } : {}),
+    ...(update ? { repeat: 'update' as const } : again ? { repeat: 'add' as const } : {}),
     ...(briefFile !== undefined ? { brief: await readBrief(briefFile) } : {}),
     ...(playerName !== undefined ? { player: parsePlayer(playerName) } : {}),
     ...(productionName !== undefined
@@ -529,7 +684,7 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     for (const report of describeReports(outcome)) out.say(report);
     for (const line of describeSave(outcome)) out.say(line);
     if (outcome.ok) {
-      if (!outcome.production && !outcome.replaced) {
+      if (!outcome.production && !outcome.replaced && !outcome.plan) {
         out.say(`${(outcome.graphics?.length ?? 1) > 1 ? 'They are' : 'It is'} in Home → Graphics the next time the studio opens (or at once on the link); add ${(outcome.graphics?.length ?? 1) > 1 ? 'them' : 'it'} to a production from there.`);
       }
       return EXIT_OK;

@@ -1413,8 +1413,8 @@ test('one graphic on a deployment without the set door asks about its operation 
 
 /** A deployment's set door that answers a production too - or, with `old`, one from before the
  *  production destination, which reads the graphics and ignores the rest. `refuse` answers 403. */
-function productionDeployment({ old = false, refuse = null } = {}) {
-  const seen = { bodies: [], reads: [] };
+function productionDeployment({ old = false, refuse = null, plan = null } = {}) {
+  const seen = { bodies: [], reads: [], plans: [], replaced: [] };
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       let body = '';
@@ -1432,6 +1432,17 @@ function productionDeployment({ old = false, refuse = null } = {}) {
           version: 1, operationId: op ?? OP_A, deployment: 'https://noacg.test', account: { id: 'u1', email: 'maker@example.test' },
           destination: made ? 'production' : 'library', state: 'saved', resources, link: resources[resources.length - 1].link, nextAction: null, verified, checkedAt: '2026-10-16T00:00:00.000Z',
         });
+        // `plan(body)` answers the plan door; without it the deployment is from before that door.
+        if (req.url === '/api/me/delivery-plan') {
+          if (!plan) return answer(404, { error: { code: 'not_found', message: 'Not found' } });
+          seen.plans.push(JSON.parse(body));
+          return answer(200, plan(JSON.parse(body)));
+        }
+        if (req.url === '/api/me/graphic-replace') {
+          const sent = JSON.parse(body);
+          seen.replaced.push(sent.replace);
+          return answer(201, { operationId: op, replayed: false, graphic: { id: sent.replace, name: sent.graphic.name, url: `https://noacg.test/app#/graphic/${sent.replace}` }, productions: [{ id: 'p1', name: 'News', url: 'https://noacg.test/app#/production/p1' }], dropped: [] });
+        }
         if (req.method === 'POST') {
           seen.bodies.push(JSON.parse(body));
           if (refuse) return answer(403, { error: { code: 'forbidden', message: refuse } });
@@ -1555,6 +1566,106 @@ test('a saved production says how to go on air: for the named player, or every r
   // `--player` reads its value loosely and refuses one it does not know.
   assert.equal(parsePlayer(' OBS '), 'obs');
   assert.throws(() => parsePlayer('tricaster'), /--player is one of obs, vmix, browser, casparcg\./);
+});
+
+/** The plan door's answer: each graphic's action by name (a new one when not listed). */
+const planOf = (actions = {}, extra = {}) => (body) => ({
+  production: { id: 'p1', url: 'https://noacg.test/app#/production/p1', name: 'News', isNew: false, published: true },
+  graphics: body.graphics.map((g, i) => ({ name: g.name, poolName: g.name, layer: 20 + i, action: 'add', ...(actions[g.name] ? { graphicId: `lib-${g.name}`, url: `https://noacg.test/app#/graphic/lib-${g.name}`, ...actions[g.name] } : {}) })),
+  cues: [{ graphic: 'N1', label: 'Score' }], cuesLeftOut: 0, position: { place: 'last', beside: 'Goodbye' }, folders: [], pins: [], ...extra,
+});
+
+test('save --plan says where the graphics would go and that nothing is on air, and sends no graphic', async (t) => {
+  const { savePackages, describeSave, saveArgsProblem, itemIdentity } = await import('../dist/commands/save.js');
+  const d = await productionDeployment({ plan: planOf() });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const outcome = await savePackages(inputs, { bench: false, production: NEWS, plan: true }, fakeBridge, () => undefined);
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.deepEqual([d.seen.bodies.length, d.seen.replaced.length], [0, 0], 'nothing was sent to be saved');
+  assert.deepEqual(d.seen.plans[0].production, NEWS);
+  assert.deepEqual(Object.keys(d.seen.plans[0].graphics[0]).sort(), ['item', 'name', 'type'], 'no code travels for a plan');
+  const { template } = (await fakeBridge.readPackage(null, 'N0.zip')).imported;
+  assert.equal(d.seen.plans[0].graphics[0].item, itemIdentity(template));
+  assert.deepEqual(describeSave(outcome), [
+    'The production "News", which is published -> https://noacg.test/app#/production/p1',
+    '- "N0": new on layer 20',
+    '- "N1": new on layer 21',
+    '- "N2": new on layer 22',
+    '1 new cue after the last cue "Goodbye": "Score"',
+    'Off air: a save takes nothing, stops nothing and publishes nothing.',
+    'Nothing was saved.',
+  ]);
+  // The plain save that follows is a first delivery: planning it journaled nothing.
+  assert.equal((await savePackages(inputs, { bench: false, production: NEWS }, fakeBridge, () => undefined)).ok, true);
+  assert.equal(d.seen.bodies.length, 1);
+
+  // A deployment from before the plan says so, and is never sent a save instead.
+  const old = await productionDeployment();
+  t.after(() => old.server.close());
+  for (const opts of [{ plan: true }, { repeat: 'update' }]) {
+    const absent = await savePackages(await productionWorld(t, old.origin), { bench: false, production: NEWS, ...opts }, fakeBridge, () => undefined);
+    assert.deepEqual([absent.ok, absent.reason], [false, 'no-plan']);
+  }
+  assert.equal(old.seen.bodies.length, 0);
+  assert.match(saveArgsProblem(['a'], { plan: true }), /add --production/);
+  assert.match(saveArgsProblem(['a'], { repeat: 'update' }), /add --production.*use --replace/);
+});
+
+test('a graphic that is in the production already is never added again unasked; a repeat of the same save resumes instead', async (t) => {
+  const { savePackages, describeSave } = await import('../dist/commands/save.js');
+  let there = false;
+  const asking = planOf({ N0: { action: 'ask', same: true } }, { refused: '"N0" is in this production already from an earlier delivery, with the same design.' });
+  const d = await productionDeployment({ plan: (body) => (there ? asking(body) : planOf()(body)) });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const save = (extra = {}) => savePackages([inputs[0]], { bench: false, production: { name: 'News' }, ...extra }, fakeBridge, () => undefined);
+  assert.equal((await save()).ok, true);
+  there = true;
+  // The double press: the journal knows it, so it is the first delivery's answer, not a question.
+  assert.equal((await save()).ok, true);
+  assert.equal(d.seen.plans.length, 1);
+  const op = (outcome) => outcome.operationId;
+
+  // Another machine, or a day later: no journal, so the plan is what stops the second copy.
+  process.env.NOACG_CREDENTIALS_DIR = path.join(path.dirname(inputs[0]), 'another');
+  const sent = d.seen.bodies.length;
+  const stopped = await save();
+  assert.deepEqual([stopped.ok, stopped.reason], [false, 'already-there']);
+  assert.match(stopped.error, /Run the save again with --update or --again\./);
+  assert.match(describeSave(stopped).join('\n'), /"N0": there already on layer 20, with this design/);
+  assert.equal(d.seen.bodies.length, sent, 'nothing was sent');
+  assert.equal((await save()).reason, 'already-there', 'and refusing it left nothing that a second run would resume');
+
+  // `--again` is a new delivery each time it has landed.
+  const first = await save({ repeat: 'add' });
+  const second = await save({ repeat: 'add' });
+  assert.deepEqual([first.ok, second.ok], [true, true]);
+  assert.notEqual(op(first), op(second));
+});
+
+test('save --update adds what is new, replaces what changed, leaves what is the same, and names what it did', async (t) => {
+  const { savePackages, describeSave } = await import('../dist/commands/save.js');
+  const d = await productionDeployment({ plan: planOf({ N0: { action: 'keep', same: true }, N1: { action: 'update', same: false } }) });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const outcome = await savePackages(inputs, { bench: false, repeat: 'update', production: { ...NEWS, layers: [30, 31, 32], cues: [...NEWS.cues, { graphic: 'N2', label: 'Clock' }] } }, fakeBridge, () => undefined);
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.equal(d.seen.plans[0].repeat, 'update');
+  assert.deepEqual(d.seen.bodies.map((b) => [b.graphics.map((g) => g.name), b.production]), [[['N2'], { name: 'News', layers: [32], cues: [{ graphic: 'N2', label: 'Clock' }] }]], 'only the new graphic, with its own layer and cues');
+  assert.deepEqual(d.seen.replaced, ['lib-N1']);
+  assert.deepEqual([outcome.updated.map((g) => g.name), outcome.kept.map((g) => g.name)], [['N1'], ['N0']]);
+  const said = describeSave(outcome).join('\n');
+  assert.match(said, /New version, every cue with its values, layer and place kept:\n- "N1" -> /);
+  assert.match(said, /Already this version, left as they were:\n- "N0" -> /);
+  assert.match(said, /Nothing on air changed/);
+
+  // One that may not be updated stops the whole save before anything is sent.
+  const blocked = await productionDeployment({ plan: planOf({ N0: { action: 'blocked', reason: 'edited' } }, { refused: '"N0" was edited in the studio since.' }) });
+  t.after(() => blocked.server.close());
+  const no = await savePackages(await productionWorld(t, blocked.origin), { bench: false, repeat: 'update', production: { name: 'News' } }, fakeBridge, () => undefined);
+  assert.deepEqual([no.ok, no.reason, no.error], [false, 'refused', 'Not saved: "N0" was edited in the studio since.']);
+  assert.deepEqual([blocked.seen.bodies.length, blocked.seen.replaced.length], [0, 0]);
 });
 
 test('a graphics-only key is told how to get a production; an older deployment that made none is not reported done', async (t) => {

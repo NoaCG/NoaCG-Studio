@@ -56,12 +56,14 @@ async function writeJournal(journal: Journal): Promise<void> {
 /** The set as "the same set": where it goes, by which key, its content without the ids and
  *  timestamps the bridge mints on every build, and the production it asks for - the same graphics
  *  for the library alone and as a production are two deliveries. */
-export function setFingerprint(origin: string, key: string, docs: Array<Record<string, unknown>>, production?: unknown, replace?: string): string {
+export function setFingerprint(origin: string, key: string, docs: Array<Record<string, unknown>>, production?: unknown, replace?: string, again = false): string {
   const records = docs.map(({ id: _id, createdAt: _c, updatedAt: _u, ...rest }) => rest);
   // A new version of a graphic is its own operation, never a plain save's of the same content.
   const content = replace ? { replace, graphics: records } : production ? { graphics: records, production } : records;
+  // So is a set added again on purpose, which must not meet the first one's operation.
+  const asked = again ? { again: content } : content;
   const keyHash = createHash('sha256').update(key).digest('hex');
-  return createHash('sha256').update(`${origin}\n${keyHash}\n${canonicalJson(content)}`).digest('hex');
+  return createHash('sha256').update(`${origin}\n${keyHash}\n${canonicalJson(asked)}`).digest('hex');
 }
 
 export interface ChosenOperation {
@@ -82,6 +84,11 @@ export async function operationFor(fingerprint: string, now = Date.now()): Promi
     await writeJournal({ version: 1, entries: [...live, { fingerprint, operationId, at: new Date(now).toISOString() }].slice(-MAX_ENTRIES) });
     return { operationId, resumed: false };
   });
+}
+
+/** Whether this set was sent, or about to be, in the last day: sending it now resumes that delivery. */
+export async function knownOperation(fingerprint: string, now = Date.now()): Promise<boolean> {
+  return (await readJournal()).entries.some((e) => e.fingerprint === fingerprint && now - Date.parse(e.at) < OPERATION_REUSE_MS);
 }
 
 /** Forget the operation a set was tied to, after the deployment refused it as a conflict, so the

@@ -23,7 +23,7 @@ import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../
 import { agentAccessConfigured, GraphicLocked, GraphicMissing, GraphicTypeChanged, SetDoorUnavailable, supabaseAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
 import { graphicSaveShape } from './graphicShape.js';
-import { libraryRecord, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
+import { libraryRecord, stampedOrigin, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
 import { graphicLink, isUuid, productionLink } from './deliveryReceipt.js';
 import { canonicalJson } from './graphicSets.js';
 import { permits } from '../../../src/entitlements/permissions.js';
@@ -100,14 +100,16 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
           ...(record.baseline ? { baseline: record.baseline } : {}),
           ...(record.origin ? { origin: record.origin } : {}),
         };
+        const payloadHash = replaceHash(graphicId, design);
         const store = storeOf();
         const answer = await store.replaceGraphic({
           userId: principal.userId,
           keyId: principal.keyId ?? null,
           operationId,
-          payloadHash: replaceHash(graphicId, design),
+          payloadHash,
           graphicId,
-          design,
+          // After the hash, as the set door stamps it.
+          design: { ...design, origin: stampedOrigin(record) },
           at: now().toISOString(),
         });
         if (answer.outcome === 'conflict') {
