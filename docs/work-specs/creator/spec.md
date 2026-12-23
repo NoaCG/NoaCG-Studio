@@ -268,3 +268,21 @@ For the phases after it:
   to the agent, and the window says so.
 - In "All together" a click goes to the front graphic that shows something there, because each graphic
   is as large as the picture.
+
+### Phase 5, the person's own material (2026-12-23)
+
+In `creator/src/own.mjs` and the files it names, and `creator/app/material.mjs` with
+`creator/app/ui/material.mjs` for the window. AC-5 is **not** met yet: the walk with a stand-in agent
+covers it, except for a real agent, dictation on a real Windows and macOS, and the owner's walk.
+
+- Material is ordinary files in the project's folder `material`. The agent hears with the message what
+  each new file is for. An example picture may be looked at and never copied.
+- A brand is a short text that the agent keeps in `material/brand.md` and follows in every graphic.
+- A graphic follows one table through `material/data.json`, which an agent can write too. The table fills
+  the values that the graphic starts with. It is no live connection: that stays Studio's work.
+- Rows are matched by a column that tells them apart. A row that is gone or doubled changes nothing, and
+  a text that a person changed by hand stays through a refresh.
+- Templates, packs and earlier projects become graphics through the same bridge as `noacg scaffold`, so
+  they need the internet. An earlier project stays where it is, and Creator makes a new one from it.
+- Transcribe starts the computer's own dictation. The questions of "Ask me questions first" come as
+  ordinary messages until the window can show an agent's questions with buttons.

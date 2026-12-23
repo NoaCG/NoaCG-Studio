@@ -16,6 +16,7 @@
 <main id="projects" hidden>
   <form id="new"><input id="name" placeholder="Name of a new project" aria-label="Name of a new project" maxlength="80" required><button class="first">Create</button></form>
   <ul id="list"></ul>
+  <section id="earlier" aria-label="From an earlier test version" hidden><h2>From an earlier test version</h2><ul></ul></section>
   <button id="folder">Open a folder</button>
   <section id="agents" aria-label="Agents"></section>
 </main>
@@ -23,13 +24,16 @@
   <section id="chat" aria-label="Chat">
     <div id="talk" aria-live="polite"></div>
     <form id="write">
+      <div id="given" hidden></div>
       <div id="points" hidden></div>
       <textarea id="message" rows="2" placeholder="Describe a graphic or a change" aria-label="Message"></textarea>
       <div class="row">
+        <button type="button" id="more" class="chip" popovertarget="add" aria-label="Add" title="Add"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
         <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and conversation"></button>
         <button type="button" id="nobody" class="chip">No agent is ready</button>
         <button type="button" id="style" class="chip" popovertarget="styles" aria-label="Look and motion"></button>
         <span class="space"></span>
+        <button type="button" id="transcribe" class="quiet" aria-label="Transcribe" title="Transcribe" hidden><svg viewBox="0 0 16 16"><path d="M8 1.8a2 2 0 0 0-2 2v3.7a2 2 0 0 0 4 0V3.8a2 2 0 0 0-2-2ZM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.3"/></svg></button>
         <button type="button" id="stop" hidden>Stop</button>
         <button id="send" class="first" aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
       </div>
@@ -39,6 +43,7 @@
   </section>
   <div id="styles" popover></div>
   <div id="who" popover></div>
+  <div id="add" popover></div>
   <section id="canvas" aria-label="Graphics">
     <div id="strip"></div>
     <div id="room">
@@ -51,14 +56,15 @@
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
     </div>
-    <div id="fields"><h2 id="whose" hidden></h2><div id="panels"></div></div>
-    <p id="empty" hidden>Your graphics appear here.</p>
+    <div id="fields"><div class="row"><h2 id="whose" hidden></h2><div id="data" class="row" hidden></div></div><div id="panels"></div></div>
+    <div id="empty" hidden><p>Your graphics appear here.</p><div id="starts"></div></div>
   </section>
 </main>
 <form id="about" popover>
   <input id="called" aria-label="Name" maxlength="80">
   <div class="row"><button type="button" id="remove"></button><span class="space"></span><button class="first">Rename</button></div>
 </form>
+<dialog id="kits" aria-label="Templates"></dialog>
 <script type="module" src="ui.mjs"></script>
 </body>
 </html>

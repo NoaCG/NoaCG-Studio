@@ -64,6 +64,12 @@ needs except the agents.
 | `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |
 | `src/stage.mjs` | The previews of a project's graphics |
 | `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
+| `src/own.mjs` | What a person brings, for the window: files, tables, templates, earlier projects |
+| `src/material.mjs` | The project's folder `material`, and what the agent is told about it |
+| `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |
+| `src/starts.mjs` | Kits, packages and projects of earlier test versions, made into graphics |
+| `src/dictate.mjs` | Starts the computer's own dictation |
+| `src/shared/` | Studio's spreadsheet readers and kits, made by `node scripts/build-shared.mjs`. Not edited by hand |
 
 Everything that changes a project goes through `history.turn()`. An agent's message and the `noacg
 validate` after it are one turn, so they are one step. A change by another program becomes a step of
@@ -71,6 +77,20 @@ its own, and an undo that meets one keeps it and stops, so that the window can t
 What another program changes during an agent's turn cannot be told apart from the agent's work.
 The agent is told about both with its next message.
 `.git` is left alone. The newest 200 steps are kept.
+
+## What a person brings
+
+Files that are added, dropped or pasted are copied into `material` in the project, so undo and every
+agent know them. A table is kept there as CSV. `material/data.json` says which graphic follows which
+table and row, in the form that `src/material.mjs` tells the agent, so an agent can connect a graphic
+too. Where a table came from is only in Creator's own notes: a project folder names no Google Sheet.
+
+A refresh changes the fields whose cells changed. A row is found by a column that tells the rows apart.
+When it is gone or there twice, the graphic stays as it was and the window says so. A text that a person
+changed by hand stays.
+
+Transcribe presses the Windows key and H, or starts dictation on macOS. The computer types the words
+where the cursor is, and sends nothing. Windows does this with Microsoft's own online service.
 
 ## Traps
 
@@ -91,6 +111,9 @@ The agent is told about both with its next message.
 - Antigravity saves the pictures of a tool as files and only names them. The model gets a picture when
   it opens the file, so the name alone does not count as a look.
 - The ACP library leaves out parts of a message that it does not know. `call.raw` holds them.
+- Electron has no speech recognition of its own: the one of Chrome needs Google's keys.
+- On Linux a file that replaced another one can escape the preview's watcher, so `src/stage.mjs` looks too.
+- npm installs the ready part of `koffi` only on its own system. `package-window.mjs` unpacks it by hand.
 - Claude Code reports its sign-in a moment after the start.
 - `noacg validate` also renews the generated parts of a package, so two moments are compared by
   validated copies.

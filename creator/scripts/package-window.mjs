@@ -35,6 +35,18 @@ npm(app, 'ci', ...windows);
 // The NoaCG tools of this repository, until the ones that the window needs are released.
 npm(cli, 'pack', '--silent', '--pack-destination', scratch);
 npm(app, 'install', '--no-save', '--no-package-lock', ...windows, path.join(scratch, fs.readdirSync(scratch)[0]));
+// Windows' voice typing is started through koffi. It is optional, because only Windows needs it, and npm
+// installs its ready part only on the system that it is for. So both are unpacked here.
+const { packages } = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+for (const name of ['koffi', '@koromix/koffi-win32-x64']) {
+  const { version, integrity } = packages[`node_modules/${name}`];
+  const [packed] = Object.values(JSON.parse(npm(scratch, 'pack', '--json', `${name}@${version}`)));
+  if (packed.integrity !== integrity) throw new Error(`${name} is not the file that package-lock.json names`);
+  const place = path.join(app, 'node_modules', ...name.split('/'));
+  fs.mkdirSync(place, { recursive: true });
+  // Without a Windows path, which the tar of Git takes for another computer.
+  execFileSync('tar', ['-xz', '--strip-components=1', '-f', '-'], { cwd: place, input: fs.readFileSync(path.join(scratch, packed.filename)) });
+}
 fs.rmSync(scratch, { recursive: true, force: true });
 // Links, which a zip for Windows cannot hold.
 fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });

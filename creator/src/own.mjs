@@ -1,0 +1,332 @@
+// What a person brings to the open project, and what that does: files beside the message, tables that
+// fill graphics, graphics from templates and packages, and projects from earlier test versions. Every
+// change in the project is a step of undo through src/workbench.mjs.
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { setValues, valuesOf } from './handedit.mjs';
+import { writeWhole } from './history.mjs';
+import { bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, kindOf, LINKS, materialNote, usesOf } from './material.mjs';
+import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
+import { changedValues, fill, fromCsv, graphicAbout, placeOf, readLinks, readTable, sheetLink, toCsv, valuesFrom } from './tables.mjs';
+
+const canRead = (source) => Boolean(source?.file || source?.sheet);
+const list = (names) => new Intl.ListFormat('en').format(names);
+
+export class Own {
+  #given = [];
+  #ask = false;
+  #busy = null;
+  #old = null;
+
+  /**
+   * @param {import('./workbench.mjs').Workbench} bench
+   * @param {object} [options]
+   * @param {string} [options.old] where earlier test versions kept their projects
+   * @param {typeof fetch} [options.request] for Google Sheets
+   * @param {typeof maker} [options.make] opens NoaCG's own maker
+   */
+  constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker } = {}) {
+    Object.assign(this, { bench, old, request, make });
+  }
+
+  async view(project) {
+    if (!project) return { busy: this.#busy, old: await this.#earlier() };
+    const [tables, given] = await Promise.all([this.#tables(project), this.#there(project)]);
+    return {
+      busy: this.#busy,
+      ask: this.#ask,
+      given: given.map(({ name, label = name, use }) => ({ name, label, ...(use && { use, uses: usesOf(name) }) })),
+      tables,
+      // The page asks again for the rows when this changes.
+      links: tables.length ? await this.#text(project, LINKS) : '',
+    };
+  }
+
+  leave() {
+    this.#given = [];
+    this.#ask = false;
+  }
+
+  // ── Beside the message ──
+
+  /** @param {string[]} files places on this computer, chosen by the person
+   *  @param {string[]} [passing] those of them that are only there for now, as a pasted file is */
+  async add(files, passing = []) {
+    const wrong = [];
+    for (const file of files) {
+      const name = path.basename(file);
+      const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return undefined; } };
+      const found = await tried(() => readPackage(file));
+      if (found) await tried(() => this.#build(`Opened ${name}`, found.graphics, found));
+      else if (found === undefined) continue; // told above
+      else if (kindOf(name) === 'table') await tried(async () => this.#table(await readTable({ file }, this.request), passing.includes(file) ? {} : { file }));
+      else {
+        await this.bench.step(`Added ${name}`, async ({ project }) => {
+          const one = await tried(() => bring(project.folder, file));
+          if (one) this.#give(one);
+          return [];
+        });
+      }
+    }
+    if (wrong.length) this.bench.say(wrong.join(' '));
+  }
+
+  /** @param {string} text the address of a Google Sheet */
+  async sheet(text) {
+    const sheet = sheetLink(text);
+    if (!sheet) throw new Error('This is not a link to a Google Sheet.');
+    this.#work('Reading the Google Sheet');
+    try { await this.#table(await readTable({ sheet }, this.request), { sheet }); } finally { this.#work(null); }
+  }
+
+  use(name, use) {
+    const one = this.#given.find((given) => given.name === name);
+    if (one && usesOf(name).includes(use)) one.use = use;
+    this.bench.onChange();
+  }
+
+  /** Takes something out of the message. It stays in the project, where undo takes it away. */
+  drop(name) {
+    this.#given = this.#given.filter((one) => one.name !== name);
+    this.bench.onChange();
+  }
+
+  /** Whether the agent asks before it makes something, for the next message. */
+  ask(on) {
+    this.#ask = on;
+    this.bench.onChange();
+  }
+
+  /** For the message that goes out now. */
+  async take(project) {
+    const [given, ask] = [this.#given, this.#ask];
+    this.leave();
+    const all = await brought(project.folder);
+    const there = await this.#there(project, given);
+    return {
+      given, ask,
+      names: there.map(({ name, label = name }) => label),
+      first: materialNote(all, await fs.stat(path.join(project.folder, FOLDER, 'brand.md')).then(() => true, () => false)),
+      note: [givenNote(there), ask && INTERVIEW].filter(Boolean).join('\n\n') || null,
+    };
+  }
+
+  giveBack({ given, ask }) {
+    this.#given = [...given, ...this.#given];
+    this.#ask ||= ask;
+    this.bench.onChange();
+  }
+
+  /** Undo can take away a file that is beside the message. */
+  async #there({ folder }, given = this.#given) {
+    const all = given.length ? await brought(folder) : [];
+    return given.filter(({ name }) => all.some((one) => one.name === name));
+  }
+
+  #give(one) {
+    this.#given = [...this.#given.filter(({ name }) => name !== one.name), one];
+  }
+
+  // ── Tables ──
+
+  /** The rows of the table that a graphic follows, for choosing one. */
+  async rows(graphic) {
+    const { folder, entry } = this.bench.graphic(graphic);
+    const project = { folder: path.dirname(folder) };
+    const link = (await this.#links(project))[graphic];
+    if (!link) return null;
+    try {
+      const rows = await this.#rows(project, link.table);
+      const { rows: each } = fill(rows, await graphicAbout(folder, entry), link);
+      const at = placeOf(rows, link.row);
+      return { table: link.table, rows: each.map(({ label, place }) => ({ label, place, now: place === at })) };
+    } catch { return { table: link.table, rows: [] }; }
+  }
+
+  /** @param {string|null} table null lets the graphic go: its texts stay as they are */
+  follow(graphic, table) {
+    return this.bench.step(table ? `Table: ${table}` : 'No table', async ({ project }) => {
+      const links = await this.#links(project);
+      if (!table) {
+        delete links[graphic];
+        await this.#keepLinks(project, links);
+        return [];
+      }
+      const { folder, entry } = this.bench.graphic(graphic);
+      const about = await graphicAbout(folder, entry);
+      const rows = await this.#rows(project, table);
+      const link = links[graphic]?.table === table ? links[graphic] : { table };
+      let filled;
+      try { filled = fill(rows, about, link); } catch (error) { throw new Error(`${error.message} The agent can connect them when you ask it to.`); }
+      const [first] = filled.rows;
+      links[graphic] = { ...link, ...(first && { row: first.mark }) };
+      await setValues(folder, entry, { ...filled.values, ...first?.values });
+      await this.#keepLinks(project, links);
+      return [graphic];
+    });
+  }
+
+  /** @param {number} place of the row in the table */
+  row(graphic, place) {
+    return this.bench.step('Another row', async ({ project }) => {
+      const { folder, entry } = this.bench.graphic(graphic);
+      const links = await this.#links(project);
+      const rows = await this.#rows(project, links[graphic].table);
+      const about = await graphicAbout(folder, entry);
+      const one = fill(rows, about, links[graphic]).rows.find((row) => row.place === place);
+      if (!one) throw new Error('This row is not there any more.');
+      links[graphic].row = one.mark;
+      await setValues(folder, entry, valuesFrom(rows, about, links[graphic]));
+      await this.#keepLinks(project, links);
+      return [graphic];
+    });
+  }
+
+  /** Reads a table again from where it came from. */
+  async refresh(name) {
+    const source = this.bench.project?.sources?.[name];
+    if (!canRead(source)) throw new Error('Creator does not know where this table came from. Add it again.');
+    this.#work('Reading the table');
+    try { await this.#again(name, await readTable(source, this.request), source); } finally { this.#work(null); }
+  }
+
+  /** A table that was added before is read again. Another one gets a name of its own. */
+  async #table(read, source) {
+    const all = this.bench.project.sources ?? {};
+    const same = ({ sheet, label }) => (source.sheet ? sheet?.sheetId === source.sheet.sheetId && sheet?.gid === source.sheet.gid : !sheet && label?.toLowerCase() === read.name.toLowerCase());
+    const there = (await this.#tables(this.bench.project)).find(({ name }) => all[name] && same(all[name]))?.name;
+    if (there) await this.#again(there, read, source);
+    let name = there;
+    if (!there) {
+      await this.bench.step(`Added ${read.name}`, async ({ project }) => {
+        name = await keepTable(project.folder, read.name, toCsv(read.rows));
+        await this.#from(name, source, read.name);
+        return [];
+      });
+    }
+    if (!name) return;
+    this.#give({ name, label: read.name, kind: 'table', columns: read.rows[0].filter((one) => one.trim()), rows: read.rows.length - 1 });
+    if (read.note) this.bench.say(read.note);
+    else this.bench.onChange();
+  }
+
+  #from(name, source, label) {
+    return this.bench.remember({ sources: { ...this.bench.project.sources, [name]: { ...source, label } } });
+  }
+
+  async #again(name, read, source) {
+    const said = [];
+    await this.bench.step(`Refreshed ${read.name}`, async ({ project }) => {
+      await this.#from(name, source, read.name);
+      const before = await this.#rows(project, name).catch(() => read.rows.slice(0, 1));
+      const text = toCsv(read.rows);
+      if (text === toCsv(before)) { said.push(`Nothing new in ${read.name}.`); return []; }
+      const changed = [];
+      for (const [graphic, link] of Object.entries(await this.#links(project))) {
+        const title = this.bench.graphics.find((one) => one.name === graphic)?.title ?? graphic;
+        if (link.table !== name || !this.bench.graphics.some((one) => one.name === graphic)) continue;
+        try {
+          const { folder, entry } = this.bench.graphic(graphic);
+          const { values, kept } = changedValues(before, read.rows, await graphicAbout(folder, entry), link, await valuesOf(folder, entry));
+          if (await setValues(folder, entry, values)) changed.push(graphic);
+          if (kept.length) said.push(`${title} keeps what was changed by hand: ${list(kept)}.`);
+        } catch (error) { said.push(`${title} stays as it was. ${error.message}`); }
+      }
+      await writeWhole(path.join(await folderIn(project.folder), name), text);
+      return changed;
+    });
+    if (said.length) this.bench.say(said.join(' '));
+  }
+
+  async #tables({ folder, sources = {} }) {
+    const all = (await brought(folder)).filter(({ kind }) => kind === 'table');
+    return Promise.all(all.map(async ({ name }) => ({ name, label: sources[name]?.label ?? name, again: canRead(sources[name]), stamp: (await fs.stat(path.join(folder, FOLDER, name)).catch(() => null))?.mtimeMs ?? 0 })));
+  }
+
+  #text({ folder }, name) { return fs.readFile(path.join(folder, FOLDER, name), 'utf8').catch(() => ''); }
+  async #links(project) { return readLinks(await this.#text(project, LINKS)); }
+  async #rows(project, name) {
+    if (!(await this.#tables(project)).some((one) => one.name === name)) throw new Error('This table is not there any more.');
+    return fromCsv(await this.#text(project, name));
+  }
+  async #keepLinks({ folder }, links) {
+    await writeWhole(path.join(await folderIn(folder), LINKS), `${JSON.stringify(links, null, 2)}\n`);
+  }
+
+  // ── Templates, packages and earlier projects ──
+
+  kits() { return KITS; }
+
+  /** @param {string} id of a kit
+   *  @param {string[]} designs which of its graphics */
+  async start(id, designs) {
+    const kit = KITS.find((one) => one.id === id);
+    const wanted = kit?.graphics.filter(({ design }) => designs.includes(design)) ?? [];
+    if (!wanted.length) throw new Error('Choose a graphic first.');
+    await this.#build(wanted.length === 1 ? `Added ${wanted[0].name}` : `Added ${wanted.length} graphics from ${kit.name}`, wanted.map((one) => ({ ...one, palette: kit.palette })));
+  }
+
+  async #build(label, graphics, { tables = [], note } = {}) {
+    try {
+      await this.bench.step(label, async ({ project }) => {
+        const made = await this.#write(project.folder, graphics, tables);
+        // What NoaCG makes is checked already. A package from elsewhere is not.
+        return made.filter((_, i) => graphics[i].files);
+      });
+    } finally { this.#work(null); }
+    if (note) this.bench.say(note);
+  }
+
+  /** @returns {Promise<string[]>} the folders of the graphics */
+  async #write(folder, graphics, tables) {
+    const making = graphics.some((one) => !one.files);
+    const made = await write(folder, graphics, { make: this.make, progress: (n, all) => { if (making) this.#work(all === 1 ? 'Making the graphic' : `Making graphic ${n} of ${all}`); } });
+    if (tables.length) {
+      const links = await this.#links({ folder });
+      for (const table of tables) {
+        const name = await keepTable(folder, table.name, table.csv);
+        for (const { at, ...link } of table.links) links[made[at]] = { table: name, ...link };
+      }
+      await this.#keepLinks({ folder }, links);
+    }
+    return made;
+  }
+
+  async #earlier() {
+    this.#old ??= await oldProjects(this.old);
+    if (!this.#old.length) return [];
+    const taken = new Set((await this.bench.projects.list()).map(({ from }) => from));
+    return this.#old.filter(({ id }) => !taken.has(id)).map(({ id, name, opened }) => ({ id, name, opened }));
+  }
+
+  /** Makes a new project from an earlier one, which stays as it is. */
+  async openEarlier(id) {
+    const one = this.#old?.find((old) => old.id === id);
+    if (!one) throw new Error('This project is not there any more.');
+    if (this.#busy) return;
+    this.#work(`Opening ${one.name}`);
+    try { await this.#fromEarlier(one); } finally { this.#work(null); }
+  }
+
+  async #fromEarlier({ id, file }) {
+    const { title, graphics, tables } = await readPackage(file);
+    // Made beside the projects first, so that a failure leaves no half project.
+    const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-creator-'));
+    try {
+      await this.#write(scratch, graphics, tables);
+      const project = await this.bench.projects.create(title);
+      await fs.cp(scratch, project.folder, { recursive: true });
+      const sources = Object.fromEntries(tables.flatMap(({ name, sheet }) => (sheet ? [[`${name}.csv`, { sheet, label: name }]] : [])));
+      await this.bench.projects.update(project.id, { from: id, sources });
+      await this.bench.open(project.id);
+    } finally {
+      await fs.rm(scratch, { recursive: true, force: true, maxRetries: 5 });
+    }
+  }
+
+  #work(text) {
+    this.#busy = text;
+    this.bench.onChange();
+  }
+}

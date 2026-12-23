@@ -11,6 +11,7 @@ import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { clickAt, clickedMore, firstPlay, hearClicks, measure, panelLook, pressPanel } from './frames.mjs';
+import { materialActions } from './material.mjs';
 import { Notices } from './notice.mjs';
 import { closed, Thumbnails } from './thumbnails.mjs';
 
@@ -102,7 +103,7 @@ export async function start(options = {}) {
   });
   const view = async () => {
     const now = await bench.view();
-    return { ...now, choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
+    return { ...now, ...material.also(now), choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
   };
 
   const frame = (name) => {
@@ -111,7 +112,9 @@ export async function start(options = {}) {
   };
   const run = (child, code) => child?.executeJavaScript(code).catch(() => null) ?? null;
 
+  const material = materialActions({ bench, window, ...options.material });
   const actions = {
+    ...material.actions,
     view,
     create: (name) => bench.create(String(name)),
     open: (id) => bench.open(String(id)),
@@ -162,11 +165,13 @@ export async function start(options = {}) {
     color: (graphic, selector, color) => bench.setColor({ graphic, selector, color: String(color) }),
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };
-  ipcMain.handle('do', async (event, name, ...args) => {
+  const answer = async (event, work, ...args) => {
     // Only the page itself, never a graphic in one of its frames.
-    if (event.senderFrame !== webContents.mainFrame || !Object.hasOwn(actions, name)) throw new Error('Refused');
-    try { return { value: await actions[name](...args) ?? null }; } catch (error) { return { error: error.message }; }
-  });
+    if (event.senderFrame !== webContents.mainFrame || !work) throw new Error('Refused');
+    try { return { value: await work(...args) ?? null }; } catch (error) { return { error: error.message }; }
+  };
+  ipcMain.handle('do', (event, name, ...args) => answer(event, Object.hasOwn(actions, name) && actions[name], ...args));
+  ipcMain.handle('take', (event, files) => answer(event, material.take, files));
 
   // The graphic loads again whenever its files change, by an edit, an undo or an agent. Its panel then
   // hears which values the files hold now.

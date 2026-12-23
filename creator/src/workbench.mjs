@@ -8,6 +8,7 @@ import { packagesIn } from './check.mjs';
 import { Conversation, graphicsWith } from './conversation.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
+import { Own } from './own.mjs';
 import { Projects } from './projects.mjs';
 import { styleFrom } from './style.mjs';
 
@@ -43,8 +44,11 @@ export class Workbench {
   constructor(options) {
     Object.assign(this, options);
     this.projects = new Projects({ data: path.join(options.data, 'projects'), documents: options.documents, ...(options.home && { home: options.home }) });
+    /** What the person brings: files, tables, templates and earlier projects. */
+    this.own = new Own(this, options.own);
   }
 
+  get project() { return this.#open?.project ?? null; }
   get graphics() { return this.#open?.stage.graphics ?? []; }
 
   async view() {
@@ -69,6 +73,7 @@ export class Workbench {
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
       graphics: stage?.graphics ?? [],
+      ...await this.own.view(project),
       undo: idle && now > 0 ? steps[now].label : null,
       redo: idle && now >= 0 && now < steps.length - 1 ? steps[now + 1].label : null,
     };
@@ -150,6 +155,7 @@ export class Workbench {
     this.#open = null;
     this.#owed.clear();
     this.#notice = null;
+    this.own.leave();
     this.onChange();
   }
 
@@ -200,6 +206,7 @@ export class Workbench {
   }
 
   /** Keeps something with the open project. */
+  remember(change) { return this.#remember(change); }
   #remember(change) {
     const { project } = this.#need();
     Object.assign(project, change);
@@ -218,7 +225,9 @@ export class Workbench {
     const open = this.#need();
     if (!this.#usable(this.#agent)) throw new Error('No agent can be used yet.');
     if (!text.trim()) return;
-    const message = { id: randomUUID(), text: text.trim(), points };
+    // What is beside the message goes with this one, also when it has to wait.
+    const message = { id: randomUUID(), text: text.trim(), points, material: await this.own.take(open.project) };
+    if (this.#open !== open) return;
     if (open.talk.state !== 'idle' || open.sending) {
       await this.#remember({ later: [...open.project.later ?? [], message] });
       return this.onChange();
@@ -233,6 +242,7 @@ export class Workbench {
     const { project } = this.#need();
     const message = project.later?.find((one) => one.id === id);
     await this.#remember({ later: (project.later ?? []).filter((one) => one.id !== id) });
+    if (message?.material) this.own.giveBack(message.material);
     this.onChange();
     return message?.text ?? '';
   }
@@ -248,7 +258,7 @@ export class Workbench {
     }
   }
 
-  async #deliver({ text, points }) {
+  async #deliver({ text, points, material }) {
     const open = this.#open;
     const { talk, project } = open;
     const agent = this.agents.find((one) => one.id === this.#agent);
@@ -261,8 +271,10 @@ export class Workbench {
       // The project was left in the meantime.
       if (this.#open !== open) return;
       if (project.agent !== agent.id) await this.#remember({ agent: agent.id });
-      await talk.send(agent, text, { points, style: project.style, unchecked: [...this.#owed], model: this.#model() });
+      await talk.send(agent, text, { points, style: project.style, unchecked: [...this.#owed], model: this.#model(), material });
       if (this.#open !== open) return;
+      // The agent never got it, so it stays beside the message.
+      if (talk.entries.findLast(({ type }) => type === 'done' || type === 'person')?.type === 'person' && material) this.own.giveBack(material);
       const { checks = [] } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
       for (const { graphic } of checks) this.#owed.delete(graphic);
       await this.#remember({ unchecked: [...this.#owed] });
@@ -361,19 +373,26 @@ export class Workbench {
   }
 
   #edit(graphic, label, work) {
+    return this.step(label, async () => { await work(this.#folder(graphic)); return [graphic]; });
+  }
+
+  /** One change by the person as one step of undo.
+   *  @param {(open: { project: object, stage: object }) => Promise<string[]>} work gives the graphics that need the check after it */
+  step(label, work) {
     this.#stopCheck();
-    return this.#next(async ({ history }) => {
-      const folder = this.#folder(graphic);
-      const { step } = await history.turn({ label, by: 'person' }, () => work(folder));
-      if (step && !this.#owed.has(graphic)) {
-        this.#owed.add(graphic);
+    return this.#next(async (open) => {
+      const { result: graphics, step } = await open.history.turn({ label, by: 'person' }, () => work(open));
+      await this.#follow();
+      if (step && graphics.some((name) => !this.#owed.has(name))) {
+        for (const name of graphics) this.#owed.add(name);
         await this.#remember({ unchecked: [...this.#owed] });
       }
       if (this.#owed.size) this.#planCheck();
     });
   }
 
-  /** The folder of a graphic that is really there. The name comes from the window. */
+  /** The folder and the page of a graphic that is really there. The name comes from the window. */
+  graphic(name) { return { folder: this.#folder(name), entry: this.#entry(name) }; }
   #folder(graphic) {
     const { stage, project } = this.#need();
     if (!stage.graphics.some((one) => one.name === graphic)) throw new Error('This graphic is not there any more');
@@ -424,6 +443,7 @@ export class Workbench {
     return this.#open;
   }
 
+  say(text) { this.#say(text); }
   #say(text) {
     this.#notice = text;
     this.onChange();

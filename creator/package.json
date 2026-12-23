@@ -20,7 +20,11 @@
     "@agentclientprotocol/codex-acp": "2.17.0",
     "@agentclientprotocol/sdk": "2.16.0",
     "@noacg/cli": "0.13.0",
+    "jszip": "3.10.1",
     "parse5": "8.1.1"
+  },
+  "optionalDependencies": {
+    "koffi": "3.5.1"
   },
   "devDependencies": {
     "electron": "45.8.2",

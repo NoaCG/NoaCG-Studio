@@ -61,9 +61,102 @@ async function press(selector) {
   await window.mouse.click(box.x + at[0] * box.width / at[2], box.y + at[1] * box.width / at[2]);
 }
 
+/** What a person brings: files, a table, templates, speech and a project of an earlier version. */
+async function own() {
+  await window.click('#strip button:has-text("Strap")');
+  // A logo is pasted, a picture dropped, and a table chosen with the button.
+  const hand = (kind, name, type, content) => window.evaluate(([kind, name, type, content]) => {
+    const data = new DataTransfer();
+    data.items.add(new File([content], name, { type }));
+    const [Event, where, key] = kind === 'paste' ? [ClipboardEvent, '#message', 'clipboardData'] : [DragEvent, '#canvas', 'dataTransfer'];
+    document.querySelector(where).dispatchEvent(new Event(kind, { bubbles: true, cancelable: true, [key]: data }));
+  }, [kind, name, type, content]);
+  await hand('paste', 'Club logo.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"/>');
+  await window.waitForSelector('#given:has-text("Club logo.svg")');
+  assert.equal(await window.inputValue('#given select'), 'logo');
+  await hand('drop', 'Studio.png', 'image/png', 'x');
+  await window.waitForSelector('#given:has-text("Studio.png")');
+  await hand('drop', 'show.zip', 'application/zip', 'not a zip');
+  await until(() => window.innerText('#notice'), 'show.zip: This ZIP cannot be opened. It may be damaged.');
+  const table = path.join(root, 'guests.csv');
+  const guests = (role) => fs.writeFileSync(table, `Nr,Name,Title\n1,Aino Mäki,Mayor\n2,Lee Taylor,${role}\n`);
+  guests('Coach');
+  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, table);
+  await window.click('#more');
+  await window.click('#add button:has-text("Files")');
+  await window.waitForSelector('#given:has-text("guests.csv")');
+  await window.selectOption('#data [aria-label="Spreadsheet"]', { label: 'guests.csv' });
+  await until(shown('#f0'), 'Aino Mäki');
+  await window.selectOption('#data [aria-label="Row"]', '2');
+  await until(shown('#f0'), 'Lee Taylor');
+  await until(() => field('f1').inputValue(), 'Coach');
+  guests('Head coach');
+  await window.click('#data button');
+  await until(() => field('f1').inputValue(), 'Head coach');
+  await window.click('#more');
+  await window.click('#add button:has-text("questions")');
+  await window.waitForSelector('#given:has-text("Ask me questions first")');
+  // One press, and the words come to where the cursor is.
+  await window.fill('#message', 'Use these');
+  await window.click('#transcribe');
+  await until(() => window.evaluate(() => document.activeElement.id), 'message');
+  await until(async () => fs.readFileSync(path.join(root, 'dictated.txt'), 'utf8'), 'pressed ');
+  await see('6 material');
+  await window.press('#message', 'Enter');
+  await window.waitForSelector('.person:has-text("Club logo.svg")');
+  await until(async () => (await view()).state, 'idle');
+  assert.equal(await window.isVisible('#given'), false);
+
+  // Another project starts from templates, and a third from an earlier test version.
+  await window.click('#home');
+  await window.waitForSelector('#earlier button:has-text("Old show")');
+  await window.waitForTimeout(300);
+  await see('7 projects');
+  await window.fill('#name', 'Sports day');
+  await window.click('#new button');
+  await window.waitForSelector('#starts');
+  await see('8 empty');
+  await window.click('#starts button:has-text("Templates")');
+  await window.waitForSelector('#kits img:not([hidden])');
+  await window.waitForTimeout(500);
+  await see('9 templates');
+  await window.click('#kits .grid button:has-text("Sports")');
+  for (const box of await window.locator('#kits input:not([value="st01"])').all()) await box.setChecked(false);
+  await until(() => window.innerText('#kits .first'), 'Add 1');
+  await window.waitForTimeout(500);
+  await see('10 kit');
+  await window.click('#kits .first');
+  await until(async () => (await view()).graphics.map((one) => one.name).join(), 'standings');
+  fs.writeFileSync(table, 'Team,Points\nHome United,12\nAway City,9\n');
+  await hand('paste', 'league.csv', 'text/csv', fs.readFileSync(table, 'utf8'));
+  await window.selectOption('#data [aria-label="Spreadsheet"]', { label: 'league.csv' });
+  await until(async () => (await graphicFrame().locator('body').innerText()).includes('HOME UNITED'), true);
+  await until(async () => (await view()).busy, null);
+  await window.waitForTimeout(2500);
+  await see('11 standings');
+
+  await window.click('#home');
+  await window.click('#earlier button:has-text("Old show")');
+  await until(async () => (await view()).project?.name, 'Old show');
+  await until(async () => await shown('#f0')() !== 'not on air' && (await shown('#f0')()).length > 0, true);
+  await until(async () => (await window.locator('#data option:checked').allInnerTexts()).join(), 'people.csv,Maya');
+  await see('12 earlier');
+  await window.click('#home');
+  await window.waitForSelector('#list button:has-text("Old show")');
+  assert.equal(await window.isVisible('#earlier'), false);
+}
+
 try {
   if (pictures) fs.mkdirSync(pictures, { recursive: true });
   const [, reporter] = await Promise.all([graphic('lower-third', 'Strap'), graphic('reporter', 'Reporter')]);
+  const part = (...name) => fs.readFileSync(path.join(reporter, ...name), 'utf8');
+  const id = '0008065d-8af7-42e6-a51c-0da2ff6ffb4e';
+  fs.mkdirSync(path.join(root, 'old', id), { recursive: true });
+  fs.writeFileSync(path.join(root, 'old', id, '0000000001.json'), JSON.stringify({
+    id, title: 'Old show', rev: 1, updated: Date.now(),
+    graphics: [{ id: 'one', template: { name: 'Reporter', type: 'lower-third', html: part(fs.readdirSync(reporter).find((one) => one.endsWith('.html') && one !== 'controlpanel.html')), css: part('css', 'template.css'), js: part('js', 'template.js') } }],
+    tables: [{ name: 'people', columns: [{ key: 'a', label: 'Nr' }, { key: 'b', label: 'Name' }], rows: [{ id: 'r', values: { a: '1', b: 'Maya' } }], selected: 'r', links: [{ graphicId: 'one', field: 'f0', column: 'b' }] }],
+  }));
   await open();
 
   await window.fill('#name', 'Evening news');
@@ -256,6 +349,8 @@ try {
   await until(() => window.textContent('#whose'), 'Strap');
   await window.waitForSelector('#bar');
   await see('5 together');
+  await window.keyboard.press('Escape');
+  await own();
   assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);
   await app.close();

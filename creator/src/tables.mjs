@@ -1,0 +1,195 @@
+// Spreadsheets as a source for graphics. A table is read as NoaCG Studio reads it, kept as a CSV file
+// in the project, and a graphic's fields take their values from one of its rows or from all of them.
+// Nothing here writes: src/workbench.mjs does, as steps that can be undone.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { FILE_MAX_BYTES, fileFormatOf, fillList, graphicListFormat, parseCsvFile, parseJsonTable, parseSheetLink, parseXlsx, readGraphicSheet, readSheet, serializeCsv, SHEET_TIMEOUT_MS } from './shared/studio.mjs';
+import { fieldsOf } from './handedit.mjs';
+
+const norm = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const filled = (cells) => cells.some((cell) => cell.trim() !== '');
+
+export const isTable = (name) => fileFormatOf(name) !== null || /\.json$/i.test(name);
+
+/** @returns {{ sheetId: string, gid: string|null }|null} when the whole text is a link to a Google Sheet */
+export function sheetLink(text) {
+  if (/\s/.test(text.trim())) return null;
+  return parseSheetLink(text).link ?? null;
+}
+
+/** Studio's own reading stops at 1 MB, so Creator does too: a larger table could not go there. */
+const TOO_LARGE = `This table is larger than ${FILE_MAX_BYTES / 1e6} MB. Keep the rows of this show in it.`;
+
+async function fromFile(file) {
+  const name = path.basename(file);
+  const stat = await fs.stat(file).catch(() => { throw new Error(`${name} is not where it was. Add it again.`); });
+  if (stat.size > FILE_MAX_BYTES) throw new Error(TOO_LARGE);
+  const bytes = await fs.readFile(file).catch(() => { throw new Error(`${name} cannot be read now. Close it in the other program and try again.`); });
+  if (/\.json$/i.test(name)) {
+    const { header, rows, error } = parseJsonTable(bytes.toString('utf8').replace(/^\uFEFF/, ''));
+    if (error) throw new Error(`${name} is not a table. A table in JSON is a list of rows with the same names in each.`);
+    return { name, rows: [header, ...rows] };
+  }
+  if (fileFormatOf(name) !== 'xlsx') return { name, rows: parseCsvFile(csvText(bytes)) };
+  const read = await parseXlsx(bytes);
+  if (!read.ok) throw new Error(`${name}: ${read.error}. ${read.fix}`);
+  const workbook = await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml')?.async('string') ?? '';
+  const sheets = workbook.match(/<(?:\w+:)?sheet\b/g)?.length ?? 1;
+  return { name, rows: read.rows, ...(sheets > 1 && { note: `${name} has ${sheets} sheets. Creator reads the first one.` }) };
+}
+
+/** Excel writes "CSV" in the old Windows letters when it is not told otherwise. */
+function csvText(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
+}
+
+async function fromSheet(link, request) {
+  let name = null;
+  const read = await readSheet(async (url, { signal }) => {
+    const answer = await request(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    const said = /filename\*=UTF-8''([^;]+)/i.exec(answer.headers.get('content-disposition') ?? '')?.[1];
+    try { name = said && decodeURIComponent(said).replace(/\.csv$/i, ''); } catch { /* a name is only a help */ }
+    return { ok: answer.ok, status: answer.status, text: async () => {
+      const parts = [];
+      let size = 0;
+      for await (const part of answer.body ?? []) {
+        size += part.length;
+        if (size > FILE_MAX_BYTES) throw Object.assign(new Error('too large'), { code: 'too_large' });
+        parts.push(part);
+      }
+      return Buffer.concat(parts).toString('utf8');
+    } };
+  }, link, AbortSignal.timeout(SHEET_TIMEOUT_MS));
+  if (!read.ok) throw new Error(`Google Sheet: ${read.error}. ${read.fix}`);
+  return { name: name || 'Google Sheet', rows: read.rows };
+}
+
+/** @param {{ file: string }|{ sheet: object }} source
+ *  @returns {Promise<{ name: string, rows: string[][], note?: string }>} the first row names the columns */
+export async function readTable(source, request = fetch) {
+  const table = source.sheet ? await fromSheet(source.sheet, request) : await fromFile(source.file);
+  const rows = table.rows.filter(filled);
+  if (rows.length < 2) throw new Error(`${table.name} has no rows under its first row.`);
+  return { ...table, rows };
+}
+
+export const toCsv = ([header, ...rows]) => serializeCsv(header, rows);
+export const fromCsv = (text) => parseCsvFile(text).filter(filled);
+
+/** What has to be known of a graphic to fill it. */
+export async function graphicAbout(folder, entry) {
+  const text = async (...name) => fs.readFile(path.join(folder, ...name), 'utf8').catch(() => '');
+  const names = await fs.readdir(folder);
+  const manifest = names.find((name) => name.endsWith('.ograf.json'));
+  let type = 'blank';
+  try { type = JSON.parse(await text(manifest)).v_noacg.type; } catch { /* not checked yet */ }
+  const pictures = await fs.readdir(path.join(folder, 'images')).catch(() => []);
+  return { type, fields: fieldsOf(await text(entry)), template: { js: await text('js', 'template.js') }, assets: pictures.map((name) => ({ path: `images/${name}` })) };
+}
+
+/** A column that tells the rows apart: one that says so, or the first where every cell differs. */
+function keyColumn([header, ...rows]) {
+  const apart = (at) => { const cells = rows.map((row) => (row[at] ?? '').trim()); return cells.every(Boolean) && new Set(cells).size === cells.length; };
+  const all = header.map((_, at) => at).filter((at) => header[at].trim() && apart(at));
+  return all.find((at) => /^(id|key|code|nro|no\.?|nr\.?|#)$/i.test(header[at].trim())) ?? all[0] ?? -1;
+}
+
+/** Which row a graphic shows, so that it is found again when rows moved. */
+function markOf(rows, at, named) {
+  const key = named ? keyColumn(rows) : -1;
+  return key < 0 ? { cells: rows[at] } : { column: rows[0][key], value: rows[at][key].trim() };
+}
+
+/** @returns {number} the place of the marked row, or -1 when no row or more than one fits */
+export function placeOf(rows, mark) {
+  if (!mark) return -1;
+  const column = rows[0].findIndex((name) => norm(name) === norm(mark.column));
+  const fits = rows.flatMap((row, at) => ((mark.cells ? JSON.stringify(row) === JSON.stringify(mark.cells) : at > 0 && column >= 0 && (row[column] ?? '').trim() === mark.value) ? [at] : []));
+  return fits.length === 1 ? fits[0] : -1;
+}
+
+const LINE = /\{([^{}]+)\}/g;
+
+/** The rows of a table as one text, each in the form of `line`: "{Team} | {Points}". */
+function asLines([header, ...rows], line) {
+  const at = (name) => header.findIndex((one) => norm(one) === norm(name));
+  const missing = [...line.matchAll(LINE)].find(([, name]) => at(name) < 0);
+  if (missing) throw new Error(`The table has no column "${missing[1]}" any more.`);
+  return rows.map((row) => line.replace(LINE, (_, name) => (row[at(name)] ?? '').replace(/\s*\n\s*/g, ' ').trim())).join('\n');
+}
+
+/**
+ * What a table gives a graphic.
+ * @param {string[][]} rows
+ * @param {Awaited<ReturnType<typeof graphicAbout>>} about
+ * @param {{ columns?: Record<string, string>, lists?: Record<string, string> }} link
+ * @returns {{ values: Record<string, string>, rows: { label: string, mark: object, values: Record<string, string> }[] }}
+ *   `values` come from the whole table, and each of `rows` adds those of one row
+ */
+export function fill(rows, about, link = {}) {
+  const format = graphicListFormat(about);
+  if (format) {
+    const { values, rows: lines } = fillList(format, rows);
+    const wrong = lines.find((line) => line.problem);
+    if (wrong) throw new Error(`"${wrong.text.slice(0, 60)}": ${wrong.problem}`);
+    return { values, rows: [] };
+  }
+  const values = Object.fromEntries(Object.entries(link.lists ?? {}).filter(([field]) => about.fields.some((one) => one.field === field)).map(([field, line]) => [field, asLines(rows, line)]));
+  const lists = Object.keys(values);
+  const title = (name) => {
+    const field = Object.entries(link.columns ?? {}).find(([, column]) => norm(column) === norm(name))?.[0];
+    return about.fields.find((one) => one.field === field)?.title ?? name;
+  };
+  const missing = Object.values(link.columns ?? {}).find((column) => !rows[0].some((name) => norm(name) === norm(column)));
+  if (missing) throw new Error(`The table has no column "${missing}" any more.`);
+  const sheet = readGraphicSheet([rows[0].map(title), ...rows.slice(1)], { fields: about.fields.filter((one) => !lists.includes(one.field)), assets: about.assets });
+  if (!sheet.ok) {
+    if (lists.length) return { values, rows: [] };
+    throw new Error(sheet.error);
+  }
+  // A question list may come without a first row of names. Then the first row is a question too.
+  const first = rows.length - sheet.cues.length;
+  return { values, rows: sheet.cues.map((cue, i) => ({ label: cue.label, mark: markOf(rows, first + i, first > 0), place: first + i, values: cue.values })) };
+}
+
+/** The values of a connected graphic, or a plain reason why they cannot be told. */
+export function valuesFrom(rows, about, link) {
+  const { values, rows: each } = fill(rows, about, link);
+  if (!each.length) return values;
+  const place = placeOf(rows, link.row);
+  const row = each.find((one) => one.place === place);
+  if (!row) throw new Error(`"${link.row?.value ?? 'The chosen row'}" is not one row of the table any more. Choose a row again.`);
+  return { ...values, ...row.values };
+}
+
+/**
+ * What a new reading of the table changes in a graphic.
+ * @param {Record<string, string>} values what the graphic holds now
+ * @returns {{ values: Record<string, string>, kept: string[] }} `kept` names the fields that changed in the
+ *   table and that a person had changed by hand: what a person wrote stays
+ */
+export function changedValues(before, after, about, link, values) {
+  const now = valuesFrom(after, about, link);
+  let old = {};
+  try { old = valuesFrom(before, about, link); } catch { /* it had no values, so all are new */ }
+  // An agent may have written a number where the table has text.
+  const held = (field) => String(values[field] ?? '');
+  const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && held(field) !== value);
+  const byHand = ([field]) => old[field] !== undefined && held(field) !== old[field];
+  return { values: Object.fromEntries(changed.filter((one) => !byHand(one))), kept: changed.filter(byHand).map(([field]) => about.fields.find((one) => one.field === field)?.title ?? field) };
+}
+
+/** The project's own note of which graphic takes its values from which table. An agent may write it. */
+export function readLinks(text) {
+  let raw;
+  try { raw = JSON.parse(text); } catch { return {}; }
+  const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
+  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, row }]) => [graphic, {
+    table,
+    ...(words(columns) && { columns }),
+    ...(words(lists) && { lists }),
+    ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row }),
+  }]));
+}

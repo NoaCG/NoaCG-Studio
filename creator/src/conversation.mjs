@@ -28,7 +28,7 @@ const shorten = (text, most = 80) => (text.length > most ? `${text.slice(0, most
 
 /** What the noacg command makes from the rest of a package, and renews without being told. */
 const GENERATED = /(^|\/)(\.[^/]*|[^/]*\.ograf\.json|graphic\.mjs|FIELDS\.md|README\.md|GETTING-ON-AIR\.md|controlpanel\.html|thumbnail\.png)$/;
-const isSource = (name) => !GENERATED.test(name);
+export const isSource = (name) => !GENERATED.test(name);
 
 /** The files that are not generated, and when each was touched. */
 function touched(project) {
@@ -116,6 +116,8 @@ export class Conversation {
    *  @param {{ graphic: string, selector: string, text: string }[]} [about.points] what the person points at
    *  @param {string} [about.model] one of the agent's own, when it is known
    *  @param {{ look: string, motion: string }} [about.style] how strong it should look and move
+   *  @param {{ names: string[], first: string, note: string }} [about.material] what the person brought: the names go
+   *   with the message, `first` to an agent that is new here, and `note` tells what this message is about
    *  @param {string[]} [about.unchecked] graphics that need the check after this, changed or not */
   send(agent, text, about = {}) { return this.#run(() => this.#send(agent, text, about)); }
 
@@ -157,7 +159,7 @@ export class Conversation {
   }
 
   async #send(agent, text, about) {
-    const { points = [] } = about;
+    const { points = [], material } = about;
     this.#begin();
     this.#refused = false;
     this.#sent = false;
@@ -165,7 +167,7 @@ export class Conversation {
     try {
       const noticed = await this.history.notice();
       if (noticed) this.#add({ type: 'noticed', ...noticed });
-      this.#add({ type: 'person', text, ...(points.length && { points }) });
+      this.#add({ type: 'person', text, ...(points.length && { points }), ...(material?.names.length && { given: material.names }) });
       await this.#save();
       const before = this.#graphics();
       const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, about));
@@ -220,14 +222,14 @@ export class Conversation {
     await this.#session?.close();
   }
 
-  async #work(agent, text, { points = [], style, unchecked = [], model }) {
+  async #work(agent, text, { points = [], style, unchecked = [], model, material }) {
     const start = touched(this.project);
     const session = await this.#ready(agent);
     if (session && !this.stopped && model && model !== session.models?.value) {
       try { await session.useModel(model); } catch (error) { this.#trouble(agent, error); }
     }
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}:\n${points.map((one) => `- in the folder "${one.graphic}": ${one.selector}${one.text ? `, which shows ${JSON.stringify(one.text)}` : ''}`).join('\n')}`;
-    const news = [await this.#news(agent), at, styleNote(style)].filter(Boolean).join('\n\n') || null;
+    const news = [await this.#news(agent, material?.first), at, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
     this.#log = [];
     this.#files = start;
     this.#said = 0;
@@ -316,9 +318,9 @@ export class Conversation {
   }
 
   /** What the agent cannot know by itself. */
-  async #news(agent) {
+  async #news(agent, first) {
     const known = this.sessions[agent.id];
-    if (!known) return FIRST;
+    if (!known) return [FIRST, first].filter(Boolean).join('\n');
     const files = await this.history.since(known.tree);
     const own = files?.filter(isSource);
     if (own?.length === 0) return null;

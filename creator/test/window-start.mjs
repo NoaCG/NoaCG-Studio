@@ -10,7 +10,10 @@ const root = process.env.CREATOR_TEST;
 start({
   data: path.join(root, 'data'),
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
+  // The computer's own dictation is not here, so the press is only counted.
+  material: { start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
   bench: {
+    own: { old: path.join(root, 'old') },
     documents: path.join(root, 'documents'),
     home: root,
     agents: [{ id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in', asks: 'It asks before every command. Commands run on this computer.' }],
