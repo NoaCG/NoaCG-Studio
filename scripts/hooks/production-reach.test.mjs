@@ -147,6 +147,7 @@ test('a one-off script file that reads the key is refused; the same script witho
   // The same one-off with no extension: an interpreter runs it all the same.
   writeFileSync(join(dir, 'oneoff'), `console.log(process.env.${KEY});\n`);
   writeFileSync(join(dir, 'oneoff.pl'), `print $ENV{${KEY}};\n`);
+  writeFileSync(join(dir, 'oneoff.py'), `import os\nprint(os.environb[b'${KEY}'])\n`);
   writeFileSync(join(dir, 'oneoff.rb'), `puts ENV["${KEY}"]\n`);
   writeFileSync(join(dir, 'plain.mjs'), 'console.log(process.env.HOME);\n');
   const refused = runHook(GUARD, bash('node oneoff.mjs https://fake.example.test', dir), HOSTED);
@@ -171,6 +172,12 @@ test('a one-off script file that reads the key is refused; the same script witho
     ['ruby oneoff.rb', dir],
     ['./oneoff.mjs perl', dir],
     ["bash -lc 'node oneoff.mjs'", dir],
+    ["bash -c -- 'node oneoff.mjs'", dir],
+    ['python3.12 oneoff.py', dir],
+    [`cd -P ${dir} && node oneoff.mjs`, process.cwd()],
+    [`cd -- ${dir} && node oneoff.mjs`, process.cwd()],
+    // A tool among the arguments of a one-off run directly does not make the one-off a tool.
+    [`./oneoff.mjs node ${join(process.cwd(), 'scripts/admin.mjs')}`, dir],
     [`node oneoff.mjs; node ${join(process.cwd(), 'scripts/db-push.mjs')} --help`, dir],
   ]) {
     assert.equal(runHook(GUARD, bash(command, cwd), HOSTED).status, 2, command);

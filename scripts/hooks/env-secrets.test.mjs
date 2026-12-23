@@ -54,6 +54,9 @@ test('reading or printing a .env file is refused, in both shells and through a w
     `perl -e 'open F, ".env"; print <F>'`,
     `ruby -e 'puts File.read(".env")'`,
     `npx tsx -e "console.log(readFileSync('.env', 'utf8'))"`,
+    `/usr/bin/node -e "readFileSync('.env')"`,
+    `npx -y tsx -e "readFileSync('.env')"`,
+    `python3.12 -c "print(open('.env').read())"`,
     "cd scripts && python3 - <<'EOF'\nprint(open('.env').read())\nEOF",
     "bash <<'EOF'\ncat .env\nEOF",
     // Wrapped over a line, as Bash joins it; a comment ends at its line, so what follows still runs.

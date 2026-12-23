@@ -145,14 +145,14 @@ export const SWEEP_SCRIPTS =
  * The programs that run code they are given: a script file, inline code, or stdin. The one list for
  * every guard. Shells are kept apart, because what they run is judged as commands.
  */
-export const SHELL_INTERPRETERS = Object.freeze(['bash', 'sh', 'zsh']);
-export const CODE_INTERPRETERS = Object.freeze(['node', 'tsx', 'ts-node', 'bun', 'deno', 'python', 'python3', 'py', 'perl', 'ruby', 'php']);
+export const SHELL_INTERPRETERS = Object.freeze(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+export const CODE_INTERPRETERS = Object.freeze(['node', 'tsx', 'ts-node', 'bun', 'deno', 'python', 'py', 'perl', 'ruby', 'php']);
 /** Interpreter flags whose argument is code itself, and Deno's `eval`. `-r` is that in PHP alone; Node preloads a file with it. */
 export const INLINE_CODE_FLAGS = Object.freeze(['-e', '-p', '-c', '-r', '-ne', '-pe', '--eval', '--print', 'eval']);
 
-/** The interpreter a word names (`/usr/bin/node`, `node.exe`), or null. */
+/** The interpreter a word names (`/usr/bin/node`, `node.exe`, `python3.12`), or null. */
 export function interpreterOf(word) {
-  const name = word.split(/[\\/]/).pop().replace(/\.exe$/i, '').toLowerCase();
+  const name = word.split(/[\\/]/).pop().replace(/\.exe$/i, '').replace(/[\d.]+$/, '').toLowerCase();
   return CODE_INTERPRETERS.includes(name) || SHELL_INTERPRETERS.includes(name) ? name : null;
 }
 
@@ -329,8 +329,14 @@ export function shellCommands(command) {
       if (depth > 2) continue;
       const inner = [...cmd.nested];
       const runner = cmd.words.findIndex((w) => SHELL_INTERPRETERS.includes(interpreterOf(w)));
-      // `-c`, and the flags it is joined to (`bash -lc '...'`, `bash -eu -c '...'`).
-      if (runner >= 0) inner.push(...cmd.words.filter((w, i) => i > runner + 1 && /^-\w*c$/.test(cmd.words[i - 1])));
+      // `-c`, the flags it is joined to (`bash -lc '...'`) and those after it (`bash -c -- '...'`).
+      if (runner >= 0) {
+        cmd.words.forEach((flag, i) => {
+          if (i <= runner || !/^-\w*c$/.test(flag)) return;
+          const after = cmd.words.slice(i + 1);
+          inner.push(...new Set([after[0], after.find((w) => !w.startsWith('-'))].filter(Boolean)));
+        });
+      }
       for (const nested of inner) visit(nested, [], `${cmd.scope}/n${(nests += 1)}`, depth + 1);
     }
   };

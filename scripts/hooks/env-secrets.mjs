@@ -62,7 +62,7 @@ const PATTERN_FIRST = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'sed
 const TAKES_VALUE = /^(?:-[gtTABCmM]|--(?:i?glob|type|type-not|include|exclude|exclude-dir|max-count|context|after-context|before-context))$/;
 
 /** Interpreters: given inline code by a flag, or a script on a heredoc. */
-const INTERPRETER = String.raw`(?:npx\s+)?(?:${CODE_INTERPRETERS.join('|')})(?:\.exe)?`;
+const INTERPRETER = String.raw`(?:npx\s+(?:-\S+\s+)*)?(?:[^\s"']*[\\/])?(?:${CODE_INTERPRETERS.join('|')})[\d.]*(?:\.exe)?`;
 const INLINE_CODE = new RegExp(String.raw`^${INTERPRETER}\s(?:.*\s)?(?:${INLINE_CODE_FLAGS.join('|')})(?:\s|=|$)`, 'i');
 const HEREDOC_CODE = new RegExp(String.raw`^\s*${INTERPRETER}\b[^\n]*<<`, 'im');
 /** Loading a file for a program, which is not reading it. */

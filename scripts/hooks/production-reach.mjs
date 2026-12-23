@@ -80,7 +80,7 @@ const TOOL_RUNNERS = new Set(['node', 'tsx', 'ts-node', 'bun', 'deno']);
 /** Loads an env file the hook cannot read. */
 const ENV_FILE = /--env-file\b|\bdotenv\b|(?:^|[\s;&|(])(?:source|\.)\s+[^\s;&|]*\.env\b/;
 /** Code reads its environment. */
-const READS_ENV = /process\.env|import\.meta\.env|\benviron\b|\bgetenv\b|Deno\.env|\bENV\b|\$\{?[A-Z_]+|\$env:/;
+const READS_ENV = /process\.env|import\.meta\.env|\benviron|\bgetenv|Deno\.env|\bENV\b|\$\{?[A-Z_]+|\$env:/;
 /**
  * Commands that only handle text: naming a credential in one is not using it. Each with the
  * arguments that would make it run code instead, which turn it back into an ordinary command.
@@ -98,7 +98,7 @@ const SHELL_WORDS = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'fi', 
 const TESTS = new Set(['test', '[', '[[']);
 
 /** Any of these in the text is needed for any reason below; without one, nothing is parsed. */
-const MAY_REACH = new RegExp(String.raw`[$\x60]|supabase|${SCRIPT_EXT}\b|\b(?:${[...CODE_INTERPRETERS, ...SHELL_INTERPRETERS].join('|')})\b`, 'i');
+const MAY_REACH = new RegExp(String.raw`[$\x60]|supabase|${SCRIPT_EXT}\b|\b(?:${[...CODE_INTERPRETERS, ...SHELL_INTERPRETERS].join('|')})[\d.]*\b`, 'i');
 /** Interpreter flags that run code other than the file it is given: inline code, or a preloaded file. */
 const RUNS_OTHER_CODE = new RegExp(`^(?:${INLINE_CODE_FLAGS.join('|')}|--require|--import|--loader|--experimental-loader)(?:=|$)`);
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -284,6 +284,8 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
     if (!dirs.has(scope)) dirs.set(scope, dirsOf(scope.slice(0, scope.lastIndexOf('/'))));
     return dirs.get(scope);
   };
+  // Bounded, so a long chain of moves cannot make this check time out; the first is always kept.
+  const setDirs = (scope, list) => dirs.set(scope, [...new Set(list)].slice(0, 16));
   const from = (scope, dir) => dirsOf(scope).map((at) => resolve(at, dir.replace(/^~(?=[\\/])/, homedir())));
   for (const cmd of shellCommands(command)) {
     const { expands, heredocs, scope } = cmd;
@@ -293,12 +295,16 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
     const words = cmd.words.slice(lead);
     const [head, arg] = words;
     if (head === 'cd' || head === 'pushd') {
-      if (!arg || arg === '~') dirs.set(scope, [homedir()]);
-      else if (!arg.includes('$') && arg !== '-') dirs.set(scope, from(scope, arg));
+      if (!arg || arg === '~') setDirs(scope, [homedir()]);
+      else if (!arg.includes('$') && arg !== '-') {
+        // `cd -P dir`, `cd -- dir`, `cd -Path dir`: the directory comes after the option.
+        const operand = arg.startsWith('-') && words.slice(2).find((w) => !w.startsWith('-') && !w.includes('$'));
+        setDirs(scope, [...from(scope, arg), ...(operand ? from(scope, operand) : [])]);
+      }
       continue;
     }
     const moved = changesDirTo(words.map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(' '));
-    if (moved !== null) dirs.set(scope, [...dirsOf(scope), ...from(scope, moved)]);
+    if (moved !== null) setDirs(scope, [...dirsOf(scope), ...from(scope, moved)]);
 
     const own = envFile ? new Set() : prefixOverrides(words);
     // What the program it starts can read. The shell expands `$NAME` in this command's own
@@ -324,9 +330,9 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
     const entry = files.filter(({ word }) => word === files[0].word);
     const runner = runnerAt(words);
     if (
-      entry.length > 0 && entry.length >= new Set(dirsOf(scope).map((dir) => resolve(dir, entry[0].word))).size &&
+      entry.length > 0 && dirsOf(scope).every((dir) => entry.some(({ word, file }) => file === resolve(dir, word))) &&
       entry.every(({ rel }) => rel && PRODUCTION_TOOLS.includes(rel)) &&
-      (runner < 0 || TOOL_RUNNERS.has(base(words[runner]))) && !words.some((w) => RUNS_OTHER_CODE.test(w))
+      (runner < 0 || (TOOL_RUNNERS.has(base(words[runner])) && !SCRIPT.test(commandWords(words)[0]))) && !words.some((w) => RUNS_OTHER_CODE.test(w))
     ) continue;
 
     const name = commandWords(words)[0] ?? words[0];
