@@ -1347,6 +1347,8 @@ test('the noacg shim hands a slow pipe the whole answer and the exit code', { sk
     const r = spawnSync('bash', ['-c', `set -o pipefail; "${path.join(dir, 'bin', 'noacg')}" types --json | (sleep 1; wc -c)`], { encoding: 'utf8' });
     assert.equal(r.stdout.trim(), '200000');
     assert.equal(r.status, 3);
+    const early = spawnSync('bash', ['-c', `"${path.join(dir, 'bin', 'noacg')}" types | head -c 5`], { encoding: 'utf8' });
+    assert.deepEqual([early.stdout, early.stderr], ['xxxxx', ''], 'a reader that stops early is no error');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -22,6 +22,8 @@ import { markFramesDir, readPackageInput } from '../workspace.js';
 const PLATES: Record<Ground, string> = GROUND_PLATES;
 /** Renders at once: each is a page of its own, and four is what `validate --screenshots` runs. */
 const PARALLEL = 4;
+/** The starts tried before a press nothing answers is called dead. */
+const MAX_STARTS = 8;
 /** Below this share of changed pixels, a press drew nothing: about 40 pixels of a full-HD frame.
  *  The same moment rendered twice differs by none; a stopped clock's last digit by about 300. */
 const NO_CHANGE_SHARE = 0.00002;
@@ -176,26 +178,35 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       return shot && !stillAfter(shot, b.event);
     });
     type Press = (typeof inspection.buttons)[number];
-    const pairs: Press[][] = [];
+    /** Each press that needed others first, after the ones it needed. */
+    const reached: Press[][] = [];
     const pressAfter = async (button: Press, starts: Press[][]) => {
       const first = eventRender(button.event)!;
-      for (const start of starts.slice(0, PARALLEL)) {
-        const retry: CoverageRender = { ...first, name: `${first.name}-after-${start.map((b) => safe(b.event, 'x')).join('-')}`, state: `${first.state}, after ${start.map((b) => b.label || b.event).join(' and ')}`, ops: [...start, button].map((b) => ({ kind: 'event', event: b.event })) };
-        const again = await renderOne(retry).catch(() => null);
-        if (!again || stillAfter(again, button.event)) continue;
-        await keep(retry, again);
-        if (start.length === 1) pairs.push([...start, button]);
+      const tried = starts.slice(0, MAX_STARTS).map((start) => ({
+        start,
+        retry: { ...first, name: `${first.name}-after-${start.map((b) => safe(b.event, 'x')).join('-')}`, state: `${first.state}, after ${start.map((b) => b.label || b.event).join(' and ')}`, ops: [...start, button].map((b) => ({ kind: 'event' as const, event: b.event })) } satisfies CoverageRender,
+      }));
+      for (let i = 0; i < tried.length; i += PARALLEL) {
+        const shots = await Promise.all(tried.slice(i, i + PARALLEL).map((t) => renderOne(t.retry).catch(() => null)));
+        const hit = shots.findIndex((shot) => shot && !stillAfter(shot, button.event));
+        if (hit < 0) continue;
+        const { start, retry } = tried[i + hit];
+        await keep(retry, shots[hit]!);
+        reached.push([...start, button]);
         return true;
       }
       return false;
     };
+    // Only a press that changes the state can open the way for another.
+    const opens = moved.filter((b) => !results.get(eventRender(b.event)!.name)!.kept.includes(b.event));
     const waiting: Press[] = [];
     for (const button of inspection.buttons) {
       const first = eventRender(button.event);
       const shot = results.get(first?.name ?? '');
       if (!first || !shot || !stillAfter(shot, button.event)) continue;
-      if (!(await pressAfter(button, moved.filter((b) => b.event !== button.event).map((b) => [b])))) waiting.push(button);
+      if (!(await pressAfter(button, opens.map((b) => [b])))) waiting.push(button);
     }
+    const pairs = [...reached, ...opens.flatMap((a) => opens.filter((b) => b !== a).map((b) => [a, b]))];
     for (const button of waiting) {
       const first = eventRender(button.event)!;
       const shot = results.get(first.name)!;
@@ -235,8 +246,10 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       // not: the comparison is shot again the way the unpressed one was.
       const same = moves ? await renderOne({ ...first, crops: undefined, offsets: moments }, false).catch(() => null) : null;
       if (same && (await shows(unpressed, same))) return false;
-      for (const other of moved.filter((b) => b.event !== button.event)) {
-        const prefix: FrameOp[] = [{ kind: 'event', event: other.event }];
+      const own = reached.filter((r) => r.at(-1) === button).map((r) => r.slice(0, -1));
+      for (const start of [...moved.map((b) => [b]), ...own, ...reached.filter((r) => r.length === 2)]) {
+        if (start.includes(button)) continue;
+        const prefix: FrameOp[] = start.map((b) => ({ kind: 'event', event: b.event }));
         const pressed = await renderOne({ ...first, crops: undefined, ops: [...prefix, { kind: 'event', event: button.event }], offsets: moments }, false).catch(() => null);
         if (!pressed || stillAfter(pressed, button.event)) continue;
         const without = await settledWithout(prefix).catch(() => null);
