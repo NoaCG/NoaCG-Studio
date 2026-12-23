@@ -94,9 +94,7 @@ export function prepareOutRuntime(js: string): string {
   js = dropVotingWindow(js);
   const data = losslessAnimData(js);
   if (!data) return js;
-  if (data.steps.length === 1) {
-    if (data.machine) return js;
-    data.steps.push({ name: 'Out', duration: 0, ease: 'none', layers: {} });
-  }
+  // A one-step graphic gains an empty Out, except where its author drew the states: those stay as drawn.
+  if (data.steps.length === 1 && !data.machine) data.steps.push({ name: 'Out', duration: 0, ease: 'none', layers: {} });
   return writeOutData(js, data) ?? js;
 }

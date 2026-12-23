@@ -1,4 +1,4 @@
-// guards: src/blocks/animData.ts, src/blocks/animEdit.ts, src/blocks/animEval.ts, src/blocks/animLoopTiming.ts, src/blocks/animMachine.ts, src/blocks/animMigration.ts, src/blocks/editorLoops.ts, src/model/animLoopClock.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animLoopRuntime.ts, src/templates/shared/base.ts, src/assets/gsap.min.js, e2e/fixtures/editor-loops.json
+// guards: src/blocks/animData.ts, src/blocks/animEdit.ts, src/blocks/animEval.ts, src/blocks/animLoopTiming.ts, src/blocks/animMachine.ts, src/blocks/animMigration.ts, src/blocks/editorLoops.ts, src/model/animLoopClock.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animLoopRuntime.ts, src/templates/shared/base.ts, src/assets/gsap.min.js, e2e/fixtures/editor-loops.json, e2e/fixtures/interpreter-before-one-cue-reentry.js
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -29,7 +29,7 @@ const addLoop = (data, loop, all = false) => {
 };
 const authored = (loop = forever) => addLoop(baseline(), loop, true);
 
-function graphic(data, publicWrappers = false) {
+function graphic(data, publicWrappers = false, region = runtime.emitAnimRegion(data)) {
   const stage = { opacity: 0, visibility: 'visible', display: 'block', parentElement: null };
   const layer = () => ({ x: 0, y: 0, opacity: 1, visibility: 'visible', display: 'block', parentElement: stage });
   const elements = { '.loop-fixture': stage, '#box': layer(), '#score': layer(), '#late': layer() };
@@ -45,7 +45,6 @@ function graphic(data, publicWrappers = false) {
     requestAnimationFrame: () => 0, cancelAnimationFrame: () => {} });
   w.window = w; w.self = w;
   vm.runInContext(gsap, w);
-  const region = runtime.emitAnimRegion(data);
   vm.runInContext(publicWrappers ? scaffold.runtimeJs('Loop oracle', region) : region, w);
   return { w, elements, stage, box: elements['#box'], score: elements['#score'], late: elements['#late'] };
 }
@@ -493,7 +492,8 @@ test('public one-cue re-entry restarts its loop and the shared event still reach
   near(g.box.x, 60, 'Play after real Stop still restarts');
 });
 
-test('public one-cue re-entry of a graphic without authored loops keeps reporting In until Stop (#2377)', () => {
+/** One cue, an arrow from In back to In, and a second group the same event enters; no authored loops. */
+function oneCueReentry() {
   const data = authoredMachine(baseline());
   data.steps.length = 1;
   delete data.machine.groups[1].states[1].timeline.loops;
@@ -503,7 +503,11 @@ test('public one-cue re-entry of a graphic without authored loops keeps reportin
   main.states = main.states.filter(state => state.id === 'off' || state.id === 'in');
   main.transitions = [{ from: 'in', to: 'in', trigger: 'operator', event: 'pulse' }];
   assert.deepEqual(machine.validateMachine(data).errors, []);
-  const g = graphic(data, true);
+  return data;
+}
+
+test('public one-cue re-entry of a graphic without authored loops keeps reporting In until Stop (#2377)', () => {
+  const g = graphic(oneCueReentry(), true);
   assert.equal(g.w.noacgIsMainOut, undefined, 'the ordinary interpreter');
   g.w.play();
   const first = g.w.noacgGroupTl.main;
@@ -522,6 +526,25 @@ test('public one-cue re-entry of a graphic without authored loops keeps reportin
   assert.equal(g.w.noacgMachineState().groups.accent, 'off');
   g.w.noacgOutTimeline.progress(1, true);
   near(g.stage.opacity, 0, 'Stop takes it off air');
+});
+
+test('a one-cue graphic saved before #2377 is brought up to date, and gains no Out step', () => {
+  const before = readFileSync(new URL('../e2e/fixtures/interpreter-before-one-cue-reentry.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n').trim();
+  const data = oneCueReentry(), current = runtime.emitAnimRegion(data);
+  const saved = current.replace(runtime.ANIM_INTERPRETER_JS.trim(), () => before);
+  const reported = region => {
+    const { w } = graphic(data, false, region);
+    w.buildInTimeline();
+    w.noacgDispatch('pulse');
+    return w.noacgMachineState().groups.main;
+  };
+  assert.equal(reported(saved), 'off', 'the fault, as saved');
+  const upgraded = migration.prepareOutRuntime(saved);
+  assert.equal(upgraded, current);
+  assert.equal(reported(upgraded), 'in');
+  assert.equal(migration.prepareOutRuntime(upgraded), upgraded, 'once');
+  const custom = saved.replace('function noacgRememberEntrance', '/* custom */\nfunction noacgRememberEntrance');
+  assert.equal(migration.prepareOutRuntime(custom), custom, 'edited source stays as written');
 });
 
 test('the public Stop keeps a styled Out advancing and Play retires it', () => {
