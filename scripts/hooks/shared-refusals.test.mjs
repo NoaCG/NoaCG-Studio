@@ -94,9 +94,30 @@ test('what a heredoc body or a here-string runs is judged as commands (#3995)', 
     "sudo /bin/sh -s <<<'cat .env'",
     'cd sub && bash -e <<< "ls; cat .env" | head',
     `python3 - <<< "print(open('.env').read())"`,
+    // Brackets in quotes, an open quote and a trailing backslash hide nothing after them.
+    'cat <<EOF\n$(echo "a)b") and\n$(cat .env)\nEOF',
+    'cat <<EOF\n$(echo it\'s)\n$(cat .env)\nEOF',
+    "cat <<'A'\nfoo \\\nA\ncat <<EOF\n$(cat .env)\nEOF",
+    // What may stand between an interpreter and its here-string, or after it.
+    'bash 2>/dev/null <<< "cat .env"',
+    'bash 2>&1 <<< "cat .env"',
+    'bash -o pipefail <<< "cat .env"',
+    'bash -s arg <<< "cat .env"',
+    'timeout 5 bash <<< "cat .env"',
+    'bash 0<<< "cat .env"',
+    '<<< "cat .env" bash',
+    'bash <<< "ls" <<< "cat .env"',
+    "bash <<< $'ls\\ncat .env'",
+    'bash <<< "cat \\".env\\""',
+    'bash /dev/stdin <<< "cat .env"',
+    'source /dev/stdin <<< "cat .env"',
+    `python3 <<< "print(open(\\".env\\").read())"`,
+    `bash -c 'bash <<< "cat .env"'`,
+    'bash <<EOF\nbash <<< "cat .env"\nEOF',
   ]) assert.match(sharedCommandRefusal(command, dir) ?? '', /#1281/, command);
   // Every shared rule reads them, from the folder the command has moved to.
   assert.match(sharedCommandRefusal(`cd ${dir} && cat <<EOF\n$(node oneoff.mjs)\nEOF`, tmpdir()) ?? '', /#2560/);
+  assert.match(sharedCommandRefusal('cat <<EOF\n$(node oneoff.mjs)\nEOF\ncd /', dir) ?? '', /#2560/);
   assert.match(sharedCommandRefusal('bash <<< "until docker info; do sleep 5; done"', dir) ?? '', /no time limit/);
   for (const command of [
     "cat <<'EOF'\n$(cat .env)\nEOF",
@@ -106,6 +127,8 @@ test('what a heredoc body or a here-string runs is judged as commands (#3995)', 
     'cat <<EOF\n$(date) $((1 << N))\nEOF',
     'wc -c <<< "cat .env"',
     'bash notes.sh <<< "cat .env"',
+    'wc bash <<< "cat .env"',
+    'grep bash <<< "git push origin main"',
     'ls # bash <<< "cat .env"',
     'echo \'bash <<< "cat .env"\'',
     'bash <<< "ls"',

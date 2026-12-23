@@ -205,41 +205,95 @@ export function expansionsIn(text) {
  * `Push-Location` is read as the `Set-Location` every rule already follows, in a reading of its own
  * that stops at `Pop-Location`, where the move ends.
  *
- * What a heredoc body or a here-string runs is read too (#3995), with the rest of the command before
- * it so that a `cd` there still counts. `depth` bounds how many heredocs inside one another are followed.
+ * What a heredoc body or a here-string runs is read too (#3995): on its own, and after the rest of
+ * the command, so that a `cd` before it still counts and one after it hides nothing. `depth` bounds
+ * how many of them inside one another are followed.
  */
 export function shellReadings(command, depth = 3) {
-  const { text, hereString } = plainShell(command);
-  const plain = text.replaceAll(hereString, ' ');
+  const read = plainShell(command);
+  const { plain } = read;
   const moved = plain.replace(/\bPush-Location\b/gi, 'Set-Location');
   const readings = [command, plain, moved === plain ? plain : moved.split(/\bPop-Location\b/i)[0]];
-  const fed = depth > 0 ? withFedCommands(text, hereString) : null;
-  return [...new Set(fed === null ? readings : [...readings, ...shellReadings(fed, depth - 1)])];
+  const fed = depth > 0 ? fedCommands(read) : null;
+  if (fed) readings.push(...shellReadings(fed.alone, depth - 1), ...shellReadings(fed.after, depth - 1));
+  return [...new Set(readings)];
 }
 
 /**
- * The command without its heredocs, followed by what Bash runs out of them, or null when that is
- * nothing: `$(...)` and backquotes in a body whose tag is not quoted, and the here-string an
- * interpreter reads as its script. It takes what `plainShell` returns.
+ * What Bash runs out of a command's heredocs and here-strings: `$(...)` and backquotes in a body
+ * whose tag is not quoted, and the here-string an interpreter reads as its script. It takes what
+ * `plainShell` returns, and gives that text `alone` and `after` the command without its heredocs,
+ * or null when there is none.
  */
-function withFedCommands(text, hereString) {
-  const { text: opened, docs } = takeHeredocs(joinContinuations(text));
+function fedCommands({ marked, plain, hereStrings }) {
+  if (!marked.includes('<<') && hereStrings.size === 0) return null;
+  const { text, docs } = takeHeredocs(joinContinuations(plain));
   const fed = docs.flat().filter(({ quoted }) => !quoted).flatMap(({ body }) => substitutionsIn(body));
-  if (text.includes(hereString)) {
-    for (const { words } of shellCommands(text)) {
-      const at = words.indexOf(hereString);
-      if (at < 0 || at + 1 === words.length) continue;
-      // An interpreter that is given a script file reads the here-string as data.
-      const program = interpreterOf(words.slice(0, at).findLast((word) => !word.startsWith('-')) ?? '');
-      if (SHELL_INTERPRETERS.includes(program)) fed.push(words[at + 1]);
-      else if (program) fed.push(`${program} <<'${hereString}'\n${words[at + 1]}\n${hereString}`);
-    }
+  // `2>&1` would end the command at its `&`.
+  for (const { words, heredocs } of shellCommands(marked.replace(/\d*>&\d|&>/g, (at) => (at === '&>' ? '>' : ' ')))) {
+    const { program, script } = scriptOnStdin(words, hereStrings);
+    if (!program) continue;
+    // A here-string inside a script a shell reads from a heredoc is one more level down.
+    if (SHELL_INTERPRETERS.includes(program)) fed.push(...heredocs.map(({ body }) => body).filter((body) => body.includes('<<<')));
+    if (script === null) continue;
+    fed.push(SHELL_INTERPRETERS.includes(program) ? script : `${program} <<'NOACG_SCRIPT'\n${script}\nNOACG_SCRIPT`);
   }
   if (fed.length === 0) return null;
-  return [opened.replace(HEREDOC_OPENER, ' ').replaceAll(hereString, ' '), ...fed].join('\n');
+  const alone = fed.map(closeQuote).join('\n');
+  return { alone, after: `${text.replace(HEREDOC_OPENER, ' ')}\n${alone}` };
 }
 
-/** The shell text inside each `$(...)` and pair of backquotes in a heredoc body, where quotes do not count. */
+/** Programs that run the command after them, and the shell words that stand in front of one. */
+const RUNS_NEXT = new Set(['sudo', 'nohup', 'time', 'exec', 'command', 'builtin', 'env', 'timeout', 'nice', 'npx', 'do', 'then', 'else', 'if', 'while', 'until', '{', '!']);
+/** Interpreter flags whose value is the next word. */
+const FLAG_WITH_VALUE = /^(?:[-+]\w*o|-O|--rcfile|--init-file|--require|--import|-[rWX])$/;
+
+/**
+ * The interpreter a simple command runs on what stands on its stdin, and the here-string it reads
+ * there (Bash takes the last one): `{ program, script }`, with nulls for what there is none of. An
+ * interpreter given a script file or inline code reads its stdin as data.
+ */
+function scriptOnStdin(all, hereStrings) {
+  const words = [];
+  let script = null;
+  for (let i = 0; i < all.length; i += 1) {
+    const typed = /^\d*<<<(.*)$/s.exec(all[i]); // inside a `bash -c` payload, which `plainShell` leaves as it is
+    if (hereStrings.has(all[i])) {
+      script = hereStrings.get(all[i]);
+      if (words.at(-1) === '0') words.pop(); // `0<<<`
+      i += 1;
+    } else if (typed) script = typed[1] || (all[(i += 1)] ?? '');
+    else if (/^\d*[<>]>?$/.test(all[i])) i += 1;
+    else if (!/^\d*[<>]/.test(all[i])) words.push(all[i]);
+  }
+  let at = 0;
+  for (let wrapped = false; at < words.length; at += 1) {
+    if (RUNS_NEXT.has(words[at])) wrapped = true;
+    else if (!/^[A-Za-z_]\w*=/.test(words[at]) && !(wrapped && /^(?:-|\d)/.test(words[at]))) break;
+  }
+  const sources = words[at] === 'source' || words[at] === '.';
+  const program = sources ? 'bash' : interpreterOf(words[at] ?? '');
+  const none = { program: null, script: null };
+  if (!program) return none;
+  const shell = SHELL_INTERPRETERS.includes(program);
+  for (let i = at + 1; i < words.length; i += 1) {
+    const word = words[i];
+    if (shell ? /^-\w*c$/.test(word) : INLINE_CODE_FLAGS.includes(word)) return none;
+    if (word === '-' || (shell && /^-\w*s$/.test(word)) || /^\/dev\/(?:stdin|fd\/0)$/.test(word)) return { program, script };
+    if (FLAG_WITH_VALUE.test(word)) i += 1;
+    else if (!word.startsWith('-')) return none;
+  }
+  return sources ? none : { program, script };
+}
+
+/** The text with a quote it leaves open closed, so that it hides nothing after it. */
+function closeQuote(text) {
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) quote = quoteAfter(quote, text, i, { escapes: true });
+  return text + (quote ?? '');
+}
+
+/** The shell text inside each `$(...)` and pair of backquotes in a heredoc body, whose own quotes do not count. */
 function substitutionsIn(body) {
   const found = [];
   for (let i = 0; i < body.length; i += 1) {
@@ -248,25 +302,37 @@ function substitutionsIn(body) {
       continue;
     }
     if (body[i] !== '`' && !body.startsWith('$(', i)) continue;
-    const end = substitutionEnd(body, i);
+    const end = substitutionEnd(body, i, true);
     found.push(body.slice(i + (body[i] === '`' ? 1 : 2), end));
     i = end;
   }
   return found;
 }
 
-/** Where the `$(...)` or the backquotes opened at `i` close, or the end of the text. */
-function substitutionEnd(text, i) {
+/** What a shell word in quotes (`"a \"b\""`, `$'a\nb'`) says once Bash has read it. */
+function unquote(word) {
+  return word.replace(/\$'((?:\\[\s\S]|[^'\\])*)'|'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g, (_, ansi, single, double, escaped) =>
+    ansi?.replace(/\\([\s\S])/g, (_all, c) => ({ n: '\n', t: '\t' })[c] ?? c) ?? single ?? double?.replace(/\\(["\\$`])/g, '$1') ?? escaped);
+}
+
+/**
+ * Where the `$(...)` or the backquotes opened at `i` close, or the end of the text. With `quotes`, a
+ * bracket in quotes does not count, unless that finds no end.
+ */
+function substitutionEnd(text, i, quotes = false) {
   if (text[i] === '`') {
     const close = text.indexOf('`', i + 1);
     return close < 0 ? text.length : close;
   }
   let depth = 0;
+  let quote = null;
   for (let j = i + 1; j < text.length; j += 1) {
+    if (quotes) quote = quoteAfter(quote, text, j, { escapes: true });
+    if (quote) continue;
     if (text[j] === '(') depth += 1;
     else if (text[j] === ')' && (depth -= 1) === 0) return j;
   }
-  return text.length;
+  return quotes ? substitutionEnd(text, i) : text.length;
 }
 
 /**
@@ -276,8 +342,9 @@ function substitutionEnd(text, i) {
  * as commands, because nothing says they are only text. Escaped quotes are blanked, since the parsers
  * read some of them as real ones. A shell's `-c` payload is itself shell text, so its `<<` stays.
  *
- * Returns `{ text, hereString }`: `hereString` is the word that stands in `text` for each `<<<`. It
- * and the plain tags start with a name the command does not contain, so no line of a body is one.
+ * Returns it as `plain`, and as `marked`, where a word that is a key of `hereStrings` stands for each
+ * `<<<`; its value is the text of that here-string. Those words and the plain tags start with a name
+ * the command does not contain, so no line of a body is one.
  */
 function plainShell(command) {
   const heredocs = [];
@@ -291,7 +358,7 @@ function plainShell(command) {
   let out = '';
   let tags = 0;
   const prefix = (command.match(/HEREDOC_*/g) ?? []).reduce((name, used) => (used.length < name.length ? name : `${used}_`), 'HEREDOC_');
-  const hereString = `${prefix}STRING`;
+  const hereStrings = new Map();
   let i = 0;
   const copy = (to, isCode = false) => {
     out += isCode ? command.slice(i, to) : command.slice(i, to).replace(/<</g, '  ');
@@ -350,7 +417,11 @@ function plainShell(command) {
     } else if (rest.startsWith('<#') && command.includes('#>', i)) {
       i = command.indexOf('#>', i) + 2; // PowerShell's block comment
     } else if (rest.startsWith('<<<')) {
-      out += ` ${hereString} `;
+      HERE_STRING.lastIndex = i;
+      const word = HERE_STRING.exec(command)?.[1];
+      const mark = `${prefix}STRING${hereStrings.size}`;
+      if (word) hereStrings.set(mark, unquote(word));
+      out += word ? ` ${mark} ` : '   ';
       i += 3;
     } else if (rest.startsWith('<<')) {
       const opener = /^<<(-?)[ \t]*((?:\\.|'[^'\n]*'|"[^"\n]*"|[^\s;|&()<>'"\\])+)/.exec(rest);
@@ -361,7 +432,7 @@ function plainShell(command) {
       const tag = opener[2].replace(/\\(.)|['"]/g, '$1');
       const mark = `${prefix}${(tags += 1)}`;
       const literal = tag !== opener[2];
-      heredocs.push({ tag, mark, at: out.length, indented: opener[1] === '-', length: mark.length + (literal ? 4 : 2) });
+      heredocs.push({ tag, mark, literal, at: out.length, indented: opener[1] === '-', length: mark.length + (literal ? 4 : 2) });
       out += literal ? `<<'${mark}'` : `<<${mark}`;
       i += opener[0].length;
     } else if (c === '\n' && heredocs.length > 0) {
@@ -376,7 +447,9 @@ function plainShell(command) {
         const eol = command.indexOf('\n', at);
         // What follows the tag on its line (`EOF)`) is not part of the body.
         const after = command.slice(at, eol < 0 ? command.length : eol).trim().slice(doc.tag.length);
-        out += `${command.slice(i, at)}${doc.mark}\n${after}${eol < 0 ? '' : '\n'}`;
+        // Under a quoted tag a backslash at the end of the body does not join the tag's line to it.
+        const body = command.slice(i, at);
+        out += `${doc.literal ? body.replace(/\\(\r?\n)$/, '$1') : body}${doc.mark}\n${after}${eol < 0 ? '' : '\n'}`;
         i = eol < 0 ? command.length : eol + 1;
       }
     } else {
@@ -390,9 +463,12 @@ function plainShell(command) {
     plain += out.slice(from, at) + ' '.repeat(length);
     from = at + length;
   }
-  return { text: plain + out.slice(from), hereString };
+  const marked = plain + out.slice(from);
+  return { marked, plain: hereStrings.size === 0 ? marked : marked.replaceAll(new RegExp(`${prefix}STRING\\d+`, 'g'), ' '), hereStrings };
 }
 
+/** A here-string and its word. */
+const HERE_STRING = /<<<[ \t]*((?:\$?'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|\\.|[^\s;|&()<>'"\\])+)/y;
 /** What stands right before the quoted text a shell is given to run. */
 const SHELL_PAYLOAD = /(?:^|\s)-(?:\w*c|Command)\s+$/i;
 /** Double quotes around such a payload, in `plainShell`'s record of what is open. */
