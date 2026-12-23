@@ -285,3 +285,6 @@ and `src/model/ografItem.ts`; `scripts/ograf-cues.test.mjs` runs each rule. Adde
   the places where it still holds a take. A graphic whose cue and item were both removed is found so.
 - All out is also offered while a place of the rundown could not be read.
 - A reading that crosses a press from another browser can say "Loaded, may be on air" for one round.
+- For 30 s after a Take or a clear with no clear answer, All out clears that place unless a later reading
+  shows another production has taken it since. If that production was already there at the first reading
+  after the lost answer, its graphic is cleared too: the page cannot tell which came last.

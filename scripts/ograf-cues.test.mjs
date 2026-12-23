@@ -958,6 +958,7 @@ test('All out leaves another production’s graphic that came after this one’s
   r.bridge.fault.take = 'lost';
   await r.press('take', 'a');
   r.bridge.fault = {};
+  r.read();
   await rig({ ...ONE(), bridge: r.bridge, showId: 'p2' }).press('take', 'a');
   r.read();
   assert.deepEqual(await r.allOut(), []);
@@ -965,10 +966,11 @@ test('All out leaves another production’s graphic that came after this one’s
 });
 
 test('All out still clears where another production’s older graphic stands and this one’s unanswered Take may yet land', async () => {
-  for (const readBefore of [true, false]) {
+  for (const readBefore of ['its take', 'an empty place', '']) {
     const r = rig(ONE());
+    if (readBefore === 'an empty place') r.read();
     await rig({ ...ONE(), bridge: r.bridge, showId: 'p2' }).press('take', 'a');
-    if (readBefore) r.read();
+    if (readBefore === 'its take') r.read();
     r.bridge.fault.take = 'lost';
     await r.press('take', 'a');
     r.bridge.fault = {};

@@ -117,7 +117,11 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
       if (isUpAt(live, p.server, address)) onAir[id] = { ...live, ograf: { ...live.ograf!, state: 'unconfirmed' } };
     }
   };
-  const unsure = () => { place.unsureUntil = p.now + OGRAF_UNSURE_MS; };
+  const unsure = () => {
+    place.unsureUntil = p.now + OGRAF_UNSURE_MS;
+    // Only a change seen after this answer can say the press is behind it.
+    delete place.foreign;
+  };
   const up = (ograf: Omit<OgrafLive, 'server' | 'session'>) => {
     onAir[p.item!.id] = {
       cueId: p.cueId!, slot: p.slot, takenAt: p.now, ...(r.instance ? { instance: r.instance } : {}),
