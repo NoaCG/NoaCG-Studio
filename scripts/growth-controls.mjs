@@ -449,6 +449,25 @@ export function tableFreshness({ recordedAt, today, boundDays, pending = [] }) {
   };
 }
 
+/** Whether the durations table's `head` source was recorded from a newer run than `base`: run ids only grow. */
+export const newerRecording = (base, head) => Number(head?.run) > (Number(base?.run) || 0);
+
+/**
+ * The date a recording made `today` gives the table. The date says how fresh the evidence is, so
+ * recording the same run again, or an older one, keeps the date the table had. Pure.
+ */
+export const recordingDate = (previous, source, today) => (newerRecording(previous, source) ? today : previous?.recordedAt ?? today);
+
+/**
+ * A change that makes the durations table read newer without a newer recording run. The table's age
+ * is what the stale-table warning and the weekly alarm read, so an edited date would silence both.
+ * Null when there is nothing wrong. Takes each side's `source`. Pure.
+ */
+export function tableDateProblem(base, head) {
+  if (!Number.isFinite(dayMs(head?.recordedAt)) || dayMs(head.recordedAt) <= dayMs(base?.recordedAt) || newerRecording(base, head)) return null;
+  return `scripts/e2e-durations.json moves recordedAt from ${base?.recordedAt ?? 'none'} to ${head.recordedAt} without a newer recording run (${base?.run ?? 'none'} to ${head.run ?? 'none'}): keep the old date, or re-record it (node scripts/e2e-durations.mjs --refresh)`;
+}
+
 /** The weekly report itself is owed every `maxAgeDays`; a missing one is an owned failure. */
 export function reportCadence({ generatedAt, today, maxAgeDays }) {
   if (!generatedAt) return { overdue: true, reason: 'no weekly growth report has been published' };
@@ -480,9 +499,10 @@ export function tierOfCover(cover) {
  * renewal to what it renews. The tier cannot be renamed away: the first exception ever recorded in
  * a tier needs no receipt, every later one needs a measured repayment, and only one is active at
  * a time. Every earlier entry counts, whatever its state today: a change cannot add an invalid
- * one, so an entry that reads invalid now was valid when it landed.
+ * one, so an entry that reads invalid now was valid when it landed. `today`, when given, is the day
+ * the entry is judged: a receipt cannot be dated after it.
  */
-export function exceptionProblems(e, earlier, maxDays, known = null) {
+export function exceptionProblems(e, earlier, maxDays, known = null, today = null) {
   const p = [];
   if (!e.id) p.push('no id');
   else if (earlier.some((x) => x.id === e.id)) p.push(`repeats the id ${e.id}: each exception has its own`);
@@ -504,9 +524,9 @@ export function exceptionProblems(e, earlier, maxDays, known = null) {
   if (prior.length) {
     const ids = prior.map((x) => x.id).join(', ');
     // Rule X3: a later exception in a tier needs a measured repayment, measured on or after the
-    // latest earlier start in that tier. This never lapses.
+    // latest earlier start in that tier, and by the day it is judged. This never lapses.
     const latest = Math.max(...prior.map((x) => dayMs(x.from)));
-    if (!receiptAfter(e.repaid, latest, from)) p.push(`is not the first ${e.tier} exception (${ids} came before) and has no measured repayment receipt measured between ${Number.isFinite(latest) ? isoDay(latest) : 'the latest earlier start'} and its own start`);
+    if (!receiptAfter(e.repaid, latest, today ? Math.min(from, dayMs(today)) : from)) p.push(`is not the first ${e.tier} exception (${ids} came before) and has no measured repayment receipt measured between ${Number.isFinite(latest) ? isoDay(latest) : 'the latest earlier start'} and its own start${today ? `, and no later than today (${today})` : ''}`);
     // Rule X4: one active exception per tier. A later one starts after every earlier one expires.
     const last = Math.max(...prior.map((x) => dayMs(x.expires)));
     if (!(from > last)) p.push(`overlaps an earlier ${e.tier} exception (${ids}): one active exception per tier, so it starts after ${Number.isFinite(last) ? isoDay(last) : 'the earlier one expires'}`);
@@ -516,8 +536,8 @@ export function exceptionProblems(e, earlier, maxDays, known = null) {
 
 /**
  * A measured repayment receipt: positive repayment, at least one numeric run id, measured on or
- * after `since` and on or before `until` (the exception's own start): a receipt from the future
- * measures nothing.
+ * after `since` and on or before `until` (the exception's own start, or the day it is judged when
+ * that is earlier): a receipt from the future measures nothing.
  */
 export function receiptAfter(r, since, until) {
   const at = dayMs(r?.measuredAt);
@@ -530,7 +550,7 @@ export function exceptionStatus(ledger = [], today, maxDays, known = null) {
   const invalid = [];
   const expired = [];
   ledger.forEach((e, i) => {
-    const problems = exceptionProblems(e, ledger.slice(0, i), maxDays, known);
+    const problems = exceptionProblems(e, ledger.slice(0, i), maxDays, known, today);
     if (problems.length) invalid.push({ ...e, problems });
     else if (dayMs(e.expires) < dayMs(today)) expired.push(e);
     else if (dayMs(e.from) <= dayMs(today)) active.push(e);

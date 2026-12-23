@@ -89,6 +89,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measured } from './measured.mjs';
 import { transient, withRetries } from './gh-retry.mjs';
+import { recordingDate } from './growth-controls.mjs';
 
 const TABLE = fileURLToPath(new URL('./e2e-durations.json', import.meta.url));
 const E2E_DIR = fileURLToPath(new URL('../e2e/', import.meta.url));
@@ -560,7 +561,7 @@ function writeTable(minutes, source, overhead) {
       branch: source.branch,
       sha: source.sha,
       mode: 'full',
-      recordedAt: new Date().toISOString().slice(0, 10),
+      recordedAt: recordingDate(readTable().source, source, new Date().toISOString().slice(0, 10)),
     },
     // Keep whatever was measured last when this run could not produce a figure (blob reports
     // outlive the job payload, so a hand-fed report has no jobs to read) rather than dropping

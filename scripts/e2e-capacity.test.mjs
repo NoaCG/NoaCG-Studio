@@ -215,6 +215,44 @@ test('fix 2: the edges: exactly at the line is full; an offline stop with no add
 // (#2408, run 43155577709) was refused for 0.4 "added" minutes that were an edit to
 // e2e/production-data.spec.ts, a spec that existed but had no table row yet, while the offline
 // tier read 122% on the week to 2026-11-11. An edit to an existing spec file is never growth.
+test('an offline addition that takes the tier past 85% warns before the 95% line stops it', () => {
+  const add = (used, added) => applyOfflineStop({ status: 'ok', reasons: [], stops: {}, tiers: { tiers: { offline: { status: 'ok', evidence: 'complete', line: 0.95, share: used / 100, used: { perLanding: used, perDay: 0 }, ceiling: { perLanding: 100, perDay: 1000 } } } } }, { added });
+  const warned = add(80, 10);
+  assert.equal(warned.status, 'warn');
+  assert.match(warned.reasons.join(), /adds 10\.0 offline minute\(s\), taking the offline tier to 90% of its ceiling \(warned from 85%, stopped at 95%\)/);
+  assert.equal(add(80, 5).status, 'warn', 'at the line');
+  assert.deepEqual([add(80, 4).status, add(80, 4).reasons], ['ok', []], 'below it');
+  assert.equal(add(80, 15).status, 'refuse');
+  assert.equal(add(90, 0).status, 'ok', 'a change that adds nothing is not told so here');
+});
+
+test('a durations table dated later without a newer run is refused, and does not become a repayment', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'table-date-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    mkdirSync(path.join(root, 'scripts'));
+    mkdirSync(path.join(root, '.github', 'workflows'), { recursive: true });
+    for (const f of ['growth-ceilings.json', 'e2e-capacity.mjs', 'e2e-durations.mjs']) writeFileSync(path.join(root, 'scripts', f), readFileSync(new URL(f, import.meta.url), 'utf8'));
+    writeFileSync(path.join(root, 'scripts', 'e2e-durations.json'), JSON.stringify({ source: { run: '1', recordedAt: '2026-12-01' } }));
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    const judge = (source) => growthAssessment({ base: git('rev-parse', 'HEAD').trim(), reportPath: null, table: { source }, today: '2026-12-20', root });
+    const bumped = judge({ run: '1', recordedAt: '2026-12-20' });
+    assert.equal(bumped.status, 'refuse');
+    const verdict = finalVerdict({ result: { status: 'ok', reason: 'usage' }, growth: bumped });
+    assert.deepEqual([verdict.status, verdict.owner], ['refuse', '']);
+    assert.match(verdict.reason, /without a newer recording run/);
+    assert.notEqual(judge({ run: '2', recordedAt: '2026-12-20' }).status, 'refuse', 'a real refresh');
+    assert.notEqual(judge({ run: '1', recordedAt: '2026-12-01' }).status, 'refuse', 'an untouched table');
+    writeFileSync(path.join(root, 'scripts', 'e2e-durations.json'), '<<<<<<< HEAD');
+    git('commit', '-qam', 'broken table');
+    assert.notEqual(judge({ run: '1', recordedAt: '2026-12-01' }).status, 'refuse', 'the repair of an unreadable table');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('land-2a: an edit to an existing spec is never refused, over the table line or a full offline tier', () => {
   const t = table(204); // 96% before anything changes
   const suite = suiteOf(t, ['production-data.spec.ts']); // on disk, no table row (as on 2026-11-12)
@@ -232,7 +270,7 @@ test('land-2a: an edit to an existing spec is never refused, over the table line
   // the edit's minutes on top would cross it.
   const sum = (items) => ({ tiers: { offline: { addedLanding: items.reduce((a, i) => a + i.perLanding, 0), addedDay: items.reduce((a, i) => a + i.perDay, 0) } } });
   const room = { status: 'ok', reasons: [], stops: {}, ledger: [], items: [], assessWith: sum, estimates: { runsPerLanding: { everyRun: 1 }, scheduledRunsPerDay: { offline: 0 } }, tiers: { tiers: { offline: { status: 'ok', evidence: 'complete', line: 0.95, share: 0.92, used: { perLanding: 92, perDay: 0 }, ceiling: { perLanding: 100, perDay: 1000 } } } } };
-  assert.equal(applyOfflineStop(room, mixed, { paths: ['e2e/new.spec.ts', 'e2e/production-data.spec.ts'] }).status, 'ok', `92 + ${mixed.added} new minutes stays under 95; the edit is not priced`);
+  assert.equal(applyOfflineStop(room, mixed, { paths: ['e2e/new.spec.ts', 'e2e/production-data.spec.ts'] }).status, 'warn', `92 + ${mixed.added} new minutes stays under 95; the edit is not priced`);
   const slower = assess({ ...edit, changed: ['e2e/s1.spec.ts'], edited: ['e2e/s1.spec.ts'], suite: suiteOf(t), measured: { 's1.spec.ts': 9 } });
   assert.equal(slower.status, 'warn', 'made slower by the edit, still not refused');
   assert.ok(slower.after > slower.before, 'the slower spec still shows in the usage line');
