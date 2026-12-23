@@ -4688,6 +4688,12 @@ test('a preset placed against text this page does not hold yet goes as it is on 
   const taken = await pressSent(wider, () => wider.verbs.take(wider.cue));
   assert.equal(taken.appearance.frame.dx, 5);
   assert.deepEqual(taken.place, from);
+  // Another preset picked here, for the corrected text: never as measured for the older one.
+  const moved = correctedRig();
+  moved.page.takeAppearanceOf = () => ({ appearance: at(5, { place: 'bottom' }) });
+  moved.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'A much longer name', f1: 'Host' }, appearance: at(-40) } }]);
+  moved.verbs.looksEdited([moved.cue]);
+  assert.deepEqual((await pressSent(moved, () => moved.verbs.take(moved.cue))).place, { ...from, place: 'bottom' });
   const updated = correctedRig();
   updated.page.takeAppearanceOf = () => ({ appearance: at(5) });
   updated.page.appearanceOf = () => at(9);

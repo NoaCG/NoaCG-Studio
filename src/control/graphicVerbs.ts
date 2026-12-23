@@ -557,7 +557,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const appearance = corrected || (asAired && askedLook(airs) === askedLook(own)) ? airs : own;
         if (!appearance) return null;
         const { design: _design, ...hint } = appearance.from ?? {};
-        return { appearance, ...(appearance.from && !asAired ? { place: hint as PlaceHint } : {}) };
+        return { appearance, ...(appearance.from && !(asAired && appearance === airs) ? { place: hint as PlaceHint } : {}) };
       },
       note: (native: boolean): string | null =>
         (native ? Object.keys(values).length : typed.length) > 0 || LOOK in held.kept ? correctionKeptNote(graphic) : held.lapsed ? correctionReplacedNote(graphic) : null,
