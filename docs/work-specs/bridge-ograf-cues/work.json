@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "f0e72ded7cbe2dd15330b334101ecbb2c4d3806c83b93aaca97aebf7f3c46b17",
+  "authority": {
+    "status": "draft",
+    "source": "issue #790. The two owner requirements in the spec are the owner's; D1 to D6 are derived and not yet agreed. The owner approves the spec before anything is built."
+  },
+  "review": null
+}
