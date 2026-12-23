@@ -105,6 +105,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #who small { margin-left: auto; color: var(--dim); }
 #who button { justify-content: flex-start; }
 #who select, #about input { width: 100%; }
+#talk .made { max-width: 100%; max-height: 220px; border-radius: 10px; align-self: flex-start; }
 #points { display: flex; flex-wrap: wrap; gap: 6px; }
 #rules { margin: -6px 16px 14px; color: var(--dim); font-size: 12px; line-height: 1.45; }
 #free { margin: -8px 16px 14px; color: var(--amber); font-size: 12px; }

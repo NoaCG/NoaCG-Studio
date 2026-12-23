@@ -7,7 +7,8 @@ import { after, test } from 'node:test';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, startable } from '../src/agents.mjs';
 import { onlyLabel } from '../src/files.mjs';
 import { corrections, gotPicture, madeAt, openedPicture } from '../src/pictures.mjs';
-import { decide, insideProject } from '../src/policy.mjs';
+import { explain } from '../src/explain.mjs';
+import { decide, insideProject, webCall } from '../src/policy.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -74,6 +75,18 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
   ];
   for (const call of allowed) assert.equal(decide(call, project).allow, true, JSON.stringify(call));
   for (const call of asked) assert.equal(decide(call, project).allow, false, JSON.stringify(call));
+});
+
+test('the web is named as what it is, and only for the agent\'s own tools', () => {
+  const claude = (toolName, rawInput) => ({ kind: 'fetch', _meta: { claudeCode: { toolName } }, rawInput });
+  assert.equal(webCall(claude('WebSearch', { query: 'x' })), 'search');
+  assert.equal(webCall(claude('WebFetch', { url: 'https://a.b', prompt: 'x' })), 'page');
+  assert.equal(webCall({ kind: 'search', name: 'search_web', rawInput: { query: 'x' } }), 'search');
+  assert.equal(webCall(claude('mcp__other__fetch', { url: 'https://a.b' })), null);
+  assert.equal(webCall({ kind: 'fetch', rawInput: { serverName: 'other', url: 'https://a.b' } }), null);
+  assert.equal(webCall({ kind: 'execute', rawInput: { command: 'curl https://a.b' } }), null);
+  assert.equal(decide(claude('WebFetch', { url: 'https://a.b' }), project).what, 'web');
+  assert.match(explain('Claude Code', { what: 'web', title: '', why: '' }, claude('WebSearch', { query: 'x' })).text, /search the web$/);
 });
 
 test('only the label may differ', () => {

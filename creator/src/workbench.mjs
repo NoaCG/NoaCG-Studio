@@ -38,6 +38,7 @@ export class Workbench {
    * @param {(agent: object) => Promise<void>} options.signIn opens the agent's own sign-in
    * @param {(folder: string, signal?: AbortSignal) => Promise<{ ok: boolean, output: string }>} options.validate
    * @param {(family: string, folder: string) => Promise<void>} options.addTypeface
+   * @param {(picture: Buffer) => string|null} [options.shrink] a small one of a picture that an agent made
    * @param {(options: { project: string, onChange: () => void }) => import('./stage.mjs').Stage} options.stage
    * @param {() => void} options.onChange
    */
@@ -130,6 +131,7 @@ export class Workbench {
       file: path.join(this.projects.data, id, 'conversation.json'),
       connect: (options) => this.connect({ ...options, project: project.folder }),
       validate: (folder) => this.validate(folder),
+      shrink: this.shrink,
       sessions: project.sessions,
       onModels: (...heard) => void this.#hearModels(...heard),
       remember: (sessions) => this.projects.update(id, { sessions }),

@@ -127,8 +127,12 @@ async function answer(sessionId, prompt) {
     talk(`You said ${JSON.stringify(await ask(sessionId, 'Which color?', COLORS))}`);
   } else if (/^Run (.*) and then (.*)/.test(text)) {
     const said = [];
-    for (const title of /^Run (.*) and then (.*)/.exec(text).slice(1)) said.push(await act(sessionId, { kind: 'execute', title, rawInput: { command: title } }, true, () => []));
+    for (const title of /^Run (.*) and then (.*)/.exec(text).slice(1)) said.push(await act(sessionId, title.startsWith('https:') ? { kind: 'fetch', title: 'Fetch', rawInput: { url: title } } : { kind: 'execute', title, rawInput: { command: title } }, true, () => []));
     talk(said.join(' '));
+  } else if (/^Paint/.test(text)) {
+    // The way Codex reports its own image model. It asks nobody.
+    await act(sessionId, { kind: 'other', title: 'Image generation', rawInput: { id: 'ig_1' } }, false, () => [{ type: 'content', content: { type: 'image', data: fs.readFileSync(new URL('../app/ui/icon.png', import.meta.url), 'base64'), mimeType: 'image/png' } }]);
+    talk('Painted it.');
   } else if (/^Look while it is checked/.test(text)) {
     // As Antigravity does it: the check runs beside the opening of the pictures, and writes meanwhile.
     await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');

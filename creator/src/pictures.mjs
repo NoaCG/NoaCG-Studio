@@ -26,6 +26,13 @@ const namesImage = (part) => typeof part === 'object' && (part.type === 'image' 
 /** What Antigravity answers when its model opened a picture. */
 const saysShown = (part) => typeof part === 'string' && /^\s*Showing binary file of type image\//.test(part);
 
+/** The picture that an agent made with its image model, when the result holds it. @returns {Buffer|null} */
+export function madePicture(call) {
+  let found = null;
+  if (makesPicture(call)) find(results(call), (part) => { if (holdsImage(part)) found = [part.data, part.blob, part.source?.data].find((data) => typeof data === 'string' && data); return Boolean(found); });
+  return found && Buffer.from(found, 'base64');
+}
+
 /** The files a call names, also under a field that only its own program knows. Never its free text. */
 const namedFiles = (call) => [...pathsOf(call), ...Object.entries(call.rawInput ?? {}).filter(([name]) => /path|file|uri/i.test(name)).map(([, file]) => file)].filter((file) => typeof file === 'string');
 

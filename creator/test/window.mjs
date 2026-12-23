@@ -172,6 +172,10 @@ try {
   await until(() => field('f0').inputValue(), name);
   await see('1 made');
 
+  await say('Paint a stage');
+  await until(() => window.evaluate(() => document.querySelector('#talk .made')?.naturalWidth > 0), true);
+  await until(async () => (await view()).state, 'idle');
+
   // How strong it should look goes to the agent with the message, and stays with the project.
   await window.click('#style');
   await window.click('#styles label:has-text("Bold")');

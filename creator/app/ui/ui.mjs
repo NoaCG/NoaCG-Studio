@@ -119,11 +119,12 @@ const DRAW = {
     entry.places.length > 0 && make('div', { class: 'places' }, entry.places.join('\n')),
     open && entry.command && make('pre', {}, entry.command),
     open
-      ? make('div', { class: 'row' }, make('button', { class: 'first', onclick: () => act('answer', entry.id, 'allow') }, 'Allow once'), entry.untilDone && make('button', { title: 'All commands until this message is done, also outside this project', onclick: () => act('answer', entry.id, 'until') }, 'Allow until done'), make('button', { onclick: () => act('answer', entry.id, 'refuse') }, 'Don’t allow'))
+      ? make('div', { class: 'row' }, make('button', { class: 'first', onclick: () => act('answer', entry.id, 'allow') }, 'Allow once'), entry.untilDone && make('button', { title: 'All commands and web pages until this message is done, also outside this project', onclick: () => act('answer', entry.id, 'until') }, 'Allow until done'), make('button', { onclick: () => act('answer', entry.id, 'refuse') }, 'Don’t allow'))
       : make('div', { class: 'did' }, { allow: 'Allowed once', until: 'Allowed until done', refuse: 'Not allowed' }[entry.answer] ?? 'Not answered'),
     more(entry.details)),
   asked,
-  ran: (entry) => make('details', {}, make('summary', {}, 'Ran a command'), make('pre', {}, entry.command || entry.details)),
+  ran: (entry) => make('details', {}, make('summary', {}, entry.web ? 'Used the web' : 'Ran a command'), make('pre', {}, entry.command || entry.details)),
+  made: (entry) => make('img', { class: 'made', src: entry.picture, alt: `A picture that ${agentName(entry.agent)} made` }),
   done,
   fresh: (entry) => did(PEN, `New conversation with ${agentName(entry.agent)}. The graphics stay.`),
   noticed: (entry) => did(PEN, `Changed outside Creator: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),

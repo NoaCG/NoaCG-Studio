@@ -37,6 +37,7 @@ async function talk(wrong = '', { onChange, connect } = {}) {
     sessions,
     remember: async (now) => { sessions = now; },
     onChange,
+    shrink: (picture) => `small ${picture.length > 100}`,
     validate: async (folder) => {
       validated.push(path.basename(folder));
       // As the real one does it: it writes the generated half.
@@ -331,6 +332,8 @@ test('one yes covers the commands of one message, but never a library or what fo
   assert.equal(last(conversation, 'question').answer, 'until');
   assert.equal(last(conversation, 'ran').command, 'copy a b');
   assert.equal(conversation.free, false);
+  assert.equal(await answers('Run dir and then https://noacg.studio', 'until'), 'done done');
+  assert.deepEqual([last(conversation, 'ran').command, last(conversation, 'ran').web], ['https://noacg.studio', true]);
   assert.equal(await answers('Run dir and then npx @noacg/cli@latest save x', 'until', 'refuse'), 'done refused');
   assert.equal(last(conversation, 'question').untilDone, false);
   const sent = conversation.send(agent, 'Run dir and then dir');
@@ -340,6 +343,21 @@ test('one yes covers the commands of one message, but never a library or what fo
   await until(() => conversation.waiting.length);
   conversation.answer(conversation.waiting[0].id, 'refuse');
   await sent;
+});
+
+test('a picture that the agent makes itself is no question and is shown, but is no look at the graphic', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Paint a stage');
+  assert.equal(last(conversation, 'question'), undefined);
+  assert.equal(last(conversation, 'made').picture, 'small true');
+  assert.equal(last(conversation, 'done').pictures, 0);
+});
+
+test('the first message says that everything may be used and that nothing has to be set up', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Hello');
+  assert.match(memory()[0], /its image model and the web/);
+  assert.match(memory()[0], /Do not run setup/);
 });
 
 test('pictures opened while a NoaCG check writes files are looked at after the last change', async () => {

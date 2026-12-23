@@ -1,6 +1,6 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,6 +96,10 @@ export async function start(options = {}) {
     addTypeface: async (family, folder) => {
       const { ok, output } = await noacg(['fonts', 'add', family, folder]);
       if (!ok) throw new Error(`The typeface could not be added. ${output.split('\n')[0]}`);
+    },
+    shrink: (picture) => {
+      const whole = nativeImage.createFromBuffer(picture);
+      return whole.isEmpty() ? null : `data:image/jpeg;base64,${whole.resize({ width: Math.min(640, whole.getSize().width) }).toJPEG(80).toString('base64')}`;
     },
     stage: ({ project, onChange }) => new Stage({ project, onChange, embedIn: ORIGIN, state: path.join(data, 'preview') }),
     ...options.bench,

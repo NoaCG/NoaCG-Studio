@@ -7,7 +7,7 @@ import { packagesIn } from './check.mjs';
 import { explain } from './explain.mjs';
 import { answersIn } from './form.mjs';
 import { writeWhole } from './history.mjs';
-import { madeAt } from './pictures.mjs';
+import { madeAt, madePicture } from './pictures.mjs';
 import { noacgCall } from './policy.mjs';
 import { styleNote } from './style.mjs';
 import { plainly } from './trouble.mjs';
@@ -22,6 +22,8 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Change files with your file edit tools, not with shell commands. Every command interrupts the person with a question.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
 - The graphics are kept in this folder. Do not speak of saving them to a library, and do not ask to.
+- You may use everything your own program offers, such as its image model and the web, whenever the graphic gets better by it.
+- Everything is set up. Do not run setup, "doctor", "whoami", "login" or "profile", whatever the docs say.
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
 const shorten = (text, most = 80) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
@@ -101,10 +103,11 @@ export class Conversation {
    * @param {Record<string, { id: string, tree: string }>} options.sessions each agent's own conversation, and the project as that agent last knew it
    * @param {(sessions: object) => Promise<void>} options.remember keeps `sessions`
    * @param {(agent: string, models: object, fresh: boolean) => void} [options.onModels] hears which models an agent offers; `fresh` when it is at its own default
+   * @param {(picture: Buffer) => string|null} [options.shrink] makes a small picture for the chat, as a data address
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, onChange = () => {} }) {
-    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, shrink = () => null, onChange = () => {} }) {
+    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, shrink, onChange });
     try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
   }
 
@@ -290,7 +293,7 @@ export class Conversation {
           const about = explain(agent.name, request, call);
           if (this.free && about.untilDone) {
             this.#speaking = null;
-            this.#add({ type: 'ran', agent: agent.id, command: about.command, details: about.details });
+            this.#add({ type: 'ran', agent: agent.id, command: about.command, ...(about.web && { web: true }), details: about.details });
             return 'allow';
           }
           const answer = await this.#ask(request, { type: 'question', agent: agent.id, ...about });
@@ -345,6 +348,9 @@ export class Conversation {
       const changed = !reads && !noacgCall(event.call) && differs(this.#files, now);
       this.#files = now;
       this.#log.push({ at, changed, picture: Boolean(event.call.picture), made: madeAt(event.call, this.project, at) });
+      const made = event.call.status === 'completed' && madePicture(event.call.raw ?? event.call);
+      const picture = made && this.shrink(made);
+      if (picture) this.#add({ type: 'made', agent: agent.id, picture });
     } else if (event.type === 'request') {
       // Also when the agent took its question back, or the turn was stopped.
       this.#questions.find(({ request }) => request === event.request)?.resolve('none');

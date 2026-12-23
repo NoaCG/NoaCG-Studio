@@ -120,9 +120,10 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
   actions, checked by the same validator version.
 - The window always says in plain words what the agent may do without asking, that its commands run on
   this computer, and what a given agent does not enforce.
-- "Allow until done" ends when the agent finishes, is stopped or is lost, and after a restart. While it
-  holds, the window says so and lets the person take it back. Saving to a library, and edits and reads
-  outside the project that are not commands, still ask.
+- "Allow until done" covers commands, web searches and web pages. It ends when the agent finishes, is
+  stopped or is lost, and after a restart. While it holds, the window says so and lets the person take
+  it back. Saving to a library, and edits and reads outside the project that are not commands, still
+  ask.
 - An agent's own question to the person appears in the chat with its answers as buttons. Until now the
   session declines such questions.
 - The agent choice also holds the agent's own models, with its default first. It has a way to sign in,
