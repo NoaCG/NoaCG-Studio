@@ -125,9 +125,9 @@ Out and All out work from every one of these states.
   place is touched, and no clear is sent without a complete `renderTarget`: the standard reads an
   empty filter as everything. The clears go together and beside the other systems' and the NoaCG
   graphics', never ahead of them, because one unanswering renderer can hold a clear for 7 seconds.
-- **A reading.** A 404 for a renderer or a place is an answer: nothing is there. A timeout, a server
-  error or no connection is a failed reading and changes nothing on screen. Nothing is ever sent
-  because of a reading.
+- **A reading.** A 404 for a renderer or a place reads as empty, but is no proof that a graphic is off
+  air (see the phase notes). A timeout, a server error or no connection is a failed reading and
+  changes nothing on screen. Nothing is ever sent because of a reading.
 - **Beside the others.** Take, Out and Update of an OGraf cue do not wait for the CasparCG or vMix
   server's status, and with vMix on they bypass the vMix cut, as OBS cues do.
 - **An older Bridge** without `ograf-cues`: Take is refused with "Update NoaCG Bridge". Out is sent.

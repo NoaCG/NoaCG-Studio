@@ -722,7 +722,8 @@ export interface OgrafLoaded {
 export interface OgrafPlaceState {
   slot: OgrafSlot;
   /** False when the place could not be read: `error` says why, and `graphics` is absent. A server
-   *  that says it has no such renderer or place HAS answered: nothing is there. */
+   *  that knows no such renderer or place now reads as empty, which is no proof that a graphic is off
+   *  air: a renderer page that lost its connection still shows it. */
   read: boolean;
   error?: AgentError;
   graphics?: OgrafLoaded[];

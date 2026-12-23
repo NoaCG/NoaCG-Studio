@@ -600,9 +600,10 @@ and whether it was stopped, and `/state` answers both side by side:
 - An instance id is compared together with its graphic's id: ograf-server numbers instances again from 0
   when its renderer page reloads.
 - `step` is the graphic's own `currentStep`, left out when it named none or one it cannot have, and for
-  good when it did not name 0 for its first (ograf-server answers 1 for a graphic that said nothing).
+  good when it did not name 0 for its first (ograf-server answers 1 for a graphic that said nothing) or
+  its first play had no clear answer.
   With none named, only a `next` on the last step of a fixed `stepCount`, by the count of presses, is the
-  end; after a play with no clear answer nothing is counted until it names a step.
+  end; after a later play with no clear answer nothing is counted until it names a step.
 - A failed `take` says how far it came: `cleared` once the place was emptied, and `loaded` once the
   graphic was loaded. A failed `/act` on an OGraf place carries its `generation` and `session` too.
   `next` moves the generation there, because the reading carries the step.
