@@ -10,7 +10,8 @@
 //                          permission at "Read access to OBS status information", its default).
 //                          The virtual camera counts as streaming: it takes the picture out of OBS
 //                          too, and a push reads `streaming: false` as "nobody watches"
-//                          (QUIET_WINDOW_SQL, scripts/db-push.mjs).
+//                          (QUIET_WINDOW_SQL, scripts/db-push.mjs). So false takes both answers, and
+//                          an OBS that does not report its virtual camera is unknown.
 //   active, visible     OBS's `obsSourceActiveChanged` and `obsSourceVisibleChanged` events. OBS sends
 //                       none for the state a page loads in (docs/OBS_ON_A_REAL_HOST.md section 3), so
 //                       before the first one visible is the document's own visibility, and active is
@@ -245,8 +246,9 @@ export function watchHost(
         setTimer(OBS_ANSWER_MS, () => settle(none));
         obs.getStatus((answer) => {
           settle({
-            streaming: answer && answer.virtualcam === true ? true
-              : answer && typeof answer.streaming === 'boolean' ? answer.streaming : null,
+            streaming: !answer ? null
+              : answer.streaming === true || answer.virtualcam === true ? true
+              : answer.streaming === false && answer.virtualcam === false ? false : null,
             recording: answer && typeof answer.recording === 'boolean' ? answer.recording : null,
           });
         });

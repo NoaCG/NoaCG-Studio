@@ -105,10 +105,12 @@ test('OBS\'s virtual camera is reported as streaming, and only while it runs', a
   assert.equal((await watch.read()).streaming, true);
   status = { streaming: false, recording: false, virtualcam: false };
   assert.equal((await watch.read()).streaming, false);
-  // An OBS too old to have one, and one that answers nonsense: streaming's own answer stands.
+  // An OBS that does not report it, or answers nonsense, has not said that nothing leaves it.
   status = { streaming: false, recording: false };
-  assert.equal((await watch.read()).streaming, false);
-  status = { recording: false, virtualcam: 'yes' };
+  assert.equal((await watch.read()).streaming, null);
+  status = { streaming: false, recording: false, virtualcam: 'yes' };
+  assert.equal((await watch.read()).streaming, null);
+  status = { recording: false, virtualcam: false };
   assert.equal((await watch.read()).streaming, null);
 });
 
@@ -133,7 +135,7 @@ test('OBS says whether the source is active and visible through its events', asy
 test('what OBS last said about active is kept across this page\'s reload, and only then', async () => {
   const kept = new Map();
   const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
-  const status = (cb) => cb({ streaming: false, recording: false });
+  const status = (cb) => cb({ streaming: false, recording: false, virtualcam: false });
   const first = obsWindow(status);
   watchHost(first, noTimer, storage, false);
   first.fire('obsSourceActiveChanged', { active: true });
