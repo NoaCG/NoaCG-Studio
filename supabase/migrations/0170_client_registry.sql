@@ -74,13 +74,14 @@ declare
   v_role     text := case when v_info->>'role' in ('production', 'multiview') then v_info->>'role' else 'page' end;
   v_build    text := case when coalesce(v_info->>'build', '') ~ '^[0-9A-Za-z._-]{1,40}$' then v_info->>'build' else 'unknown' end;
   v_protocol smallint := case when coalesce(v_info->>'protocol', '') ~ '^[0-9]{1,4}$' then (v_info->>'protocol')::smallint end;
-  -- Read no further than any page could fill: a page reaches a handful of Bridges.
-  v_bridges  jsonb := case when jsonb_typeof(v_info->'bridges') = 'array' then jsonb_path_query_array(v_info->'bridges', '$[0 to 31]') else '[]'::jsonb end;
+  v_bridges  jsonb := case when jsonb_typeof(v_info->'bridges') = 'array' then v_info->'bridges' else '[]'::jsonb end;
   v_version  text;
 begin
   select s.id into v_show from public.control_shows s where s.slug = p_slug;
   if v_show is null then return null; end if;
   perform public.control_client_note(v_show, v_role, v_client, v_build, v_protocol);
+  -- A page reaches a handful of Bridges: a list no page would send is not read, only noted.
+  if jsonb_array_length(v_bridges) > 32 then v_bridges := '["unknown"]'::jsonb; end if;
   for v_version in
     -- At most 4 versions; the ones past them share one row, as unknown.
     select distinct case when d.n <= 4 then d.version else 'unknown' end
@@ -127,15 +128,14 @@ language sql security definer set search_path = '' stable as $$
    where o.last_seen_at > now() - p_within
    group by o.show_id, o.session_id, coalesce(o.client_build, 'unknown')
   union all
-  -- 0140 writes no row past 100 new connections in a day, so a production that reached it may have
-  -- had an output nobody recorded.
-  select d.show_id, 'output', 'over-cap', 'unknown', null::smallint, min(d.started_at), max(d.last_seen_at)
-    from (select o.show_id, o.started_at, o.last_seen_at,
-                 count(*) over (partition by o.show_id order by o.started_at
-                                range between interval '1 day' preceding and current row) as n
-            from public.control_output_sessions o
-           where o.last_seen_at > now() - p_within) d
-   where d.n >= 100
+  -- 0140 writes no row while a production has had 100 new connections in the last day, and an output
+  -- it turned away asks again at every beat. So from the 100th until the first of them is a day
+  -- old, an output nobody recorded may have been running.
+  select d.show_id, 'output', 'over-cap', 'unknown', null::smallint, min(d.started_at), max(least(d.first_at + interval '1 day', now()))
+    from (select o.show_id, o.started_at,
+                 lag(o.started_at, 99) over (partition by o.show_id order by o.started_at) as first_at
+            from public.control_output_sessions o) d
+   where d.first_at + interval '1 day' > greatest(d.started_at, now() - p_within)
    group by d.show_id
   union all
   -- A module from 0128 on reports its version every 15 s. A key used since its last report, with
@@ -171,6 +171,7 @@ do $$
 declare
   v_owner uuid;
   v_show  uuid := gen_random_uuid();
+  v_past  uuid := gen_random_uuid();
   v_slug  text := 'selfcheck-0170-' || replace(gen_random_uuid()::text, '-', '');
   v_got   text;
 begin
@@ -235,6 +236,14 @@ begin
       raise exception '0170 self-check failed: running reads %', v_got;
     end if;
 
+    -- A list of Bridges too long to read is noted as unknown.
+    perform public.control_client_seen(v_slug, 'dddddddd4444',
+      jsonb_build_object('bridges', (select jsonb_agg('0.15.0'::text) from generate_series(1, 32)) || '["0.14.0"]'));
+    if (select string_agg(c.build, ', ') from public.control_clients c
+         where c.show_id = v_show and c.role = 'bridge' and c.client_id = 'dddddddd4444') is distinct from 'unknown' then
+      raise exception '0170 self-check failed: a list of Bridges too long to read left no trace';
+    end if;
+
     -- Past the daily cap a new client is still on record, as unknown.
     insert into public.control_clients (show_id, role, client_id, build)
     select v_show, 'page', 'filler' || n, 'abc1234' from generate_series(1, 100) n;
@@ -244,12 +253,22 @@ begin
       raise exception '0170 self-check failed: a report past the cap left no trace';
     end if;
 
-    -- So is an output past 0140's own cap.
-    insert into public.control_output_sessions (session_id, show_id, client_build)
-    select gen_random_uuid(), v_show, 'abc1234' from generate_series(1, 99);
-    if not exists (select 1 from public.control_running_clients(interval '14 days') r
-                    where r.show_id = v_show and r.role = 'output' and r.client_id = 'over-cap' and r.build = 'unknown') then
-      raise exception '0170 self-check failed: an output past the cap left no trace';
+    -- So is an output past 0140's own cap, though the recorded ones were closed an hour ago: asked
+    -- for the last ten minutes, it is all there is of them. A production whose hundred opened three
+    -- days ago reads so for the day after that, and no longer.
+    insert into public.control_output_sessions (session_id, show_id, client_build, started_at, last_seen_at)
+    select gen_random_uuid(), d.show_id, 'abc1234', now() - d.ago, now() - d.ago + interval '1 minute'
+      from generate_series(1, 100) n, (values (v_show, interval '1 hour'), (v_past, interval '3 days')) d(show_id, ago);
+    select string_agg(r.build || ' ' || (r.last_seen_at = now()), ', ') into v_got
+      from public.control_running_clients(interval '10 minutes') r
+     where r.show_id = v_show and r.role = 'output' and r.client_id = 'over-cap';
+    if v_got is distinct from 'unknown true' then
+      raise exception '0170 self-check failed: an output past the cap reads %', v_got;
+    end if;
+    if exists (select 1 from public.control_running_clients(interval '1 day') r where r.show_id = v_past)
+       or not exists (select 1 from public.control_running_clients(interval '3 days') r
+                       where r.show_id = v_past and r.role = 'output' and r.client_id = 'over-cap') then
+      raise exception '0170 self-check failed: the output cap is not read over its own day';
     end if;
 
     -- The prune takes a row last seen 31 days ago and no other.
