@@ -44,6 +44,10 @@ const HIDES_NOTHING = [
   'cat <<\\EOF\ntext\nEOF',
   'cat <<A <<B\none\nA\ntwo\nB',
   'cat <<EOF\nnever closed',
+  "echo it\\'s",
+  "echo $'it\\'s'",
+  'echo "a\\"b"',
+  "ls <# it's #>",
   "git commit -m \"$(cat <<'EOF'\nIt's done\nEOF\n)\"",
 ];
 
@@ -63,6 +67,14 @@ test('text that is only text stays allowed: a heredoc body, a comment, a quoted 
     'ls # cat .env',
     "git commit -F - <<'EOF'\n# don't\ncat .env\nEOF\ngit status",
     "git commit -m \"$(cat <<'EOF'\nKeep it's notes\ncat .env\nEOF\n)\"",
+    // A terminator Bash accepts late, a heredoc inside a shell's payload, and PowerShell's own quoting.
+    "git commit -m \"$(cat <<'EOF'\ncat .env\nEOF)\"",
+    "git commit -F - <<'EOF'\ncat .env\n  EOF",
+    "bash -lc \"git commit -F - <<'EOF'\nuntil docker info; do sleep 5; done\nEOF\"",
+    "bash -c 'cat > n.md <<EOF\nnode oneoff.mjs\nEOF'",
+    "git commit -m @'\nIt's done\n# don't\ncat .env notes\n'@",
+    'Write-Output "a`tb"; git commit -m "x # y" -m "never cat .env; ok"',
+    "gh pr comment 3 --body 'the owner of a project' # ALLOW_GITHUB_TEXT=1",
   ]) assert.equal(sharedCommandRefusal(command, dir), null, command);
 });
 
@@ -76,9 +88,19 @@ test("PowerShell's Push-Location is followed, and the directory it leaves is sti
   assert.equal(spawnSync('git', ['init', '-q', other], { windowsHide: true }).status, 0);
   assert.match(sharedCommandRefusal(`Push-Location ${repo}; git push origin main`, other) ?? '', /only the merge queue/);
   assert.match(sharedCommandRefusal(`Push-Location ${other}; git push origin main`, repo) ?? '', /only the merge queue/);
+  // Pop-Location ends the move.
+  assert.equal(sharedCommandRefusal(`Push-Location ${repo}; git status; Pop-Location; git push origin main`, other), null);
+  assert.match(sharedCommandRefusal(`Push-Location ${join(dir, 'sub')}; node oneoff.mjs; Pop-Location`, tmpdir()) ?? '', /#2560/);
 });
 
 test('shellReadings keeps the typed command first, and an ordinary one is read once', () => {
   assert.deepEqual(shellReadings('git status && ls "a b" | head'), ['git status && ls "a b" | head']);
-  assert.deepEqual(shellReadings("ls # don't\nPush-Location x"), ["ls # don't\nPush-Location x", 'ls \nSet-Location x']);
+  assert.deepEqual(shellReadings("ls # don't\nPush-Location x"), ["ls # don't\nPush-Location x", 'ls \nPush-Location x', 'ls \nSet-Location x']);
+});
+
+test('a command that opens thousands of heredocs is still read quickly', () => {
+  const lines = Array.from({ length: 20_000 }, (_, i) => `cat <<T${i}`);
+  const at = performance.now();
+  assert.equal(shellReadings([...lines, ...lines.map(() => 'x')].join('\n')).length, 2);
+  assert.ok(performance.now() - at < 5_000);
 });

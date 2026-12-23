@@ -14,7 +14,9 @@ export function sharedCommandRefusal(command, cwd) {
     const refusal = refusalOf(reading, cwd);
     if (refusal) return refusal;
   }
-  return null;
+  // GitHub text is for outside readers. Judged as typed only: this rule parses no shell, and its
+  // ALLOW_GITHUB_TEXT may stand in a comment.
+  return githubTextRefusal(command, cwd);
 }
 
 function refusalOf(command, cwd) {
@@ -28,6 +30,6 @@ function refusalOf(command, cwd) {
   // foreground or the background (docs/work-specs/agent-lifecycle/spec.md point 1).
   const wait = endlessWait(command);
   if (wait) return endlessWaitRefusal(wait);
-  // Only the merge queue writes `main`, and GitHub text is for outside readers.
-  return mainPushRefusal(command, cwd) ?? githubTextRefusal(command, cwd);
+  // Only the merge queue writes `main`.
+  return mainPushRefusal(command, cwd);
 }
