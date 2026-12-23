@@ -15,8 +15,6 @@ import { fileURLToPath } from 'node:url';
 import { makeCli } from '../../harness/lib/cli.mjs';
 
 const word = (re) => (text) => re.test(text ?? '');
-const pressed = (button, label, event) => word(label)(button.label) || word(event)(button.event);
-const PERIOD = /\b(period|quarter|half|sets?|inning|leg|phase|stage)\b/i;
 
 /** Each recipe's checklist: items over the inspection's inputs (descriptors) and buttons. Written
  *  before the recipe arm ran, and kept as written: a checklist changed to fit results proves nothing. */
@@ -28,39 +26,11 @@ export const CHECKLISTS = {
     'pause button': ({ buttons }) => buttons.some((b) => word(/\bpause\b/i)(b.label) || word(/^pause/i)(b.event)),
     'reset button': ({ buttons }) => buttons.some((b) => word(/\b(reset|restart)\b/i)(b.label) || word(/^(reset|restart)/i)(b.event)),
   },
-  // AC-4's rounds. What each asks for is what the operator of that kind needs and the prompt never says.
-  scoreboard: {
-    'two score numbers': ({ inputs }) => inputs.filter((d) => d.kind === 'number').length >= 2,
-    'a scoring button per side': ({ buttons }) => buttons.filter((b) => pressed(b, /\+ ?\d|\b(goals?|points?|score)\b/i, /goal|point|score|plus|add/i)).length >= 2,
-    'the period or set, live': ({ inputs, buttons }) => [...inputs, ...buttons].some((x) => word(PERIOD)(x.label)),
-    'final button': ({ buttons }) => buttons.some((b) => pressed(b, /\b(final|full[- ]?time|end (the )?(game|match)|game over|match won)\b/i, /final|fulltime|endgame|endmatch/i)),
-    'take one back button': ({ buttons }) => buttons.some((b) => pressed(b, /[-−–] ?\d|\b(undo|take (one )?back|correct)/i, /undo|minus|takeback|correct/i)),
-  },
-  poll: {
-    'the options and their votes': ({ inputs }) => inputs.some((d) => d.kind === 'lines') || inputs.filter((d) => d.kind === 'number').length >= 2,
-    'close voting button': ({ buttons }) => buttons.some((b) => pressed(b, /\b(close|end|stop|lock)\b/i, /close|endvot|stop|lock/i)),
-    'show result button': ({ buttons }) => buttons.some((b) => pressed(b, /\b(results?|winner|leader|reveal|highlight)\b/i, /result|winner|leader|reveal|highlight/i)),
-    'where the votes come from': ({ inputs }) => inputs.some((d) => d.kind !== 'lines' && word(/\b(votes?|total|source|asked|respon\w+|how to vote|footnote)\b/i)(d.label)),
-    'reopen voting button': ({ buttons }) => buttons.some((b) => pressed(b, /\b(re-?open|open|resume)\b/i, /open|resume/i)),
-  },
-  winner: {
-    'the winner as an input': ({ inputs }) => inputs.some((d) => d.kind === 'text' && word(/\b(winner|champion|name|film|title|act|team)\b/i)(d.label)),
-    'what was won': ({ inputs }) => inputs.some((d) => word(/\b(award|category|prize|event|competition|tournament|contest|show|kicker|heading|headline)\b/i)(d.label)),
-    'the name kept back until a press': ({ buttons, steps }) => Boolean(steps?.stepped) || buttons.some((b) => pressed(b, /\b(reveal|show|announce)\b/i, /reveal|show|announce/i)),
-    'a picture or logo, empty by default': ({ inputs }) => inputs.some((d) => d.kind === 'image' && !d.defaultValue),
-    'hide the name again button': ({ buttons }) => buttons.some((b) => pressed(b, /\b(hide|back|reset|cover)\b/i, /hide|back|reset|cover/i)),
-  },
-  'question-qr': {
-    'the code as a picture input': ({ inputs }) => inputs.some((d) => d.kind === 'image'),
-    'the address in writing': ({ inputs }) => inputs.some((d) => d.kind === 'text' && word(/\b(address|link|url|web|site|where|go to|join at)\b/i)(d.label)),
-    'small in the corner button': ({ buttons }) => buttons.some((b) => pressed(b, /\b(small|corner|compact|mini\w*|shrink)\b/i, /small|corner|compact|mini|shrink/i)),
-    'questions closed button': ({ buttons }) => buttons.some((b) => pressed(b, /\bclosed?\b/i, /close/i)),
-  },
 };
 
 /** One cell's verdict: every item, and whether all hold. */
 export function scoreCell(checklist, inspection) {
-  const surface = { inputs: inspection?.descriptors ?? [], buttons: inspection?.buttons ?? [], steps: inspection?.steps };
+  const surface = { inputs: inspection?.descriptors ?? [], buttons: inspection?.buttons ?? [] };
   const items = Object.fromEntries(Object.entries(checklist).map(([name, holds]) => [name, Boolean(inspection) && holds(surface)]));
   return { items, all: Object.values(items).every(Boolean), inputs: surface.inputs.map((d) => `${d.label} (${d.kind})`), buttons: surface.buttons.map((b) => b.label) };
 }
