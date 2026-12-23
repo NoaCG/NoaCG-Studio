@@ -1486,11 +1486,12 @@
         "update: 200, drawn, shows \"Interop Update\"",
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
-        "play past the end: 200, step 1, drawn, moved",
-        "stop: 200, drawn, moved",
+        "play: 200, step 1, drawn, moved",
+        "play past the end: 200, drawn, moved",
+        "stop: 200, drawn, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 404 \"N/A\", drawn, unmoved",
-        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "play to step 1, no animation: 200, step 1, drawn, moved",
         "clear: 200, removed, blank"
       ]
     },

@@ -63,15 +63,23 @@ const LANES = 8;
 const UPDATED = 'Interop Update';
 const SECOND = 'Second Copy';
 
-const freePort = () =>
-  new Promise((done, fail) => {
-    const probe = createServer();
-    probe.once('error', fail);
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address();
-      probe.close(() => done(port));
+/** Ports given to this run's servers: a lane must never be handed one another lane is about to use. */
+const taken = new Set();
+async function freePort() {
+  for (;;) {
+    const port = await new Promise((done, fail) => {
+      const probe = createServer();
+      probe.once('error', fail);
+      probe.listen(0, '127.0.0.1', () => {
+        const { port } = probe.address();
+        probe.close(() => done(port));
+      });
     });
-  });
+    if (taken.has(port)) continue;
+    taken.add(port);
+    return port;
+  }
+}
 
 /** A server of its own, with an empty store: it keeps its graphics and finds its pages from its working folder. */
 async function startOgrafServer() {
@@ -84,6 +92,7 @@ async function startOgrafServer() {
   const child = startChild(process.execPath, [serverMain, '--port', String(port)], { cwd, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot } });
   const origin = `http://127.0.0.1:${port}`;
   await waitFor(`${origin}/api/ograf/v1/graphics`, 'ograf-server', 20_000);
+  if (child.exitCode !== null) throw new Error(`ograf-server stopped at once, and something else answers on ${origin}`);
   return {
     origin,
     stop() {
@@ -246,16 +255,25 @@ async function drive(browser, { name, files }) {
     cell.push(`load: ${said(loaded)}, ${await picture()}`);
 
     /** One call on the first layer and what its layer then holds. */
-    const beat = async (label, verb, params) => {
+    const beat = async (name, verb, params) => {
       const answer = await act(first, instance, verb, params);
+      const label = typeof name === 'function' ? name(answer) : name;
       const next = await settled(0);
       cell.push(`${label}: ${said(answer)}, ${await picture()}, ${change(now, next)}`);
       now = next;
+      return answer;
     };
 
-    const steps = Math.max(1, manifest.stepCount ?? 1);
-    for (let i = 0; i < steps; i++) {
-      await beat('play', 'playAction');
+    // The step count the manifest declares, or -1: the Graphic decides, so it is played until it
+    // answers with no step, at most twenty times.
+    const declared = manifest.stepCount ?? 1;
+    const steps = declared < 0 ? 20 : Math.max(1, declared);
+    let lastStep = 0;
+    for (let i = 0; i <= steps; i++) {
+      const ended = (answer) => (declared < 0 ? answer.currentStep === undefined : i === steps);
+      const answer = await beat((a) => (ended(a) ? 'play past the end' : 'play'), 'playAction');
+      if (ended(answer)) break;
+      lastStep = i;
       if (i > 0) continue;
       if (textField) {
         const answer = await act(first, instance, 'updateAction', { data: { ...data, [textField]: UPDATED } });
@@ -272,12 +290,11 @@ async function drive(browser, { name, files }) {
       const gone = !(await settled(1)).there;
       cell.push(`second layer, stop and clear: ${said(stopped)}; ${cleared.status}, ${gone ? 'removed' : 'still there'}, first ${change(now, await settled(0))}`);
     }
-    await beat('play past the end', 'playAction');
     await beat('stop', 'stopAction');
     await beat('play again', 'playAction');
     for (const { id } of manifest.customActions ?? []) await beat(`action ${id}`, `customActions/${id}`, payloadFor(id, manifest, props));
     await beat('undeclared action', 'customActions/no-such-action', {});
-    await beat(`play to step ${steps - 1}, no animation`, 'playAction', { goto: steps - 1, skipAnimation: true });
+    await beat(`play to step ${lastStep}, no animation`, 'playAction', { goto: lastStep, skipAnimation: true });
     const cleared = await clear(first);
     cell.push(`clear: ${cleared.status}, ${(await settled(0)).there ? 'still there' : 'removed'}, ${await picture()}`);
     // The renderer logs its own errors for calls a graphic refuses; the beats already say those.
