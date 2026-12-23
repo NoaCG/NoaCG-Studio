@@ -35,6 +35,7 @@
 import { chromium } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { devPort } from './dev-port.mjs';
+import { everyFramePainted, installPaintProbe } from './frame-paint.mjs';
 
 // A couple of pixels of sub-pixel rounding is not a word hanging out of a box.
 const TOLERANCE = 2;
@@ -73,6 +74,7 @@ const freshPage = async () => {
     window.__comp = await import('/src/preview/composeDocument.ts');
     window.__wiz = await import('/src/model/wizard.ts');
   });
+  await installPaintProbe(page);
   await installScanner();
 };
 await freshPage();
@@ -180,7 +182,7 @@ async function installScanner() {
         if (by > TOLERANCE) escapes.push({ el: label(el), by, box: label(box) });
       }
       escapes.sort((a, b) => b.by - a.by);
-      out.push({ id, err: null, escapes });
+      out.push({ id, err: null, drawn: window.__paintedIn(w), escapes });
     }
     return out;
   };
@@ -220,6 +222,9 @@ if (jsonOut) {
   writeFileSync(jsonOut, JSON.stringify(rows, null, 1));
   console.log(`Wrote ${rows.length} rows to ${jsonOut}`);
 }
+// A blank frame puts no text outside a box, which is what a clean design reads as - and an
+// update would record it as clean.
+everyFramePainted(rows);
 
 // The baseline is worst-overflow-per-design: enough to catch a design getting worse, small enough
 // to read in a diff.

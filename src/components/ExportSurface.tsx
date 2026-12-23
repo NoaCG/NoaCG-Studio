@@ -86,7 +86,13 @@ export default function ExportSurface({
   // render, debounced so typing in the editor does not mount a frame per keystroke. Under
   // the project's own viewing settings — the store's for the open project, the saved
   // record's for a Home-card export, the defaults otherwise.
-  const [ruleWarnings, setRuleWarnings] = useState<ValidationIssue[]>([]);
+  // The answer is held with what it was measured ON: until it is about this template under
+  // these settings, the list below says "not measured yet" instead of looking clean (#840).
+  const [measured, setMeasured] = useState<{
+    template: SpxTemplate;
+    settingsKey: string;
+    warnings: ValidationIssue[];
+  } | null>(null);
   // Serialized so the effect keys on the VALUE — the object is re-derived every render.
   const ruleSettingsKey = JSON.stringify(
     legibility ?? (graphicId ? graphicById(graphicId)?.legibility ?? null : null),
@@ -96,7 +102,7 @@ export default function ExportSurface({
     const settings = ruleSettingsKey ? (JSON.parse(ruleSettingsKey) as ProjectLegibility | null) : null;
     const timer = setTimeout(() => {
       void checkTemplateLegibility(template, settings).then((w) => {
-        if (!cancelled) setRuleWarnings(w);
+        if (!cancelled) setMeasured({ template, settingsKey: ruleSettingsKey, warnings: w });
       });
     }, 400);
     return () => {
@@ -104,12 +110,14 @@ export default function ExportSurface({
       clearTimeout(timer);
     };
   }, [template, ruleSettingsKey]);
+  const ruleWarnings =
+    measured?.template === template && measured.settingsKey === ruleSettingsKey ? measured.warnings : null;
 
   // Live validation: re-runs when the template (or a preview runtime error) changes. The
   // legibility warnings merge in as WARNINGS — they can never gate the download.
   const validation = useMemo(() => {
     const base = publishGate(template, true, runtimeError);
-    return ruleWarnings.length ? { ...base, warnings: [...base.warnings, ...ruleWarnings] } : base;
+    return ruleWarnings?.length ? { ...base, warnings: [...base.warnings, ...ruleWarnings] } : base;
   }, [template, runtimeError, ruleWarnings]);
   // Block body on purpose: an arrow returning the callback's result would hand React whatever
   // the host returns as a CLEANUP function.
@@ -259,6 +267,13 @@ export default function ExportSurface({
             {issue.message}
           </div>
         ))}
+
+        {!ruleWarnings && (
+          <div className="issue" data-testid="legibility-pending">
+            <span className="rule">legibility</span>
+            Not measured yet
+          </div>
+        )}
       </div>
 
       {/* Video/image rendering — only on deployments with a render backend (VITE_RENDER_API).

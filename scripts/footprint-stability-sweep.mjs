@@ -62,6 +62,7 @@
 import { chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { devPort } from './dev-port.mjs';
+import { everyFramePainted, installPaintProbe } from './frame-paint.mjs';
 
 const FRAME_W = 1920;
 const FRAME_H = 1080;
@@ -113,6 +114,7 @@ await page.evaluate(async () => {
   window.__comp = await import('/src/preview/composeDocument.ts');
   window.__wiz = await import('/src/model/wizard.ts');
 });
+await installPaintProbe(page);
 
 const targets = await page.evaluate(
   (only) =>
@@ -196,6 +198,7 @@ await page.evaluate(
         const out = { id, err: f.dataset.err || null, bbox: null, box: null, plate: null, fields: 0 };
         try {
           const w = f.contentWindow;
+          out.drawn = window.__paintedIn(w);
           out.fields = ((w.SPXGCTemplateDefinition || {}).DataFields || []).filter(
             (fd) => fd.ftype === 'textfield' || fd.ftype === 'textarea',
           ).length;
@@ -292,6 +295,7 @@ async function pass(end, label) {
 if (args.includes('--stage')) {
   const at = await pass('default', 'stage');
   await browser.close();
+  everyFramePainted([...at.values()]);
   console.log(`\nSTAGE WIDTHS — settled box at each design's own sample content${only ? ` (${only})` : ''}`);
   console.log(`  ${'id'.padEnd(10)} ${'category'.padEnd(16)} ${'box w x h'.padEnd(16)} ${'bbox w x h'.padEnd(16)} name`);
   const stageRows = targets.map((t) => ({ ...t, ...(at.get(t.id) || {}) }));
@@ -312,6 +316,11 @@ if (args.includes('--stage')) {
 const shortPass = await pass('short', 'short');
 const longPass = await pass('long', 'long ');
 await browser.close();
+// Two blank frames are the same size, which is what a stable design reads as.
+everyFramePainted([
+  ...[...shortPass.values()].map((r) => ({ ...r, id: `${r.id} (short text)` })),
+  ...[...longPass.values()].map((r) => ({ ...r, id: `${r.id} (long text)` })),
+]);
 
 const BOXES = ['bbox', 'box', 'plate'];
 /** Signed pixel delta on one axis of one box, or null when either side is unmeasured. */
