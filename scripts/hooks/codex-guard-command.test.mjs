@@ -34,7 +34,7 @@ test('a polling loop with no time limit is denied, and the reason says how to ad
 });
 
 test('a command that prints a .env file is denied, and the reason points at the configured test accounts', () => {
-  for (const command of ['cat .env', 'Get-Content .env.local']) {
+  for (const command of ['cat .env', 'Get-Content .env.local', 'cat <<EOF\n$(cat .env)\nEOF', 'bash <<< "cat .env"']) {
     const { decision } = decide(codexShell(command));
     assert.equal(decision?.permissionDecision, 'deny', `${command} was allowed`);
     assert.match(decision.permissionDecisionReason, /configured-suite\.yml/);
