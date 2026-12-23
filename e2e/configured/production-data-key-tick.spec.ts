@@ -42,6 +42,11 @@ import dataRoute from '../../api/data/[...path]';
 import { startSheetServer, csvOf } from '../fixtures/jev-sheet-server.mjs';
 import { openDataPanel } from '../_workspace';
 
+// The attempt that FAILS keeps its trace: every request the page sent with its answer, and the page
+// before and after each press. The config records only the first retry, which is the attempt that
+// passes, so a Resume press that did not reach the row (#3908) left nothing to read.
+test.use({ trace: 'retain-on-failure' });
+
 test.skip(!haveCreds || !haveServiceKey, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_SERVICE_ROLE_KEY unset - configured-mode spec');
 
 const SECRET = 'local-e2e-cron-secret';
