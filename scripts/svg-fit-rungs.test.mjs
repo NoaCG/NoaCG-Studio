@@ -147,6 +147,24 @@ SAMPLES.push(
   { ...board(STRIP, '<rect id="Strip" x="0" y="0" width="120" height="1080" fill="#123"/><text transform="matrix(0 -1 1 0 74 880)" font-size="30" fill="#fff">RESULTS LIVE</text><text x="400" y="500" font-size="48" fill="#123">Round one</text>'), grow: 'Strip' },
 );
 const SAMPLE_RULES = ['room', 'overlap'];
+/** Lines no shape holds, one drawing for each way the runtime bounds one: the step has to read the
+ *  room the graphic airs with there too, since it offers "wraps" or "one line" by it (#3669). */
+const BARE = [
+  board('a name with its score below and to the right', '<rect x="100" y="960" width="1400" height="8" fill="#c22"/><text x="130" y="766" font-size="48">Team name</text><text x="1020" y="845" font-size="36" text-anchor="end">17</text>'),
+  board('a name with nothing below it but a far line', '<text x="130" y="300" font-size="48">Team name</text><rect x="100" y="900" width="1400" height="80" fill="#123"/>'),
+  board('a line on a picture', '<image x="100" y="700" width="1000" height="300" href="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="/><text x="130" y="766" font-size="48">Team name</text><text x="1020" y="845" font-size="36" text-anchor="end">17</text>'),
+  board('a line on a thick stroke', '<line x1="100" y1="850" x2="1300" y2="850" stroke="#123" stroke-width="260"/><text x="130" y="800" font-size="48">Team name</text>'),
+  board('centred and end-anchored lines', '<text x="960" y="300" font-size="60" text-anchor="middle">Season finale</text><text x="1700" y="300" font-size="40" text-anchor="end">LIVE</text><text x="300" y="300" font-size="40">Today</text><rect x="100" y="700" width="1500" height="60" fill="#123"/>'),
+  board('a clipped line', '<defs><clipPath id="c"><rect x="100" y="200" width="700" height="200"/></clipPath></defs><g clip-path="url(#c)"><text x="130" y="260" font-size="48">Team name</text></g><rect x="100" y="900" width="1400" height="80" fill="#123"/>'),
+  board('a bare line over a boxed line that fills its box', '<text x="700" y="300" font-size="48">Headline</text><rect x="100" y="500" width="1400" height="120" fill="#123"/><text x="130" y="580" font-size="48">Name</text>'),
+  board('lines reading up the screen', '<text transform="matrix(0 -1 1 0 300 900)" font-size="48">First name</text><text transform="matrix(0 -1 1 0 500 300)" font-size="36" text-anchor="end">17</text><rect x="800" y="100" width="60" height="800" fill="#123"/>'),
+  board('a line reading up a picture', '<image x="100" y="100" width="300" height="800" href="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="/><text transform="matrix(0 -1 1 0 180 850)" font-size="40">Results</text>'),
+  board('a line beside curved text', '<path id="arc" d="M700,300 L1500,300" fill="none"/><text x="130" y="300" font-size="48">Team name</text><text font-size="48" text-anchor="middle"><textPath href="#arc" startOffset="30%">CHAMPIONS</textPath></text><rect x="640" y="420" width="40" height="20" fill="#c22"/><rect x="1500" y="900" width="300" height="80" fill="#123"/>'),
+  board('three parts of one line reading up the screen', '<text transform="matrix(0 -1 1 0 300 1000)" font-size="40"><tspan x="0" y="0">First</tspan><tspan x="400" y="0">Second</tspan><tspan x="0" y="200">Third</tspan></text>'),
+  board('a line in a circle', '<circle cx="600" cy="500" r="200" fill="#123"/><text x="600" y="515" font-size="48" text-anchor="middle">Team name</text><rect x="1500" y="900" width="300" height="80" fill="#c22"/>'),
+  board('a line hanging off an ellipse', '<ellipse cx="600" cy="500" rx="300" ry="60" fill="#123"/><text x="320" y="515" font-size="60">Team name that runs off</text><rect x="1500" y="900" width="300" height="80" fill="#c22"/>'),
+  board('tilted lines', '<g transform="rotate(-5 700 500)"><text x="330" y="470" font-size="44">Name</text><text x="1170" y="590" font-size="44" text-anchor="end">Role</text></g><rect x="100" y="900" width="1400" height="80" fill="#123"/>'),
+];
 
 // ── THE RUNTIME, FILLED AS svg.ts FILLS IT ────────────────────────────────────────────────────
 // The token values are read from the files that declare them, and the page checks that every
@@ -432,6 +450,15 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
       stepLaw: null,
     };
   }
+  // The room of each line the step finds no box for, as the step reads it and as it airs.
+  const candidateOf = Object.fromEntries(lineOf.map((l) => [l.id, l.candidateId]));
+  const bareIds = Object.keys(runtimeSide).filter((id) => runtimeSide[id].measured && stepSide[id]?.boxIndex === -1);
+  const stepBare = S.bareFitsOf(stage, bareIds.map((id) => candidateOf[id]), Object.entries(grouped), boundIds, { said });
+  const bareRooms = bareIds.map((id) => {
+    const { width, height } = w.svgFitRoom[id];
+    const fit = stepBare[candidateOf[id]];
+    return { id, step: fit && { width: fit.room.width, height: fit.room.height }, run: { width, height } };
+  });
   // The step's law on the runtime's own box, for every line the runtime measured in a shape.
   const lawOn = [];
   for (const [id, side] of Object.entries(runtimeSide)) {
@@ -801,7 +828,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   return {
     paintedAt, boxAt, restAt: Object.fromEntries(laidOut.map((el) => [el.id, [restRects[el.id].top, restRects[el.id].bottom]])),
     shipped, sameShapes, unfitted, penned: Object.keys(pens), grew, atCap, notCompared,
-    lines: lineOf.map((l) => l.id), stepSide, runtimeSide, rules: rulesOut, exercised,
+    lines: lineOf.map((l) => l.id), stepSide, runtimeSide, bareRooms, rules: rulesOut, exercised,
   };
 };
 
@@ -863,6 +890,7 @@ let scaled = null;
 const declaredRaws = {};
 const jevRaws = {};
 const sampleRaws = {};
+const bareRaws = {};
 const raws = await withBundledPage(SPECS, async (page) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.route('**/*', (route) => {
@@ -886,6 +914,10 @@ const raws = await withBundledPage(SPECS, async (page) => {
   }
   for (const file of SAMPLES) {
     sampleRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, grow: file.grow })
+      .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
+  }
+  for (const file of BARE) {
+    bareRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES })
       .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
   }
   for (const file of corpus.filter((f) => DECLARED_FILES.includes(f.name))) {
@@ -1060,6 +1092,15 @@ test('the mirror gate covers every bound line', () => {
   const uncovered = accepted.flatMap((f) => Object.keys(raws[f.name].runtimeSide)
     .filter((id) => !raws[f.name].stepSide[id]).map((id) => `${f.name} ${id}`));
   assert.deepEqual(uncovered, [], 'a bound line the step never measured');
+});
+
+test('on a line the step finds no box for, it reads the room the runtime airs', () => {
+  const bare = Object.entries({ ...raws, ...jevRaws, ...sampleRaws, ...bareRaws })
+    .flatMap(([name, raw]) => (raw.bareRooms ?? []).map((b) => ({ ...b, name })));
+  measured(bare.length, 'lines with no box');
+  assert.deepEqual(BARE.filter((f) => !bareRaws[f.name].bareRooms.length).map((f) => f.name), [], 'a drawing with no line outside a box');
+  const off = bare.filter(({ step, run }) => !step || !near(step.width, run.width) || !near(step.height, run.height));
+  assert.deepEqual(off, []);
 });
 
 const mirrorMoved = [

@@ -45,6 +45,7 @@ import {
   panelsHoldingText,
   spansFrameWidth,
   panelOfEachLine,
+  bareFitsOf,
   lineCanWrap,
   type BoxFit,
   ALIGN_H,
@@ -594,13 +595,16 @@ export default function MapSvgFieldsStep({
       return !!id && gone.has(id);
     };
     setRoomBoxOfRow(holders);
-    const fits = boxFitsOf(stage, Object.entries(holders), boundMarkerIds, {
+    const roomOptions = {
       skip,
       said: Object.fromEntries(JSON.parse(saidAlignKey) as [string, SaidAlign][]),
       setBoxes: new Set(said.keys()),
-    });
+    };
+    const pairs = Object.entries(holders);
+    const fits = boxFitsOf(stage, pairs, boundMarkerIds, roomOptions);
+    const bareFits = bareFitsOf(stage, allMarkerIds.filter((id) => !holders[id]), pairs, boundMarkerIds, roomOptions);
     setBoxFits(fits);
-    setWrapRoom(new Set(allMarkerIds.filter((id) => lineCanWrap(stage, id, holders[id] ?? null, boundMarkerIds, fits[id]))));
+    setWrapRoom(new Set(allMarkerIds.filter((id) => lineCanWrap(stage, id, fits[id] ?? bareFits[id]))));
   }, [svg, boundMarkerIds, allMarkerIds, placedLines, fontKey, setBoxesKey, stageMarkup, goneKey, saidAlignKey]);
 
   // ── WHERE EVERY LAYER SITS, FOR THE UNMATCHED COUNT (fieldAutoMap.ts, `isPlate`) ──
