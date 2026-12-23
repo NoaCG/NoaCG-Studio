@@ -1,0 +1,56 @@
+# NoaCG Creator's agent test (creator/README.md): the rules and the steps against a stand-in agent,
+# then the real Claude Code and Codex programs with a pretend model. No account and no cost.
+# Windows is the system the test is made for, so both systems run everything.
+name: Creator agent test
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['creator/**', '.github/workflows/creator.yml']
+
+concurrency:
+  group: creator-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci --omit=optional --no-audit --no-fund
+      - run: npm test
+      - name: Install the agent programs the way a person does
+        run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
+      - name: The real programs with a pretend model
+        run: npm run test:programs
+      - name: The folder for Windows starts, and says that nobody is signed in
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          node scripts/package-windows.mjs "$RUNNER_TEMP/NoaCG agent test"
+          (cd "$RUNNER_TEMP/NoaCG agent test" && cmd //c "1 Check setup.cmd" < /dev/null) | tee "$RUNNER_TEMP/check.txt"
+          grep -q "NoaCG tools: ready" "$RUNNER_TEMP/check.txt"
+          test "$(grep -c "NOT READY" "$RUNNER_TEMP/check.txt")" = 2
+          grep -q "Antigravity: NOT FOUND" "$RUNNER_TEMP/check.txt"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: result-${{ matrix.os }}
+          path: ~/noacg agent test */{result.html,receipt.json,*/pictures/**}
+          if-no-files-found: ignore
+          retention-days: 7

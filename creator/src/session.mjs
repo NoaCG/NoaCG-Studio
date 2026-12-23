@@ -1,0 +1,263 @@
+// One lasting conversation with one agent program, over ACP (Agent Client Protocol: JSON messages
+// on the program's standard input and output). Every way it can end has a name in `state`.
+import { execFile, spawn } from 'node:child_process';
+import { Readable, Writable } from 'node:stream';
+import * as acp from '@agentclientprotocol/sdk';
+import { decide } from './policy.mjs';
+
+const START_LIMIT = 120_000;
+const STOP_LIMIT = 15_000;
+/** The adapters report the kind of sign-in under this name, before it became part of ACP. */
+const AUTH_UPDATE = '_auth/status_update';
+
+const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+class TookTooLong extends Error {}
+
+export function within(promise, ms, what) {
+  let timer;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new TookTooLong(`${what} took longer than ${Math.round(ms / 1000)} seconds`)), ms); });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+/** Whether a tool result carries a picture, wherever the agent put it. */
+export function hasPicture(value, depth = 6) {
+  if (!value || typeof value !== 'object' || depth === 0) return false;
+  if (value.type === 'image' || /^image\//.test(value.mimeType ?? value.media_type ?? '')) return true;
+  return Object.values(value).some((part) => hasPicture(part, depth - 1));
+}
+
+export class AgentSession {
+  /** 'starting' | 'ready' | 'working' | 'waiting' | 'closed' | 'lost' */
+  state = 'starting';
+  /** The kind of sign-in the agent reported: 'account', 'api_key', 'none', ... or null. */
+  signIn = null;
+  mode = null;
+  sessionId = null;
+  agentVersion = null;
+  text = '';
+  requests = [];
+  #child;
+  #agent;
+  #calls = new Map();
+  #waiting = new Set();
+  #lost;
+  #stderr = '';
+  #replaying = false;
+
+  /**
+   * @param {object} options
+   * @param {{mode: string, name: string}} options.agent
+   * @param {{file: string, args: string[], options: object}} options.start
+   * @param {string} options.project the folder the agent works in
+   * @param {object[]} options.mcpServers
+   * @param {string|null} options.resume an earlier session id
+   * @param {(request: object, call: object) => Promise<'allow'|'refuse'>} options.answer the person's answer
+   * @param {string[]} options.signIns the kinds of sign-in that may be used
+   * @param {(event: object) => void} options.onEvent
+   */
+  static async start(options) {
+    const session = new AgentSession(options);
+    try {
+      await session.#open(options);
+    } catch (error) {
+      await session.close();
+      error.detail = session.#stderr;
+      throw error;
+    }
+    return session;
+  }
+
+  constructor({ agent, project, answer, signIns = ['account'], stopLimit = STOP_LIMIT, onEvent = () => {} }) {
+    Object.assign(this, { agent, project, answer, signIns, stopLimit, onEvent });
+  }
+
+  async #open({ start, env, mcpServers, resume = null }) {
+    const child = spawn(start.file, start.args, {
+      ...start.options,
+      cwd: this.project,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      // Its own group, so that everything the agent started stops with it.
+      detached: process.platform !== 'win32',
+    });
+    this.#child = child;
+    child.stderr.setEncoding('utf8').on('data', (text) => { this.#stderr = (this.#stderr + text).slice(-4000); });
+    child.stdin.on('error', () => {});
+    this.#lost = new Promise((_, reject) => {
+      const gone = (why) => {
+        if (this.state !== 'closed') this.#set('lost');
+        this.#endWaiting();
+        reject(new Error(`${this.agent.name} stopped (${why})`));
+      };
+      child.once('error', (error) => gone(error.code ?? error.message));
+      child.once('exit', (code, signal) => gone(signal ?? `code ${code}`));
+    });
+    this.#lost.catch(() => {});
+
+    const connection = acp.client({ name: 'noacg-creator-test' })
+      .onNotification(acp.methods.client.session.update, ({ params }) => this.#update(params))
+      .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = params?.authStatus?.kind ?? this.signIn; })
+      .onRequest(acp.methods.client.session.requestPermission, ({ params }) => this.#permission(params))
+      // A question with a form. This program has no form to show, so the agent chooses itself.
+      .onRequest(acp.methods.client.elicitation.create, () => ({ action: 'decline' }))
+      .connect(acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)));
+    this.#agent = connection.agent;
+
+    const hello = await this.#ask(acp.methods.agent.initialize, {
+      protocolVersion: acp.PROTOCOL_VERSION,
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientInfo: { name: 'noacg-creator-test', version: '0.1.0' },
+    });
+    this.agentVersion = hello.agentInfo?.version ?? null;
+    if (resume && !hello.agentCapabilities?.loadSession) throw new Error(`${this.agent.name} cannot continue an earlier conversation`);
+    this.#replaying = Boolean(resume);
+    const where = { cwd: this.project, mcpServers };
+    const opened = resume
+      ? await this.#ask(acp.methods.agent.session.load, { ...where, sessionId: resume })
+      : await this.#ask(acp.methods.agent.session.new, where);
+    this.#replaying = false;
+    this.sessionId = resume ?? opened.sessionId;
+    await this.#useMode(opened?.modes);
+    // The report of the sign-in comes a moment after the start.
+    for (let waited = 0; this.agent.adapter && this.signIn === null && waited < 15_000; waited += 250) await Promise.race([later(250), this.#lost]);
+    this.#set('ready');
+  }
+
+  /** Nothing is sent before the agent is known to ask. */
+  async #useMode(modes) {
+    this.mode = modes?.currentModeId ?? null;
+    if (this.mode === this.agent.mode) return;
+    if (!modes?.availableModes?.some((mode) => mode.id === this.agent.mode)) {
+      throw new Error(`${this.agent.name} does not offer the mode "${this.agent.mode}", which asks first`);
+    }
+    await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: this.agent.mode });
+    this.mode = this.agent.mode;
+  }
+
+  #ask(method, params, limit = START_LIMIT) {
+    return within(Promise.race([this.#agent.request(method, params), this.#lost]), limit, `${this.agent.name}: ${method}`);
+  }
+
+  #set(state) {
+    if (this.state === state || this.state === 'closed') return;
+    this.state = state;
+    this.onEvent({ type: 'state', state });
+  }
+
+  #update({ sessionId, update }) {
+    if (this.#replaying || (this.sessionId && sessionId !== this.sessionId)) return;
+    if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
+      this.text += update.content.text;
+      this.onEvent({ type: 'text' });
+    } else if (update.sessionUpdate === 'current_mode_update') {
+      this.mode = update.currentModeId;
+    } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+      const before = this.#calls.get(update.toolCallId) ?? {};
+      const call = { ...before, ...Object.fromEntries(Object.entries(update).filter(([, value]) => value != null)) };
+      this.#calls.set(update.toolCallId, call);
+      const done = call.status === 'completed' || call.status === 'failed';
+      if (done && !before.done) {
+        call.done = true;
+        this.onEvent({ type: 'tool', call, picture: hasPicture(update.content) || hasPicture(update.rawOutput) || hasPicture(update._meta) });
+      }
+    }
+  }
+
+  async #permission({ toolCall, options }) {
+    // The request can be short: what the call does was told when the call began.
+    const call = { ...this.#calls.get(toolCall.toolCallId), ...Object.fromEntries(Object.entries(toolCall).filter(([, value]) => value != null)) };
+    const rule = decide(call, this.project);
+    const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow ? 'rule' : 'person', answer: rule.allow ? 'allow' : 'none' };
+    this.requests.push(request);
+    if (!rule.allow) {
+      this.#set('waiting');
+      const ended = new Promise((resolve) => { this.#waiting.add(resolve); request.end = resolve; });
+      request.answer = await Promise.race([this.answer(request, call), ended]);
+      this.#waiting.delete(request.end);
+      delete request.end;
+      if (this.state === 'waiting' && this.#waiting.size === 0) this.#set('working');
+    }
+    this.onEvent({ type: 'request', request });
+    // Only ever this one time: an "always" answer would outlive the question.
+    const kind = { allow: 'allow_once', refuse: 'reject_once' }[request.answer];
+    const option = options.find((one) => one.kind === kind);
+    return { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } };
+  }
+
+  /** The adapters always report the kind of sign-in. An agent without one cannot, and is only named. */
+  signInFits() {
+    return this.signIn === null ? !this.agent.adapter : this.signIns.includes(this.signIn);
+  }
+
+  #endWaiting() {
+    for (const end of this.#waiting) end('none');
+    this.#waiting.clear();
+  }
+
+  /** Sends one message and waits for the end of the turn.
+   *  @returns {Promise<{ end: string, text: string }>} `end` is ACP's stop reason, 'timeout' or 'lost' */
+  async prompt(text, limit) {
+    if (this.state !== 'ready') throw new Error(`${this.agent.name} is ${this.state}, not ready`);
+    if (!this.signInFits()) throw new Error(`${this.agent.name} is not using a subscription sign-in (${this.signIn ?? 'not reported'}). Nothing was sent.`);
+    // Checked again each time: an agent can change its own mode.
+    if (this.mode !== this.agent.mode) await this.#useMode({ currentModeId: this.mode, availableModes: [{ id: this.agent.mode }] });
+    this.text = '';
+    this.#set('working');
+    const turn = Promise.race([
+      this.#agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt: [{ type: 'text', text }] }),
+      this.#lost,
+    ]);
+    turn.catch(() => {});
+    try {
+      const { stopReason } = await within(turn, limit, 'the turn');
+      this.#set('ready');
+      return { end: stopReason, text: this.text };
+    } catch (error) {
+      if (error instanceof acp.RequestError) {
+        this.#set('ready');
+        throw error;
+      }
+      if (!(error instanceof TookTooLong)) {
+        // The connection breaks a moment before the program is known to be gone.
+        await Promise.race([this.#lost.catch(() => {}), later(this.stopLimit)]);
+        await this.kill();
+        if (this.state !== 'closed') this.#set('lost');
+        return { end: 'lost', text: this.text };
+      }
+      await this.cancel();
+      const stopped = await within(turn, this.stopLimit, 'stopping').then(() => true, () => false);
+      if (stopped) this.#set('ready');
+      else await this.kill();
+      return { end: 'timeout', text: this.text };
+    }
+  }
+
+  /** Asks the agent to stop its turn. Open questions end without a yes. */
+  async cancel() {
+    await this.#agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
+    this.#endWaiting();
+  }
+
+  /** Ends the program the friendly way first, then for certain. */
+  async close() {
+    const child = this.#child;
+    this.#endWaiting();
+    if (this.state !== 'lost') this.#set('closed');
+    if (!child || child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
+    const gone = new Promise((resolve) => child.once('exit', resolve));
+    child.stdin.end();
+    await Promise.race([gone, later(3000)]);
+    await this.kill();
+    await Promise.race([gone, later(5000)]);
+  }
+
+  /** Stops the program and everything it started, at once. */
+  async kill() {
+    const { pid, exitCode, signalCode } = this.#child;
+    if (pid === undefined || exitCode !== null || signalCode !== null) return;
+    if (process.platform === 'win32') await new Promise((resolve) => execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, resolve));
+    else try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+  }
+}

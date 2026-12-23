@@ -1,0 +1,81 @@
+// What an agent may do without a question: change files inside the project and use the NoaCG tools
+// on paths inside the project. Everything else is a question for the person.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const NOACG_VERBS = new Set(['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
+/** These leave the computer or publish something, so a person decides. */
+const ASK_VERBS = new Set(['save']);
+
+/** The real place of a path, links followed, also when its last parts do not exist yet. */
+function realPlace(file) {
+  const rest = [];
+  for (let at = file; ; at = path.dirname(at)) {
+    let link;
+    try {
+      return path.join(fs.realpathSync.native(at), ...rest);
+    } catch {
+      link = fs.lstatSync(at, { throwIfNoEntry: false });
+    }
+    // A link that leads nowhere yet: a write through it would land at its target.
+    if (link?.isSymbolicLink()) return path.join(realPlace(path.resolve(path.dirname(at), fs.readlinkSync(at))), ...rest);
+    if (path.dirname(at) === at) return file;
+    rest.unshift(path.basename(at));
+  }
+}
+
+/** Inside the project, links included. A dot folder or file (.git, .claude, .mcp.json) does not
+ *  count: those can change what an agent is allowed to do. */
+export function insideProject(project, file) {
+  if (typeof file !== 'string' || !file || file.includes('\0')) return false;
+  const root = fs.realpathSync.native(project);
+  const relative = path.relative(root, realPlace(path.resolve(root, file)));
+  if (path.isAbsolute(relative)) return false;
+  const parts = relative.split(path.sep);
+  return !parts.some((part) => part.startsWith('.') || part.includes(':'));
+}
+
+/** The arguments of a NoaCG tool call, or null when the call is something else. */
+export function noacgCall(call) {
+  const raw = call.rawInput ?? {};
+  // Codex names the server and the tool. Claude Code names the tool in its own field.
+  if (raw.server !== undefined) return raw.server === 'noacg' && raw.tool === 'noacg' ? raw.arguments ?? {} : null;
+  const claude = call._meta?.claudeCode?.toolName;
+  if (claude !== undefined) return claude === 'mcp__noacg__noacg' ? raw : null;
+  const named = [call.name, call.title].some((name) => /^(mcp[_:]*)?noacg\W*_*\W*noacg\b/i.test(name ?? ''));
+  const args = raw.arguments ?? raw;
+  return named && call.kind !== 'execute' && NOACG_VERBS.has(args.command) ? args : null;
+}
+
+/** Every file a call names. */
+export function pathsOf(call) {
+  const raw = call.rawInput ?? {};
+  const paths = [
+    ...(call.locations ?? []).map((at) => at.path),
+    ...(call.content ?? []).filter((part) => part.type === 'diff').map((part) => part.path),
+    raw.file_path, raw.notebook_path, raw.path,
+    ...(raw.changes && !Array.isArray(raw.changes) ? Object.keys(raw.changes) : []),
+  ];
+  return [...new Set(paths.filter((file) => typeof file === 'string' && file))];
+}
+
+/** @returns {{ allow: boolean, what: 'noacg'|'edit'|'read'|'command'|'other', why: string }} */
+export function decide(call, project) {
+  const args = noacgCall(call);
+  if (args) {
+    const what = 'noacg';
+    if (!NOACG_VERBS.has(args.command)) return { allow: false, what, why: 'unknown NoaCG command' };
+    if (ASK_VERBS.has(args.command) || args.share) return { allow: false, what, why: `noacg ${args.command} sends something out of the project` };
+    // `background` is a word or a colour, or an image file.
+    const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
+    const outside = [args.path, args.out, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
+    return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
+  }
+  const what = { edit: 'edit', delete: 'edit', move: 'edit', read: 'read', search: 'read', execute: 'command' }[call.kind] ?? 'other';
+  if (what !== 'edit' && what !== 'read') return { allow: false, what, why: what === 'command' ? 'a command' : 'something else than a file' };
+  const paths = pathsOf(call);
+  if (!paths.length) return { allow: false, what, why: 'it does not say which file' };
+  return paths.every((file) => insideProject(project, file))
+    ? { allow: true, what, why: 'inside the project' }
+    : { allow: false, what, why: 'outside the project' };
+}
