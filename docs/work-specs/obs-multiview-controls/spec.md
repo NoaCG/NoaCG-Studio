@@ -16,20 +16,19 @@ PREVIEW and takes it. A third person on the Watch tab sees both changes and can 
 - Take and Out stand on the separate Operate page only (2026-12-23). The production page's pictures
   are too small for them and stay as they were. Watch links stay passive, with no control switch in
   them.
-- One press takes a graphic off, with its known reach on the button.
+- Operate shows the whole rundown beside the scenes, not only the picked scene's cues (2026-12-23).
+- One press takes a graphic off, with its known reach on the button. No confirm, also when it is in
+  several scenes (2026-12-23): a second press costs seconds when something wrong is up.
+- Operate goes live before text corrections are added to it, and before the check on a real OBS
+  (2026-12-23).
 - An Out refused because something changed needs a new press. It is never resent by itself.
 - Red is the scene on OBS Program, green is OBS Studio Mode Preview, both with words.
 - Pins come after the first release.
 
-## Open for the owner
-
-The first draft asked for a confirm when a graphic's reach is only partly known, as with a shared
-collection reused in OBS. Built without it: the press takes the graphic off wherever it is used,
-which is what Out means everywhere else in the product, and a confirm costs seconds when something
-wrong is up. A confirm can be added to the row without moving anything.
-
 ## Derived choices
 
+- **Only a click on a picture scrolls the rundown.** Nothing on air, and no other operator, moves a
+  Take under the pointer.
 - **One fixed row per published graphic, dim while it is off.** Showing only what is on air would
   need held slots, refill rules and "is it safe to move yet" detection. A row that is always there
   needs none of it: an Out is in the same place every time.
@@ -55,8 +54,9 @@ rows, journey in `e2e/playout-folders.spec.ts`.
 
 ### AC-2: A show runs from Operate
 
-`#/operate/<id>` shows every scene, and beside them PREVIEW and the picked scene's cues with Take and
-Out, Ready, and All out. The page opens on the scene of the cue PREVIEW shows. PREVIEW draws a cue
+`#/operate/<id>` shows every scene, and beside them PREVIEW, the rundown's graphic cues in order
+with Take and Out, Ready, and All out. Clicking a scene brings its cues into view, and picking a cue
+of another scene marks that scene. The page opens on the scene of the cue PREVIEW shows. PREVIEW draws a cue
 over the scene that is picked. The window never scrolls at 1366 × 768 and above. Layer: Node test for
 which cues stand beside the pictures, journey in `e2e/playout-folders.spec.ts`.
 

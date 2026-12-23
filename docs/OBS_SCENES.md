@@ -183,8 +183,9 @@ and a line under it says to mark a folder.
 **Operate**, on the multiview's heading or in the panel's **Multiview** row, opens the scenes as a
 page to run the show from, alone or beside another operator on the production page.
 
-- The left side is every scene with its picture and its Outs. The right side is PREVIEW and the cues
-  of the scene you clicked, each with **Take** and **Out**.
+- The left side is every scene with its picture and its Outs. The right side is PREVIEW and the
+  rundown's graphic cues in order, each with **Take** and **Out**. Clicking a scene brings its cues
+  into view.
 - Under each picture on this page is a row for every graphic the scene has published, with its own **Out**. A row
   is red while its graphic is on air and dim while it is not, and it never moves. One press takes
   that graphic off. A graphic that is in several scenes says **Out in 2**: the press takes it off in
