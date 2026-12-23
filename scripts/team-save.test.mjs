@@ -53,7 +53,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     '../model/teamShowMerge': teamMerge,
     // The send-time settle (live-publishing W2) is copy-settle.test.mjs's; nothing here differs in design.
     '../model/copySettle': settle,
-    '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => false, libraryInUse: () => 'owner', commitDurableWrites: () => disk.promise },
+    '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => false, libraryInUse: () => 'owner', commitDurableKey: (key) => key === 'spx-gfx-team-outbox' ? disk.promise : Promise.resolve(null) },
     '../model/teamOutbox': env.outboxModule ?? {
       retainTeamEdit: (_owner, _id, edit) => {
         if (retainFails.left > 0) { retainFails.left -= 1; throw new Error('Browser storage is full.'); }
@@ -524,7 +524,7 @@ function refreshHarness(env = {}) {
     '../model/rundownHistory': history,
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (graphics) => ({ graphics, changed: false }) },
-    '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => env.durable ?? false, libraryInUse: () => env.library ?? 'owner', commitDurableWrites: async () => null },
+    '../model/durableStore': { canAuthorAccount: () => true, isDurableStoreActive: () => env.durable ?? false, libraryInUse: () => env.library ?? 'owner', commitDurableKey: async () => null },
     '../model/teamOutbox': { retainTeamEdit: () => {}, takeOverTeamEdit: async (_owner, id, edit) => { outbox[id] = { ...edit, tab: 'this-tab' }; return () => { outbox[id] = edit; }; }, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox, forgetTeamEdit: (_owner, id) => { delete outbox[id]; }, outboxTab: () => 'this-tab' },
   };
   const setup = `

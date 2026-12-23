@@ -104,6 +104,25 @@ test('a delete, a folder move and an add that storage refuses each say so, even 
   await expect(page.getByTestId('production-page')).toHaveCount(0);
 });
 
+test('a graphic’s own page says so when storage refuses its change or its add to a production', async ({ page }) => {
+  await seedLibrary(page, ['Alpha']);
+  const id = await page.evaluate(async () => (await __noacgImport('/src/model/library.ts')).loadGraphics()[0].id);
+  await page.goto(`/app#/control/${id}`);
+  await expect(page.getByTestId('graphic-control-page')).toBeVisible();
+
+  await refuseNextSave(page, 'spx-gfx-graphics');
+  await page.getByTestId('control-language').selectOption('fi');
+  await expect(page.locator('aside .status-bad', { hasText: /storage is full/i })).toBeVisible();
+  await expect(page.getByTestId('storage-alert')).toHaveCount(0);
+
+  await page.getByTestId('control-add-production').click();
+  await page.getByTestId('control-new-production-name').fill('Saturday Show');
+  await refuseNextProductionSave(page);
+  await page.getByTestId('control-new-production').click();
+  await expect(page.getByTestId('storage-alert-action')).toContainText('Creating the production “Saturday Show”');
+  await expect(page.getByTestId('production-page')).toHaveCount(0);
+});
+
 test('folders GROUP the table: rows first, unfiled under them, opening one shows it alone', async ({ page }) => {
   await seedLibrary(page, ['Strap A', 'Strap B', 'Ticker C']);
   // Folders are one thing in two presentations — cards in the card grid, ROWS in the table
