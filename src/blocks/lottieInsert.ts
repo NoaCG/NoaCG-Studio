@@ -28,7 +28,11 @@ function initLottieBoxes() {
     if (box.getAttribute('data-lottie-live')) continue; // already playing
     box.setAttribute('data-lottie-live', '1');
     var src = box.getAttribute('data-lottie') || '';
-    var opts = { container: box, renderer: 'svg', loop: true, autoplay: true };
+    var stage = document.createElement('div'); // the player draws here; the box stays yours to animate
+    stage.style.width = stage.style.height = '100%';
+    box.appendChild(stage);
+    followGraphic(stage);
+    var opts = { container: stage, renderer: 'svg', loop: true, autoplay: true };
     if (src.indexOf('data:') === 0) {
       // Decode the inline base64 JSON (UTF-8 safe) without fetching anything.
       var b64 = src.slice(src.indexOf(',') + 1);
@@ -38,6 +42,15 @@ function initLottieBoxes() {
     }
     lottie.loadAnimation(opts);
   }
+}
+// The box sits beside the graphic's root, which Play reveals and Stop hides. Keep the animation
+// as visible as the root is, so it comes and goes with the rest of the graphic.
+function followGraphic(stage) {
+  var root = typeof NOACG_ANIM === 'undefined' ? null : document.querySelector(NOACG_ANIM.root);
+  if (!root || root.contains(stage) || typeof MutationObserver !== 'function') return;
+  var follow = function () { stage.style.opacity = getComputedStyle(root).opacity || '0'; }; // empty until it is on the page
+  new MutationObserver(follow).observe(root, { attributes: true, attributeFilter: ['style'] });
+  follow();
 }
 // Template JS loads in <head> in exported packages — wait for the DOM when needed.
 if (document.readyState === 'loading') {
@@ -69,9 +82,11 @@ function uniqueLottieId(html: string, assetPath: string): string {
 }
 
 /**
- * Insert a Lottie animation as a positioned, auto-playing element centred on a canvas
+ * Insert a Lottie animation as a positioned, looping element centred on a canvas
  * point. The container is tagged data-gfx with a unique id, so it registers as a
- * selectable, animatable part (the timeline animates the box; the animation loops inside).
+ * selectable, animatable part (the timeline animates the box; the animation loops inside,
+ * on screen while the graphic is). It cannot follow a graphic with no animation data, and one
+ * that already carries a Lottie keeps the script it has.
  * Returns the transformed template and the new element's selector.
  */
 export function insertLottieElement(
@@ -94,7 +109,7 @@ export function insertLottieElement(
 
   // The comment names only the FILE (never the full asset path — the preview's asset
   // inliner replaces path strings anywhere, including comments).
-  const htmlSnippet = `  <!-- Lottie: ${file} (placed from the Assets panel — plays automatically; position/size in the CSS rule for #${id}) -->
+  const htmlSnippet = `  <!-- Lottie: ${file} (placed from the Assets panel — position/size in the CSS rule for #${id}) -->
   <div id="${id}" data-gfx data-lottie="${assetPath}"></div>`;
 
   const cssBody = `#${id} {
