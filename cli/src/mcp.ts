@@ -478,10 +478,10 @@ function serverFlags(args: ParsedArgs): { root?: string; pictures: string[]; sav
   return { root, pictures, saves: flagBool(args, 'save', true) };
 }
 
-export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
+export async function runMcp(args: ParsedArgs, out: Out): Promise<number> {
   const flags = serverFlags(args);
   const root = flags.root === undefined ? null : await stayInside(flags.root);
-  const pictures = await picturesFrom(flags.pictures);
+  const pictures = await picturesFrom(flags.pictures, (line) => out.log(line));
   const offer = offerOf(flags.saves, root !== null);
   const verbs = { ...VERBS, pack: (input: Input) => pack(input, bridge, flags.saves) };
   const server = new McpServer({ name: 'noacg', version: cliVersion() });

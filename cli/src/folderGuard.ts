@@ -12,6 +12,7 @@
 // anything; the terminal commands never set one.
 
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { UsageError } from './output.js';
 
@@ -41,13 +42,15 @@ const holds = (folder: string, target: string): boolean => {
 
 /** Let `noacg picture` read from `dirs` too. One that is not there yet is fine, since an image tool
  *  may make its folder with its first picture: where it will be is settled now, so a link put in
- *  its place later leads nowhere. */
-export async function picturesFrom(dirs: string[]): Promise<string[]> {
+ *  its place later leads nowhere. A mistyped one looks the same, so `note` says it is missing. `~` is
+ *  the home folder, which a program that starts this server without a shell leaves as it is. */
+export async function picturesFrom(dirs: string[], note: (line: string) => void): Promise<string[]> {
   pictureFolders = await Promise.all(
     dirs.map(async (dir) => {
-      const named = path.resolve(dir);
+      const named = path.resolve(dir.replace(/^~(?=$|[\\/])/, os.homedir()));
       const stat = await fs.stat(named).catch(() => null);
       if (stat && !stat.isDirectory()) throw new UsageError(`--pictures-from ${dir}: not a folder.`);
+      if (!stat) note(`--pictures-from ${dir}: ${named} is not there yet; pictures are read from it once it is.`);
       for (let at = named; ; at = path.dirname(at)) {
         const real = await fs.realpath(at).catch(() => null);
         if (real) return { named, real: path.join(real, path.relative(at, named)) };

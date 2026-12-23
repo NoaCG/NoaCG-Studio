@@ -22,7 +22,7 @@ import JSZip from 'jszip';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-import { mustBeInside, stayInside } from '../dist/folderGuard.js';
+import { mustBeInside, picturesFrom, stayInside } from '../dist/folderGuard.js';
 import { unzipTo } from '../dist/workspace.js';
 
 const exec = promisify(execFile);
@@ -248,6 +248,19 @@ test('picture reads from the project and from the folders named at the start, li
     assert.match(said(await call(add('art/today/stadium.png'))), NOT_READ);
   });
   assert.ok(!(await fs.readdir(path.join(pkg, 'images'))).includes('secret.png'));
+});
+
+test('--pictures-from takes ~ for the home folder, and says when a folder is not there yet', async () => {
+  const notes = [];
+  const missing = path.join(base, 'mistyped');
+  assert.deepEqual(await picturesFrom(['~', '~/noacg-not-there', missing], (line) => notes.push(line)), [
+    await fs.realpath(os.homedir()),
+    path.join(await fs.realpath(os.homedir()), 'noacg-not-there'),
+    missing,
+  ]);
+  assert.equal(notes.length, 2);
+  assert.match(notes[1], /mistyped is not there yet/);
+  await picturesFrom([], () => undefined);
 });
 
 test('--pictures-from needs a folder and goes with --root', async () => {
