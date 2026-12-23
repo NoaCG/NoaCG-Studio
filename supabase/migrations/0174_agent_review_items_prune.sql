@@ -8,8 +8,8 @@ set statement_timeout = '30s';
 -- (D4); nothing deleted an old one from an account that leaves it on.
 --
 -- public.agent_review_items_prune()   deletes every item older than 12 months, with its brief, and
---                                     answers how many. Run nightly by pg_cron. Whatever later
---                                     refers to an item leaves with it, on delete cascade.
+--                                     answers how many. Run nightly by pg_cron. A later table
+--                                     that refers to an item must do so on delete cascade.
 --
 -- WHO CALLS. The nightly job only, as its owner. No client role and not the service key.
 --
@@ -33,15 +33,15 @@ select cron.schedule('noacg-prune-agent-review-items', '37 3 * * *', $$select pu
 
 -- SELF-CHECK. Shape, then behaviour against a real account, in a sub-block that always ends by
 -- raising so every row it writes or deletes is as it was: an item past 12 months goes and one within
--- them stays; turning the setting off removes that one too; the account's library is unchanged.
+-- them stays; turning the setting off removes that one too; the graphic both items name stays in
+-- the library.
 do $$
 declare
   v_user uuid;
   v_old uuid := gen_random_uuid();
   v_recent uuid := gen_random_uuid();
   v_left uuid[];
-  v_library bigint;
-  v_after bigint;
+  v_graphic uuid;
 begin
   if has_function_privilege('anon', 'public.agent_review_items_prune()', 'execute')
      or has_function_privilege('authenticated', 'public.agent_review_items_prune()', 'execute')
@@ -52,18 +52,21 @@ begin
     raise exception '0174 self-check failed: the nightly job is not scheduled';
   end if;
 
-  select u.id into v_user from auth.users u limit 1;
+  -- An account with something in its library when there is one, so the items name a real record.
+  select d.user_id, d.id into v_user, v_graphic from public.documents d limit 1;
+  if v_user is null then
+    select u.id into v_user from auth.users u limit 1;
+  end if;
   if v_user is null then
     raise notice '0174 self-check skipped its behaviour half: no account';
     return;
   end if;
 
   begin
-    select count(*) into v_library from public.documents d where d.user_id = v_user;
     insert into public.improvement_consent (user_id, allowed) values (v_user, true);
     insert into public.agent_review_items (user_id, operation_id, document_ids, brief, created_at) values
-      (v_user, v_old, array[gen_random_uuid()], 'a lower third for a school match', now() - interval '12 months 1 day'),
-      (v_user, v_recent, array[gen_random_uuid()], 'a scoreboard for a school match', now() - interval '12 months' + interval '1 day');
+      (v_user, v_old, array[coalesce(v_graphic, gen_random_uuid())], 'a lower third for a school match', now() - interval '12 months 1 day'),
+      (v_user, v_recent, array[coalesce(v_graphic, gen_random_uuid())], 'a scoreboard for a school match', now() - interval '12 months' + interval '1 day');
 
     perform public.agent_review_items_prune();
     select array_agg(i.operation_id) into v_left from public.agent_review_items i
@@ -76,9 +79,8 @@ begin
     if exists (select 1 from public.agent_review_items i where i.user_id = v_user) then
       raise exception '0174 self-check failed: turning the setting off left an item';
     end if;
-    select count(*) into v_after from public.documents d where d.user_id = v_user;
-    if v_after <> v_library then
-      raise exception '0174 self-check failed: the library changed';
+    if v_graphic is not null and not exists (select 1 from public.documents d where d.id = v_graphic) then
+      raise exception '0174 self-check failed: the graphic an item named left the library';
     end if;
     raise exception using errcode = 'P0001', message = '0174 probe done';
   exception when raise_exception then
