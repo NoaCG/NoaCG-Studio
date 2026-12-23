@@ -267,8 +267,6 @@ for (let i = 0; i < targets.length; i += BATCH) {
   console.log(`  measured ${rows.length}/${targets.length}`);
 }
 await browser.close();
-// A blank frame carries no gap and moves nothing, which is what a design off the hook reads as.
-everyFramePainted(rows);
 
 // ── The report ─────────────────────────────────────────────────────────────────────────────
 const broke = rows.filter((r) => r.err);
@@ -305,5 +303,7 @@ if (jsonOut) {
   console.log(`\nWrote ${jsonOut}`);
 }
 
+// A blank frame carries no gap and moves nothing, which is what a design off the hook reads as.
+everyFramePainted(rows);
 if (broke.length) process.exit(1);
 process.exit(shouldFail && shimOff.length ? 1 : 0);

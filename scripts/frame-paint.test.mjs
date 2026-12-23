@@ -73,6 +73,20 @@ test('one blank frame fails the run and is named, whatever the others painted', 
   assert.doesNotMatch(lines.join('\n'), /lt01/);
 });
 
+test('a transition that has cleared the frame is reported, not failed, and only a transition', (t) => {
+  const lines = [];
+  t.mock.method(console, 'log', (line) => lines.push(line));
+  t.mock.method(console, 'error', () => {});
+  const before = process.exitCode;
+  t.after(() => { process.exitCode = before; });
+
+  everyFramePainted([{ id: 'lt01', cat: 'lower-third', drawn: 4 }, { id: 'tr01', cat: 'transition', drawn: 0 }]);
+  assert.match(lines.join('\n'), /Not measured: 1 transition.*tr01/);
+
+  assert.throws(() => everyFramePainted([{ id: 'tr02', cat: 'transition', drawn: 0, err: 'create threw' }]), /1 of 1/);
+  assert.throws(() => everyFramePainted([{ id: 'sb01', cat: 'scoreboard', drawn: 0 }]), /1 of 1/);
+});
+
 test('a run with no frames at all has not passed', (t) => {
   const before = process.exitCode;
   t.after(() => { process.exitCode = before; });

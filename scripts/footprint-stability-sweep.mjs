@@ -295,7 +295,6 @@ async function pass(end, label) {
 if (args.includes('--stage')) {
   const at = await pass('default', 'stage');
   await browser.close();
-  everyFramePainted([...at.values()]);
   console.log(`\nSTAGE WIDTHS — settled box at each design's own sample content${only ? ` (${only})` : ''}`);
   console.log(`  ${'id'.padEnd(10)} ${'category'.padEnd(16)} ${'box w x h'.padEnd(16)} ${'bbox w x h'.padEnd(16)} name`);
   const stageRows = targets.map((t) => ({ ...t, ...(at.get(t.id) || {}) }));
@@ -310,17 +309,13 @@ if (args.includes('--stage')) {
     console.log(`\nWrote ${stageRows.length} rows to ${jsonOut}`);
   }
   console.log('');
+  everyFramePainted(stageRows);
   process.exit(0);
 }
 
 const shortPass = await pass('short', 'short');
 const longPass = await pass('long', 'long ');
 await browser.close();
-// Two blank frames are the same size, which is what a stable design reads as.
-everyFramePainted([
-  ...[...shortPass.values()].map((r) => ({ ...r, id: `${r.id} (short text)` })),
-  ...[...longPass.values()].map((r) => ({ ...r, id: `${r.id} (long text)` })),
-]);
 
 const BOXES = ['bbox', 'box', 'plate'];
 /** Signed pixel delta on one axis of one box, or null when either side is unmeasured. */
@@ -450,4 +445,9 @@ if (errored.length) {
 }
 
 console.log('Report only — the gate is e2e/catalog/footprint-stability.spec.ts.\n');
+// Two blank frames are the same size, which is what a stable design reads as.
+everyFramePainted(targets.flatMap((t) => [
+  { ...shortPass.get(t.id), cat: t.cat, id: `${t.id} (short text)` },
+  { ...longPass.get(t.id), cat: t.cat, id: `${t.id} (long text)` },
+]));
 process.exit(errored.length ? 1 : 0);

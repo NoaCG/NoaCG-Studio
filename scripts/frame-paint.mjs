@@ -8,7 +8,7 @@
 //
 //   await installPaintProbe(page);            // once per page
 //   drawn: window.__paintedIn(frameWindow)    // in the page, at the measured pose
-//   everyFramePainted(rows);                  // in node: rows of { id, drawn, err? }
+//   everyFramePainted(rows);                  // in node, last: rows of { id, cat, drawn, err? }
 import { measured } from './measured.mjs';
 
 /**
@@ -41,17 +41,27 @@ export async function installPaintProbe(page) {
 
 /**
  * End the sweep with exit 1 if any frame painted nothing, naming each one. A row that never got
- * as far as a reading (its render threw) counts as blank: it was not measured either.
+ * as far as a reading (its render threw) counts as blank: it was not measured either. Call it
+ * after the report and the `--json` file are written, so one blank frame does not cost the rest.
  *
- * @param {{ id: string, drawn?: number, err?: string|null }[]} rows one per frame
+ * A TRANSITION covers the frame and clears it again by itself, so at the settled pose, two
+ * seconds after `play()`, an empty frame is what it should show. It is reported as not measured
+ * rather than failed. The occlusion sweep looks while transitions still cover the frame, so it
+ * passes no `cat` and holds them to painting like every other design.
+ *
+ * @param {{ id: string, cat?: string, drawn?: number, err?: string|null }[]} rows one per frame
  */
 export function everyFramePainted(rows) {
-  const blank = rows.filter((r) => !(r.drawn > 0));
+  const cleared = rows.filter((r) => r.cat === 'transition' && r.drawn === 0 && !r.err);
+  const blank = rows.filter((r) => !(r.drawn > 0) && !cleared.includes(r));
+  if (cleared.length) {
+    console.log(`\nNot measured: ${cleared.length} transition frame(s) had already cleared: ${cleared.map((r) => r.id).join(', ')}`);
+  }
   if (blank.length) {
     process.exitCode = 1;
     console.error(`\nBLANK FRAMES: ${blank.length} of ${rows.length} painted nothing, so nothing was measured in them:`);
     for (const r of blank) console.error(`  ${r.id}${r.err ? ` - ${r.err}` : ''}`);
     throw new Error(`${blank.length} of ${rows.length} frames painted nothing`);
   }
-  measured(rows.length, 'painted frames');
+  measured(rows.length - cleared.length, 'painted frames');
 }

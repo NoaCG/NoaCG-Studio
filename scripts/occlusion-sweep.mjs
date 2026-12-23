@@ -194,8 +194,6 @@ for (const target of targets) {
 await mkdir(path.dirname(OUT), { recursive: true });
 await writeFile(OUT, `${JSON.stringify({ stress: STRESS, category: CATEGORY, rows }, null, 2)}\n`);
 await browser.close();
-// A blank frame has no covered text, which is what a clean design reads as.
-everyFramePainted(rows.map((r) => ({ ...r, err: r.playError ?? r.error })));
 
 // ── The distribution a threshold can be read off ──────────────────────────────────────────
 const withReadings = rows.filter((r) => (r.readings ?? []).length);
@@ -212,3 +210,5 @@ if (shares.length) {
   console.log(`  readings n=${shares.length} min ${shares[0]} p50 ${at(0.5)} p90 ${at(0.9)} max ${shares.at(-1)}`);
 }
 console.log(`\nWritten ${path.relative(process.cwd(), OUT)}`);
+// A blank frame has no covered text, which is what a clean design reads as.
+everyFramePainted(rows.map((r) => ({ id: r.id, drawn: r.drawn, err: r.playError ?? r.error })));
