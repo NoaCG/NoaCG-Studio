@@ -1402,13 +1402,17 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await expect(f1).toHaveValue('2');
 
   // An older press still out never stands over a newer one the relay took: +1 held (3), +1 taken
-  // (4), and ✎ Update sends 4.
+  // (4), and ✎ Update sends 4. The second waits for the first, whose answer never comes, for a send's
+  // window (7 s), and then goes counting both.
   const older: Route[] = [];
   await ctl.route(`${origin}/relay/send`, (route) => void older.push(route), { times: 1 });
   await goalA.click();
   await expect.poll(() => older.length).toBe(1);
   before = rows.length;
   await goalA.click();
+  await ctl.waitForTimeout(300);
+  expect(program(before), 'the second press waits for the first').toEqual([]);
+  await letPass(ctl, 7_000);
   await expect.poll(() => program(before).length).toBe(1);
   expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' } });
   await expect(f1).toHaveValue('4');
@@ -2719,17 +2723,25 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await block.locator('.lb-number[data-field="f3"] button', { hasText: '+' }).click();
   await expect.poll(() => program().length).toBe(before + 3);
   expect(program()[before + 2]).toMatchObject({ graphic: 'House Score', msg: { t: 'update', data: { f3: '1' } } });
-  // Presses whose sends never reach the relay hold nothing: two held open together and then both
-  // failing, oldest first, leave the next press counting from air (1).
+  // A second quick press waits until the first is answered (#1727). Sends that never reach the relay
+  // hold nothing: both failing, one after the other, leave the next press counting from air (1).
   const plus = block.locator('.lb-number[data-field="f3"] button', { hasText: '+' });
   const held: Route[] = [];
   await ctl.route(`${origin}/relay/send`, (route) => void held.push(route), { times: 2 });
   await plus.click();
   await plus.click();
-  await expect.poll(() => held.length).toBe(2);
+  await expect.poll(() => held.length).toBe(1);
+  await ctl.waitForTimeout(300);
+  expect(held.length, 'the second press waits for the first').toBe(1);
   let failures = 0;
   ctl.on('requestfailed', (r) => void (r.url().endsWith('/relay/send') && failures++));
   await held[0].abort();
+  await expect.poll(() => held.length).toBe(2);
+  // The figures the two sends carry: the first failed, so each counts from air.
+  expect(held.map((r) => (r.request().postDataJSON() as { items: { msg: unknown }[] }).items[0].msg)).toEqual([
+    { t: 'update', data: { f3: '2' } },
+    { t: 'update', data: { f3: '2' } },
+  ]);
   await held[1].abort();
   await expect.poll(() => failures).toBe(2);
   await plus.click();
@@ -2737,6 +2749,34 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   expect(program()[before + 3]).toMatchObject({ graphic: 'House Score', msg: { t: 'update', data: { f3: '2' } } });
   // …and the selection never moved.
   await expect(ctl.locator('#ed-name')).toHaveText('Podiums up');
+
+  // Two quick goals reach the relay in order however slow the first is, and count two. Another
+  // graphic's press does not wait for them.
+  const slow: Route[] = [];
+  await ctl.route(`${origin}/relay/send`, (route) => void slow.push(route), { times: 1 });
+  await goalA.click();
+  await goalA.click();
+  await expect.poll(() => slow.length).toBe(1);
+  await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Spotlight' }).click();
+  await expect.poll(() => program().length).toBe(before + 5);
+  expect(program()[before + 4].graphic).toBe('Podiums');
+  await serve(slow[0]);
+  await expect.poll(() => program().length).toBe(before + 7);
+  expect(program().slice(before + 5).map((r) => (r.msg as { payload?: Record<string, string> }).payload)).toEqual([{ f1: '3' }, { f1: '4' }]);
+
+  // ■ Out never waits: it goes while a press is still out, and ends the press waiting behind it.
+  await ctl.locator('.cue', { hasText: 'Score up' }).click();
+  const stuck: Route[] = [];
+  await ctl.route(`${origin}/relay/send`, (route) => void stuck.push(route), { times: 1 });
+  await goalA.click();
+  await goalA.click();
+  await expect.poll(() => stuck.length).toBe(1);
+  await ctl.locator('#v-out').click();
+  await expect.poll(() => program().length).toBe(before + 9);
+  expect(program().slice(before + 7).map((r) => (r.msg as { t: string }).t)).toEqual(['stop', 'cue']);
+  await stuck[0].abort();
+  await expect(ctl.locator('#feed')).toContainText('Nothing sent: the cue on House Score changed.');
+  expect(program().length, 'the press that waited is not sent').toBe(before + 9);
   await ctl.close();
 });
 

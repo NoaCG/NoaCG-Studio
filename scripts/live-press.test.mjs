@@ -276,4 +276,84 @@ for (const [name, create] of builds) {
     assert.deepEqual({ ...rule.unreplaced('Score', { a: '2', b: '1' }, s1.stamp) }, { b: '1' });
     assert.equal(rule.nextStamp(), s2.stamp + 1);
   });
+
+  test(`${name}: this page's own sends are waited for until all are answered, and never block another graphic`, async () => {
+    const { rule } = page(create);
+    const ends = [];
+    const out = () => new Promise((resolve, reject) => ends.push({ resolve, reject }));
+    void rule.behind(['Score', 'Clock'], out());
+    rule.behind(['Score'], out()).catch(() => {});
+    assert.equal(rule.outs('Other').length, 0);
+    let went = false;
+    void rule.after('Score', rule.outs('Score'), Promise.resolve(), async () => (went = true));
+    ends[0].resolve();
+    await tick();
+    assert.equal(rule.outs('Clock').length, 0);
+    assert.equal(went, false);
+    ends[1].reject(new Error('x'));
+    await tick();
+    assert.equal(went, true, 'a send that failed lets the press go too');
+    assert.equal(rule.outs('Score').length, 0);
+  });
+
+  test(`${name}: this page's own Takes and Outs are due until their rows come back, in order`, async () => {
+    const { rule } = page(create);
+    assert.equal(rule.cueDue('Score'), undefined);
+    await rule.cuesBack('Score');
+    rule.cueSent('Score', 'q1');
+    const drop = rule.cueSent('Score', null);
+    assert.equal(rule.cueDue('Score'), null);
+    let back = false;
+    void rule.cuesBack('Score').then(() => (back = true));
+    rule.cueBack('Score', 'q9');
+    rule.cueBack('Score', 'q1');
+    await tick();
+    assert.equal(back, false);
+    assert.equal(rule.cueDue('Score'), null);
+    drop();
+    await tick();
+    assert.equal(back, true);
+    assert.equal(rule.cueDue('Score'), undefined);
+    // A newer row back takes every older one with it.
+    rule.cueSent('Score', 'q1');
+    rule.cueSent('Score', 'q2');
+    rule.cueBack('Score', 'q2');
+    assert.equal(rule.cueDue('Score'), undefined);
+  });
+
+  test(`${name}: an Out or another cue's Take ends a press waiting its turn, even once the cue is back`, () => {
+    const { rule } = page(create);
+    const press = rule.claim('Score', 'q1');
+    const offAir = rule.claim('Score', null);
+    const next = rule.claim('Score', false);
+    const other = rule.claim('Clock', 'q1');
+    rule.cueSent('Score', 'q1');
+    assert.equal(offAir(), false);
+    assert.equal(next(), false, 'any Take or Out ends a step');
+    const later = rule.claim('Score', 'q1');
+    assert.equal(later(), true, 'the same cue taken again ends no press of it');
+    rule.cueSent('Score', null);
+    rule.cueSent('Score', 'q1');
+    assert.equal(press(), false);
+    assert.equal(other(), true);
+  });
+
+  test(`${name}: the figures of presses still out ride on their cue until answered`, () => {
+    const { rule, air, send } = page(create);
+    air.Score = { aired: {}, cue: 'q1' };
+    const any = () => true;
+    const s1 = send('Score', { a: '1', b: '5' }, 'o1');
+    const off1 = rule.ride('q1', { graphic: 'Score', moved: { a: '1', b: '5' }, was: { a: '0' }, stamp: s1.stamp });
+    const s2 = send('Score', { a: '2' }, 'o2');
+    const off2 = rule.ride('q1', { graphic: 'Score', moved: { a: '2' }, was: { a: '9' }, stamp: s2.stamp });
+    const now = (untyped = any) => JSON.parse(JSON.stringify(rule.riding('q1', untyped)));
+    assert.deepEqual(now(), { figures: { a: '2', b: '5' }, was: { a: '9' } });
+    assert.deepEqual(now((was, key) => key !== 'b').figures, { a: '2' }, 'a field typed since is left out');
+    // The newer one accepted: the older press never stands over it.
+    rule.settle('Score', s2.entry, true);
+    off2();
+    assert.deepEqual(now().figures, { b: '5' });
+    off1();
+    assert.deepEqual(now().figures, {});
+  });
 }

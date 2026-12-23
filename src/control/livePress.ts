@@ -6,6 +6,9 @@
 //   asked again after every wait; another cue there by then and it sends nothing.
 // - THE ORDER (`after`): presses on one graphic run one after another, each after the one before
 //   it and the waits its page names, released after `waitMs` if those never end.
+//   A page's own Takes, Updates and Outs count as sends out there (`behind`, `outs`); they never
+//   wait themselves, so a graphic can always be taken off air. A press that waited is asked for its
+//   cue at its turn (`claim`): an Out, or a Take of another cue, pressed meanwhile ends it.
 // - THE BASE (`book`, `settle`, `hear`, `base`): per graphic, in press order, this page's own sends
 //   that carry figures, each pending until its answer, then landed or gone. A moved field counts
 //   from the newest such send that carries it while it is out, or once landed until air's record
@@ -78,7 +81,34 @@ export type LivePress = {
   instance: (graphic: string, drawn: string | undefined, named: string | undefined, refused: () => void) => () => boolean;
   /** Run `press` after the press before it on this graphic and `waits`, and after `gate`. */
   after: <T>(graphic: string, waits: readonly Promise<unknown>[], gate: Promise<unknown>, press: () => Promise<T>) => Promise<T>;
+  /** This page's own send on these graphics, out until `run` ends either way. */
+  behind: <T>(graphics: readonly string[], run: Promise<T>) => Promise<T>;
+  /** What the next live press on this graphic waits for besides the press before it: this page's
+   *  own sends still out there. */
+  outs: (graphic: string) => Promise<unknown>[];
+  /** This page pressed a Take (its cue) or an Out (null): out until its row is heard back
+   *  (`cueBack`) or the returned call drops it. */
+  cueSent: (graphic: string, cue: string | null) => () => void;
+  /** A cue row heard: this page's oldest one out with that cue, and every older one, is back. */
+  cueBack: (graphic: string, cue: string | null) => void;
+  /** The cue of this page's newest Take or Out still out there, undefined for none. */
+  cueDue: (graphic: string) => string | null | undefined;
+  /** Ends once none of this page's Takes and Outs is out there. */
+  cuesBack: (graphic: string) => Promise<void>;
+  /** A press waiting its turn, made for `cue` (null: a layer holding none). The answer, asked once
+   *  at its turn, is no when this page has since pressed an Out or a Take of another cue there, even
+   *  if the cue is back by then. `false` for a press that any Take or Out ends. */
+  claim: (graphic: string, cue: string | null | false) => () => boolean;
+  /** A press's moved figures, carried by its cue's values while its send is out. `was` is what the
+   *  cue's draft held at the press. Returns what ends it. */
+  ride: (cue: string, press: RidingPress) => () => void;
+  /** The figures riding on a cue, newest last, that `untyped` says no typing replaced and no newer
+   *  accepted send did, and what the draft held for each at its press. */
+  riding: (cue: string, untyped: (was: Record<string, unknown>, key: string) => boolean) => { figures: Record<string, string>; was: Record<string, unknown> };
 };
+
+/** A live press still out, as its cue's values carry it. */
+export type RidingPress = { graphic: string; moved: Record<string, string>; was: Record<string, unknown>; stamp: number };
 
 export function createLivePress(io: LivePressIo): LivePress {
   const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
@@ -268,6 +298,94 @@ export function createLivePress(io: LivePressIo): LivePress {
     });
     return ran;
   };
+  /** Each graphic's own sends of this page still out, all of them. */
+  const ownSends = new Map<string, Promise<void>>();
+  const behind = <T>(graphics: readonly string[], run: Promise<T>): Promise<T> => {
+    const done = quiet(run);
+    for (const graphic of graphics) {
+      const before = ownSends.get(graphic);
+      const settled = before ? Promise.all([before, done]).then(() => {}) : done;
+      ownSends.set(graphic, settled);
+      void settled.then(() => {
+        if (ownSends.get(graphic) === settled) ownSends.delete(graphic);
+      });
+    }
+    return run;
+  };
+  const outs = (graphic: string): Promise<unknown>[] => {
+    const own = ownSends.get(graphic);
+    return own ? [own] : [];
+  };
+
+  // ── THIS PAGE'S OWN TAKES AND OUTS, from the press until the log shows them ──
+  type CueRow = { cue: string | null };
+  const ownCues = new Map<string, CueRow[]>();
+  const cueWaiters = new Map<string, (() => void)[]>();
+  /** The presses waiting their turn, per graphic (`claim`). */
+  const claims = new Map<string, Set<{ cue: string | null | false; gone: boolean }>>();
+  const keepCues = (graphic: string, rows: CueRow[]) => {
+    if (rows.length) return void ownCues.set(graphic, rows);
+    ownCues.delete(graphic);
+    const waiting = cueWaiters.get(graphic) || [];
+    cueWaiters.delete(graphic);
+    waiting.forEach((run) => run());
+  };
+  const cueSent = (graphic: string, cue: string | null) => {
+    const row: CueRow = { cue };
+    ownCues.set(graphic, (ownCues.get(graphic) || []).concat([row]));
+    (claims.get(graphic) || new Set()).forEach((c) => {
+      if (c.cue !== cue) c.gone = true;
+    });
+    return () => keepCues(graphic, (ownCues.get(graphic) || []).filter((r) => r !== row));
+  };
+  const cueBack = (graphic: string, cue: string | null) => {
+    // Back in send order: the row is the oldest of this page's own still due with that cue.
+    const rows = ownCues.get(graphic) || [];
+    const at = rows.map((r) => r.cue).indexOf(cue);
+    if (at !== -1) keepCues(graphic, rows.slice(at + 1));
+  };
+  const cueDue = (graphic: string) => {
+    const rows = ownCues.get(graphic);
+    return rows ? rows[rows.length - 1].cue : undefined;
+  };
+  const cuesBack = (graphic: string) =>
+    new Promise<void>((resolve) => {
+      if (!ownCues.has(graphic)) return resolve();
+      cueWaiters.set(graphic, (cueWaiters.get(graphic) || []).concat([resolve]));
+    });
+  const claim = (graphic: string, cue: string | null | false) => {
+    const mine = { cue, gone: false };
+    const all = claims.get(graphic) || new Set();
+    claims.set(graphic, all.add(mine));
+    return () => {
+      all.delete(mine);
+      return !mine.gone;
+    };
+  };
+
+  // ── THE FIGURES OF PRESSES STILL OUT, on their cue's values ──
+  const rides = new Map<string, RidingPress[]>();
+  const ride = (cue: string, press: RidingPress) => {
+    rides.set(cue, (rides.get(cue) || []).concat([press]));
+    return () => {
+      const left = (rides.get(cue) || []).filter((p) => p !== press);
+      if (left.length) rides.set(cue, left);
+      else rides.delete(cue);
+    };
+  };
+  const riding = (cue: string, untyped: (was: Record<string, unknown>, key: string) => boolean) => {
+    const figures: Record<string, string> = {};
+    const was: Record<string, unknown> = {};
+    for (const p of rides.get(cue) || []) {
+      const kept = unreplaced(p.graphic, p.moved, p.stamp);
+      for (const key in kept) {
+        if (!has(kept, key) || !untyped(p.was, key)) continue;
+        figures[key] = kept[key];
+        was[key] = p.was[key];
+      }
+    }
+    return { figures, was };
+  };
 
   return {
     nextStamp: () => sendSeq + 1,
@@ -284,6 +402,15 @@ export function createLivePress(io: LivePressIo): LivePress {
     unreplaced,
     instance,
     after,
+    behind,
+    outs,
+    cueSent,
+    cueBack,
+    cueDue,
+    cuesBack,
+    claim,
+    ride,
+    riding,
   };
 }
 

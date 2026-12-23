@@ -427,25 +427,6 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   };
   /** Counts this page's sends in the order they are made (`createSendDebts`). */
   let sendOrder = 0;
-  /** Each graphic's own Takes, Updates and Outs of this page still out, all of which the next live
-   *  press there waits for too (`afterPress`): a press never overlaps one unless its own fallback
-   *  lets it go. */
-  const ownSends = new Map<string, Promise<void>>();
-  const behind = <T>(graphics: readonly string[], run: Promise<T>): Promise<T> => {
-    const done = run.then(
-      () => {},
-      () => {},
-    );
-    for (const graphic of graphics) {
-      const before = ownSends.get(graphic);
-      const settled = before ? Promise.all([before, done]).then(() => {}) : done;
-      ownSends.set(graphic, settled);
-      void settled.then(() => {
-        if (ownSends.get(graphic) === settled) ownSends.delete(graphic);
-      });
-    }
-    return run;
-  };
   // ── THE SENT-FIGURE LEDGER (pinned-live-controls "What a press does"): per graphic, in press
   // order, this page's own sends that carry figures (a live press, a Take, Re-take, Update or
   // Snap), each pending until its answer, then landed or gone. It is the one source of an unbound
@@ -460,7 +441,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     clearTimeout: (timer) => io.clearTimeout(timer),
     waitMs: RESEND_WINDOW_MS + 2 * ATTEMPT_TIMEOUT_MS,
   });
-  const { own: applyOwn, unreplaced } = rule;
+  // `behind` marks this page's own Takes, Updates and Outs of a graphic as still out, all of which
+  // the next live press there waits for too (`afterPress`): a press never overlaps one unless its own
+  // fallback lets it go.
+  const { own: applyOwn, unreplaced, behind } = rule;
   /** Per cue and field, the figure a press last wrote into the cue. */
   const pressWrote = new Map<string, string>();
   /** What a press reads of the cue's saved fields when it starts, and the fields still as they were
@@ -814,8 +798,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const gate = (page().shared?.() ?? Promise.resolve(true)).then((pulled) => {
       if (!pulled) sender().note(`${graphic}: a change saved on another page is still loading, so this press used the values on this page.`);
     });
-    const own = ownSends.get(graphic);
-    return rule.after(graphic, own ? [own] : [], gate, press);
+    return rule.after(graphic, rule.outs(graphic), gate, press);
   };
 
   /** A graphic cue's Take, reporting nothing: its sentence comes back, for one cue or a folder's
@@ -988,7 +971,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const followFigures = async (cueId: string, values: Record<string, string>, mark: VoteMark): Promise<boolean> => {
     const p = page();
     const graphic = layerOfCue(session.air.get().liveCue, cueId);
-    if (!graphic || holding(graphic) !== cueId || boardMoved.has(graphic) || ownSends.has(graphic)) return false;
+    if (!graphic || holding(graphic) !== cueId || boardMoved.has(graphic) || rule.outs(graphic).length > 0) return false;
     if (behindTop(graphic, mark)) return false;
     const cue = p.cueById?.(cueId);
     if (!cue || typedSendRefusal(cue) || p.typedAiring?.(graphic)) return false;
