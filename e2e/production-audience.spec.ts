@@ -3546,7 +3546,8 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await expect(panel.getByTestId('qa-approved')).toHaveCount(1);
   await panel.getByTestId('qa-board-stage').click();
   await expect(note).toContainText('holds 1 question');
-  await page.evaluate(async () => {
+  await settleDurableWrites(ws);
+  await ws.evaluate(async () => {
     const { copyClip } = await __noacgImport('/src/model/cueClipboard.ts');
     const { loadShows, pasteInRundown } = await __noacgImport('/src/model/shows.ts');
     const show = loadShows()[0];
