@@ -354,6 +354,8 @@ function send(res: ServerResponse, status: number, body: string, type = 'text/pl
 async function jsonBody(req: IncomingMessage, cap = 2048): Promise<Record<string, unknown> | null> {
   if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return null;
   let text = '';
+  // The request's own decoder keeps a letter whole when it is cut between two chunks.
+  req.setEncoding('utf8');
   for await (const chunk of req) {
     text += String(chunk);
     if (text.length > cap) return null;
