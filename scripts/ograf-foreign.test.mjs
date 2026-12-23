@@ -681,6 +681,22 @@ test('#3220: the vendored EBU schema files are the pinned bytes, under their lic
   }
 });
 
+/**
+ * A `server` line that needs no explaining: the call answered 200 (a refusal, for an action the
+ * graphic does not declare), nothing is drawn before play and after stop, an update shows, a second
+ * layer leaves the first alone, and clear removes the graphic. Any other line is trouble.
+ */
+function serverBeatIsPlain(beat) {
+  const [, label, said] = beat.match(/^([^:]+): (.*)$/) ?? [];
+  if (!label || /^(console|page error|upload)/.test(label)) return false;
+  if (label === 'undeclared action') return /^4\d\d /.test(said) && said.endsWith('unmoved');
+  if (!said.startsWith('200')) return false;
+  if (label === 'load' || label === 'stop') return said.includes('blank');
+  if (label === 'clear') return said === '200, removed, blank';
+  if (label.startsWith('second layer')) return /^200; 200\b/.test(said) && said.endsWith('first unmoved') && !/does not show|still there/.test(said);
+  return /^(play|update|action)\b/.test(label) && !said.includes('does not show');
+}
+
 test('#3220: the interop packages pass the vendored EBU schema, and every row has a named result from each outside tool', () => {
   const ajv = new Ajv2020({ allErrors: true, strict: false });
   for (const file of Object.keys(MATRIX.schema.files)) ajv.addSchema(JSON.parse(readFileSync(path.join(SCHEMA_DIR, file), 'utf8')), SCHEMA_BASE + file);
@@ -700,10 +716,14 @@ test('#3220: the interop packages pass the vendored EBU schema, and every row ha
   for (const row of rows) {
     const { devtool, server } = row;
     assert.ok(Array.isArray(devtool?.issues) && Array.isArray(devtool.said) && ['passed', 'failed'].includes(devtool.test), `${row.name}: devtool cell`);
-    assert.ok(typeof server === 'string' && server.length, `${row.name}: server cell`);
+    assert.ok(Array.isArray(server) && server.length && server.every((beat) => typeof beat === 'string'), `${row.name}: server cell`);
     // A devtool complaint is a named result: the row says what it is and why.
     const complained = devtool.test === 'failed' || devtool.issues.some((i) => i.startsWith('error')) || devtool.said.length > 0;
     const named = (row.expected ?? []).filter((e) => e.cell.startsWith('devtool'));
     assert.equal(named.length > 0, complained, `${row.name}: a devtool complaint has an expected entry, and only a complaint does`);
+    // So is a beat in ograf-server that did not go as an operator expects.
+    const wrong = server.filter((beat) => !serverBeatIsPlain(beat));
+    const explained = (row.expected ?? []).filter((e) => e.cell.startsWith('server'));
+    assert.equal(explained.length > 0, wrong.length > 0, `${row.name}: a server mismatch has an expected entry, and only a mismatch does: ${wrong.join('; ')}`);
   }
 });

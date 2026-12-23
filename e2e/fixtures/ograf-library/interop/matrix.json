@@ -1,5 +1,5 @@
 {
-  "about": "The OGraf interop matrix (#3220). Each package is ORIGINAL, written here for these tests in the shape another OGraf tool produces; none is copied from that tool, and no third party's artwork, font or runtime is in them. `files` pins every byte. `import` is what NoaCG's importer and control contract make of it (scripts/ograf-foreign.test.mjs). `loaded`, `other`, `sequence`, and `fetches` are its run on the output (e2e/ograf-library.spec.ts): a published production's stage with two instances, a and b. `removal` is the same for every package. `expected` names every result that is not a plain success, so a known mismatch is a recorded result, never a skipped cell. `exports` are NoaCG's own, one per shape the OGraf export writes, each checked against the vendored EBU schema (`schema`, e2e/ograf-conformance.spec.ts). `devtool` and `server` are each row run through the outside tools `tools` pins (scripts/ograf-devtool-check.mjs), or why one did not run.",
+  "about": "The OGraf interop matrix (#3220). Each package is ORIGINAL, written here for these tests in the shape another OGraf tool produces; none is copied from that tool, and no third party's artwork, font or runtime is in them. `files` pins every byte. `import` is what NoaCG's importer and control contract make of it (scripts/ograf-foreign.test.mjs). `loaded`, `other`, `sequence`, and `fetches` are its run on the output (e2e/ograf-library.spec.ts): a published production's stage with two instances, a and b. `removal` is the same for every package. `expected` names every result that is not a plain success, so a known mismatch is a recorded result, never a skipped cell. `exports` are NoaCG's own, one per shape the OGraf export writes, each checked against the vendored EBU schema (`schema`, e2e/ograf-conformance.spec.ts). `devtool` and `server` are each row run through the outside tools `tools` pins (scripts/ograf-devtool-check.mjs, scripts/ograf-server-check.mjs).",
   "removal": {
     "result": "disposed-then-removed: the output calls a removed package's dispose() and removes its frame on the answer, for every package here",
     "issue": 3244
@@ -29,7 +29,7 @@
       "repo": "https://github.com/SuperFlyTV/ograf-server",
       "commit": "7a5bc8876d434df1cc3d05624c865aa8dfab39d2",
       "licence": "MIT, SuperFly.tv; not committed here",
-      "run": "not run for this matrix: installing its dependencies (yarn 4 through corepack) was refused in the container this matrix was recorded in. scripts/ograf-external-walk.mjs drives a NoaCG package in it where it can be built; docs/OGRAF.md records those walks"
+      "run": "scripts/ograf-server-check.mjs: each package uploaded, then loaded, played through every step and past the last, updated, stopped, played beside a second copy on another layer, given every custom action and cleared, all through its HTTP control API; what each beat answered and showed, compared with each server cell"
     }
   },
   "exports": [
@@ -67,7 +67,19 @@
         "test": "passed",
         "said": []
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "hairline-post-production",
@@ -103,7 +115,19 @@
         "test": "passed",
         "said": []
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "hairline-both",
@@ -139,7 +163,19 @@
         "test": "passed",
         "said": []
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "match-board",
@@ -182,7 +218,25 @@
         "test": "passed",
         "said": []
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "action clockStart: 200, step 0, drawn, running",
+        "action clockStop: 200, step 0, drawn, moved",
+        "action clockReset: 200, step 0, drawn, moved",
+        "action interval: 200, step 0, drawn, moved",
+        "action resumePlay: 200, step 0, drawn, moved",
+        "action final: 200, step 0, drawn, moved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "arena-quiz",
@@ -229,7 +283,25 @@
           "result": "the devtool refuses currentStep in what playAction answers, which the OGraf v1 spec defines (PlayActionReturnPayload); the devtool is wrong here, the Graphic is not"
         }
       ],
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play: 200, step 1, drawn, moved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "action select: 200, step 0, drawn, moved",
+        "action lock: 200, step 0, drawn, moved",
+        "action revealChoice: 200, step 0, drawn, unmoved",
+        "action judge: 200, step 1, drawn, moved",
+        "action audience: 200, step 1, drawn, unmoved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 1, no animation: 200, step 1, drawn, moved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "clean-steps",
@@ -275,7 +347,23 @@
           "result": "the devtool refuses currentStep in what playAction answers, which the OGraf v1 spec defines (PlayActionReturnPayload); the devtool is wrong here, the Graphic is not"
         }
       ],
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play: 200, step 1, drawn, moved",
+        "play: 200, step 2, drawn, moved",
+        "play: 200, step 3, drawn, moved",
+        "play: 200, step 4, drawn, moved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 4, no animation: 200, step 4, drawn, moved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "lottie-probe",
@@ -312,7 +400,26 @@
         "test": "passed",
         "said": []
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, drawn",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, drawn, moved",
+        "stop: 200, drawn, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ],
+      "expected": [
+        {
+          "cell": "server off air",
+          "result": "the placed Lottie plays from load and stop leaves it, while the design around it comes and goes",
+          "issue": 3960
+        }
+      ]
     },
     {
       "name": "imported-svg",
@@ -348,7 +455,18 @@
         "test": "passed",
         "said": []
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "second layer, load and play: 200; 200, step 0, first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "field-probe",
@@ -411,7 +529,19 @@
         "test": "passed",
         "said": []
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "hairline-package",
@@ -445,7 +575,19 @@
         "test": "passed",
         "said": []
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     }
   ],
   "packages": [
@@ -610,7 +752,19 @@
           "Mounting new element to test back-to-back unawaited invocations...: ⚠️ Notice: 3 concurrent calls rejected (handled): TypeError: Cannot read properties of undefined (reading 'style'), TypeError: Cannot read properties of undefined (reading 'querySelector'), TypeError: Cannot read properties of undefined (reading 'style')"
         ]
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, blank, moved",
+        "stop: 200, blank, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 404 \"no custom actions\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "two-step",
@@ -790,6 +944,10 @@
         {
           "cell": "devtool module check",
           "result": "the manifest says supportsNonRealTime, as such packs often do, but the Graphic has no goToTime() or setActionsSchedule(): an error in the devtool, and its non-real-time test stops there"
+        },
+        {
+          "cell": "server play past the end",
+          "result": "the Graphic refuses it with 400 \"no step 2\" and stays on its last step; the server passes the refusal on"
         }
       ],
       "devtool": {
@@ -806,7 +964,20 @@
           "Call setActionsSchedule(): Error thrown: TypeError: element.setActionsSchedule is not a function"
         ]
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play: 200, step 1, drawn, moved",
+        "play past the end: 400 \"no step 2\", drawn, unmoved",
+        "stop: 200, blank, moved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 404 \"N/A\", drawn, unmoved",
+        "play to step 1, no animation: 200, step 1, drawn, moved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "step-loop",
@@ -973,6 +1144,10 @@
         {
           "cell": "devtool concurrent calls",
           "result": "the Graphic throws on play, update and stop sent before load() finished; the devtool counts them as handled"
+        },
+        {
+          "cell": "server off air",
+          "result": "the Graphic paints as soon as it is loaded and stop only marks it off, so it is visible until it is cleared; nothing in the standard has a renderer hide it"
         }
       ],
       "devtool": {
@@ -987,7 +1162,20 @@
           "Mounting new element to test back-to-back unawaited invocations...: ⚠️ Notice: 3 concurrent calls rejected (handled): TypeError: Cannot read properties of undefined (reading 'dataset'), TypeError: Cannot set properties of null (setting 'textContent'), TypeError: Cannot read properties of undefined (reading 'play')"
         ]
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, drawn",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play: 200, step 1, drawn, moved",
+        "play past the end: 200, drawn, moved",
+        "stop: 200, drawn, unmoved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 404 \"N/A\", drawn, unmoved",
+        "play to step 1, no animation: 200, step 1, drawn, moved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "nested-table",
@@ -1278,6 +1466,10 @@
         {
           "cell": "step past the end",
           "result": "with a dynamic count NoaCG sends it; the Graphic plays out and answers no step, and the output says step \"end\" with on still true; a further relative step is refused until a Goto"
+        },
+        {
+          "cell": "server off air",
+          "result": "the Graphic paints as soon as it is loaded and stop only marks it off, so it is visible until it is cleared; nothing in the standard has a renderer hide it"
         }
       ],
       "devtool": {
@@ -1288,7 +1480,19 @@
         "test": "passed",
         "said": []
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, drawn",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, step 1, drawn, moved",
+        "stop: 200, drawn, moved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 404 \"N/A\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     },
     {
       "name": "lottie",
@@ -1445,7 +1649,19 @@
           "Mounting new element to test back-to-back unawaited invocations...: ⚠️ Notice: 3 concurrent calls rejected (handled): TypeError: Cannot read properties of undefined (reading 'dataset'), TypeError: Cannot read properties of undefined (reading 'setText'), TypeError: Cannot read properties of undefined (reading 'dataset')"
         ]
       },
-      "server": "not run: tools.ograf-server says why"
+      "server": [
+        "load: 200, blank",
+        "play: 200, step 0, drawn, moved",
+        "update: 200, drawn, shows \"Interop Update\"",
+        "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
+        "second layer, stop and clear: 200; 200, removed, first unmoved",
+        "play past the end: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
+        "play again: 200, step 0, drawn, moved",
+        "undeclared action: 404 \"N/A\", drawn, unmoved",
+        "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "clear: 200, removed, blank"
+      ]
     }
   ]
 }

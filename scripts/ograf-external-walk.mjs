@@ -50,8 +50,8 @@ import { basename, join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { GRAPHIC_BODY_SCRIPT } from '../e2e/_graphicBody.ts';
 import {
-  appOrigin, designTemplate, differences, flag, has, isUp, packageZip, prepareOut, root, say, settledReading,
-  startChild, startDevServer, stopChild, stopChildren, waitFor,
+  appOrigin, defaults, designTemplate, differences, flag, has, isUp, packageZip, payloadFor, prepareOut, root, say,
+  settledReading, startChild, startDevServer, stopChild, stopChildren, waitFor,
 } from './ograf-walk-common.mjs';
 
 const serverDir = resolve(flag('--server') ?? process.env.OGRAF_SERVER_DIR ?? '');
@@ -525,38 +525,6 @@ async function main() {
   await clearLayer('Hairline: clear', secondTarget);
 
   return failures;
-}
-
-/** Every field of a manifest's `schema.properties` at its default, as an operator's first take. */
-const defaults = (props) => Object.fromEntries(Object.keys(props).map((f) => [f, props[f]?.default ?? '']));
-
-/**
- * What to send with a custom action, read off the manifest's own declaration for it.
- *
- * The spec puts the action id at the top level and its parameters in `payload`, typed by the
- * action's `schema`. A parameterless action declares `schema: null` and takes nothing.
- *
- * Where an action's parameter shares a key with a data field - which is how a quiz's "select"
- * carries the answer chosen - the field's own `enum` in the top-level `schema` is where the
- * choices are, and the action's copy of the property carries only the type and a default. An
- * operator surface derived from this manifest offers that enum; so does this, taking the first
- * choice that is not the empty "nothing selected" one. Sending the empty default instead would
- * fire the action and select nothing, which answers 200 and proves nothing.
- */
-function payloadFor(actionId, manifest, dataProps) {
-  const action = (manifest?.customActions ?? []).find((a) => a.id === actionId);
-  const actionProps = action?.schema?.properties;
-  if (!actionProps) return {};
-  const payload = {};
-  for (const [key, prop] of Object.entries(actionProps)) {
-    const choices = (dataProps?.[key]?.enum ?? prop?.enum ?? []).filter((v) => v !== '');
-    if (choices.length) payload[key] = choices[1] ?? choices[0];
-    else if (prop?.default !== undefined && prop.default !== '') payload[key] = prop.default;
-    else if (prop?.type === 'number') payload[key] = 0;
-    else if (prop?.type === 'boolean') payload[key] = false;
-    else payload[key] = '';
-  }
-  return { payload };
 }
 
 let exitCode = 0;

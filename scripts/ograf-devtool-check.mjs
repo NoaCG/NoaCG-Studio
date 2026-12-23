@@ -30,33 +30,15 @@
 //
 // `--record` writes what the devtool said into the matrix instead of comparing. Exit 1 on a
 // difference, 2 on a checkout that is not the pinned commit.
-import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, relative, resolve } from 'node:path';
+import { extname, join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { rolldown } from 'rolldown';
-import { exportFiles } from '../e2e/_ografBuild.ts';
-import { appOrigin, flag, has, root, say, startDevServer, stopChild, stopChildren } from './ograf-walk-common.mjs';
+import { INTEROP, interopPackages, matrix, pinnedCheckout, settleCells } from './ograf-interop-matrix.mjs';
+import { say, stopChildren } from './ograf-walk-common.mjs';
 
-const INTEROP = join(root, 'e2e/fixtures/ograf-library/interop');
-const MATRIX_PATH = join(INTEROP, 'matrix.json');
-const matrix = JSON.parse(readFileSync(MATRIX_PATH, 'utf8'));
-const pin = matrix.tools['ograf-devtool'];
-const devtool = resolve(flag('--devtool') ?? '');
-const record = has('--record');
-
-const head = (() => {
-  try {
-    return execFileSync('git', ['-C', devtool, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).trim();
-  } catch {
-    return '';
-  }
-})();
-if (head !== pin.commit) {
-  console.error(`--devtool must be a checkout of ${pin.repo} at ${pin.commit} (got "${head || 'no checkout'}" at ${devtool}).`);
-  process.exit(2);
-}
+const devtool = pinnedCheckout('--devtool', 'ograf-devtool');
 
 // ── the devtool's modules, bundled for one page ─────────────────────────────
 
@@ -100,58 +82,6 @@ async function bundleDevtool() {
   // the one this script was written against.
   if (!stubbed) throw new Error('the devtool no longer imports FileHandler.js as this script expects');
   return output[0].code;
-}
-
-// ── the packages ─────────────────────────────────────────────────────────────
-
-function folderFiles(dir) {
-  const files = new Map();
-  const walk = (d) => {
-    for (const e of readdirSync(d)) {
-      const full = join(d, e);
-      if (statSync(full).isDirectory()) walk(full);
-      else files.set(relative(dir, full).split('\\').join('/'), readFileSync(full));
-    }
-  };
-  walk(dir);
-  return files;
-}
-
-async function packages() {
-  const all = matrix.packages.map((p) => ({ name: p.name, files: folderFiles(join(INTEROP, p.name, 'package')) }));
-  const server = await startDevServer();
-  const browser = await chromium.launch();
-  try {
-    const page = await browser.newPage();
-    await page.goto(`${appOrigin}/app`);
-    for (const e of matrix.exports) all.push({ name: e.name, files: await exportFiles(page, e.build) });
-  } finally {
-    await browser.close();
-    stopChild(server);
-  }
-  return all;
-}
-
-/**
- * The matrix in its own layout (2-space indent, short lists of values on one line), so a recorded
- * run changes the cells it records and nothing else.
- */
-function matrixJson(value, indent = '', lead = 0) {
-  const next = indent + '  ';
-  if (Array.isArray(value)) {
-    if (!value.length) return '[]';
-    const flat = (v) => v === null || typeof v !== 'object' || (Array.isArray(v) && v.every(flat));
-    const inline = `[${value.map((v) => (Array.isArray(v) ? matrixJson(v) : JSON.stringify(v))).join(', ')}]`;
-    const primitives = value.every((v) => v === null || typeof v !== 'object');
-    if ((primitives || (value.length === 1 && value.every(flat))) && lead + inline.length <= 80) return inline;
-    return `[\n${value.map((v) => next + matrixJson(v, next, next.length)).join(',\n')}\n${indent}]`;
-  }
-  if (value && typeof value === 'object') {
-    const keys = Object.keys(value);
-    if (!keys.length) return '{}';
-    return `{\n${keys.map((k) => { const head = `${next}${JSON.stringify(k)}: `; return head + matrixJson(value[k], next, head.length); }).join(',\n')}\n${indent}}`;
-  }
-  return JSON.stringify(value);
 }
 
 // ── the run ──────────────────────────────────────────────────────────────────
@@ -199,7 +129,7 @@ function complaints(log) {
 
 async function run() {
   const bundle = await bundleDevtool();
-  const all = await packages();
+  const all = await interopPackages();
   const byName = new Map(all.map((p) => [p.name, p.files]));
   const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -245,25 +175,7 @@ async function run() {
 }
 
 try {
-  const results = await run();
-  const rows = [...matrix.packages, ...matrix.exports];
-  if (record) {
-    for (const row of rows) row.devtool = results[row.name];
-    writeFileSync(MATRIX_PATH, `${matrixJson(matrix)}\n`);
-    say(`recorded ${rows.length} devtool cells in ${relative(root, MATRIX_PATH)}`);
-  } else {
-    let differ = 0;
-    for (const row of rows) {
-      const want = JSON.stringify(row.devtool);
-      const got = JSON.stringify(results[row.name]);
-      if (want !== got) {
-        differ++;
-        say(`DIFFERS ${row.name}\n  matrix:  ${want}\n  devtool: ${got}`);
-      }
-    }
-    say(differ ? `${differ} package(s) differ from the matrix` : `all ${rows.length} packages say what the matrix records`);
-    process.exitCode = differ ? 1 : 0;
-  }
+  settleCells('devtool', await run());
 } finally {
   stopChildren();
 }
