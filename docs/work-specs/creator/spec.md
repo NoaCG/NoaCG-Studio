@@ -173,6 +173,8 @@ Layer: Node tests and the AC-3 journey, then an owner walk.
   It goes in at the cursor and is never sent by itself. Cancel, a refused microphone and a name with
   accents are tried.
 - Files can be pasted or dropped anywhere on the chat, and each one shows in the message by name.
+- An SVG made elsewhere (Illustrator, Figma, an image model) becomes a graphic whose named text layers
+  are fields, through the importer NoaCG has, without a question and without redrawing it.
 - An empty project offers the ways to start on the canvas: a template, a kit, own files, questions.
 - A broken file is refused in words a producer understands. Two sources with the same name can be told
   apart.

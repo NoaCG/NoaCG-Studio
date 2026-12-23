@@ -39,6 +39,7 @@ the plan until this comparison.
 | Studio's keys for trying a graphic | 3 | reference |
 | Polished result from a short brief; basketball and quiz as fixed cases; time measured | 4 | brief |
 | The person sees what was tested, long text included | 4 | reference |
+| An SVG made elsewhere becomes a graphic with fields, through the importer NoaCG has | 5 | owner |
 | Paste and drop files; ways to start on the empty canvas; readable errors for broken files | 5 | reference, Gui, test report |
 | Order, folders and pins of the set | 6 | reference |
 | "Open in Studio", NoaCG package in the menu, storage used | 6 | brief |
@@ -64,6 +65,8 @@ the plan until this comparison.
 ## Later, with a decision of its own
 
 - Pictures that NoaCG would pay for, for people whose agent has no image model.
+- Layered pictures from Google's image model, as an optional way to start a look. See "Drawings in
+  layers" below.
 - Several versions of a design to step through and choose from, as in Gui. Until then the agent can make
   them as separate graphics.
 - "Undo to here" on an older message, as in Gui. The steps for it are already kept.
@@ -86,6 +89,41 @@ own account, and Creator does not change it. Not tried yet with a real account i
 None of the three returns a picture split into layers. The first try with a real account uses a
 photo-like brief, and notes whether a flat picture under live text was enough. Vector art that an agent
 draws can show in a browser and still be refused by the import, so the agent runs `noacg validate` on it.
+
+## Drawings in layers
+
+Added on 2026-12-23, after the owner asked whether it helps to make an SVG first.
+
+**The agent's own designs need no SVG.** The agent writes the graphic directly, and each text is a field
+from the start. An SVG in between would be one more translation, and the import can only guess what the
+agent already knows: which text changes, how a panel grows, what moves.
+
+**An SVG made elsewhere is a good start, and phase 5 takes it.** It can come from Illustrator, Figma or an
+image model. The person drops it in and chooses "Turn into a graphic". The agent runs the importer that
+NoaCG has (`noacg scaffold --svg`), which reads the fields from the layer names. The drawing is kept and
+never drawn again. What this needs:
+
+- `scaffold` in the tool server takes the SVG, read inside the project only. Today just the command line
+  can do it, so in Creator the import is a question to the person.
+- A lower third saved at its own size is recognised as a graphic, not as a logo.
+- A broken file is refused in plain words.
+
+**Flat pictures from Google's image model** come with Antigravity, on the person's own plan. The agent
+puts live text and shapes on top.
+
+**Layered pictures from Google's image model** come only through a paid call, $0.05 to $0.16 for each in
+our trial. That would be one optional tool in the shared set, so that the plugin and the command line get
+it too. In a small comparison, one try for each of four briefs, an agent drew overlays at least as well
+without it. It would earn its place where the parts of a photo-like picture have to move separately, or
+where a finished picture has to become editable. The photo-like brief in phase 4 shows how often that
+happens. To settle before anything is built:
+
+1. **Who pays.** The person's own Google account is the only option that fits "never a paid service by
+   itself". The price is shown before each picture.
+2. **The key.** Creator never handles credentials and removes paid keys from what it hands to an agent.
+   So the shared tool would need its own way to the person's account, outside Creator. None is chosen.
+3. **Users under 18.** Google's terms are said to rule out apps that people under 18 are likely to use,
+   and schools use NoaCG. Not read at the source yet. Read them first, because they can rule this out.
 
 ## Parts of Gui worth reading before building the same
 
