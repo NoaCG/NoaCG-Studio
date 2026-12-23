@@ -831,7 +831,7 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // A minimal DOM: elements report rects through the host's transform, as Chromium does; the
     // runtime must answer the box the element had before it, in a document of its own (k 1, at 0)
     // and inside a renderer page that scales and offsets the host itself (an OGraf canvas).
-    const saved = { Element: globalThis.Element, Range: globalThis.Range, DOMRect: globalThis.DOMRect, document: globalThis.document };
+    const saved = { Element: globalThis.Element, Range: globalThis.Range, DOMRect: globalThis.DOMRect, SVGGraphicsElement: globalThis.SVGGraphicsElement, DOMMatrix: globalThis.DOMMatrix, document: globalThis.document };
     try {
       globalThis.DOMRect = class { constructor(x, y, w, h) { Object.assign(this, { left: x, top: y, width: w, height: h }); } };
       let place = { k: 1, x: 0, y: 0 };
@@ -856,6 +856,11 @@ describe('the bake and the root runtime (phase 1b)', () => {
         getBoundingClientRect() { return transformed(this.box); }
         getClientRects() { return [transformed(this.box)]; }
       };
+      globalThis.DOMMatrix = class { constructor([a, b, c, d, e, f]) { Object.assign(this, { a, b, c, d, e, f }); } };
+      // Artwork in its own units: the matrix takes 0..1 across its box to the screen.
+      globalThis.SVGGraphicsElement = class extends globalThis.Element {
+        getScreenCTM() { const r = transformed(this.box); return new DOMMatrix([r.width, 0, 0, r.height, r.left, r.top]); }
+      };
       host = new globalThis.Element(null, { x: 0, y: 0, w: 1920, h: 1080 });
       globalThis.document = { documentElement: host };
       const apply = new Function(`${R.APPEARANCE_RUNTIME_JS}\nreturn noacgApplyAppearance;`)();
@@ -874,6 +879,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
       same(child.getClientRects()[0], child.box, 'element client rect');
       same(new globalThis.Range(text, child.box).getBoundingClientRect(), child.box, 'range rect');
       same(host.getBoundingClientRect(), host.box, 'the root itself');
+      const drawn = (el) => { const m = el.getScreenCTM(); return { left: m.e, top: m.f, width: m.a, height: m.d }; };
+      const art = new globalThis.SVGGraphicsElement(host, child.box);
+      same(drawn(art), art.box, 'the matrix imported artwork measures with');
+      assert.deepEqual(drawn(new globalThis.SVGGraphicsElement(null, outside.box)), { ...transformed(outside.box) }, 'the matrix of artwork outside the host');
       // A renderer that draws the host at half size, 100 px in: the inverse holds through it.
       place = { k: 0.5, x: 100, y: 50 };
       const r = child.getBoundingClientRect();
@@ -1137,12 +1146,13 @@ describe('type and colour in a package (phase 2)', () => {
   });
 
   test('the runtime sets the variables on the host and replaces them; a value it cannot set changes nothing', () => {
-    const saved = { Element: globalThis.Element, Range: globalThis.Range, document: globalThis.document };
+    const saved = { Element: globalThis.Element, Range: globalThis.Range, SVGGraphicsElement: globalThis.SVGGraphicsElement, document: globalThis.document };
     try {
       const props = new Map();
       const host = { style: { setProperty: (k, v) => props.set(k, v), removeProperty: (k) => props.delete(k) }, isConnected: true };
       globalThis.Element = class {};
       globalThis.Range = class {};
+      globalThis.SVGGraphicsElement = class {};
       globalThis.document = { documentElement: host };
       const apply = new Function(`${R.APPEARANCE_RUNTIME_JS}\nreturn noacgApplyAppearance;`)();
       assert.equal(apply({ v: 1, vars: { accent: '#ff7a00', 'font-heading': '"Archivo", Arial, sans-serif' } }), true);
