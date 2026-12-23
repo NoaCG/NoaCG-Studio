@@ -99,21 +99,23 @@ type Msg = { t: string; data?: Record<string, string> };
 type LiveWindow = {
   __noacgLive?: {
     ready: () => { n: number; of: number; v: { n: number; h: string } | null; is: { k: string; g?: string; d?: string }[] };
-    entry: () => { scene?: { id: string; known: boolean; obs?: string; last?: string; seen?: string[]; k?: string } };
+    entry: () => { scene?: { id: string; known: boolean; obs?: string; last?: string; seen?: string[]; k?: string; l?: string; n?: number } };
     prepare: (prep: { id: string; n: number; h: string }) => void;
     command: (graphic: string, msg: Msg) => void;
   };
 };
 const readyOf = (page: Page) => page.evaluate(() => (window as LiveWindow).__noacgLive?.ready() ?? null);
-/** The scene report without its scope digest, which `scopeOf` reads (#3541). */
+/** The scene report without its scope digest and its load, which `scopeOf` (#3541) and `loadOf` read.
+ *  `n` counts the changes of `obs` in this load. */
 const sceneOf = (page: Page) =>
   page.evaluate(() => {
     const scene = (window as LiveWindow).__noacgLive?.entry().scene;
     if (!scene) return null;
-    const { k: _k, ...rest } = scene;
+    const { k: _k, l: _l, ...rest } = scene;
     return rest;
   });
 const scopeOf = (page: Page) => page.evaluate(() => (window as LiveWindow).__noacgLive?.entry().scene?.k);
+const loadOf = (page: Page) => page.evaluate(() => (window as LiveWindow).__noacgLive?.entry().scene?.l);
 const prepare = (page: Page, id: string, n: number) =>
   page.evaluate(([id, n]) => (window as LiveWindow).__noacgLive!.prepare({ id, n, h: 'same' }), [id, n] as [string, number]);
 const command = (page: Page, key: string, msg: Msg) =>
@@ -140,7 +142,9 @@ test('a scene link builds its scene alone, through a publish and a reload; the o
   await expect.poll(async () => (await readyOf(page))?.n, { timeout: 20_000 }).toBe(2);
   expect(await built(page)).toEqual(['B1', 'B2']);
   expect((await readyOf(page))!.of).toBe(2);
-  expect(await sceneOf(page)).toEqual({ id: 'scB', known: true });
+  expect(await sceneOf(page)).toEqual({ id: 'scB', known: true, n: 0 });
+  const loadBefore = await loadOf(page);
+  expect(loadBefore).toMatch(/^[A-Za-z0-9_-]{1,16}$/);
   const scopeBefore = await scopeOf(page);
   expect(scopeBefore).toMatch(/^[0-9a-f]{13}$/);
 
@@ -162,7 +166,7 @@ test('a scene link builds its scene alone, through a publish and a reload; the o
       ['obsSourceActiveChanged', { active: true }],
     ] as const) window.dispatchEvent(new CustomEvent(type, { detail }));
   });
-  expect(await sceneOf(page)).toEqual({ id: 'scB', known: true, obs: 'program', last: 'Desk' });
+  expect(await sceneOf(page)).toEqual({ id: 'scB', known: true, obs: 'program', last: 'Desk', n: 2 });
 
   // B2 moves out of the scene: it leaves at this publish though it is on air here (R6), and its
   // commands are read past from then on. Only the cue metadata moved, so the version is the same one.
@@ -180,6 +184,9 @@ test('a scene link builds its scene alone, through a publish and a reload; the o
   await expect.poll(async () => (await readyOf(page))?.n, { timeout: 20_000 }).toBe(1);
   expect(await built(page)).toEqual(['B1']);
   expect(await scopeOf(page)).toBe(scopeAfter);
+  // It counts its OBS changes from the start again, as another load.
+  expect(await sceneOf(page)).toEqual({ id: 'scB', known: true, n: 0 });
+  expect(await loadOf(page)).not.toBe(loadBefore);
 
   // The ordinary link of the same production builds every graphic, as before (R4).
   const ordinary = await browser.newPage();
@@ -198,7 +205,7 @@ test('an unknown scene builds nothing and reads not ready, until a publish names
   await expect.poll(async () => (await readyOf(page))?.is, { timeout: 20_000 }).toEqual([{ k: 'scene', g: 'Scene link', d: 'scD' }]);
   expect((await readyOf(page))!.of).toBe(0);
   expect(await built(page)).toEqual([]);
-  expect(await sceneOf(page)).toEqual({ id: 'scD', known: false });
+  expect(await sceneOf(page)).toEqual({ id: 'scD', known: false, n: 0 });
 
   // Never the whole production, also when the switch is off and no scene is published.
   published = production(2, undefined);
@@ -212,7 +219,7 @@ test('an unknown scene builds nothing and reads not ready, until a publish names
   await expect.poll(() => built(page), { timeout: 30_000 }).toEqual(['C2']);
   await expect.poll(async () => (await readyOf(page))?.n, { timeout: 20_000 }).toBe(1);
   expect((await readyOf(page))!.is).toEqual([]);
-  expect(await sceneOf(page)).toEqual({ id: 'scD', known: true });
+  expect(await sceneOf(page)).toEqual({ id: 'scD', known: true, n: 0 });
 });
 
 test('a publish that needs a reload is not held by a graphic it moved out of the scene (R6)', async ({ page }) => {
@@ -442,7 +449,7 @@ test('a scene link reports every OBS scene it went on program in, a shared sourc
   await obs('obsSourceVisibleChanged', { visible: false });
   await obs('obsSourceActiveChanged', { active: false });
   await page.waitForTimeout(6_000);
-  expect(await sceneOf(page)).toEqual({ id: 'scA', known: true, obs: 'hidden', last: 'Replay', seen: ['Gameplay', 'Replay'] });
+  expect(await sceneOf(page)).toEqual({ id: 'scA', known: true, obs: 'hidden', last: 'Replay', seen: ['Gameplay', 'Replay'], n: 3 });
 });
 
 test('one cue in two scenes: each scene link builds it, one Take, update and Out reach both, and leaving one scene drops it there only (obs-overlay-default AC-5)', async ({ browser }) => {

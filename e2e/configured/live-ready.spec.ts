@@ -411,6 +411,22 @@ test('the Live dock lists Program, then Preview, then the rest as OBS reports th
   await dock.mouse.move(400, 10);
   await expect.poll(async () => (await top(scenes.b)) < (await top(scenes.a)), { timeout: 10_000 }).toBe(true);
 
+  // Nine quick cuts, 1.7 s apart (obs-multiview-controls AC-8): more than Presence may carry in 30 s
+  // (control/presenceGate.ts), so each mark follows only over the broadcast (migration 0171).
+  for (let cut = 0; cut < 9; cut++) {
+    const [to, from, name] = cut % 2 === 0 ? ([gameplay, desk, 'Gameplay'] as const) : ([desk, gameplay, 'Desk'] as const);
+    const [on, off] = cut % 2 === 0 ? [scenes.a, scenes.b] : [scenes.b, scenes.a];
+    await obs(to, 'obsSourceVisibleChanged', { visible: true });
+    await obs(to, 'obsSourceActiveChanged', { active: true });
+    await obs(to, 'obsSceneChanged', { name });
+    await obs(from, 'obsSceneChanged', { name });
+    await obs(from, 'obsSourceVisibleChanged', { visible: false });
+    await obs(from, 'obsSourceActiveChanged', { active: false });
+    await expect(block(on), `cut ${cut + 1}: ${name} is on Program`).toHaveAttribute('data-mark', 'program', { timeout: 3_000 });
+    await expect(block(off), `cut ${cut + 1}: the scene cut away from is not`).toHaveAttribute('data-mark', 'none', { timeout: 3_000 });
+    await dock.waitForTimeout(1_700);
+  }
+
   await dock.close();
   await gameplay.context().close();
   await desk.context().close();
