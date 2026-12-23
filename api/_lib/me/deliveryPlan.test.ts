@@ -33,6 +33,7 @@ const FULL = key('ab');
 const LIBRARY = key('cd');
 const NEW_ONLY = key('ef');
 const STRANGER = key('01');
+const ADD_ONLY = key('23');
 const ITEM = 'a'.repeat(64);
 const NEXT_ITEM = 'b'.repeat(64);
 
@@ -62,6 +63,7 @@ async function world() {
   await grant(FULL, USER, ['graphics:create', 'graphics:update', 'productions:create', 'productions:edit']);
   await grant(LIBRARY, USER, ['graphics:create']);
   await grant(NEW_ONLY, USER, ['graphics:create', 'productions:create']);
+  await grant(ADD_ONLY, USER, ['graphics:create', 'productions:create', 'productions:edit']);
   await grant(STRANGER, OTHER, ['graphics:create', 'productions:create', 'productions:edit']);
   const deps = { store, configured: () => true };
   const plan = createDeliveryPlanHandler(deps);
@@ -152,8 +154,30 @@ test('a record from before design stamps is untouched only while it still has th
   delete doc.origin!.design;
   const action = async () => (await read(await w.ask({ item: NEXT_ITEM, repeat: 'update' }))).graphics[0].action;
   assert.equal(await action(), 'update');
+  const entry = w.store.productions[0].body.graphics[0];
+  const copy = (entry.template = { ...entry.template });
+  copy.css = 'p{}';
+  assert.equal(await action(), 'blocked', 'edited only in the production');
+  copy.css = '';
+  assert.equal(await action(), 'update');
   doc.updatedAt = '2027-01-01T00:00:00.000Z';
   assert.equal(await action(), 'blocked');
+});
+
+test('an update names the other productions it reaches, stops at an edited copy there, and needs its own permission', async () => {
+  const w = await world();
+  await w.save();
+  const news = w.store.productions[0];
+  w.store.productions.push({ ...news, id: '00000000-0000-4000-9000-00000000aaaa', name: 'Late show', body: JSON.parse(JSON.stringify({ ...news.body, name: 'Late show' })) });
+  const ask = (token = FULL) => w.ask({ token, item: NEXT_ITEM, repeat: 'update' });
+  assert.deepEqual((await read(await ask())).graphics[0].alsoIn, ['Late show']);
+  const refused = await ask(ADD_ONLY);
+  assert.equal(refused.status, 403);
+  assert.match(await refused.text(), /may not save new versions/);
+  w.store.productions[1].body.graphics[0].template.css = 'p{}';
+  const plan = await read(await ask());
+  assert.equal(plan.graphics[0].action, 'blocked');
+  assert.match(plan.refused ?? '', /"Late show"/);
 });
 
 test('a design is the same whichever way its files are stored, and another when a file or the code changes', () => {

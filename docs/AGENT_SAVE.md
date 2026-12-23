@@ -618,7 +618,7 @@ stay as ordinary library records and copies.
 ### The plan: `POST /api/me/delivery-plan`
 
 `noacg save ... --production N --plan` (MCP: `repeat: "plan"`) says what the save would do and
-writes nothing. Body `{ graphics: [{ name, type, item?, fields? }], production, repeat?, files? }`,
+writes nothing. Body `{ graphics: [{ name, type, item?, fields?, ownReader? }], production, repeat?, files? }`,
 with the save's own credential lines and refusals. The answer names the production (new or there,
 a team's, published), each graphic with its layer and what happens to it, the new cues in order and
 the cue they stand beside, folders, pins and shared data, what only a new production can take
@@ -639,7 +639,13 @@ added a second time unasked: the save stops with `already-there` and names two a
 An update never replaces work done by hand. A delivery stamps the design it wrote on the record
 (`origin.design`: a hash of the code and the content names of the files, `api/_lib/me/designStamp.ts`),
 and a graphic whose library record or production copy no longer matches it is `blocked`, with the
-reason. A lost answer is not a repeat: the same command resumes its operation (§10) without asking.
+reason. §12 writes every production of the account's that holds the graphic, so the plan names the
+others (`alsoIn`) and an edited copy in one of them blocks the update too. What a graphic that is there
+does not take, its rundown rows and another layer, is said in the plan and in the result (`leftOut`).
+
+A lost answer is not a repeat: the same command resumes its operation (§10) without asking, unless the
+production holds another version of the graphic by then. `--update` never takes an earlier delivery's
+answer for an add: a graphic taken out of the production since is added again.
 
 ### Shared data
 
@@ -671,7 +677,8 @@ checked here. A record may refer only to the caller's own stored files. A team p
 copies in the team's folder.
 
 Parts wait as `part-<file>-<n>`. They go when the file is whole, and a day later when nobody finished
-it, at the account's next upload. No other file is ever removed here.
+it, at the account's next upload. No other file is ever removed, here or by the studio: deleting a graphic
+does not make room, so no message says it does.
 
 **Rollback.** Revert the code: both routes answer 404, and the CLI saves what fits one request.
 Records with references stay readable, since the studio has always read them.

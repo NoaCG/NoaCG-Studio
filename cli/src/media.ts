@@ -52,20 +52,30 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** How long a send that got no answer waits before each new try. */
 const RETRY_MS = [1000, 3000];
 
-/** One call, again after a lost answer, and after the pause a busy deployment asks for. */
-async function steadily<T>(call: () => Promise<T>): Promise<T> {
-  for (let lost = 0, slowed = 0; ; ) {
+/** One call, again after the pause a busy deployment asks for: a save with many large files or many
+ *  updates sends more than one minute's share of requests. */
+export async function patiently<T>(call: () => Promise<T>, log: (line: string) => void): Promise<T> {
+  for (let slowed = 0; ; slowed += 1) {
     try {
       return await call();
     } catch (e) {
       const failure = isRefusal(e) ? (e as ApiError).failure : null;
-      if (failure?.status === 429 && slowed < 10) {
-        slowed += 1;
-        await wait(Math.min(failure.retryAfterSec ?? 5, 60) * 1000);
-      } else if (!failure && lost < RETRY_MS.length) {
-        await wait(RETRY_MS[lost]);
-        lost += 1;
-      } else throw e;
+      if (failure?.status !== 429 || !failure.retryAfterSec || slowed >= 3) throw e;
+      const seconds = Math.min(failure.retryAfterSec, 60);
+      log(`The account's saves for this minute are used up: going on in ${seconds} s…`);
+      await wait(seconds * 1000);
+    }
+  }
+}
+
+/** The same, and again after a lost answer. */
+async function steadily<T>(call: () => Promise<T>, log: (line: string) => void): Promise<T> {
+  for (let lost = 0; ; lost += 1) {
+    try {
+      return await patiently(call, log);
+    } catch (e) {
+      if (isRefusal(e) || lost >= RETRY_MS.length) throw e;
+      await wait(RETRY_MS[lost]);
     }
   }
 }
@@ -80,7 +90,7 @@ export async function sendLargeFiles(origin: string, key: string, docs: Doc[], l
   const files = [...large.values()];
   let answer;
   try {
-    answer = await steadily(() => askMedia(origin, key, files));
+    answer = await steadily(() => askMedia(origin, key, files), log);
   } catch (e) {
     if (isRefusal(e) && e.failure.status === 404) return null;
     throw e;
@@ -94,7 +104,7 @@ export async function sendLargeFiles(origin: string, key: string, docs: Doc[], l
     let stored = false;
     for (const part of missing) {
       const from = part * answer.partBytes;
-      stored = (await steadily(() => sendMediaPart(origin, key, file, part, bytes.subarray(from, from + answer.partBytes)))).stored;
+      stored = (await steadily(() => sendMediaPart(origin, key, file, part, bytes.subarray(from, from + answer.partBytes)), log)).stored;
     }
     if (!stored) throw new Error('a file did not arrive whole. Run the same command again: it goes on where it stopped');
   }

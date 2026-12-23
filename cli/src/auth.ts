@@ -299,8 +299,14 @@ export interface PlannedAction {
   graphicId?: string;
   url?: string;
   same?: boolean;
+  /** Its design was changed in the studio since it was delivered. */
+  edited?: true;
   poolName: string;
   layer?: number;
+  /** The layer asked for, which a graphic that is there already does not take. */
+  askedLayer?: number;
+  /** The account's other productions an update changes as well. */
+  alsoIn?: string[];
   reason?: string;
 }
 
@@ -325,7 +331,7 @@ export interface DeliveryPlan {
 export async function planDelivery(
   origin: string,
   key: string,
-  graphics: Array<{ name: string; type: string; item?: string; fields?: string[] }>,
+  graphics: Array<{ name: string; type: string; item?: string; fields?: string[]; ownReader?: true }>,
   production: ProductionRequest,
   repeat?: 'update' | 'add',
   files?: Array<{ file: string; bytes: number }>,

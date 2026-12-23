@@ -2243,7 +2243,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       }),
     [session, backendConfigured],
   );
-  useEffect(() => dataSession.published(hostedSlug), [dataSession, hostedSlug]);
+  // Entered again when the production arrives (a link opened before this browser had pulled it): the
+  // seed was not there to start from until now.
+  const canStart = hostedSlug !== null || !!show;
+  useEffect(() => dataSession.published(hostedSlug), [dataSession, hostedSlug, canStart]);
   const { liveData, dataKey, treeRead, unsent: pressesUnsent, optimistic: treeOptimistic } = useStorePart(session.data);
   /** A Take sent until it lands has been out past the old 4 s window (#2655 R6). */
   const stillSending = useSyncExternalStore(subscribeStillSending, stillSendingCount) > 0;

@@ -45,6 +45,9 @@ export interface PooledRecord {
   origin: { tool: string; item?: string } | null;
   /** Its design was changed in the studio since the delivery that wrote it. */
   edited: boolean;
+  /** The caller's other productions that hold it, which a new version reaches too, and whether its
+   *  design was changed in each. */
+  elsewhere?: Array<{ name: string; edited: boolean }>;
 }
 
 /** What would happen to one graphic. */
@@ -56,11 +59,17 @@ export interface PlannedAction {
   action: 'add' | 'update' | 'keep' | 'ask' | 'blocked';
   /** The library graphic that is there already. */
   graphicId?: string;
-  /** That graphic's design is the one being delivered. */
+  /** That graphic was delivered with this same design. */
   same?: boolean;
+  /** Its design was changed in the studio since it was delivered. */
+  edited?: true;
   /** Its name in the production, and its layer. */
   poolName: string;
   layer?: number;
+  /** The layer asked for, when the graphic is there already on another one, which it keeps. */
+  askedLayer?: number;
+  /** The caller's other productions an update changes as well: they hold the same graphic. */
+  alsoIn?: string[];
   reason?: string;
 }
 
@@ -114,7 +123,7 @@ export function planDelivery(input: {
 }): DeliveryPlan {
   const { show, request, graphics, repeat } = input;
   const pool = Array.isArray(show?.graphics) ? show!.graphics : [];
-  const actions: PlannedAction[] = graphics.map((g) => {
+  const actions: PlannedAction[] = graphics.map((g, i) => {
     if (!show || repeat === 'add') return { name: g.name, action: 'add', poolName: g.name };
     const there = pool.flatMap((entry) => {
       const record = input.records.find((r) => r.id === entry?.graphicId && deliveredBefore(r, g));
@@ -123,12 +132,17 @@ export function planDelivery(input: {
     if (!there.length) return { name: g.name, action: 'add', poolName: g.name };
     const match = there.find(({ record }) => !!g.item && record.origin?.item === g.item) ?? there[0];
     const same = !!g.item && match.record.origin?.item === g.item;
+    const { edited } = match.record;
+    const wanted = request.layers?.[i];
+    const layer = typeof match.entry.layer === 'number' ? match.entry.layer : undefined;
     const found = {
       name: g.name,
       graphicId: match.record.id,
       same,
+      ...(edited ? { edited } : {}),
       poolName: typeof match.entry.name === 'string' ? match.entry.name : match.record.name,
-      ...(typeof match.entry.layer === 'number' ? { layer: match.entry.layer } : {}),
+      ...(layer !== undefined ? { layer } : {}),
+      ...(wanted !== undefined && layer !== undefined && wanted !== layer ? { askedLayer: wanted } : {}),
     };
     if (repeat === undefined) return { ...found, action: 'ask' };
     if (same) return { ...found, action: 'keep' };
@@ -137,12 +151,17 @@ export function planDelivery(input: {
       ? `${others.size} graphics named "${g.name}" are in this production from earlier deliveries, so it is not clear which one to update.`
       : input.team
         ? 'This is a team production: open it in the studio and use its Update there.'
-        : match.record.edited
+        : edited
           ? `"${match.record.name}" was edited in the studio since it was delivered, and updating it would lose that work.`
           : match.record.type !== g.type
             ? `"${match.record.name}" is another type of graphic (${match.record.type}).`
             : null;
-    return reason ? { ...found, action: 'blocked', reason } : { ...found, action: 'update' };
+    const { elsewhere } = match.record;
+    const changed = elsewhere?.find((p) => p.edited);
+    const why = reason ?? (changed ? `"${match.record.name}" is in "${changed.name}" too, where it was edited, and updating it would lose that work.` : null);
+    return why
+      ? { ...found, action: 'blocked', reason: why }
+      : { ...found, action: 'update', ...(elsewhere?.length ? { alsoIn: elsewhere.map((p) => p.name) } : {}) };
   });
 
   // Only what is new goes through the add rules: the rest is there, with its own layer and cues. While
@@ -167,7 +186,7 @@ export function planDelivery(input: {
   const asked = actions.filter((a) => a.action === 'ask');
   const blocked = actions.filter((a) => a.action === 'blocked');
   if (asked.length) {
-    plan.refused = `${list(asked.map((a) => a.name))} ${asked.length === 1 ? 'is' : 'are'} in this production already from an earlier delivery${asked.every((a) => a.same) ? ', with the same design' : ''}. Say whether to update what is there or to add ${asked.length === 1 ? 'it' : 'them'} again as new.`;
+    plan.refused = `${list(asked.map((a) => a.name))} ${asked.length === 1 ? 'is' : 'are'} in this production already from an earlier delivery${asked.every((a) => a.same && !a.edited) ? ', with the same design' : ''}. Say whether to update what is there or to add ${asked.length === 1 ? 'it' : 'them'} again as new.`;
   } else if (blocked.length) {
     plan.refused = blocked.map((a) => a.reason).join(' ');
   }

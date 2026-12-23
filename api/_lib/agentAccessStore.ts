@@ -135,6 +135,9 @@ export interface AgentAccessStore {
    *  (src/model/deliveryPlan.ts). The design is read only for those `wants` picks, since a
    *  record's files may be large. */
   libraryRecords(userId: string, ids: string[], wants: (record: Omit<LibraryRecordFacts, 'template'>) => boolean): Promise<LibraryRecordFacts[]>;
+  /** The caller's own live productions that hold a library graphic, each with the design of its
+   *  copies: the ones `replaceGraphic` writes. */
+  productionsHolding(userId: string, graphicId: string): Promise<Array<{ id: string; name: string; copies: unknown[] }>>;
   /** Deliver a set INTO an existing production (migration 0144, `agent_deliver_into_production`):
    *  the set as `deliverGraphicSet` delivers it, and the pool entries and cues appended to the
    *  stored record in the same transaction, over the `updatedAt` the caller read. `into` null only
@@ -323,6 +326,10 @@ export class SetDoorUnavailable extends Error {}
 export function productionKey(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toLowerCase();
 }
+
+/** The design of each copy of `graphicId` in a production's pool. */
+const copiesOf = (pool: unknown, graphicId: string): unknown[] =>
+  (Array.isArray(pool) ? pool : []).flatMap((g: { graphicId?: unknown; template?: unknown } | null) => (g?.graphicId === graphicId ? [g.template] : []));
 
 const structuredCopy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
@@ -735,6 +742,13 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       if (!row || !row.body || typeof row.body !== 'object' || Array.isArray(row.body)) return null;
       return { id: row.id, name: row.name ?? '', body: row.body as Record<string, unknown> };
     },
+    async productionsHolding(userId, graphicId) {
+      const { data, error } = await (await serviceRoleDb())
+        .from('documents').select('id, name, graphics:body->graphics').eq('user_id', userId).eq('kind', 'show').eq('deleted', false)
+        .filter('body->graphics', 'cs', JSON.stringify([{ graphicId }]));
+      if (error) throw new Error(error.message);
+      return ((data ?? []) as unknown as Array<{ id: string; name: string | null; graphics: unknown }>).map((r) => ({ id: r.id, name: r.name ?? '', copies: copiesOf(r.graphics, graphicId) }));
+    },
     async libraryRecords(userId, ids, wants) {
       const db = await serviceRoleDb();
       const live = (columns: string, some: string[]) => db.from('documents').select(columns).eq('user_id', userId).eq('kind', 'graphic').eq('deleted', false).in('id', some);
@@ -1087,6 +1101,12 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     async readProduction(userId, id) {
       const p = store.productions.find((x) => x.userId === userId && x.id === id && !store.deletedProductions.has(id));
       return p ? { id: p.id, name: p.name, body: structuredCopy(p.body) as unknown as Record<string, unknown> } : null;
+    },
+    async productionsHolding(userId, graphicId) {
+      return store.productions
+        .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id))
+        .map((p) => ({ id: p.id, name: p.name, copies: copiesOf(p.body.graphics, graphicId) }))
+        .filter((p) => p.copies.length > 0);
     },
     async libraryRecords(userId, ids, wants) {
       return store.graphics

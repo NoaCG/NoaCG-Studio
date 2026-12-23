@@ -825,7 +825,7 @@ test.describe('agent access (configured)', () => {
       const updated = await noacg([...nextArgs, '--update'], bigEnv);
       expect(updated.code, updated.stderr + updated.stdout).toBe(0);
       expect(updated.stderr, 'a file that is stored is not sent again').not.toContain('Sending a file');
-      expect(JSON.parse(updated.stdout)).toMatchObject({ ok: true, updated: [{ id: bigOutcome.graphics[0].id }], kept: [] });
+      expect(JSON.parse(updated.stdout)).toMatchObject({ ok: true, updated: [{ id: bigOutcome.graphics[0].id, alsoIn: [] }], kept: [] });
       const later = await readBig();
       expect(later.record.graphics).toHaveLength(1);
       expect(later.record.graphics[0].template.css).toContain('.v2-large');

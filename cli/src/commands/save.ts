@@ -56,10 +56,13 @@ import { cuesFromSheet, readDeliveryRundown, type RundownSheet } from '../rundow
 import { handoverProblem } from '../handover.js';
 import { forgetOperation, knownOperation, operationFor, setFingerprint } from '../operations.js';
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';
-import { filesOf, fitsOneRequest, MAX_SET_BYTES, sendLargeFiles } from '../media.js';
+import { filesOf, fitsOneRequest, MAX_SET_BYTES, patiently, sendLargeFiles } from '../media.js';
 import { readPackageInput } from '../workspace.js';
 import { describeValidation } from './validate.js';
 import { describeOnAir, onAirSteps, parsePlayer, type OnAirSteps, type Player } from './onAir.js';
+
+/** How a graphic that reads its own Sheet says so in its script (src/model/liveDataMark.ts). */
+const LIVE_DATA_OPEN = '/* == LIVE DATA (published CSV → update)';
 
 /** At most this many graphics in one delivery - the set door's cap, a pack's own. */
 export const MAX_SET_GRAPHICS = 40;
@@ -103,8 +106,10 @@ export interface SaveOutcome {
   plan?: DeliveryPlan;
   /** With `--update`: the graphics already in the production that got this version, and the ones that
    *  were this version and were left as they are. `graphics` are then the added ones. */
-  updated?: Array<SavedGraphic & { dropped: string[] }>;
-  kept?: SavedGraphic[];
+  updated?: Array<SavedGraphic & { dropped: string[]; alsoIn: string[] }>;
+  kept?: Array<SavedGraphic & { edited?: true }>;
+  /** With `--update`: what was asked for and not done, because the graphics were there already. */
+  leftOut?: string[];
   /** With `--replace`: the graphic got a new version (`id` is the graphic's own), and these are the
    *  account's productions whose copies now hold it. */
   replaced?: { productions: Array<{ id: string; name: string; url: string }>; dropped: string[] };
@@ -180,7 +185,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   const found = await resolveKey(origin);
   if (!found) return { ok: false, reason: 'not-logged-in', error: notLoggedIn(origin) };
 
-  const prepared: Array<Prepared & { type: string; item: string; fields: string[]; validation: BridgeValidation }> = [];
+  const prepared: Array<Prepared & { type: string; item: string; fields: string[]; ownReader: boolean; validation: BridgeValidation }> = [];
   const failures: NonNullable<SaveOutcome['failures']> = [];
   for (const input of inputs) {
     const { bytes, fileName } = await readPackageInput(input);
@@ -203,7 +208,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     }
     const origin = { tool: 'noacg-cli', version: cliVersion(), item: itemIdentity(template) };
     const doc = await bridge.graphicDoc(template, { name, ...(opts.folder ? { folder: opts.folder } : {}), origin });
-    prepared.push({ input, name, doc, type: template.type, item: origin.item, fields: template.fields.map((f) => f.field), validation });
+    prepared.push({ input, name, doc, type: template.type, item: origin.item, fields: template.fields.map((f) => f.field), ownReader: template.js.includes(LIVE_DATA_OPEN), validation });
   }
   const single = inputs.length === 1 ? failures[0]?.validation : undefined;
   if (failures.length) {
@@ -228,7 +233,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   }
   const session: Session = { origin, key: found.key, log };
   if (!opts.production) return deliverSet(session, prepared, opts, reports);
-  const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item, ...(opts.production!.bindings ? { fields: p.fields } : {}) }));
+  const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item, ...(opts.production!.bindings ? { fields: p.fields, ...(p.ownReader ? { ownReader: true as const } : {}) } : {}) }));
   const ask = async (): Promise<DeliveryPlan | SaveOutcome | null> => {
     try {
       return await planDelivery(origin, found.key, planned, opts.production!, opts.repeat, filesOf(docs));
@@ -237,11 +242,12 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
       return { ok: false, reason: 'refused', error: `Not saved: ${why}`, ...reports };
     }
   };
-  if (!opts.plan && opts.repeat !== 'update') {
-    // The same set sent before is resumed, whatever the production holds by now.
-    if (opts.repeat === 'add' || (await knownOperation(setFingerprint(origin, found.key, docs, opts.production)))) return deliverSet(session, prepared, opts, reports);
-  }
+  if (!opts.plan && opts.repeat === 'add') return deliverSet(session, prepared, opts, reports);
+  const sentBefore = !opts.plan && !opts.repeat && (await knownOperation(setFingerprint(origin, found.key, docs, opts.production)));
   const plan = await ask();
+  // The same set sent before is resumed, unless the production holds another version of it by now:
+  // answering "already saved" would then hide that this one is not there.
+  if (sentBefore && !(plan && 'graphics' in plan && !('ok' in plan) && plan.graphics.some((g) => g.action === 'ask' && !g.same))) return deliverSet(session, prepared, opts, reports);
   if (plan && 'ok' in plan) return plan;
   if (!plan) {
     // A deployment from before the plan: a plain save is what it always was, and nothing else is.
@@ -253,7 +259,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     const asking = plan.graphics.some((g) => g.action === 'ask');
     return { ok: false, reason: asking ? 'already-there' : 'refused', error: `Not saved: ${plan.refused}${asking ? ' Run the save again with --update or --again.' : ''}`, plan, ...reports };
   }
-  return opts.repeat === 'update' && !plan.production.isNew ? updateSet(session, prepared, opts, plan, reports) : deliverSet(session, prepared, opts, reports);
+  return opts.repeat === 'update' && !plan.production.isNew ? updateSet(session, prepared, opts, plan, reports, ask) : deliverSet(session, prepared, opts, reports);
 }
 
 type Reports = Pick<SaveOutcome, 'validation' | 'validations'>;
@@ -273,12 +279,12 @@ interface Prepared {
  * is there already is left alone. Each step is its own operation, so a run that stopped half way is
  * finished by the same command: it finds what landed and does the rest.
  */
-async function updateSet(session: Session, prepared: Prepared[], opts: SaveOptions, plan: DeliveryPlan, reports: Reports): Promise<SaveOutcome> {
+async function updateSet(session: Session, prepared: Prepared[], opts: SaveOptions, plan: DeliveryPlan, reports: Reports, ask: () => Promise<DeliveryPlan | SaveOutcome | null>): Promise<SaveOutcome> {
   const request = opts.production!;
   const at = (i: number): SavedGraphic => ({ input: prepared[i].input, id: plan.graphics[i].graphicId ?? '', name: plan.graphics[i].poolName, url: plan.graphics[i].url ?? '' });
   const indexes = (action: string) => prepared.flatMap((_, i) => (plan.graphics[i].action === action ? [i] : []));
   const adding = indexes('add');
-  const kept = indexes('keep').map(at);
+  const kept = indexes('keep').map((i) => ({ ...at(i), ...(plan.graphics[i].edited ? { edited: true as const } : {}) }));
   const updated: NonNullable<SaveOutcome['updated']> = [];
   const { id = '', url = '', name } = plan.production;
   let outcome: SaveOutcome = { ok: true, graphics: [], production: { id, name, url, added: true }, ...reports };
@@ -287,7 +293,16 @@ async function updateSet(session: Session, prepared: Prepared[], opts: SaveOptio
     const cues = request.cues?.filter((c) => names.has(c.graphic));
     const layers = request.layers?.filter((_, i) => names.has(prepared[i].name));
     const { cues: _cues, layers: _layers, ...rest } = request;
-    outcome = await deliverSet(session, adding.map((i) => prepared[i]), { ...opts, production: { ...rest, ...(layers?.length ? { layers } : {}), ...(cues?.length ? { cues } : {}) } }, reports);
+    const adds: ProductionRequest = { ...rest, ...(layers?.length ? { layers } : {}), ...(cues?.length ? { cues } : {}) };
+    outcome = await deliverSet(session, adding.map((i) => prepared[i]), { ...opts, production: adds }, reports);
+    if (outcome.replayed && outcome.operationId) {
+      // An earlier delivery answered, and wrote nothing now: the graphics were taken out of the
+      // production since, or that delivery landed after the plan was read. The next look says which.
+      await forgetOperation(setFingerprint(session.origin, session.key, adding.map((i) => prepared[i].doc), adds), outcome.operationId);
+      const next = await ask();
+      if (next && 'ok' in next) return next;
+      if (next && !next.refused) return updateSet(session, prepared, opts, next, reports, ask);
+    }
     if (!outcome.ok) return outcome;
   }
   for (const i of indexes('update')) {
@@ -296,9 +311,19 @@ async function updateSet(session: Session, prepared: Prepared[], opts: SaveOptio
       const done = [...(outcome.graphics ?? []), ...updated].map((g) => `"${g.name}"`);
       return { ...outcome, ok: false, reason: one.reason, updated, kept, error: `"${prepared[i].name}": ${one.error}${done.length ? ` Done before it: ${done.join(', ')}.` : ''} Run the same command again to finish the rest.` };
     }
-    updated.push({ ...at(i), dropped: one.replaced?.dropped ?? [] });
+    updated.push({ ...at(i), dropped: one.replaced?.dropped ?? [], alsoIn: (one.replaced?.productions ?? []).filter((p) => p.id !== id).map((p) => p.name) });
   }
-  return { ...outcome, updated, kept };
+  const leftOut = notDone(plan);
+  return { ...outcome, updated, kept, ...(leftOut.length ? { leftOut } : {}) };
+}
+
+/** What a save asks for that a graphic already in the production does not take. */
+function notDone(plan: DeliveryPlan): string[] {
+  const n = plan.cuesLeftOut;
+  return [
+    ...(n ? [`${n} cue${n === 1 ? '' : 's'} of the rundown left out: their graphics are there already and keep their own cues.`] : []),
+    ...plan.graphics.flatMap((g) => (g.askedLayer === undefined ? [] : [`"${g.name}" stays on layer ${g.layer}, not ${g.askedLayer}: a graphic that is there already keeps its layer.`])),
+  ];
 }
 
 /** The records as one request can carry them: as they are when they fit, else with their large files
@@ -338,7 +363,7 @@ async function deliverSet({ origin, key, log }: Session, prepared: Prepared[], o
   const { operationId, resumed } = await operationFor(fingerprint);
   const what = `${docs.length === 1 ? `"${prepared[0].name}"` : `${docs.length} graphics`}${opts.production ? ` and the production "${opts.production.name}"` : ''}`;
   log(`${resumed ? 'Resuming' : 'Saving'} ${what} under operation ${operationId}…`);
-  const sent = await deliverSetAndConfirm(origin, key, operationId, names, () => saveGraphicSet(origin, key, sending.docs, operationId, opts.production, opts.brief), undefined, opts.production?.name);
+  const sent = await deliverSetAndConfirm(origin, key, operationId, names, () => patiently(() => saveGraphicSet(origin, key, sending.docs, operationId, opts.production, opts.brief), log), undefined, opts.production?.name);
   // The single door saves a graphic, never a production: a deployment without the production
   // destination is told as such, not silently given the library half.
   if (!sent.ok && sent.reason === 'unsupported' && opts.production) {
@@ -428,7 +453,7 @@ export async function replaceOne(
   for (let attempt = 0; attempt <= delays.length; attempt += 1) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, delays[attempt - 1]));
     try {
-      const done = await replaceGraphic(origin, key, graphicId, sending.docs[0], operationId);
+      const done = await patiently(() => replaceGraphic(origin, key, graphicId, sending.docs[0], operationId), log);
       const g = done.graphic;
       // Landed: forgotten, so the same content sent later (an undo to this version) is a new
       // version, not this operation's replay. An answer to this run's own resend is this run's write.
@@ -567,9 +592,9 @@ export function describePlan(plan: DeliveryPlan): string[] {
     const layer = g.layer === undefined ? '' : ` on layer ${g.layer}`;
     const says = {
       add: `new${layer}${g.poolName === g.name ? '' : `, named "${g.poolName}" there`}`,
-      update: `there already${layer}, gets this version; its cues keep their text and place`,
-      keep: `there already${layer} with this design, left as it is`,
-      ask: `there already${layer}, ${g.same ? 'with this design' : 'with another design'}`,
+      update: `there already${layer}, gets this version; its cues keep their text and place${g.alsoIn?.length ? `. So does its copy in ${g.alsoIn.map((n) => `"${n}"`).join(', ')}` : ''}`,
+      keep: `there already${layer} with this design${g.edited ? ', edited in the studio since' : ''}, left as it is`,
+      ask: `there already${layer}, ${g.edited ? 'edited in the studio since' : g.same ? 'with this design' : 'with another design'}`,
       blocked: `there already${layer}, cannot be updated: ${g.reason ?? ''}`,
     }[g.action];
     lines.push(`- "${g.name}": ${says}`);
@@ -578,14 +603,14 @@ export function describePlan(plan: DeliveryPlan): string[] {
     const place = plan.position ? (plan.position.beside === null ? '' : ` ${plan.position.place === 'last' ? 'after the last cue' : 'before the first cue'} "${plan.position.beside}"`) : '';
     lines.push(`${count(plan.cues.length, 'new cue')}${place}: ${plan.cues.map((c) => `"${c.label}"`).join(', ')}`);
   }
-  if (plan.cuesLeftOut) lines.push(`${count(plan.cuesLeftOut, 'cue')} of the rundown left out: their graphics are there already and keep their own cues.`);
+  lines.push(...notDone(plan));
   if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);
   if (plan.pins.length) lines.push(`${count(plan.pins.length, 'pin')}: ${plan.pins.map((p) => `"${'cue' in p ? p.cue : p.folder}"`).join(', ')}`);
   if (plan.bound) lines.push(`Shared data fills ${count(plan.bound.fields, 'field')} on ${count(plan.bound.graphics, 'graphic')}.`);
   if (plan.storage) {
     const { used, limit, adds } = plan.storage;
     const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
-    lines.push(`Storage: ${mb(used)} of ${mb(limit)} MB used, and this adds ${adds ? `at most ${mb(adds)} MB` : 'nothing'}.${used + adds > limit ? ' That does not fit: make the files smaller, or delete graphics you no longer need in the studio.' : ''}`);
+    lines.push(`Storage: ${mb(used)} of ${mb(limit)} MB used, and this adds ${adds ? `at most ${mb(adds)} MB` : 'nothing'}.${used + adds > limit ? ' That does not fit: make the files smaller.' : ''}`);
   }
   if (!plan.refused) lines.push('Off air: a save takes nothing, stops nothing and publishes nothing.');
   return lines;
@@ -598,8 +623,10 @@ function describeUpdate(outcome: SaveOutcome): string[] {
   const lines = [updated.length + graphics.length ? `Updated the production "${production?.name}" -> ${production?.url}` : `The production "${production?.name}" already has these versions; nothing was saved -> ${production?.url}`];
   if (updated.length) lines.push('New version, every cue with its values, layer and place kept:', ...updated.map(line));
   for (const g of updated) if (g.dropped.length) lines.push(`"${g.name}" no longer has the field ${g.dropped.map((f) => `"${f}"`).join(', ')}: values cues hold for it no longer show.`);
+  for (const g of updated) if (g.alsoIn.length) lines.push(`"${g.name}" has the new version in ${g.alsoIn.map((n) => `"${n}"`).join(', ')} too.`);
   if (graphics.length) lines.push('Added as new cues, Off:', ...graphics.map(line));
-  if (kept.length) lines.push('Already this version, left as they were:', ...kept.map(line));
+  if (kept.length) lines.push('Already this version, left as they were:', ...kept.map((g) => `${line(g)}${g.edited ? ' (edited in the studio since)' : ''}`));
+  lines.push(...(outcome.leftOut ?? []));
   if (updated.length) lines.push('Nothing on air changed. The outputs show a new version when the production is next published, and a graphic already on air keeps its frame until its next Take.');
   return lines;
 }

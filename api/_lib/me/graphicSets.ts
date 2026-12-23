@@ -254,7 +254,8 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
             if ('refused' in found) return found.refused;
             team = found.team;
             target = team ?? found.personal;
-            if (team) {
+            // The files are copied before the record is written, so what would be refused is refused first.
+            if (team && permits(principal, 'productions:edit') && addedToProduction({ show: team.body, at, request, graphics: delivering, mintId: mint }).ok) {
               const copied = await teamCopies(mediaOf, userId, team.teamId, delivering);
               if (typeof copied === 'string') return refusedSet(copied);
               delivering = copied;

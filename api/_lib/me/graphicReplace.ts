@@ -44,7 +44,7 @@ export interface ReplaceResponse {
 
 const refused = (reason: string, status = 400, code: Parameters<typeof apiError>[0] = 'invalid'): Response => apiError(code, `${reason} Nothing was saved.`, status);
 
-const NO_UPDATE_SCOPE = 'This key may not save new versions of graphics. Run `noacg login` again and allow new versions, or save without --replace for a new graphic.';
+export const NO_UPDATE_SCOPE = 'This key may not save new versions of graphics. Run `noacg login` again and allow new versions, or save without --replace for a new graphic.';
 
 /** What makes two replaces "the same payload": the target and the design as the server stores it. */
 export function replaceHash(graphicId: string, design: unknown): string {

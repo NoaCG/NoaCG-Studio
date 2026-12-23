@@ -34,6 +34,7 @@ const OTHER = '9a1b2c3d-4e5f-4a61-8b72-c3d4e5f6a7b8';
 const TEAM = 'c1d2e3f4-a5b6-4c7d-8e9f-a0b1c2d3e4f5';
 const KEY = `${AGENT_KEY_PREFIX}${'ab'.repeat(32)}`;
 const NOTHING = `${AGENT_KEY_PREFIX}${'cd'.repeat(32)}`;
+const NEW_ONLY = `${AGENT_KEY_PREFIX}${'9c'.repeat(16)}`;
 
 const bytesOf = (size: number, seed = 1) => Buffer.alloc(size, Buffer.from([seed, 7, 250, 13, 99]));
 const dataUrl = (bytes: Buffer, type = 'video/mp4') => `data:${type};base64,${bytes.toString('base64')}`;
@@ -186,6 +187,17 @@ test('a team\'s production gets its own copy of the file, once', async () => {
   const file = data.split('/s256-')[1];
   for (const g of pool) assert.equal(g.template.assets[0].data, `spx-storage:team/${TEAM}/s256-${file}`);
   assert.deepEqual([...w.media.files.keys()], [`${USER}/s256-${file}`, `team/${TEAM}/s256-${file}`]);
+});
+
+test('a set that is refused leaves no copy in the team\'s storage', async () => {
+  const w = await world();
+  const data = await w.send(bytesOf(5000));
+  await w.store.createKey({ userId: USER, name: 'k', keyHash: sha256(NEW_ONLY), prefix: 'a', scopes: ['graphics:create', 'productions:create'] as never });
+  w.store.teamProductions.push({ id: TEAM, name: 'Team night', members: [USER], body: { id: TEAM, name: 'Team night', graphics: [], cues: [], updatedAt: '2026-12-01T09:00:00.000Z' } as never, token: '2026-12-01T09:00:00.123456+00:00' });
+  assert.equal((await w.post(w.sets, { graphics: [record(data)], production: { name: 'Team night' } }, NEW_ONLY)).status, 403);
+  const cues = [{ graphic: 'Bug', label: 'A' }];
+  assert.equal((await w.post(w.sets, { graphics: [record(data)], production: { name: 'Team night', cues, pins: [{ cue: 'A' }] } })).status, 400);
+  assert.equal(w.media.files.size, 1);
 });
 
 test('the plan says what the storage holds and what the files add', async () => {

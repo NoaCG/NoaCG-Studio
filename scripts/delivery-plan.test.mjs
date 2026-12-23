@@ -60,6 +60,8 @@ test('update keeps the same design, replaces a changed one and adds the rest; it
   const request = { name: 'News', layers: [21, 40], cues: [{ graphic: 'Strap', label: 'Again' }, { graphic: 'Clock', label: 'Start' }] };
   const same = plan({ records: [delivered()], repeat: 'update', request });
   assert.deepEqual(actions(same), ['keep', 'add']);
+  assert.equal(same.graphics[0].askedLayer, undefined);
+  assert.equal(plan({ records: [delivered()], repeat: 'update', request: { ...request, layers: [30, 40] } }).graphics[0].askedLayer, 30, 'a layer asked for a graphic that is there is said, not taken');
   assert.equal(same.refused, undefined, 'the layer of a graphic that is there already is its own, not a clash');
   assert.deepEqual([same.graphics[1].layer, same.cues, same.cuesLeftOut], [40, [{ graphic: 'Clock', label: 'Start' }], 1]);
   const changed = delivered({ origin: { tool: 'noacg-cli', item: ITEM('c') } });
@@ -80,7 +82,14 @@ test('update never replaces work done by hand, another type, a team copy, or one
   const two = show({ graphics: [{ name: 'Strap', layer: 20, graphicId: 'lib-1' }, { name: 'Strap 2', layer: 21, graphicId: 'lib-3' }] });
   assert.match(refused({ show: two, records: [changed(), changed({ id: 'lib-3' })] }), /not clear which one/);
   // The same design edited by hand since: there is nothing newer to put over it, so it is left alone.
-  assert.equal(plan({ records: [delivered({ edited: true })], repeat: 'update' }).graphics[0].action, 'keep');
+  // The answer says so, so nobody reads it as the delivered design.
+  const kept = plan({ records: [delivered({ edited: true })], repeat: 'update' }).graphics[0];
+  assert.deepEqual([kept.action, kept.edited], ['keep', true]);
+  assert.doesNotMatch(plan({ records: [delivered({ edited: true })] }).refused, /same design/);
+  // The caller's other productions get the new version too: named, and never over an edited copy.
+  const also = (edited) => plan({ records: [changed({ elsewhere: [{ name: 'Late show', edited }] })], repeat: 'update' });
+  assert.deepEqual(also(false).graphics[0].alsoIn, ['Late show']);
+  assert.match(also(true).refused, /in "Late show" too, where it was edited/);
   assert.match(plan({ records: [delivered()], graphics: [strap], repeat: 'update', request: { name: 'News', cues: [{ graphic: 'Strap', label: 'A' }], pins: [{ cue: 'A' }] } }).refused, /existing production/);
 });
 

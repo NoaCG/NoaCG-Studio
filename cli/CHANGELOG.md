@@ -19,7 +19,7 @@ internal names.
 - Saving a graphic into a production that already has it no longer adds a second copy without a
   word. The save stops and asks: `--update` gives the one that is there this version and keeps its
   cues, `--again` adds it as a new graphic. A graphic that someone changed by hand in the studio is
-  not replaced. If a script of yours relied on saving the same graphic twice, add `--again`.
+  not replaced, and a new version that reaches your other productions names them. If a script of yours relied on saving the same graphic twice, add `--again`.
 
 - A save can carry large pictures and video. What does not fit one delivery goes to your account's
   storage first, in parts, and an upload that was interrupted goes on where it stopped. One file may

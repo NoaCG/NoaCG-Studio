@@ -77,7 +77,7 @@ export function addedBytes(held: StoredFile[], files: Array<{ file: string; byte
 }
 
 const noRoom = (adds: number, { used, limit }: AccountStorage): Response =>
-  refused(`These files need ${mb(adds)} MB, and the account's storage holds ${mb(used)} of ${mb(limit)} MB. Make them smaller, or delete graphics you no longer need in the studio.`, 413, 'quota');
+  refused(`These files need ${mb(adds)} MB, and the account's storage holds ${mb(used)} of ${mb(limit)} MB. Make them smaller.`, 413, 'quota');
 
 function readFile(raw: { file?: unknown; type?: unknown; bytes?: unknown }): File | string {
   const { file, type } = raw;

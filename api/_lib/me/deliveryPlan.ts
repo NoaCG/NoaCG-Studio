@@ -2,7 +2,7 @@
 // (docs/AGENT_SAVE.md §13). `noacg save a b --production <name> --plan` prints it, and a plain save
 // asks it first so a graphic that is there already is never added a second time unasked.
 //
-//   { graphics: [{ name, type, item?, fields? }], production: { ...as the set door takes it }, repeat?, files?: [{ file, bytes }] }
+//   { graphics: [{ name, type, item?, fields?, ownReader? }], production: { ...as the set door takes it }, repeat?, files?: [{ file, bytes }] }
 //
 // No code is sent: the plan reads names, types and item identities (src/model/deliveryPlan.ts).
 //
@@ -21,11 +21,12 @@ import { agentAccessConfigured, supabaseAgentAccessStore, type AgentAccessStore,
 import { resolvePrincipal } from '../principal.js';
 import { MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
 import { findDestination, MAX_SET_GRAPHICS, NO_EDIT_SCOPE, NO_PRODUCTION_SCOPE } from './graphicSets.js';
+import { NO_UPDATE_SCOPE } from './graphicReplace.js';
 import { graphicLink, isUuid, productionLink } from './deliveryReceipt.js';
 import { productionRequestShape } from './packageShape.js';
 import { accountStorage, addedBytes, type AccountStorage } from './media.js';
 import { supabaseMediaStore } from './mediaStore.js';
-import { readDesignStamp, sameDesign } from './designStamp.js';
+import { designStamp, readDesignStamp, sameDesign } from './designStamp.js';
 import { SHAPE_LIMITS } from './graphicShape.js';
 import { permits } from '../../../src/entitlements/permissions.js';
 import { ITEM_IDENTITY } from '../../../src/model/graphicDoc.js';
@@ -51,17 +52,19 @@ export interface PlanResponse extends Omit<DeliveryPlan, 'graphics'> {
 
 const refused = (reason: string, status = 400, code: Parameters<typeof apiError>[0] = 'invalid'): Response => apiError(code, `${reason} Nothing was saved.`, status);
 
-function plannedGraphics(raw: unknown): PlannedGraphic[] | string {
+type AskedGraphic = PlannedGraphic & { ownReader?: true };
+
+function plannedGraphics(raw: unknown): AskedGraphic[] | string {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_SET_GRAPHICS) return `\`graphics\` must be a list of 1 to ${MAX_SET_GRAPHICS} graphics.`;
-  const out: PlannedGraphic[] = [];
+  const out: AskedGraphic[] = [];
   for (const [i, value] of raw.entries()) {
-    const g = (value && typeof value === 'object' ? value : {}) as { name?: unknown; type?: unknown; item?: unknown; fields?: unknown };
+    const g = (value && typeof value === 'object' ? value : {}) as { name?: unknown; type?: unknown; item?: unknown; fields?: unknown; ownReader?: unknown };
     const name = typeof g.name === 'string' ? g.name.trim() : '';
     if (!name || name.length > SHAPE_LIMITS.name) return `Graphic ${i + 1} needs a name of 1-${SHAPE_LIMITS.name} characters.`;
     if (typeof g.type !== 'string' || !(g.type in TEMPLATE_TYPE_LABELS)) return `Graphic ${i + 1} ("${name}") needs a known \`type\`.`;
     if (g.item !== undefined && (typeof g.item !== 'string' || !ITEM_IDENTITY.test(g.item))) return `Graphic ${i + 1} ("${name}"): \`item\` must be a hex sha256.`;
     if (g.fields !== undefined && (!Array.isArray(g.fields) || g.fields.length > SHAPE_LIMITS.fields || g.fields.some((f) => typeof f !== 'string'))) return `Graphic ${i + 1} ("${name}"): \`fields\` must list its field ids.`;
-    out.push({ name, type: g.type as TemplateType, ...(g.fields ? { fields: g.fields as string[] } : {}), ...(typeof g.item === 'string' ? { item: g.item } : {}) });
+    out.push({ name, type: g.type as TemplateType, ...(g.fields ? { fields: g.fields as string[] } : {}), ...(typeof g.item === 'string' ? { item: g.item } : {}), ...(g.ownReader === true ? { ownReader: true } : {}) });
   }
   return out;
 }
@@ -70,9 +73,10 @@ function plannedGraphics(raw: unknown): PlannedGraphic[] | string {
  *  production's own copy (`copy`)? A record from before design stamps is untouched only while it
  *  still carries the stamp it was made with. */
 function editedSince(record: LibraryRecordFacts, copy: unknown): boolean {
-  const stamp = readDesignStamp(record.origin);
-  if (!stamp) return record.createdAt !== record.updatedAt;
-  if (!record.template || !sameDesign(record.template, stamp)) return true;
+  if (!record.template) return true;
+  const stored = readDesignStamp(record.origin);
+  if (stored ? !sameDesign(record.template, stored) : record.createdAt !== record.updatedAt) return true;
+  const stamp = stored ?? designStamp(record.template);
   return copy !== null && typeof copy === 'object' && !sameDesign(copy, stamp);
 }
 
@@ -121,7 +125,7 @@ export function createDeliveryPlanHandler(deps: GraphicsDeps = {}): { fetch(req:
         const graphics = plannedGraphics(body.graphics);
         if (typeof graphics === 'string') return refused(graphics);
         if (body.repeat !== undefined && body.repeat !== 'update' && body.repeat !== 'add') return refused('`repeat` must be "update" or "add".');
-        const shaped = productionRequestShape(body.production, graphics.map((g) => ({ name: g.name, fields: g.fields ?? [], ownReader: false })));
+        const shaped = productionRequestShape(body.production, graphics.map((g) => ({ name: g.name, fields: g.fields ?? [], ownReader: g.ownReader === true })));
         if (!shaped.ok) return refused(shaped.reason);
 
         const store = storeOf();
@@ -135,6 +139,9 @@ export function createDeliveryPlanHandler(deps: GraphicsDeps = {}): { fetch(req:
         const records = show
           ? await store.libraryRecords(principal.userId, pooledGraphicIds(show).filter((id) => isUuid(id)), (r) => graphics.some((g) => deliveredBefore(r, g)))
           : [];
+        // An update reaches every production of the caller's that holds the graphic, so each is looked at.
+        const elsewhere = new Map(await Promise.all((body.repeat === 'update' && !found.team ? records : []).map(async (r) =>
+          [r.id, (await store.productionsHolding(principal.userId!, r.id)).filter((p) => p.id !== target?.id).map((p) => ({ name: p.name, edited: p.copies.some((copy) => editedSince(r, copy)) }))] as const)));
         const pool = (Array.isArray(show?.graphics) ? show.graphics : []) as Array<{ graphicId?: unknown; template?: unknown } | null>;
         const plan = planDelivery({
           show,
@@ -147,9 +154,11 @@ export function createDeliveryPlanHandler(deps: GraphicsDeps = {}): { fetch(req:
             type: r.type,
             origin: r.origin,
             edited: pool.some((e) => e?.graphicId === r.id && editedSince(r, e.template)),
+            elsewhere: elsewhere.get(r.id),
           })),
           ...(body.repeat ? { repeat: body.repeat } : {}),
         });
+        if (!plan.refused && plan.graphics.some((g) => g.action === 'update') && !permits(principal, 'graphics:update')) return apiError('forbidden', NO_UPDATE_SCOPE, 403);
         const origin = new URL(req.url).origin;
         const storage = Array.isArray(body.files) ? await storageOf(principal.userId, body.files) : undefined;
         const response: PlanResponse = {
