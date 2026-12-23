@@ -306,6 +306,6 @@ console.log('');
 // last on every way out, so one blank frame does not hide what the others showed.
 everyFramePainted(rows);
 // A non-default step never fails the build: it reports what the ladder does to type the catalog
-// authored at the floor. A RENDER ERROR or a
-// blank frame still fails, at every step - that is a broken design.
+// authored at the floor. A RENDER ERROR or a blank frame still fails, at every step -
+// that is a broken design.
 process.exit(STEP ? (errored.length ? 1 : 0) : 1);

@@ -63,5 +63,11 @@ export function everyFramePainted(rows) {
     for (const r of blank) console.error(`  ${r.id}${r.err ? ` - ${r.err}` : ''}`);
     throw new Error(`${blank.length} of ${rows.length} frames painted nothing`);
   }
+  // A run scoped to transitions alone has nothing left to measure once they have cleared. No rows at
+  // all is still refused.
+  if (cleared.length && cleared.length === rows.length) {
+    measured.optional(0, 'painted frames', 'every design in this run is a transition, which clears the frame by itself');
+    return;
+  }
   measured(rows.length - cleared.length, 'painted frames');
 }

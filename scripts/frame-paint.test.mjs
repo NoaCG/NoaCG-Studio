@@ -1,5 +1,5 @@
 // needs: browser
-// guards: scripts/frame-paint.mjs, src/ai/spike/spacingCheck.ts, src/validation/runtimeBench.ts
+// guards: scripts/frame-paint.mjs, src/ai/spike/spacingCheck.ts, src/ai/spike/brand.ts, src/validation/surface.ts, src/validation/runtimeBench.ts
 //
 // A catalog sweep must not read a blank frame as a clean design (issue #840). Pinned here, in a
 // real engine because the count reads computed style and layout: which frames count as blank, and
@@ -82,6 +82,9 @@ test('a transition that has cleared the frame is reported, not failed, and only 
 
   everyFramePainted([{ id: 'lt01', cat: 'lower-third', drawn: 4 }, { id: 'tr01', cat: 'transition', drawn: 0 }]);
   assert.match(lines.join('\n'), /Not measured: 1 transition.*tr01/);
+  // `--only tr01`: nothing but a transition in the run, and it is still not a failure.
+  everyFramePainted([{ id: 'tr01', cat: 'transition', drawn: 0 }]);
+  assert.equal(process.exitCode, before);
 
   assert.throws(() => everyFramePainted([{ id: 'tr02', cat: 'transition', drawn: 0, err: 'create threw' }]), /1 of 1/);
   assert.throws(() => everyFramePainted([{ id: 'sb01', cat: 'scoreboard', drawn: 0 }]), /1 of 1/);

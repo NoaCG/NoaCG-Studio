@@ -204,7 +204,13 @@ await page.evaluate(() => {
 
     // Snapshot BEFORE. Both snapshots are compared, so a frame blank at either one shows no stuck
     // string: what each frame painted is counted at both, and the smaller count is the reading.
-    const drawnBefore = frames.map(({ f }) => window.__paintedIn(f.contentWindow));
+    const drawnBefore = frames.map(({ f }) => {
+      try {
+        return window.__paintedIn(f.contentWindow);
+      } catch {
+        return 0; // unreadable is not measured: the design is named, the rest are still judged
+      }
+    });
     const before = frames.map(({ f }) => {
       try {
         return window.__strings(f.contentDocument, f.contentWindow);
@@ -270,7 +276,12 @@ for (let i = 0; i < targets.length; i += 8) {
 await browser.close();
 // How many visible strings the gate actually compared. `everyFramePainted` below asks each frame
 // whether it was blank; this catches a reader that found no string in frames that painted.
-measured(rows.reduce((n, r) => n + r.measured, 0), 'visible strings');
+const strings = rows.reduce((n, r) => n + r.measured, 0);
+if (rows.every((r) => r.cat === 'transition')) {
+  measured.optional(strings, 'visible strings', 'every design in this run is a transition, and one without words shows none');
+} else {
+  measured(strings, 'visible strings');
+}
 
 // Classify: the deliberate exceptions vs the real findings.
 const excused = [];
