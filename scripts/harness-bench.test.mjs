@@ -41,7 +41,7 @@ import { fileURLToPath } from 'node:url';
 
 import { loadHarnessApi } from '../benchmarks/harness/lib/api-runtime.mjs';
 import { agentCreateBody, agentUpdateBody, definitionHash, readAgentDefinition, readEnvironmentDefinition, serverDrift, SYSTEM_PROMPT_MAX_LINES } from '../benchmarks/harness/lib/agent-def.mjs';
-import { archivedArm, claudeCodeArm, deleteLeftCliUploads, fakeArm, lastReviewed, managedAgentsArm, scaffoldArgs, sessionThreads } from '../benchmarks/harness/lib/arms.mjs';
+import { archivedArm, claudeCodeArm, deleteLeftCliUploads, fakeArm, lastReviewed, managedAgentsArm, scaffoldArgs, sessionThreads, writeShim } from '../benchmarks/harness/lib/arms.mjs';
 import { buildGallery } from '../benchmarks/harness/lib/gallery.mjs';
 import { combinePair, judgeInvocation, judgePair, judgeSingle, loadJudge } from '../benchmarks/harness/lib/judge.mjs';
 import { makeSplit, membershipSha, pairsOf, score, THRESHOLDS, wilson } from '../benchmarks/harness/judge/calibration.mjs';
@@ -1336,4 +1336,20 @@ test('the exam judges only what was handed in, a few judgements at a time', asyn
   assert.equal(calls.length, 1, 'one single, and no pair with a graphic that was not handed in');
   const lines = readFileSync(path.join(runDir, 'judgements.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => `${l.task}:${l.id}`), ['single:x.claude-code']);
+});
+
+test('the noacg shim hands a slow pipe the whole answer and the exit code', { skip: process.platform === 'win32' }, () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'noacg-shim-'));
+  try {
+    const entry = path.join(dir, 'cli.mjs');
+    writeFileSync(entry, "process.stdout.write('x'.repeat(200000)); process.exitCode = 3;");
+    writeShim(path.join(dir, 'bin'), path.join(dir, 'calls.jsonl'), entry);
+    const r = spawnSync('bash', ['-c', `set -o pipefail; "${path.join(dir, 'bin', 'noacg')}" types --json | (sleep 1; wc -c)`], { encoding: 'utf8', windowsHide: true });
+    assert.equal(r.stdout.trim(), '200000');
+    assert.equal(r.status, 3);
+    const early = spawnSync('bash', ['-c', `"${path.join(dir, 'bin', 'noacg')}" types | head -c 5`], { encoding: 'utf8', windowsHide: true });
+    assert.deepEqual([early.stdout, early.stderr], ['xxxxx', ''], 'a reader that stops early is no error');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

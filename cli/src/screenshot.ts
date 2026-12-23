@@ -381,6 +381,8 @@ export interface SequenceShot {
   notes: string[];
   /** The events whose press left the machine where it was, with the note that says so. */
   unmoved: Array<{ event: string; note: string }>;
+  /** The events after which the machine stood where it did before, answered or not. */
+  kept: string[];
   /** Every frame shot, in time order, the last being `image` (one entry without `offsets`). */
   strip: Array<{ atMs: number; image: Uint8Array }>;
   /** The detail crops `crops` asked for, of the last frame. */
@@ -613,6 +615,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const page = await openPaused(own, appOrigin, html, opts);
   const notes: string[] = [];
   const unmoved: SequenceShot['unmoved'] = [];
+  const kept: string[] = [];
   const data = { ...opts.data };
   const ops = fromTake(opts.ops);
   // At least a frame, even for --at 0: a dispatched event lands a frame later.
@@ -627,7 +630,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       continue;
     }
     const before = op.kind === 'event' ? await machineState(page) : null;
-    const { threw, carried } = await runOp(page, op, data, opts.buttons);
+    const { threw, carried, answered } = await runOp(page, op, data, opts.buttons);
     for (const message of threw) notes.push(`${describeOp(op)}: ${message}`);
     const endsIn = opts.settleAt === undefined ? 0 : Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
     if (last && opts.settleAt !== undefined) {
@@ -635,9 +638,13 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       atMs = offsets[0];
     }
     await advance(page, last ? atMs : Math.max(STEP_MS, endsIn));
-    if (op.kind === 'event' && !carried) {
+    if (op.kind === 'event') {
       const after = await machineState(page);
-      if (before && after && JSON.stringify(before.groups) === JSON.stringify(after.groups)) {
+      const same = before && after && JSON.stringify(before.groups) === JSON.stringify(after.groups);
+      if (same) kept.push(op.event);
+      // An arrow back to its own state answers the press and leaves the state as it was (+1 min in
+      // the contract's "press in every state" group): that is no refusal.
+      if (same && !carried && !answered) {
         const where = Object.entries(after.groups).map(([g, s]) => `${g}=${s}`).join(', ');
         const note = `${op.event} did not move the machine (still ${where}). If it should have, the machine does not answer ${op.event} from there.`;
         notes.push(note);
@@ -661,7 +668,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const crops = await cropFields(page, opts.crops ?? [], opts);
   const image = strip[strip.length - 1].image;
   const sponsorStripProblem = opts.sponsorStrip ? await checkSponsorStrip(page, opts, opts.sponsorStrip, image) : undefined;
-  const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, strip, crops, tickerLabels, sponsorStripProblem };
+  const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, kept, strip, crops, tickerLabels, sponsorStripProblem };
   if (opts.standings) {
     const hasTeam = data.f2.split('\n').some((line) => line.split('|')[0].trim());
     if (hasTeam) shot.standingsProblem = standingsProblem(data, await page.evaluate(readStandings), opts.standings === 'headings');

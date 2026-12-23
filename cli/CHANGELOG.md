@@ -12,15 +12,13 @@ internal names.
 
 ## Unreleased
 
-- `noacg picture <file> <dir>` copies a picture into a graphic's `images/` folder and prints the path
-  to use in it, so a picture your agent made with its own image tool goes straight into the graphic.
-  It takes a PNG, JPEG, WebP or GIF, never replaces a file, and says how large pictures may be. The
-  MCP tool has it too. A server started with `--root` reads pictures from that folder only, plus any
-  you name with `--pictures-from <dir>`.
+- `noacg coverage` no longer reports a button as dead because it leaves the graphic in the same state,
+  such as +1 min on a timer. It looks at the picture instead: a press that changes something passes,
+  and one that changes nothing is named. It also finds buttons that need two others first, such as
+  Resume after Start and Pause.
 
-- An MCP server started with `--root` can now turn an SVG drawing in that folder into a graphic with
-  fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
-  answers with the same Mapping.
+- `noacg scaffold --help` lists `--font`, and `noacg coverage --help` says how to give a stand-in
+  picture with `--stress`, and that the Take and each button are also shot at 10 seconds.
 
 - `noacg validate` given the folder above a graphic, such as `.` in a folder that holds one, now
   refuses and names the graphic's own folder. Before, it wrote a second copy of the whole graphic
@@ -35,6 +33,16 @@ internal names.
   for, test each part and repair it in at most two rounds, and say what is still wrong or not
   tested. The other hands the request and the pictures to a fresh reviewer who does not know how
   the graphic was made; it runs only when you ask for an independent check.
+
+- `noacg picture <file> <dir>` copies a picture into a graphic's `images/` folder and prints the path
+  to use in it, so a picture your agent made with its own image tool goes straight into the graphic.
+  It takes a PNG, JPEG, WebP or GIF, never replaces a file, and says how large pictures may be. The
+  MCP tool has it too. A server started with `--root` reads pictures from that folder only, plus any
+  you name with `--pictures-from <dir>`.
+
+- An MCP server started with `--root` can now turn an SVG drawing in that folder into a graphic with
+  fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
+  answers with the same Mapping.
 
 - Some agent programs save the pictures of a tool answer as files instead of showing them to the
   model, which could then say a graphic looked fine without having seen it. Every answer with
