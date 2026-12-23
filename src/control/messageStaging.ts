@@ -172,7 +172,8 @@ export function messageValues(dest: Pick<MessageDestination, 'body' | 'nameField
 export const COMPANION_TITLES = ['answer', 'source', UPVOTES_TITLE] as const;
 
 /** The companion fields a prepare empties on the cue it writes: each one still holding the card's
- *  default (or nothing yet, which renders the default), and not the message's own field. A value
+ *  default (or nothing yet, which renders the default), and not the message's own field. Upvotes always
+ *  go: a count belongs to the question it was staged with, never to the next message. Another value
  *  the operator typed into this cue stays, and a field fed by live data or a collection is left to
  *  its source. */
 export function companionResets(
@@ -189,7 +190,7 @@ export function companionResets(
     if (f.field === dest.body || f.field === dest.nameField || bound[f.field]) continue;
     if (!(COMPANION_TITLES as readonly string[]).includes((f.title ?? '').trim().toLowerCase())) continue;
     const now = cue?.values[f.field];
-    if (now === undefined || now === (f.value ?? '')) out[f.field] = '';
+    if (now === undefined || now === (f.value ?? '') || (f.title ?? '').trim().toLowerCase() === UPVOTES_TITLE) out[f.field] = '';
   }
   return out;
 }

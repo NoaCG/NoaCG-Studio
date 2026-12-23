@@ -3536,4 +3536,27 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await ws.getByTestId('message-question-filter').selectOption('earlier');
   await ws.locator('[data-testid^="audience-row-"]', { hasText: 'trains' }).getByTestId('audience-reject').click();
   await expect.poll(held).not.toContain('Why are trains late?');
+
+  // Clear results takes its questions off every cue, a copy of the board included.
+  const next = await addQuestion(ws, 'qa', 'And the mayor?');
+  await goLive(ws, 'And the mayor?');
+  await paste(ws, 'Who pays for the bridge?', 'Cy');
+  await next.click();
+  await waiting('bridge').getByTestId('qa-approve').click();
+  await expect(panel.getByTestId('qa-approved')).toHaveCount(1);
+  await panel.getByTestId('qa-board-stage').click();
+  await expect(note).toContainText('holds 1 question');
+  await page.evaluate(async () => {
+    const { copyClip } = await __noacgImport('/src/model/cueClipboard.ts');
+    const { loadShows, pasteInRundown } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    const id = (show.cues ?? []).find((c) => JSON.stringify(c.values).includes('bridge'))!.id;
+    pasteInRundown(show.id, copyClip(show, [id])!, { after: id });
+  });
+  await expect.poll(async () => (await held()).split('Who pays for the bridge?').length - 1).toBe(2);
+  await stopLive(ws, 'And the mayor?');
+  await next.getByTestId('question-more').click();
+  await ws.getByTestId('question-clear').click();
+  await ws.getByTestId('question-clear').click();
+  await expect.poll(held).not.toContain('Who pays for the bridge?');
 });

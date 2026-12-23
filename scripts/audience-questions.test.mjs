@@ -20,7 +20,7 @@ const { duplicateQuestion, editQuestion, makeQuestion, readQuestions, setQuestio
 const { stillHidden } = await import('../src/control/hiddenQuestions.ts');
 const { createLocalAudience } = await import('../src/audience/localAudience.ts');
 
-const { boardFields, boardHolds, boardKey, boardValues, stageQuestionBoard, takesQuestion } = await import('../src/control/questionStaging.ts');
+const { boardFields, boardIds, boardKey, boardValues, stageQuestionBoard, takesQuestion } = await import('../src/control/questionStaging.ts');
 const { stripValues, upvotesField } = await import('../src/control/answerStaging.ts');
 const { dropRows, rewordRow } = await import('../src/model/questionRows.ts');
 const { planResultCue } = await import('../src/model/resultCues.ts');
@@ -190,8 +190,13 @@ test('one question keeps one board cue, which records the message behind each ro
   assert.equal(filled.kind, 'updated');
   assert.match(filled.message, /holds 3 questions/);
   assert.equal(show.cues.length, 1);
-  assert.deepEqual(boardHolds(show, 'q1'), { roundId: 'r1', ids: ['a', 'b', 'c'] });
-  assert.equal(boardHolds(show, 'q2'), null);
+  assert.deepEqual(boardIds(show, 'q1', 'r1'), ['a', 'b', 'c']);
+  assert.deepEqual([boardIds(show, 'q1', 'r'), boardIds(show, 'q2')], [[], []]);
+  // A copy keeps what it was copied with after the board is written again.
+  show.cues.push({ ...structuredClone(show.cues[0]), id: 'copy' });
+  await press([asked('d', 'd')]);
+  assert.deepEqual(boardIds(show, 'q1'), ['d', 'a', 'b', 'c']);
+  show.cues.pop();
   assert.deepEqual(Object.keys(show.resultCues), [boardKey('q1')]);
 });
 
@@ -212,6 +217,12 @@ test('a hidden question leaves its row and the rows below move up; a reworded on
   Object.assign(moved.values, { f2: 'B', f3: '2', f4: 'A', f5: '3', f6: 'C, tidied' });
   dropRows(moved, new Set(['b', 'c']));
   assert.deepEqual([moved.values.f2, moved.values.f3, moved.values.f4, moved.values.f6], ['A', '3', '', '']);
+
+  // Moved and typed over: which row A is can no longer be told, so the unknown one goes with it.
+  const guessed = cue();
+  Object.assign(guessed.values, { f2: 'B', f3: '2', f4: 'A tidied', f5: '3' });
+  assert.equal(dropRows(guessed, new Set(['a'])), true);
+  assert.deepEqual([guessed.values.f2, guessed.values.f4, guessed.values.f6], ['B', 'C', '']);
 
   const worded = cue();
   assert.equal(rewordRow(worded, 'b', 'B, better'), true);

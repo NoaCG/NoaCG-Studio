@@ -46,11 +46,15 @@ function slotsOf(cue: RowsCue): { question: string; upvotes: string; id: string 
   return slots;
 }
 
-/** Take these messages off the cue's rows and close the gap. True when a row went. */
+/** Take these messages off the cue's rows and close the gap. One whose row can no longer be told (moved
+ *  and typed over) takes every row that is no known message's with it: a hidden question never stays
+ *  on a guess. True when a row went. */
 export function dropRows(cue: RowsCue, ids: ReadonlySet<string>): boolean {
   const receipt = cue.stagedFrom;
   if (!receipt?.rows?.some((r) => ids.has(r.id))) return false;
-  const left = slotsOf(cue).filter((s) => s.question.trim() !== '' && !ids.has(s.id));
+  const slots = slotsOf(cue);
+  const lost = receipt.rows.some((r) => ids.has(r.id) && !slots.some((s) => s.id === r.id));
+  const left = slots.filter((s) => s.question.trim() !== '' && !ids.has(s.id) && !(lost && !s.id));
   const values = { ...cue.values };
   for (let i = 0; i < receipt.fields.length; i += 2) {
     values[receipt.fields[i]] = left[i / 2]?.question ?? '';

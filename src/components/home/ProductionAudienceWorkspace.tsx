@@ -61,7 +61,7 @@ import AudienceQuestions from './AudienceQuestions';
 import { stillHidden, type Prepares } from '../../control/hiddenQuestions';
 import { movedOrder, rankQuestions } from '../../model/questionOrder';
 import { approvedAnswers, clearedQuestions, stageAnswerStrip, stageAnswerWall, staleStrips, staleWalls, stepAnswer, wallRewrite, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
-import { boardDestinationOf, boardHolds, stageQuestionBoard } from '../../control/questionStaging';
+import { boardDestinationOf, boardIds, stageQuestionBoard } from '../../control/questionStaging';
 import { rowIds } from '../../model/questionRows';
 import { teamShowIds } from '../../model/teamShows';
 import { flushTeamProduction } from '../../backend/teamProductions';
@@ -1539,15 +1539,22 @@ export default function ProductionAudienceWorkspace({
     const failure = await kept;
     setNote(failure ? `The hidden question is still in a cue: ${failure}` : 'Hidden, and taken off its cue. If it is on air, press Update to take it off air too.');
   };
-  /** Take every question off a question's board, copies included: its results were cleared. The note
-   *  when that failed. */
-  const emptyBoard = async (questionId: string): Promise<string | null> => {
-    const ids = boardHolds(loadShows().find((x) => x.id === show.id) ?? show, questionId)?.ids ?? [];
-    if (!ids.length) return null;
-    const { shows, kept } = keptWrite(() => emptyMessageCues(show.id, new Set(ids)));
+  /** The round of every message this page has read: a clear deletes the messages, so their cues are
+   *  found by what was read before it. */
+  const readRound = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const r of rows) if (r.roundId) readRound.current.set(r.id, r.roundId);
+  }, [rows]);
+  /** Take a Questions and answers' questions off every cue, copies included: its results were cleared.
+   *  `boardRound` empty means the boards of any of its rounds. The note when that failed. */
+  const emptyCleared = async (questionId: string, roundId: string, boardRound: string): Promise<string | null> => {
+    const ids = new Set(boardIds(loadShows().find((x) => x.id === show.id) ?? show, questionId, boardRound));
+    for (const [id, round] of readRound.current) if (round === roundId) ids.add(id);
+    if (!cueHolds(show.id, ids)) return null;
+    const { shows, kept } = keptWrite(() => emptyMessageCues(show.id, ids));
     setShows(shows);
     const failure = await kept;
-    return failure && `The top questions cue was not emptied: ${failure}`;
+    return failure && `The cleared questions are still in a cue: ${failure}`;
   };
   /** Questions reworded in Messages, written on every board still holding the old words. */
   const rewordRows = async (changed: readonly AudienceSubmission[]) => {
@@ -1690,7 +1697,7 @@ export default function ProductionAudienceWorkspace({
       const stored = loadShows().find((x) => x.id === show.id) ?? show;
       const emptied = stripAnswerId(stored, q.id) ? await rewriteStrip(q.id, null) : null;
       const walled = wallRoundOf(stored, q.id) ? await rewriteWall(q.id, { keep: () => false }) : null;
-      const top = await emptyBoard(q.id);
+      const top = q.type === 'qa' ? await emptyCleared(q.id, cleared?.id ?? '', '') : null;
       setNote(unrevealed ? `The answer was not taken off its result cue: ${unrevealed}` : emptied ?? walled ?? top ?? `✓ Cleared the answers and votes of “${q.text}”.`);
     } catch (err) {
       setNote(`The results were not cleared: ${(err as Error).message}`);
@@ -1953,7 +1960,7 @@ export default function ProductionAudienceWorkspace({
         return [
           held && (!heldRound || heldRound === c.roundId) ? rewriteStrip(c.questionId, null).catch((err: Error) => `The lower third was not written: ${err.message}`) : null,
           wallRoundOf(current, c.questionId) === c.roundId ? rewriteWall(c.questionId, { keep: () => false }).catch((err: Error) => `The answer wall was not written: ${err.message}`) : null,
-          boardHolds(current, c.questionId)?.roundId === c.roundId ? emptyBoard(c.questionId) : null,
+          qaRounds.has(c.roundId) ? emptyCleared(c.questionId, c.roundId, c.roundId) : null,
         ];
       }),
     ).then((said) => {
@@ -2156,7 +2163,7 @@ export default function ProductionAudienceWorkspace({
   /** A Questions and answers as the provider and the stored production have it now: its approved
    *  questions in result order and each one's upvotes as the graphic shows them (empty while they are
    *  switched off). Null when it cannot be read. No round yet, before Go live, is no questions. */
-  const topQuestions = async (q: ShowQuestion): Promise<{ roundId: string; ranked: AudienceSubmission[]; count: (id: string) => string } | null> => {
+  const topQuestions = async (q: ShowQuestion): Promise<{ roundId: string; revision: number; ranked: AudienceSubmission[]; count: (id: string) => string } | null> => {
     const [latest, fresh] = await Promise.all([latestRoundOf(q), backend.list().catch(() => null)]);
     // A question this page has seen asked and the provider now reports never asked is a failed read.
     if (!latest || !fresh || (!latest.round && roundOf.has(q.id))) return null;
@@ -2165,7 +2172,7 @@ export default function ProductionAudienceWorkspace({
     const upvotes = now.upvotes !== false;
     const counts = upvotes && roundId ? await backend.questionUpvotes(roundId).catch(() => null) : {};
     if (!counts) return null;
-    return { roundId, ranked: rankQuestions(fresh, roundId, { upvotes, counts, order: now.order }), count: (id) => (upvotes ? String(counts[id] ?? 0) : '') };
+    return { roundId, revision: latest.round?.revision ?? 0, ranked: rankQuestions(fresh, roundId, { upvotes, counts, order: now.order }), count: (id) => (upvotes ? String(counts[id] ?? 0) : '') };
   };
 
   /** "Add top questions to rundown" (AC-6): the first approved questions, as many as the graphic has
@@ -2203,12 +2210,17 @@ export default function ProductionAudienceWorkspace({
       );
       setChoosingTop(!result.ok && result.choose ? q.id : null);
       setNote(!result.ok && result.choose ? null : result.message);
-      // One hidden while this press was writing found no row of it yet: read once more, and take it
-      // off. When that read fails the page's next reading does it, so nothing approved is emptied.
+      // One hidden, reworded or cleared while this press was writing found no row of it yet: read once
+      // more, and follow it. When that read fails nothing approved is emptied. A question missing from
+      // the reading, which is capped, was cleared only if the round moved on too.
       if (result.ok && written.length) {
-        const again = (await backend.list().catch(() => null)) ?? [];
-        const ids = new Set(written.map((w) => w.id));
-        await emptyHidden(new Set(again.filter((r) => ids.has(r.id) && r.status !== 'approved').map((r) => r.id)));
+        const [again, after] = await Promise.all([backend.list().catch(() => null), latestRoundOf(q)]);
+        if (again) {
+          const now = new Map(again.map((r) => [r.id, r]));
+          const moved = after !== null && (after.round?.id !== top.roundId || after.round.revision !== top.revision);
+          await emptyHidden(new Set(written.map((w) => w.id).filter((id) => (now.has(id) ? now.get(id)!.status !== 'approved' : moved))));
+          await rewordRows(again.filter((r) => written.some((w) => w.id === r.id && w.body !== broadcastValues(r).body)));
+        }
       }
     } finally {
       endTurn();

@@ -77,12 +77,11 @@ export function boardDestinationOf(show: Parameters<typeof planResultCue>[0], qu
   return g ? { graphicId: g.id, name: g.name } : null;
 }
 
-/** The questions a question's board cue holds and the round it was written from (its receipt). */
-export function boardHolds(show: Pick<Show, 'cues' | 'resultCues'>, questionId: string): { roundId: string; ids: string[] } | null {
-  const cue = (show.cues ?? []).find((c) => c.id === show.resultCues?.[boardKey(questionId)]);
-  const prefix = `${boardKey(questionId)}@`;
-  if (!cue?.stagedFrom?.candidateId.startsWith(prefix)) return null;
-  return { roundId: cue.stagedFrom.candidateId.slice(prefix.length), ids: rowIds(cue) };
+/** Every question any cue took from a board of this question, copies of the board's cue and one no
+ *  longer the question's own included; of one round when `roundId` is given. */
+export function boardIds(show: Pick<Show, 'cues'>, questionId: string, roundId = ''): string[] {
+  const from = `${boardKey(questionId)}@${roundId}`;
+  return (show.cues ?? []).filter((c) => (roundId ? c.stagedFrom?.candidateId === from : c.stagedFrom?.candidateId.startsWith(from))).flatMap(rowIds);
 }
 
 /**
