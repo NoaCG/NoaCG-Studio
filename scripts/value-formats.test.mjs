@@ -18,10 +18,10 @@ const { clockRuntimeJs } = await import('../src/templates/shared/clock.ts');
 const RAW = '2026-12-23T18:14:00Z';
 const ZONE = 'Europe/Helsinki';
 const plain = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
-const labels = (value, language, current) =>
-  formats.formatChoices({ value, current, locale: formats.formatLocale(language), zone: ZONE }).map((c) => `${c.group}: ${plain(c.label)}`);
+const labels = (value, language, current, saved) =>
+  formats.formatChoices({ value, current, saved, locale: formats.formatLocale(language), zone: ZONE }).map((c) => `${c.group}: ${plain(c.label)}`);
 const inGroup = (list, group) => list.filter((l) => l.startsWith(`${group}: `)).map((l) => l.slice(group.length + 2));
-const review = (over) => formats.reviewFormat({ value: RAW, stored: undefined, wasBound: false, shown: true, picked: undefined, zone: ZONE, ...over });
+const review = (over) => formats.reviewFormat({ value: RAW, stored: undefined, wasBound: false, joins: true, shown: 'all', drawn: true, picked: undefined, zone: ZONE, ...over });
 
 describe('what is offered', () => {
   test('a number, in the browser\'s own language first, with its own decimals', () => {
@@ -70,6 +70,23 @@ describe('what is offered', () => {
   });
 });
 
+describe('while the operator compares', () => {
+  const london = { kind: 'date', locale: 'it-IT', timeZone: 'Europe/London', show: 'time', hours: 12 };
+
+  test('the saved way stays a choice, and its zone and decimals stand after As sent', () => {
+    const colon = { kind: 'date', locale: 'en-GB', timeZone: 'Europe/London', show: 'time' };
+    for (const current of [colon, undefined]) assert.deepEqual(inGroup(labels(RAW, 'fi-FI', current, london), 'Time'), ['18:14', '18.14', '6:14 PM']);
+    assert.deepEqual(inGroup(labels(RAW, 'fi-FI', { ...colon, timeZone: ZONE }, london), 'Time'), ['20:14', '20.14', '8:14 PM'], 'in the zone picked now');
+    assert.equal(labels(225000, 'fi-FI', undefined, { kind: 'number', locale: 'fi-FI', decimals: 2 })[0], 'Number: 225 000,00');
+  });
+
+  test('a browser that reports no real zone still draws the review', () => {
+    const times = formats.formatChoices({ value: RAW, current: undefined, saved: undefined, locale: 'fi-FI', zone: 'Etc/Unknown' });
+    assert.deepEqual([times[0].label, times[0].format.timeZone], ['18:14', 'UTC']);
+    assert.equal(review({ zone: 'Etc/Unknown' }).format.timeZone, 'UTC');
+  });
+});
+
 describe('what a value starts as', () => {
   test('a raw time starts 20:14 in every browser, and saves; everything else as sent', () => {
     const start = review({});
@@ -87,11 +104,13 @@ describe('what a value starts as', () => {
     }
   });
 
-  test('a value something is already connected to, or already read, never starts formatted', () => {
+  test('a value something is connected to never starts formatted; one left behind by a disconnected field does', () => {
+    assert.equal(mapping.formattedText(review({ stored: { from: 'at' } }).format, RAW), '20:14');
+    assert.deepEqual(review({ drawn: false }), { offered: true, format: undefined, sets: false }, 'the graphic may read it in its script');
     assert.deepEqual(review({ wasBound: true }), { offered: true, format: undefined, sets: false });
-    assert.deepEqual(review({ stored: { from: 'at' } }), { offered: true, format: undefined, sets: false });
     const format = { kind: 'date', locale: 'fi-FI', timeZone: ZONE, show: 'time' };
     assert.deepEqual(review({ stored: { from: 'at', format }, wasBound: true }), { offered: true, format, sets: false });
+    assert.deepEqual(review({ stored: { from: 'at', format } }), { offered: true, format, sets: false }, 'a mapping written before anything was connected');
     assert.deepEqual(review({ stored: { from: 'at', format }, wasBound: true, picked: null }), { offered: true, format: undefined, sets: true });
   });
 });
@@ -111,9 +130,25 @@ describe('a field that takes the value as sent', () => {
   });
 
   test('it is offered nothing, starts as sent, and a pick made before it was connected sets nothing', () => {
-    assert.deepEqual(review({ shown: false }), { offered: false, format: undefined, sets: false });
-    assert.deepEqual(review({ shown: false, picked: { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' } }), { offered: false, format: undefined, sets: false });
+    assert.deepEqual(review({ shown: 'none' }), { offered: false, format: undefined, sets: false });
+    assert.deepEqual(review({ shown: 'some', picked: { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' } }), { offered: false, format: undefined, sets: false });
   });
+});
+
+test('a format whose readers are gone is dropped for a field that takes the value as sent, and kept while one reads it', () => {
+  const format = { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' };
+  const stored = { from: 'at', format };
+  assert.deepEqual(review({ stored, shown: 'none' }), { offered: false, format: undefined, sets: true });
+  assert.deepEqual(review({ stored, shown: 'none', wasBound: true }), { offered: false, format: undefined, sets: true }, 'its text field moved off in this review');
+  assert.deepEqual(review({ stored, shown: 'some', wasBound: true }), { offered: false, format, sets: false });
+  assert.deepEqual(review({ stored, shown: 'none', wasBound: true, joins: false }), { offered: false, format, sets: false }, 'saved that way, and not touched here');
+});
+
+test('a hidden input takes the value as sent, and one the graphic does not draw never starts formatted', () => {
+  const html = '<div id="f0" title="is hidden here"></div><div id="f1" style="color: red; display:none"></div><div hidden id="f2"></div><p class="hidden" id="f3"></p>';
+  const template = { html, js: '', fields: [{ field: 'f0', ftype: 'hidden' }] };
+  assert.equal(formats.showsText(template, { key: 'f0', kind: 'text' }), false);
+  assert.deepEqual(['f0', 'f1', 'f2', 'f3', 'f9'].map((key) => formats.drawsText(template, key)), [true, false, false, true, false]);
 });
 
 test('the election figures from the page: the runbook\'s mapping, from an English browser in Helsinki', () => {

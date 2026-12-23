@@ -30,17 +30,21 @@ An operator who connects a field to a JSON source cannot say how a number or a t
 - **R3. The start.** A value nothing in the production was connected to before this review, that
   is a time with its zone (`INSTANT` in the evaluator), starts as the time of day with a colon in
   the operator's zone. The start is saved with the fixed locale `en-GB`, because a browser's own
-  can write a dot (`fi-FI`, `da-DK`) or other digits (`ar-EG`). Every other new value starts as sent.
+  can write a dot (`fi-FI`, `da-DK`) or other digits (`ar-EG`). Every other new value starts as
+  sent, and so does a time on a field the graphic has no visible element for: its script may read
+  the raw time. The formats are offered there.
 - **R4. Only into text a viewer reads.** A field that takes the value rather than shows it gets it
-  as sent: one the graphic reads and never draws (`noacg-data-source`; the Start time of a
+  as sent: one the graphic reads and never draws (`noacg-data-source`, an SPX `hidden` field; the Start time of a
   countdown counts to exactly such a raw time, and would read `20:14` in the playing computer's
   zone), a number, choice or colour field (a number field reads `225.000` as 225), and a field an
   OGraf manifest types. One value is one text for all its fields, so when any field on it is one of
   these, in any graphic, no format is offered or started. Connecting such a field to a value that
-  has a saved format is refused, and the review says why.
+  has a saved format is refused, and the review says why. When no field that shows it is left on
+  the value, the format goes instead.
 - **R5. What is saved stays.** A value already connected, with or without a saved format, keeps
   its stored output unless the operator picks another format in this review, and evaluates to the
-  same text. A saved format that is none of the offered choices is offered as it is.
+  same text. A saved format that is none of the offered choices is offered as it is, and stays
+  offered while others are tried.
 - **R6. What is offered.** A format is offered for a finite JSON number or a time with its zone
   and nothing else; text that looks like a number stays text. A list's columns wait for phase 3. A
   bracket (`config.adapter`) has no recipe outputs, so nothing is offered while one is on.
@@ -135,6 +139,9 @@ changed format on air at once (#1679).
 - A formatted time holds its last text when the provider later sends an empty text or `TBD`, where
   the value as sent would clear or show it. The evaluator already works so for every format; a
   source NoaCG reads names the value and the reason on its line, an agent gets them in its answer.
+
+- An imported graphic can hold a field in a visible-looking element inside a hidden one, or format
+  the text in its own script. The review cannot see that; PREVIEW shows the result before Connect.
 
 ## Phase notes
 

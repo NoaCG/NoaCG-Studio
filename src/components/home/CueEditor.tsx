@@ -4,6 +4,7 @@ import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFi
 import type { SavedGraphic } from '../../model/packets';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
 import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeFormat, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
+import { fieldDescriptors } from '../../control/controlModel';
 import { nextRow, type CueDataRow } from '../../control/cueData';
 import { groupHeading, type CueFieldGroup } from '../../control/cueFieldGroups';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
@@ -42,7 +43,7 @@ import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers,
 import { collectionReads, JSON_DEFAULT_EVERY_MS, jsonEveryMs } from '../../control/jsonSource';
 import { bracketReviewSample, bracketRowKeys, bracketRowPaths, bracketSectionKeys, bracketSectionPaths, FIELDS_FOR, PLAYER_FIELD_KEYS, readSourceAdapter, type BracketAdapter, type BracketFieldKey, type PlayerFieldKey } from '../../control/bracketAdapter';
 import { projectSource, type CollectionEntity } from '../../control/sourceMapping';
-import { formatChoices, formatLocale, reviewFormat, showsText } from '../../control/valueFormats';
+import { drawsText, formatChoices, formatLocale, reviewFormat, showsText } from '../../control/valueFormats';
 import { localTimeZone, timeZones } from '../../control/clockTarget';
 import type { SelectionAir } from '../../control/selectionAir';
 import type { StorePart } from '../../control/storePart';
@@ -299,7 +300,10 @@ function CueConnectReview({
   // offers and previews is then the adapter's shape, as each read will be.
   const [bracketSetting, setBracketSetting] = useState<{ for: string; adapter: BracketAdapter | null } | null>(null);
   const storedAdapter = reusedConnector?.config.adapter ?? null;
-  const bracket = noacgEvery === undefined || noacgEvery === null ? null : bracketSetting?.for === id ? bracketSetting.adapter : storedAdapter;
+  const keptAdapter = bracketSetting?.for === id ? bracketSetting.adapter : storedAdapter;
+  const bracket = noacgEvery === undefined || noacgEvery === null ? null : keptAdapter;
+  /** The plan keeps an adapter, also where the review does not offer one: its values take no output. */
+  const shaped = keptAdapter !== null && (noacgEvery === undefined ? storedEvery : noacgEvery) !== null;
   const reviewed = useMemo(() => {
     if (!json) return null;
     const read = bracket === null ? null : readSourceAdapter(bracket);
@@ -362,27 +366,32 @@ function CueConnectReview({
   };
   // How each connected value is written (docs/work-specs/value-formats/spec.md): one format per
   // value, offered only when every field on it shows its text. A bracket's values have none.
-  const formatted = new Map<string, ReturnType<typeof reviewFormat>>();
+  const formatted = new Map<string, ReturnType<typeof reviewFormat> & { value: JsonValue | undefined; saved: RecipeFormat | undefined }>();
   /** A field that takes a value as sent, picked for a value its other fields read formatted. */
   const needsAsSent = new Set<string>();
-  if (json && !bracket) {
+  if (json && !shaped) {
     const boundPaths = new Set(sourcePaths(show.bindings, id).map((p) => p.path));
     for (const row of mapping) {
       const path = chosen(row);
       if (row.status === 'refused' || path === null || adapters[row.fieldId] || !isSourcePath(id, path)) continue;
       const stored = outputAt(savedOutputs, path);
       if (stored && 'columns' in stored) continue;
-      const shown = Object.entries(proposed).every(([graphic, on]) => {
-        const keys = Object.keys(on).filter((key) => on[key] === path);
+      // Every field the review would leave on the value, hidden inputs too; one that is gone from
+      // its graphic, or whose graphic is gone, takes nothing.
+      const readers = Object.entries(proposed).flatMap(([graphic, on]) => {
         const template = show.graphics.find((g) => g.name === graphic)?.template;
-        return keys.every((key) => {
-          const field = drawn(graphic)?.find((d) => d.key === key);
-          return !field || !template || showsText(template, field);
-        });
+        if (!template) return [];
+        const all = [...(drawn(graphic) ?? []), ...fieldDescriptors(template.fields, { includeHidden: true })];
+        return Object.keys(on)
+          .filter((key) => on[key] === path)
+          .flatMap((key) => all.find((d) => d.key === key) ?? [])
+          .map((field) => ({ shows: showsText(template, field), draws: drawsText(template, field.key) }));
       });
+      const shown = readers.every((r) => r.shows) ? 'all' : readers.some((r) => r.shows) ? 'some' : 'none';
       const value = atPath(reviewed!.sample as JsonValue, stored?.from ?? leafOf(path));
-      formatted.set(path, reviewFormat({ value, stored, wasBound: boundPaths.has(path), shown, picked: formats[path], zone: localTimeZone() }));
-      if (stored?.format && path !== row.current && !showsText(poolGraphic.template, byKey.get(row.fieldId)!)) needsAsSent.add(row.fieldId);
+      const review = reviewFormat({ value, stored, wasBound: boundPaths.has(path), joins: mapping.some((r) => chosen(r) === path && r.current !== path), shown, drawn: readers.every((r) => r.draws), picked: formats[path], zone: localTimeZone() });
+      formatted.set(path, { ...review, value, saved: stored?.format });
+      if (review.format && path !== row.current && !showsText(poolGraphic.template, byKey.get(row.fieldId)!)) needsAsSent.add(row.fieldId);
     }
   }
   const planInput: Parameters<typeof connectorPlan>[0] | null = json
@@ -993,8 +1002,9 @@ function CueConnectReview({
                       <ValueFormat
                         fieldId={row.fieldId}
                         label={row.label}
-                        value={atPath(reviewed!.sample as JsonValue, outputAt(savedOutputs, path)?.from ?? leafOf(path))}
+                        value={formatted.get(path)!.value}
                         format={formatted.get(path)!.format}
+                        saved={formatted.get(path)!.saved}
                         onPick={(format) => setFormats((f) => ({ ...f, [path]: format }))}
                       />
                     )}
@@ -1093,16 +1103,19 @@ function ValueFormat({
   label,
   value,
   format,
+  saved,
   onPick,
 }: {
   fieldId: string;
   label: string;
   value: JsonValue | undefined;
   format: RecipeFormat | undefined;
+  /** The one the source holds, which stays a choice whatever is picked. */
+  saved: RecipeFormat | undefined;
   onPick: (format: RecipeFormat | null) => void;
 }) {
   const zone = localTimeZone();
-  const choices = formatChoices({ value, current: format, locale: formatLocale(navigator.language), zone });
+  const choices = formatChoices({ value, current: format, saved, locale: formatLocale(navigator.language), zone });
   const zones = timeZones(zone, ...(format?.kind === 'date' ? [format.timeZone] : []));
   const groups = [...new Set(choices.map((c) => c.group))];
   return (
