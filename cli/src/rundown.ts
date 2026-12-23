@@ -1,7 +1,8 @@
 // THE PREPARED RUNDOWN an agent hands over with its graphics (`--rundown <file.json>` on save,
 // pack, validate and inspect, and the MCP verbs' `rundown`): a list of cues, or
 // `{ cues, folders?, pins? }` to hand the operator folders and pins as well
-// (docs/work-specs/show-control-surfaces/spec.md AC-6, cli/src/handover.ts).
+// (docs/work-specs/show-control-surfaces/spec.md AC-6, cli/src/handover.ts), and for `save`
+// `{ ..., data?, bindings? }`: values several graphics share and the fields that follow them.
 //
 // Save and pack also take a SPREADSHEET (.csv, .tsv, .xlsx) for their one graphic: a cue per row,
 // read by the deployment's own import (src/control/sheetCues.ts) once the graphic is.
@@ -49,19 +50,43 @@ function handoverFrom(raw: { folders?: unknown; pins?: unknown }, source: string
   return read;
 }
 
-/** A rundown's cues, with the folders and pins it hands over when it is the object form. */
-export interface RundownInput extends Handover {
+/** Shared values and what follows them, as the file gives them. The deployment resolves every graphic,
+ *  field and path before it writes anything (src/model/deliveredData.ts), so only the shape is read
+ *  here. */
+export interface SharedData {
+  data?: Record<string, unknown>;
+  bindings?: Record<string, Record<string, string>>;
+}
+
+function sharedFrom(raw: { data?: unknown; bindings?: unknown }, source: string): SharedData {
+  const object = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  for (const key of ['data', 'bindings'] as const) {
+    if (raw[key] !== undefined && !object(raw[key])) throw new UsageError(`${source}: "${key}" must be an object.`);
+  }
+  return {
+    ...(raw.data ? { data: raw.data as SharedData['data'] } : {}),
+    ...(raw.bindings ? { bindings: raw.bindings as SharedData['bindings'] } : {}),
+  };
+}
+
+/** A package waits on Home as cues, folders and pins: shared data has no place in it yet. */
+export function refuseSharedData(rundown: SharedData | undefined, source: string): void {
+  if (rundown?.data || rundown?.bindings) throw new UsageError(`${source}: "data" and "bindings" come with a production made by save, and a package cannot carry them.`);
+}
+
+/** A rundown's cues, with the folders, pins and shared data it hands over when it is the object form. */
+export interface RundownInput extends Handover, SharedData {
   cues: RundownCue[];
 }
 
-/** Check a rundown as given: a list of cues, or `{ cues, folders?, pins? }` to hand folders and
- *  pins over with them (show-control-surfaces AC-6). `source` names where it came from in the
+/** Check a rundown as given: a list of cues, or `{ cues, folders?, pins?, data?, bindings? }` to hand
+ *  those over with them (show-control-surfaces AC-6). `source` names where it came from in the
  *  refusal (`--rundown`, or the MCP argument). */
 export function rundownInput(raw: unknown, source: string): RundownInput {
   if (Array.isArray(raw)) return { cues: rundownFrom(raw, source) };
-  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...] }.`);
-  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown };
-  return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source) };
+  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...], "data"?: {...}, "bindings"?: {...} }.`);
+  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown; data?: unknown; bindings?: unknown };
+  return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source), ...sharedFrom(object, source) };
 }
 
 /** A rundown given as a spreadsheet, unread: its columns mean nothing without the graphic. */
@@ -129,5 +154,7 @@ export function describeRundown(rundown: RundownInput): string {
   lines.push('', `Pins (${pins.length})`);
   if (!pins.length) lines.push('  (none)');
   pins.forEach((p, i) => lines.push(`  ${i + 1}. ${'cue' in p ? `cue "${p.cue}"` : `folder "${p.folder}"`}`));
+  const bound = Object.entries(rundown.bindings ?? {}).flatMap(([graphic, fields]) => Object.entries(fields).map(([field, path]) => `  ${graphic} ${field} follows ${path}`));
+  if (bound.length) lines.push('', `Shared data (${bound.length})`, ...bound);
   return lines.join('\n');
 }

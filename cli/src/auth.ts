@@ -264,6 +264,10 @@ export interface ProductionRequest {
    *  only when given, so every request journaled before them keeps its fingerprint. */
   folders?: Array<{ name: string; cues: string[]; mode?: 'manual' | 'together' }>;
   pins?: Array<{ cue: string } | { folder: string }>;
+  /** Shared values and what follows them: graphic name -> field id -> path in `data`. Only for a new
+   *  production, and only when given, for the same reason. */
+  data?: Record<string, unknown>;
+  bindings?: Record<string, Record<string, string>>;
   /** Added to an existing production: the new cues go at the top. Present only when true, so the
    *  fingerprint of every request journaled before it existed stays the same. */
   first?: true;
@@ -308,6 +312,7 @@ export interface DeliveryPlan {
   pins: NonNullable<ProductionRequest['pins']>;
   /** Asked for, but only a new production can take them: the save is refused while they are there. */
   onlyForNew?: string[];
+  bound?: { fields: number; graphics: number };
   refused?: string;
 }
 
@@ -315,7 +320,7 @@ export interface DeliveryPlan {
 export async function planDelivery(
   origin: string,
   key: string,
-  graphics: Array<{ name: string; type: string; item?: string }>,
+  graphics: Array<{ name: string; type: string; item?: string; fields?: string[] }>,
   production: ProductionRequest,
   repeat?: 'update' | 'add',
 ): Promise<DeliveryPlan | null> {

@@ -63,6 +63,7 @@ import { accountFor } from './deliveries.js';
 import { buildReceipt, graphicLink, isUuid, productionLink, type DeliveryReceipt } from './deliveryReceipt.js';
 import { productionRequestShape } from './packageShape.js';
 import { permits } from '../../../src/entitlements/permissions.js';
+import { hasLiveData } from '../../../src/model/liveDataMark.js';
 import type { GraphicDocBase } from '../../../src/model/graphicDoc.js';
 import { addedToProduction, deliveredProduction, type ProductionRequest } from '../../../src/model/productionDelivery.js';
 import { randomUUID } from 'node:crypto';
@@ -219,7 +220,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         let request: ProductionRequest | undefined;
         if (asked !== undefined && asked !== null) {
           if (!permits(principal, 'productions:create') && !permits(principal, 'productions:edit')) return apiError('forbidden', NO_PRODUCTION_SCOPE, 403);
-          const shaped = productionRequestShape(asked, docs.map((d) => d.name));
+          const shaped = productionRequestShape(asked, docs.map((d) => ({ name: d.name, fields: d.template.fields.map((f) => f.field), ownReader: hasLiveData(d.template.js) })));
           if (!shaped.ok) return refusedSet(shaped.reason);
           request = shaped.request;
           wantsProduction = true;

@@ -33,7 +33,7 @@ import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
 import { handoverProblem, type Handover } from '../handover.js';
-import { cuesFromSheet, readDeliveryRundown, type RundownCue, type RundownSheet } from '../rundown.js';
+import { cuesFromSheet, readDeliveryRundown, refuseSharedData, type RundownCue, type RundownSheet } from '../rundown.js';
 
 export interface PackOptions {
   name: string;
@@ -313,6 +313,7 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
   const rundownFile = flagString(args, 'rundown');
   const given = rundownFile ? await readDeliveryRundown(rundownFile, inputs.length) : undefined;
   const { cues: rundown, ...handover } = given && 'rundown' in given ? given.rundown : { cues: undefined };
+  refuseSharedData(handover, `--rundown ${rundownFile}`);
   // Everything a share needs is the user's own words, so it is refused before any browser starts.
   const problem = share ? shareProblem(share, save, name) : null;
   if (problem) throw new UsageError(problem);

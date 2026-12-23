@@ -15,6 +15,7 @@ import { LICENCE_COPYRIGHT_MAX, LICENCE_TEXT_MAX } from '../../../src/model/goog
 import { SHAPE_LIMITS, shapeOrigin } from './graphicShape.js';
 import type { GraphicOrigin } from '../../../src/model/graphicDoc.js';
 import type { ProductionRequest } from '../../../src/model/productionDelivery.js';
+import { deliveredDataProblem, readDeliveredData, type BindableGraphic } from '../../../src/model/deliveredData.js';
 import { handoverProblem, readHandover, type Handover } from '../../../src/model/productionHandover.js';
 
 /** Caps a whole package adds on top of the per-graphic ones in SHAPE_LIMITS. The body itself is
@@ -356,9 +357,10 @@ export type ProductionShapeResult = { ok: true; request: ProductionRequest } | {
  * A set delivery's PRODUCTION destination (graphicSets.ts, docs/AGENT_SAVE.md §11): a name, each
  * graphic's layer in the set's order, and an ordered rundown naming the set's graphics - the same
  * limits as a package's, since it is the same production a package would install. `names` are the
- * set's graphic names in order; a production tells its graphics apart by name, so they must differ.
+ * set's graphics in order; a production tells its graphics apart by name, so they must differ.
  */
-export function productionRequestShape(raw: unknown, names: string[]): ProductionShapeResult {
+export function productionRequestShape(raw: unknown, graphics: readonly BindableGraphic[]): ProductionShapeResult {
+  const names = graphics.map((g) => g.name);
   if (!isRecord(raw)) return { ok: false, reason: '`production` must be an object with the production\'s `name`.' };
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   if (!name || name.length > SHAPE_LIMITS.name) return { ok: false, reason: `\`production.name\` must be 1-${SHAPE_LIMITS.name} characters.` };
@@ -384,9 +386,12 @@ export function productionRequestShape(raw: unknown, names: string[]): Productio
   if (raw.first !== undefined && typeof raw.first !== 'boolean') return { ok: false, reason: '`production.first` must be true or false.' };
   const handover = shapeHandover(raw, cues, names, 'production');
   if (typeof handover === 'string') return { ok: false, reason: handover };
-  // Only when true, and the handover only when given: a request without them hashes exactly as
+  const shared = readDeliveredData(raw);
+  const unbound = typeof shared === 'string' ? shared : deliveredDataProblem(shared, graphics);
+  if (typeof shared === 'string' || unbound) return { ok: false, reason: `\`production\`: ${unbound}` };
+  // Only when true, and the handover and shared data only when given: a request without them hashes exactly as
   // every request before they existed.
-  return { ok: true, request: { name, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}), ...(raw.first === true ? { first: true as const } : {}), ...handover } };
+  return { ok: true, request: { name, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}), ...(raw.first === true ? { first: true as const } : {}), ...handover, ...shared } };
 }
 
 /**

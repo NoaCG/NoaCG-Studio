@@ -170,7 +170,7 @@ export function saveArgsProblem(
       return `${names.layer} gives each graphic's layer, a whole number from 1 to 100, in the order the packages are given.`;
     }
     // `first` places cues in an existing production, and an existing one keeps its own set-up.
-    if (production.first && (production.folders?.length || production.pins?.length)) return 'Folders and pins come with a new production, and --first adds to an existing one.';
+    if (production.first && (production.folders?.length || production.pins?.length || production.data || production.bindings)) return 'Folders and pins come with a new production, as shared data does, and --first adds to an existing one.';
   }
   return null;
 }
@@ -181,7 +181,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   const found = await resolveKey(origin);
   if (!found) return { ok: false, reason: 'not-logged-in', error: notLoggedIn(origin) };
 
-  const prepared: Array<Prepared & { type: string; item: string; validation: BridgeValidation }> = [];
+  const prepared: Array<Prepared & { type: string; item: string; fields: string[]; validation: BridgeValidation }> = [];
   const failures: NonNullable<SaveOutcome['failures']> = [];
   for (const input of inputs) {
     const { bytes, fileName } = await readPackageInput(input);
@@ -204,7 +204,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     }
     const origin = { tool: 'noacg-cli', version: cliVersion(), item: itemIdentity(template) };
     const doc = await bridge.graphicDoc(template, { name, ...(opts.folder ? { folder: opts.folder } : {}), origin });
-    prepared.push({ input, name, doc, type: template.type, item: origin.item, validation });
+    prepared.push({ input, name, doc, type: template.type, item: origin.item, fields: template.fields.map((f) => f.field), validation });
   }
   const single = inputs.length === 1 ? failures[0]?.validation : undefined;
   if (failures.length) {
@@ -229,7 +229,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   }
   const session: Session = { origin, key: found.key, log };
   if (!opts.production) return deliverSet(session, prepared, opts, reports);
-  const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item }));
+  const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item, ...(opts.production!.bindings ? { fields: p.fields } : {}) }));
   const ask = async (): Promise<DeliveryPlan | SaveOutcome | null> => {
     try {
       return await planDelivery(origin, found.key, planned, opts.production!, opts.repeat);
@@ -254,7 +254,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     const asking = plan.graphics.some((g) => g.action === 'ask');
     return { ok: false, reason: asking ? 'already-there' : 'refused', error: `Not saved: ${plan.refused}${asking ? ' Run the save again with --update or --again.' : ''}`, plan, ...reports };
   }
-  return opts.repeat === 'update' ? updateSet(session, prepared, opts, plan, reports) : deliverSet(session, prepared, opts, reports);
+  return opts.repeat === 'update' && !plan.production.isNew ? updateSet(session, prepared, opts, plan, reports) : deliverSet(session, prepared, opts, reports);
 }
 
 type Reports = Pick<SaveOutcome, 'validation' | 'validations'>;
@@ -565,6 +565,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
   if (plan.cuesLeftOut) lines.push(`${count(plan.cuesLeftOut, 'cue')} of the rundown left out: their graphics are there already and keep their own cues.`);
   if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);
   if (plan.pins.length) lines.push(`${count(plan.pins.length, 'pin')}: ${plan.pins.map((p) => `"${'cue' in p ? p.cue : p.folder}"`).join(', ')}`);
+  if (plan.bound) lines.push(`Shared data fills ${count(plan.bound.fields, 'field')} on ${count(plan.bound.graphics, 'graphic')}.`);
   if (!plan.refused) lines.push('Off air: a save takes nothing, stops nothing and publishes nothing.');
   return lines;
 }

@@ -2,7 +2,7 @@
 // (docs/AGENT_SAVE.md §13). `noacg save a b --production <name> --plan` prints it, and a plain save
 // asks it first so a graphic that is there already is never added a second time unasked.
 //
-//   { graphics: [{ name, type, item? }], production: { ...as the set door takes it }, repeat? }
+//   { graphics: [{ name, type, item?, fields? }], production: { ...as the set door takes it }, repeat? }
 //
 // No code is sent: the plan reads names, types and item identities (src/model/deliveryPlan.ts).
 //
@@ -50,12 +50,13 @@ function plannedGraphics(raw: unknown): PlannedGraphic[] | string {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_SET_GRAPHICS) return `\`graphics\` must be a list of 1 to ${MAX_SET_GRAPHICS} graphics.`;
   const out: PlannedGraphic[] = [];
   for (const [i, value] of raw.entries()) {
-    const g = (value && typeof value === 'object' ? value : {}) as { name?: unknown; type?: unknown; item?: unknown };
+    const g = (value && typeof value === 'object' ? value : {}) as { name?: unknown; type?: unknown; item?: unknown; fields?: unknown };
     const name = typeof g.name === 'string' ? g.name.trim() : '';
     if (!name || name.length > SHAPE_LIMITS.name) return `Graphic ${i + 1} needs a name of 1-${SHAPE_LIMITS.name} characters.`;
     if (typeof g.type !== 'string' || !(g.type in TEMPLATE_TYPE_LABELS)) return `Graphic ${i + 1} ("${name}") needs a known \`type\`.`;
     if (g.item !== undefined && (typeof g.item !== 'string' || !ITEM_IDENTITY.test(g.item))) return `Graphic ${i + 1} ("${name}"): \`item\` must be a hex sha256.`;
-    out.push({ name, type: g.type as TemplateType, ...(typeof g.item === 'string' ? { item: g.item } : {}) });
+    if (g.fields !== undefined && (!Array.isArray(g.fields) || g.fields.length > SHAPE_LIMITS.fields || g.fields.some((f) => typeof f !== 'string'))) return `Graphic ${i + 1} ("${name}"): \`fields\` must list its field ids.`;
+    out.push({ name, type: g.type as TemplateType, ...(g.fields ? { fields: g.fields as string[] } : {}), ...(typeof g.item === 'string' ? { item: g.item } : {}) });
   }
   return out;
 }
@@ -102,7 +103,7 @@ export function createDeliveryPlanHandler(deps: GraphicsDeps = {}): { fetch(req:
         const graphics = plannedGraphics(body.graphics);
         if (typeof graphics === 'string') return refused(graphics);
         if (body.repeat !== undefined && body.repeat !== 'update' && body.repeat !== 'add') return refused('`repeat` must be "update" or "add".');
-        const shaped = productionRequestShape(body.production, graphics.map((g) => g.name));
+        const shaped = productionRequestShape(body.production, graphics.map((g) => ({ name: g.name, fields: g.fields ?? [], ownReader: false })));
         if (!shaped.ok) return refused(shaped.reason);
 
         const store = storeOf();

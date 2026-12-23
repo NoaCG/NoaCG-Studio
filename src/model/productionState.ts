@@ -46,10 +46,12 @@ function writeStore(store: object, key = KEY): void {
   }
 }
 
-/** This production's live tree. Absent = it has not been started, which reads as `{}`. */
-export function loadLiveData(showId: string): JsonObject {
+/** This production's live tree. Absent = this browser has not started it, which reads as `seed`: the
+ *  tree the production starts from (`Show.data`), where the caller has one to start from. A tree that
+ *  was cleared is stored as `{}` and stays clear. */
+export function loadLiveData(showId: string, seed: JsonObject = {}): JsonObject {
   const value = readStore()[showId];
-  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : seed;
 }
 
 /** Replace this production's live tree. */

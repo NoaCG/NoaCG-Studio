@@ -419,6 +419,20 @@ test('a pin or folder naming a missing or shared label is refused by name, and n
   assert.equal(madeProductions(w), 0);
 });
 
+test('shared data and its bindings arrive on the new production, are refused by name when they match nothing, and join the hash only when given', async () => {
+  const w = await world();
+  const shared = { data: { match: { score: 0 } }, bindings: { Strap: { f0: 'match.score' } } };
+  const wrong = await w.send(threeRecords(), { token: PRODUCTION_KEY, production: { name: 'Match', ...shared, bindings: { Strap: { f7: 'match.score' } } } });
+  assert.equal(wrong.status, 400);
+  assert.match(((await wrong.json()) as { error: { message: string } }).error.message, /"Strap" has no field "f7"/);
+  assert.deepEqual(footprint(w), NOTHING);
+  assert.equal((await w.send(threeRecords(), { token: PRODUCTION_KEY, production: { name: 'Match', ...shared } })).status, 201);
+  const { data, bindings } = w.store.productions[0].body;
+  assert.deepEqual({ data, bindings }, shared);
+  const docs = threeRecords();
+  assert.notEqual(payloadHash(docs, { name: 'Match', ...shared } as never), payloadHash(docs, { name: 'Match' }));
+});
+
 test('folders and pins join the hash only when given, so every request journaled before them hashes as it did', () => {
   const a = threeRecords();
   assert.equal(payloadHash(a, { name: 'News' }), payloadHash(a, { name: 'News', folders: undefined, pins: undefined } as never));

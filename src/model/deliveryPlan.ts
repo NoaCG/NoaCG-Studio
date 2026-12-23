@@ -21,6 +21,7 @@
 
 import type { SpxTemplate, TemplateType } from './types';
 import type { HandoverFolder, HandoverPin } from './productionHandover.js';
+import { hasDeliveredData } from './deliveredData.js';
 import { addedToProduction, deliveredProduction, refusedOnExisting, type ExistingProduction, type ProductionRequest } from './productionDelivery.js';
 
 export type Repeat = 'update' | 'add';
@@ -29,6 +30,8 @@ export type Repeat = 'update' | 'add';
 export interface PlannedGraphic {
   name: string;
   type: TemplateType;
+  /** Its fields' ids, when shared data follows them. */
+  fields?: string[];
   /** Its item identity (graphicDoc.ts `GraphicOrigin.item`). */
   item?: string;
 }
@@ -72,9 +75,11 @@ export interface DeliveryPlan {
   /** The folders and pins asked for, as the save would make them. */
   folders: HandoverFolder[];
   pins: HandoverPin[];
+  /** How many fields will follow the shared data, and how many graphics they are on. */
+  bound?: { fields: number; graphics: number };
   /** What was asked for that only a new production can take, so the save is refused with it: the
    *  person makes these in the studio, or the save is sent without them. */
-  onlyForNew?: Array<'folders' | 'pins'>;
+  onlyForNew?: Array<'folders' | 'pins' | 'data'>;
   /** Why the save would be refused. Nothing would be written. */
   refused?: string;
 }
@@ -153,8 +158,10 @@ export function planDelivery(input: {
     folders: request.folders ?? [],
     pins: request.pins ?? [],
   };
+  const followed = Object.values(request.bindings ?? {}).map((fields) => Object.keys(fields).length);
+  if (followed.length) plan.bound = { fields: followed.reduce((a, b) => a + b, 0), graphics: followed.length };
   if (show) {
-    const onlyForNew = [...(request.folders?.length ? ['folders' as const] : []), ...(request.pins?.length ? ['pins' as const] : [])];
+    const onlyForNew = [...(request.folders?.length ? ['folders' as const] : []), ...(request.pins?.length ? ['pins' as const] : []), ...(hasDeliveredData(request) ? ['data' as const] : [])];
     if (onlyForNew.length) plan.onlyForNew = onlyForNew;
   }
   const asked = actions.filter((a) => a.action === 'ask');

@@ -84,6 +84,14 @@ test('update never replaces work done by hand, another type, a team copy, or one
   assert.match(plan({ records: [delivered()], graphics: [strap], repeat: 'update', request: { name: 'News', cues: [{ graphic: 'Strap', label: 'A' }], pins: [{ cue: 'A' }] } }).refused, /existing production/);
 });
 
+test('shared data is counted for a new production, and named as something an existing one cannot take', () => {
+  const request = { name: 'News', data: { a: 1 }, bindings: { Strap: { f0: 'a', f1: 'a' }, Clock: { f0: 'a' } } };
+  assert.deepEqual(plan({ show: null, request }).bound, { fields: 3, graphics: 2 });
+  const there = plan({ request });
+  assert.deepEqual(there.onlyForNew, ['data']);
+  assert.match(there.refused, /shared data comes with a new production/);
+});
+
 test('the pool\'s library links are listed once each', () => {
   assert.deepEqual(pooledGraphicIds({ graphics: [{ graphicId: 'a' }, { graphicId: 'a' }, {}, { graphicId: 'b' }] }), ['a', 'b']);
 });

@@ -1612,6 +1612,26 @@ test('save --plan says where the graphics would go and that nothing is on air, a
   assert.match(saveArgsProblem(['a'], { repeat: 'update' }), /add --production.*use --replace/);
 });
 
+test('a rundown file carries shared data to save, sends the field ids it is checked against, and a package refuses it', async (t) => {
+  const { savePackages, describeSave } = await import('../dist/commands/save.js');
+  const { readRundown, refuseSharedData, describeRundown } = await import('../dist/rundown.js');
+  const d = await productionDeployment({ plan: planOf({}, { bound: { fields: 1, graphics: 1 } }) });
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const file = path.join(path.dirname(inputs[0]), 'show.json');
+  const shared = { data: { match: { score: 0 } }, bindings: { N1: { f0: 'match.score' } } };
+  await fs.writeFile(file, JSON.stringify({ cues: [{ graphic: 'N1', label: 'Score' }], ...shared }));
+  const rundown = await readRundown(file);
+  assert.deepEqual([rundown.data, rundown.bindings], [shared.data, shared.bindings]);
+  assert.match(describeRundown(rundown), /N1 f0 follows match\.score/);
+  assert.throws(() => refuseSharedData(rundown, '--rundown show.json'), /a package cannot carry them/);
+  const outcome = await savePackages(inputs, { bench: false, plan: true, production: { name: 'Match', ...rundown } }, fakeBridge, () => undefined);
+  assert.deepEqual(d.seen.plans[0].graphics[0].fields, []);
+  assert.match(describeSave(outcome).join('\n'), /Shared data fills 1 field on 1 graphic\./);
+  await fs.writeFile(file, JSON.stringify({ cues: [], data: [1] }));
+  await assert.rejects(readRundown(file), /"data" must be an object/);
+});
+
 test('a graphic that is in the production already is never added again unasked; a repeat of the same save resumes instead', async (t) => {
   const { savePackages, describeSave } = await import('../dist/commands/save.js');
   let there = false;
