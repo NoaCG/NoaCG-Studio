@@ -338,6 +338,46 @@ export async function listTeamProductionHeads(): Promise<{ heads: TeamProduction
   return { heads: ((data ?? []) as HeadRow[]).map(toHead), error: null };
 }
 
+/** How many productions one question names: they travel in the URL, and the next read asks the rest. */
+const DELETED_ASK_MAX = 50;
+
+/**
+ * Which of these team productions are DELETED, for certain. RLS makes a deleted production and a
+ * lost membership look alike, and two reads can straddle a removal, so ONE statement answers both:
+ * the teams this account is a member of, each with whichever of the asked productions it still has.
+ * A team that is not in the answer (left, removed, deleted) proves nothing about its productions.
+ *
+ * A production the account's OWN library knows is left alone too, here or in the cloud, tombstone
+ * included. The account that moved it into the team keeps a tombstone, which a newer copy from
+ * another device can bring back to life under the same id. The tombstone's purge ends that, and the
+ * next read asks. The cloud is asked as well because this browser's copy may be evicted or behind.
+ */
+async function deletedTeamProductions(asked: readonly { id: string; team: string }[]): Promise<string[]> {
+  const owner = running;
+  if (!owner || libraryInUse() !== owner.userId || !isDurableStoreActive() || !libraryHasArrived()) return [];
+  const personal = new Set(readablePersonalShowIds() ?? []);
+  const ask = asked.filter((a) => !personal.has(a.id)).slice(0, DELETED_ASK_MAX);
+  if (ask.length === 0) return [];
+  const sb = await getSupabase();
+  if (!sb || !(await hasSession(sb))) return [];
+  const ids = ask.map((a) => a.id);
+  const [teams, own] = await Promise.all([
+    sb
+      .from('teams')
+      .select('id, team_members!inner(user_id), team_productions(id)')
+      .eq('team_members.user_id', owner.userId)
+      .in('id', [...new Set(ask.map((a) => a.team))])
+      .in('team_productions.id', ids),
+    sb.from('documents').select('id').in('id', ids),
+  ]);
+  if (teams.error || own.error || !Array.isArray(teams.data) || !Array.isArray(own.data) || running !== owner) return [];
+  const rows = teams.data as unknown as { id: string; team_productions?: { id: string }[] }[];
+  if (!rows.every((row) => Array.isArray(row.team_productions))) return [];
+  const member = new Set(rows.map((row) => row.id));
+  const kept = new Set([...rows.flatMap((row) => row.team_productions!), ...(own.data as { id: string }[])].map((r) => r.id));
+  return ask.filter((a) => member.has(a.team) && !kept.has(a.id)).map((a) => a.id);
+}
+
 async function fetchTeamProductionDocs(ids: string[]): Promise<{ rows: DocRow[]; error: string | null }> {
   const sb = await getSupabase();
   if (!sb || ids.length === 0) return { rows: [], error: null };
@@ -1100,7 +1140,7 @@ async function refreshOnce(): Promise<void> {
     members: membersAnswer.members,
     heads: shown,
   });
-  announcePresent(owner.userId, heads);
+  announcePresent(owner.userId, heads, teamsAnswer.teams);
   // A save stopped before it was sent goes on the next good read; a sent save that failed has its
   // own retry timer (scheduleRetry), which this skips.
   for (const id of dirty) if (!timers.has(id) && !inflight.has(id)) scheduleSave(id);
@@ -1124,9 +1164,11 @@ let personalAnnounced = false;
  * kept for productions it no longer has (audience/localAudience.ts, `followProductionsGone`). The
  * personal list is left out when it could be wrong: a read that may have been cut short, another
  * library loaded, the degraded storage fallback (whose copy may lack what IndexedDB holds), a
- * library not yet arrived or with no readable list, or a page open too long.
+ * library not yet arrived or with no readable list, or a page open too long. A production of one of
+ * `teams` that is no longer listed is looked up again before anything of it goes
+ * (`deletedTeamProductions`).
  */
-function announcePresent(account: string, heads: readonly TeamProductionHead[]): void {
+function announcePresent(account: string, heads: readonly TeamProductionHead[], teams: readonly Team[]): void {
   if (typeof window === 'undefined' || heads.length >= HEADS_READ_CAP || libraryInUse() !== account) return;
   const team = heads.map((h) => h.id);
   let personal: string[] | null = null;
@@ -1134,7 +1176,8 @@ function announcePresent(account: string, heads: readonly TeamProductionHead[]):
     personal = readablePersonalShowIds();
     if (personal) personalAnnounced = true;
   }
-  const present = personal ? { account, personal, team } : { account, team };
+  const teamOf = Object.fromEntries(heads.map((h) => [h.id, h.teamId]));
+  const present = { account, ...(personal ? { personal } : {}), team, teamOf, memberOf: teams.map((t) => t.id), deleted: deletedTeamProductions };
   window.dispatchEvent(new CustomEvent('spx-productions-gone', { detail: { present } }));
 }
 
