@@ -521,6 +521,14 @@ The walk then puts two copies of the board, and the board beside a Hairline, on 
 SPX 1.4.1 has the same walk, `scripts/ograf-spx-walk.mjs --spx <SPX_1_4_1_source>`
 (docs/SPX_ON_A_REAL_SERVER.md §10).
 
+The interop matrix (`e2e/fixtures/ograf-library/interop/matrix.json`) goes through the same server
+with **`scripts/ograf-server-check.mjs`**: every NoaCG export shape and every package written in
+another tool's shape is loaded, stepped to its end and past it, updated, stopped, played beside a
+second copy and cleared. Each package's `server` cell holds what the beats answered and showed, and
+a run compares with it. First recorded on 2026-12-23 against the commit the matrix pins: every NoaCG
+export plays, updates, stops and clears as it should there, except that a placed Lottie is on screen
+before play and after stop (#3960).
+
 Two things about the server that cost an hour and are written down so they do not again: the
 renderer page is **`/renderer/default/`**, not `/renderer/renderer-layer/` - its route matcher
 reads the renderer's TYPE and the only type it serves is `default` - and `clear` takes

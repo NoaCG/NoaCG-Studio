@@ -681,6 +681,34 @@ test('#3220: the vendored EBU schema files are the pinned bytes, under their lic
   }
 });
 
+/**
+ * The lines of a `server` cell that need explaining. Plain is: every call answered 200 (a refusal,
+ * for an action the graphic does not declare), nothing drawn before play and after stop, the
+ * graphic drawn and on the step it was sent to while it is on, an update showing, a second layer
+ * leaving the first alone, and clear removing the graphic. Any other line is trouble.
+ */
+function serverMismatches(server) {
+  let step = 0;
+  return server.filter((beat) => {
+    const [, label, said] = beat.match(/^([^:]+): (.*)$/) ?? [];
+    if (!label || /^(console|page error|upload)/.test(label)) return true;
+    if (label === 'undeclared action') return !(/^4\d\d /.test(said) && said.endsWith('unmoved'));
+    if (!said.startsWith('200')) return true;
+    if (label === 'load' || label === 'stop after the end') return !said.includes('blank');
+    if (label === 'stop') return said !== '200, blank, moved';
+    if (label === 'play past the end') return false;
+    if (label === 'play') return !(said.startsWith(`200, step ${step++}, drawn, `) && !said.endsWith('unmoved'));
+    if (label === 'play again') return !(said.startsWith('200, step 0, drawn, ') && !said.endsWith('unmoved'));
+    if (label.startsWith('play to step ')) return !said.startsWith(`200, step ${parseInt(label.slice(13), 10)}, drawn`);
+    if (label === 'update') return !(said.includes('drawn') && said.includes(', shows '));
+    if (label.startsWith('action ')) return !said.includes('drawn');
+    if (label === 'clear') return said !== '200, removed, blank';
+    if (label === 'second layer, load and play') return !(/^200; 200, step 0/.test(said) && said.endsWith('first unmoved') && !said.includes('does not show'));
+    if (label === 'second layer, stop and clear') return said !== '200; 200, removed, first unmoved';
+    return true;
+  });
+}
+
 test('#3220: the interop packages pass the vendored EBU schema, and every row has a named result from each outside tool', () => {
   const ajv = new Ajv2020({ allErrors: true, strict: false });
   for (const file of Object.keys(MATRIX.schema.files)) ajv.addSchema(JSON.parse(readFileSync(path.join(SCHEMA_DIR, file), 'utf8')), SCHEMA_BASE + file);
@@ -700,10 +728,14 @@ test('#3220: the interop packages pass the vendored EBU schema, and every row ha
   for (const row of rows) {
     const { devtool, server } = row;
     assert.ok(Array.isArray(devtool?.issues) && Array.isArray(devtool.said) && ['passed', 'failed'].includes(devtool.test), `${row.name}: devtool cell`);
-    assert.ok(typeof server === 'string' && server.length, `${row.name}: server cell`);
+    assert.ok(Array.isArray(server) && server.length && server.every((beat) => typeof beat === 'string'), `${row.name}: server cell`);
     // A devtool complaint is a named result: the row says what it is and why.
     const complained = devtool.test === 'failed' || devtool.issues.some((i) => i.startsWith('error')) || devtool.said.length > 0;
     const named = (row.expected ?? []).filter((e) => e.cell.startsWith('devtool'));
     assert.equal(named.length > 0, complained, `${row.name}: a devtool complaint has an expected entry, and only a complaint does`);
+    // So is a beat in ograf-server that did not go as an operator expects.
+    const wrong = serverMismatches(server);
+    const explained = (row.expected ?? []).filter((e) => e.cell.startsWith('server'));
+    assert.equal(explained.length > 0, wrong.length > 0, `${row.name}: a server mismatch has an expected entry, and only a mismatch does: ${wrong.join('; ')}`);
   }
 });
