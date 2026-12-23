@@ -49,7 +49,10 @@ export default function Dashboard({ dashboard, all, tiles, options, rundown, bac
   useEffect(() => setArranging(false), [dashboard.id]);
   // An empty dashboard has nothing to run, so it opens ready to be filled.
   const arrange = !readOnly && (arranging || dashboard.groups.every((g) => g.tiles.length === 0));
-  const groups = (next: DashboardRecord['groups']) => onChange({ ...dashboard, groups: next });
+  const groups = (next: DashboardRecord['groups']) => {
+    setArranging(true); // the first thing put on an empty dashboard does not end the arranging
+    onChange({ ...dashboard, groups: next });
+  };
   const drag = useRef<{ group: number; tile: number } | null>(null);
   const move = (from: { group: number; tile: number }, to: { group: number; tile: number }) => {
     const next = dashboard.groups.map((g) => ({ ...g, tiles: [...g.tiles] }));
@@ -217,10 +220,11 @@ function Key({ view, still, onPress, onOpen }: { view: Extract<TileView, { kind:
         data-sends-first
       >
         <span className="pd-key-name">{chip.name}</span>
-        <span className="pd-key-foot">
+        {/* A gone target's name already says what happened to it. */}
+        {!chip.gone && <span className="pd-key-foot">
           <span className="pd-key-word">{note && !action ? note : word}</span>
           {chip.live ? <span className="pd-key-air">{view.here ? 'UP' : 'ON AIR'}</span> : view.shortcut ? <kbd>{view.shortcut}</kbd> : <span className="pd-key-mark">{view.mark}</span>}
-        </span>
+        </span>}
       </button>
       {onOpen && !chip.gone && !still && (
         <button type="button" className="pd-key-open" onClick={onOpen} aria-label={`Preview and edit ${chip.name}`} title="Preview and edit" data-testid="dashboard-open">✎</button>

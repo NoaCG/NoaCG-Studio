@@ -60,9 +60,9 @@ test('one member arranges a dashboard, a teammate runs the show from it, and bot
   // Arranged by hand, with no agent.
   await owner.getByTestId('production-setup').click();
   await owner.getByTestId('setup-dashboard').click();
-  if (!(await owner.getByTestId('tile-add').first().isVisible())) await owner.getByTestId('dashboard-arrange').click();
+  // An empty dashboard opens ready to be filled, and stays so while things are added.
   await owner.getByTestId('tile-add').first().click();
-  for (const label of ['Anna', 'Ben']) await owner.getByTestId('tile-option').filter({ hasText: label }).click();
+  for (const label of ['Anna', 'Ben']) await owner.getByTestId('tile-option').filter({ hasText: label }).click({ timeout: 10_000 });
   await owner.keyboard.press('Escape');
   await owner.getByTestId('dashboard-arrange').click();
   await expect(owner.getByTestId('dashboard-key')).toHaveCount(2);
