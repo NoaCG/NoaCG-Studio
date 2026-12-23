@@ -9,8 +9,8 @@
 // known mismatch is a named result and a new one is news.
 //
 // The beats: load; every step, with an update and a second copy on another layer after the first;
-// one play past the last step; stop; a second take; every custom action and one the graphic does
-// not declare; a jump to the last step without animation; clear.
+// one play past the last step and a stop after it; a second take; every custom action and one the
+// graphic does not declare; a jump to the last step without animation; stop while on air; clear.
 //
 // A status code is not a graphic, so every beat also reads the page: `drawn` or `blank` is the
 // page's own pixels, `moved` or `unmoved` is whether the graphic's content came to rest differing
@@ -290,11 +290,12 @@ async function drive(browser, { name, files }) {
       const gone = !(await settled(1)).there;
       cell.push(`second layer, stop and clear: ${said(stopped)}; ${cleared.status}, ${gone ? 'removed' : 'still there'}, first ${change(now, await settled(0))}`);
     }
-    await beat('stop', 'stopAction');
+    await beat('stop after the end', 'stopAction');
     await beat('play again', 'playAction');
     for (const { id } of manifest.customActions ?? []) await beat(`action ${id}`, `customActions/${id}`, payloadFor(id, manifest, props));
     await beat('undeclared action', 'customActions/no-such-action', {});
     await beat(`play to step ${lastStep}, no animation`, 'playAction', { goto: lastStep, skipAnimation: true });
+    await beat('stop', 'stopAction');
     const cleared = await clear(first);
     cell.push(`clear: ${cleared.status}, ${(await settled(0)).there ? 'still there' : 'removed'}, ${await picture()}`);
     // The renderer logs its own errors for calls a graphic refuses; the beats already say those.

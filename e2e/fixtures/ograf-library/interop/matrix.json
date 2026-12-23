@@ -74,10 +74,11 @@
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -122,10 +123,11 @@
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -170,10 +172,11 @@
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -225,7 +228,7 @@
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "action clockStart: 200, step 0, drawn, running",
         "action clockStop: 200, step 0, drawn, moved",
@@ -235,6 +238,7 @@
         "action final: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -291,7 +295,7 @@
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play: 200, step 1, drawn, moved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "action select: 200, step 0, drawn, moved",
         "action lock: 200, step 0, drawn, moved",
@@ -300,6 +304,7 @@
         "action audience: 200, step 1, drawn, unmoved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 1, no animation: 200, step 1, drawn, moved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -358,10 +363,11 @@
         "play: 200, step 3, drawn, moved",
         "play: 200, step 4, drawn, moved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 4, no animation: 200, step 4, drawn, moved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -407,10 +413,11 @@
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, drawn, moved",
-        "stop: 200, drawn, unmoved",
+        "stop after the end: 200, drawn, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, drawn, moved",
         "clear: 200, removed, blank"
       ],
       "expected": [
@@ -461,10 +468,11 @@
         "second layer, load and play: 200; 200, step 0, first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -536,10 +544,11 @@
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -582,10 +591,11 @@
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     }
@@ -759,10 +769,11 @@
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, blank, moved",
-        "stop: 200, blank, unmoved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 404 \"no custom actions\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -972,10 +983,11 @@
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play: 200, step 1, drawn, moved",
         "play past the end: 400 \"no step 2\", drawn, unmoved",
-        "stop: 200, blank, moved",
+        "stop after the end: 200, blank, moved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 404 \"N/A\", drawn, unmoved",
         "play to step 1, no animation: 200, step 1, drawn, moved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -1170,10 +1182,11 @@
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play: 200, step 1, drawn, moved",
         "play past the end: 200, drawn, moved",
-        "stop: 200, drawn, unmoved",
+        "stop after the end: 200, drawn, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 404 \"N/A\", drawn, unmoved",
         "play to step 1, no animation: 200, step 1, drawn, moved",
+        "stop: 200, drawn, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -1488,10 +1501,11 @@
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play: 200, step 1, drawn, moved",
         "play past the end: 200, drawn, moved",
-        "stop: 200, drawn, unmoved",
+        "stop after the end: 200, drawn, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 404 \"N/A\", drawn, unmoved",
         "play to step 1, no animation: 200, step 1, drawn, moved",
+        "stop: 200, drawn, moved",
         "clear: 200, removed, blank"
       ]
     },
@@ -1657,10 +1671,11 @@
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
         "play past the end: 200, step 0, drawn, unmoved",
-        "stop: 200, blank, moved",
+        "stop after the end: 200, blank, moved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 404 \"N/A\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
       ]
     }

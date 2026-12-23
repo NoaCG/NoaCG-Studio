@@ -694,7 +694,8 @@ function serverMismatches(server) {
     if (!label || /^(console|page error|upload)/.test(label)) return true;
     if (label === 'undeclared action') return !(/^4\d\d /.test(said) && said.endsWith('unmoved'));
     if (!said.startsWith('200')) return true;
-    if (label === 'load' || label === 'stop') return !said.includes('blank');
+    if (label === 'load' || label === 'stop after the end') return !said.includes('blank');
+    if (label === 'stop') return said !== '200, blank, moved';
     if (label === 'play past the end') return false;
     if (label === 'play') return !(said.startsWith(`200, step ${step++}, drawn, `) && !said.endsWith('unmoved'));
     if (label === 'play again') return !(said.startsWith('200, step 0, drawn, ') && !said.endsWith('unmoved'));
