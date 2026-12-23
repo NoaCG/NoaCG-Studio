@@ -782,14 +782,19 @@ test('the audience backend interface has no method that airs anything', async ()
     'goLive',
     'joinView',
     'list',
+    // Questions and answers (audience-question-types AC-5, 0173): how many phones upvoted each
+    // question (a read), and the Upvotes switch and a phone's upvote, which reach phones only.
+    'questionUpvotes',
     // The quiz leaderboard's read (0159): approved nicknames and their points, nothing written.
     'quizPoints',
     'rounds',
+    'setUpvotes',
     'settleImported',
     'stop',
     'submit',
     'tally',
     'update',
+    'upvote',
     'vote',
     // A round's votes for the CSV (live-production-reliability P1 AC-3, 0127): a read.
     'votes',
