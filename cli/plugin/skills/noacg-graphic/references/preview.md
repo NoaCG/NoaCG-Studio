@@ -27,6 +27,22 @@ run it as an ordinary command, not as a background task. The server keeps runnin
 second run for the same folder prints the same address, so run it again whenever you need the
 address. One preview per package folder.
 
+**Several graphics of one show** go on one page: name their folders in one command, back to front
+as for `noacg save`:
+
+```
+noacg preview ./background ./scorebug ./name-strap
+```
+
+The user switches between Side by side and Layers (on top of each other, as on air) and picks the
+graphic whose controls and Tune tab the side shows. In Layers a click goes to the picked graphic.
+Your edit to one reloads only that one. `status` and `stop` take the same folders; `status --json`
+then has a `graphics` list with everything below per folder, and only the graphic the user clicked
+in has a `selected`. The same folders in another order restack the open page, and what is on air stays. The page does not
+move or reorder anything: when two graphics collide, the user tells you and you change the sources.
+For another set of graphics, stop the old page first.
+(A CLI that answers it takes one package folder is older: start a preview per graphic.)
+
 Show the page to the user:
 
 - **Your host can show a web page beside the conversation** (the Claude desktop app's browser

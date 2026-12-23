@@ -211,6 +211,14 @@ export function pressesContent(shot: PressedShots, limits = MCP_LIMITS): Result 
 /** The save arguments as this tool names them, for a refusal about one. */
 const MCP_SAVE_ARGS = { name: '"name"', production: '"production"', layer: '"layer"', replace: '"replace"', folder: '"folder"', brief: 'a brief (the terminal only)' };
 
+/** Some clients save an answer's pictures and give the model a file name for each (Antigravity 1.6
+ *  writes "[Resource offloaded to file:///...]"). The model has then seen nothing until it opens
+ *  them, so an answer with pictures says so, once and last. */
+export function openedPictures(result: Result): Result {
+  if (!result.content.some((c) => c.type === 'image')) return result;
+  return { ...result, content: [...result.content, ...text('If you were given file names instead of the pictures, open each file before you judge the graphic.')] };
+}
+
 const refuse = (s: string): Result => ({ content: text(s), isError: true });
 
 /** A string argument the verb cannot do without - the terminal's usage error, in the tool's words. */
@@ -457,7 +465,7 @@ export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
     // the message; the SDK does that itself, so nothing is caught here.
     async (input) => {
       refuseUnreadArgs(input);
-      return verbs[input.command](root ? await pathsInsideRoot(input) : input);
+      return openedPictures(await verbs[input.command](root ? await pathsInsideRoot(input) : input));
     },
   );
 
