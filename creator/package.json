@@ -5,6 +5,7 @@
   "description": "Checks that Claude Code, Codex and Antigravity can make and change a NoaCG graphic through their own signed-in programs. Phase 1 of docs/work-specs/creator/spec.md.",
   "license": "Apache-2.0",
   "type": "module",
+  "main": "app/main.mjs",
   "engines": { "node": ">=22" },
   "scripts": {
     "check": "node src/main.mjs check",
@@ -12,7 +13,7 @@
     "test": "node --test \"test/*.test.mjs\"",
     "test:programs": "node test/programs.mjs",
     "test:window": "node test/window.mjs",
-    "window": "electron app/main.mjs"
+    "window": "electron ."
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.119.2",

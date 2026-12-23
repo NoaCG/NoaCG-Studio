@@ -1,0 +1,23 @@
+diff --git a/cli/src/preview/server.ts b/cli/src/preview/server.ts
+index 68273cb7..cf7f152d 100644
+--- a/cli/src/preview/server.ts
++++ b/cli/src/preview/server.ts
+@@ -416,6 +416,9 @@ export interface PreviewOptions {
+   idleMs?: number;
+   /** Where the registry file goes (a test's own folder). */
+   stateDir?: string;
++  /** The origin of another NoaCG window that frames the graphics itself, in place of this server's
++   *  page: only it may frame them, and only it hears their clicks. */
++  embedIn?: string;
+ }
+ 
+ export interface RunningPreview {
+@@ -798,7 +801,7 @@ export async function startPreview(options: PreviewOptions): Promise<RunningPrev
+   for (const [at, dir] of dirs.entries()) {
+     graphics.push(
+       await openGraphic(dir, {
+-        pageOrigin: () => pageOrigin,
++        pageOrigin: () => options.embedIn ?? pageOrigin,
+         active: () => (lastActive = Date.now()),
+         watchedNow: () => streams.size > 0,
+         say: (change) => tell(at, change),

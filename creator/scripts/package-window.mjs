@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+// Makes a folder for Windows with the window in it: nothing to install, only to double-click.
+//   node scripts/package-window.mjs <new folder> [folder of @noacg/cli, by default ../cli]
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const target = process.argv[2] && path.resolve(process.argv[2]);
+const cli = path.resolve(process.argv[3] ?? path.join(root, '..', 'cli'));
+if (!target || fs.existsSync(target)) {
+  console.error('Usage: node scripts/package-window.mjs <new folder> [folder of @noacg/cli]');
+  process.exit(2);
+}
+const npm = (cwd, ...args) => execFileSync('npm', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], shell: process.platform === 'win32' });
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-package-'));
+
+// Electron's own installer fetches the Windows files and compares their checksum. It works in a copy,
+// so the Electron of this computer stays.
+const installer = path.join(root, 'node_modules', '.electron-for-windows');
+fs.rmSync(installer, { recursive: true, force: true });
+fs.cpSync(path.join(root, 'node_modules', 'electron'), installer, { recursive: true, filter: (name) => !/^(dist|path\.txt)$/.test(path.relative(path.join(root, 'node_modules', 'electron'), name).split(path.sep)[0]) });
+execFileSync(process.execPath, [path.join(installer, 'install.js')], { stdio: 'inherit', env: { ...process.env, ELECTRON_INSTALL_PLATFORM: 'win32', ELECTRON_INSTALL_ARCH: 'x64' } });
+fs.cpSync(path.join(installer, 'dist'), target, { recursive: true });
+fs.rmSync(installer, { recursive: true, force: true });
+fs.renameSync(path.join(target, 'electron.exe'), path.join(target, 'NoaCG Creator.exe'));
+fs.rmSync(path.join(target, 'resources', 'default_app.asar'), { force: true });
+
+const app = path.join(target, 'resources', 'app');
+for (const name of ['app', 'src', 'package.json', 'package-lock.json', 'README.md']) fs.cpSync(path.join(root, name), path.join(app, name), { recursive: true });
+const windows = ['--omit=optional', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--os=win32', '--cpu=x64'];
+npm(app, 'ci', ...windows);
+// The NoaCG tools of this repository, until the ones that the window needs are released.
+npm(cli, 'pack', '--silent', '--pack-destination', scratch);
+npm(app, 'install', '--no-save', '--no-package-lock', ...windows, path.join(scratch, fs.readdirSync(scratch)[0]));
+fs.rmSync(scratch, { recursive: true, force: true });
+// Links, which a zip for Windows cannot hold.
+fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });
+
+fs.writeFileSync(path.join(target, 'Read me first.txt'), [
+  'NoaCG Creator, a trial version',
+  '',
+  'Double-click "NoaCG Creator.exe". Windows may say that it does not know the program: choose',
+  '"More info", then "Run anyway".',
+  '',
+  'You need Claude Code, Codex or Antigravity on this computer, signed in to your own account.',
+  'Your messages use your own subscription.',
+  '',
+  'Your projects are ordinary folders in Documents, in "NoaCG Creator".',
+  '',
+  'Nothing is installed. To remove it, delete this folder and the folder "NoaCG Creator" in %APPDATA%.',
+  '',
+].join('\r\n'));
+console.log(target);

@@ -45,7 +45,11 @@ fields are the control panel that NoaCG generated, in the window's colors, so wh
 an operator gets. `npm run test:window` walks through all of it with a stand-in agent and the real NoaCG
 tools (on Linux without a screen: `xvfb-run npm run test:window`).
 
-It needs `embedIn` of `startPreview`, which is not in a released `@noacg/cli` yet.
+It needs `embedIn` of `startPreview`, which is not in `cli/` yet. Until then `scripts/preview-embed-in.patch`
+adds it, as `.github/workflows/creator.yml` shows.
+
+`node scripts/package-window.mjs <folder>` makes a folder for Windows with the window and everything it
+needs except the agents.
 
 | File | What it does |
 | --- | --- |
@@ -82,5 +86,5 @@ The agent is told about both with its next message.
 - `noacg validate` also renews the generated parts of a package, so two moments are compared by
   validated copies.
 
-`node scripts/package-windows.mjs <folder>` makes a folder for Windows that needs nothing installed
+`node scripts/package-windows.mjs <folder>` makes a folder with the agent test for Windows that needs nothing installed
 except the agents.

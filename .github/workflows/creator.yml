@@ -1,6 +1,7 @@
 # NoaCG Creator's agent test (creator/README.md): the rules and the steps against a stand-in agent,
 # then the real Claude Code and Codex programs with a pretend model. No account and no cost.
 # Windows is the system the test is made for, so both systems run everything.
+# The second job walks through Creator's window, with a stand-in agent and the real NoaCG tools.
 name: Creator agent test
 
 on:
@@ -55,5 +56,56 @@ jobs:
             ~/noacg agent test */*.html
             ~/noacg agent test */*.json
             ~/noacg agent test */*/pictures/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+  window:
+    if: ${{ github.repository == 'NoaCG/NoaCG-Studio' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: creator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # The preview of several graphics (#4033) and `embedIn` are not on main yet. Remove this step then.
+      - name: The NoaCG tools that the window needs
+        working-directory: .
+        run: |
+          git fetch --depth 1 origin 02b55e714c30c338cd4793efafef51fd8783dad6
+          git checkout FETCH_HEAD -- cli
+          git apply creator/scripts/preview-embed-in.patch
+      - name: Install
+        run: |
+          (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
+          npm ci --omit=optional --no-audit --no-fund
+          npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
+      - name: Walk through the window
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          # Electron's own protection needs this on Ubuntu.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a -s "-screen 0 1600x1000x24" node test/window.mjs "$RUNNER_TEMP/pictures"
+      - name: Walk through the window
+        if: ${{ runner.os == 'Windows' }}
+        run: node test/window.mjs "$RUNNER_TEMP/pictures"
+      - name: The folder for Windows opens
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          node scripts/package-window.mjs "$RUNNER_TEMP/NoaCG Creator"
+          node test/window-package.mjs "$RUNNER_TEMP/NoaCG Creator/NoaCG Creator.exe" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: window-${{ matrix.os }}
+          path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
           retention-days: 7
