@@ -1,8 +1,12 @@
 # orchestrator-week - the weekly owner session
 
-Shared canonical procedure - `/orchestrator-week` in Claude Code, `$orchestrator-week` in Codex,
-and the body of the `weekly-owner-session` scheduled task (`docs/ROUTINES.md`). Runs once a week on
-Tuesday morning, in a fresh session, read-only on the repository; it writes no file at all.
+Shared canonical procedure - `/orchestrator-week` in Claude Code and `$orchestrator-week` in Codex.
+Runs on demand, in a fresh session, read-only on the repository; it writes no file at all.
+
+From 2026-12-29 no scheduled task runs it. The project's Tuesday morning report carries the week's
+plan, the questions about direction, unstarted requests, feedback counts and freshness
+(`docs/ROUTINES.md`). Where the text below speaks of a weekly or scheduled run, read a run started by
+hand.
 
 **Why.** Two owner rulings, one week apart, and they fit together.
 
