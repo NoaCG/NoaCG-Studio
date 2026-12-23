@@ -531,8 +531,8 @@ with **`scripts/ograf-server-check.mjs`**: every NoaCG export shape and every pa
 another tool's shape is loaded, stepped to its end and past it, updated, stopped, played beside a
 second copy and cleared. Each package's `server` cell holds what the beats answered and showed, and
 a run compares with it. First recorded on 2026-12-23 against the commit the matrix pins: every NoaCG
-export plays, updates, stops and clears as it should there, except that a placed Lottie is on screen
-before play and after stop (#3960).
+export plays, updates, stops and clears as it should there. A placed Lottie comes and goes with its
+graphic (#3960); one placed before that change is on screen from load until clear.
 
 **`scripts/ograf-bridge-check.mjs`** has NoaCG Bridge drive the same server: list, take, update,
 next, out and All out, with the renderer's page read after each (`docs/BRIDGE.md` §3a). Give a

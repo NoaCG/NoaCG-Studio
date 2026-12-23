@@ -407,25 +407,18 @@
         "said": []
       },
       "server": [
-        "load: 200, drawn",
+        "load: 200, blank",
         "play: 200, step 0, drawn, moved",
         "update: 200, drawn, shows \"Interop Update\"",
         "second layer, load and play: 200; 200, step 0, shows \"Second Copy\", first unmoved",
         "second layer, stop and clear: 200; 200, removed, first unmoved",
-        "play past the end: 200, drawn, moved",
-        "stop after the end: 200, drawn, unmoved",
+        "play past the end: 200, blank, moved",
+        "stop after the end: 200, blank, unmoved",
         "play again: 200, step 0, drawn, moved",
         "undeclared action: 400 \"This graphic defines no custom action \"no-such-action\".\", drawn, unmoved",
         "play to step 0, no animation: 200, step 0, drawn, unmoved",
-        "stop: 200, drawn, moved",
+        "stop: 200, blank, moved",
         "clear: 200, removed, blank"
-      ],
-      "expected": [
-        {
-          "cell": "server off air",
-          "result": "the placed Lottie plays from load and stop leaves it, while the design around it comes and goes",
-          "issue": 3960
-        }
       ]
     },
     {
