@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { packagesIn } from './check.mjs';
 import { explain } from './explain.mjs';
-import { answersIn } from './form.mjs';
+import { answersIn, lacksNumber } from './form.mjs';
 import { writeWhole } from './history.mjs';
 import { madeAt, madePicture } from './pictures.mjs';
 import { noacgCall } from './policy.mjs';
@@ -195,6 +195,7 @@ export class Conversation {
   answer(id, answer) {
     const question = this.#questions.find(({ entry }) => entry.id === id);
     if (!question) return;
+    if (question.entry.type === 'asked' && answer && lacksNumber(question.request, answer)) throw new Error('This answer needs a number.');
     if (answer === 'refuse') this.#refused = true;
     if (answer !== 'until') return question.resolve(answer);
     if (!question.entry.untilDone) return;

@@ -150,6 +150,7 @@ export class Workbench {
   async #leave() {
     const open = this.#open;
     if (!open) return;
+    open.leaving = true;
     this.#stopCheck();
     await this.#line;
     await open.talk.close();
@@ -229,11 +230,32 @@ export class Workbench {
     if (!text.trim()) return;
     // What is beside the message goes with this one, also when it has to wait.
     const message = { id: randomUUID(), text: text.trim(), points, material: await this.own.take(open.project) };
-    if (this.#open !== open) return;
+    if (this.#gone(open)) return this.#keep(open, message);
     if (open.talk.state !== 'idle' || open.sending) {
       await this.#remember({ later: [...open.project.later ?? [], message] });
       return this.onChange();
     }
+    await this.#deliver(message);
+    await this.#sendLater();
+  }
+
+  /** The project was left, or is being left, in the meantime. */
+  #gone(open) { return this.#open !== open || open.leaving; }
+
+  /** A message that did not go out waits in its project. */
+  async #keep({ project }, message) {
+    project.later = [message, ...project.later ?? []];
+    await this.projects.update(project.id, { later: project.later });
+    this.onChange();
+  }
+
+  /** Sends a waiting message now, as after a stop. */
+  async sendWaiting(id) {
+    const { project, talk, sending } = this.#need();
+    if (!this.#usable(this.#agent)) throw new Error('No agent can be used yet.');
+    const message = project.later?.find((one) => one.id === id);
+    if (!message || sending || talk.state !== 'idle') return;
+    await this.#remember({ later: project.later.filter((one) => one !== message) });
     await this.#deliver(message);
     await this.#sendLater();
   }
@@ -260,7 +282,8 @@ export class Workbench {
     }
   }
 
-  async #deliver({ text, points, material }) {
+  async #deliver(message) {
+    const { text, points, material } = message;
     const open = this.#open;
     const { talk, project } = open;
     const agent = this.agents.find((one) => one.id === this.#agent);
@@ -270,8 +293,7 @@ export class Workbench {
     try {
       this.#stopCheck();
       await this.#line;
-      // The project was left in the meantime.
-      if (this.#open !== open) return;
+      if (this.#gone(open)) return await this.#keep(open, message);
       if (project.agent !== agent.id) await this.#remember({ agent: agent.id });
       await talk.send(agent, text, { points, style: project.style, unchecked: [...this.#owed], model: this.#model(), material });
       if (this.#open !== open) return;

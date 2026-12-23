@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { signIn } from '../src/connect.mjs';
-import { answersIn, contentOf, readForm } from '../src/form.mjs';
+import { answersIn, contentOf, lacksNumber, readForm } from '../src/form.mjs';
 import { plainly } from '../src/trouble.mjs';
 
 const object = (properties, required = []) => ({ type: 'object', properties, required });
@@ -21,6 +21,9 @@ test('several questions, with several choices and own words', () => {
   const answers = { question_0: { picks: [0, 1], own: ' Weather ' }, count: { own: '3' }, ready: { picks: [1] } };
   assert.deepEqual(contentOf(form, answers), { question_0: ['News', 'Sports'], question_0_custom: 'Weather', count: 3, ready: false });
   assert.deepEqual(answersIn(form, answers).map(({ answer }) => answer), ['News, Sports, Weather', '3', 'No']);
+  assert.deepEqual(contentOf(form, { count: { own: '5 seconds' } }), { count: 5 });
+  assert.deepEqual([contentOf(form, { count: { own: '1 500' } }), contentOf(form, { count: { own: '-2,5' } })], [{ count: 1500 }, { count: -2.5 }]);
+  assert.deepEqual([lacksNumber(form, { count: { own: 'many' } }), lacksNumber(form, answers), lacksNumber(form, {})], [true, false, false]);
   assert.deepEqual([contentOf(form, { count: { own: 'many' }, other: { own: 'x' } }), contentOf(form, null)], [{}, {}]);
 });
 
@@ -43,6 +46,9 @@ test('faults are told in plain words, whichever way an agent names them', () => 
   assert.equal(kind({ code: -32000, message: 'Authentication required' }), 'sign-in');
   assert.equal(kind({ message: 'x', data: { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } } } }), 'offline');
   assert.equal(kind({ message: 'API Error: 529 overloaded' }), 'busy');
+  assert.equal(kind({ message: 'HTTP 503' }), 'busy');
+  assert.equal(kind({ message: 'The agent ended', detail: 'at run (index.js:512:7)' }), null);
+  assert.equal(kind({ message: 'logo 500.png cannot be read' }), null);
   assert.deepEqual(plainly('Codex', { message: 'Something else', detail: 'why' }), { kind: null, text: 'Something else', details: 'why' });
 });
 

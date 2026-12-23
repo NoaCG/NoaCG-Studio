@@ -374,6 +374,9 @@ test('a copy of a graphic in the top folder hides nothing', () => {
   const names = () => packagesIn(project).map((dir) => path.relative(project, dir) || '.');
   fs.writeFileSync(path.join(project, 'strap.html'), 'x');
   assert.deepEqual(names(), ['strap', 'topic']);
+  // Another graphic can have a page of the same name.
+  fs.writeFileSync(path.join(project, 'strap.html'), '<title>Mine</title>');
+  assert.deepEqual(names(), ['.', 'strap', 'topic']);
   fs.renameSync(path.join(project, 'strap.html'), path.join(project, 'own.html'));
   assert.deepEqual(names(), ['.', 'strap', 'topic']);
   assert.deepEqual([graphicsWith(['topic/a.css'], names()), graphicsWith(['own.html'], names())], [['topic'], ['.']]);

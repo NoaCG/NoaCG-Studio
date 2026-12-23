@@ -120,7 +120,8 @@ export class Projects {
     }
     const others = (await this.list({ removed: true })).filter((one) => one.id !== besides);
     const known = others.find((one) => path.relative(one.folder, folder) === '');
-    const near = !known && others.find((one) => !one.removed && (holds(one.folder, folder) || holds(folder, one.folder)));
+    // One that was taken off the list comes back by this, so it is looked at like a new one.
+    const near = (!known || known.removed) && others.find((one) => !one.removed && (holds(one.folder, folder) || holds(folder, one.folder)));
     if (near) throw new Error(`This folder and the project "${near.name}" are inside one another`);
     return known;
   }

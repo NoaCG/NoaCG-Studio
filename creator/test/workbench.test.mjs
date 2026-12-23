@@ -235,6 +235,20 @@ test('a message written while the agent works goes out afterwards, unless it is 
   assert.deepEqual(said, ['Explain in about', 'Three', 'Two', 'Four']);
 });
 
+test('a message is not lost when its project is left just then, and a waiting one is sent by hand', async () => {
+  const id = await open();
+  const edit = bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  const left = bench.close();
+  await bench.send('Do not lose me').catch(() => {});
+  await Promise.all([edit, left]);
+  await bench.open(id);
+  const { later } = await bench.view();
+  assert.deepEqual(later.map(({ text }) => text), ['Do not lose me']);
+  await bench.sendWaiting(later[0].id);
+  const view = await bench.view();
+  assert.deepEqual([view.later, view.entries.findLast(({ type }) => type === 'person').text], [[], 'Do not lose me']);
+});
+
 test('a model is chosen for a project, and the agent keeps its own elsewhere', async () => {
   const id = await open();
   assert.equal((await bench.view()).models, null);

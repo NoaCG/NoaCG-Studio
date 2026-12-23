@@ -148,6 +148,7 @@ export async function start(options = {}) {
       return true;
     },
     back: (id) => bench.takeBack(String(id)),
+    sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), ['allow', 'until'].includes(answer) ? answer : 'refuse'),
     askagain: () => bench.askAgain(),
     /** The answers to a question of the agent's own, or null for none. */

@@ -11,6 +11,9 @@ export const noacg = (args, { cwd, env = agentEnv().env, timeout = 180_000, sign
   });
 });
 
+/** What a graphic calls itself on its page. */
+const named = (file) => { const page = fs.readFileSync(file, 'utf8'); return [/<title>[^<]*/i, /"?description"?\s*:\s*"[^"]*/].map((sign) => sign.exec(page)?.[0] ?? '').join('\n'); };
+
 /** Folders that hold a graphic: the highest ones with an HTML file and its style or script beside it. */
 export function packagesIn(project) {
   const found = [];
@@ -27,7 +30,7 @@ export function packagesIn(project) {
   // Only with a style or a script beside it: a folder inside a graphic can hold a page as well.
   const inside = found.slice(1).filter(({ dir }) => ['css', 'js'].some((name) => fs.existsSync(path.join(dir, name))));
   // An agent that names the whole project to a NoaCG tool can leave a copy of its one graphic there.
-  const copy = inside.some(({ pages }) => pages.some((name) => name !== 'controlpanel.html' && top.pages.includes(name)));
+  const copy = inside.some(({ dir, pages }) => pages.some((name) => name !== 'controlpanel.html' && top.pages.includes(name) && named(path.join(dir, name)) === named(path.join(project, name))));
   return [...(copy ? [] : [top]), ...inside].map(({ dir }) => dir);
 }
 

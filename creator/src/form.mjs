@@ -46,15 +46,20 @@ const each = (form, answers) => form.questions.map((question) => {
   return { question, picked: question.many ? picked : picked.slice(0, 1), own: question.own ? text(own) : '' };
 });
 
+/** The number in an answer such as "5 seconds". */
+const numberIn = (own) => { const found = /-?\d+([.,]\d+)?/.exec(own.replace(/(?<=\d)\s(?=\d{3}\b)/g, '')); return found && Number(found[0].replace(',', '.')); };
+
+/** Whether an answer has no number where the agent needs one. */
+export const lacksNumber = (form, answers) => each(form, answers).some(({ question, own }) => question.number && own && numberIn(own) === null);
+
 /** The answers as the form wants them. What was left open is left out. */
 export function contentOf(form, answers) {
   const content = {};
   for (const { question, picked, own } of each(form, answers)) {
     if (picked.length) content[question.id] = question.many ? picked.map((one) => one.value) : picked[0].value;
     if (!own) continue;
-    const number = Number(own.replace(',', '.'));
-    if (!question.number) content[question.own] = own;
-    else if (Number.isFinite(number)) content[question.own] = number;
+    const number = question.number ? numberIn(own) : own;
+    if (number !== null) content[question.own] = number;
   }
   return content;
 }

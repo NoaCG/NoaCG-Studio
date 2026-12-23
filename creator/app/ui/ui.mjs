@@ -140,7 +140,9 @@ function drawTalk() {
   let place = 0;
   for (const entry of view.entries) {
     const open = view.waiting.includes(entry.id);
-    const last = entry === view.entries.at(-1);
+    // A fault that ended a message is followed by the summary of that message.
+    const [before, end] = view.entries.slice(-2);
+    const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
     const key = JSON.stringify([entry, open, last && view.state, view.graphics.map((one) => one.title)]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
@@ -158,14 +160,14 @@ function drawTalk() {
   while (talk.children[place]) talk.children[place].remove();
   if (WORKING[view.state]) talk.append(make('div', { class: 'now' }, WORKING[view.state]));
   // What is written while the agent works. After a stop it waits until the person sends it.
-  for (const { id, text, points, material } of view.later) {
+  for (const { id, text, material } of view.later) {
     const back = async () => {
       const was = await act('back', id);
       if (was) by('message').value = [was, by('message').value].filter(Boolean).join('\n');
       return was;
     };
     talk.append(make('div', { class: 'person later' }, make('button', { title: 'Take it back', ariaLabel: 'Take it back', onclick: back }, '×'),
-      view.state === 'idle' && make('button', { onclick: async () => { if (await act('back', id)) void act('send', text, points); } }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), text));
+      view.state === 'idle' && make('button', { onclick: () => act('sendwaiting', id) }, 'Send'), material?.names.length > 0 && make('small', {}, material.names.join(', ')), text));
   }
   if (atEnd) talk.scrollTop = talk.scrollHeight;
 }
