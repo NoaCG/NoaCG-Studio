@@ -41,6 +41,12 @@ export function readGraphicSheet(rows: readonly (readonly string[])[], template:
 /** The longest cue label a delivery takes (api/_lib/me/packageShape.ts PACKAGE_LIMITS.cueLabel). */
 const DELIVERED_LABEL_MAX = 120;
 
+/** Cut to fit, never through an emoji: the database refuses half a character. */
+function shortLabel(label: string): string {
+  if (label.length <= DELIVERED_LABEL_MAX) return label;
+  return `${label.slice(0, DELIVERED_LABEL_MAX - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…`;
+}
+
 /**
  * A file's cues for a delivery (`--rundown guests.csv` on `noacg save` and `noacg pack`). A
  * delivered cue has no timing, so a file that sets one is refused rather than losing it.
@@ -53,5 +59,5 @@ export async function deliveredSheetCues(template: Parameters<typeof readGraphic
   if (sheet.cues.some((c) => c.duration !== undefined)) {
     return { ok: false, error: 'Duration can only be set in the studio. Leave that column out here, or import the file from the cue\'s menu in the rundown.' };
   }
-  return { ...sheet, cues: sheet.cues.map((c) => ({ ...c, label: c.label.length > DELIVERED_LABEL_MAX ? `${c.label.slice(0, DELIVERED_LABEL_MAX - 1).trimEnd()}…` : c.label })) };
+  return { ...sheet, cues: sheet.cues.map((c) => ({ ...c, label: shortLabel(c.label) })) };
 }

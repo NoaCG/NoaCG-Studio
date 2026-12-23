@@ -1,4 +1,4 @@
-// guards: src/control/{cueSheet,sheetCues}.ts
+// guards: src/control/cueSheet.ts, src/control/sheetCues.ts
 //
 // Cues from a spreadsheet for graphics other than quiz boards (issue #764): which fields a file can
 // fill, columns matched by title, the optional Duration, what each kind of field takes, and every
@@ -102,6 +102,8 @@ test('a delivery takes a quiz as questions and anything else by its columns, and
   const long = 'x'.repeat(130);
   const [cue] = (await deliver(strap, `Name\n${long}`)).cues;
   assert.deepEqual([cue.label.length, cue.values.f0], [120, long]);
+  const [emoji] = (await deliver(strap, `Name\n${'x'.repeat(118)}🎉🎉`)).cues;
+  assert.equal(emoji.label, `${'x'.repeat(118)}…`);
   // An empty Duration column loses nothing; a filled one would.
   assert.equal((await deliver(strap, 'Name,Duration\nAnna,')).ok, true);
   assert.match((await deliver(strap, 'Name,Duration\nAnna,8')).error, /^Duration can only be set in the studio/);
