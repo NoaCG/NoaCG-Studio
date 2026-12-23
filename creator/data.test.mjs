@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import '../scripts/lib/tsResolve.mjs';
 
-const { applyTables, importedTable, newTable, productionData, readLocal, suggestLinks } = await import('./data.ts');
+const { applyTables, importedTable, jsonTable, newTable, productionData, readJsonFile, readLocal, suggestLinks } =
+  await import('./data.ts');
 const { resolveBindings } = await import('../src/model/productionData.ts');
 const graphic = (id) => ({
   id,
@@ -133,4 +134,93 @@ test('Sheet reader validates the host, drops pasted query tokens, and refuses un
   );
   const out = productionData({ ...project, tables: [suggestLinks(first, id, [])] });
   assert.doesNotMatch(JSON.stringify(out), /sheetid12345/);
+});
+
+test('Studio tree round trip keeps selected paths, shares values and excludes all other leaves', async () => {
+  const values = { election: { district: 'Central', votes: 109, private: 'Internal only' } };
+  const file = new File([JSON.stringify(values)], 'private.json');
+  const snapshot = await readJsonFile(handleFor(file));
+  snapshot.links = project.graphics.flatMap((g) => [
+    { graphicId: g.id, field: 'f0', column: 'c0' },
+    { graphicId: g.id, field: 'f1', column: 'c1' },
+  ]);
+  const saved = JSON.parse(JSON.stringify(applyTables(project, [snapshot])));
+  const pack = productionData(saved);
+  assert.deepEqual(pack.data, { election: { district: 'Central', votes: 109 } });
+  assert.doesNotMatch(JSON.stringify(pack), /private|Internal/);
+  const updated = jsonTable('{"election":{"votes":117,"district":"West"}}', 'revised.json', saved.tables[0]);
+  assert.equal(updated.selected, snapshot.selected);
+  assert.deepEqual(productionData(saved), pack);
+  const accepted = applyTables(saved, [updated]);
+  const next = productionData(accepted);
+  assert.deepEqual(next.bindings, pack.bindings);
+  assert.deepEqual(resolveBindings(next.data, next.bindings), {
+    'Lower third': { f0: 'West', f1: '117' },
+    Scoreboard: { f0: 'West', f1: '117' },
+  });
+  assert.deepEqual(next.data, { election: { votes: 117, district: 'West' } });
+  assert.throws(() => jsonTable('{"election":{"district":"Lost"}}', file.name, updated), /Missing column/);
+  assert.throws(() => jsonTable('{"Election":{"district":"Lost","votes":5}}', file.name, updated), /Missing column/);
+  assert.throws(() => jsonTable('[{"name":"new"}]', file.name, updated), /shape/);
+  assert.deepEqual(productionData(saved), pack);
+});
+
+test('Stable keys keep a corrected row through reordering and fail closed for absent or ambiguous IDs', () => {
+  const list = (rows, previous) => jsonTable(JSON.stringify(rows), 'results.json', previous);
+  const first = { ID: 'a', Name: 'First', Score: 1 };
+  const second = { ID: 'b', Name: 'Second', Score: 2 };
+  const table = suggestLinks(list([first, second]), id, []);
+  table.keyColumn = 'c0';
+  table.selected = table.rows[1].id;
+  const before = applyTables(project, [table]);
+  const refresh = list([{ Score: 10, Name: 'Updated', ID: 'b' }, first], table);
+  assert.equal(refresh.rows[0].id, table.selected);
+  assert.equal(refresh.selected, table.selected);
+  assert.equal(refresh.rows[1].id, table.rows[0].id);
+  const after = applyTables(before, [refresh]);
+  assert.equal(after.graphics[0].template.fields[0].value, 'Updated');
+  assert.equal(after.graphics[0].template.fields[1].value, '10');
+  assert.equal(before.graphics[0].template.fields[1].value, '2');
+  assert.throws(() => list([first, { ...second, ID: ' a ' }], table), /unique/);
+  assert.throws(() => list([{ ...first, ID: '' }], table), /unique/);
+  assert.throws(() => list([{ Name: 'First', Score: 1 }], table), /ID column/);
+  const missing = list([first], table);
+  assert.equal(missing.selected, '');
+  assert.throws(() => applyTables(before, [missing]), /Choose a row/);
+  const noKey = { ...table, keyColumn: undefined };
+  assert.equal(list([second, second], noKey).selected, '');
+  assert.equal(list([first, { ...second, Score: 5 }], noKey).selected, '');
+});
+
+test('Malformed or conflicting Studio fields cannot replace the last accepted data', async () => {
+  for (const text of [
+    '{"foo.bar":1}',
+    '{"constructor":2}',
+    '{"__proto__":1}',
+    '{"foo":null}',
+    '{"noacgBoard":{"id":"x"}}',
+    '{"list":[1,2]}',
+    '{"foo":1e999}',
+    '{"a":',
+    '[{"name":1},{"other":2}]',
+    '[{"name":null}]',
+    '[]',
+  ])
+    assert.throws(() => jsonTable(text, 'invalid.json'));
+  await assert.rejects(() => readJsonFile(handleFor(new File(['x'.repeat(1_000_001)], 'big.json'))), /1 MB/);
+  const link = (text, graphicId) => ({
+    ...jsonTable(text, 'input.json'),
+    links: [{ graphicId, field: 'f0', column: 'c0' }],
+  });
+  const a = link('{"game":{"name":"Winner"}}', id.id);
+  const b = link('{"game":"Title"}', score.id);
+  const c = link('{"game":{"name":"Runner up"}}', score.id);
+  for (const tables of [
+    [a, b],
+    [b, a],
+    [a, c],
+  ]) {
+    assert.throws(() => applyTables(project, tables), /Unlink one source/);
+  }
+  assert.equal(id.template.fields[0].value, 'Rita');
 });

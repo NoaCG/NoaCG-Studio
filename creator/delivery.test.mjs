@@ -105,6 +105,10 @@ test('Creator project → Studio installation → isolated operator playout', { 
         source: { handleId: 'DO_NOT_EXPORT', name: 'DO_NOT_EXPORT', readAt: 0 },
       },
     ];
+    const { jsonTable } = await import('/creator/data.ts');
+    const studio = jsonTable('{"game":{"home":{"score":37},"private":"DO_NOT_EXPORT"}}', 'game.json');
+    studio.links = [{ graphicId: graphics[2].id, field: 'f1', column: 'c0' }];
+    tables.push(studio);
     // An ordinary manual edit must survive serialization even before the next
     // canvas repaint patches the SPX block. Leave the bound field unbaked to
     // exercise production data resolution, independent of stored field values.
@@ -201,9 +205,13 @@ test('Creator project → Studio installation → isolated operator playout', { 
   });
   expect(installed.layers).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   expect(installed.cues).toEqual(['Guest', 'Title', 'Quiz', 'Scores', 'Clock', 'Steps', 'Hold', 'Bonus']);
-  expect(installed.data).toEqual({ creator: { roster: { c0: 'Mira Koski' } } });
+  expect(installed.data).toEqual({
+    creator: { roster: { c0: 'Mira Koski' } },
+    game: { home: { score: 37 } },
+  });
   expect(installed.bindings).toEqual({
     Guest: { f0: 'creator.roster.c0' },
+    Scores: { f1: 'game.home.score' },
     Bonus: { f1: 'creator.roster.c0' },
   });
   expect(installed.sources).toBeUndefined();
@@ -256,6 +264,7 @@ test('Creator project → Studio installation → isolated operator playout', { 
   const score = program('Scores').locator('#f1');
   await expect(score).toHaveText(/^\d+$/);
   const initial = Number(await score.innerText());
+  expect(initial).toBe(37);
   await page.getByTestId('cue-action-goalA').click();
   await expect(score).toHaveText(String(initial + 1));
   await out();
