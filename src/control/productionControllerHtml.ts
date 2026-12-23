@@ -1495,21 +1495,23 @@ function applyRow(row) {
   if (map === pgmLive) noteCue(row);
   paint();
 }
-// One read at a time: a slow answer beside a second read would apply the same rows twice.
-var polling = false;
+// One read at a time: a slow answer beside a second read would apply the same rows twice. A read
+// with no answer after 5 s is given up, and an answer that still comes is not used.
+var reading = null;
 function poll() {
   // A clock send not back within its window stops counting (clockFollower).
   for (var ck in clocks) clocks[ck].settle(null);
-  if (polling) return;
-  polling = true;
+  if (reading && Date.now() - reading.at < 5000) return;
+  var read = reading = { at: Date.now() };
   fetch('/relay/log?after=' + cursor)
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
-      polling = false;
+      if (reading !== read) return;
+      reading = null;
       if (!data || !data.rows) return;
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
     })
-    .catch(function () { polling = false; });
+    .catch(function () { if (reading === read) reading = null; });
 }
 
 // ── Painting: rundown, tallies, the editor for the selected cue. ──
