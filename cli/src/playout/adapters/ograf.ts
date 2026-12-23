@@ -225,12 +225,13 @@ function manifestOf(body: unknown): Record<string, unknown> | undefined {
   return [body.graphic, body.manifest].find(isRecord);
 }
 
-/** The held instance after an accepted play: `at` is the step it should now be on by the presses, and
- *  `step` what the graphic itself said, unless a graphic with that many steps has no such step. */
-function played(held: Pick<OgrafHeld, 'graphicInstanceId' | 'graphic' | 'stepCount'>, at: number, said: number | undefined): OgrafHeld {
-  const { graphicInstanceId, graphic, stepCount } = held;
-  const step = said !== undefined && Number.isInteger(said) && said >= 0 && (stepCount <= 0 || said < stepCount) ? said : undefined;
-  return { graphicInstanceId, graphic, stepCount, at: step ?? at, ...(step !== undefined ? { step } : {}) };
+/** The held instance after an accepted play. `at` is the step it should now be on by the presses, and
+ *  `step` what the graphic itself said, unless that cannot be its step. */
+function played(held: Pick<OgrafHeld, 'graphicInstanceId' | 'graphic' | 'stepCount' | 'misnamed'>, at: number | undefined, said: number | undefined): OgrafHeld {
+  const { graphicInstanceId, graphic, stepCount, misnamed } = held;
+  const step = said !== undefined && !misnamed && Number.isInteger(said) && said >= 0 && (stepCount <= 0 || said < stepCount) ? said : undefined;
+  const on = step ?? at;
+  return { graphicInstanceId, graphic, stepCount, ...(misnamed ? { misnamed } : {}), ...(on !== undefined ? { at: on } : {}), ...(step !== undefined ? { step } : {}) };
 }
 
 function renderTargetOf(v: unknown): RenderTargetId | undefined {
@@ -344,8 +345,14 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
     const stop = (id: string) => instanceCall(api, instanceRequest({ verb: 'out', slot }, id), 'stopAction', budget);
     const after = (r: AdapterResult<unknown>): { ograf?: OgrafHeld } => {
       if (!held) return {};
-      if (r.ok) return { ograf: { graphicInstanceId: held.graphicInstanceId, graphic: held.graphic, stepCount: held.stepCount, at: held.at, stopped: true } };
-      return r.error.code === 'uncertain' ? { ograf: { ...held, unconfirmed: true } } : {};
+      const { graphicInstanceId, graphic, stepCount } = held;
+      if (r.ok) return { ograf: { graphicInstanceId, graphic, stepCount, stopped: true } };
+      return r.error.code === 'uncertain' ? { ograf: { ...held, unconfirmed: true, outSent: true } } : {};
+    };
+    /** With no instance to name there is no exit to play: the graphic itself is removed from its place. */
+    const remove = async (read: string): Promise<ActResult> => {
+      const r = await call(api, clearRequest(slot, named), budget, true);
+      return r.ok ? { ok: true, value: {}, raw: `${read}; clear ${r.status}` } : r;
     };
     const found = await instancesOn(api, slot, start(Math.min(readMs, budget.until - Date.now())));
     if (!found.ok) {
@@ -357,16 +364,15 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
         const r = await stop(held.graphicInstanceId);
         return r.ok ? { ok: true, value: after(r), raw: `target not read; ${r.raw}` } : { ...r, ...after(r) };
       }
-      if (named === undefined) return found;
-      // No instance to name, so no exit to play: the graphic is removed from its place.
-      const r = await call(api, clearRequest(slot, named), budget, true);
-      return r.ok ? { ok: true, value: {}, raw: `target not read; clear ${r.status}` } : r;
+      return named === undefined ? found : remove('target not read');
     }
     const mine = found.value.filter((l) => (held ? holdsInstance(held, l) : named !== undefined && l.graphic === named));
     if (mine.length === 0) {
       if (!held && named === undefined && found.value.length > 0) {
         return { ok: false, error: { hop: 'agent', code: 'refused', detail: 'NoaCG Bridge did not load the graphic that is there, and the request names none. Nothing was sent.' } };
       }
+      // A server that leaves out which graphic it holds is asked to remove the one named, if that is it.
+      if (!held && found.value.some((l) => l.graphic === undefined)) return remove(found.raw);
       return { ok: true, value: held ? { ograf: null } : {}, raw: `${found.raw}; nothing to stop` };
     }
     const stops = await Promise.all(mine.map((l) => stop(l.graphicInstanceId)));
@@ -465,21 +471,21 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       if (!('api' in root)) return slots.map(() => ({ error: root.error }));
       const { api } = root;
       const budget = start(readMs);
-      const read = await Promise.all(slots.map((slot) => {
+      // A renderer or a place the server does not know holds nothing. But an address that is no OGraf
+      // server's answers 404 to everything, and says nothing about any place. Asked once, at the first
+      // 404: a renderer that sleeps must not use up the time in which another is found gone.
+      let asked: Promise<AgentError | undefined> | undefined;
+      return Promise.all(slots.map(async (slot): Promise<OgrafReading> => {
         try {
-          return instancesOn(api, ografSlot(slot), budget);
+          const r = await instancesOn(api, ografSlot(slot), budget);
+          if (r.ok) return { loaded: r.value };
+          if (r.error.code !== 'not-found') return { error: r.error };
+          const problem = await (asked ??= apiProblem(api, budget));
+          return problem ? { error: problem } : { loaded: [] };
         } catch (e) {
           return usage(e);
         }
       }));
-      // A renderer or a place the server does not know holds nothing. But an address that is no OGraf
-      // server's answers 404 to everything, and says nothing about any place.
-      const problem = read.some((r) => !r.ok && r.error.code === 'not-found') ? await apiProblem(api, budget) : undefined;
-      return read.map((r): OgrafReading => {
-        if (r.ok) return { loaded: r.value };
-        if (r.error.code !== 'not-found') return { error: r.error };
-        return problem ? { error: problem } : { loaded: [] };
-      });
     },
 
     async thumbnail() {
@@ -553,17 +559,19 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
         if (!instanceId) {
           return { ok: false, ograf: null, error: { hop: 'target', code: 'uncertain', cleared: true, loaded: true, detail: `The OGraf server loaded "${action.item.name}" but named no graphic instance, so it could not be played.`, raw: answer.raw } };
         }
-        const count = manifestOf(known.body)?.stepCount;
-        const held = { graphicInstanceId: instanceId, graphic: action.item.name, stepCount: typeof count === 'number' ? count : 1 };
+        const manifest = manifestOf(known.body);
+        const count = typeof manifest?.stepCount === 'number' ? manifest.stepCount : 1;
+        const held = { graphicInstanceId: instanceId, graphic: action.item.name, stepCount: manifest ? count : -1 };
         const play = await instanceCall(api, instanceRequest(action, instanceId), 'playAction', budget);
         if (!play.ok) {
           return {
             ok: false,
-            ograf: { ...held, at: 0, unconfirmed: true },
+            ograf: { ...held, unconfirmed: true },
             error: { ...play.error, cleared: true, loaded: true, detail: `"${action.item.name}" is loaded (${instanceId}) but did not play: ${play.error.detail}` },
           };
         }
-        return { ok: true, value: { ograf: played(held, 0, play.value.step) }, raw: `${answer.raw} (${instanceId}); ${play.raw}` };
+        const { step } = play.value;
+        return { ok: true, value: { ograf: played(step ? { ...held, misnamed: true } : held, 0, step) }, raw: `${answer.raw} (${instanceId}); ${play.raw}` };
       }
 
       // The page may name the graphic it means. What this Bridge holds there is only that one's.
@@ -572,8 +580,9 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       if (action.verb === 'out') return out(api, slot, named, held, budget);
 
       // update and next go to the instance this Bridge loaded, or nowhere.
-      if (action.verb === 'next' && held && (held.stopped || held.ended)) {
-        return { ok: false, error: { hop: 'agent', code: 'refused', detail: 'This graphic is off air, and Next would put it back on. Take it again.' } };
+      if (action.verb === 'next' && held && (held.stopped || held.ended || held.outSent)) {
+        const why = held.outSent ? 'Out was sent to this graphic, and Next could put it back on air.' : 'This graphic is off air, and Next would put it back on.';
+        return { ok: false, error: { hop: 'agent', code: 'refused', detail: `${why} Take it again.` } };
       }
       const found = await instancesOn(api, slot, budget);
       if (!found.ok) {
@@ -597,13 +606,13 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       const r = await instanceCall(api, instanceRequest(action, held.graphicInstanceId), route, budget);
       if (action.verb === 'update') return r.ok ? { ok: true, value: {}, raw: `${found.raw}; ${r.raw}` } : r;
       if (!r.ok) {
-        const { step: _step, ...rest } = held;
+        const { step: _step, at: _at, ...rest } = held;
         return r.error.code === 'uncertain' ? { ...r, ograf: { ...rest, unconfirmed: true } } : r;
       }
-      const after = played(held, held.at + 1, r.value.step);
+      const after = played(held, held.at === undefined ? undefined : held.at + 1, r.value.step);
       // Past its last step a graphic takes itself off and names no step. A server that names none ever
       // looks the same, so only a press on the last step of a fixed number of steps ends it.
-      if (r.value.step === undefined && !held.unconfirmed && held.stepCount > 0 && held.at === held.stepCount - 1) after.ended = true;
+      if (after.step === undefined && held.stepCount > 0 && held.at === held.stepCount - 1) after.ended = true;
       return { ok: true, value: { ograf: after }, raw: `${found.raw}; ${r.raw}` };
     },
   };

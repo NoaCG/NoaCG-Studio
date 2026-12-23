@@ -53,14 +53,22 @@ export interface OgrafHeld {
    *  reloads, so it is always compared together with `graphic`. */
   graphicInstanceId: string;
   graphic: string;
-  /** The manifest's `stepCount`, 1 when it names none. Below 0 the graphic decides as it goes. */
+  /** The manifest's `stepCount`, 1 when it names none. Below 0 the graphic decides as it goes, or the
+   *  manifest could not be read. */
   stepCount: number;
-  /** The step it should be on: the last one it named, moved by each Next it did not name one for. */
-  at: number;
+  /** The step it should be on: the last one it named, moved by each Next it did not name one for.
+   *  Absent once a play got no clear answer, until it names a step again: a count that may be one off
+   *  would end it on the wrong press. */
+  at?: number;
   /** The step it named with its last play. */
   step?: number;
+  /** It named another step than 0 for its first, so what it names is not its step: ograf-server answers
+   *  1 for a graphic that said nothing. */
+  misnamed?: true;
   ended?: true;
   stopped?: true;
+  /** An Out was sent and got no clear answer: it may be off air, and Next would put it back on. */
+  outSent?: true;
   unconfirmed?: true;
 }
 

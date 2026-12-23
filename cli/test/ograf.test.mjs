@@ -499,7 +499,28 @@ test('out reaches the graphic when the place cannot be read, held or not', () =>
     assert.equal(server.instances.length, 1, 'only the graphic it names is removed');
     assert.equal((await act('out', { item: graphic })).ok, true);
     assert.equal(server.instances.length, 0);
+
+    // The same when the server does not say which graphic it holds.
+    server.clearFaults();
+    await take();
+    await restart();
+    server.fault('target', { status: 200, body: { graphicInstances: [{ graphicInstanceId: 'gi-1' }] } });
+    assert.equal((await act('out', { item: graphic })).ok, true);
+    assert.equal(server.instances.length, 0);
   }));
+
+test('a renderer that sleeps does not hide that another is gone', async () => {
+  const renderers = ['asleep', 'closed'].map((id) => ({ id, name: id, targets: [{ renderTarget: { layerId: '1' }, name: 'Layer 1' }] }));
+  await withBridge(async ({ server, call, take }) => {
+    const [asleep, closed] = renderers.map(({ id }) => ({ ...slot, rendererId: id }));
+    const { instance } = await take(graphic, { slot: asleep });
+    await take(graphic, { slot: closed });
+    renderers.pop();
+    server.fault('target', { hangFor: 'asleep' });
+    const { places } = await call('/state', { slots: [asleep, closed] });
+    assert.deepEqual(places.map((p) => [p.read, p.instance]), [[false, instance], [true, undefined]]);
+  }, { renderers });
+});
 
 test('a take is in the reading whether or not its place was asked for, under any spelling of the address', () =>
   withBridge(async ({ server, target, call, act, take }) => {
@@ -575,8 +596,25 @@ test('a missing or impossible step number ends nothing but the last press of a f
   // No stepCount is one step; below zero the graphic decides, and never ends by counting.
   assert.deepEqual(await walk(undefined, undefined, 1), ['unknown', 'ended']);
   assert.deepEqual(await walk(-1, undefined, 2), ['unknown', 'unknown', 'unknown']);
-  // ograf-server answers 1 for a graphic that returned nothing: a one-step graphic has no such step.
-  assert.deepEqual(await walk(1, 1, 1), ['unknown', 'unknown']);
+  // ograf-server answers 1 for a graphic that returned nothing. A first step is 0, so that is no step.
+  assert.deepEqual(await walk(1, 1, 1), ['unknown', 'ended']);
+  assert.deepEqual(await walk(3, 1, 3), ['unknown', 'unknown', 'unknown', 'ended']);
+  // A manifest that cannot be read says nothing about how many steps there are.
+  await withBridge(async ({ server, act, take }) => {
+    server.fault('graphic', { status: 200, body: {} });
+    server.fault('playAction', answer(undefined));
+    await take();
+    assert.equal((await act('next', { item: graphic })).ended, undefined);
+  });
+  // A Next with no clear answer may have acted, so nothing is counted from there.
+  await withBridge(async ({ server, act, take }) => {
+    server.fault('playAction', answer(undefined));
+    await take();
+    server.fault('playAction', 'drop');
+    await act('next', { item: graphic });
+    server.fault('playAction', answer(undefined));
+    for (let i = 0; i < 3; i++) assert.equal((await act('next', { item: graphic })).ended, undefined);
+  }, stepped(3));
 });
 
 test('a failed take says what it left: nothing changed, an empty place, or a loaded graphic', () =>
@@ -627,6 +665,8 @@ test('an out or a next with no clear answer leaves the graphic unconfirmed until
     server.fault('stopAction', 'drop');
     assert.equal((await act('out', { item: graphic })).error.code, 'uncertain');
     assert.deepEqual([(await place()).unconfirmed, (await place()).stopped], [true, undefined]);
+    // It may be off air already, and Next would put it back on.
+    assert.equal((await act('next', { item: graphic })).error.code, 'refused');
     // A graphic that refuses to stop is still on air, and nothing about it is in doubt.
     await act('clear');
     server.clearFaults();

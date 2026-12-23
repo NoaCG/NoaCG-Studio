@@ -26,7 +26,7 @@ const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
  * `fault(route, reply)` makes the next calls to one route misbehave: `route` is `load`,
  * `playAction`, `graphics`, ... (the last path segment, or `target` / `renderer` / `graphic` / `server`), and
  * `reply` is `{ status, body }` to answer with, `{ delayMs }` to answer as usual but late,
- * `'hang'` to never answer, or `'drop'` to close the connection without a word. `clearFaults()`
+ * `{ hangFor }` to never answer for that one renderer, `'hang'` to never answer, or `'drop'` to close the connection without a word. `clearFaults()`
  * puts it right.
  *
  * A graphic with a `stepCount` names no step once played past its last, as the standard has it.
@@ -204,13 +204,13 @@ export async function startFakeOgrafServer(options = {}) {
       requests.push(entry);
 
       const fault = faults.get(routeName(parts));
-      if (fault === 'hang') return;
+      if (fault === 'hang' || (fault?.hangFor && fault.hangFor === parts[1])) return;
       if (fault === 'drop') {
         req.socket.destroy();
         return;
       }
       const respond = () => {
-        const reply = fault && !fault.delayMs ? fault : answer(req.method, parts, url.searchParams, body);
+        const reply = fault && !fault.delayMs && !fault.hangFor ? fault : answer(req.method, parts, url.searchParams, body);
         res.writeHead(reply.status, reply.headers ?? { 'Content-Type': 'application/json' });
         res.end(reply.body === undefined ? '' : JSON.stringify(reply.body));
       };

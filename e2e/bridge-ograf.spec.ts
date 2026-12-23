@@ -138,14 +138,14 @@ test('take, update, next, out and All out each put exactly the standard request 
       path: `/renderers/renderer-0/target?renderTarget=${encodeURIComponent('{"layerId":"2"}')}`,
       renderTarget: { layerId: '2' },
     };
-    const step = async (action: Record<string, unknown>, wire: unknown[], raw: string, onStep?: number) => {
+    const step = async (action: Record<string, unknown>, wire: unknown[], raw: string, says: Record<string, unknown> = {}) => {
       r.fake.requests.length = 0;
       const reply = await act(page, r, action);
       // Every accepted action also says the slot's generation and the Bridge session that counted
       // it, and a take its instance (docs/CLIP_PLAYBACK_PLAN.md §6.7): bookkeeping of the Bridge's
       // own, which changes nothing that goes to the server.
       const { generation, session, instance, ...answer } = reply as Record<string, unknown>;
-      expect(answer, `${String(action.verb)} answered`).toEqual({ ok: true, v: 2, raw, ...(onStep === undefined ? {} : { step: onStep }) });
+      expect(answer, `${String(action.verb)} answered`).toEqual({ ok: true, v: 2, raw, ...says });
       expect(typeof generation).toBe('number');
       expect(typeof session).toBe('string');
       expect(typeof instance).toBe(action.verb === 'take' ? 'string' : 'undefined');
@@ -168,7 +168,7 @@ test('take, update, next, out and All out each put exactly the standard request 
         { method: 'POST', path: AT('playAction'), body: on({}), contentType: JSON_BODY },
       ],
       'load 200 Loaded OK (gi-1); playAction 200 Playing',
-      0,
+      { step: 0 },
     );
     // Each later verb first asks whether the target still holds the instance the take loaded.
     await step(
@@ -180,7 +180,8 @@ test('take, update, next, out and All out each put exactly the standard request 
       { verb: 'next', slot: SLOT, item: GRAPHIC },
       [targetRead, { method: 'POST', path: AT('playAction'), body: on({ delta: 1 }), contentType: JSON_BODY }],
       'target 200 (1 loaded); playAction 200 Playing',
-      1,
+      // The graphic has one step, so Next took it off.
+      { ended: true },
     );
     await step(
       { verb: 'out', slot: SLOT, item: GRAPHIC },

@@ -589,15 +589,17 @@ and whether it was stopped, and `/state` answers both side by side:
   server error or an address where `GET /` is a 404 too is `read: false` with an `error`, and forgets
   nothing. A reading gives up after 1.5 s.
 - `update` and `next` go to the instance the Bridge loaded or nowhere (`not-found`). `next` is refused
-  for a graphic that was stopped or has ended, since it would put it back on air. `out` stops that
+  for a graphic that was stopped or has ended, or was sent an `out` with no clear answer, since it would put it back on air. `out` stops that
   instance; when the Bridge holds none, as after a restart, it stops the graphic its `item` names. When
   the place cannot be read, `out` is sent anyway, and with no instance to name it clears that one
   graphic from the place. All three may carry `expectedInstance`, and send nothing when the Bridge holds
   another.
 - An instance id is compared together with its graphic's id: ograf-server numbers instances again from 0
   when its renderer page reloads.
-- `step` is the graphic's own `currentStep`, left out when it named none or one it cannot have. With none
-  named, only a `next` on the last step of a fixed `stepCount` is the end.
+- `step` is the graphic's own `currentStep`, left out when it named none or one it cannot have, and for
+  good when it did not name 0 for its first (ograf-server answers 1 for a graphic that said nothing).
+  With none named, only a `next` on the last step of a fixed `stepCount`, by the count of presses, is the
+  end; after a play with no clear answer nothing is counted until it names a step.
 - A failed `take` says how far it came: `cleared` once the place was emptied, and `loaded` once the
   graphic was loaded. A failed `/act` on an OGraf place carries its `generation` and `session` too.
   `next` moves the generation there, because the reading carries the step.

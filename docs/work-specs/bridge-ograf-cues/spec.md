@@ -279,5 +279,5 @@ uploading a package; several servers; another controller driving NoaCG's output 
 - Out to a renderer that is gone answers `not-found`: nothing is there, so the row is off.
 - `ograf-server` numbers its instances from 0 again when the renderer page reloads. An instance id alone
   never says a graphic is the same one.
-- `ograf-server` answers step 1 for a graphic whose `playAction` returned nothing. A step outside a fixed
-  `stepCount` therefore counts as not given.
+- `ograf-server` answers step 1 for a graphic whose `playAction` returned nothing. The steps of a graphic
+  that does not name 0 for its first therefore count as not given.
