@@ -251,6 +251,10 @@ export interface AgentError {
   setup?: 'not-vmix' | ObsSetupState;
   /** A failed vMix Load had already identified the new Browser input. */
   browserAdded?: true;
+  /** A failed OGraf Take had already cleared the place: what was on it is gone. */
+  cleared?: true;
+  /** ... and had loaded its graphic, which did not play, or did not say so. */
+  loaded?: true;
 }
 
 /** Why OBS on this computer could not be reached (docs/work-specs/bridge-obs-adapter, the setup
@@ -272,8 +276,10 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  listed only when this Bridge carries its audio reader. `osc` is `/osc`: one OSC message sent as
  *  one UDP datagram (docs/work-specs/osc-control-cues). `http` is `/http`: one HTTP request for an
  *  HTTP cue, under the OSC cue's destination rules (issue #3151). `media-copy` is `/media/copy` and
- *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'ograf-types';
+ *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder.
+ *  `ograf-cues` is what an OGraf cue needs (docs/work-specs/bridge-ograf-cues): `/graphic`, `/state`
+ *  for an OGraf server's places, and a Bridge that knows its own graphic instance on each. */
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'ograf-types' | 'ograf-cues';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -699,6 +705,59 @@ export interface StateReply {
   slots: SlotState[];
 }
 
+/** One graphic instance a place on an OGraf server holds. `graphic` is its graphic's id. */
+export interface OgrafLoaded {
+  graphicInstanceId: string;
+  graphic?: string;
+}
+
+/**
+ * What one place on an OGraf server holds (`POST /state`). The API reports what is LOADED there, not
+ * what shows: a graphic taken off can stay loaded. What this Bridge did with the instance it loaded
+ * is beside it, only while that instance is still there.
+ */
+export interface OgrafPlaceState {
+  slot: OgrafSlot;
+  /** False when the place could not be read: `error` says why, and `graphics` is absent. A server
+   *  that says it has no such renderer or place HAS answered: nothing is there. */
+  read: boolean;
+  error?: AgentError;
+  graphics?: OgrafLoaded[];
+  /** The place's action counter as of this reading. Every Take, Next, Out and Clear moves it first. */
+  generation: number;
+  /** This Bridge's own take there: its id, its graphic's id, and the cue the page named. */
+  instance?: string;
+  graphic?: string;
+  cueId?: string;
+  /** The step it is on, from 0, when the graphic said. */
+  step?: number;
+  /** Next was accepted on its last step, so it has taken itself off. */
+  ended?: true;
+  /** This Bridge's Out was accepted. */
+  stopped?: true;
+  /** It is loaded, and whether it is on air is not known: its play failed, or a play or an Out got no
+   *  clear answer. */
+  unconfirmed?: true;
+}
+
+/** `POST /state` with an OGraf `{ target, slots }`: each place asked for, and every other place where
+ *  this Bridge still holds a take on that server. */
+export interface OgrafStateReply {
+  ok: true;
+  session: string;
+  observedAt: number;
+  places: OgrafPlaceState[];
+}
+
+/** The most places one OGraf `/state` names; a page with more asks again. */
+export const MAX_OGRAF_PLACES = 50;
+
+/** `POST /graphic` with an OGraf `{ target, name }`: the graphic's own manifest, as the server sent it. */
+export interface GraphicReply {
+  ok: true;
+  manifest: Record<string, unknown>;
+}
+
 /** One renderer an OGraf server offers, with the targets it reports and the schema a render
  *  target identifier must follow. */
 export interface PlayoutRenderer {
@@ -709,6 +768,8 @@ export interface PlayoutRenderer {
   renderTargetSchema?: Record<string, unknown>;
   /** The render targets it offers, idle ones included, each with its own label. */
   targets?: { renderTarget: RenderTargetId; name: string; description?: string }[];
+  /** Whether the renderer answered for itself. One that did not has neither schema nor targets here. */
+  answered?: boolean;
 }
 
 export interface ListReply {
@@ -737,11 +798,20 @@ export interface ActReply {
   /** The action happened, and a later part of it did not: a clip on air whose Clear at the end the
    *  server refused, say. One sentence for the operator. */
   warning?: string;
+  /** OGraf: the step a Take or Next left the graphic on, when it said, and whether Next took it past
+   *  its last (`OgrafPlaceState`). */
+  step?: number;
+  ended?: true;
 }
 
 export interface ErrorReply {
   ok: false;
   error: AgentError;
+  /** A failed `/act` on an OGraf place: the place's generation after it, the Bridge process that
+   *  counted it, and the instance a Take loaded and could not play. */
+  generation?: number;
+  session?: string;
+  instance?: string;
 }
 
 /** What `POST /pair` answers after exchanging a valid one-time pairing code. */
@@ -808,7 +878,7 @@ interface BridgeRepliesByRoute {
   '/health': HealthReply;
   '/status': StatusReply;
   '/connect': ConnectReply;
-  '/state': StateReply | VmixStateReply | ObsStateReply;
+  '/state': StateReply | VmixStateReply | ObsStateReply | OgrafStateReply;
   '/act': ActReply;
   '/channels': ChannelsReply;
   '/servers': ServersReply;
@@ -817,6 +887,7 @@ interface BridgeRepliesByRoute {
   '/pair': PairReply;
   '/pair-link': PairLinkReply;
   '/list': ListReply;
+  '/graphic': GraphicReply;
   '/thumbnail': ThumbnailReply;
   '/amcp': TerminalAmcpReply;
   '/osc': OscReply;

@@ -14,7 +14,7 @@ import {
   ografApiBase,
   targetInfoRequest,
 } from '../dist/playout/adapters/ograf.js';
-import { readAction, readTarget } from '../dist/playout/server.js';
+import { createBridgeServer, readAction, readTarget } from '../dist/playout/server.js';
 import { casparcgAdapter } from '../dist/playout/adapters/casparcg.js';
 import { startFakeOgrafServer } from '../../e2e/fixtures/ograf-server/server.mjs';
 
@@ -132,9 +132,10 @@ test('take replaces the target, loads and plays; update, next and out find the i
     ]);
 
     server.requests.length = 0;
-    assert.equal((await ograf.act(target, { verb: 'update', slot, data: { f0: 'Grace' } })).ok, true);
-    assert.equal((await ograf.act(target, { verb: 'next', slot, item: graphic })).ok, true);
-    assert.equal((await ograf.act(target, { verb: 'out', slot, item: graphic })).ok, true);
+    const held = { ograf: take.value.ograf };
+    assert.equal((await ograf.act(target, { verb: 'update', slot, data: { f0: 'Grace' } }, held)).ok, true);
+    assert.equal((await ograf.act(target, { verb: 'next', slot, item: graphic }, held)).ok, true);
+    assert.equal((await ograf.act(target, { verb: 'out', slot, item: graphic }, held)).ok, true);
     assert.deepEqual(server.requests, [
       { method: 'GET', path: infoPath, renderTarget: { layerId: '1' } },
       { method: 'POST', path: at('updateAction'), body: instance({ data: { f0: 'Grace' } }), contentType: 'application/json' },
@@ -188,7 +189,7 @@ test('a lost answer to a command is uncertain and never retried; a lost answer t
 
     server.clearFaults();
     server.fault('stopAction', 'drop');
-    assert.equal((await ograf.act(target, { verb: 'out', slot })).error.code, 'uncertain');
+    assert.equal((await ograf.act(target, { verb: 'out', slot, item: graphic })).error.code, 'uncertain');
 
     server.fault('graphics', 'hang');
     assert.equal((await ograf.list(target, 'template')).error.code, 'unreachable');
@@ -196,7 +197,7 @@ test('a lost answer to a command is uncertain and never retried; a lost answer t
     // A 200 that does not say what the graphic did is not a success.
     server.clearFaults();
     server.fault('updateAction', { status: 200, body: {} });
-    assert.equal((await ograf.act(target, { verb: 'update', slot, data: {} })).error.code, 'uncertain');
+    assert.equal((await ograf.act(target, { verb: 'update', slot, data: {} }, { ograf: take.ograf })).error.code, 'uncertain');
   }));
 
 test('one verb shares one time budget across its requests, so the page never waits past it', () =>
@@ -294,14 +295,6 @@ test('silence says what to look at: the address, the path the API is under, or t
     }
   }));
 
-test('out stops whatever the render target holds, even a graphic another controller put there', () =>
-  withServer(async (server, target) => {
-    const ograf = createOgrafAdapter();
-    assert.equal((await ograf.act(target, { verb: 'take', item: { kind: 'template', name: 'house-strap' }, slot })).ok, true);
-    const out = await ograf.act(target, { verb: 'out', slot, item: graphic });
-    assert.equal(out.raw, 'target 200 (1 loaded); stopAction 200 Stopped');
-  }));
-
 test('the graphic refusing, the server refusing, and no server at all', () =>
   withServer(async (server, target) => {
     const ograf = createOgrafAdapter();
@@ -323,4 +316,344 @@ test('the graphic refusing, the server refusing, and no server at all', () =>
     assert.equal(gone.error.code, 'unreachable');
     // Nothing was sent, so a command to a server that is not there is certain: unreachable.
     assert.equal((await ograf.act(target, { verb: 'clear', slot })).error.code, 'unreachable');
+  }));
+
+// ── What the Bridge knows of its own takes (docs/work-specs/bridge-ograf-cues, AC-2) ─────────
+
+const strap = { kind: 'template', name: 'house-strap' };
+
+/** The real Bridge over the fake server: `act`, `state` and any other route, and `restart`. */
+async function withBridge(fn, options) {
+  await withServer(async (server, target) => {
+    let bridge;
+    const start = async () => {
+      bridge = createBridgeServer({ token: 't', origins: [], adapters: [casparcgAdapter, createOgrafAdapter({ timeoutMs: 400 })], version: 'test', audio: async () => null }, () => {});
+      await new Promise((resolve) => bridge.listen(0, '127.0.0.1', resolve));
+    };
+    const stop = () => new Promise((resolve) => {
+      bridge.closeAllConnections();
+      bridge.close(resolve);
+    });
+    const call = async (route, body) => {
+      const res = await fetch(`http://127.0.0.1:${bridge.address().port}${route}`, { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify({ target, ...body }) });
+      const { v: _v, ...reply } = await res.json();
+      return reply;
+    };
+    await start();
+    try {
+      await fn({
+        server,
+        target,
+        call,
+        act: (verb, extra = {}) => call('/act', { action: { verb, slot, ...extra } }),
+        take: (item = graphic, extra = {}) => call('/act', { action: { verb: 'take', slot, item, cueId: 'cue-1', ...extra } }),
+        /** One reading of the one place, without its slot. */
+        place: async (slots = [slot]) => {
+          const reply = await call('/state', { slots });
+          assert.equal(reply.places.length, 1, JSON.stringify(reply));
+          const { slot: _slot, ...place } = reply.places[0];
+          return place;
+        },
+        restart: async () => {
+          await stop();
+          await start();
+        },
+      });
+    } finally {
+      await stop();
+    }
+  }, options);
+}
+
+const stepped = (stepCount) => ({ graphics: [{ id: 'hairline-l3', name: 'Hairline', stepCount, schema: { type: 'object' } }, { id: 'house-strap', name: 'House strap' }] });
+
+test("the manifest is read from either property, and a missing graphic, a wrong address and another system's target say so", async () => {
+  for (const manifestAs of ['graphic', 'manifest']) {
+    await withBridge(async ({ server, target, call }) => {
+      assert.deepEqual(await call('/graphic', { name: 'hairline-l3' }), { ok: true, manifest: stepped(2).graphics[0] });
+      const missing = await call('/graphic', { name: 'nope' });
+      assert.equal(missing.error.code, 'not-found');
+      assert.match(missing.error.detail, /has no graphic "nope"/);
+      assert.match((await call('/graphic', { name: 'x', target: { ...target, baseUrl: `${server.url}/other` } })).error.detail, /no OGraf Server API/);
+      assert.equal((await call('/graphic', { name: ' ' })).error.code, 'usage');
+      assert.equal((await call('/graphic', { name: 'x', target: { adapter: 'casparcg', host: '127.0.0.1' } })).error.code, 'unsupported');
+      server.fault('graphic', { status: 200, body: {} });
+      assert.equal((await call('/graphic', { name: 'hairline-l3' })).error.code, 'refused');
+    }, { ...stepped(2), manifestAs });
+  }
+});
+
+test('a place reads empty, loaded by this Bridge, stopped, cleared, replaced and after a renderer reload', () =>
+  withBridge(async ({ server, target, act, take, place }) => {
+    assert.deepEqual(await place(), { read: true, graphics: [], generation: 0 });
+
+    const taken = await take();
+    assert.equal(taken.step, 0);
+    const mine = { graphicInstanceId: 'gi-1', graphic: 'hairline-l3' };
+    const own = { instance: taken.instance, graphic: 'hairline-l3', cueId: 'cue-1' };
+    assert.deepEqual(await place(), { read: true, graphics: [mine], generation: taken.generation, ...own, step: 0 });
+
+    // Taken off, it stays loaded, and the reading says which it is.
+    const out = await act('out', { item: graphic });
+    assert.equal(out.ok, true);
+    assert.deepEqual(await place(), { read: true, graphics: [mine], generation: out.generation, ...own, stopped: true });
+
+    const clear = await act('clear');
+    assert.deepEqual(await place(), { read: true, graphics: [], generation: clear.generation });
+
+    // Another controller's graphic in its place is not this Bridge's.
+    await take();
+    const other = createOgrafAdapter();
+    assert.equal((await other.act(target, { verb: 'take', item: strap, slot })).ok, true);
+    const replaced = await place();
+    assert.deepEqual(replaced.graphics, [{ graphicInstanceId: 'gi-3', graphic: 'house-strap' }]);
+    assert.equal(replaced.instance, undefined);
+
+    // A reloaded renderer page numbers its instances again: the same number with another graphic.
+    await act('clear');
+    server.reload();
+    assert.equal((await take()).ok, true);
+    server.reload();
+    assert.equal((await other.act(target, { verb: 'take', item: strap, slot })).ok, true);
+    assert.equal(server.instances[0].graphicInstanceId, 'gi-1');
+    assert.equal((await act('update', { data: { f0: 'x' } })).error.code, 'not-found');
+    assert.equal((await place()).instance, undefined);
+    assert.equal(server.requests.some((r) => r.path.endsWith('/updateAction')), false);
+  }));
+
+test('update and next go only to the instance this Bridge loaded', () =>
+  withBridge(async ({ server, target, act, take, place, restart }) => {
+    const sent = () => server.requests.filter((r) => /updateAction|playAction|stopAction/.test(r.path)).length;
+    await take();
+    server.reload();
+    let before = sent();
+    for (const [verb, extra] of [['update', { data: {} }], ['next', { item: graphic }]]) {
+      const gone = await act(verb, extra);
+      assert.equal(gone.error.code, 'not-found');
+      assert.match(gone.error.detail, /no longer on the server/);
+    }
+    // Somebody else's graphic, and this Bridge's own from before it was restarted.
+    await createOgrafAdapter().act(target, { verb: 'take', item: strap, slot });
+    before = sent();
+    assert.match((await act('update', { data: {} })).error.detail, /did not load the graphic that is there/);
+    await take();
+    await restart();
+    before = sent();
+    assert.equal((await act('next', { item: graphic })).error.code, 'not-found');
+    assert.equal((await act('update', { data: {} })).error.code, 'not-found');
+    assert.equal(sent(), before);
+    const read = await place();
+    assert.deepEqual([read.graphics.length, read.instance], [1, undefined]);
+  }));
+
+test("out stops this Bridge's instance or, after a restart, the graphic it is given, and never another", () =>
+  withBridge(async ({ server, target, act, take, restart }) => {
+    const step = () => server.instances[0].step;
+    await take();
+    await restart();
+    assert.equal((await act('out')).error.code, 'refused');
+    assert.equal((await act('out', { item: strap })).ok, true);
+    assert.equal(step(), 0, 'another graphic is left alone');
+    assert.equal((await act('out', { item: graphic })).ok, true);
+    assert.equal(step(), -1);
+
+    // Held, and replaced by another controller: that one stays on air.
+    await take();
+    await createOgrafAdapter().act(target, { verb: 'take', item: strap, slot });
+    assert.match((await act('out', { item: graphic })).raw, /nothing to stop/);
+    assert.equal(step(), 0);
+  }));
+
+test('out reaches the graphic when the place cannot be read, held or not', () =>
+  withBridge(async ({ server, act, take, restart }) => {
+    await take();
+    server.fault('target', { status: 500, body: {} });
+    assert.equal((await act('out', { item: graphic })).ok, true);
+    assert.equal(server.instances[0].step, -1);
+    assert.equal((await act('update', { data: {} })).error.code, 'refused', 'an update waits for an answer');
+
+    server.clearFaults();
+    await take();
+    await restart();
+    server.fault('target', { status: 500, body: {} });
+    assert.equal((await act('out', { item: strap })).ok, true);
+    assert.equal(server.instances.length, 1, 'only the graphic it names is removed');
+    assert.equal((await act('out', { item: graphic })).ok, true);
+    assert.equal(server.instances.length, 0);
+  }));
+
+test('a take is in the reading whether or not its place was asked for, under any spelling of the address', () =>
+  withBridge(async ({ server, target, call, act, take }) => {
+    const { instance } = await take();
+    const elsewhere = { ...slot, renderTarget: { layerId: '2' } };
+    const { places } = await call('/state', { slots: [elsewhere, elsewhere], target: { ...target, baseUrl: `${server.url}/ograf/v1/` } });
+    assert.deepEqual(places.map((p) => [p.slot, p.instance]), [[elsewhere, undefined], [slot, instance]]);
+    assert.equal((await call('/state', { slots: [] })).places.length, 1);
+    await act('clear');
+    assert.deepEqual((await call('/state', { slots: [] })).places, []);
+    assert.equal((await call('/state', { slots: Array(51).fill(slot) })).error.code, 'usage');
+    assert.equal((await call('/state', { slots: [{ adapter: 'casparcg', channel: 1, layer: 1 }] })).error.code, 'usage');
+    assert.equal((await call('/state', {})).error.code, 'usage');
+  }));
+
+test('a renderer that is gone is an answer; silence, a server error and a wrong address are not', () =>
+  withBridge(async ({ server, target, call, take, place }) => {
+    const { instance } = await take();
+    server.fault('target', 'hang');
+    const silent = await place();
+    assert.deepEqual([silent.read, silent.graphics, silent.error.code, silent.instance], [false, undefined, 'unreachable', instance]);
+    server.fault('target', { status: 500, body: {} });
+    assert.deepEqual([(await place()).read, (await place()).instance], [false, instance]);
+    // Everything is a 404 at an address that is not the API's, the server itself included.
+    const wrong = await call('/state', { slots: [slot], target: { ...target, baseUrl: `${server.url}/other` } });
+    assert.equal(wrong.places[0].read, false);
+    assert.match(wrong.places[0].error.detail, /no OGraf Server API/);
+    server.clearFaults();
+    assert.equal((await place()).instance, instance);
+
+    // One place that is gone leaves the others as they are.
+    const gone = { ...slot, rendererId: 'closed' };
+    const { places } = await call('/state', { slots: [gone, slot] });
+    assert.deepEqual(places.map((p) => [p.read, p.graphics.length, p.instance]), [[true, 0, undefined], [true, 1, instance]]);
+    server.fault('target', { status: 404, body: { error: 'Renderer not found' } });
+    assert.deepEqual([(await place()).read, (await place()).instance], [true, undefined]);
+  }));
+
+test('a stepped graphic says its step, ends past the last one, and next never puts it back on air', () =>
+  withBridge(async ({ server, act, take, place }) => {
+    assert.equal((await take()).step, 0);
+    const second = await act('next', { item: graphic });
+    assert.deepEqual([second.step, second.ended], [1, undefined]);
+    assert.deepEqual([(await place()).step, (await place()).generation], [1, second.generation]);
+    const past = await act('next', { item: graphic });
+    assert.deepEqual([past.ok, past.step, past.ended], [true, undefined, true]);
+    assert.equal((await place()).ended, true);
+    const plays = () => server.requests.filter((r) => r.path.endsWith('/playAction')).length;
+    const before = plays();
+    assert.equal((await act('next', { item: graphic })).error.code, 'refused');
+    await take();
+    await act('out', { item: graphic });
+    assert.equal((await act('next', { item: graphic })).error.code, 'refused');
+    assert.equal(plays(), before + 1, 'only the take played');
+  }, stepped(2)));
+
+test('a missing or impossible step number ends nothing but the last press of a fixed count', async () => {
+  const answer = (currentStep) => ({ status: 200, body: { graphicInstanceId: 'gi-1', statusCode: 200, ...(currentStep === undefined ? {} : { currentStep }) } });
+  /** What a take and then each next say, on a server that always names this step. */
+  const walk = async (stepCount, currentStep, presses) => {
+    const said = [];
+    await withBridge(async ({ server, act, take }) => {
+      server.fault('playAction', answer(currentStep));
+      for (let i = 0; i <= presses; i++) {
+        const r = i ? await act('next', { item: graphic }) : await take();
+        said.push(r.ended ? 'ended' : r.step ?? 'unknown');
+      }
+    }, stepped(stepCount));
+    return said;
+  };
+  assert.deepEqual(await walk(3, undefined, 3), ['unknown', 'unknown', 'unknown', 'ended']);
+  assert.deepEqual(await walk(3, null, 1), ['unknown', 'unknown']);
+  // No stepCount is one step; below zero the graphic decides, and never ends by counting.
+  assert.deepEqual(await walk(undefined, undefined, 1), ['unknown', 'ended']);
+  assert.deepEqual(await walk(-1, undefined, 2), ['unknown', 'unknown', 'unknown']);
+  // ograf-server answers 1 for a graphic that returned nothing: a one-step graphic has no such step.
+  assert.deepEqual(await walk(1, 1, 1), ['unknown', 'unknown']);
+});
+
+test('a failed take says what it left: nothing changed, an empty place, or a loaded graphic', () =>
+  withBridge(async ({ server, act, take, place }) => {
+    const first = await take();
+    const left = ({ error }) => [error.code, error.cleared, error.loaded];
+
+    // Refused before the clear, or at it: the graphic on air is still this Bridge's.
+    const missing = await take({ kind: 'template', name: 'nope' });
+    assert.deepEqual(left(missing), ['not-found', undefined, undefined]);
+    assert.ok(missing.generation > first.generation && missing.session, 'a failed press says its generation');
+    server.fault('clear', { status: 500, body: {} });
+    assert.deepEqual(left(await take(strap)), ['refused', undefined, undefined]);
+    server.fault('clear', 'drop');
+    assert.deepEqual(left(await take(strap)), ['uncertain', undefined, undefined]);
+    assert.equal((await place()).instance, first.instance);
+
+    // Failed at the load: the place is empty.
+    server.clearFaults();
+    server.fault('load', { status: 550, body: { title: 'GraphicError' } });
+    assert.deepEqual(left(await take(strap)), ['refused', true, undefined]);
+    assert.deepEqual([(await place()).graphics, (await place()).instance], [[], undefined]);
+
+    // Loaded, and not known to be on air: the reading says so, and out still reaches it.
+    server.clearFaults();
+    for (const [fault, code] of [[{ status: 550, body: {} }, 'refused'], ['drop', 'uncertain']]) {
+      server.fault('playAction', fault);
+      const unplayed = await take(strap);
+      assert.deepEqual(left(unplayed), [code, true, true]);
+      const read = await place();
+      assert.deepEqual([read.instance, read.graphic, read.unconfirmed], [unplayed.instance, 'house-strap', true]);
+    }
+    server.clearFaults();
+    assert.equal((await act('out', { item: strap })).ok, true);
+    const off = await place();
+    assert.deepEqual([off.stopped, off.unconfirmed], [true, undefined]);
+  }));
+
+test('an out or a next with no clear answer leaves the graphic unconfirmed until one is accepted', () =>
+  withBridge(async ({ server, act, take, place }) => {
+    await take();
+    server.fault('playAction', 'drop');
+    assert.equal((await act('next', { item: graphic })).error.code, 'uncertain');
+    assert.deepEqual([(await place()).unconfirmed, (await place()).step], [true, undefined]);
+    server.clearFaults();
+    assert.equal((await act('next', { item: graphic })).step, 1);
+    assert.equal((await place()).unconfirmed, undefined);
+    server.fault('stopAction', 'drop');
+    assert.equal((await act('out', { item: graphic })).error.code, 'uncertain');
+    assert.deepEqual([(await place()).unconfirmed, (await place()).stopped], [true, undefined]);
+    // A graphic that refuses to stop is still on air, and nothing about it is in doubt.
+    await act('clear');
+    server.clearFaults();
+    await take();
+    server.fault('stopAction', { status: 550, body: {} });
+    assert.equal((await act('out', { item: graphic })).error.code, 'refused');
+    assert.equal((await place()).unconfirmed, undefined);
+  }, stepped(5)));
+
+test('a place is the same whatever order its keys come in', async () => {
+  const place = (renderTarget) => ({ ...slot, renderTarget });
+  await withBridge(async ({ call, act, take }) => {
+    const { instance } = await take(graphic, { slot: place({ bank: 1, layer: 2 }) });
+    const { places } = await call('/state', { slots: [place({ layer: 2, bank: 1 })] });
+    assert.deepEqual(places.map((p) => p.instance), [instance]);
+    assert.equal((await act('update', { slot: place({ layer: 2, bank: 1 }), data: { f0: 'B' } })).ok, true);
+    // A number and a text are two different places.
+    const other = await call('/state', { slots: [place({ layer: '2', bank: 1 })] });
+    assert.deepEqual(other.places.map((p) => p.instance), [undefined, instance]);
+  }, { renderers: [{ id: 'renderer-0', name: 'A', targets: [{ renderTarget: { bank: 1, layer: 2 }, name: 'Bank 1' }] }] });
+});
+
+test('a reading that began before a press never overrules it, and presses on one place wait their turn', () =>
+  withBridge(async ({ server, act, take, place }) => {
+    server.fault('target', { delayMs: 150 });
+    const early = place();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const taken = await take();
+    // What the early reading finds: nothing there.
+    server.reload();
+    const late = await early;
+    assert.deepEqual([late.graphics, late.instance], [[], undefined]);
+    assert.ok(late.generation < taken.generation);
+    server.fault('target', { status: 500, body: {} });
+    assert.equal((await place()).instance, taken.instance, 'the early reading forgot nothing');
+    server.clearFaults();
+
+    server.fault('load', { delayMs: 100 });
+    const [retake, clear] = await Promise.all([take(), new Promise((resolve) => setTimeout(resolve, 20)).then(() => act('clear'))]);
+    assert.deepEqual([retake.ok, clear.ok, server.instances.length], [true, true, 0]);
+  }));
+
+test('a renderer in the list says whether it answered', () =>
+  withBridge(async ({ server, call }) => {
+    assert.equal((await call('/list', { kind: 'template' })).renderers[0].answered, true);
+    server.fault('renderer', { status: 500, body: {} });
+    const [silent] = (await call('/list', { kind: 'template' })).renderers;
+    assert.deepEqual([silent.id, silent.answered, silent.targets], ['renderer-0', false, undefined]);
   }));

@@ -478,11 +478,11 @@ test('presence answers any origin without a token and says nothing about the stu
   }, { audio: async () => null });
 });
 
-test('presence lists ograf-types only when the Bridge has the OGraf adapter', async () => {
+test('presence lists the OGraf features only when the Bridge has the OGraf adapter', async () => {
   for (const [adapters, listed] of [[[createOgrafAdapter()], true], [[casparcgAdapter], false]]) {
     await withBridge(async (base) => {
       const { features } = await (await fetch(`${base}/health`)).json();
-      assert.equal(features.includes('ograf-types'), listed);
+      assert.deepEqual(['ograf-types', 'ograf-cues'].map((f) => features.includes(f)), [listed, listed]);
     }, { audio: async () => null, adapters });
   }
 });

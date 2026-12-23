@@ -6,7 +6,8 @@
 //
 //   GENERATION  a counter that every Take, Out, Clear, Pause, Resume, new sequence and changed
 //               ending on the slot moves BEFORE its command is sent, reported on the action's
-//               reply and on every reading - not Update or Next, which change nothing the clock shows. The page
+//               reply and on every reading - not Update or Next, which change nothing the clock shows,
+//               except Next on an OGraf place, whose reading carries the step. The page
 //               ignores a reading older than the last action it saw accepted, so an answer that was
 //               on its way before a Take can never overrule the Take (plan §18, case 14). The
 //               sequence runner's own work carries the generation it was planned under and is
@@ -14,7 +15,8 @@
 //   INSTANCE    what this Bridge last started on the slot: an id, the item, and the cue the page
 //               named. A reading carries it only while the slot still plays that item and nobody
 //               restarted it, so the page can tell its own clip from another client's, and match a
-//               clip to its cue again after a reload. In a sequence it follows the entry on air.
+//               clip to its cue again after a reload. In a sequence it follows the entry on air. On an
+//               OGraf place it holds the server's own graphic instance, its step and whether it was stopped.
 //   FOLLOWER    what this Bridge queued behind the clip with AUTO that has not aired yet: an Out
 //               then clears the layer rather than stopping it, and a refused Take disarms it.
 //   SEQUENCE    the files still to play after the one on air, and whether the first plays again after
@@ -27,9 +29,10 @@
 // server already had queued plays by the server's own rule.
 
 import { randomBytes } from 'node:crypto';
-import type { ActResult } from './adapters/casparcg.js';
+import type { ActResult, OgrafReading } from './adapters/casparcg.js';
 import type { ObsSourceReading } from './adapters/obs.js';
-import type { ItemRef, ObsSlot, ObsSlotState, ObsTarget, PlayoutAction, SequenceEntry, Slot, SlotState, Target } from './protocol.js';
+import { ografApiBase } from './adapters/ograf.js';
+import type { ItemRef, ObsSlot, ObsSlotState, ObsTarget, OgrafLoaded, OgrafPlaceState, OgrafSlot, OgrafTarget, PlayoutAction, SequenceEntry, Slot, SlotState, Target } from './protocol.js';
 
 /** One INFO layer as the adapter read it, before the Bridge adds what only it knows. `starting` is
  *  the Bridge's own: a clip PLAYed from part way in that has not reached its segment yet, behind
@@ -39,6 +42,32 @@ export type SlotReading = Omit<SlotState, 'instance' | 'cueId' | 'generation' | 
 /** One file the runner plays on a slot. A take that owes its Clear at the end is a run of one
  *  entry with no list facts; a sequence's entries carry them. */
 export type RunEntry = Omit<SequenceEntry, 'media'> & { media?: SequenceEntry['media'] };
+
+/**
+ * The graphic instance this Bridge loaded on an OGraf place, and what became of it. The server says
+ * only what is loaded, so what was played, stepped and stopped is known here or nowhere
+ * (docs/work-specs/bridge-ograf-cues, "On air").
+ */
+export interface OgrafHeld {
+  /** The server's id for it. A renderer may number its instances again from the start when its page
+   *  reloads, so it is always compared together with `graphic`. */
+  graphicInstanceId: string;
+  graphic: string;
+  /** The manifest's `stepCount`, 1 when it names none. Below 0 the graphic decides as it goes. */
+  stepCount: number;
+  /** The step it should be on: the last one it named, moved by each Next it did not name one for. */
+  at: number;
+  /** The step it named with its last play. */
+  step?: number;
+  ended?: true;
+  stopped?: true;
+  unconfirmed?: true;
+}
+
+/** Whether one of a place's instances is the one held. */
+export function holdsInstance(held: OgrafHeld, loaded: OgrafLoaded): boolean {
+  return loaded.graphicInstanceId === held.graphicInstanceId && (loaded.graphic === undefined || loaded.graphic === held.graphic);
+}
 
 interface Instance {
   id: string;
@@ -51,6 +80,8 @@ interface Instance {
   /** OBS: the page the source showed with this take. A url take's is its URL; a template take's is
    *  the first page a reading shows it with after the take. */
   page?: string;
+  /** OGraf: the server's own instance, and its steps. */
+  ograf?: OgrafHeld;
 }
 
 /** What waits behind the clip on the slot, queued by this Bridge with AUTO. `EMPTY` is a Clear at
@@ -128,14 +159,17 @@ export const PENDING_MS = 30_000;
 function targetKey(target: Target): string {
   if (target.adapter === 'vmix') return `vmix ${target.port ?? ''}`;
   if (target.adapter === 'obs') return `obs ${target.port ?? 'config'}`;
-  return target.adapter === 'ograf' ? `ograf ${target.baseUrl}` : `casparcg ${target.host}:${target.port}`;
+  return target.adapter === 'ograf' ? `ograf ${ografApiBase(target.baseUrl)}` : `casparcg ${target.host}:${target.port}`;
 }
 
-function slotKey(slot: Slot): string {
+/** One slot's identity on its target, for the memory's keys. */
+export function slotKey(slot: Slot): string {
   if (slot.adapter === 'vmix') return 'player' in slot ? 'player ' + slot.player : 'overlay ' + slot.overlay;
   // OBS names hold any characters, spaces included: kept apart by JSON, never by a separator.
   if (slot.adapter === 'obs') return `obs ${JSON.stringify([slot.scene, slot.source])}`;
-  return slot.adapter === 'ograf' ? `${slot.rendererId} ${JSON.stringify(slot.renderTarget)}` : `${slot.channel}-${slot.layer}`;
+  // A render target is the same place whatever order its keys arrive in: a database may reorder them.
+  if (slot.adapter === 'ograf') return JSON.stringify([slot.rendererId, Object.entries(slot.renderTarget).sort(([a], [b]) => (a < b ? -1 : 1))]);
+  return `${slot.channel}-${slot.layer}`;
 }
 
 /**
@@ -177,8 +211,9 @@ function owned(m: SlotMemory): Pick<SlotState, 'instance' | 'cueId' | 'sequence'
   };
 }
 
-/** Each OBS slot's generation, and the one a reading reports, when a scene reading began. */
-export type ObsBefore = Map<string, { generation: number; reading: number }>;
+/** Each slot's generation, and the one a reading reports, when a reading of several slots began: by
+ *  source for an OBS scene, by `slotKey` for OGraf places. */
+export type ReadingBefore = Map<string, { generation: number; reading: number }>;
 
 export class SlotMemoryBank {
   /** This process. An instance id starts with it, so a page can tell a restart from a takeover. */
@@ -290,6 +325,7 @@ export class SlotMemoryBank {
    * instance id.
    */
   acted(target: Target, slot: Slot, action: PlayoutAction, r: ActResult): string | undefined {
+    if (slot.adapter === 'ograf') return this.actedOgraf(target, slot, action, r);
     let instance: string | undefined;
     if (r.ok && (action.verb === 'out' || action.verb === 'clear')) this.ended(target, slot);
     if (r.ok && action.verb === 'take') {
@@ -326,6 +362,27 @@ export class SlotMemoryBank {
       if (action.verb === 'sequence') this.mayStart(target, slot, action.entries[0].item, action.entries[0].cueId);
     }
     return instance;
+  }
+
+  /** An OGraf action's answer. The adapter says what the place now holds, even after a failure: a
+   *  Take that could not play leaves a loaded graphic that Out must still reach. Returns the instance
+   *  id of what a Take loaded. */
+  private actedOgraf(target: Target, slot: Slot, action: PlayoutAction, r: ActResult): string | undefined {
+    const held = r.ok ? r.value.ograf : r.ograf;
+    if (held === undefined) return undefined;
+    if (held === null) {
+      this.ended(target, slot);
+      return undefined;
+    }
+    const id = action.verb === 'take' ? this.started(target, slot, action.item, action.cueId) : undefined;
+    const inst = this.memory(target, slot).instance;
+    if (inst) inst.ograf = held;
+    return id;
+  }
+
+  /** The graphic instance this Bridge holds on an OGraf place. */
+  ografHeld(target: Target, slot: Slot): OgrafHeld | undefined {
+    return this.memory(target, slot).instance?.ograf;
   }
 
   /** Whether the slot still plays the item this Bridge last started there, as far as its readings
@@ -484,8 +541,8 @@ export class SlotMemoryBank {
    * and an action can be sent, answered and settled between them, so whether the reading is from
    * before an action is told by this, not by what is in flight when it comes back.
    */
-  obsBefore(target: ObsTarget, scene: string): ObsBefore {
-    const out: ObsBefore = new Map();
+  obsBefore(target: ObsTarget, scene: string): ReadingBefore {
+    const out: ReadingBefore = new Map();
     for (const m of this.obsSlots(target, scene)) out.set((m.slot as ObsSlot).source, { generation: m.generation, reading: this.readingGeneration(m) });
     return out;
   }
@@ -505,7 +562,7 @@ export class SlotMemoryBank {
    * no longer lists (removed or renamed in OBS) is reported hidden while its take or an action on it
    * is still to be settled, so the page receives its generation, and not after.
    */
-  annotateObs(target: ObsTarget, scene: string, readings: ObsSourceReading[], before: ObsBefore): ObsSlotState[] {
+  annotateObs(target: ObsTarget, scene: string, readings: ObsSourceReading[], before: ReadingBefore): ObsSlotState[] {
     const seen = new Set<string>();
     const out: ObsSlotState[] = [];
     const judge = (m: SlotMemory | undefined, r: ObsSourceReading) => {
@@ -534,5 +591,57 @@ export class SlotMemoryBank {
       if (!seen.has(source) && (m.instance || m.inFlight || before.get(source)?.generation !== m.generation)) judge(m, { source, shown: false, producer: 'empty', page: '' });
     }
     return out;
+  }
+
+  /** The places a reading of an OGraf server covers: each one asked for once, then every other where
+   *  this Bridge still holds a take, so a deleted cue or a reloaded page loses none. */
+  ografPlaces(target: OgrafTarget, asked: OgrafSlot[]): OgrafSlot[] {
+    const places = new Map(asked.map((slot) => [slotKey(slot), slot]));
+    const key = targetKey(target);
+    for (const m of this.slots.values()) {
+      if (m.slot.adapter === 'ograf' && m.instance?.ograf && targetKey(m.target) === key && !places.has(slotKey(m.slot))) places.set(slotKey(m.slot), m.slot);
+    }
+    return [...places.values()];
+  }
+
+  /** Before OGraf places are read: each one's generation now, as `obsBefore` does for a scene. */
+  ografBefore(target: OgrafTarget, slots: OgrafSlot[]): ReadingBefore {
+    return new Map(slots.map((slot) => {
+      const m = this.slots.get(`${targetKey(target)} ${slotKey(slot)}`);
+      return [slotKey(slot), { generation: m?.generation ?? 0, reading: m ? this.readingGeneration(m) : 0 }];
+    }));
+  }
+
+  /**
+   * OGraf places as read, with what only this Bridge knows added. The take is forgotten once a
+   * reading shows its instance gone; a place that could not be read says nothing about it, and
+   * neither does a reading from before an action (`before`, from `ografBefore`).
+   */
+  annotateOgraf(target: OgrafTarget, slots: OgrafSlot[], readings: OgrafReading[], before: ReadingBefore): OgrafPlaceState[] {
+    return slots.map((slot, i) => {
+      const reading = readings[i];
+      const then = before.get(slotKey(slot)) ?? { generation: 0, reading: 0 };
+      const m = this.slots.get(`${targetKey(target)} ${slotKey(slot)}`);
+      const stale = !!m && (m.generation !== then.generation || then.reading !== then.generation || m.inFlight > 0);
+      const held = m?.instance?.ograf;
+      const gone = !!held && 'loaded' in reading && !reading.loaded.some((l) => holdsInstance(held, l));
+      if (m && gone && !stale) forget(m);
+      return {
+        slot,
+        ...('loaded' in reading ? { read: true, graphics: reading.loaded } : { read: false, error: reading.error }),
+        generation: then.reading,
+        ...(m?.instance && held && !gone
+          ? {
+              instance: m.instance.id,
+              graphic: held.graphic,
+              ...(m.instance.cueId ? { cueId: m.instance.cueId } : {}),
+              ...(held.step !== undefined ? { step: held.step } : {}),
+              ...(held.ended ? { ended: true as const } : {}),
+              ...(held.stopped ? { stopped: true as const } : {}),
+              ...(held.unconfirmed ? { unconfirmed: true as const } : {}),
+            }
+          : {}),
+      };
+    });
   }
 }

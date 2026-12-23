@@ -20,7 +20,7 @@ import {
 } from '../amcp.js';
 import { parseInfo, parseInitialPath, type InfoLayer } from '../info.js';
 import { pictureCanvas, pictureFilter, pictureUrl } from '../picture.js';
-import { playsItem, type Follower, type SlotReading } from '../slots.js';
+import { playsItem, type Follower, type OgrafHeld, type SlotReading } from '../slots.js';
 import type { ObsSceneReading } from './obs.js';
 import type {
   AgentError,
@@ -30,6 +30,8 @@ import type {
   ItemRef,
   ListItem,
   MediaPlayback,
+  OgrafLoaded,
+  OgrafSlot,
   PlayoutAction,
   PlayoutRenderer,
   PlayoutVerb,
@@ -51,6 +53,8 @@ export type AdapterResult<T> = { ok: true; value: T; raw: string } | { ok: false
 export interface ActContext {
   /** What this Bridge queued behind the clip with AUTO that has not aired yet. */
   follower?: Follower;
+  /** The graphic instance this Bridge loaded on an OGraf place and still holds there. */
+  ograf?: OgrafHeld;
   /** The actual loopback HTTP listener port for a new vMix Browser address. */
   vmixBridgePort?: number;
   /** The HTTP arrival time, before a vMix action waits for its slot and TCP port. */
@@ -66,10 +70,17 @@ export interface ActDone {
   /** What should follow the clip was held back, for the runner to queue once the clip is running
    *  (`startsPartWay`): a take's Clear at the end, or a sequence's second file. */
   held?: true;
+  /** OGraf: the instance this Bridge now holds on the place, `null` for none, absent when the action
+   *  changed nothing about it. */
+  ograf?: OgrafHeld | null;
 }
 
-/** An action's result. A refused take can still have disarmed the slot's follower. */
-export type ActResult = { ok: true; value: ActDone; raw: string } | { ok: false; error: AgentError; follower?: null };
+/** An action's result. A refused take can still have disarmed the slot's follower, and a failed OGraf
+ *  action can still have changed what the place holds. */
+export type ActResult = { ok: true; value: ActDone; raw: string } | { ok: false; error: AgentError; follower?: null; ograf?: OgrafHeld | null };
+
+/** What a place on an OGraf server holds, or why it could not be read. */
+export type OgrafReading = { loaded: OgrafLoaded[] } | { error: AgentError };
 
 /** What the sequence runner queues behind the entry on air: the next entry (`last` when nothing
  *  follows it, so its own Loop applies), or the last entry's own Clear with the fade it ends on. */
@@ -87,6 +98,10 @@ export interface PlayoutAdapter<T extends Target = Target> {
   list(target: T, kind: ItemKind, path?: string): Promise<AdapterResult<ListItem[]>>;
   /** Where the library can play, for a target that has renderers of its own (OGraf). */
   renderers?(target: T): Promise<AdapterResult<PlayoutRenderer[]>>;
+  /** One graphic's own definition, for a target whose graphics have one (OGraf's manifest). */
+  graphic?(target: T, name: string): Promise<AdapterResult<Record<string, unknown>>>;
+  /** What each place holds, in the order asked, for a target read place by place (OGraf's `/state`). */
+  places?(target: T, slots: OgrafSlot[]): Promise<OgrafReading[]>;
   thumbnail(target: T, name: string): Promise<AdapterResult<{ png: string }>>;
   act(target: T, action: PlayoutAction, context?: ActContext): Promise<ActResult>;
   /** The channels the server has, for a target that can say (`/channels`). */

@@ -6,11 +6,12 @@
 // only what is already on the server; a vendor's private upload endpoint is not the standard and
 // is not used here.
 //
-// The Bridge stays stateless. A take replaces whatever is on the render target (clear, load,
-// play), the way a CasparCG take replaces its layer, and every later verb asks the target which
-// graphic instance it holds instead of remembering an id: a Bridge restart, or a second
-// controller, cannot strand an instance. A take first asks for its graphic, so one the server
-// does not have is refused while what is on air stays there.
+// A take replaces whatever is on the render target (clear, load, play), the way a CasparCG take
+// replaces its layer. It first asks for its graphic, so one the server does not have is refused
+// while what is on air stays there. The Bridge remembers the graphic instance a take loaded
+// (../slots.ts, `OgrafHeld`): update and next go to that one or nowhere, so they never change a
+// graphic somebody else put there, and out stops that one. After a Bridge restart nothing is
+// remembered, and out stops the graphic the page names, so no restart strands a graphic on air.
 //
 // Honest results. A 200 is the server saying the graphic ACCEPTED the call, not that its
 // animation finished. A command that was sent and got no clear answer back - a timeout, a
@@ -19,6 +20,7 @@
 
 import type {
   AgentError,
+  OgrafLoaded,
   OgrafSlot,
   OgrafTarget,
   PlayoutAction,
@@ -28,7 +30,8 @@ import type {
   SlotData,
 } from '../protocol.js';
 import { UsageError } from '../../output.js';
-import type { AdapterResult, PlayoutAdapter } from './casparcg.js';
+import { holdsInstance, type OgrafHeld } from '../slots.js';
+import type { ActResult, AdapterResult, OgrafReading, PlayoutAdapter } from './casparcg.js';
 
 /** The standard's own prefix, appended to a base URL that does not already end in it. */
 export const OGRAF_API_PATH = '/ograf/v1';
@@ -39,6 +42,9 @@ export const OGRAF_API_PATH = '/ograf/v1';
 export const OGRAF_TIMEOUT_MS = 7_000;
 /** How much of it a take may spend finding out whether the server has its graphic. */
 const OGRAF_LOOK_MS = 1_500;
+/** How long a reading of places waits for them, all together, and an out for the one it is about to
+ *  stop. The page reads every two seconds, and an out must keep time for the stop itself. */
+const OGRAF_READ_MS = 1_500;
 
 /** The API root for a target's base URL, or a UsageError naming what is wrong with it. */
 export function ografApiBase(baseUrl: string): string {
@@ -85,9 +91,9 @@ export function targetInfoRequest(slot: OgrafSlot): OgrafRequest {
   return { method: 'GET', path: `/renderers/${encodeURIComponent(slot.rendererId)}/target?renderTarget=${query}` };
 }
 
-/** Everything on one render target, gone at once. */
-export function clearRequest(slot: OgrafSlot): OgrafRequest {
-  return { method: 'PUT', path: instancePath(slot, 'clear'), body: { filters: [{ renderTarget: slot.renderTarget }] } };
+/** Everything on one render target, or only one graphic there, gone at once. */
+export function clearRequest(slot: OgrafSlot, graphicId?: string): OgrafRequest {
+  return { method: 'PUT', path: instancePath(slot, 'clear'), body: { filters: [{ renderTarget: slot.renderTarget, ...(graphicId === undefined ? {} : { graphicId }) }] } };
 }
 
 /** A graphic onto a render target, with the take's field values for its load(). */
@@ -198,7 +204,7 @@ async function call(api: string, req: OgrafRequest, budget: Budget, act: boolean
 
 /** An instance call's 200 carries what the GRAPHIC answered. Without it the result is unknown;
  *  with a non-2xx code the graphic refused. */
-function graphicAnswer(reply: { body: unknown }, route: string): { ok: true; raw: string } | { ok: false; error: AgentError } {
+function graphicAnswer(reply: { body: unknown }, route: string): { ok: true; raw: string; step?: number } | { ok: false; error: AgentError } {
   const body = isRecord(reply.body) ? reply.body : {};
   const code = typeof body.statusCode === 'number' ? body.statusCode : undefined;
   const message = str(body.statusMessage);
@@ -209,7 +215,22 @@ function graphicAnswer(reply: { body: unknown }, route: string): { ok: true; raw
   if (code < 200 || code >= 300) {
     return { ok: false, error: { hop: 'target', code: 'refused', detail: `The graphic refused ${route}: ${code}${message ? ` ${message}` : ''}.`, raw } };
   }
-  return { ok: true, raw };
+  return { ok: true, raw, ...(typeof body.currentStep === 'number' ? { step: body.currentStep } : {}) };
+}
+
+/** A graphic's manifest in `GET /graphics/{id}`: the standard names the property `graphic` and lists
+ *  `manifest` as the required one, so a server may send either. */
+function manifestOf(body: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(body)) return undefined;
+  return [body.graphic, body.manifest].find(isRecord);
+}
+
+/** The held instance after an accepted play: `at` is the step it should now be on by the presses, and
+ *  `step` what the graphic itself said, unless a graphic with that many steps has no such step. */
+function played(held: Pick<OgrafHeld, 'graphicInstanceId' | 'graphic' | 'stepCount'>, at: number, said: number | undefined): OgrafHeld {
+  const { graphicInstanceId, graphic, stepCount } = held;
+  const step = said !== undefined && Number.isInteger(said) && said >= 0 && (stepCount <= 0 || said < stepCount) ? said : undefined;
+  return { graphicInstanceId, graphic, stepCount, at: step ?? at, ...(step !== undefined ? { step } : {}) };
 }
 
 function renderTargetOf(v: unknown): RenderTargetId | undefined {
@@ -270,7 +291,8 @@ const noApi = (api: string, error: AgentError): { ok: false; error: AgentError }
 export function createOgrafAdapter(options: { timeoutMs?: number } = {}): PlayoutAdapter<OgrafTarget> {
   const timeoutMs = options.timeoutMs ?? OGRAF_TIMEOUT_MS;
   const lookMs = Math.min(OGRAF_LOOK_MS, timeoutMs);
-  const start = (): Budget => ({ until: Date.now() + timeoutMs, ms: timeoutMs });
+  const readMs = Math.min(OGRAF_READ_MS, timeoutMs);
+  const start = (ms = timeoutMs): Budget => ({ until: Date.now() + ms, ms });
   const usage = (e: unknown): { ok: false; error: AgentError } => {
     if (e instanceof UsageError) return { ok: false, error: { hop: 'agent', code: 'usage', detail: e.message } };
     throw e;
@@ -284,33 +306,80 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
     }
   };
 
-  /** The graphic instances on the action's render target, whichever graphic they are: like a
-   *  CasparCG layer, the slot is what the verb addresses. */
-  async function instancesOn(api: string, slot: OgrafSlot, budget: Budget): Promise<AdapterResult<string[]>> {
+  /** Every graphic instance on a render target, whoever put it there. */
+  async function instancesOn(api: string, slot: OgrafSlot, budget: Budget): Promise<AdapterResult<OgrafLoaded[]>> {
     const r = await call(api, targetInfoRequest(slot), budget, false);
     if (!r.ok) return r;
     const list = isRecord(r.body) && Array.isArray(r.body.graphicInstances) ? r.body.graphicInstances : undefined;
     if (!list) return { ok: false, error: notOgraf(api, 'the render target') };
-    const ids = list
-      .filter(isRecord)
-      .map((i) => str(i.graphicInstanceId))
-      .filter((id): id is string => Boolean(id));
-    return { ok: true, value: ids, raw: `target ${r.status} (${ids.length} loaded)` };
+    const loaded = list.filter(isRecord).flatMap((i): OgrafLoaded[] => {
+      const graphicInstanceId = str(i.graphicInstanceId);
+      const graphic = isRecord(i.graphic) ? str(i.graphic.id) : undefined;
+      return graphicInstanceId ? [{ graphicInstanceId, ...(graphic ? { graphic } : {}) }] : [];
+    });
+    return { ok: true, value: loaded, raw: `target ${r.status} (${loaded.length} loaded)` };
+  }
+
+  /** Why the address is not an OGraf server's at all, asked after a 404 that may only mean that. */
+  async function apiProblem(api: string, budget: Budget): Promise<AgentError | undefined> {
+    const root = await call(api, { method: 'GET', path: '/' }, budget, false);
+    return root.ok ? undefined : noApi(api, root.error).error;
   }
 
   /** One instance call, read to the graphic's own answer. */
-  async function instanceCall(api: string, req: OgrafRequest, route: string, budget: Budget): Promise<AdapterResult<null>> {
+  async function instanceCall(api: string, req: OgrafRequest, route: string, budget: Budget): Promise<AdapterResult<{ step?: number }>> {
     const r = await call(api, req, budget, true);
     if (!r.ok) return r;
     const answer = graphicAnswer(r, route);
-    return answer.ok ? { ok: true, value: null, raw: answer.raw } : answer;
+    return answer.ok ? { ok: true, value: { step: answer.step }, raw: answer.raw } : answer;
+  }
+
+  /**
+   * Out: the instance this Bridge holds there or, when it holds none (it was restarted), every one of
+   * the graphic the page names. Never one somebody else put there. The place is read first, because a
+   * renderer page that was reloaded gives its instance ids out again; when it cannot be read, the out
+   * is sent all the same, since an operator pressed it to get a graphic off air.
+   */
+  async function out(api: string, slot: OgrafSlot, named: string | undefined, held: OgrafHeld | undefined, budget: Budget): Promise<ActResult> {
+    const stop = (id: string) => instanceCall(api, instanceRequest({ verb: 'out', slot }, id), 'stopAction', budget);
+    const after = (r: AdapterResult<unknown>): { ograf?: OgrafHeld } => {
+      if (!held) return {};
+      if (r.ok) return { ograf: { graphicInstanceId: held.graphicInstanceId, graphic: held.graphic, stepCount: held.stepCount, at: held.at, stopped: true } };
+      return r.error.code === 'uncertain' ? { ograf: { ...held, unconfirmed: true } } : {};
+    };
+    const found = await instancesOn(api, slot, start(Math.min(readMs, budget.until - Date.now())));
+    if (!found.ok) {
+      if (found.error.code === 'not-found') {
+        const problem = await apiProblem(api, budget);
+        return problem ? { ok: false, error: problem } : { ok: false, error: found.error, ...(held ? { ograf: null } : {}) };
+      }
+      if (held) {
+        const r = await stop(held.graphicInstanceId);
+        return r.ok ? { ok: true, value: after(r), raw: `target not read; ${r.raw}` } : { ...r, ...after(r) };
+      }
+      if (named === undefined) return found;
+      // No instance to name, so no exit to play: the graphic is removed from its place.
+      const r = await call(api, clearRequest(slot, named), budget, true);
+      return r.ok ? { ok: true, value: {}, raw: `target not read; clear ${r.status}` } : r;
+    }
+    const mine = found.value.filter((l) => (held ? holdsInstance(held, l) : named !== undefined && l.graphic === named));
+    if (mine.length === 0) {
+      if (!held && named === undefined && found.value.length > 0) {
+        return { ok: false, error: { hop: 'agent', code: 'refused', detail: 'NoaCG Bridge did not load the graphic that is there, and the request names none. Nothing was sent.' } };
+      }
+      return { ok: true, value: held ? { ograf: null } : {}, raw: `${found.raw}; nothing to stop` };
+    }
+    const stops = await Promise.all(mine.map((l) => stop(l.graphicInstanceId)));
+    const failed = stops.find((r) => !r.ok);
+    if (failed && !failed.ok) return { ...failed, ...after(failed) };
+    return { ok: true, value: after(stops[0]), raw: [found.raw, ...stops.map((r) => (r.ok ? r.raw : ''))].join('; ') };
   }
 
   return {
     id: 'ograf',
 
-    // No target capabilities: the Server API has nothing like CasparCG's INFO to read a clip's
-    // position from, so `/state` refuses an OGraf target and the page offers no clock for it.
+    // No target capabilities: they are about clips, and the Server API has nothing like CasparCG's INFO
+    // to read a clip's position from. What its places hold is `places`, under the `ograf-cues` feature.
     capabilities() {
       return { lists: ['template'], thumbnails: false, verbs: ['take', 'update', 'next', 'out', 'clear'], target: [] };
     },
@@ -366,6 +435,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
           return {
             id,
             name: str(entry.name) ?? id,
+            answered: d.ok,
             ...(str(entry.description) ? { description: entry.description as string } : {}),
             ...(isRecord(info.renderTargetSchema) ? { renderTargetSchema: info.renderTargetSchema } : {}),
             ...(targets ? { targets } : {}),
@@ -375,11 +445,48 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       return { ok: true, value: renderers, raw: `${r.status}` };
     },
 
+    async graphic(target, name) {
+      const root = apiOf(target);
+      if (!('api' in root)) return root;
+      const { api } = root;
+      if (name === '.' || name === '..') return usage(new UsageError(`"${name}" is not a graphic id.`));
+      const budget = start();
+      const r = await call(api, graphicRequest(name), budget, false);
+      if (!r.ok) {
+        if (r.error.code !== 'not-found') return r;
+        return { ok: false, error: (await apiProblem(api, budget)) ?? { ...r.error, detail: `The OGraf server has no graphic "${name}".` } };
+      }
+      const manifest = manifestOf(r.body);
+      return manifest ? { ok: true, value: manifest, raw: `${r.status}` } : { ok: false, error: notOgraf(api, 'GET /graphics/{id}') };
+    },
+
+    async places(target, slots) {
+      const root = apiOf(target);
+      if (!('api' in root)) return slots.map(() => ({ error: root.error }));
+      const { api } = root;
+      const budget = start(readMs);
+      const read = await Promise.all(slots.map((slot) => {
+        try {
+          return instancesOn(api, ografSlot(slot), budget);
+        } catch (e) {
+          return usage(e);
+        }
+      }));
+      // A renderer or a place the server does not know holds nothing. But an address that is no OGraf
+      // server's answers 404 to everything, and says nothing about any place.
+      const problem = read.some((r) => !r.ok && r.error.code === 'not-found') ? await apiProblem(api, budget) : undefined;
+      return read.map((r): OgrafReading => {
+        if (r.ok) return { loaded: r.value };
+        if (r.error.code !== 'not-found') return { error: r.error };
+        return problem ? { error: problem } : { loaded: [] };
+      });
+    },
+
     async thumbnail() {
       return { ok: false, error: { hop: 'agent', code: 'unsupported', detail: 'The OGraf adapter does not fetch thumbnails yet.' } };
     },
 
-    async act(target, action) {
+    async act(target, action, context): Promise<ActResult> {
       // A field this adapter cannot honour is refused before anything is sent, with the hop named,
       // never dropped: taking the graphic without it would air something the cue did not ask for
       // (docs/CLIP_PLAYBACK_PLAN.md §6.9). The Server API has no fades, levels or sequences.
@@ -416,7 +523,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
         const r = await call(api, clearRequest(slot), budget, true);
         if (!r.ok) return r;
         const cleared = isRecord(r.body) && Array.isArray(r.body.graphicInstances) ? r.body.graphicInstances.length : 0;
-        return { ok: true, value: {}, raw: `clear ${r.status} (${cleared} cleared)` };
+        return { ok: true, value: { ograf: null }, raw: `clear ${r.status} (${cleared} cleared)` };
       }
 
       if (action.verb === 'take') {
@@ -424,19 +531,19 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
         // does not go through, saying what state it leaves behind. Nothing is retried.
         // The look has a short time of its own: a server too slow to answer it must not leave the
         // clear done and no time for the load.
-        const look = { until: Date.now() + lookMs, ms: lookMs };
+        const look = start(lookMs);
         const known = await call(api, graphicRequest(action.item.name), look, false);
         if (!known.ok) {
           if (known.error.code !== 'not-found') return known;
-          const server = await call(api, { method: 'GET', path: '/' }, look, false);
-          if (!server.ok && server.error.code === 'not-found') return noApi(api, server.error);
-          return { ok: false, error: { ...known.error, detail: `The OGraf server has no graphic "${action.item.name}". Nothing was sent to the renderer.` } };
+          const problem = await apiProblem(api, look);
+          return { ok: false, error: problem ?? { ...known.error, detail: `The OGraf server has no graphic "${action.item.name}". Nothing was sent to the renderer.` } };
         }
         const cleared = await call(api, clearRequest(slot), budget, true);
         if (!cleared.ok) return cleared;
-        const gone = (error: AgentError): { ok: false; error: AgentError } => ({
+        const gone = (error: AgentError): ActResult => ({
           ok: false,
-          error: { ...error, detail: `The render target was cleared first, so what was on it is gone. ${error.detail}` },
+          ograf: null,
+          error: { ...error, cleared: true, detail: `The render target was cleared first, so what was on it is gone. ${error.detail}` },
         });
         const loaded = await call(api, loadRequest(slot, action.item.name, action.data), budget, true);
         if (!loaded.ok) return gone(loaded.error);
@@ -444,31 +551,60 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
         if (!answer.ok) return gone(answer.error);
         const instanceId = isRecord(loaded.body) ? str(loaded.body.graphicInstanceId) : undefined;
         if (!instanceId) {
-          return { ok: false, error: { hop: 'target', code: 'uncertain', detail: `The OGraf server loaded "${action.item.name}" but named no graphic instance, so it could not be played.`, raw: answer.raw } };
+          return { ok: false, ograf: null, error: { hop: 'target', code: 'uncertain', cleared: true, loaded: true, detail: `The OGraf server loaded "${action.item.name}" but named no graphic instance, so it could not be played.`, raw: answer.raw } };
         }
-        const played = await instanceCall(api, instanceRequest(action, instanceId), 'playAction', budget);
-        if (!played.ok) {
-          return { ok: false, error: { ...played.error, detail: `"${action.item.name}" is loaded (${instanceId}) but did not play: ${played.error.detail}` } };
+        const count = manifestOf(known.body)?.stepCount;
+        const held = { graphicInstanceId: instanceId, graphic: action.item.name, stepCount: typeof count === 'number' ? count : 1 };
+        const play = await instanceCall(api, instanceRequest(action, instanceId), 'playAction', budget);
+        if (!play.ok) {
+          return {
+            ok: false,
+            ograf: { ...held, at: 0, unconfirmed: true },
+            error: { ...play.error, cleared: true, loaded: true, detail: `"${action.item.name}" is loaded (${instanceId}) but did not play: ${play.error.detail}` },
+          };
         }
-        return { ok: true, value: {}, raw: `${answer.raw} (${instanceId}); ${played.raw}` };
+        return { ok: true, value: { ograf: played(held, 0, play.value.step) }, raw: `${answer.raw} (${instanceId}); ${play.raw}` };
       }
 
-      // update, next and out act on what the render target holds now.
+      // The page may name the graphic it means. What this Bridge holds there is only that one's.
+      const named = 'item' in action ? action.item?.name : undefined;
+      const held = context?.ograf && (named === undefined || named === context.ograf.graphic) ? context.ograf : undefined;
+      if (action.verb === 'out') return out(api, slot, named, held, budget);
+
+      // update and next go to the instance this Bridge loaded, or nowhere.
+      if (action.verb === 'next' && held && (held.stopped || held.ended)) {
+        return { ok: false, error: { hop: 'agent', code: 'refused', detail: 'This graphic is off air, and Next would put it back on. Take it again.' } };
+      }
       const found = await instancesOn(api, slot, budget);
-      if (!found.ok) return found;
-      if (found.value.length === 0) {
-        // Out's purpose is already met; update and next have nothing to act on.
-        if (action.verb === 'out') return { ok: true, value: {}, raw: `${found.raw}; nothing to stop` };
-        return { ok: false, error: { hop: 'target', code: 'not-found', detail: `Nothing is loaded on that render target of renderer "${slot.rendererId}". Take the graphic first.`, raw: found.raw } };
+      if (!found.ok) {
+        const problem = found.error.code === 'not-found' ? await apiProblem(api, budget) : found.error;
+        if (problem) return { ok: false, error: problem };
       }
-      const route = action.verb === 'update' ? 'updateAction' : action.verb === 'next' ? 'playAction' : 'stopAction';
-      const raws = [found.raw];
-      for (const id of found.value) {
-        const r = await instanceCall(api, instanceRequest(action, id), route, budget);
-        if (!r.ok) return r;
-        raws.push(r.raw);
+      if (!held || !found.ok || !found.value.some((l) => holdsInstance(held, l))) {
+        const others = found.ok && found.value.length > 0;
+        return {
+          ok: false,
+          ...(held ? { ograf: null } : {}),
+          error: {
+            hop: 'target',
+            code: 'not-found',
+            detail: held || !others ? 'This graphic is no longer on the server. Take it again.' : 'NoaCG Bridge did not load the graphic that is there now. Take the cue again.',
+            raw: found.ok ? found.raw : found.error.raw,
+          },
+        };
       }
-      return { ok: true, value: {}, raw: raws.join('; ') };
+      const route = action.verb === 'update' ? 'updateAction' : 'playAction';
+      const r = await instanceCall(api, instanceRequest(action, held.graphicInstanceId), route, budget);
+      if (action.verb === 'update') return r.ok ? { ok: true, value: {}, raw: `${found.raw}; ${r.raw}` } : r;
+      if (!r.ok) {
+        const { step: _step, ...rest } = held;
+        return r.error.code === 'uncertain' ? { ...r, ograf: { ...rest, unconfirmed: true } } : r;
+      }
+      const after = played(held, held.at + 1, r.value.step);
+      // Past its last step a graphic takes itself off and names no step. A server that names none ever
+      // looks the same, so only a press on the last step of a fixed number of steps ends it.
+      if (r.value.step === undefined && !held.unconfirmed && held.stepCount > 0 && held.at === held.stepCount - 1) after.ended = true;
+      return { ok: true, value: { ograf: after }, raw: `${found.raw}; ${r.raw}` };
     },
   };
 }
