@@ -27,7 +27,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs as nodeParseArgs, promisify } from 'node:util';
+import { parseArgs as nodeParseArgs } from 'node:util';
 
 const HOUR = 3_600_000;
 
@@ -314,12 +314,16 @@ export function render(timeline, now, { projected = projectedBreach(timeline, no
 
 // ---- CLI: reads git and GitHub, read-only. ----
 
-const ghOptions = () => ({ encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: 20_000, env: { ...process.env, GH_PROMPT_DISABLED: '1' } });
+const GH_OPTIONS = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 20_000, env: { ...process.env, GH_PROMPT_DISABLED: '1' } };
 
 function gh(args) {
-  return execFileSync('gh', args, ghOptions());
+  return execFileSync('gh', args, { ...GH_OPTIONS, windowsHide: true });
 }
-const ghAsync = async (args) => (await promisify(execFile)('gh', args, ghOptions())).stdout;
+
+/** `gh` without waiting, for reads that can run side by side. */
+const ghAsync = (args) => new Promise((resolve, reject) => {
+  execFile('gh', args, { ...GH_OPTIONS, windowsHide: true }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+});
 
 /**
  * When each commit reached main: the repository activity API's push or merge-queue-merge time.
