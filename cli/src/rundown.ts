@@ -2,9 +2,13 @@
 // pack, validate and inspect, and the MCP verbs' `rundown`): a list of cues, or
 // `{ cues, folders?, pins? }` to hand the operator folders and pins as well
 // (docs/work-specs/show-control-surfaces/spec.md AC-6, cli/src/handover.ts).
+//
+// Save and pack also take a SPREADSHEET (.csv, .tsv, .xlsx) for their one graphic: a cue per row,
+// read by the deployment's own import (src/control/sheetCues.ts) once the graphic is.
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { BridgeClient, SpxTemplate } from './bridgeClient.js';
 import { UsageError } from './output.js';
 import { handoverProblem, readHandover, type Handover } from './handover.js';
 
@@ -60,8 +64,36 @@ export function rundownInput(raw: unknown, source: string): RundownInput {
   return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source) };
 }
 
+/** A rundown given as a spreadsheet, unread: its columns mean nothing without the graphic. */
+export interface RundownSheet {
+  fileName: string;
+  bytes: Uint8Array;
+}
+
+const isSheet = (file: string) => /\.(csv|tsv|xlsx)$/i.test(file);
+
+/** `--rundown <file>` for a delivery of `packages` packages: the spreadsheet, or the checked rundown. */
+export async function readDeliveryRundown(file: string, packages: number): Promise<{ sheet: RundownSheet } | { rundown: RundownInput }> {
+  if (!isSheet(file)) return { rundown: await readRundown(file) };
+  if (packages > 1) throw new UsageError(`--rundown ${file}: a spreadsheet fills the cues of one graphic. Give one package, or a JSON rundown.`);
+  try {
+    return { sheet: { fileName: path.basename(file), bytes: await fs.readFile(path.resolve(file)) } };
+  } catch (e) {
+    throw new UsageError(`--rundown ${file}: not readable (${e instanceof Error ? e.message : String(e)}).`);
+  }
+}
+
+/** A spreadsheet's rows as cues of `graphic`, or the sentence that refuses it. */
+export async function cuesFromSheet(sheet: RundownSheet, graphic: string, template: SpxTemplate, bridge: BridgeClient, log: (line: string) => void): Promise<RundownCue[] | string> {
+  const read = await bridge.sheetCues(template, sheet.bytes, sheet.fileName);
+  if (!read.ok) return `${sheet.fileName}: ${read.error}`;
+  log(`${sheet.fileName}: ${read.cues.length} cue${read.cues.length === 1 ? '' : 's'}.${read.ignored.length ? ` Ignored column${read.ignored.length === 1 ? '' : 's'}: ${read.ignored.join(', ')}.` : ''}`);
+  return read.cues.map((c) => ({ graphic, label: c.label, values: c.values }));
+}
+
 /** Read and check a rundown file (`--rundown <file.json>`), in either form `rundownInput` takes. */
 export async function readRundown(file: string): Promise<RundownInput> {
+  if (isSheet(file)) throw new UsageError(`--rundown ${file}: only save and pack read a spreadsheet. To see its cues without sending anything, use pack with --out.`);
   let raw: unknown;
   try {
     raw = JSON.parse(await fs.readFile(path.resolve(file), 'utf8'));

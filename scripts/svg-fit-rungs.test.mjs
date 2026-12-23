@@ -147,6 +147,14 @@ SAMPLES.push(
   { ...board(STRIP, '<rect id="Strip" x="0" y="0" width="120" height="1080" fill="#123"/><text transform="matrix(0 -1 1 0 74 880)" font-size="30" fill="#fff">RESULTS LIVE</text><text x="400" y="500" font-size="48" fill="#123">Round one</text>'), grow: 'Strip' },
 );
 const SAMPLE_RULES = ['room', 'overlap'];
+/** Plates whose room above or below is a whole number of extra lines, to half a pixel, so a wrapped
+ *  value takes the plate all the way to its vertical margin (#1153). No corpus file does: a block
+ *  grows by whole lines, and on each one there the last line that fits stops short of the margin.
+ *  The side margins are drawn equal, so nothing widens and all the growth is vertical. */
+const CAPPED = [
+  board('a card that grows down to its margin', '<rect id="Card" x="720" y="301.8" width="480" height="300" fill="#123"/><text x="750" y="381.8" font-size="60" fill="#fff">Quiz</text>'),
+  board('a card that grows up to its margin', '<rect id="Card" x="720" y="482.2" width="480" height="300" fill="#123"/><text x="750" y="752.2" font-size="60" fill="#fff">Quiz</text>'),
+];
 /** Lines no shape holds, one drawing for each way the runtime bounds one: the step has to read the
  *  room the graphic airs with there too, since it offers "wraps" or "one line" by it (#3669). */
 const BARE = [
@@ -891,6 +899,7 @@ const declaredRaws = {};
 const jevRaws = {};
 const sampleRaws = {};
 const bareRaws = {};
+const cappedRaws = {};
 const raws = await withBundledPage(SPECS, async (page) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.route('**/*', (route) => {
@@ -914,6 +923,10 @@ const raws = await withBundledPage(SPECS, async (page) => {
   }
   for (const file of SAMPLES) {
     sampleRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, grow: file.grow })
+      .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
+  }
+  for (const file of CAPPED) {
+    cappedRaws[file.name] = await page.evaluate(RUNG, { markup: file.markup, origin: ORIGIN, ladder: LADDER_VALUES, prefix: TOKENS.PREFIX, ruleNames: RULES, grow: 'Card' })
       .catch((e) => { throw new Error(`${file.name}: ${e.message}`); });
   }
   for (const file of BARE) {
@@ -1065,6 +1078,15 @@ for (const rule of SAMPLE_RULES) {
     }
   });
 }
+
+test('a plate grows down or up as far as its vertical margin, and stops there', () => {
+  for (const { name } of CAPPED) {
+    const { grew, atCap, rules } = cappedRaws[name];
+    assert.deepEqual(grew, { x: false, y: true }, name);
+    assert.ok(atCap.y, `${name}: it stops short of the margin`);
+    assert.deepEqual(rules.margin, [], name);
+  }
+});
 
 test("a tile's long word does not push the lines beside it apart", () => {
   const raw = sampleRaws['docs/tutorials/template-library/SVG/match-event.svg'];

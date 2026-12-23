@@ -178,6 +178,11 @@ export interface BridgeTypeSummary {
   capabilities: { maxLines: number; logo: string; defaultZone: string; defaultSteps: boolean };
 }
 
+/** A spreadsheet read as one graphic's cues (src/control/sheetCues.ts GraphicSheet). */
+export type SheetCues =
+  | { ok: true; cues: Array<{ label: string; values: Record<string, string> }>; ignored: string[] }
+  | { ok: false; error: string };
+
 /** One bundled face (src/bridge/bridgeApi.ts BridgeFontSummary). */
 export interface BridgeFontSummary {
   id: string;
@@ -361,6 +366,19 @@ export class BridgeClient {
 
   graphicDoc(template: SpxTemplate, opts: { name: string; folder?: string; origin?: { tool: string; version?: string } }): Promise<Record<string, unknown>> {
     return this.call('graphicDoc', template, opts);
+  }
+
+  /** A spreadsheet's rows as this graphic's cues. A deployment from before the import says so. */
+  async sheetCues(template: SpxTemplate, bytes: Uint8Array, fileName: string): Promise<SheetCues> {
+    const read = await this.page.evaluate(
+      async ({ template, base64, fileName }) => {
+        const bridge = (window as unknown as { noacgBridge: { sheetCues?(t: unknown, b: Uint8Array, n: string): Promise<unknown> } }).noacgBridge;
+        if (!bridge.sheetCues) return null;
+        return bridge.sheetCues(template, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)), fileName);
+      },
+      { template, base64: Buffer.from(bytes).toString('base64'), fileName },
+    );
+    return (read as SheetCues | null) ?? { ok: false, error: `The NoaCG at ${this.origin} cannot read a spreadsheet here yet. Give the cues as JSON.` };
   }
 
   ografHost(opts: { packageBase: string; main: string; tag: string; width: number; height: number }): Promise<string> {

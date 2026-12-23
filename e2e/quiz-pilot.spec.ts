@@ -5,7 +5,7 @@
 // covers: src/components/home/CueActions.tsx
 // covers: src/control/cueDraft.ts
 // covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers}.ts
-// covers: src/control/quizSheet.ts, src/control/cueSheet.ts, src/control/fileSource.ts, src/components/home/useRundownAuthoring.ts
+// covers: src/control/quizSheet.ts, src/control/cueSheet.ts, src/control/sheetCues.ts, src/control/fileSource.ts, src/components/home/useRundownAuthoring.ts
 // focus
 
 import { test, expect, type Page } from '@playwright/test';

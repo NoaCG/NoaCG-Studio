@@ -202,6 +202,25 @@ test('pack --save validates every graphic, writes the file, and stops at the ser
   assert.deepEqual(pack.cues.map((c) => c.graphic), ['Pack headline', 'Pack strap']);
 });
 
+test('pack reads a spreadsheet rundown with the studio\'s own import', { skip }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
+  const strap = path.join(dir, 'strap');
+  const s = await run(['scaffold', '--fields', 'Name:text=Guest,Title:text=Role', '--name', 'Guest strap', '--out', strap, '--json']);
+  assert.equal(s.code, 0, s.stderr);
+  const sheet = path.join(dir, 'guests.csv');
+  const file = path.join(dir, 'show.noacgpack.json');
+  const pack = () => run(['pack', strap, '--name', 'Guests', '--rundown', sheet, '--out', file, '--json']);
+  await fs.writeFile(sheet, 'Name;Title\nÄnna;Host\nBo;\n');
+  const r = await pack();
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const cues = JSON.parse(await fs.readFile(file, 'utf8')).cues;
+  assert.deepEqual(cues.map((c) => [c.graphic, c.label, Object.values(c.values)]), [['Guest strap', 'Änna', ['Änna', 'Host']], ['Guest strap', 'Bo', ['Bo', '']]]);
+  await fs.writeFile(sheet, 'Phone\n123\n');
+  const wrong = JSON.parse((await pack()).stdout);
+  assert.equal(wrong.reason, 'bad-rundown');
+  assert.match(wrong.error, /^guests\.csv: The first row must name columns/);
+});
+
 test('a third-party OGraf package is inspected and driven in the OGraf host', { skip }, async () => {
   // The repo's hand-written fixture (e2e/fixtures/ograf/scorebug-demo): not a NoaCG template -
   // semantic keys, two custom actions, two steps. `noacg validate` must mount it in the host

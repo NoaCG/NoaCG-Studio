@@ -33,7 +33,7 @@ export interface SheetCue {
 }
 
 export type CueSheet =
-  | { ok: true; cues: SheetCue[]; ignored: string[]; /** The fields the file fills. */ filled: string[] }
+  | { ok: true; cues: SheetCue[]; ignored: string[] }
   | { ok: false; error: string };
 
 /** A cell as its field holds it, or null when it cannot. Undefined leaves the cue's own value: a
@@ -109,6 +109,5 @@ export function readCueSheet(rows: readonly (readonly string[])[], fields: reado
     ok: true,
     cues,
     ignored: columns.filter((c) => c.name && !used.includes(c)).map((c) => c.name),
-    filled: matched.flatMap((c) => c.fields.map((d) => d.key)),
   };
 }

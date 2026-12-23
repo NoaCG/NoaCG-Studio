@@ -193,8 +193,11 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
   return { ok: true, questions, ignored };
 }
 
+/** A spreadsheet file, as much of it as a read uses. */
+export type SheetFile = Pick<FileLike, 'name' | 'size' | 'text' | 'arrayBuffer'>;
+
 /** Read a chosen file's cells: CSV (or TSV) and .xlsx, as a file source reads them. */
-export async function readSheetFile(file: Pick<FileLike, 'name' | 'size' | 'text' | 'arrayBuffer'>): Promise<{ ok: true; rows: string[][] } | { ok: false; error: string }> {
+export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: string[][] } | { ok: false; error: string }> {
   const format = fileFormatOf(file.name);
   if (!format) return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
   if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1_000_000} MB.` };
