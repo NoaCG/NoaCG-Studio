@@ -415,6 +415,16 @@ describe('a recipe: each v1 operation', () => {
     assert.equal(one('+275760-09-13T00:00Z').writes['external.e1.at'], undefined, 'no expanded years');
   });
 
+  test('a time on the 12-hour clock, only where a format shows a time', () => {
+    const at = (format, updated = '2026-10-24T18:30:00Z') => mapped({ updated }, { B: { f0: 'external.e1.at' } }, recipe({ at: { from: 'updated', format: { kind: 'date', locale: 'en-US', timeZone: 'Europe/Helsinki', show: 'time', ...format } } }));
+    const text = (format, updated) => at(format, updated).writes['external.e1.at'];
+    assert.equal(text({ hours: 12 }), '9:30 PM');
+    assert.equal(text({ hours: 12, show: 'datetime' }), '10/24/2026, 9:30 PM');
+    assert.equal(text({ hours: 12 }, '2026-10-24T21:05:00Z'), '12:05 AM');
+    assert.equal(text({}), '21:30');
+    for (const bad of [{ hours: 24 }, { hours: '12' }, { hours: 12, show: 'date' }]) assert.match(at(bad).held.error, /hours is 12, for a format that shows a time/);
+  });
+
   test('a fallback for a missing or null value; zero, false and "" are values', () => {
     const b = { B: { f0: 'external.e1.leader', f1: 'external.e1.final', f2: 'external.e1.note', f3: 'external.e1.gone', f4: 'external.e1.seats' } };
     const r = recipe({

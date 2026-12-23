@@ -195,6 +195,14 @@ export function localTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
+/** The zones the runtime knows, read once. */
+const RUNTIME_ZONES: readonly string[] = (Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }).supportedValuesOf?.('timeZone') ?? [];
+
+/** The zones a picker offers: the ones in use (the author's own, the stored one), then the runtime's. */
+export function timeZones(...own: string[]): string[] {
+  return [...new Set([...own, ...RUNTIME_ZONES])];
+}
+
 /** T9: Target time's first proposal, the next whole hour in `zone` that the clocks neither skip nor
  *  repeat, in its stored form; or null when the next three hours all are. */
 export function proposeClockTarget(zone: string, now: number): string | null {

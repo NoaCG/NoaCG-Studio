@@ -17,7 +17,7 @@
 // fences it on the configuration this review read. scripts/connector-review.test.mjs drives it.
 
 import type { BracketAdapter } from './bracketAdapter.js';
-import { mappingEntries, proposeMapping, RECIPE_VERSION, sourcePaths, sourcePrefix, withBindings, type BindingEntry, type MappingRow, type OfferedValue, type ProductionBindings, type RecipeList, type RecipeValue, type SourceRecipe } from '../model/productionData.ts';
+import { mappingEntries, proposeMapping, RECIPE_VERSION, sourcePaths, sourcePrefix, withBindings, type BindingEntry, type MappingRow, type OfferedValue, type ProductionBindings, type RecipeFormat, type RecipeList, type RecipeValue, type SourceRecipe } from '../model/productionData.ts';
 import { isObject, readExternalRegistration, SEGMENT, type SourceListAdapter } from './externalSource.ts';
 import { normalizeFeedAddress } from './feedSource.ts';
 import { MAX_SEGMENTS, readSourceRecipe, scalarText } from './sourceMapping.ts';
@@ -300,6 +300,8 @@ export function connectorPlan(o: {
   collections: JsonCollection[];
   adapters: Record<string, SourceListAdapter>;
   columns: Record<string, string[]>;
+  /** The formats this review sets, by leaf (null: as sent); any other leaf keeps what it holds. */
+  formats?: Record<string, RecipeFormat | null>;
   /** Whether NoaCG reads the endpoint itself (obs-scenes OS5a): an interval, null for its agent
    *  only, or absent to keep what the source holds (R13). Never moves the config revision. */
   read?: { everyMs: number } | null;
@@ -353,9 +355,17 @@ export function connectorPlan(o: {
     if (adapter && collection) {
       outputs[leaf] = listOutput(collection, adapter, o.columns[fieldId], stored);
       lists[leaf] = adapter;
-    } else if (!adapter && !stored && !shaped) {
-      outputs[leaf] = { from: leaf };
-      delete lists[leaf];
+    } else if (!adapter && !shaped) {
+      if (!stored) {
+        outputs[leaf] = { from: leaf };
+        delete lists[leaf];
+      }
+      const output = outputs[leaf];
+      if (o.formats && hasOwn(o.formats, leaf) && !('columns' in output)) {
+        const { format: _replaced, ...rest } = output;
+        const format = o.formats[leaf];
+        outputs[leaf] = format ? { ...rest, format } : rest;
+      }
     }
   }
 

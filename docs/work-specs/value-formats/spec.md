@@ -29,28 +29,38 @@ An operator who connects a field to a JSON source cannot say how a number or a t
   graphics a changed format reaches.
 - **R3. The start.** A value nothing in the production was connected to before this review, that
   is a time with its zone (`INSTANT` in the evaluator), starts as the time of day with a colon in
-  the operator's zone. Every other new value starts as sent.
-- **R4. Never into a field that computes from the time.** A field the graphic reads and never draws
-  (`noacg-data-source`: the Start time of a countdown counts to exactly such a raw time) keeps the
-  value as sent, and so does a field whose type cannot hold the formatted text. The start is also
-  as sent when any one of the fields on the value is such a field.
+  the operator's zone. The start is saved with the fixed locale `en-GB`, because a browser's own
+  can write a dot (`fi-FI`, `da-DK`) or other digits (`ar-EG`). Every other new value starts as sent.
+- **R4. Only into text a viewer reads.** A field that takes the value rather than shows it gets it
+  as sent: one the graphic reads and never draws (`noacg-data-source`; the Start time of a
+  countdown counts to exactly such a raw time, and would read `20:14` in the playing computer's
+  zone), a number, choice or colour field (a number field reads `225.000` as 225), and a field an
+  OGraf manifest types. One value is one text for all its fields, so when any field on it is one of
+  these, in any graphic, no format is offered or started. Connecting such a field to a value that
+  has a saved format is refused, and the review says why.
 - **R5. What is saved stays.** A value already connected, with or without a saved format, keeps
-  its output byte for byte unless the operator picks another format in this review. A saved format
-  that is none of the offered choices is offered as it is.
+  its stored output unless the operator picks another format in this review, and evaluates to the
+  same text. A saved format that is none of the offered choices is offered as it is.
 - **R6. What is offered.** A format is offered for a finite JSON number or a time with its zone
-  and nothing else; text that looks like a number stays text. A list's columns wait for phase 3.
+  and nothing else; text that looks like a number stays text. A list's columns wait for phase 3. A
+  bracket (`config.adapter`) has no recipe outputs, so nothing is offered while one is on.
 - **R7. Same words before and after.** The review's PREVIEW is the shared evaluator's own output,
-  so what is confirmed is what each later read writes.
-- **R8. Read before written.** A build that can save a new kind of format lands only after a build
-  that reads it is live, because a page refuses a recipe with a key it does not know and holds
-  every field of that source at its last value.
+  so what is confirmed is what each later read writes. A browser language the evaluator does not
+  take (`es-419`) is reduced to one it does (`es`), else `en-GB`.
+- **R8. Read before written.** A build that can save a new kind of format goes live only after a
+  build that reads it is live in production, because a page refuses a recipe with a key it does not
+  know and holds every field of that source at its last value. That page may hold the source's
+  reading lease, so every output of the production would hold with it. Once such a format can be
+  saved, production does not roll back past the build that reads it.
 
-A changed format of a value already on air reaches air at the provider's next change, as every
-recipe change does (#1679, not part of this work).
+**When a changed format of a value on air shows.** A source NoaCG reads itself writes whatever
+differs from its last write, so within one interval of saving (30 s by default). A source an agent
+reads changes at the provider's next change (#1679, not part of this work). The review says which.
 
 ## Phases
 
-One pull request each; the next starts when the last one's criteria hold on `main`.
+One pull request each. The next starts when the last one's criteria hold on `main` and it is
+deployed to production (R8).
 
 1. **Single values, and reading the 12-hour clock.** The control for numbers and times with the
    start of R3; the evaluator reads `hours: 12` beside a time's locale, zone and `show`, and no
@@ -73,13 +83,15 @@ Layer: `scripts/value-formats.test.mjs`, and one journey in `e2e/production-api-
 
 On a new connection `2026-12-23T18:14:00Z` starts as `20:14` in Helsinki, in a Finnish, English
 and American browser alike; `20.14`, a date, date and time, as sent and another zone are picks. A
-number, plain text and a time without its zone start as sent. A countdown's Start time field stays
-as sent. Layer: the same two files.
+number, plain text and a time without its zone start as sent. The browser languages `es-419`,
+`da-DK` and `ar-EG` start as `20:14` and save. A countdown's Start time, a number field (`de-DE`
+would write `225.000`) and an OGraf typed field are offered nothing, keep the value as sent, and
+cannot be connected to a value with a saved format. Layer: the same two files.
 
 ### AC-3: Nothing saved changes by itself
 
-Opening and saving a review unchanged writes the same recipe: a value without a format stays
-without, a saved format, its fallback and any other output stay. A `fi-FI` time still evaluates to
+Opening and saving a review unchanged keeps every stored output, and every value evaluates to the
+same text: one without a format stays without, a saved format and its fallback stay. A `fi-FI` time still evaluates to
 `20.14`. Another graphic already connected to the value keeps it as sent.
 Layer: `scripts/connector-review.test.mjs` and `scripts/source-mapping.test.mjs`.
 
@@ -91,9 +103,13 @@ Layer: `scripts/value-formats.test.mjs` for the figures; the runbook is read.
 
 ### AC-5: This build reads a 12-hour time
 
-`hours: 12` evaluates to `8:14 PM` for `en-US`, with a no-break space the output's fonts carry; any
-other value of `hours`, or `hours` on a format that shows no time, is refused by name.
+`hours: 12` evaluates to `8:14 PM` for `en-US`, with a plain space on every runtime; any other value of `hours`, or `hours` on a format that shows no time, is refused by name.
 Layer: `scripts/source-mapping.test.mjs`.
+
+### AC-8: The review says when a changed format airs
+
+For a value already showing: "at the next read" for a source NoaCG reads, "at the provider's next
+change" for an agent's. Layer: the journey in `e2e/production-api-mapping.spec.ts`.
 
 ### AC-6: The 12-hour clock is a choice
 
@@ -116,7 +132,12 @@ changed format on air at once (#1679).
   The decimals are shown beside the format for that reason.
 - The server and the browser can carry different language data. The recipe names the locale, both
   use `Intl`, and a locale one of them cannot format is refused rather than replaced.
-- An open page from before phase 1 never meets a 12-hour format until phase 2 is live, and then
-  only on a source an operator changed. It holds that source's last values until it is reloaded.
+- A formatted time holds its last text when the provider later sends an empty text or `TBD`, where
+  the value as sent would clear or show it. The evaluator already works so for every format; a
+  source NoaCG reads names the value and the reason on its line, an agent gets them in its answer.
 
 ## Phase notes
+
+**Before phase 1.** An independent review of this spec agreed with corrections, all taken: R3's
+fixed locale, R4's number, typed and shared fields, R6's bracket, R7's reduced language, R8's
+deployed gate, when a changed format airs, and the last risk. None changes what the owner decided.

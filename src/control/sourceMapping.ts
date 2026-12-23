@@ -223,8 +223,8 @@ function given(value: unknown): string {
 function formatError(f: unknown): string | null {
   if (!isObject(f)) return 'a format is an object';
   if (f.kind !== 'number' && f.kind !== 'date') return 'a format kind is number or date';
-  if (!onlyKeys(f, f.kind === 'number' ? ['kind', 'locale', 'decimals'] : ['kind', 'locale', 'timeZone', 'show'])) {
-    return f.kind === 'number' ? 'a number format has kind, locale and decimals only' : 'a date format has kind, locale, timeZone and show only';
+  if (!onlyKeys(f, f.kind === 'number' ? ['kind', 'locale', 'decimals'] : ['kind', 'locale', 'timeZone', 'show', 'hours'])) {
+    return f.kind === 'number' ? 'a number format has kind, locale and decimals only' : 'a date format has kind, locale, timeZone, show and hours only';
   }
   if (!supportedLocale(f.locale, f.kind)) return `a ${f.kind} format needs a locale this build formats, like fi-FI${given(f.locale)}`;
   if (f.kind === 'number') {
@@ -234,6 +234,7 @@ function formatError(f: unknown): string | null {
   }
   if (!knownZone(f.timeZone)) return `a date format needs a known time zone, like Europe/Helsinki${given(f.timeZone)}`;
   if (typeof f.show !== 'string' || !SHOWS.has(f.show)) return 'show is date, time or datetime';
+  if (f.hours !== undefined && (f.hours !== 12 || f.show === 'date')) return 'hours is 12, for a format that shows a time';
   return null;
 }
 
@@ -316,9 +317,12 @@ function formatters(): (format: RecipeFormat) => (value: number) => string {
         };
       } else {
         const date = format.show !== 'time' ? { year: 'numeric', month: '2-digit', day: '2-digit' } as const : {};
-        const time = format.show !== 'date' ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const : {};
+        const clock = format.hours === 12 ? { hour: 'numeric', hourCycle: 'h12' } as const : { hour: '2-digit', hourCycle: 'h23' } as const;
+        const time = format.show !== 'date' ? { ...clock, minute: '2-digit' } as const : {};
         const df = new Intl.DateTimeFormat(format.locale, { timeZone: format.timeZone, ...date, ...time });
-        fn = (ms) => df.format(ms);
+        // Some runtimes write "8:14 PM" with a narrow no-break space, others with a plain one: the
+        // plain one everywhere, so the server and every page write the same text.
+        fn = format.hours === 12 ? (ms) => df.format(ms).replace(/\u202f/g, ' ') : (ms) => df.format(ms);
       }
       made.set(format, fn);
     }
@@ -343,6 +347,21 @@ function instant(value: JsonValue): number {
   if (!exists || oh > 14 || om > 59) return NaN;
   return at.getTime() - (m[8] === '-' ? -1 : 1) * (oh * 60 + om) * 60_000;
 }
+
+/** The text `format` gives a value, or null when it is not a number or time that format takes. */
+export function formattedText(format: RecipeFormat, value: JsonValue): string | null {
+  const cell = cellOf({ from: '', format }, value, formatters());
+  return 'text' in cell ? cell.text : null;
+}
+
+/** Which kind of format a value takes: a finite number, a time that states its zone, or none. */
+export function formatKind(value: JsonValue | undefined): RecipeFormat['kind'] | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? 'number' : null;
+  return value !== undefined && !Number.isNaN(instant(value)) ? 'date' : null;
+}
+
+/** Whether a format can be saved: the recipe reader's own grammar. */
+export const usableFormat = (format: RecipeFormat): boolean => formatError(format) === null;
 
 function cellOf(spec: RecipeValue, value: JsonValue | undefined, format: ReturnType<typeof formatters>): Cell {
   // Zero, false and "" are values; only a value that is not there, or null, takes the fallback.

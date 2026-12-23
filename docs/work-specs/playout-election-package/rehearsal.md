@@ -34,20 +34,8 @@ are typed by the operator; no result fills them.
 2. Register the source on the production. Select a cue of **Party totals**, open **Connect data…**,
    paste the replay server's address, press **Connect**, then under "Read by your own agent?" give
    it the source id `election` and press **Register**. The pack's bindings already follow
-   `external.election.*`, so no field is connected by hand. Registered this way the figures arrive
-   as the provider sends them (`225000`), because Connect data has no number or time formats, and
-   the time of the count keeps its starting value: the provider sends it as `observed_at`, so it
-   needs connecting to **observed at** once the agent runs, and then shows the full date. For the formatted figures, write the whole `replay-source.json`
-   record instead, with `endpoint` set to the replay server's address. That needs a development
-   build of NoaCG (`npm run dev`): with the production open, run in the browser console
-
-   ```js
-   const S = await import('/src/model/shows.ts');
-   const show = S.loadShows().find((s) => s.name === 'Election night rehearsal');
-   S.connectConnectorSource(show.id, <the replay-source.json record>, [], null);
-   ```
-
-   which is the write Connect data makes, and the one the configured walk makes.
+   `external.election.*`, so the votes are already connected. The formats are picked once the agent
+   runs (step 5).
 3. On the machine that runs the agent (Node 22 and a clone of this repository, nothing else),
    in a folder of its own outside the clone, so the token and key it writes can never be
    committed (`<clone>` is where the repository is):
@@ -72,10 +60,14 @@ are typed by the operator; no result fills them.
      --send <the NoaCG address the production is published on>/api/data/source
    ```
 
-   (If step 2 used a development build, that is the development server's own address.)
-
    Its log says `claimed: epoch 1` and the first revision arrives within a few seconds.
-5. Within the first minute, open the production's output URL in a browser and Take **Party
+5. Pick the formats. Select a cue of **Party totals**, open **Connect data…**, choose the election
+   source under **Use existing content** and read it. Beside each party's votes choose `225,000` in
+   the format list; connect the time of the count to **observed at**, which starts as `20:14` in the
+   zone of your browser (choose Europe/Helsinki if yours is another). Press **Connect**. The
+   figures change at the replay's next step. The mapping this makes writes the same text as
+   [`replay-source.json`](replay-source.json), which the configured walk registers.
+6. Open the production's output URL in a browser and Take **Party
    totals**, **Count status**, **Headlines** and a candidate. Then watch each step arrive: the time
    from a `served` line to the picture changing is the step's time for the record (steps that
    only hold, such as the duplicate, the older count and the malformed answer, change nothing).

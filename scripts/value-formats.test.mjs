@@ -1,0 +1,146 @@
+// guards: src/control/valueFormats.ts, src/control/sourceMapping.ts, src/control/connectorReview.ts
+//
+// THE FORMATS THE CONNECT REVIEW OFFERS (docs/work-specs/value-formats/spec.md, phase 1), in Node
+// against the real modules: what a value is offered and starts as in different browsers, which
+// fields never get a format, and that what is saved evaluates to what was shown. The browser walk
+// is in e2e/production-api-mapping.spec.ts.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, test } from 'node:test';
+import './lib/tsResolve.mjs';
+
+const formats = await import('../src/control/valueFormats.ts');
+const mapping = await import('../src/control/sourceMapping.ts');
+const { connectorPlan } = await import('../src/control/connectorReview.ts');
+const { clockRuntimeJs } = await import('../src/templates/shared/clock.ts');
+
+const RAW = '2026-12-23T18:14:00Z';
+const ZONE = 'Europe/Helsinki';
+const plain = (text) => text.replace(/[\u00a0\u202f]/g, ' ');
+const labels = (value, language, current) =>
+  formats.formatChoices({ value, current, locale: formats.formatLocale(language), zone: ZONE }).map((c) => `${c.group}: ${plain(c.label)}`);
+const inGroup = (list, group) => list.filter((l) => l.startsWith(`${group}: `)).map((l) => l.slice(group.length + 2));
+const review = (over) => formats.reviewFormat({ value: RAW, stored: undefined, wasBound: false, shown: true, picked: undefined, zone: ZONE, ...over });
+
+describe('what is offered', () => {
+  test('a number, in the browser\'s own language first, with its own decimals', () => {
+    assert.deepEqual(labels(225000, 'fi-FI'), ['Number: 225 000', 'Number: 225,000', 'Number: 225.000']);
+    assert.deepEqual(labels(225000, 'en-US'), ['Number: 225,000', 'Number: 225 000', 'Number: 225.000']);
+    assert.deepEqual(labels(1234.5, 'en-GB'), ['Number: 1,234.5', 'Number: 1 234,5', 'Number: 1.234,5']);
+  });
+
+  test('a time: the colon first, the dot one pick away, dates in the browser\'s own way first', () => {
+    const finnish = labels(RAW, 'fi-FI');
+    assert.deepEqual(inGroup(finnish, 'Time'), ['20:14', '20.14']);
+    assert.deepEqual(inGroup(finnish, 'Date').slice(0, 2), ['23.12.2026', '23/12/2026']);
+    assert.equal(inGroup(finnish, 'Date and time')[0], '23.12.2026 klo 20.14');
+    const american = labels(RAW, 'en-US');
+    assert.deepEqual(inGroup(american, 'Time'), ['20:14', '20.14']);
+    assert.equal(inGroup(american, 'Date')[0], '12/23/2026');
+  });
+
+  test('a value that reads the same in several formats shows an example that tells them apart', () => {
+    assert.deepEqual(labels(225, 'fi-FI'), ['Number: 225 (as 1 234 568)', 'Number: 225 (as 1,234,568)', 'Number: 225 (as 1.234.568)']);
+    const dates = inGroup(labels('2026-12-12T10:00:00Z', 'en-US'), 'Date');
+    assert.ok(dates.includes('12/12/2026 (as 12/31/2026)') && dates.includes('12/12/2026 (as 31/12/2026)'), dates.join(' | '));
+    for (const value of [0, 225, 225000, RAW, '2026-12-12T12:12:00Z']) for (const l of ['fi-FI', 'en-US', 'es-419', 'ar-EG', 'da-DK']) {
+      const all = labels(value, l);
+      assert.equal(new Set(all).size, all.length, `${l} ${value}: ${all.join(' | ')}`);
+    }
+  });
+
+  test('text, a number written as text, a time without its zone and a bare number of seconds are no time', () => {
+    for (const value of ['Aino', '225000', '2026-12-23T18:14:00', '20:14', true, null, undefined]) {
+      assert.deepEqual(labels(value, 'fi-FI'), [], String(value));
+      assert.deepEqual(review({ value }), { offered: false, format: undefined, sets: false }, String(value));
+    }
+  });
+
+  test('a saved format is always a choice, itself, even when its value is gone from the sample', () => {
+    const swiss = { kind: 'number', locale: 'de-CH', decimals: 3 };
+    for (const value of [225000, undefined, 'n/a']) {
+      const choices = formats.formatChoices({ value, current: swiss, locale: 'fi-FI', zone: ZONE });
+      assert.equal(choices.filter((c) => c.format === swiss).length, 1);
+    }
+    const danish = { kind: 'date', locale: 'da-DK', timeZone: 'UTC', show: 'time' };
+    const times = formats.formatChoices({ value: RAW, current: danish, locale: 'fi-FI', zone: ZONE }).filter((c) => c.group === 'Time');
+    assert.deepEqual(times.map((c) => c.label), ['18:14', '18.14'], 'it stands for the choice that reads as it does');
+    assert.equal(times[1].format, danish);
+  });
+});
+
+describe('what a value starts as', () => {
+  test('a raw time starts 20:14 in every browser, and saves; everything else as sent', () => {
+    const start = review({});
+    assert.equal(start.sets, true);
+    assert.equal(mapping.formattedText(start.format, RAW), '20:14');
+    assert.equal(mapping.usableFormat(start.format), true);
+    assert.deepEqual(review({ value: 225000 }), { offered: true, format: undefined, sets: false });
+  });
+
+  test('a browser language the evaluator does not take is reduced to one it does', () => {
+    assert.deepEqual(['fi-FI', 'fi', 'es-419', 'ar-EG', 'de-DE-u-co-phonebk', 'zh-Hans-CN', '', undefined, 'not a tag'].map(formats.formatLocale), ['fi-FI', 'fi', 'es', 'ar-EG', 'de-DE', 'zh-Hans-CN', 'en-GB', 'en-GB', 'en-GB']);
+    for (const l of ['es-419', 'da-DK', 'ar-EG', 'xx']) {
+      for (const value of [225000, RAW]) for (const c of formats.formatChoices({ value, current: undefined, locale: formats.formatLocale(l), zone: ZONE })) assert.equal(mapping.usableFormat(c.format), true, `${l} ${c.label}`);
+      assert.equal(inGroup(labels(RAW, l), 'Time')[0], '20:14');
+    }
+  });
+
+  test('a value something is already connected to, or already read, never starts formatted', () => {
+    assert.deepEqual(review({ wasBound: true }), { offered: true, format: undefined, sets: false });
+    assert.deepEqual(review({ stored: { from: 'at' } }), { offered: true, format: undefined, sets: false });
+    const format = { kind: 'date', locale: 'fi-FI', timeZone: ZONE, show: 'time' };
+    assert.deepEqual(review({ stored: { from: 'at', format }, wasBound: true }), { offered: true, format, sets: false });
+    assert.deepEqual(review({ stored: { from: 'at', format }, wasBound: true, picked: null }), { offered: true, format: undefined, sets: true });
+  });
+});
+
+describe('a field that takes the value as sent', () => {
+  const field = (key, kind = 'text') => ({ key, kind, label: key, defaultValue: '' });
+  const template = { html: '<div class="box" id="f0"></div><div id="f2" class="noacg-data-source x"></div><p id="f20"></p>', js: '', fields: [{ field: 'f0', ftype: 'textfield' }] };
+
+  test('one the graphic never draws, a countdown\'s Start time, a number, a choice and a typed one', () => {
+    assert.equal(formats.showsText(template, field('f0')), true);
+    assert.equal(formats.showsText(template, field('f20')), true, 'f2 is not f20');
+    assert.equal(formats.showsText(template, field('f2')), false);
+    assert.equal(formats.showsText({ ...template, js: clockRuntimeJs('ss', 'f1', 'f0') }, field('f0')), false);
+    for (const kind of ['number', 'select', 'color', 'toggle', 'image']) assert.equal(formats.showsText(template, field('f0', kind)), false, kind);
+    // `de-DE` writes 225.000, which a number field would take as 225.
+    assert.equal(mapping.formattedText({ kind: 'number', locale: 'de-DE', decimals: 0 }, 225000), '225.000');
+  });
+
+  test('it is offered nothing, starts as sent, and a pick made before it was connected sets nothing', () => {
+    assert.deepEqual(review({ shown: false }), { offered: false, format: undefined, sets: false });
+    assert.deepEqual(review({ shown: false, picked: { kind: 'date', locale: 'en-GB', timeZone: ZONE, show: 'time' } }), { offered: false, format: undefined, sets: false });
+  });
+});
+
+test('the election figures from the page: the runbook\'s mapping, from an English browser in Helsinki', () => {
+  const { config } = JSON.parse(readFileSync(new URL('../docs/work-specs/playout-election-package/replay-source.json', import.meta.url), 'utf8'));
+  const by = config.mapping.outputs;
+  assert.deepEqual(formats.formatChoices({ value: 225000, current: undefined, locale: 'en-GB', zone: ZONE })[0].format, by['parties.KOK.votes'].format);
+  assert.deepEqual(review({ value: '2026-12-23T18:14:00Z' }).format, by['summary.updated'].format);
+});
+
+test('the plan writes a set format, takes one away, keeps a fallback, and leaves every other output alone', () => {
+  const format = { kind: 'number', locale: 'fi-FI', decimals: 0 };
+  const outputs = { votes: { from: 'votes', format, fallback: '-' }, other: { from: 'other', format } };
+  const bindings = { G: { f0: 'external.e1.votes' }, H: { f0: 'external.e1.other' } };
+  const plan = (formatsSet) =>
+    connectorPlan({
+      graphic: 'G',
+      bindings,
+      source: { id: 'e1', label: 'R', config: { v: 1, configRevision: 1, endpoint: 'https://r.example/x', mapping: { v: 1, sourceId: 'e1', configRevision: 1, outputs } } },
+      rows: [{ fieldId: 'f0', label: 'Votes', status: 'name', path: 'external.e1.votes', candidates: [], current: 'external.e1.votes' }],
+      choices: {},
+      collections: [],
+      adapters: {},
+      columns: {},
+      formats: formatsSet,
+    }).source.config.mapping.outputs;
+  assert.deepEqual(plan({}), outputs);
+  const english = { ...format, locale: 'en-GB' };
+  assert.deepEqual(plan({ votes: english }), { ...outputs, votes: { from: 'votes', fallback: '-', format: english } });
+  assert.deepEqual(plan({ votes: null }), { ...outputs, votes: { from: 'votes', fallback: '-' } });
+});
