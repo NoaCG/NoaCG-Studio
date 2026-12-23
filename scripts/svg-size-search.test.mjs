@@ -43,6 +43,8 @@ const PAGE = `<!doctype html><html><head><style>
   <rect x="100" y="100" width="1000" height="130" fill="#fc0"/>
   <rect x="100" y="300" width="700" height="70" fill="#fc0"/>
   <rect x="100" y="450" width="800" height="260" fill="#fc0"/>
+  <rect x="1000" y="450" width="500" height="320" fill="#fc0"/>
+  <text id="f3" x="1030" y="520" font-size="70">Mayor on</text>
   <text id="f0" x="600" y="181" text-anchor="middle" font-size="46">Who won the cup?</text>
   <text id="f1" x="130" y="350" font-size="44">Anna Virtanen</text>
   <text id="f2" x="140" y="530" font-size="60">Mayor resigns</text>
@@ -86,4 +88,22 @@ for (const id of ['f0', 'f1', 'f2']) {
 test('a value the box holds stays at its drawn size', async () => {
   const r = await page.evaluate(RUN, { id: 'f0', value: 'Who won?' });
   assert.equal(r.size, 46);
+});
+
+test('a wrapped block that fills its room keeps the margin of its plate, top and bottom', async () => {
+  let wrapped = 0;
+  for (const [length, value] of Object.entries(LADDER_VALUES)) {
+    const r = await page.evaluate((text) => {
+      const el = document.getElementById('f3');
+      el.textContent = text;
+      window.refitSvgText();
+      const b = el.getBBox();
+      const room = window.svgFitRoom.f3;
+      return { top: b.y - room.top, bottom: room.top + room.height - b.y - b.height, lines: el.children.length };
+    }, value);
+    if (r.lines < 2) continue;
+    wrapped += 1;
+    assert.ok(r.top > -1 && r.bottom > -1, `${length}: ${r.lines} lines stand ${r.top.toFixed(1)} px under the top and ${r.bottom.toFixed(1)} px over the bottom of the room`);
+  }
+  assert.ok(wrapped >= 2, `only ${wrapped} value(s) wrapped`);
 });

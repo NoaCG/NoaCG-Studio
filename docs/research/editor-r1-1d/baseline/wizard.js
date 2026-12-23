@@ -3567,14 +3567,15 @@ function svgRecentre(el, room) {
  *  fits; it only has to be lifted by what it stands past the floor, and never above the room's
  *  top. Where the panel grows for the block, the floor is where the block ends once it has. A
  *  block that does not reach what is drawn under it keeps its baseline (`svgFitUnder`, the drawn
- *  gap): it is lifted off what it would land on, and no further. */
+ *  gap): it is lifted off what it would land on, and no further. With nothing drawn under it the
+ *  floor is its box's own margin, and a block that fills its room would hang past it (#778). */
 function svgKeepFloor(el, room) {
   // A block that rises (svgRise) keeps its own middle or bottom.
-  if (svgFitUnder[el.id] == null || !el.getBBox || svgRise(room, 2)) return;
+  if (!el.getBBox || svgRise(room, 2)) return;
   var marked = el.querySelectorAll('tspan[data-noacg-line]');
   if (marked.length < 2) return;
   var bb = el.getBBox();
-  var past = bb.y - room.top - Math.max(0, room.height - bb.height) - svgFitUnder[el.id];
+  var past = bb.y - room.top - Math.max(0, room.height - bb.height) - (svgFitUnder[el.id] || 0);
   if (past < 0.5) return;
   marked[0].setAttribute('dy', ((parseFloat(marked[0].getAttribute('dy')) || 0) - past).toFixed(2));
 }
@@ -3758,7 +3759,7 @@ function fitSvgText() {
       var ratio = set.width > budget ? budget / set.width : 0.94;
       size = Math.max(stopAt, canGrowLines || set.tall ? size * 0.9 : size * ratio);
     }
-    // THE LARGEST SIZE THAT HOLDS THE VALUE, not the first one the steps landed on (#778). They
+    // THE LARGEST SIZE THAT HOLDS THE VALUE, to a fiftieth, not the first one the steps landed on (#778). They
     // are coarse: a tenth at a time while a line may still be won, and once none can be, the ratio
     // of the widest line, which overshoots a wrapped block because a smaller face moves words off
     // that line as well. So the gap between the size that fitted and the last one that did not is
