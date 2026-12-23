@@ -3,6 +3,7 @@ import { STOP_AGAIN_GUARD_JS, writeOutData } from '../templates/shared/animRunti
 import { upgradeSvgFitRuntime } from '../assets/svgFitUpgrade';
 import { upgradeDebateEngine } from '../templates/scoreboards/debateEngineUpgrade';
 import { upgradeFieldWriter } from '../model/fieldWriterUpgrade';
+import { upgradeStageFit } from './stageFitUpgrade';
 
 // Output composers opt into the raster-fit correction; save/import/equivalence do not.
 export { preparePlacedTextOutput } from '../templates/shared/textFit';
@@ -90,6 +91,7 @@ export function prepareOutRuntime(js: string): string {
   js = upgradeSvgFitRuntime(js);
   js = upgradeDebateEngine(js);
   js = upgradeFieldWriter(js);
+  js = upgradeStageFit(js);
   for (const [old, upgraded] of STOP_UPGRADES) js = js.split(old).join(upgraded);
   js = dropVotingWindow(js);
   const data = losslessAnimData(js);

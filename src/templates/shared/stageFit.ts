@@ -61,6 +61,116 @@ export function stageExtraJs(
 }
 
 /**
+ * A GRAPHIC CAN BE LOADED BEFORE IT IS ON THE PAGE: a production's Preview loads its frame before
+ * the frame has a size, and Program loads one while its monitor is not shown. Nothing has a height
+ * then, so the calibration that runs once the fonts are in measured nothing, ended all the same, and
+ * the next update held every line to one row: a countdown drawn in the middle of a 400px ring kept
+ * 105.6px of it and its digits sat 147px too high.
+ *
+ * So the calibration waits for the page, and then measures what it would have measured on time: the
+ * design's own words, not what the operator typed meanwhile. A graphic that is on the page when its
+ * fonts are in takes the same path as before.
+ *
+ * The three texts below are also what a graphic saved before this is upgraded with
+ * (blocks/stageFitUpgrade.ts), so they lean only on what every stored version of the runtime has.
+ */
+export const STAGE_HOLD_JS = `// THE CALIBRATION WAITS FOR THE PAGE. A graphic can be loaded while it is not shown, and then no
+// line has a height to measure. The design's own words and rows are kept, and the first pass on
+// the page puts them back for the length of one measurement, so the room is the design's and never
+// a measurement of what the operator typed meanwhile.
+var stageHeld = null;            // the calibration still owed, and the design's own content for it
+
+function stageOnPage() {
+  return document.documentElement.getClientRects().length > 0;
+}
+
+// Puts \`nodes\` in \`el\` and returns what was there, or null when nothing had changed. A text set on
+// an element is a new text node and a rebuilt row is a new element, so this covers both.
+function stageSwapContent(el, nodes) {
+  var now = [].slice.call(el.childNodes);
+  var same = now.length === nodes.length;
+  for (var i = 0; same && i < now.length; i++) same = now[i] === nodes[i];
+  if (same) return null;
+  while (el.firstChild) el.removeChild(el.firstChild);
+  for (var n = 0; n < nodes.length; n++) el.appendChild(nodes[n]);
+  return now;
+}
+
+// Called by the calibration itself: true when it has to wait.
+function stageHoldForPage(calibrate) {
+  if (stageOnPage()) return false;
+  var drawn = [];
+  var boxes = stageFitBoxes();
+  for (var b = 0; b < boxes.length; b++) {
+    var els = [boxes[b]].concat([].slice.call(boxes[b].querySelectorAll('*')));
+    for (var k = 0; k < els.length; k++) drawn.push({ el: els[k], nodes: [].slice.call(els[k].childNodes) });
+  }
+  stageHeld = { calibrate: calibrate, drawn: drawn };
+  // Without this a graphic shown again with no update would stay unmeasured until the next one.
+  if (typeof ResizeObserver === 'function') {
+    var watch = new ResizeObserver(function () {
+      if (!stageOnPage()) return;
+      watch.disconnect();
+      if (stageHeld) fitStagedText();
+    });
+    watch.observe(document.documentElement);
+  }
+  return true;
+}
+
+// Called first by every fit: runs the calibration that is owed. True when the fit has nothing left
+// to do: the page is still not there, or the design's own content is all there is.
+function stageStillHeld() {
+  var held = stageHeld;
+  if (!held) return false;
+  if (!stageOnPage()) return true;
+  stageHeld = null;
+  // What a pass in the substitute face left on the lines goes first, on the typed rows too.
+  var lines = stagedLines();
+  for (var l = 0; l < lines.length; l++) {
+    ['room', 'fill', 'selfh', 'selffill'].forEach(function (kept) { lines[l].removeAttribute('data-stage-' + kept); });
+    ['fontSize', 'maxWidth', 'height', 'whiteSpace', 'overflowWrap', 'textAlign', 'display'].forEach(function (set) { lines[l].style[set] = ''; });
+  }
+  var typed = [];
+  var untouched = true;
+  for (var i = 0; i < held.drawn.length; i++) {
+    typed.push(stageSwapContent(held.drawn[i].el, held.drawn[i].nodes));
+    if (typed[i]) untouched = false;
+  }
+  stageCalibrated = false;       // the second time round it was already declared over
+  held.calibrate();
+  for (var t = 0; t < typed.length; t++) if (typed[t]) stageSwapContent(held.drawn[t].el, typed[t]);
+  // A hidden page fetches no fonts, so they may start only now. This measurement is then the
+  // substitute's, and the calibration is owed once more when they are in. The timeout lets the
+  // late-face refit below run first: it clears reserves, and the calibration must come after.
+  if (document.fonts && document.fonts.status === 'loading') {
+    stageHeld = held;
+    document.fonts.ready.then(function () { setTimeout(function () { if (stageHeld) fitStagedText(); }, 0); });
+  }
+  return untouched;
+}
+
+`;
+
+/** The fit's opening, before the wait and with it. */
+export const STAGE_FIT_HEAD_V1 = `function fitStagedText() {
+  var lines = stagedLines();
+`;
+export const STAGE_FIT_HEAD_V2 = `${STAGE_HOLD_JS}function fitStagedText() {
+  if (stageStillHeld()) return;
+  var lines = stagedLines();
+`;
+
+/** The calibration's opening, before the wait and with it. */
+export const STAGE_READY_V1 = `  document.fonts.ready.then(function () {
+    // Re-measure from scratch: the reserve taken against the fallback face is not this design's.
+`;
+export const STAGE_READY_V2 = `  document.fonts.ready.then(function stageCalibrate() {
+    if (stageHoldForPage(stageCalibrate)) return;
+    // Re-measure from scratch: the reserve taken against the fallback face is not this design's.
+`;
+
+/**
  * The emitted runtime, for a category whose masked lines are `.<prefix>-mask > span`.
  *
  * Deliberately ES5 and comment-rich: it ships inside the user's own template.js, where it has to
@@ -211,9 +321,7 @@ function stagedLines() {
   return out;
 }
 
-function fitStagedText() {
-  var lines = stagedLines();
-  for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
+${STAGE_FIT_HEAD_V2}  for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
   holdStageHeight();
 }
 
@@ -545,9 +653,7 @@ if (document.readyState === 'loading') {
   fitStagedText();
 }
 if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
-  document.fonts.ready.then(function () {
-    // Re-measure from scratch: the reserve taken against the fallback face is not this design's.
-    // EVERY remembered number goes, not just the reserve - a sample-fill or a drawn-box height
+${STAGE_READY_V2}    // EVERY remembered number goes, not just the reserve - a sample-fill or a drawn-box height
     // measured against the fallback is the fallback's, by exactly the same argument, and a face
     // ratio keyed on a family whose file had not arrived is measuring the substitute.
     STAGE_FACE_RATIOS = window.__noacgStageFaceRatios = {};

@@ -262,3 +262,91 @@ test('a value whose face lands late ends at the size its face gives it', async (
   await page.keyboard.press('Escape');
   for (const id of ['al01', 'pl06']) await expectLateFaceMatches(page, id, 'Maximilian Oberhausen-Westerholt');
 });
+
+// A GRAPHIC LOADED BEFORE IT IS SHOWN. A production's Preview loads its frame before the frame has a
+// size, and Program loads one while its monitor is not shown. The calibration used to end there with
+// nothing measured, and the next update held every line to one row: gt03's digits sat 147px above
+// the middle of their ring. `saved` is the same graphic with the runtime it was saved with before
+// the fix, which every preview, output and export upgrades (src/blocks/stageFitUpgrade.ts).
+test('a graphic loaded before it is shown ends exactly where one loaded on the page does', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const got = (await page.evaluate(`(async (ids) => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const fit = await __noacgImport('/src/templates/shared/stageFit.ts');
+    const all = Object.values(CATALOG).flat();
+    const frames = (win) => new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(r)));
+    const settled = async (frame) => {
+      const fonts = frame.contentDocument.fonts;
+      // A shown frame asks for its fonts on its first layout; the refits run just after they land.
+      do { await frames(window); await fonts.ready; await new Promise((r) => setTimeout(r, 50)); } while (fonts.status === 'loading');
+    };
+    // Layout numbers only: they are blind to the entrance and to a badge that floats.
+    const read = (doc) => [...doc.body.querySelectorAll('*')].filter((el) => el.offsetParent).map((el) => {
+      const row = { at: el.tagName + '.' + el.className, box: [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight, parseFloat(doc.defaultView.getComputedStyle(el).fontSize)] };
+      if (!el.children.length && el.textContent.trim()) {
+        // Where the words are inside their parent, not only how tall their box is.
+        const range = doc.createRange();
+        range.selectNodeContents(el);
+        const words = range.getBoundingClientRect(), box = el.parentElement.getBoundingClientRect();
+        row.box.push(words.top + words.height / 2 - box.top - box.height / 2);
+      }
+      return row;
+    });
+    const run = async (html, size, values, early) => {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:' + size.width + 'px;height:' + size.height + 'px;' + (early ? 'display:none' : '');
+      await new Promise((res) => { frame.onload = res; frame.srcdoc = html; document.body.appendChild(frame); });
+      const win = frame.contentWindow, doc = frame.contentDocument;
+      try {
+        await doc.fonts.ready;
+        await frames(window);
+        if (early) {
+          // Typed before anyone has seen it: the room is still the design's, never this value's.
+          win.update(JSON.stringify(values));
+          await frames(window);
+          frame.style.display = '';
+        }
+        await settled(frame);
+        win.update(JSON.stringify(values));
+        await settled(frame);
+        const once = read(doc);
+        // Off the page and back, as a monitor that closes and opens again.
+        frame.style.display = 'none';
+        await frames(window);
+        frame.style.display = '';
+        await settled(frame);
+        win.update(JSON.stringify(values));
+        await settled(frame);
+        return [once, read(doc)];
+      } finally { frame.remove(); }
+    };
+    const out = [];
+    for (const id of ids) {
+      const template = all.find((v) => v && v.id === id).create({});
+      const saved = { ...template, js: template.js
+        .split(fit.STAGE_FIT_HEAD_V2).join(fit.STAGE_FIT_HEAD_V1).split(fit.STAGE_READY_V2).join(fit.STAGE_READY_V1) };
+      if (saved.js === template.js) { out.push(id + ': no longer carries the wait'); continue; }
+      const own = Object.fromEntries(template.fields.map((f) => [f.field, f.value]));
+      const long = Object.fromEntries(template.fields.map((f) =>
+        [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? 'Maximilian Oberhausen-Westerholt' : f.value]));
+      for (const [words, values] of [['own words', own], ['long words', long]]) {
+        const [want] = await run(composeDocument(template), template.resolution, values, false);
+        for (const [made, from] of [['new', template], ['saved', saved]]) {
+          (await run(composeDocument(from), template.resolution, values, true)).forEach((rows, again) => {
+            const off = want.findIndex((row, i) => !rows[i] || row.at !== rows[i].at || row.box.some((n, k) => !(Math.abs(n - rows[i].box[k]) <= 1)));
+            if (off >= 0 || rows.length !== want.length) out.push([id, made, words, again ? 'shown again' : 'first shown',
+              JSON.stringify(want[off]), JSON.stringify(rows[off])].join(' | '));
+          });
+        }
+      }
+    }
+    return out;
+  })(${JSON.stringify(['gt03', 'gt04', 'gt07', 'gt08', 'al01', 'qz01', 'card80'])})`)) as string[];
+  expect(got, 'Loaded before it was shown, a staged graphic kept different room for its words (the ' +
+    'first number list is the graphic loaded on the page: left, top, width, height, size, words from ' +
+    'the middle). The calibration has to wait for the page: STAGE_HOLD_JS in stageFit.ts.').toEqual([]);
+});
