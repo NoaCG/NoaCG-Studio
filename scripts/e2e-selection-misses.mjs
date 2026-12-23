@@ -454,7 +454,7 @@ export function auditStatus({ rows, incidents, reset, today }) {
   return { status, misses: misses.length, unknown: unknown.length, unread: unread.length, blocking: blocking.map((i) => i.spec), days };
 }
 
-/** The report text. Pure. `calls` is the budget and what was spent, `{ used, limit }`. */
+/** The report text. Pure. `calls` is the budget, what was spent and why reads failed, `{ used, limit, failures? }`. */
 export function summarize({ rows, status, reset, calls }) {
   const note = { miss: ' - add a covers line or a shared-set entry, and record the reset', unknown: ' - GitHub could not give the original plan: unexplained', unread: ' - not read: the call budget ran out first', 'passed-on-rerun': ' - failed, then passed on a rerun of the same commit: listed, not counted', quarantined: ' - a quarantined coverage gap (incident)', 'no-selection': ' - no pre-merge configured check existed then (before ci06)' };
   const r = reset.reset;
@@ -466,6 +466,7 @@ export function summarize({ rows, status, reset, calls }) {
     ...(reruns ? [`${reruns} of them failed and then passed on a rerun of the same commit: listed, not counted (owner decision 2026-12-13).`] : []),
     ...(!status.unread && calls ? [`Read in full: ${calls.used} of a budget of ${calls.limit} call(s).`] : []),
     ...(status.unread ? [`Incomplete: the call budget${calls ? ` of ${calls.limit}` : ''} ran out${calls ? ` after ${calls.used} call(s)` : ''}, so ${incompleteWhat(rows)} were left unread. This is no verdict on them: rerun with a larger --calls or a shorter --days.`] : []),
+    ...(calls?.failures?.length ? [`${calls.failures.length} GitHub read(s) failed, and what they held counts as no evidence. The first: ${calls.failures[0]}`] : []),
     r ? `Latest audit reset: ${r.sha.slice(0, 9)} at ${r.date} (${r.reason}); ${status.days} day(s) since. Days are reported, not read as qualification.` : reset.read ? 'No audit reset in the history read.' : 'History unread (shallow clone?): the latest reset is unknown, so the audit is not clean.',
     status.blocking.length ? `Blocked by ${status.blocking.length} open quarantine incident(s): ${status.blocking.join(', ')}. No narrowing or expansion until they are back in the blocking gate.` : 'No open quarantine incident.',
     '',
@@ -509,12 +510,20 @@ export class BudgetSpent extends Error {
  */
 export function budgetedGh(limit, gh = ghStrict) {
   let used = 0;
+  const failures = [];
   const call = (args, options) => {
     if (used >= limit) throw new BudgetSpent(limit);
     used += 1;
-    return gh(args, options);
+    try {
+      return gh(args, options);
+    } catch (e) {
+      failures.push(String(e?.message ?? e));
+      throw e;
+    }
   };
   call.used = () => used;
+  /** Why each refused read failed. The verdicts only say `unknown`, which cannot name the cause. */
+  call.failures = () => failures;
   call.limit = limit;
   return call;
 }
@@ -775,8 +784,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
   }
   const status = auditStatus({ rows, incidents, reset, today });
-  const text = summarize({ rows, status, reset, calls: { used: gh.used(), limit: gh.limit } });
-  if (args.includes('--json')) console.log(JSON.stringify({ days, status, reset, rows, calls: gh.used(), budget: gh.limit }, null, 1));
+  const text = summarize({ rows, status, reset, calls: { used: gh.used(), limit: gh.limit, failures: gh.failures() } });
+  if (args.includes('--json')) console.log(JSON.stringify({ days, status, reset, rows, calls: gh.used(), budget: gh.limit, failures: gh.failures() }, null, 1));
   else console.log(text);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   if (!args.includes('--json') && status.unread) console.log(`::warning title=Selection audit incomplete::the call budget of ${gh.limit} ran out after ${gh.used()} call(s); ${status.unread} item(s) were not read.`);

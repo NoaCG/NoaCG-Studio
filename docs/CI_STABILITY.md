@@ -603,6 +603,20 @@ times, not 27 bugs.**
 Unit-tested in `scripts/ci-failure-set.test.mjs` and `scripts/red-main-issue.test.mjs`, both in the
 `npm run build` gate.
 
+## Reading the weekly miss audit
+
+`scripts/e2e-selection-misses.mjs` runs in `weekly-audit.yml` every Monday and prints which specs
+failed on `main` that no change's own test selection had picked. It decides nothing, so whoever does
+the weekly CI check reads that run's summary the same week:
+
+- **`miss`**: read the culprit landings. If one of them can reach the spec, open an issue naming the
+  run, the spec and the landing, and correct the mapping there. If none can, say why.
+- **`unknown`**: find out why the plan or log could not be read. The summary names the first failed read.
+- **`passed-on-rerun`**: a proven flake, not a miss. The quarantine handles it.
+
+Each `miss` and `unknown` gets one line with its explanation in a dated comment on #1967, so a later
+review of the audit window reads the findings instead of redoing them.
+
 ## Reproducing this
 
 Most of the sweep below now has a script. `node scripts/ci-repeat-failures.mjs --days 7` walks the
