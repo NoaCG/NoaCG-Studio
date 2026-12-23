@@ -50,6 +50,15 @@ test('reading or printing a .env file is refused, in both shells and through a w
     "bash -euc 'cat .env'",
     'node --env-file=.env -e "console.log(process.env)"',
     "python3 - <<'EOF'\nprint(open('.env').read())\nEOF",
+    // Every interpreter the shared list knows, wherever it stands, and a shell fed commands.
+    `perl -e 'open F, ".env"; print <F>'`,
+    `ruby -e 'puts File.read(".env")'`,
+    `npx tsx -e "console.log(readFileSync('.env', 'utf8'))"`,
+    "cd scripts && python3 - <<'EOF'\nprint(open('.env').read())\nEOF",
+    "bash <<'EOF'\ncat .env\nEOF",
+    // Wrapped over a line, as Bash joins it; a comment ends at its line, so what follows still runs.
+    'cat \\\n  .env',
+    '# a note \\\ncat .env',
   ]) {
     assert.ok(showsEnvSecrets(command, dir), `${command} was allowed`);
   }
@@ -110,6 +119,8 @@ test('loading, copying, listing, editing and testing a .env file, and ordinary c
     'cat src/env.ts',
     'git status',
     "git commit -m 'Refuse `cat .env` in agent sessions'",
+    "cat > notes.md <<'EOF' && node scripts/x.mjs\nKeys live in .env\nEOF",
+    "bash <<'EOF'\nset -a; . ./.env; set +a; node scripts/x.mjs\nEOF",
     'grep -rn "process.env" api/',
     // Searching FOR the text ".env" is not reading the file.
     'grep -n "\\.env" scripts/bench-env.mjs',
