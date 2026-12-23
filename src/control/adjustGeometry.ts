@@ -328,7 +328,7 @@ export function updateAppearance<R>(
 export function cueAdjustState(
   /** `savedAt`: when the design it resolves to was last edited (model/library.ts `designEditedAt`),
    *  part of the identity a measurement is for. */
-  graphic: { id: string; savedAt: string; adjust?: unknown; template?: Pick<SpxTemplate, 'foreign'> | null },
+  graphic: { id: string; savedAt: string; design?: string; adjust?: unknown; template?: Pick<SpxTemplate, 'foreign'> | null },
   cue: { id: string; adjust?: unknown },
   frameSize: Size,
   stage: Size,
@@ -363,6 +363,6 @@ export function cueAdjustState(
     look: appearanceOf(frame, style),
     send: appearanceToSend(frame, eff, applied, adjustedElsewhere, style),
     // A package's box is its whole frame in every design, so there is nothing to resolve again.
-    from: needsBox(eff) && !isForeignGraphic(graphic.template) ? placeHintOf(eff, frameSize, stage) : null,
+    from: needsBox(eff) && !isForeignGraphic(graphic.template) ? { ...placeHintOf(eff, frameSize, stage), ...(graphic.design ? { design: graphic.design } : {}) } : null,
   };
 }

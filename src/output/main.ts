@@ -80,7 +80,7 @@ import { readPublishedViaWorker } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
 import { PROBE_MS, reloadWhenClear, within } from './reload';
 import { FRAME_LOAD_MS, createOutputStage, heldLine } from './stage';
-import { lookOfOlderDesign, reportedLook, type AppliedAppearance } from '../control/cueAdjust';
+import { lookOfOlderDesign, placeOnDesign, reportedLook, type AppliedAppearance } from '../control/cueAdjust';
 import { createSwapper } from './swap';
 import { ENTRANCE_MS, HELD_PER_GRAPHIC, HELD_PER_OUTPUT, afterOutcome, compact, demandFor, giveUp, heldLate, isCancelled, isTake, liveStep, quietEntrances, releaseMode, type Failure, type HeldRow, type HoldFailure } from './hold';
 import { epochTag, listed, type HeldEntry, type RunReport } from '../control/runReport';
@@ -344,9 +344,15 @@ async function boot(): Promise<void> {
   /** Per graphic, the digest of the design its place was applied to: a design that takes over later
    *  under the same place does not change it. */
   const placedOn = new Map<string, string>();
+  /** Per graphic and design digest, its cues as published with that design: the boxes a place made
+   *  for another design resolves against (control/cueAdjust.ts `placeOnDesign`). */
+  const boxed = new Map<string, Record<string, OutputPayload['cues']>>();
   const stage = createOutputStage(document.body, payload, {
     ografReplaced,
-    onPlaced: (graphic) => void placedOn.set(graphic, swapper.design(graphic)),
+    onPlaced: (graphic, look) => void placedOn.set(graphic, look.from?.design || swapper.design(graphic)),
+    design: (graphic) => swapper.design(graphic),
+    placeOn: (graphic, look, values) =>
+      placeOnDesign(look, swapper.design(graphic), Object.keys(values).length > 0 ? values : (heldData(graphic) ?? {}), boxed.get(graphic)?.[swapper.design(graphic)] ?? []),
     // A scene link draws every Take settled (OS1a R9): no entrance frame on OBS preview or program.
     // …and finds a face the production ships with a graphic of another scene.
     ...(scene !== null ? { settled: true, faceAsset: (src: string) => sceneFaces.get(src) ?? null } : {}),
@@ -712,11 +718,26 @@ async function boot(): Promise<void> {
       },
       false,
     );
+  /** Keep `next`'s cues for each graphic's design in it, beside those of the design it runs now. */
+  const learnBoxes = (next: Pick<OutputPayload, 'cues' | 'ver'>) => {
+    for (const [graphic, digest] of Object.entries(next.ver?.g ?? {})) {
+      const runs = swapper.design(graphic);
+      const kept = boxed.get(graphic)?.[runs];
+      boxed.set(graphic, { ...(kept ? { [runs]: kept } : {}), [digest]: next.cues.filter((c) => c.graphic === graphic) });
+    }
+  };
+  learnBoxes(payload);
   const preparer = createPreparer({
     audio,
     held: payload.ver ?? null,
     resolution: payload.resolution,
-    swapper,
+    swapper: {
+      ...swapper,
+      apply: (next, progress) => {
+        learnBoxes(next);
+        return swapper.apply(next, progress);
+      },
+    },
     // Only ever handed a payload of this page's own resolution (./prepare.ts reloads for another).
     adopt: next => {
       if (!next.ver) return false;
@@ -1513,7 +1534,10 @@ async function boot(): Promise<void> {
         holds.forEach((hold, graphic) => {
           const spec = payload ? payload.graphics.find((g) => g.key === graphic) : undefined;
           const step = demandFor({ hosted: hosts(graphic), covered: covered.has(hold), answered: !!payload, published: !!spec, elsewhere: elsewhere(graphic), cancelled: isCancelled(hold.rows) });
-          if (step === 'add' && spec && payload) swapper.addNow(spec, payload);
+          if (step === 'add' && spec && payload) {
+            learnBoxes(payload);
+            swapper.addNow(spec, payload);
+          }
           else if (step === 'settle') settleHold(graphic);
           else if (step === 'fail') fail(graphic, 'unpublished');
         });

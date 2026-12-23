@@ -29,6 +29,8 @@ export interface PlacerIo<M extends Msg> {
   canPlace: (graphic: string) => boolean;
   /** Measure the graphic settled with `values` in `look`'s style; null when it cannot, by the cap. */
   measure: (graphic: string, values: Record<string, string>, look: AppliedAppearance | null) => Promise<Measurement | null>;
+  /** The digest of the design the graphic runs now, when the stage knows it. */
+  design?: (graphic: string) => string | undefined;
   /** Start work after the current task: the page's own monitor applies a Take before its send. */
   defer: (run: () => void) => void;
 }
@@ -64,7 +66,7 @@ export function createPlacer<M extends Msg>(io: PlacerIo<M>) {
         .then((m) => {
           // Dropped meanwhile (the graphic left the stage, the stage went): nothing to apply.
           if (holding.get(graphic) !== held) return;
-          release(graphic, held, placedAppearance(sent, hint, m));
+          release(graphic, held, placedAppearance(sent, hint, m, io.design?.(graphic)));
         });
     });
   };

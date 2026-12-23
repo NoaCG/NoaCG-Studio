@@ -252,7 +252,13 @@ export interface OutputStageOptions {
    *  production look's own face in here, so a look turned on later reaches it with no rebuild. */
   faceAsset?: (src: string) => string | null;
   /** A graphic took another place or size than the one it held. */
-  onPlaced?: (graphic: string) => void;
+  onPlaced?: (graphic: string, look: AppliedAppearance) => void;
+  /** The digest of the design a graphic runs now ('' or absent: nobody knows it). */
+  design?: (graphic: string) => string;
+  /** `look`, resolved for another design (`PlaceHint.design`), on the one the graphic runs now with
+   *  `values` (none: what it holds). At once, never a wait; null when nothing says, and `look` then
+   *  applies as it is. */
+  placeOn?: (graphic: string, look: AppliedAppearance, values: Record<string, string>) => AppliedAppearance | null;
 }
 
 /** How long a warm pass waits for the document's answer once it has loaded: the document caps its
@@ -357,6 +363,14 @@ export function createOutputStage(
   const graphics: string[] = [];
   const states = new Map<string, PreviewMachineState | null>();
   const appearances = new Map<string, AppliedAppearance>();
+  /** Per graphic, its look as its last command carried it: what a design that swaps in later under
+   *  it resolves from (`onDesign`). */
+  const sentLooks = new Map<string, AppliedAppearance>();
+  /** `look` for the design the graphic runs now. */
+  const onDesign = (graphic: string, look: AppliedAppearance, values: Record<string, string>): AppliedAppearance | null => {
+    const design = options.design?.(graphic);
+    return !design || !look.from?.design || look.from.design === design ? look : (options.placeOn?.(graphic, look, values) ?? null);
+  };
   /** Per graphic, the place `placeAgain` resolved again and what it became. */
   const placedAgain = new Map<string, { was: AppliedAppearance; now: AppliedAppearance }>();
   /** THE FRAME TRANSFORM (playout adjustments): place and size live on the frame NoaCG owns, never
@@ -1065,11 +1079,13 @@ export function createOutputStage(
         // its own: its style refits at once with the values the document last took.
         const alone = !!sent && !typedData && Object.keys(msg.data ?? {}).length === 0;
         const again = placedAgain.get(graphic);
-        const look = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
-        if (look) {
+        const asked = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
+        const look = asked && (onDesign(graphic, asked, msg.data ?? {}) ?? asked);
+        if (asked && look) {
+          sentLooks.set(graphic, asked);
           if (!samePlace(look, appearances.get(graphic))) {
             if (again && !samePlace(look, again.now)) placedAgain.delete(graphic);
-            options.onPlaced?.(graphic);
+            options.onPlaced?.(graphic, look);
           }
           if (isIdentity(look)) appearances.delete(graphic);
           else appearances.set(graphic, look);
@@ -1156,6 +1172,7 @@ export function createOutputStage(
     apply: (graphic, msg, from) => applyNow(graphic, msg, from),
     canPlace: (graphic) => !offAir && !destroyed && frames.has(graphic) && !foreign.has(graphic) && !waitingOgraf.has(graphic),
     measure,
+    design: (graphic) => options.design?.(graphic),
     defer: (run) => void setTimeout(run, 0),
   });
 
@@ -1237,7 +1254,8 @@ export function createOutputStage(
       const frame = frames.get(graphic);
       const box = await measure(graphic, values, look);
       if (!frame || !box) return null;
-      const from = { ...look.from, frame: frame.spec.resolution, stage: payload.resolution };
+      const design = options.design?.(graphic);
+      const from = { ...look.from, ...(design && look.from.design ? { design } : {}), frame: frame.spec.resolution, stage: payload.resolution };
       const now = readAppearance(placedAppearance({ ...look, from }, from, box));
       if (!now) return null;
       placedAgain.set(graphic, { was: look, now });
@@ -1314,7 +1332,14 @@ export function createOutputStage(
           frame.current = true;
           delete frame.iframe.dataset.prepared;
           adopt(frame);
-          // The graphic's place and size go with it onto its new document.
+          // The graphic's place and size go with it onto its new document, resolved for its design.
+          const asked = sentLooks.get(frame.key);
+          const look = asked?.from?.design ? onDesign(frame.key, asked, {}) : null;
+          if (look) {
+            if (isIdentity(look)) appearances.delete(frame.key);
+            else appearances.set(frame.key, look);
+            options.onPlaced?.(frame.key, look);
+          }
           paintAppearance(frame.iframe, frame.key);
           paintStyle(frame);
           // Its graphic's values reach it before any Take can, and showing it paints nothing: its
@@ -1368,7 +1393,7 @@ export function createOutputStage(
       frames.delete(graphic);
       const at = graphics.indexOf(graphic);
       if (at >= 0) graphics.splice(at, 1);
-      for (const map of [states, appearances, placedAgain, overflow, waiting, motion, replies, held, errors, sounds] as Map<string, unknown>[]) map.delete(graphic);
+      for (const map of [states, appearances, sentLooks, placedAgain, overflow, waiting, motion, replies, held, errors, sounds] as Map<string, unknown>[]) map.delete(graphic);
       dispose(frame);
     },
     destroy: () => {

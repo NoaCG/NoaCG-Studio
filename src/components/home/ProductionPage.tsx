@@ -190,7 +190,7 @@ import { createSheetInbox } from '../../audience/sheetMessages';
 import { designEditedAt, libraryStoreText, loadGraphics, newerLibraryDesign, templateForSavedGraphic, resolveSavedGraphicDoc, updateGraphic } from '../../model/library';
 import { describeProductionGate, productionGateFailures } from '../../validation/productionGate';
 import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../model/packets';
-import { adjustScopes, effectiveAdjust, keptStyleWords, keptWords, measureId, nudgeRange, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
+import { adjustScopes, effectiveAdjust, keptStyleWords, keptWords, measureId, nudgeRange, placedAppearance, placedDesign, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
 import { LIVE_BUILD, liveInstanceId } from '../../control/livePath';
@@ -3227,7 +3227,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const frameOf = (g: SavedGraphic, lib = library) => templateForSavedGraphic(g, lib).resolution;
   /** A graphic as a measurement identity sees it: `savedAt` is when the design it resolves to was
    *  last edited, so a box measured of an older design is never taken for a newer one's. */
-  const designed = (g: SavedGraphic, lib = library) => ({ ...g, savedAt: designEditedAt(g, lib) });
+  const designed = (g: SavedGraphic, lib = library) => ({ ...g, savedAt: designEditedAt(g, lib), design: placedDesign(publishedStamp, g.name, designEditedAt(g, lib)) });
   /** The values a Take of the cue settles and airs, which name its measurement. */
   const airedValuesOf = (cue: ShowCue): Record<string, string> => JSON.parse(nativeSettleOf(cue, cueDraft.view(cue).values)) as Record<string, string>;
   /** The newest record this page rendered, read at the moment of a press after its wait (a Take's

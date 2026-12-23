@@ -288,6 +288,46 @@ test('a Take whose play brings a waiting change in lands at the preset of the ne
   expect(await placed(page)).toEqual(placedFor(800));
 });
 
+/** A published cue of the strap, with the box its design gives it. */
+const boxedCue = (width: number, name: string) => {
+  const rect = { x: 120, y: 865, w: width, h: 96 };
+  return { id: `c-${name}`, graphic: 'Strap', label: name, values: { f0: name }, adjust: { graphicId: 'g', box: { info: rect, paint: rect }, frame: HD, stage: HD } };
+};
+
+test('a Take or an Update made for a design this output does not run yet lands at the preset of the one it runs, at once', async ({ page }) => {
+  const withCues = (p: ReturnType<typeof production>, width: number) => ({ ...p, output: { ...p.output, cues: ['Ada', 'Grace'].map((n) => boxedCue(width, n)) } });
+  const made = (width: number, design: string) => ({ ...placedFor(width), from: { ...BOTTOM_RIGHT, design } });
+  let published: unknown = withCues(production(1, [strap(400, 'v1')], { Strap: 'a1' }), 400);
+  const { reported } = await standInBackend(page, () => published);
+  await boot(page, 1);
+  // The page has published an 800 px design; this output has not heard of it.
+  const placedAtOnce = (msgs: Msg[]) =>
+    page.evaluate((msgs) => {
+      for (const m of msgs) (window as ReadyWindow).__noacgLive!.command('Strap', m);
+      // The frame a swap replaces is hidden at once and leaves a moment later.
+      const shown = Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[title="Strap"]:not([data-prepared])')).find((f) => f.style.visibility !== 'hidden');
+      return JSON.parse(shown?.dataset.appearance ?? 'null') as unknown;
+    }, msgs);
+  expect(await placedAtOnce([{ t: 'update', data: { f0: 'Ada' }, appearance: made(800, 'a2') }, { t: 'play' }])).toEqual(placedFor(400));
+  await expect.poll(() => shows(page, 'Strap')).toEqual({ body: 'v1', f0: 'Ada', state: 'in' });
+  await expect.poll(() => reported[reported.length - 1]).toMatchObject({ appearance: placedFor(400), design: 'a1' });
+  // A new look sent alone, then an Update: the same.
+  expect(await placedAtOnce([{ t: 'update', data: {}, appearance: made(800, 'a2') }])).toEqual(placedFor(400));
+  expect(await placedAtOnce([{ t: 'update', data: { f0: 'Grace' }, appearance: made(800, 'a2') }])).toEqual(placedFor(400));
+  // Values no published cue has: nothing says their box here, so the place is taken as sent.
+  expect(await placedAtOnce([{ t: 'update', data: { f0: 'Alan' }, appearance: made(800, 'a2') }])).toEqual(placedFor(800));
+  await placedAtOnce([{ t: 'update', data: { f0: 'Ada' }, appearance: made(800, 'a2') }]);
+  // The publish arrives and waits; the next Take brings its design in, at the place made for it.
+  published = withCues(production(2, [strap(800, 'v2')], { Strap: 'a2' }), 800);
+  await prepare(page, 'p7', 2);
+  await expect.poll(async () => (await readyOf(page))?.chg?.s, { timeout: 30_000 }).toBe('waiting');
+  expect(await placed(page)).toEqual(placedFor(400));
+  expect(await placedAtOnce([{ t: 'update', data: { f0: 'Grace' }, appearance: made(800, 'a2') }, { t: 'play' }])).toEqual(placedFor(800));
+  await expect.poll(() => shows(page, 'Strap')).toEqual({ body: 'v2', f0: 'Grace', state: 'in' });
+  // A page still on the older design: its place is resolved for this one.
+  expect(await placedAtOnce([{ t: 'update', data: { f0: 'Ada' }, appearance: made(400, 'a1') }])).toEqual(placedFor(800));
+});
+
 test('a change that fails keeps its old frame and is named; the other changes still swap (AC-4)', async ({ page }) => {
   let published: unknown = production(1, [graphic('Strap'), graphic('Bug')], { Strap: 'b1', Bug: 'c1' });
   await standInBackend(page, () => published);

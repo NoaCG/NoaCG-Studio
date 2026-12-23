@@ -323,6 +323,35 @@ test('a command applied while the read was out keeps what this page believes is 
   assert.equal(seed({ BUG: 1 }).looks.L3, undefined, 'the report, with no appearance, clears it');
 });
 
+describe('a place made for another design than the output runs', () => {
+  const stamp = { g: { Strap: 'a2' }, t: { Strap: '2026-12-23T08:00:00.000Z' } };
+  test('the page names the design it resolves against, or says that no publish has it', () => {
+    assert.equal(A.placedDesign(stamp, 'Strap', '2026-12-23T08:00:00Z'), 'a2');
+    assert.equal(A.placedDesign(stamp, 'Strap', '2026-12-23T08:00:01Z'), A.UNPUBLISHED_DESIGN);
+    for (const s of [null, undefined, { g: { Strap: 'a2' } }, { g: {}, t: stamp.t }]) assert.equal(A.placedDesign(s, 'Strap', '2026-12-23T08:00:00Z'), undefined);
+    const state = (design, template) => G.cueAdjustState({ id: 'g', savedAt: 's1', design, template, adjust: { v: 1, place: 'br', anchor: 'bl' } }, { id: 'c' }, HD, HD, {}, G.NO_GEOMETRY, undefined, false);
+    assert.equal(state('a2').from.design, 'a2');
+    assert.equal('design' in state(undefined).from, false);
+    assert.equal(state('a2', { foreign: {} }).from, null);
+  });
+
+  test('the published cue of the same values, type and colour says its box; nothing else does', () => {
+    const from = { v: 1, place: 'br', anchor: 'bl', frame: HD, stage: HD, design: 'a2' };
+    const look = { v: 1, frame: { dx: 880, dy: 0, s: 1, ox: 920, oy: 961 }, from };
+    const cue = (name, w, appearance) => ({ graphic: 'Strap', values: { name }, ...(appearance ? { appearance } : {}), adjust: { box: strap({ ...LT, w }), frame: HD, stage: HD } });
+    const cues = [cue('Ann', 400), cue('Bo', 500)];
+    const placed = A.placeOnDesign(look, 'a1', { name: 'Bo' }, cues);
+    assert.deepEqual(placed.frame, A.placedAppearance(look, from, strap({ ...LT, w: 500 })).frame);
+    assert.equal(placed.from.design, 'a1');
+    assert.deepEqual(A.readAppearance(JSON.parse(JSON.stringify(placed))), placed);
+    assert.equal(A.placeOnDesign(look, 'a1', { name: 'Cy' }, cues), null);
+    assert.equal(A.placeOnDesign(look, 'a1', { name: 'Bo', role: 'x' }, cues), null);
+    assert.equal(A.placeOnDesign({ ...look, vars: { accent: '#123456' } }, 'a1', { name: 'Bo' }, cues), null, 'its box is of another type or colour');
+    assert.equal(A.placeOnDesign({ v: 1, frame: look.frame }, 'a1', { name: 'Bo' }, cues), null, 'an older page does not say what it resolved');
+    assert.equal(A.placeOnDesign(look, 'a1', { name: 'Bo' }, [{ graphic: 'Strap', values: { name: 'Bo' } }]), null, 'published without a box');
+  });
+});
+
 describe('a place resolved again on a newer design', () => {
   const graphic = (adjust) => ({ id: 'g', savedAt: 's1', adjust });
   const values = { name: 'Ann' };
