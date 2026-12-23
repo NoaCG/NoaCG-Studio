@@ -83,6 +83,10 @@ wrong.
 After the limit, both companies can use credits that the person bought. That is a setting of the person's
 own account, and Creator does not change it. Not tried yet with a real account in Creator.
 
+None of the three returns a picture split into layers. The first try with a real account uses a
+photo-like brief, and notes whether a flat picture under live text was enough. Vector art that an agent
+draws can show in a browser and still be refused by the import, so the agent runs `noacg validate` on it.
+
 ## Parts of Gui worth reading before building the same
 
 Apache-2.0, copyright 2026 Bridger Tower. Code that is taken keeps the licence and `NOTICE`, and the
