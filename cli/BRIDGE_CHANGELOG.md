@@ -25,6 +25,9 @@ cannot be read, such as a damaged one, still plays, and is still refused only af
 has stopped if its settings do not fit. The media list also shows the length of WMV files. This is
 tested against a simulated vMix, not yet on a real one.
 
+A letter such as ä, å or 日 in a cue's text could, rarely, go on air as broken characters when the
+text reached the Bridge in two pieces. It now stays whole.
+
 ## 0.15.0 - 2026-12-22
 
 The Bridge can now drive OBS on the same computer, through OBS's own WebSocket server. It reads
