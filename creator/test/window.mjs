@@ -93,6 +93,7 @@ async function own() {
   guests('Head coach');
   await window.click('#data button');
   await until(() => field('f1').inputValue(), 'Head coach');
+  await until(shown('#f1'), 'HEAD COACH');
   await window.click('#more');
   await window.click('#add button:has-text("questions")');
   await window.waitForSelector('#given:has-text("Ask me questions first")');
