@@ -2566,7 +2566,7 @@ function svgFitNeighbour(el, panel, dir) {
 function svgRowInset(el, panel, inset) {
   var box = el.getBoundingClientRect();
   var trim = svgEmTrim(el);
-  var texts = document.querySelectorAll('.__PREFIX__-art text');
+  var texts = document.querySelectorAll('.imported-design-art text');
   for (var i = 0; i < texts.length; i++) {
     var o = texts[i];
     if (o === el || o.contains(el)) continue;
