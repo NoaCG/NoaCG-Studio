@@ -2015,6 +2015,8 @@ span.pd-mv-name { cursor: default; }
 .pd-aud-answer.is-shown { background: rgba(255, 255, 255, 0.08); }
 .pd-aud-answer-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .pd-aud-answer-on { color: var(--accent); font-size: 12px; white-space: nowrap; }
+/* A Questions and answers' upvotes, in a column of their own beside the question. */
+.pd-aud-upvotes { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A vote's earlier counts, one line each under its tally. */
 .pd-aud-earlier { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .pd-aud-tally { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
