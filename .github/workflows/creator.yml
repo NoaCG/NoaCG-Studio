@@ -76,13 +76,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      # The preview of several graphics (#4033) and `embedIn` are not on main yet. Remove this step then.
-      - name: The NoaCG tools that the window needs
-        working-directory: .
-        run: |
-          git fetch --depth 1 origin 02b55e714c30c338cd4793efafef51fd8783dad6
-          git checkout FETCH_HEAD -- cli
-          git apply creator/scripts/preview-embed-in.patch
       - name: Install
         run: |
           (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
