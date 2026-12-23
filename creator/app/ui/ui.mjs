@@ -288,21 +288,21 @@ by('glass').addEventListener('click', async ({ offsetX, offsetY }) => {
 
 // ── Selecting and editing by hand ──
 
+const same = (a, b) => Boolean(a && b) && a.graphic === b.graphic && a.selector === b.selector;
 let about = null; // what can be edited of the selected part
 /** Selects a part. With Ctrl or Shift the one before it stays with the message. */
 async function pick(next) {
   const before = selected;
   select(next);
   const more = await creator.do('more', next.graphic).catch(() => false);
-  const same = (a, b) => a.graphic === b.graphic && a.selector === b.selector;
   points = more ? [...points, before].filter((one) => one && !same(one, next)) : [];
   nameSelected();
 }
 function select(next) {
-  const same = next && selected && next.selector === selected.selector && next.graphic === selected.graphic;
+  const again = same(next, selected);
   if (selected && selected.graphic !== next?.graphic) tell(selected.graphic, { select: null });
   selected = next;
-  if (!same) about = null;
+  if (!again) about = null;
   nameSelected();
   if (selected) void readAbout();
   placeBar();
@@ -314,14 +314,14 @@ function nameSelected() {
   if (!fresh('points', all.map(({ graphic, selector, text }) => [graphic, selector, text]))) return;
   by('points').replaceChildren(...all.map((one) => make('button', {
     type: 'button', class: 'chip', title: 'Take this part out of the message. Ctrl and a click on another part adds it',
-    onclick: () => { if (one === selected || one.selector === selected?.selector && one.graphic === selected.graphic) select(null); else { points = points.filter((other) => other !== one); nameSelected(); } },
+    onclick: () => { if (same(one, selected)) select(null); else { points = points.filter((other) => other !== one); nameSelected(); } },
   }, `${one.text || 'Selected part'} ×`)));
 }
 
 async function readAbout() {
   const at = selected;
   const now = await creator.do('about', at.graphic, at.selector).catch(() => null);
-  if (selected?.selector !== at.selector || selected.graphic !== at.graphic) return;
+  if (!same(selected, at)) return;
   about = now;
   if (now) {
     const text = by('text');
