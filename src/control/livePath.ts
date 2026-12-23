@@ -426,8 +426,6 @@ export interface LiveEntry {
   /** A production page offering to send a running vote's counts (control/resultFollow.ts
    *  `followSends`, #3467): 1 while it holds its browser's lock and is in view. */
   fol?: number;
-  /** An operator page that hears the scene positions broadcast (migration 0171). */
-  pos?: number;
 }
 
 /** What a scene link says about itself: its scene id, whether the payload it holds knows that
@@ -443,59 +441,6 @@ export interface SceneReport {
   /** The scope it holds (model/obsScenes.ts `sceneScopeDigest`, #3541). Absent from a link built
    *  before it. */
   k?: string;
-  /** This load of the link, and how many times `obs` has changed in it: what orders its broadcasts
-   *  with this report. Absent from a link built before migration 0171. */
-  l?: string;
-  n?: number;
-}
-
-/** A scene link's position as it is broadcast on the live topic (migration 0171): the page's id, its
- *  scene, where OBS has it, and which change of which load of the page that was. */
-export interface ScenePosition {
-  id: string;
-  scene: string;
-  obs: 'program' | 'preview' | 'hidden';
-  l: string;
-  n: number;
-}
-
-/** The broadcast's event name. */
-const SCENE_EVENT = 'scene';
-
-/** A position off the wire, or null. */
-export function readScenePosition(value: unknown): ScenePosition | null {
-  const p = value as Partial<ScenePosition> | null;
-  if (!p || typeof p !== 'object' || typeof p.id !== 'string' || typeof p.scene !== 'string' || typeof p.l !== 'string' || typeof p.n !== 'number') return null;
-  if (p.obs !== 'program' && p.obs !== 'preview' && p.obs !== 'hidden') return null;
-  return { id: p.id.slice(0, 40), scene: p.scene.slice(0, 80), obs: p.obs, l: p.l.slice(0, 16), n: p.n };
-}
-
-/** An entry with the position heard for it since, when that is a later change of the same load. */
-export function withPosition(entry: LiveEntry, heard: ScenePosition | undefined): LiveEntry {
-  const { scene } = entry;
-  if (!heard || !scene || scene.n === undefined || scene.id !== heard.scene || scene.l !== heard.l || heard.n <= scene.n) return entry;
-  return { ...entry, scene: { ...scene, obs: heard.obs, n: heard.n } };
-}
-
-/** Positions a page keeps at most: one per scene link it has heard, the oldest dropped first. */
-export const POSITIONS_MAX = 64;
-
-/** The newest position heard per page id. One heard before its page's Presence entry waits for it. */
-export function createPositions(): { hear: (payload: unknown) => boolean; over: (entry: LiveEntry) => LiveEntry } {
-  const held = new Map<string, ScenePosition>();
-  return {
-    /** Whether it told this page something new. */
-    hear(payload) {
-      const heard = readScenePosition(payload);
-      const before = heard && held.get(heard.id);
-      if (!heard || (before && before.l === heard.l && heard.n <= before.n)) return false;
-      held.delete(heard.id);
-      held.set(heard.id, heard);
-      if (held.size > POSITIONS_MAX) held.delete([...held.keys()][0]);
-      return true;
-    },
-    over: (entry) => withPosition(entry, held.get(entry.id)),
-  };
 }
 
 /** OBS scene names a scene report carries at most, the first ones seen (OS3 M5): the link, its
@@ -524,7 +469,6 @@ export function readSceneReport(value: unknown): SceneReport | undefined {
     ...(typeof r.last === 'string' ? { last: r.last.slice(0, 80) } : {}),
     ...(seen.length > 0 ? { seen } : {}),
     ...(typeof r.k === 'string' ? { k: r.k.slice(0, 16) } : {}),
-    ...(typeof r.l === 'string' && typeof r.n === 'number' ? { l: r.l.slice(0, 16), n: r.n } : {}),
   };
 }
 
@@ -536,7 +480,7 @@ export function liveEntry(
   surface: string,
   roads: { log: boolean | null; cmd: boolean | null },
   stats?: LiveEntry['stats'],
-  extra?: Partial<Pick<LiveEntry, 'proto'>> & Pick<LiveEntry, 'destinationId' | 'name' | 'ready' | 'pub' | 'exp' | 'stamp' | 'prep' | 'ack' | 'typed' | 'scene' | 'au' | 'fol' | 'pos'>,
+  extra?: Partial<Pick<LiveEntry, 'proto'>> & Pick<LiveEntry, 'destinationId' | 'name' | 'ready' | 'pub' | 'exp' | 'stamp' | 'prep' | 'ack' | 'typed' | 'scene' | 'au' | 'fol'>,
 ): LiveEntry {
   return {
     kind,
@@ -601,7 +545,6 @@ export function readLiveEntry(meta: unknown): LiveEntry | null {
     ...(m.au === 1 ? { au: 1 } : {}),
     ...(scene ? { scene } : {}),
     ...(m.fol === 1 ? { fol: 1 } : {}),
-    ...(m.pos === 1 ? { pos: 1 } : {}),
   };
 }
 
@@ -718,15 +661,11 @@ export function joinLivePresence(opts: {
       // refs, so a map of ref to entry stays right either way; a key that presenceState() no longer
       // has at all is dropped too, which is how a rejoin reconciles.
       const byRef = new Map<string, { key: string; entry: LiveEntry }>();
-      const positions = createPositions();
       const emit = () => {
         const keys = new Set(Object.keys(ch.presenceState()));
         for (const [ref, held] of byRef) if (!keys.has(held.key)) byRef.delete(ref);
-        onPeers([...byRef.values()].map((held) => positions.over(held.entry)));
+        onPeers([...byRef.values()].map((held) => held.entry));
       };
-      ch.on('broadcast', { event: SCENE_EVENT }, (frame: { payload?: unknown }) => {
-        if (positions.hear(frame.payload)) emit();
-      });
       type PresenceEvent = { key?: string; newPresences?: unknown[]; leftPresences?: unknown[] };
       const refOf = (meta: unknown) => (meta as { presence_ref?: unknown } | null)?.presence_ref;
       ch.on('presence', { event: 'join' }, (payload: PresenceEvent) => {

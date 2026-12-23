@@ -177,8 +177,8 @@ export function obsReportTiming(before: ObsWhere, after: ObsWhere, event: Parame
 /**
  * A scene link's OBS events, folded and reported (R8, OS3 M5, #3364): `heard` takes each event as the
  * page hears it, keeps the walk-through's clock (a tick per window still open) and asks for a
- * touch as `obsReportTiming` says, urgent for where OBS has the source. The page passes its clock, its
- * timers and its touch (urgent: ./obsRoad.ts, else Presence), so scripts/obs-scenes.test.mjs runs it as the page does.
+ * Presence touch as `obsReportTiming` says, urgent for where OBS has the source. The page passes its
+ * clock, its timers and its Presence touch, so scripts/obs-scenes.test.mjs runs it as the page does.
  */
 export function createObsReport(io: {
   now: () => number;
@@ -186,10 +186,8 @@ export function createObsReport(io: {
   setTimer: (run: () => void, ms: number) => unknown;
   clearTimer: (timer: unknown) => void;
   onHeard?: (where: ObsWhere) => void;
-}): { heard: (event: Parameters<typeof obsEvent>[1]) => void; where: () => ObsWhere; changes: () => number } {
+}): { heard: (event: Parameters<typeof obsEvent>[1]) => void; where: () => ObsWhere } {
   let where: ObsWhere = {};
-  /** How many times where OBS has the source has changed (`SceneReport.n`). */
-  let changes = 0;
   let arrivalTick: unknown;
   let sharedTick: unknown;
   /** A `visible` waiting for the `active` OBS sends right after it on a plain cut. */
@@ -197,7 +195,6 @@ export function createObsReport(io: {
   const heard = (event: Parameters<typeof obsEvent>[1]) => {
     const before = where;
     where = obsEvent(where, event, io.now());
-    if (obsState(before) !== obsState(where)) changes += 1;
     io.onHeard?.(where);
     const timing = obsReportTiming(before, where, event);
     if (timing === 'now') {
@@ -217,5 +214,5 @@ export function createObsReport(io: {
       sharedTick = io.setTimer(() => heard({ type: 'tick' }), OBS_SHARED_MS + 50);
     }
   };
-  return { heard, where: () => where, changes: () => changes };
+  return { heard, where: () => where };
 }

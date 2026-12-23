@@ -17,7 +17,6 @@ import {
   controlOutputReportSeq,
   controlOutputResolve,
   controlOutputCheckin,
-  controlOutputScene,
   controlOutputSeen,
   controlOutputTail,
   controlOutputTailSeq,
@@ -88,7 +87,6 @@ import { ENTRANCE_MS, HELD_PER_GRAPHIC, HELD_PER_OUTPUT, afterOutcome, compact, 
 import { epochTag, listed, type HeldEntry, type RunReport } from '../control/runReport';
 import { drawTag, settledStart, withSettled } from './settled';
 import { CATCH_UP_TIMING, readGraphic, stoodStill, wait } from './catchUp';
-import { createObsRoad } from './obsRoad';
 import { createObsReport, obsState, sceneParam, scopePayload } from './sceneScope';
 import type { OutputPayload } from '../control/hostedControl';
 import { sceneLinkName, type SceneReport } from '../control/livePath';
@@ -306,25 +304,11 @@ async function boot(): Promise<void> {
   if (scene !== null) resolved.output = payload;
   /** Where OBS has this browser source (R8), from its own events; unknown until the first. */
   // OBS's events folded, and reported through Presence (./sceneScope.ts `createObsReport`): where
-  // OBS has the source goes out at once (./obsRoad.ts), the walk-through's scenes in their turn.
-  // `presence` is joined below, before any listener that feeds this.
-  /** An operator page from before the broadcast is open: it reads positions from Presence alone. */
-  let deafOperator = false;
-  const obsRoad = createObsRoad({
-    send: () => {
-      const obs = obsState(obsReport.where());
-      if (scene === null || !obs) return Promise.resolve('failed' as const);
-      return controlOutputScene(outputSlug, { id: liveInstanceId(), scene: scene.slice(0, 80), obs, l: bootMark, n: obsReport.changes() });
-    },
-    touch: (urgent) => presence.touch(urgent),
-    heardByAll: () => !deafOperator,
-    now: () => Date.now(),
-    setTimer: (run, ms) => setTimeout(run, ms),
-    clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-  });
+  // OBS has the source goes out at once, the walk-through's scenes in their turn. `presence` is
+  // joined below, before any listener that feeds this.
   const obsReport = createObsReport({
     now: () => Date.now(),
-    touch: (urgent) => (urgent ? obsRoad.changed() : presence.touch()),
+    touch: (urgent) => presence.touch(urgent),
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     onHeard: (w) => dbg('obs', `${obsState(w) ?? 'unknown'}${w.last !== undefined ? ` · last on program in ${w.last}` : ''}`),
@@ -340,8 +324,6 @@ async function boot(): Promise<void> {
       ...(obsWhere.last !== undefined ? { last: obsWhere.last } : {}),
       ...(obsWhere.seen?.length ? { seen: obsWhere.seen } : {}),
       k: sceneScopeDigest(sceneKeys),
-      l: bootMark,
-      n: obsReport.changes(),
     };
   };
   const soundBudget = createSoundBudget();
@@ -556,7 +538,6 @@ async function boot(): Promise<void> {
     // PREPARE FOR LIVE's request rides the production page's own entry (R4): acted on once, in its
     // turn, and only ever onto what the server holds (./prepare.ts).
     onPeers: (peers) => {
-      deafOperator = peers.some((peer) => peer.kind === 'operator' && !peer.pos);
       for (const peer of peers) if (peer.kind === 'operator' && peer.surface === 'production' && peer.prep) preparer.request(peer.prep);
     },
     onStatus: (status) => {

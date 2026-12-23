@@ -40,7 +40,7 @@ import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, heldRowsHave, logTopic, oidOf, readCommandFrame, resolvedOrAfter, resolving, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
-import { noteSend, withSender, type ScenePosition } from './livePath';
+import { noteSend, withSender } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
@@ -1772,16 +1772,6 @@ export async function controlOutputCheckin(outputSlug: string, session: string, 
   if (!sb) return 'failed';
   const { error } = await sb.rpc('control_output_checkin', { p_output_slug: outputSlug, p_session: session, p_info: info });
   if (!error) return 'ok';
-  return error.code === 'PGRST202' ? 'absent' : 'failed';
-}
-
-/** Where OBS has a scene link, to every page on the production's live topic at once (migration
- *  0171; output/obsRoad.ts). `absent`: the instance has no such function yet. */
-export async function controlOutputScene(outputSlug: string, report: ScenePosition): Promise<'ok' | 'absent' | 'failed'> {
-  const sb = await getSupabase();
-  if (!sb) return 'failed';
-  const { data, error } = await sb.rpc('control_output_scene', { p_output_slug: outputSlug, p_report: report });
-  if (!error) return data ? 'ok' : 'failed';
   return error.code === 'PGRST202' ? 'absent' : 'failed';
 }
 

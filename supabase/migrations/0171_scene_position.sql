@@ -1,4 +1,4 @@
--- live-path add: a new function control_output_scene(text, jsonb); no table, column, policy, trigger or existing function changes
+-- live-path add: a new function control_output_scene(text, jsonb), which no page calls yet; no table, column, policy, trigger or existing function changes
 --
 -- WHERE OBS HAS A SCENE LINK, HEARD WITHIN A MOMENT HOWEVER QUICKLY IT CUTS.
 --
@@ -19,7 +19,7 @@
 -- shape, nothing is stored in a table of ours, and nothing here reaches the log or the picture.
 --
 -- OLD PAGES do not listen for `scene`. While an old operator page is open, a link also goes on
--- saying each change through Presence at once, as before (src/output/obsRoad.ts). A new link on a
+-- saying each change through Presence at once, as before. A new link on a
 -- server without this function reports through Presence alone, as before.
 --
 -- Revert: drop the function; links go back to Presence by themselves.

@@ -98,7 +98,6 @@ export function useLivePresence(
           ...(a.stamp ? { stamp: a.stamp } : {}),
           ...(a.prep ? { prep: a.prep } : {}),
           ...(a.fol ? { fol: 1 } : {}),
-          pos: 1,
         });
       },
       onPeers: (peers) =>
