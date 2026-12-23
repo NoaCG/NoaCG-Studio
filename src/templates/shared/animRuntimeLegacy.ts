@@ -41,6 +41,10 @@ export const ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH = '5710468a4833f'
 // interpreter-before-sound-bfcache-loops.js the text a graphic with authored loops carried.
 export const ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH = '8427fd0543076';
 export const ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH = '33f2a0e5443ae';
+// The interpreter emitted until re-entering a graphic's only cue stopped counting as its exit
+// (#2377). e2e/fixtures/interpreter-before-one-cue-reentry.js holds its text; the body a graphic with
+// authored loops carries was already right and did not change.
+export const ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH = '9e1d64da24f25';
 
 // Frozen PR #469 interpreter for exact, source-preserving upgrades. Do not edit.
 export const ANIM_INTERPRETER_PRE_OUT_JS = `// ---- The interpreter (the same in every template — edit the DATA above instead) ----

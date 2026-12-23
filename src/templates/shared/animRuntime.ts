@@ -10,7 +10,7 @@ import { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } from '../lowerThirds/animPr
 import { ANIM_DECLARATION, animSounds, isAnimData, locateAnimData, serializeAnimData, spliceAnimData, type AnimData } from '../../blocks/animData';
 import { SOUND_RUNTIME_V1_JS } from '../../assets/graphicSoundRuntimeV1';
 import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
+import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
 import { NOACG_EASE_JS, needsEaseRuntime, needsHoldRuntime } from './easeRuntime';
 import { contentHash } from '../../model/contentHash';
 import { usesAuthoredLoops } from '../../model/animLoopClock';
@@ -839,7 +839,7 @@ function noacgStyleTimeline(group, edge${loopCode(', retainOut')}) {
 // target's entry timer arms. Entering the exit state takes the graphic off air.
 function noacgFire(group, edge) {
   if (!noacgSoundCanExecute()) return null;
-  var isOut = ${loopCode('noacgIsMainOut(group, edge.to)') || 'group === noacgMachine.groups[0] && edge.to === (group.defaultPath || []).slice(-1)[0]'};
+  var isOut = ${loopCode('noacgIsMainOut(group, edge.to)') || `group === noacgMachine.groups[0] && (group.defaultPath || []).length > 1 && edge.to === group.defaultPath[group.defaultPath.length - 1]`};
   if (isOut) noacgSoundStopAll();
   else noacgSoundLeave(group.id);
   noacgCancelTimer(group.id);
@@ -871,8 +871,7 @@ ${loopCode(`  // Out captures the live pose before completing or retiring any de
   `)}var soundStep = noacgStepFor(group, edge.to);
   noacgSoundExecute(edge.sound || (soundStep && soundStep.sound), group.id, tl, !!edge.sound);
   if (tl) noacgGroupTl[group.id] = tl;
-  ${loopCode('if (isOut)') || `var path = main.defaultPath || [];
-  if (group === main && edge.to === path[path.length - 1])`} {${loopCode(`
+  if (isOut) {${loopCode(`
     noacgRetireGroupLoops();`)}
     // The exit was reached (an authored next-drives-out arrow): off air, like stop().
     noacgCancelAllTimers();
@@ -1535,7 +1534,8 @@ const interpreters = [currentInterpreter, loopInterpreter].flatMap(base =>
   suffixes.map(suffix => ({ ...suffix, body: base + suffix.text, loops: base === loopInterpreter })));
 
 /** Earlier bodies that took the same capabilities the current one does: before a reset kept drawn
- *  SVG transforms, and before a Take put back what a later step left (#3212). */
+ *  SVG transforms, before a Take put back what a later step left (#3212), and so on; each hash's
+ *  comment in animRuntimeLegacy.ts says what changed after it. */
 const EARLIER_BODIES: Record<string, boolean> = {
   [ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH]: false,
   [ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH]: true,
@@ -1545,6 +1545,7 @@ const EARLIER_BODIES: Record<string, boolean> = {
   [ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH]: true,
   [ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH]: false,
   [ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH]: true,
+  [ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH]: false,
 };
 
 /** A recorded body may already carry the current sound runtime: preview and export swap an earlier

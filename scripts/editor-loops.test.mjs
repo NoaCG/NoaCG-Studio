@@ -493,6 +493,37 @@ test('public one-cue re-entry restarts its loop and the shared event still reach
   near(g.box.x, 60, 'Play after real Stop still restarts');
 });
 
+test('public one-cue re-entry of a graphic without authored loops keeps reporting In until Stop (#2377)', () => {
+  const data = authoredMachine(baseline());
+  data.steps.length = 1;
+  delete data.machine.groups[1].states[1].timeline.loops;
+  data.machine.groups[1].transitions.push({ from: 'pulse', to: 'pulse', trigger: 'operator', event: 'pulse' });
+  const [main] = data.machine.groups;
+  main.defaultPath = ['in'];
+  main.states = main.states.filter(state => state.id === 'off' || state.id === 'in');
+  main.transitions = [{ from: 'in', to: 'in', trigger: 'operator', event: 'pulse' }];
+  assert.deepEqual(machine.validateMachine(data).errors, []);
+  const g = graphic(data, true);
+  assert.equal(g.w.noacgIsMainOut, undefined, 'the ordinary interpreter');
+  g.w.play();
+  const first = g.w.noacgGroupTl.main;
+  // Twice: a graphic that reported Off after the first press would also refuse the second.
+  for (const press of ['first', 'second']) {
+    g.w.noacgDispatch('pulse');
+    assert.equal(g.w.noacgMachineState().groups.main, 'in', `${press} press`);
+    assert.equal(g.w.noacgMachineState().groups.accent, 'pulse', `${press} press`);
+    assert.equal(g.w.noacgOutActive(), false);
+  }
+  assert.notStrictEqual(g.w.noacgGroupTl.main, first);
+  sample(g.w.noacgGroupTl.main, 1.3);
+  near(g.stage.opacity, 1, 'on air');
+  g.w.stop();
+  assert.equal(g.w.noacgMachineState().groups.main, 'off');
+  assert.equal(g.w.noacgMachineState().groups.accent, 'off');
+  g.w.noacgOutTimeline.progress(1, true);
+  near(g.stage.opacity, 0, 'Stop takes it off air');
+});
+
 test('the public Stop keeps a styled Out advancing and Play retires it', () => {
   const data = authoredMachine(authored());
   const stop = { from: 'reveal', to: 'out', trigger: 'lifecycle', event: 'stop', style: 'fade', duration: .6, ease: 'none' };
@@ -635,7 +666,7 @@ test('a shared operator event stops processing groups after the main Out', () =>
 
 test('known runtime upgrades preserve source, compose with E1 capabilities and keep unrelated legacy bytes', () => {
   assert.equal(createHash('sha256').update(runtime.ANIM_INTERPRETER_JS.replace(/\r\n/g, '\n')).digest('hex'),
-    'fe1d63b39be3bb598f547f3c54ec63b5c903ea3f44cf23b1c7d169b9aa85093f');
+    '4421b68d68e03aa770c7a23b2babff74adb7ba0c14e79aa9b3c1d21fe95454fc');
   const legacy = '/* user before */\n' + runtime.emitAnimRegion(addLoop(baseline(), { repeat: -1, yoyo: true })) + '\n/* user after */';
   assert.equal(migration.prepareOutRuntime(legacy), legacy);
   const withPivot = runtime.withAnchorRuntime(runtime.withSvgGroupRuntime(legacy));
