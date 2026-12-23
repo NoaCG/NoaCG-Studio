@@ -6,9 +6,10 @@
 // that correction's save has reached their page, and while the page is still reading it: the
 // corrected name goes out both times. A name typed here afterwards is this page's again. The rules
 // themselves are scripts/graphic-verbs.test.mjs's and scripts/air-corrections.test.mjs's.
+// The second test is the same between the production page and Operate, each way round.
 // covers: src/control/airCorrections.ts, src/control/graphicVerbs.ts, src/control/cueShare.ts
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { publishProduction } from '../_publish';
 import { clearPublishedShows, haveCreds, openSecondProductionPage, settleSync, signIn, SUPABASE_URL } from './_helpers';
@@ -93,4 +94,58 @@ test('an Update pressed right after another page corrected the name on air sends
   await field(page).fill('Older Name');
   await page.getByTestId('verb-update').click();
   await expect.poll(async () => (await namesSent(page, slug)).slice(4), { timeout: 15_000 }).toEqual(['Older Name']);
+});
+
+test('a name corrected on Operate stays on air when the production page presses Update at once, and the other way round', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const id = await openProductionWithCurrent(page, `Operate correction ${Date.now()}`);
+  await page.getByTestId('cue-field-f0').fill('Older Name');
+  await page.getByTestId('cue-field-f0').blur();
+  // The cue in a folder marked as an OBS scene: Operate is a page of scenes.
+  const desk = await page.evaluate(async (key) => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const made = S.addFolderFromSelection(key, [S.loadShows().find((s) => s.id === key)!.cues![0].id], 'Desk');
+    if (!made.folderId) throw new Error(made.error ?? 'no folder');
+    const marked = S.setFolderObsScene(key, made.folderId, true);
+    if (marked.error) throw new Error(marked.error);
+    S.setShowObsScenes(key, true);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+    return made.folderId;
+  }, id);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 60_000 });
+  await publishProduction(page);
+  await shutStatusPanel(page);
+  const slug = await page.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.hostedSlug ?? '', id);
+  await page.getByTestId('cue-list').getByTestId('select-cue').first().click();
+  await expect(page.getByTestId('verb-update')).toBeEnabled({ timeout: 60_000 });
+
+  const device = await browser.newContext();
+  const tab = await device.newPage();
+  await signIn(tab);
+  await tab.goto(`/app#/operate/${encodeURIComponent(id)}`);
+  const operate = tab.getByTestId('operate');
+  await operate.getByTestId('operate-cues').getByTestId('dock-cue-select').first().click({ timeout: 60_000 });
+  const text = operate.getByTestId('operate-text');
+  await expect(text).toHaveAttribute('data-live', 'true', { timeout: 30_000 });
+  const box = { page: page.getByTestId('cue-field-f0'), tab: text.locator('input, textarea').first() };
+  const press = { page: page.getByTestId('verb-update'), tab: text.getByTestId('operate-update') };
+  const card = (scope: Locator) => scope.locator(`[data-testid="mv-card"][data-card="${desk}"] [data-testid="mv-stage"] iframe[title="Hairline"]`).contentFrame().locator('body');
+  const air = { page: card(page.getByTestId('multiview')), tab: card(operate) };
+
+  for (const [from, to, name] of [['tab', 'page', 'Corrected On Operate'], ['page', 'tab', 'Corrected On Production']] as const) {
+    const before = (await namesSent(page, slug)).length;
+    await box[from].fill(name);
+    await press[from].click();
+    await expect(air[to]).toContainText(name, { timeout: 15_000 });
+    await press[to].click();
+    await expect.poll(async () => (await namesSent(page, slug)).slice(before), { timeout: 15_000 }).toEqual([name, name]);
+    await expect(box[to]).toHaveValue(name, { timeout: 30_000 });
+  }
+  await device.close();
 });
