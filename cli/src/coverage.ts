@@ -144,7 +144,8 @@ function holdsPictures(extension: string | undefined): boolean {
 }
 
 /** `value` grown to `factor` times its length, and to at least `min` characters, by repeating its
- *  words, ending on a whole word. */
+ *  words and closing on its own last word. A value that just stopped ("...a question for the") read
+ *  as cut off in a frame that showed all of it, so reviewers failed graphics that held every word. */
 export function longer(value: string, factor = LONG_FACTOR, min = 0): string {
   if (value.includes('\n')) return value.split('\n').map((line) => longer(line, factor)).join('\n');
   // A `Label | value` line grows its label, to at least a label an operator might really type: a
@@ -157,8 +158,9 @@ export function longer(value: string, factor = LONG_FACTOR, min = 0): string {
   const target = Math.max(Math.ceil(text.length * factor), min);
   const words = text.split(/\s+/);
   let out = text;
-  for (let i = 0; out.length < target; i++) out += ` ${words[i % words.length]}`;
-  return out;
+  const last = words[words.length - 1];
+  for (let i = 0; out.length + last.length + 1 < target; i++) out += ` ${words[i % words.length]}`;
+  return out.endsWith(last) && out.length >= target ? out : `${out} ${last}`;
 }
 
 /** A list `value` filled to `items` lines, or null when it is no list (one line) or already

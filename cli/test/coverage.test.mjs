@@ -77,11 +77,12 @@ test('the digest is the sources, not their key order, line endings or asset orde
   assert.equal(sourceDigest(withThumbnail), a, 'a thumbnail is never a new version');
 });
 
-test('a long value is about 1.7 times its sample and ends on a whole word', () => {
+test('a long value is about 1.7 times its sample and ends on the sample\'s own last word', () => {
   const v = longer('Senior Correspondent');
   assert.ok(v.length >= Math.ceil('Senior Correspondent'.length * 1.7), v);
   assert.ok(v.startsWith('Senior Correspondent '), v);
-  assert.ok(/(Senior|Correspondent)$/.test(v), v);
+  assert.equal(longer('Got a question for the panel?'), 'Got a question for the panel? Got a question panel?', 'a sentence that just stops reads as one the graphic cut');
+  for (const one of ['Senior Correspondent', 'Weekend for two in Lapland', 'News']) assert.ok(longer(one).endsWith(` ${one.split(' ').at(-1)}`), longer(one));
   assert.equal(longer('one\ntwo').split('\n').length, 2, 'each line of a list grows, the line count stays');
   assert.ok(longer('').length > 10, 'an empty sample still gets a long value');
   // #1246: a `Label | value` line grows its label, to at least LONG_LABEL_MIN characters, and

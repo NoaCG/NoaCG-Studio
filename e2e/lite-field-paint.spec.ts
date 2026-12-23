@@ -403,9 +403,10 @@ test.describe('a time field of a clock written by hand (#1244)', () => {
       if (!/id="f1"/.test(template.html) || !/id="f2"/.test(template.html)) return ['the spine no longer has #f1 and #f2'];
       const fields = template.fields.map((f) => (f.field === 'f1' ? { ...f, title, value: endsAt } : f));
       const html = template.html
-        .replace(/(<div[^>]*) id="f1"[^>]*>/, '$1 data-was="f1">')
+        .replace('id="f1"', 'data-was="f1"')
         .replace('</body>', `<div id="f1" class="noacg-data-source">${endsAt}</div></body>`);
-      const js = `${template.js}
+      // The spine animates the line it drew for f1; a holder is never animated.
+      const js = `${template.js.replace(/#f1"/g, '#gone"')}
 ;(function () {
   var base = window.update;
   window.update = function (data) {

@@ -75,7 +75,9 @@ export const TEXT_FTYPES = new Set(['textfield', 'textarea', 'number', 'hidden']
 function declaredInputOnly(doc: Document, js: string, startTime: string | null, field: SpxTemplate['fields'][number]): boolean {
   if (!doc.getElementById(field.field)?.classList.contains(DATA_SOURCE_CLASS)) return false;
   if (field.ftype === 'number' || field.ftype === 'hidden' || field.field === startTime) return true;
-  return (TIME_TITLE.test(field.title ?? '') || TIME_VALUE.test(String(field.value ?? ''))) && new RegExp(`['"#]${field.field}['"]`).test(js);
+  // Comments do not read a field: every scaffold's own names "f1" in one.
+  const code = js.replace(/^\s*\/\/.*$/gm, '');
+  return (TIME_TITLE.test(field.title ?? '') || TIME_VALUE.test(String(field.value ?? ''))) && new RegExp(`['"#]${field.field}['"]`).test(code);
 }
 
 /** A time as an operator types it: `7:05`, `19.30`, `1:30:00`. */
