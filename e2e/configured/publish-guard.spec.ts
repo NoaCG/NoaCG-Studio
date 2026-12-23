@@ -1335,8 +1335,9 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       const each = await Promise.all(pageSeen.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, url: x.url, bytes: await x.bytes })));
       // The page's fixed-period polls run whether or not anyone edits (G4 section 11): reported, not
       // counted. This is a personal production, so the team refresh is one of them; so are the
-      // renderer heartbeat and the publisher's revision check, each by its own shape.
-      const polls = /\/rest\/v1\/(teams|team_members|team_productions)$|\/rpc\/audience_list$/;
+      // renderer heartbeat and the publisher's revision check, each by its own shape. The log tail and
+      // the two switch reads run every 30 s; the longer window at hosted latency meets them.
+      const polls = /\/rest\/v1\/(teams|team_members|team_productions)$|\/rpc\/(audience_list|control_tail_seq|partial_writes_state|auto_publish_state)$/;
       const shaped = /\/rest\/v1\/control_shows\?select=(output_seen_at|published_rev)&|\/rest\/v1\/documents\?select=rev&/;
       const bytes = each.filter((x) => !polls.test(x.what) && !shaped.test(x.url)).reduce((a, b) => a + b.bytes, 0);
       test.info().annotations.push({ type: 'cue-edit-bytes', description: `${bytes} over ${each.length} requests: ${each.sort((a, b) => b.bytes - a.bytes).slice(0, 12).map((x) => `${x.what} ${x.bytes}`).join('; ')}` });
