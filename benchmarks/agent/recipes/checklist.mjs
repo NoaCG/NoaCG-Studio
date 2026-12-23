@@ -51,8 +51,7 @@ export const CHECKLISTS = {
     'hide the name again button': ({ buttons }) => buttons.some((b) => pressed(b, /\b(hide|back|reset|cover)\b/i, /hide|back|reset|cover/i)),
   },
   'question-qr': {
-    // Corrected after the first arm: it asked for a picture alone, and the join card draws the code from its link.
-    'the code, from a link or a picture': ({ inputs }) => inputs.some((d) => d.kind === 'image' || (d.kind === 'text' && word(/\b(link|url)\b/i)(d.label))),
+    'the code as a picture input': ({ inputs }) => inputs.some((d) => d.kind === 'image'),
     'the address in writing': ({ inputs }) => inputs.some((d) => d.kind === 'text' && word(/\b(address|link|url|web|site|where|go to|join at)\b/i)(d.label)),
     'small in the corner button': ({ buttons }) => buttons.some((b) => pressed(b, /\b(small|corner|compact|mini\w*|shrink)\b/i, /small|corner|compact|mini|shrink/i)),
     'questions closed button': ({ buttons }) => buttons.some((b) => pressed(b, /\bclosed?\b/i, /close/i)),
