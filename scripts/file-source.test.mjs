@@ -661,8 +661,17 @@ test('a list is never blanked, nor a credit moved, by cells without a value', as
   // A name whose role is lost never joins the role above it.
   assert.deepEqual((await content('credits', row(1, T('A1', 'Director'), T('B1', 'Ann')) + row(2, ERR('A2'), T('B2', 'Bob')) + row(3, T('A3', 'Camera'), T('B3', 'Cy')))).leaves,
     { lines: 'Director | Ann\nCamera | Cy' });
+  // Nor do the names under a lost role, or a ticker line whose label is lost.
+  assert.deepEqual((await content('credits', row(1, T('A1', 'Director'), T('B1', 'Ann')) + row(2, ERR('A2'), T('B2', 'Bob')) + row(3, T('B3', 'Cy')) + row(4, T('A4', 'Camera'), T('B4', 'Di')))).leaves,
+    { lines: 'Director | Ann\nCamera | Di' });
+  assert.deepEqual((await content('lines', row(1, T('A1', 'SPORT'), T('B1', 'United win')) + row(2, ERR('A2'), T('B2', 'Rain tonight')))).leaves, { lines: 'SPORT\tUnited win\n\nRain tonight' });
+  // Credits that lost every name keep the list, with a header row or without; one lost name does not.
+  const nameless = (at) => row(at, T(`A${at}`, 'Director'), ERR(`B${at}`)) + row(at + 1, T(`A${at + 1}`, 'Producer'), UNSAVED(`B${at + 1}`));
+  assert.deepEqual((await content('credits', nameless(1))).leaves, {});
+  assert.deepEqual((await content('credits', row(1, T('A1', 'Role'), T('B1', 'Name')) + nameless(2))).leaves, {});
+  assert.deepEqual((await content('credits', row(1, T('A1', 'Director'), ERR('B1')) + row(2, T('A2', 'Camera'), T('B2', 'Cy')))).leaves, { lines: 'Director:\nCamera | Cy' });
   // A last column lost whole is still the table's.
-  assert.match((await content('credits', row(1, T('A1', 'Director'), ERR('B1')) + row(2, T('A2', 'Producer'), ERR('B2')))).problems[0], /B1 .* and B2/);
+  assert.match((await content('credits', nameless(1))).problems[0], /B1 .* and B2/);
   assert.deepEqual((await content('standings', row(1, T('A1', 'Team'), T('B1', 'P'), ERR('C1')) + row(2, T('A2', 'Ajax'), T('B2', '3'), ERR('C2')))).leaves, {});
 });
 

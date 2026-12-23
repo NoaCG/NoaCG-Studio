@@ -33,7 +33,7 @@
 // Pure and Node-importable (production-page spec §5.2): every door arrives through `io`, so
 // scripts/sheet-source.test.mjs drives it with a fake clock, fetch and storage.
 
-import { fillList, graphicListFormat, valueFor, type FilledRow, type GraphicShape, type ListAdapter, type ListFormat } from './contentFormats.js';
+import { fillList, STARTER_HEADERS, graphicListFormat, valueFor, type FilledRow, type GraphicShape, type ListAdapter, type ListFormat } from './contentFormats.js';
 import { parseDelimited } from '../model/csv.js';
 import { isSourcePath, mergePatch, patchForPath, sourcePrefix, type JsonObject, type OfferedValue } from '../model/productionData.js';
 
@@ -244,9 +244,10 @@ function tableEnd(rows: readonly (readonly string[])[], noValue: readonly NoValu
 /**
  * A list's rows without those a cell without a value took the point of, and whether what is left
  * may be shown. A cell like that is left empty and the other rows go on updating, but:
- *  - a row its graphic would then not draw goes, since a blank one reads as a section break, and so
- *    does a credit whose role is lost, since its name would join the role above;
- *  - the list keeps what it has when no row is left to draw;
+ *  - a row its graphic would then not draw goes, since a blank one reads as a section break;
+ *  - nothing moves under the wrong label: a credit whose role is lost goes with the names under it,
+ *    and a ticker line whose label is lost follows a blank line, which closes the label above;
+ *  - the list keeps what it has when no row is left to draw, or no name in the credits;
  *  - standings also do when a heading is lost, or a whole row between others: the board counts its
  *    columns by heading and its places by line, so either would show wrong ones.
  */
@@ -259,9 +260,24 @@ function withoutLost(shape: ListAdapter, rows: string[][], lost: readonly NoValu
     const hold = inRow.has(heading) || !rows.some((r, i) => i > heading && draws(shape, r)) || filled.slice(0, filled.lastIndexOf(true)).some((f, i) => !f && inRow.has(i));
     return { rows, hold };
   }
-  const roles = new Set(shape === 'credits' ? lost.filter((c) => c.col === 0).map((c) => c.row) : []);
-  const kept = rows.filter((r, i) => !inRow.has(i) || (draws(shape, r) && !roles.has(i)));
-  return { rows: kept, hold: !kept.some((r) => draws(shape, r)) };
+  const noFirst = new Set(lost.filter((c) => c.col === 0).map((c) => c.row));
+  const kept: string[][] = [];
+  let underLost = false;
+  rows.forEach((row, i) => {
+    if (shape === 'credits') {
+      underLost = noFirst.has(i) || (underLost && !isBlank(row) && row[0].trim() === '');
+      if (underLost) return;
+    }
+    if (inRow.has(i) && !draws(shape, row)) return;
+    if (shape === 'lines' && noFirst.has(i)) kept.push(['']);
+    kept.push(row);
+  });
+  const header = STARTER_HEADERS[shape];
+  const isHeader = (row: string[]) => header !== null && header.every((h, i) => row[i]?.trim().toLowerCase() === h.toLowerCase());
+  const shown = kept.filter((row) => draws(shape, row) && !isHeader(row));
+  // Credits that lost their names would show the roles alone.
+  const nameless = shape === 'credits' && lost.some((c) => c.col > 0) && !shown.some((row) => !isBlank(row.slice(1)));
+  return { rows: kept, hold: shown.length === 0 || nameless };
 }
 
 /**
