@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { serverCueOffRefusal, directBlocker, stepBlocker, takeBlockerFor, takePlans } = await import('../src/control/takeBlockers.ts');
-const { throughPlaces } = await import('../src/control/serverPlayout.ts');
+const { foldersForCueTakes, throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { NO_OWNERSHIP } = await import('../src/control/serverState.ts');
 
@@ -217,6 +217,29 @@ test('a disabled adapter occupies no slot in an All-together plan', () => {
   assert.match(directBlocker(cues[1], ctx, SETTINGS), /CasparCG.*uses vMix/);
   assert.match(stepBlocker(cues[1], { ...ctx, bridgeDown: true }), /CasparCG.*uses vMix/);
   assert.match(takeBlockerFor(folder, { ...ctx, casparOn: true, vmixOn: false }), /both play on 2-10/);
+});
+
+test('a folder of vMix clips plays through on their player, once a Bridge lists the sequence', () => {
+  const folder = { id: 'f', name: 'Reel', mode: 'through' };
+  const items = ['a', 'b'].map(id => vt(id, { adapter: 'vmix', layer: 0 }));
+  const cues = items.map(item => cue(item.id, item.id, { folderId: folder.id }));
+  const released = { state: 'ok', adapter: 'vmix', features: ['playback', 'sequence', 'sequence-loop', 'vmix-media', 'vmix-player-timed'], capabilities: ['state', 'end', 'fade', 'trim', 'level'] };
+  const player = { adapter: 'vmix', player: 'clips' };
+  const ctx = { ...context({ cues, items, folders: [folder], casparOn: false, ability: released }), vmixOn: true, slots: { itemSlot: () => player, folderSlot: () => player } };
+  assert.match(takeBlockerFor(folder, ctx), /plays its clips one after another|one after another/);
+  const able = { ...ctx, ability: { ...released, capabilities: [...released.capabilities, 'sequence'] } };
+  // Until then each clip plays by its own Take, as it did before the folder could hold it.
+  const alone = foldersForCueTakes(cues, items, ctx.folders, released);
+  const own = { ...ctx, folders: alone, places: throughPlaces(cues, items, alone) };
+  assert.deepEqual([own.places.size, takeBlockerFor(cues[0], own)], [0, null]);
+  assert.match(takeBlockerFor(folder, own), /one after another/);
+  const caspar = items.map(i => ({ ...i, adapter: 'casparcg' }));
+  assert.equal(foldersForCueTakes(cues, items, ctx.folders, able.ability), ctx.folders);
+  assert.equal(foldersForCueTakes(cues, caspar, ctx.folders, released), ctx.folders, 'a CasparCG folder is as it was');
+  assert.equal(takeBlockerFor(folder, able), null);
+  assert.deepEqual(takePlans(folder, able).map(plan => plan.slot), ['NoaCG Clips']);
+  // The production on CasparCG: the folder is not taken at all.
+  assert.match(takeBlockerFor(folder, { ...able, vmixOn: false, casparOn: true }), /plays on vMix\. This production uses CasparCG/);
 });
 
 test('a One-by-one step onto an OBS cue is not held up by the CasparCG server being down', () => {

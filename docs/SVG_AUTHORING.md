@@ -169,6 +169,11 @@ order:
 Nothing is cut, and the artwork is never reshaped to make words fit. Step 5 is deliberately ugly
 and it goes away the moment a shorter value arrives.
 
+**The operator is warned before that, too.** Text that ends up smaller than 24 px on a 1080 picture
+is reported, because it is hard to read on a television. You can also give a field a most number of
+characters; a longer value is still shown whole, and the operator is told it is too long. Both are
+under "Warn below 24 px" in that section of the mapping step, and both only warn.
+
 **What that means when you draw.** A line's room is the **panel behind it**, out to a right margin
 the same size as the left one you drew. So a short name in a wide banner can grow to most of that
 banner at full size.
@@ -185,6 +190,12 @@ size you drew. Every one of them wraps the text and shrinks it if it still will 
 are choosing is how much room the panel offers first. You also pick which rectangle grows, and the widest one is proposed. It widens
 at your full type size, anything you drew past its right edge travels with it, and it stops inside
 the frame's safe margin.
+
+**A panel that may get wider also closes up for a short name**, keeping the margin you drew beside
+the text. A lower third drawn as a name plate and a role plate fits each to its own line. What you
+drew right beside the panel comes in with its edge. The panel stops at anything else you drew in it,
+such as an icon, and a plate inside a bigger card keeps its size. To keep the width you drew, untick
+"fits short text" on that panel.
 
 **A panel grows away from the frame edge you composed it against.** A lower third near the bottom
 gets taller upwards, so the edge you lined up stays put and the lines under the wrapped one never

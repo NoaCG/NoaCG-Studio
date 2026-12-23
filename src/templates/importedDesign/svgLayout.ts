@@ -56,7 +56,7 @@ export function layoutRules(svg: DesignSvg): DesignSvgGrowth[] {
 export function saidLines(svg: DesignSvg): { f: DesignSvgField; i: number }[] {
   const clock = countdownIndex(svg);
   const credits = creditsIndex(svg);
-  return svg.fields.map((f, i) => ({ f, i })).filter(({ f, i }) => i !== clock && i !== credits && (f.align || f.nudge || f.oneLine || f.box));
+  return svg.fields.map((f, i) => ({ f, i })).filter(({ f, i }) => i !== clock && i !== credits && (f.align || f.nudge || f.oneLine || f.box || f.max));
 }
 
 /**
@@ -72,7 +72,9 @@ export function layoutDataJs(svg: DesignSvg, labelOf: (candidateId: string) => s
   const rules = layoutRules(svg);
   const rows = rules.map((rule, i) => {
     const axis = rule.axis ?? 'x';
-    const way = axis === 'x' ? 'wider' : 'taller';
+    // A panel that fits its text closes up for a short value too; a cut one only ever widens.
+    const hug = axis === 'x' && rule.hug && rule.cut == null ? ', hug: true' : '';
+    const way = hug ? 'wider and narrower with its text' : axis === 'x' ? 'wider' : 'taller';
     const followers = rule.followers?.length
       ? `,\n      followers: [${rule.followers
           .map((f: DesignSvgFollower, j: number) => `{ el: '${followToken(i, j)}', mode: '${f.mode ?? 'move'}' }`)
@@ -93,7 +95,7 @@ export function layoutDataJs(svg: DesignSvg, labelOf: (candidateId: string) => s
       ? ` The artwork is cut ${Math.round(rule.cut! * 100)}% of the way across: what is right of the line slides, and the gap is filled from the strip beside it.`
       : '';
     return `    // "${labelOf(rule.candidateId)}" grows ${way}; ${cut ? 'everything right of its cut line travels with it' : note}.${stops}${cutNote}
-    { el: '${growToken(i)}', axis: '${axis}', safe: ${PANEL_SAFE}${cap}${cut}${cut ? '' : followers} }`;
+    { el: '${growToken(i)}', axis: '${axis}', safe: ${PANEL_SAFE}${hug}${cap}${cut}${cut ? '' : followers} }`;
   });
   // HOW A LINE SITS IN ITS BOX, for the lines the author SAID it about (docs/TEXT_BOX_BINDING.md,
   // "Alignment"). Every other line is read off the drawing at play time, so the list is left out
@@ -108,6 +110,7 @@ export function layoutDataJs(svg: DesignSvg, labelOf: (candidateId: string) => s
         ...(f.nudge ? { nudge: true } : {}),
         ...(f.oneLine ? { wrap: false as const } : {}),
         ...(f.box ? { box: boxToken(boxes.indexOf(f.box)) } : {}),
+        ...(f.max ? { max: f.max } : {}),
       },
       f.title,
     ),
@@ -124,6 +127,8 @@ export interface LayoutLine {
   wrap?: false;
   /** The box the author set, by its stamp token (`bK`). */
   box?: string;
+  /** The most characters the line should hold. */
+  max?: number;
 }
 
 /** A said line's entry, with the comment that names it - the one spelling, so a line the build
@@ -132,8 +137,9 @@ export function layoutLineJs(l: LayoutLine, title: string): string {
   const kept = l.nudge ? '; keeps the nudge it was drawn with' : '';
   const one = l.wrap === false ? '; stays on one line' : '';
   const inBox = l.box ? '; measured in the box you set' : '';
-  return `    // "${title}" - ${l.h && l.v ? `${SVG_ALIGN_WORD[l.h]}, ${l.v}` : 'as drawn'}${kept}${one}${inBox}.
-    { el: '${l.el}'${l.h && l.v ? `, h: '${l.h}', v: '${l.v}'` : ''}${l.nudge ? ', nudge: true' : ''}${l.wrap === false ? ', wrap: false' : ''}${l.box ? `, box: '${l.box}'` : ''} }`;
+  const max = l.max ? `; too long past ${l.max} characters` : '';
+  return `    // "${title}" - ${l.h && l.v ? `${SVG_ALIGN_WORD[l.h]}, ${l.v}` : 'as drawn'}${kept}${one}${inBox}${max}.
+    { el: '${l.el}'${l.h && l.v ? `, h: '${l.h}', v: '${l.v}'` : ''}${l.nudge ? ', nudge: true' : ''}${l.wrap === false ? ', wrap: false' : ''}${l.box ? `, box: '${l.box}'` : ''}${l.max ? `, max: ${l.max}` : ''} }`;
 }
 
 /** The said lines a built template's table carries, read back from its text. */
@@ -150,6 +156,7 @@ export function readLayoutLines(js: string): LayoutLine[] {
       ...(/nudge:\s*true/.test(rest) ? { nudge: true } : {}),
       ...(/wrap:\s*false/.test(rest) ? { wrap: false as const } : {}),
       ...(/box:\s*'(b\d+)'/.exec(rest) ? { box: /box:\s*'(b\d+)'/.exec(rest)![1] } : {}),
+      ...(/max:\s*(\d+)/.exec(rest) ? { max: Number(/max:\s*(\d+)/.exec(rest)![1]) } : {}),
     };
   });
 }
@@ -161,7 +168,8 @@ export function layoutTableJs(rows: string[], said: string[]): string {
   // Which edge each of these lines fills from and where its block sits in its box, as the author
   // set it on the Fields step. A line not listed is aligned the way it was drawn. \`nudge: true\`
   // keeps the offset the designer left between the block and its anchor. \`wrap: false\` keeps
-  // the line on one line: a longer value gets smaller instead of wrapping.
+  // the line on one line: a longer value gets smaller instead of wrapping. \`max\` is the most
+  // characters it should hold: a longer value is shown whole and reported as too long.
   lines: [
 ${said.join(',\n')}
   ]`
@@ -185,6 +193,9 @@ ${said.join(',\n')}
 // \`mode: 'grow'\` instead and the layer is STRETCHED by what the panel gained, which is what a
 // rail or a tint band wants. You rarely need to: furniture drawn to the panel's own two edges is
 // measured and stretched automatically, and never appears in this list.
+//
+// \`hug: true\` lets a panel close up around a shorter value as well; take it out and the panel is
+// never narrower than it was drawn.
 //
 // Delete a row and that element stops growing. Edit \`axis\` and it grows the other way.
 var NOACG_LAYOUT = {

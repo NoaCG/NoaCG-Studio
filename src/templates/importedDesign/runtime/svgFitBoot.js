@@ -1,3 +1,7 @@
+// THE SMALLEST TEXT ANYONE SHOULD HAVE TO READ, in px on this canvas. A value that had to shrink
+// below it is reported as too long (noacgTextOverflow); nothing is cut. 0 turns the check off.
+SVG_FIT_SMALLEST = __SVG_FIT_SMALLEST__;
+
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', refitSvgText);
 } else {

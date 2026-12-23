@@ -315,7 +315,7 @@ follows the player, and a reload finds a clip this running Bridge started. If so
 media in that input from vMix, the cue says **replaced on the server** and its controls no
 longer act on that player. After restarting Bridge, check the players in vMix before taking the cue again.
 
-Not on vMix yet: Play next and folders that play through. There is one
+Not on vMix yet: Play next and folders that play through, which wait for a Bridge release. There is one
 player per kind, so two clips cannot crossfade. vMix Basic HD has no Video List, so it cannot
 play clips this way.
 

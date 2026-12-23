@@ -17,7 +17,7 @@ import type { PlayoutResult } from './playoutLink';
 import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type SequenceEntry, type Slot } from './playoutProtocol.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
 import { namedOnce } from './liveControls.ts';
-import { folderIdOf, folderMembers, folderMode, liveFolderIds, membersByFolder, throughRefusal, togetherDelayMs } from '../model/showFolders.ts';
+import { folderIdOf, folderMembers, folderMode, liveFolderIds, membersByFolder, throughPlayer, throughRefusal, togetherDelayMs } from '../model/showFolders.ts';
 import {
   asFolderMember,
   effectiveEnd,
@@ -375,18 +375,38 @@ export function endingAction(
 
 /**
  * The Play-through folder a cue plays in, or none: a folderId that names no folder is in none, and a
- * cue that cannot play through - a still or a graphic an older build or a merge left there - is taken
- * on its own Take as if it were in none. The folder's Take is refused, naming it.
+ * cue that cannot play through - a still, a graphic or a clip of another server or player that an
+ * older build or a merge left there - is taken on its own Take as if it were in none. The folder's Take is refused, naming it.
  */
 export function throughFolderOf(
   cue: ShowCue,
-  cues: readonly Pick<ShowCue, 'id' | 'folderId'>[],
+  cues: readonly ShowCue[],
   items: readonly PlayoutItem[],
   folders: readonly ShowFolder[] | undefined,
 ): ShowFolder | undefined {
   const id = folderIdOf(cue, liveFolderIds(cues, folders));
   const folder = id ? folders?.find((f) => f.id === id) : undefined;
-  return folder?.mode === 'through' && !throughRefusal(cue, items) ? folder : undefined;
+  return folder?.mode === 'through' && !throughRefusal(cue, items, cues.filter((c) => c.folderId === id)) ? folder : undefined;
+}
+
+/**
+ * The folders as a Take of ONE CUE reads them. A Play-through folder of vMix clips whose Bridge cannot
+ * play them one after another holds none of them back: each still plays by its own Take, as in a
+ * One-by-one folder. The folder's own Take stays refused, with the reason. The same array when no
+ * folder is one.
+ */
+export function foldersForCueTakes(
+  cues: readonly ShowCue[],
+  items: readonly PlayoutItem[],
+  folders: readonly ShowFolder[],
+  ability: PlaybackAbility | null,
+): readonly ShowFolder[] {
+  if (ability?.state !== 'ok' || !playbackBlocker([NEEDS.through], ability, 'This folder')) return folders;
+  const held = new Set(folders.filter((f) => {
+    const members = f.mode === 'through' ? cues.filter((c) => c.folderId === f.id) : [];
+    return members.length > 1 && !!throughPlayer(members, items);
+  }));
+  return held.size ? folders.map((f) => (held.has(f) ? { ...f, mode: 'manual' as const } : f)) : folders;
 }
 
 /** A clip's place in a Play-through folder, which decides what its row and its panel say of its end. */
@@ -421,7 +441,7 @@ export function throughPlaces(
     if (folder.mode !== 'through' || !members) continue;
     const loop = folder.end === 'loop';
     members.forEach((c, at) => {
-      if (throughRefusal(c, items)) return;
+      if (throughRefusal(c, items, members)) return;
       const role: ThroughRole = members.length === 1 ? (loop ? 'loop-alone' : 'last') : at < members.length - 1 ? 'middle' : loop ? 'loop-last' : 'last';
       out.set(c.id, { folder, role });
     });
@@ -474,7 +494,7 @@ export function folderRun(
   const members: SequenceMember[] = [];
   for (let i = 0; i < order.length; i++) {
     const c = order[i];
-    const refused = throughRefusal(c, items);
+    const refused = throughRefusal(c, items, all);
     if (refused) return { ok: false, reason: refused };
     const item = items.find((x) => x.id === c.sourceId)!;
     // One clip that loops is a plain looping Take; every other clip plays as the folder plays it.

@@ -5,6 +5,7 @@ import { folderName } from '../../model/rundownRows';
 import { NEEDS, offerBlocked, effectiveEnd, type PlaybackAbility } from '../../control/cuePlayback';
 import { folderAirWords, folderChildren, type FolderAir } from '../../control/folderAir';
 import { channelLabel, slotAddress, type PlayoutSettings } from '../../control/playoutLink';
+import type { VmixPlayerSlot } from '../../control/playoutProtocol';
 import { useDeferredEdits } from './useDeferredEdits';
 import { nameList } from './CueRundown';
 import { isServerCue } from '../../model/controlCue.ts';
@@ -65,7 +66,7 @@ export default function FolderEditor({
   ability: PlaybackAbility | null;
   playoutSettings: PlayoutSettings;
   /** Where a Play-through folder plays: the channel and layer, and whether either is its own. */
-  slot: { channel: number; layer: number; set: boolean };
+  slot: { channel: number; layer: number; set: boolean } | VmixPlayerSlot;
   hasServerCue: boolean;
   /** Why its Take is off, or null. */
   takeBlocked: string | null;
@@ -96,6 +97,8 @@ export default function FolderEditor({
     if (next && next !== folder.name) onRename(next, closing);
   });
   const address = slotAddress(slot);
+  /** On vMix the player is the clips' own, so there is no slot to choose. */
+  const caspar = 'player' in slot ? null : slot;
   const children = folderChildren(members, {
     mode,
     address: (c) => (mode === 'through' && isServerCue(c) ? address : addressOf(c)),
@@ -220,44 +223,51 @@ export default function FolderEditor({
                 {air?.onAir.length ? ' · applies at the next Take' : ''}
               </span>
             </div>
-            <div className="pd-clip-row" data-testid="folder-slot-row">
-              <span className="pd-clip-label">Plays on</span>
-              <label className="pd-field pd-field-channel">
-                <span>Channel</span>
-                <select value={slot.channel} onChange={(e) => onSlot({ channel: Number(e.target.value) })} data-testid="folder-channel">
-                  {playoutSettings.channels.map((row) => (
-                    <option key={row.channel} value={row.channel}>
-                      {channelLabel(playoutSettings, row.channel)}
-                    </option>
-                  ))}
-                  {!playoutSettings.channels.some((row) => row.channel === slot.channel) && <option value={slot.channel}>{slot.channel} · not in Settings</option>}
-                </select>
-              </label>
-              <label className="pd-field pd-field-layer">
-                <span>Layer</span>
-                <input
-                  type="number"
-                  min={MIN_PLAYOUT_LAYER}
-                  max={MAX_PLAYOUT_LAYER}
-                  value={slot.layer}
-                  onChange={(e) => {
-                    const n = Math.round(Number(e.target.value));
-                    if (Number.isInteger(n) && n >= MIN_PLAYOUT_LAYER && n <= MAX_PLAYOUT_LAYER) onSlot({ layer: n });
-                  }}
-                  data-testid="folder-layer"
-                />
-              </label>
-              {slot.set && (
-                <button type="button" onClick={() => onSlot({ channel: null, layer: null })} data-testid="folder-slot-default">
-                  Use the default
-                </button>
-              )}
-              <span className="muted pd-clip-hint" data-testid="folder-slot-summary">
-                {channelLabel(playoutSettings, slot.channel)} · layer {slot.layer}
-                {slot.set ? ', set for this folder' : ', the default for new media'}
-                {allAudio && slot.layer === PLAYOUT_CLIP_LAYER ? '. Audio files on layer 10 replace a clip there; layer 5 plays them under the clips' : ''}
-              </span>
-            </div>
+            {caspar ? (
+              <div className="pd-clip-row" data-testid="folder-slot-row">
+                <span className="pd-clip-label">Plays on</span>
+                <label className="pd-field pd-field-channel">
+                  <span>Channel</span>
+                  <select value={caspar.channel} onChange={(e) => onSlot({ channel: Number(e.target.value) })} data-testid="folder-channel">
+                    {playoutSettings.channels.map((row) => (
+                      <option key={row.channel} value={row.channel}>
+                        {channelLabel(playoutSettings, row.channel)}
+                      </option>
+                    ))}
+                    {!playoutSettings.channels.some((row) => row.channel === caspar.channel) && <option value={caspar.channel}>{caspar.channel} · not in Settings</option>}
+                  </select>
+                </label>
+                <label className="pd-field pd-field-layer">
+                  <span>Layer</span>
+                  <input
+                    type="number"
+                    min={MIN_PLAYOUT_LAYER}
+                    max={MAX_PLAYOUT_LAYER}
+                    value={caspar.layer}
+                    onChange={(e) => {
+                      const n = Math.round(Number(e.target.value));
+                      if (Number.isInteger(n) && n >= MIN_PLAYOUT_LAYER && n <= MAX_PLAYOUT_LAYER) onSlot({ layer: n });
+                    }}
+                    data-testid="folder-layer"
+                  />
+                </label>
+                {caspar.set && (
+                  <button type="button" onClick={() => onSlot({ channel: null, layer: null })} data-testid="folder-slot-default">
+                    Use the default
+                  </button>
+                )}
+                <span className="muted pd-clip-hint" data-testid="folder-slot-summary">
+                  {channelLabel(playoutSettings, caspar.channel)} · layer {caspar.layer}
+                  {caspar.set ? ', set for this folder' : ', the default for new media'}
+                  {allAudio && caspar.layer === PLAYOUT_CLIP_LAYER ? '. Audio files on layer 10 replace a clip there; layer 5 plays them under the clips' : ''}
+                </span>
+              </div>
+            ) : (
+              <div className="pd-clip-row" data-testid="folder-slot-row">
+                <span className="pd-clip-label">Plays on</span>
+                <span className="muted pd-clip-hint" data-testid="folder-slot-summary">{address}, the vMix player of its clips</span>
+              </div>
+            )}
           </>
         )}
       </div>

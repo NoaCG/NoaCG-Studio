@@ -8,8 +8,7 @@
 // step components and the bridge page must not load React to answer a scaffold
 // (`.dependency-cruiser.cjs`, the bridge -> wizard/import edge names this file alone).
 //
-// What it cannot carry is what the mapping step measures or asks: a lower third's measured
-// growth (proposeBannerGrowth needs layout) and any answer an author gives by hand.
+// What it cannot carry is any answer an author gives by hand.
 
 import { SVG_CANDIDATE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
 import { svgMarkupWithAreas } from '../../../assets/svgAreas';
@@ -19,7 +18,7 @@ export { graphicNameFromFile } from './draft';
 import type { SvgBehaviourDraft, SvgImportDraft } from './draft';
 import { armTimerClock, behaviourBindingGaps, disarmTimerClock, emptyBehaviourOf, svgBehaviourTextLayers, svgDesignOptions, svgDraftFromImport, svgFillInventory, svgTypeReadPatch } from './draft';
 import { artworkInk, fillGap, namesThatFill, proposeFill, recipeIdOf, withFill, type FillLayer, type FillPick } from './fieldAutoMap';
-import { creditsListLayer, measureBoxes, measureLayers, readsAsStyledList, readStageType } from './stageMeasure';
+import { creditsListLayer, measureBoxes, measureLayers, panelsHoldingText, proposeStretch, readsAsStyledList, readStageType } from './stageMeasure';
 import { fillFromReading, type TypeReading } from './typeReading';
 import { creditsPreview } from '../../../templates/importedDesign/creditsRoll';
 import { recipeById } from '../../../templates/behaviours/registry';
@@ -189,6 +188,11 @@ export async function svgDefaultImport(
       behaviour = draft.svgBehaviour;
       looksLike = (draft.svgTypeRead?.offers ?? []).map((o) => o.recipe);
       if (behaviour) from = behaviour === named ? 'names' : 'drawing';
+    }
+    // The step's measured answer for a value longer or shorter than the drawing's.
+    if (stage) {
+      const on = onIds(draft);
+      draft = { ...draft, svgStretch: proposeStretch(stage, svg, on, panelsHoldingText(stage, svg, on, []), !!behaviour) };
     }
     if (!behaviour) {
       return {

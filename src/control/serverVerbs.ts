@@ -16,7 +16,7 @@ import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TakeContext } from './takeBlockers';
 import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerLive, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
 import { obsRefused } from './obsTally.ts';
-import { applyAccepted, applyClearedSlot, applyEnding, vmixCueIdentity } from './serverState.ts';
+import { applyAccepted, applyClearedSlot, applyEnding, vmixCueIdentity, type VmixUnnamed } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { effectiveEnd, segmentSeconds, type PlaybackAbility } from './cuePlayback.ts';
 
@@ -75,13 +75,26 @@ export async function finishVmixAllOut(
   store: ServerPlayoutStore,
   settings: PlayoutSettings,
   watchPairing: (changed: () => void) => () => void,
-  allOut: (cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>) => Promise<void>,
+  allOut: (cut: (cue: ShowCue) => Promise<ServerVerbOutcome | null>, report: (note: string) => void) => Promise<void>,
   cut: (cue: ShowCue, scope: VmixAllOutCut) => Promise<ServerVerbOutcome | null>,
+  /** What no cue of the rundown names (./serverState.ts `vmixWithoutCue`), and how each is cut. */
+  unnamed: { held: readonly VmixUnnamed[]; cut: (held: VmixUnnamed, scope: Pick<VmixAllOutCut, 'settings' | 'pairing' | 'current'>) => Promise<string | null> } = { held: [], cut: async () => null },
+  report: (note: string) => void = () => {},
 ): Promise<void> {
   const pairing = store.vmixBinding();
-  const original = store.ownership.get().onAir;
+  const { onAir: original } = store.ownership.get();
   let paired = true;
   const stop = watchPairing(() => { paired = false; });
+  // Said together, so neither what the cues came to nor what has no cue covers the other.
+  let ofCues = '';
+  let ofUnnamed = '';
+  const say = () => report([ofCues, ofUnnamed].filter(Boolean).join(' '));
+  // At once, on its own: a graphic's clear below may wait for the network.
+  const cuts = pairing ? unnamed.held.map(held => unnamed.cut(held, { settings, pairing, current: () => paired })) : [];
+  const settled = Promise.all(cuts).then(notes => {
+    ofUnnamed = notes.filter(Boolean).join(' ');
+    if (ofUnnamed) say();
+  });
   try {
     await allOut(async cue => {
       const owner = original[cue.sourceId];
@@ -89,10 +102,36 @@ export async function finishVmixAllOut(
       const owns = () => !!vmixPlaybackNow(store, owner);
       const result = await cut(cue, { settings, pairing, instance: owner.instance, current: () => paired, owns });
       return result ?? { ok: false, note: 'All out: The vMix connection or playback instance changed before the cut.', accepted: [] };
-    });
+    }, note => { ofCues = note; say(); });
   } finally {
+    await settled;
     stop();
   }
+}
+
+/** All out for a vMix playback this production took whose cue has left the rundown since
+ *  (./serverState.ts `vmixWithoutCue`), so no cue can take it off: cut by its instance, in the player's
+ *  own turn. The Bridge refuses it once anything else plays there. */
+export function outVmixUnnamed(
+  store: ServerPlayoutStore,
+  io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'wake'>,
+  held: VmixUnnamed,
+  current: () => boolean,
+): Promise<string | null> {
+  const { slot, instance, file } = held;
+  const binding = store.vmixBinding();
+  const failed = (why: string) => `All out: ${slotAddress(slot)} did not clear: ${why}`;
+  return store.runVmix(slot.player, async (accept) => {
+    // An earlier press or a Take ended it while this waited its turn.
+    if (store.ownership.get().vmixUnnamed?.[slotAddress(slot)]?.instance !== instance && !vmixPlaybackNow(store, held)) return null;
+    const result = await io.act(io.loadSettings(), { verb: 'out', slot, item: { kind: 'media', name: file }, expectedPlayerInstance: instance }, current);
+    if (store.vmixBinding() !== binding) return failed('the vMix connection changed.');
+    if (result.state !== 'ok') return failed(result.detail);
+    if (!result.session || result.generation === undefined || !accept(result.session, result.generation)) return failed('its state changed before the reply.');
+    const { generation, session } = result;
+    store.apply(parts => applyClearedSlot(parts, { slot, generation, session }));
+    return null;
+  }).finally(() => io.wake());
 }
 
 /** Keep local commands ordered and check that the accepted cue at the press still owns the player. */
@@ -223,7 +262,7 @@ async function runVerb(
       : null;
   const members = run?.ok ? (run.run.members.length > 1 ? run.run.members : undefined) : chain?.ok && chain.members.length > 1 ? chain.members : undefined;
   const loop = !!run?.ok && run.run.loop;
-  const slotNow = verb !== 'take' && options.at ? options.at : through ? intent.rundown.slots.folderSlot(settings, through) : intent.rundown.slots.itemSlot(settings, item);
+  const slotNow = verb !== 'take' && options.at ? options.at : through ? intent.rundown.slots.folderSlot(settings, through, intent.rundown) : intent.rundown.slots.itemSlot(settings, item);
   if (through) {
     // The folder was moved to another slot while it played: its run there goes first, whichever of
     // its clips is up, so a move is a move and never a second run.

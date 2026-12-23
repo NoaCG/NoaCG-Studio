@@ -92,6 +92,7 @@ import {
   serverCueLive,
   takeBlocker,
   serverLayers,
+  foldersForCueTakes,
   throughPlaces,
   type ThroughRole,
   type ServerVerb,
@@ -117,7 +118,7 @@ import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
-import { applyClearedSlot, clipClock, followedClip, vmixCueItem } from '../../control/serverState';
+import { applyClearedSlot, clipClock, followedClip, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
 import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
@@ -128,7 +129,7 @@ import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
-import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
@@ -3984,13 +3985,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const playoutSettings = loadPlayoutSettings();
   /** The server cues this page has put up, by channel and then front to back. */
   const livePlayoutLayers = serverLayers(serverOnAir, playoutItems, cues);
+  /** On a vMix player from this production, though its cue has left the rundown since. */
+  const vmixUnnamed = vmixWithoutCue(serverOwnership, cues, playoutItems);
   /** Those that are on air: not a cue up in an OBS scene that is not on program. */
-  const airingServerLayers = livePlayoutLayers.filter((l) => !l.offProgram);
+  const airingServerLayers = [...livePlayoutLayers.filter((l) => !l.offProgram), ...vmixUnnamed.map((u) => ({ slot: u.slot, label: u.file }))];
   /** What All out takes off the servers: also a cue hidden in OBS, which showing it there would bring back. */
   const allOutLayers = [...livePlayoutLayers, ...hiddenObsCues(serverOwnership, cues).map((cue) => ({ cue }))];
   airHeldRef.current =
     liveLayers.length > 0 ||
     livePlayoutLayers.length > 0 ||
+    vmixUnnamed.length > 0 ||
     sendingFolders.size > 0 ||
     sendingNow > 0 ||
     sendOwed ||
@@ -4023,13 +4027,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const bridgeAnswers = bridgeStatus?.state === 'server' || bridgeStatus?.state === 'scanner';
   /** OBS is set up: an OBS cue may go (control/obsCues.ts). */
   const obsOn = obsSetUp(playoutSettings);
+  /** The folders, and each clip's place in one, as a Take of one cue reads them. */
+  const cueFolders = foldersForCueTakes(cues, playoutItems, folders, playbackAbility);
+  const cuePlaces = cueFolders === folders ? places : throughPlaces(cues, playoutItems, cueFolders);
   /** This render's facts for the Take refusals (control/takeBlockers.ts). */
   const takeContext: TakeContext = {
     cues,
     items: playoutItems,
-    folders,
+    folders: cueFolders,
     members: rundown.members,
-    places,
+    places: cuePlaces,
     ownership: serverOwnership,
     settings: playoutSettings,
     ability: playbackAbility,
@@ -4121,7 +4128,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const unnamedSlots = (own: typeof serverOwnership): Map<string, Slot> => {
     const used = new Set([
       ...playoutItems.map((i) => slotAddress(itemSlot(playoutSettings, i))),
-      ...folders.filter((f) => folderMode(f) === 'through').map((f) => slotAddress(folderSlot(playoutSettings, f))),
+      ...folders.filter((f) => folderMode(f) === 'through').map((f) => slotAddress(folderSlot(playoutSettings, f, { cues, items: playoutItems }))),
     ]);
     const taken = new Set(livePlayoutLayers.map((l) => slotAddress(l.slot)));
     const out = new Map<string, Slot>();
@@ -4174,7 +4181,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
       : null,
     clearing,
-    anyUp: liveLayers.length > 0 || allOutLayers.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
+    anyUp: liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
@@ -4534,11 +4541,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const outAll = () => vmixOn && pageCanDispatch()
     ? finishVmixAllOut(serverPlayout, loadPlayoutSettings(), watchPlayoutPairing,
       // An OBS cue is cut on its own source: the vMix cut speaks for vMix players only.
-      cut => verbs.allOut({
+      (cut, report) => verbs.allOut({
         cut: cue => playoutItemFor(cue)?.adapter === 'obs' ? serverVerb(cue, 'out', 'All out', { cut: true }, true) : cut(cue),
-        report: note => { if (pageCanDispatch()) setNote(note); },
+        report,
       }),
-      (cue, vmixCut) => serverVerb(cue, 'out', 'All out', { cut: true, vmixCut }, true))
+      (cue, vmixCut) => serverVerb(cue, 'out', 'All out', { cut: true, vmixCut }, true),
+      { held: vmixWithoutCue(serverPlayout.ownership.get(), cues, playoutItems), cut: (held, { settings, pairing, current }) => outVmixUnnamed(serverPlayout, {
+        act: async (s, action, live = () => true) => await actVmixMedia(s, action, () => live() && !!currentVmixShow(settings, pairing, true), true)
+          ?? { state: 'config', detail: 'The vMix action was cancelled.' },
+        loadSettings: () => settings,
+        wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+      }, held, current) },
+      note => { if (pageCanDispatch()) setNote(note); })
     : verbs.allOut();
   /**
    * All out's second half (docs/CLIP_PLAYBACK_PLAN.md §20.1): what plays on a slot this rundown uses
@@ -4744,11 +4758,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Where Play next goes from a server clip, by the rundown as it stands (plan §6.6). */
   const playNextFor = (cue: ShowCue | null) => {
     const item = cue ? playoutItemFor(cue) : null;
-    return cue && item?.kind === 'media' ? playNextTarget(cues, playoutItems, cue.id, addressOfItem, folders) : null;
+    return cue && item?.kind === 'media' ? playNextTarget(cues, playoutItems, cue.id, addressOfItem, cueFolders) : null;
   };
-  /** Where a Play-through folder plays: its own slot, else layer 10 on the clip channel. */
-  const folderSlotOf = (folder: ShowFolder) => slotAddress(folderSlot(playoutSettings, folder));
-  const throughRoleOf = (cue: ShowCue): { folder: ShowFolder; role: ThroughRole } | null => places.get(cue.id) ?? null;
+  /** Where a Play-through folder plays: its vMix clips' player, or its own slot, else layer 10 on the clip channel. */
+  const folderSlotOf = (folder: ShowFolder) => slotAddress(folderSlot(playoutSettings, folder, { cues, items: playoutItems }));
+  const throughRoleOf = (cue: ShowCue): { folder: ShowFolder; role: ThroughRole } | null => cuePlaces.get(cue.id) ?? null;
 
   // ── A FOLDER'S TAKE AND OUT (docs/CLIP_PLAYBACK_PLAN.md §6.6, phase 4): the `take` and `out` verbs
   // with a folder row held. ──
@@ -5330,7 +5344,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const airingLayers = started ? [...liveLayers, ...airingServerLayers] : airingServerLayers;
   const upHereLayers = started ? [] : liveLayers;
   const readySummary = readiness.summary.show ? readiness.summary : null;
-  const unsupportedCue = bridgeOk ? cues.filter(c => isServerCue(c) && !cueServerOff(c)).map(c => ({ cue: c, reason: takeBlocker(c, cues, playoutItems, addressOfItem, playbackAbility, folders, graphicOfCue) })).find(c => c.reason) : null;
+  const unsupportedCue = bridgeOk ? cues.filter(c => isServerCue(c) && !cueServerOff(c)).map(c => ({ cue: c, reason: takeBlocker(c, cues, playoutItems, addressOfItem, playbackAbility, cueFolders, graphicOfCue) })).find(c => c.reason) : null;
   const bridgeFact: StatusFacts['bridge'] = playoutRelevance.bridge
     ? playoutIsConfigured
       ? (bridgeStatus ?? { state: 'pending', detail: '' })
@@ -6331,7 +6345,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         {/* A held folder row: its panel (home/FolderEditor), where a cue's editor would be. */}
         {selectedFolder &&
           (() => {
-            const slot = folderSlot(playoutSettings, selectedFolder);
+            const slot = folderSlot(playoutSettings, selectedFolder, { cues, items: playoutItems });
             const id = selectedFolder.id;
             return (
               <AccountAuthoringGate><FolderEditor
@@ -6344,7 +6358,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 graphicsAir={!!hostedSlug}
                 ability={playbackAbility}
                 playoutSettings={playoutSettings}
-                slot={{ channel: slot.channel, layer: slot.layer, set: selectedFolder.slot?.channel !== undefined || selectedFolder.slot?.layer !== undefined }}
+                slot={'player' in slot ? slot : { channel: slot.channel, layer: slot.layer, set: selectedFolder.slot?.channel !== undefined || selectedFolder.slot?.layer !== undefined }}
                 hasServerCue={cues.some(isServerCue)}
                 takeBlocked={view.folderBlocked}
                 addressOf={(c) => {
@@ -6649,7 +6663,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           />
         )}
 
-        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={cueColor(undefined, show.graphicColors?.[editingCue.sourceId], selectedPlayoutItem && !selectedVmix ? routeColor(show.rundownColors, throughRoleOf(editingCue) ? folderSlot(playoutSettings, throughRoleOf(editingCue)!.folder).channel : channelOf(playoutSettings, selectedPlayoutItem)) : graphicsRouteColor(show.rundownColors, playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined))} />}
+        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={cueColor(undefined, show.graphicColors?.[editingCue.sourceId], selectedPlayoutItem && !selectedVmix ? routeColor(show.rundownColors, throughRoleOf(editingCue) ? Number(folderSlotOf(throughRoleOf(editingCue)!.folder).split('-')[0]) : channelOf(playoutSettings, selectedPlayoutItem)) : graphicsRouteColor(show.rundownColors, playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined))} />}
         </PanelBoundary>
         {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 

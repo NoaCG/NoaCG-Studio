@@ -63,12 +63,16 @@ header.top nav a.prominent {
 header.top nav a.prominent:hover { border-color: color-mix(in srgb, var(--paper) 60%, transparent); }
 header.top nav a.prominent[aria-current="page"] { border-color: color-mix(in srgb, var(--amber) 70%, transparent); }
 header.top > .btn { margin-left: 8px; }
-/* A phone: the three links take a row of their own under the logo, so none of them is cut, and
+/* A phone: the links take a row of their own under the logo, so none of them is cut, and
    Start creating stays beside the logo (measured: the one-row bar needs about 640px). */
 @media (max-width: 680px) {
   header.top { flex-wrap: wrap; row-gap: 14px; }
   header.top > .btn { margin-left: auto; padding: 10px 18px; }
   header.top nav { order: 1; flex-basis: 100%; margin-left: 0; }
+}
+/* The narrowest phones: the row (287px at the full gap) stays inside the page's margins. */
+@media (max-width: 340px) {
+  header.top nav { gap: 16px; }
 }
 
 /* ── Buttons (the bar's, and the pages' own calls to action) ── */

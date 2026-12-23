@@ -197,6 +197,178 @@ export function expansionsIn(text) {
   return [...text.matchAll(/\$(?:env:)?\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
 }
 
+/**
+ * The readings of a command line a refusal is judged on: as it was typed, and with what hides later
+ * lines from the parsers here taken out (#3953). A rule refuses when it refuses ANY of them, so a
+ * reading can only add a refusal: a mistake in the second one never allows what the first refuses.
+ *
+ * `Push-Location` is read as the `Set-Location` every rule already follows, in a reading of its own
+ * that stops at `Pop-Location`, where the move ends.
+ */
+export function shellReadings(command) {
+  const plain = plainShell(command);
+  const moved = plain.replace(/\bPush-Location\b/gi, 'Set-Location');
+  return [...new Set([command, plain, moved === plain ? plain : moved.split(/\bPop-Location\b/i)[0]])];
+}
+
+/**
+ * The command with its comments dropped, and with `<<` left only where Bash opens a heredoc: not in
+ * a here-string (`<<< word`), arithmetic (`$((1 << N))`) or quoted text. Each heredoc gets a plain
+ * tag, so `<<END-OF` and `<<'END OF'` end where Bash ends them. One that never ends keeps its lines
+ * as commands, because nothing says they are only text. Escaped quotes are blanked, since the parsers
+ * read some of them as real ones. A shell's `-c` payload is itself shell text, so its `<<` stays.
+ */
+function plainShell(command) {
+  const heredocs = [];
+  const blanks = [];
+  const end = terminators(command);
+  // PowerShell escapes with a backquote, so one without a partner opens nothing.
+  const substitutes = (command.match(/`/g) ?? []).length % 2 === 0;
+  // What is open around here: `"`, a backquote, or `(` for a group and for `$(`, inside which a
+  // quote starts afresh.
+  const open = [];
+  let out = '';
+  let tags = 0;
+  let i = 0;
+  const copy = (to, isCode = false) => {
+    out += isCode ? command.slice(i, to) : command.slice(i, to).replace(/<</g, '  ');
+    i = to;
+  };
+  while (i < command.length) {
+    const c = command[i];
+    const top = open.at(-1);
+    const quoted = top === '"' || top === CODE;
+    const rest = command.slice(i, i + 200);
+    if (c === '\\') {
+      if (/['"]/.test(command[i + 1] ?? '')) {
+        out += '__';
+        i += 2;
+      } else copy(i + 2);
+    } else if (c === '`' && substitutes) {
+      if (top === '`') open.pop();
+      else open.push('`');
+      copy(i + 1);
+    } else if (c === '"') {
+      if (top === '"' || top === CODE) open.pop();
+      else open.push(SHELL_PAYLOAD.test(command.slice(Math.max(0, i - 24), i)) ? CODE : '"');
+      copy(i + 1);
+    } else if (rest.startsWith('$((') || (!quoted && rest.startsWith('(('))) {
+      const sum = /^\$?\(\([^\n]*?\)\)/.exec(rest)?.[0];
+      if (sum) copy(i + sum.length);
+      else {
+        open.push('(');
+        copy(i + (c === '$' ? 2 : 1));
+      }
+    } else if (rest.startsWith('$(')) {
+      open.push('(');
+      copy(i + 2);
+    } else if (quoted) {
+      copy(i + (rest.startsWith('<<') ? 2 : 1), top === CODE);
+    } else if (/^@(['"])\r?\n/.test(rest) && command.includes(`\n${command[i + 1]}@`, i)) {
+      // A PowerShell here-string: text up to its own end, whatever quotes are in it.
+      copy(command.indexOf(`\n${command[i + 1]}@`, i) + 3);
+    } else if (c === "'") {
+      const escapes = command[i - 1] === '$';
+      const isCode = SHELL_PAYLOAD.test(command.slice(Math.max(0, i - 24), i));
+      let close = i + 1;
+      while (close < command.length && command[close] !== "'") close += escapes && command[close] === '\\' ? 2 : 1;
+      if (escapes) {
+        out += command.slice(i, close + 1).replace(/\\'/g, '__').replace(/<</g, '  ');
+        i = close + 1;
+      } else copy(close + 1, isCode);
+    } else if (c === '(') {
+      open.push('(');
+      copy(i + 1);
+    } else if (c === ')') {
+      if (top === '(') open.pop();
+      copy(i + 1);
+    } else if (c === '#' && /^$|[\s;|&()`]/.test(command[i - 1] ?? '')) {
+      while (i < command.length && command[i] !== '\n') i += 1;
+    } else if (rest.startsWith('<#') && command.includes('#>', i)) {
+      i = command.indexOf('#>', i) + 2; // PowerShell's block comment
+    } else if (rest.startsWith('<<<')) {
+      copy(i + 2);
+      out += ' ';
+      i += 1;
+    } else if (rest.startsWith('<<')) {
+      const opener = /^<<(-?)[ \t]*((?:\\.|'[^'\n]*'|"[^"\n]*"|[^\s;|&()<>'"\\])+)/.exec(rest);
+      if (!opener) {
+        copy(i + 2);
+        continue;
+      }
+      const tag = opener[2].replace(/\\(.)|['"]/g, '$1');
+      const mark = `HEREDOC_${(tags += 1)}`;
+      const literal = tag !== opener[2];
+      heredocs.push({ tag, mark, at: out.length, indented: opener[1] === '-', length: mark.length + (literal ? 4 : 2) });
+      out += literal ? `<<'${mark}'` : `<<${mark}`;
+      i += opener[0].length;
+    } else if (c === '\n' && heredocs.length > 0) {
+      out += c;
+      i += 1;
+      for (const doc of heredocs.splice(0)) {
+        const at = end(doc, i);
+        if (at < 0) {
+          blanks.push(doc);
+          continue;
+        }
+        const eol = command.indexOf('\n', at);
+        // What follows the tag on its line (`EOF)`) is not part of the body.
+        const after = command.slice(at, eol < 0 ? command.length : eol).trim().slice(doc.tag.length);
+        out += `${command.slice(i, at)}${doc.mark}\n${after}${eol < 0 ? '' : '\n'}`;
+        i = eol < 0 ? command.length : eol + 1;
+      }
+    } else {
+      copy(i + 1);
+    }
+  }
+  // A heredoc still waiting for its first line never ends either.
+  let plain = '';
+  let from = 0;
+  for (const { at, length } of [...blanks, ...heredocs]) {
+    plain += out.slice(from, at) + ' '.repeat(length);
+    from = at + length;
+  }
+  return plain + out.slice(from);
+}
+
+/** What stands right before the quoted text a shell is given to run. */
+const SHELL_PAYLOAD = /(?:^|\s)-(?:\w*c|Command)\s+$/i;
+/** Double quotes around such a payload, in `plainShell`'s record of what is open. */
+const CODE = 'payload';
+
+/**
+ * Finds where the body of a heredoc ends: `({ tag, indented }, from)` gives the start of its
+ * terminator line, or -1. The tag alone on its line comes first; then, as the older reading takes it,
+ * the tag with space around it, or with what closes `$(...)` after it. The lines are listed once, so
+ * a command that opens thousands of heredocs takes no longer than its length.
+ */
+function terminators(command) {
+  let lists = null;
+  const list = () => {
+    lists = { exact: new Map(), indented: new Map(), loose: new Map() };
+    let at = 0;
+    for (const typed of command.split('\n')) {
+      const line = typed.replace(/\r$/, '');
+      for (const [kind, key] of [['exact', line], ['indented', line.replace(/^\t+/, '')], ['loose', line.trim().replace(/[)"'`;\s]+$/, '')]]) {
+        const known = lists[kind].get(key);
+        if (known) known.at.push(at);
+        else lists[kind].set(key, { at: [at], next: 0 });
+      }
+      at += typed.length + 1;
+    }
+  };
+  return ({ tag, indented }, from) => {
+    if (!lists) list();
+    for (const kind of [indented ? 'indented' : 'exact', 'loose']) {
+      const known = lists[kind].get(tag);
+      if (!known) continue;
+      while (known.next < known.at.length && known.at[known.next] < from) known.next += 1;
+      if (known.next < known.at.length) return known.at[known.next];
+    }
+    return -1;
+  };
+}
+
 /** The command with each backslash-newline joined, as Bash reads it. */
 export const joinContinuations = (command) => command.replace(/\\\r?\n/g, '');
 

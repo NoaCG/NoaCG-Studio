@@ -135,7 +135,7 @@ export function rundownRefusal(slice: RundownSlice): string | null {
     if (!isControlCue(cue) && !(isServerCue(cue) ? items : graphics).has(cue.sourceId)) return 'The saved rundown references a missing source.';
     if (cue.folderId && !folders.has(cue.folderId)) return 'The saved rundown references a missing folder.';
     if (cue.folderId && folders.get(cue.folderId)?.mode === 'through') {
-      const refused = throughRefusal(cue, slice.playoutItems);
+      const refused = throughRefusal(cue, slice.playoutItems, slice.cues.filter(c => c.folderId === cue.folderId));
       if (refused) return refused;
     }
   }

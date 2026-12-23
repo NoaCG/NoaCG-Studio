@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "frozenAt": "2026-10-31",
   "source": "docs/work-specs/cicd-improvement/evidence/phase-ci01.md section 4",
   "authority": "repository owner; a ceiling increase needs a new version with a reviewed rationale and that authority",
@@ -27,7 +27,7 @@
     },
     "overhead": {
       "perLanding": 105,
-      "perDay": 10
+      "perDay": 20
     }
   },
   "reductionPlan": {
@@ -203,6 +203,12 @@
       "rationale": "The reduction plan's per-landing steps due 2026-12-14, all three met: the weekly report of 2026-12-21 measured offline 284.8, backend 162.3 and graphics 14.2 per landing. Lowered: offline 720 to 600, backend 235 to 180, graphics 20 to 19. Nothing else moves; no exception is added or renewed. Backend per day stays at 88, because its step (82) was not met.",
       "authority": "repository owner (miwco)",
       "reviewed": "https://github.com/NoaCG/NoaCG-Studio/issues/3811#issuecomment-7938667837"
+    },
+    {
+      "version": 5,
+      "rationale": "The production load watch is kept (owner decision 2026-12-23, #2019): it warns about database load before a stall like the one on 2026-11-03, and it reported an unhealthy database on 2026-12-18. Its exception ended on 2026-12-03, so its cost now counts, and overhead measured 14.6 per day in the week to 2026-12-21. Raised: overhead per day 10 to 20. Nothing else moves; no exception is added or renewed.",
+      "authority": "repository owner (miwco)",
+      "reviewed": "https://github.com/NoaCG/NoaCG-Studio/issues/2019#issuecomment-7984681949"
     }
   ],
   "exceptions": [

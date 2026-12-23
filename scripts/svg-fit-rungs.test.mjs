@@ -30,7 +30,8 @@
 //                 and floored at the row's safe margin, and never leaves the frame
 //   settle        a second pass, and a full re-measure, give the same artwork to the byte
 //   fits          the artwork at rest is the design, and a value the room holds is painted at the
-//                 drawn size on one line, unreported, and moves nothing
+//                 drawn size on one line, unreported, and moves nothing (a panel marked `hug` may
+//                 close up around it, never widen; scripts/svg-panel-hug.test.mjs)
 //   floors        type never goes below 30% of its drawn size, anything below 55% is reported, and
 //                 a squeeze never goes past 70% of the glyphs' own advance and is always reported
 //   overlap       no two bound lines paint over each other unless one of them is reported (#3652):
@@ -259,10 +260,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
     ? Object.fromEntries(draft.svgFields.filter((f) => f.on).map((f) => [f.candidateId, { h: declare.h, v: declare.v, ...(declare.nudge ? { nudge: true } : {}) }]))
     : {};
   const onIds = draft.svgFields.filter((f) => f.on).map((f) => f.candidateId);
-  const banner = S.proposeBannerGrowth(stage, dsvg, onIds);
-  const holders = S.panelsHoldingText(stage, dsvg, onIds, []);
-  const grows = !!banner && !draft.svgBehaviour && !S.repeatsWithNewContent(stage, holders);
-  draft.svgStretch = grows ? { on: true, shapeId: banner, axis: 'xy' } : { on: false, shapeId: banner ?? dsvg.shapes[0]?.id ?? null };
+  draft.svgStretch = S.proposeStretch(stage, dsvg, onIds, S.panelsHoldingText(stage, dsvg, onIds, []), !!draft.svgBehaviour);
   if (grow) {
     const chosen = dsvg.shapes.find((c) => c.label === grow);
     if (!chosen) throw new Error(`no shape is called "${grow}"`);
@@ -370,6 +368,9 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   // LOAD THE RUNTIME, in the order the template carries it: the fit (its parse-time pass records
   // the drawn values), the table, and the growth and its shifters only where a rule exists.
   w.eval(code.fit);
+  // The rungs skip a line reported too long. The 24 px warning reports small type on top of that, so
+  // it is off here, where it would only hide lines; scripts/svg-panel-hug.test.mjs asks it.
+  w.SVG_FIT_SMALLEST = 0;
   if (table) w.eval(table);
   const rules = !!table && w.NOACG_LAYOUT.rules.length > 0;
   shipped.growth = template.js.includes(`\n${code.growth.replace(/\n$/, '')}`) === rules;
@@ -529,9 +530,13 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   // ── THE RUNGS.
   const rulesOut = Object.fromEntries(ruleNames.map((n) => [n, []]));
   const exercised = Object.fromEntries(ruleNames.map((n) => [n, false]));
+  // THE DESIGN, not the pose the drawn values settle in: a panel that closes up (`hug`) is narrower
+  // than it was drawn as soon as its text leaves room, and every rule below is about the drawing.
+  const hugs = rules && w.NOACG_LAYOUT.rules.some((rule) => rule.hug);
+  const asDrawn = (read) => { if (!hugs) return read(); w.svgLayoutRest(); const out = read(); w.refitSvgText(); return out; };
   // Where each line is painted at rest, holding the drawn value.
   const restRects = {};
-  for (const el of drawnNodes) if (w.svgFitLaidOut(el)) restRects[el.id] = rect(el);
+  asDrawn(() => { for (const el of drawnNodes) if (w.svgFitLaidOut(el)) restRects[el.id] = rect(el); });
   const say = (rule, s) => { if (rulesOut[rule].length < 6) rulesOut[rule].push(s); };
   const sizeOf = (el) => parseFloat(el.style.fontSize) || w.svgFitSizes[el.id] || 0;
   const squeezed = (el) => [el, ...el.children].filter((k) => k.hasAttribute && k.hasAttribute('textLength'));
@@ -539,7 +544,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   const layoutEls = rules ? w.NOACG_LAYOUT.rules.map((rule) => w.svgLayoutEl(rule.el)) : [];
 
   // AT REST the artwork is the design: nothing grown, nothing shrunk, squeezed or reported.
-  if (furniture() !== pristineFurniture) say('fits', 'rest: the artwork outside its lines is not as drawn');
+  if (asDrawn(furniture) !== pristineFurniture) say('fits', 'rest: the artwork outside its lines is not as drawn');
   for (const el of nodes) {
     if (!w.svgFitLaidOut(el)) continue;
     if (el.style.fontSize || squeezed(el).length || w.svgFitOver[el.id]) say('fits', `rest: ${el.id} is not at its drawn size`);
@@ -558,7 +563,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   // Which axes the margin rung saw grow, and which grew until the margin stopped them.
   const grew = { x: false, y: false };
   const atCap = { x: false, y: false };
-  const restRules = layoutEls.map((el, i) => (el ? { panel: rect(el), moving: movingBox(el, i) } : null));
+  const restRules = asDrawn(() => layoutEls.map((el, i) => (el ? { panel: rect(el), moving: movingBox(el, i) } : null)));
   // A value painted at the drawn size on one line: its advance in the line's units and its width
   // on screen. Measured on a copy of the line, so the line itself is written only the way update()
   // writes it.
@@ -701,7 +706,11 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
         say('fits', `${key}: ${el.id} holds the value at its drawn size, yet was ${el.style.fontSize ? `set to ${el.style.fontSize}` : lines > 1 ? `wrapped onto ${lines} lines` : 'squeezed or reported'}`);
       }
     }
-    if (allFit && furniture() !== pristineFurniture) say('fits', `${key}: every line holds the value, yet the artwork moved`);
+    // A panel that closes up moves for such a value, but only ever inwards.
+    if (allFit && !hugs && furniture() !== pristineFurniture) say('fits', `${key}: every line holds the value, yet the artwork moved`);
+    if (allFit && hugs) layoutEls.forEach((el, i) => {
+      if (el && restRules[i] && rect(el).width > restRules[i].panel.width + 1) say('fits', `${key}: every line holds the value, yet rule ${i} grew`);
+    });
 
     // FLOORS: never below 30%, reported below 55%, squeezed no narrower than 70% and reported.
     for (const el of nodes) {
@@ -830,7 +839,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
   // Back to the drawn values: the artwork comes back to the design (svgLayoutRest).
   for (const el of nodes) el.textContent = w.svgFitDrawn[el.id];
   w.refitSvgText();
-  if (furniture() !== pristineFurniture) say('fits', 'the drawn values again: the artwork did not come back to the design');
+  if (asDrawn(furniture) !== pristineFurniture) say('fits', 'the drawn values again: the artwork did not come back to the design');
   frame.remove();
 
   return {

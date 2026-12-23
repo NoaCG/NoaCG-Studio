@@ -70,10 +70,10 @@ test('layoutDataJs: the whole emitted table for two rules and three said lines',
       field('c1', 'Clock', { countdown: true, align: { h: 'end', v: 'bottom' } }),
       field('c2', 'Role', { nudge: true }),
       field('c3', 'Plain'),
-      field('c4', 'Caption', { oneLine: true }),
+      field('c4', 'Caption', { oneLine: true, max: 40 }),
     ],
     growth: [
-      { candidateId: 'panel', followers: [{ candidateId: 'cap' }, { candidateId: 'rail', mode: 'grow' }] },
+      { candidateId: 'panel', hug: true, followers: [{ candidateId: 'cap' }, { candidateId: 'rail', mode: 'grow' }] },
       { candidateId: 'panel', axis: 'y', cap: 0.083333 },
     ],
   });
@@ -99,12 +99,15 @@ test('layoutDataJs: the whole emitted table for two rules and three said lines',
 // rail or a tint band wants. You rarely need to: furniture drawn to the panel's own two edges is
 // measured and stretched automatically, and never appears in this list.
 //
+// \`hug: true\` lets a panel close up around a shorter value as well; take it out and the panel is
+// never narrower than it was drawn.
+//
 // Delete a row and that element stops growing. Edit \`axis\` and it grows the other way.
 var NOACG_LAYOUT = {
   version: 1,
   rules: [
-    // "Plate" grows wider; 2 layer(s) travel with it.
-    { el: 'g0', axis: 'x', safe: 0.04,
+    // "Plate" grows wider and narrower with its text; 2 layer(s) travel with it.
+    { el: 'g0', axis: 'x', safe: 0.04, hug: true,
       followers: [{ el: 'g0f0', mode: 'move' }, { el: 'g0f1', mode: 'grow' }] },
     // "Plate" grows taller; whatever is drawn past its moving edge travels with it. It stops 8% of the frame short of the edge it grows towards.
     { el: 'g1', axis: 'y', safe: 0.04, cap: 0.0833 }
@@ -112,14 +115,15 @@ var NOACG_LAYOUT = {
   // Which edge each of these lines fills from and where its block sits in its box, as the author
   // set it on the Fields step. A line not listed is aligned the way it was drawn. \`nudge: true\`
   // keeps the offset the designer left between the block and its anchor. \`wrap: false\` keeps
-  // the line on one line: a longer value gets smaller instead of wrapping.
+  // the line on one line: a longer value gets smaller instead of wrapping. \`max\` is the most
+  // characters it should hold: a longer value is shown whole and reported as too long.
   lines: [
     // "Name" - centred, top.
     { el: 'f0', h: 'middle', v: 'top' },
     // "Role" - as drawn; keeps the nudge it was drawn with.
     { el: 'f2', nudge: true },
-    // "Caption" - as drawn; stays on one line.
-    { el: 'f4', wrap: false }
+    // "Caption" - as drawn; stays on one line; too long past 40 characters.
+    { el: 'f4', wrap: false, max: 40 }
   ]
 };
 `,
@@ -151,4 +155,31 @@ test('layoutDataJs: a design nobody aligned emits no lines list, and a stretch r
   // Only the author's lines and no rule: the table still comes out, with an empty rules list.
   const lines = tableOf(layoutDataJs(design({ fields: [field('c0', 'Title', { align: { h: 'start', v: 'bottom' } })] }), label));
   assert.deepEqual(lines, { version: 1, rules: [], lines: [{ el: 'f0', h: 'start', v: 'bottom' }] });
+});
+
+test('a reimport merges what was said about a line, setting by setting, and carries the smallest size', async () => {
+  const { withLayoutLines, withSmallestText } = await load(path.join(projectRoot, 'src/templates/importedDesign/svg.ts'));
+  const built = (fields) => layoutDataJs(design({ growth: [{ candidateId: 'panel', axis: 'x' }], fields }), label);
+  const title = () => 'Name';
+  const linesOf = (js) => tableOf(js).lines;
+  const typed = built([field('c0', 'Name', { max: 30 })]);
+  // The new walk typed a limit and nothing else: the earlier alignment and one line stay.
+  assert.deepEqual(linesOf(withLayoutLines(typed, [{ el: 'f0', h: 'middle', v: 'top', nudge: true, wrap: false, max: 12 }], title)),
+    [{ el: 'f0', h: 'middle', v: 'top', nudge: true, wrap: false, max: 30 }]);
+  // What it did say stands, the alignment with its nudge as one answer.
+  const aligned = built([field('c0', 'Name', { align: { h: 'end', v: 'bottom' } })]);
+  assert.deepEqual(linesOf(withLayoutLines(aligned, [{ el: 'f0', h: 'middle', v: 'top', nudge: true, max: 12 }], title)),
+    [{ el: 'f0', h: 'end', v: 'bottom', max: 12 }]);
+  assert.equal(withLayoutLines(typed, [{ el: 'f0', max: 12 }], title), typed, 'nothing to add is nothing rewritten');
+
+  const hd = { width: 1920, height: 1080 };
+  const at = (px, set = true) => `var a;\nSVG_FIT_SMALLEST = ${px}${set ? ' /* set by the author */' : ''};\n`;
+  const over = (js, prior, frame = hd, was = hd) => withSmallestText(js, { js: prior, resolution: was }, frame);
+  assert.equal(over(at(24, false), at(0)), at(0), 'a warning turned off stays off');
+  assert.equal(over(at(24, false), at(32)), at(32));
+  assert.equal(over(at(24), at(0)), at(24), 'this walk set its own, the default size included');
+  assert.equal(over(at(24, false), 'var a;'), at(24, false), 'an older version has none to carry');
+  const uhd = { width: 3840, height: 2160 };
+  assert.equal(over(at(48, false), at(24, false), uhd), at(48, false), 'a default is never carried');
+  assert.equal(over(at(48, false), at(32), uhd), at(64), 'the size is on the new frame');
 });
