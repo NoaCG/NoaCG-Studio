@@ -23,8 +23,12 @@ test('a file is copied, and a first guess is made of what it is for', async (t) 
   assert.deepEqual(await bring(project, await file('frame.jpg', 'b')), { name: 'frame.jpg', kind: 'picture', use: 'example' });
   assert.equal((await bring(project, await file('mark.svg', svg('200 200')))).use, 'logo');
   assert.equal((await bring(project, await file('lower.svg', svg('1920 1080')))).use, 'artwork');
+  // A lower third at its own size, with its text or its layer for a QR code.
+  assert.equal((await bring(project, await file('strap.svg', svg('800 120').replace('></', '><g id="Name"><text x="1">Maya</text></g></')))).use, 'artwork');
+  assert.equal((await bring(project, await file('code.svg', svg('300 300').replace('></', '><rect data-name="QR"/></')))).use, 'artwork');
+  assert.equal((await bring(project, await file('ai logo.svg', '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd" [\n<!ENTITY ns_ai "http://ns.adobe.com/AdobeIllustrator/10.0/">\n]>\n<svg xmlns:i="&ns_ai;" xmlns="http://www.w3.org/2000/svg"/>'))).use, 'logo');
   assert.deepEqual(await bring(project, await file('Brand.otf', 'c')), { name: 'Brand.otf', kind: 'typeface' });
-  assert.deepEqual((await brought(project)).map(({ name }) => name).sort(), ['Brand.otf', 'Team logo.png', 'frame.jpg', 'lower.svg', 'mark.svg']);
+  assert.deepEqual((await brought(project)).map(({ name }) => name).sort(), ['Brand.otf', 'Team logo.png', 'ai logo.svg', 'code.svg', 'frame.jpg', 'lower.svg', 'mark.svg', 'strap.svg']);
   assert.deepEqual(usesOf('a.png'), ['logo', 'picture', 'example']);
   assert.ok(usesOf('a.svg').includes('artwork'));
 });
@@ -44,6 +48,10 @@ test('what Creator does not know is refused, a page too', async (t) => {
   await assert.rejects(bring(project, await file('page.html', '')), /cannot use/);
   await fs.mkdir(path.join(from, 'folder.png'));
   await assert.rejects(bring(project, path.join(from, 'folder.png')), /not a folder/);
+  for (const [name, content] of [['gap.svg', '<svg xmlns="http://www.w3.org/2000/svg">\n<rect x="1"y="2"/></svg>'], ['cut.svg', '<svg xmlns="http://www.w3.org/2000/svg">\n<g>'], ['page.svg', '<html></html>'], ['empty.svg', '']]) {
+    await assert.rejects(bring(project, await file(name, content)), new RegExp(`^Error: ${name} is damaged.*Export it again`), name);
+  }
+  await assert.rejects(bring(project, path.join(from, 'gap.svg')), /near line 2/);
   assert.equal(kindOf('a.csv'), 'table');
   assert.deepEqual(await fs.readdir(project).then((all) => all.filter((one) => one !== 'material')), []);
 });
