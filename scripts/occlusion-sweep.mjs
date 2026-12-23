@@ -21,6 +21,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { devPort } from './dev-port.mjs';
+import { everyFramePainted, installPaintProbe } from './frame-paint.mjs';
 
 const args = process.argv.slice(2);
 const value = (name) => args.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=') ?? null;
@@ -109,6 +110,8 @@ if (CONTROL) {
   process.exit(process.exitCode ?? 0);
 }
 
+await installPaintProbe(page);
+
 // The target set is the CATALOG's own registry, never a list kept here - the rule every sweep
 // beside this one states.
 const targets = await page.evaluate(async ({ category, ids }) => {
@@ -176,8 +179,9 @@ for (const target of targets) {
     const leaves = collectLeaves(win);
     const exempt = dynamicsRoots(template, win);
     const readings = measureOcclusion(win, leaves, exempt);
+    const drawn = window.__paintedIn(win);
     frame.remove();
-    return { id: variantId, playError, leaves: leaves.length, exempt: exempt.length, readings };
+    return { id: variantId, playError, drawn, leaves: leaves.length, exempt: exempt.length, readings };
   }, { variantId: target.id, stress: STRESS });
   rows.push({ ...target, ...row });
   const worst = (row.readings ?? []).reduce((m, r) => Math.max(m, r.coveredShare), 0);
@@ -189,6 +193,7 @@ for (const target of targets) {
 
 await mkdir(path.dirname(OUT), { recursive: true });
 await writeFile(OUT, `${JSON.stringify({ stress: STRESS, category: CATEGORY, rows }, null, 2)}\n`);
+await browser.close();
 
 // ── The distribution a threshold can be read off ──────────────────────────────────────────
 const withReadings = rows.filter((r) => (r.readings ?? []).length);
@@ -205,5 +210,5 @@ if (shares.length) {
   console.log(`  readings n=${shares.length} min ${shares[0]} p50 ${at(0.5)} p90 ${at(0.9)} max ${shares.at(-1)}`);
 }
 console.log(`\nWritten ${path.relative(process.cwd(), OUT)}`);
-
-await browser.close();
+// A blank frame has no covered text, which is what a clean design reads as.
+everyFramePainted(rows.map((r) => ({ id: r.id, drawn: r.drawn, err: r.playError ?? r.error })));

@@ -38,8 +38,10 @@
 
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { KEY_VARS, URL_VARS, isLocalStackUrl } from '../configured-target.mjs';
+import { CODE_INTERPRETERS, INLINE_CODE_FLAGS, SHELL_INTERPRETERS, expansionsIn, interpreterOf, shellCommands } from '../command-match.mjs';
+import { changesDirTo } from '../command-target.mjs';
 import { gitOutput } from './lib.mjs';
 
 export const ACCESS_TOKEN = 'SUPABASE_ACCESS_TOKEN';
@@ -71,13 +73,14 @@ export const PRODUCTION_TOOLS = [
 ];
 
 const CREDENTIALS = [...KEY_VARS, ACCESS_TOKEN];
-const SCRIPT = /\.(?:[cm]?[jt]s|py|sh)$/i;
-/** Interpreters: a script file among their words is run. */
-const RUNNERS = new Set(['node', 'tsx', 'ts-node', 'bun', 'deno', 'python', 'python3', 'bash', 'sh', 'zsh']);
+const SCRIPT_EXT = String.raw`\.(?:[cm]?[jt]s|py|sh|pl|rb|php)`;
+const SCRIPT = new RegExp(`${SCRIPT_EXT}$`, 'i');
+/** What can run a production tool, all of them JavaScript. */
+const TOOL_RUNNERS = new Set(['node', 'tsx', 'ts-node', 'bun', 'deno']);
 /** Loads an env file the hook cannot read. */
 const ENV_FILE = /--env-file\b|\bdotenv\b|(?:^|[\s;&|(])(?:source|\.)\s+[^\s;&|]*\.env\b/;
 /** Code reads its environment. */
-const READS_ENV = /process\.env|import\.meta\.env|os\.environ|os\.getenv|Deno\.env|\$\{?[A-Z_]+|\$env:/;
+const READS_ENV = /process\.env|import\.meta\.env|\benviron|\bgetenv|Deno\.env|\bENV\b|\$\{?[A-Z_]+|\$env:/;
 /**
  * Commands that only handle text: naming a credential in one is not using it. Each with the
  * arguments that would make it run code instead, which turn it back into an ordinary command.
@@ -95,11 +98,9 @@ const SHELL_WORDS = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'fi', 
 const TESTS = new Set(['test', '[', '[[']);
 
 /** Any of these in the text is needed for any reason below; without one, nothing is parsed. */
-const MAY_REACH = /[$`]|supabase|\.(?:[cm]?[jt]s|py|sh)\b|\b(?:node|tsx|ts-node|bun|deno|python3?|bash|sh|zsh)\b/i;
-/** Interpreter flags whose argument is code itself, not a file. */
-const INLINE_CODE = /^(?:-e|--eval|-p|--print|-c)$/;
+const MAY_REACH = new RegExp(String.raw`[$\x60]|supabase|${SCRIPT_EXT}\b|\b(?:${[...CODE_INTERPRETERS, ...SHELL_INTERPRETERS].join('|')})[\d.]*\b`, 'i');
 /** Interpreter flags that run code other than the file it is given: inline code, or a preloaded file. */
-const RUNS_OTHER_CODE = /^(?:-e|--eval|-p|--print|-c|-r|--require|--import|--loader|--experimental-loader)(?:=|$)/;
+const RUNS_OTHER_CODE = new RegExp(`^(?:${INLINE_CODE_FLAGS.join('|')}|--require|--import|--loader|--experimental-loader)(?:=|$)`);
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 /** Code that loads an env file itself, which can put the key back after any unset or local value. */
 const LOADS_ENV_FILE = /(['"`])dotenv(?:\/config)?\1|\bloadEnvFile\s*\(|read-dotenv(?:\.mjs)?['"`]/;
@@ -108,17 +109,12 @@ export const IMPORT_LIMITS = { files: 2000, depth: 60 };
 const TOOL_FILES = new Set(PRODUCTION_TOOLS.map((path) => path.split('/').pop()));
 
 const base = (word) => word.split(/[\\/]/).pop();
-const isShell = (word) => /^(?:ba|z)?sh$/.test(base(word));
 /** The words that are not leading `NAME=value` assignments. */
 const commandWords = (words) => words.filter((w) => !ASSIGN.test(w));
 const NAMES = new RegExp(`\\b(${CREDENTIALS.join('|')})\\b`, 'g');
 /** The credentials a stretch of text names. */
 const namedIn = (text) => [...new Set([...text.matchAll(NAMES)].map((m) => m[1]))];
 
-/** Shell expansions in a stretch of text the shell expands (`$NAME`, `${NAME}`, `$env:NAME`). */
-function expansionsIn(text) {
-  return [...text.matchAll(/\$(?:env:)?\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
-}
 const expandsCredential = (text) => expansionsIn(text).some((name) => CREDENTIALS.includes(name));
 
 /** Which credentials this environment arms, or [] when nothing points anywhere it should not. */
@@ -131,140 +127,8 @@ export function armedCredentials(env, command = '') {
   return [...(remote ? KEY_VARS.filter(has) : []), ...(has(ACCESS_TOKEN) ? [ACCESS_TOKEN] : [])];
 }
 
-/**
- * Heredoc bodies taken out of the text, each kept with the line that opened it: `{ text, docs }`,
- * where `docs[i]` lists `{ body, quoted }` for line i of `text`. A quoted tag (`<<'EOF'`) is not
- * expanded.
- */
-function takeHeredocs(command) {
-  const all = command.split('\n');
-  const lines = [];
-  const docs = [];
-  for (let i = 0; i < all.length; i += 1) {
-    const mine = [];
-    lines.push(all[i]);
-    docs.push(mine);
-    for (const [, quote, tag] of all[i].matchAll(/<<-?\s*(['"]?)([A-Za-z_]\w*)\1/g)) {
-      const body = [];
-      while (i + 1 < all.length && all[i + 1].trim() !== tag) body.push(all[(i += 1)]);
-      i += 1; // the terminator
-      mine.push({ body: body.join('\n'), quoted: quote !== '' });
-    }
-  }
-  return { text: lines.join('\n'), docs };
-}
-
-/**
- * The simple commands of one shell text, in order, read as the shell reads it: a quoted argument
- * may span lines. Each is `{ words, expands, nested, scope, heredocs }`: its words with quotes
- * removed, the variables the shell expands in it (single quotes excepted), the shell text inside
- * `$(...)` or backticks (judged as commands of their own), the subshell it runs in, and the
- * heredocs opened on the lines it spans.
- *
- * `scope` is a path: `( ... )` opens a child of the scope it is in, so what an `unset` or `cd`
- * changes inside a subshell does not reach the commands after it.
- */
-function simpleCommands(text, docs = [], root = '0') {
-  const out = [];
-  const scopes = [root];
-  let opened = 0;
-  let line = 0;
-  let cur = { words: [], expands: [], nested: [], from: 0 };
-  let word = null;
-  let quote = null;
-  const endWord = () => {
-    if (word !== null) cur.words.push(word);
-    word = null;
-  };
-  const endCommand = () => {
-    endWord();
-    if (cur.words.length > 0) {
-      cur.scope = scopes.at(-1);
-      cur.heredocs = docs.slice(cur.from, line + 1).flat();
-      out.push(cur);
-    }
-    cur = { words: [], expands: [], nested: [], from: line };
-  };
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i];
-    if (c === '\n') line += 1;
-    if (quote === "'") {
-      if (c === "'") quote = null;
-      else word += c;
-      continue;
-    }
-    if (c === '$' && text[i + 1] === '(') {
-      // A substitution: its text runs as commands of its own, and stands in this word as text.
-      let depth = 0;
-      let j = i + 1;
-      for (; j < text.length; j += 1) {
-        if (text[j] === '(') depth += 1;
-        else if (text[j] === ')' && (depth -= 1) === 0) break;
-      }
-      cur.nested.push(text.slice(i + 2, j));
-      word = (word ?? '') + text.slice(i, j + 1);
-      line += (text.slice(i + 1, j + 1).match(/\n/g) ?? []).length;
-      i = j;
-      continue;
-    }
-    if (c === '`') {
-      const j = text.indexOf('`', i + 1);
-      const end = j < 0 ? text.length : j;
-      cur.nested.push(text.slice(i + 1, end));
-      word = (word ?? '') + text.slice(i, end + 1);
-      line += (text.slice(i + 1, end + 1).match(/\n/g) ?? []).length;
-      i = end;
-      continue;
-    }
-    if (c === '$') {
-      const [name] = expansionsIn(text.slice(i, i + 200));
-      if (name) cur.expands.push(name);
-    }
-    if (quote === '"') {
-      if (c === '"') quote = null;
-      else word += c;
-    } else if (c === '"' || c === "'") {
-      quote = c;
-      word = word ?? '';
-    } else if (c === '(') {
-      endCommand();
-      scopes.push(`${scopes.at(-1)}/${(opened += 1)}`);
-    } else if (c === ')') {
-      endCommand();
-      if (scopes.length > 1) scopes.pop();
-    } else if (/[;|&\n]/.test(c)) {
-      endCommand();
-    } else if (/\s/.test(c)) {
-      endWord();
-    } else {
-      word = (word ?? '') + c;
-    }
-  }
-  endCommand();
-  return out;
-}
-
-/** Every simple command in the text, nested ones included; a nested one runs in a child scope. */
-function commandsOf(command) {
-  const { text, docs } = takeHeredocs(command);
-  const all = [];
-  let nests = 0;
-  const visit = (shell, heredocs, scope, depth) => {
-    for (const cmd of simpleCommands(shell, heredocs, scope)) {
-      all.push(cmd);
-      if (depth > 2) continue;
-      const inner = [...cmd.nested];
-      const at = cmd.words.findIndex((w) => w === '-c');
-      if (at > 0 && isShell(cmd.words[at - 1]) && cmd.words[at + 1]) inner.push(cmd.words[at + 1]);
-      for (const nested of inner) visit(nested, [], `${cmd.scope}/n${(nests += 1)}`, depth + 1);
-    }
-  };
-  visit(text, docs, '0', 0);
-  return all;
-}
-
 /** Index of the interpreter in a simple command's words, or -1. */
-const runnerAt = (words) => words.findIndex((w) => RUNNERS.has(base(w)));
+const runnerAt = (words) => words.findIndex((w) => interpreterOf(w) !== null);
 
 /**
  * Credentials a simple command sets or unsets for itself, from its leading words: `NAME=value`,
@@ -292,22 +156,20 @@ function prefixOverrides(words, values = new Map()) {
   return own;
 }
 
-/** Script files a simple command runs: any script word after an interpreter, or the command itself. */
-function scriptsRun(words, dir) {
+/**
+ * The script files a simple command runs, in the order it names them, each with the directory it
+ * was found from: any file after an interpreter, or the command itself.
+ */
+function scriptsRun(words, dirs) {
   const at = runnerAt(words);
-  // After an interpreter, any file it is given may be the program, extension or not; a file run
-  // directly is judged by its extension, since every word of every command would otherwise be read.
-  // The argument of an inline-code flag is code, not a file name; a preloaded file is a file.
-  const candidates = at >= 0
-    ? words.slice(at + 1).flatMap((w) => (/^--(?:require|import|loader|experimental-loader)=/.test(w) ? [w.slice(w.indexOf('=') + 1)] : [w]))
-        .filter((w, i, rest) => !w.startsWith('-') && !(i > 0 && INLINE_CODE.test(rest[i - 1])))
-    : commandWords(words).slice(0, 1).filter((w) => SCRIPT.test(w));
-  const files = [];
-  for (const word of candidates) {
-    const file = isAbsolute(word) ? word : resolve(dir, word);
-    if (isFile(file)) files.push(file);
-  }
-  return files;
+  // After an interpreter, any file it is given may be the program, extension or not, and so may a
+  // preloaded one; a file run directly is judged by its extension, since every word of every
+  // command would otherwise be read. That one comes last: the first file is what may be a tool.
+  const given = at < 0 ? [] : words.slice(at + 1)
+    .map((w) => (/^--(?:require|import|loader|experimental-loader)=/.test(w) ? w.slice(w.indexOf('=') + 1) : w))
+    .filter((w) => !w.startsWith('-'));
+  return [...given, ...commandWords(words).slice(0, 1).filter((w) => SCRIPT.test(w))].flatMap((word) =>
+    [...new Set(dirs.map((dir) => resolve(dir, word)))].filter(isFile).map((file) => ({ word, file })));
 }
 
 /** Is this a regular file? Any lookup error (a name too long, no access) is a no, never a throw. */
@@ -413,15 +275,19 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
   const envFile = armed === CREDENTIALS && ENV_FILE.test(command);
 
   const reasons = [];
-  // Where each shell scope stands after its `cd`s: a subshell starts from its parent's directory,
-  // and its own `cd` stays inside it. Used only to find the script files a command runs.
-  const dirs = new Map([['0', cwd]]);
-  const dirOf = (scope) => {
-    if (!dirs.has(scope)) dirs.set(scope, dirOf(scope.slice(0, scope.lastIndexOf('/'))));
+  // Where each shell scope may stand after its `cd`s: a subshell starts from its parent's directory,
+  // and its own `cd` stays inside it. Used only to find the script files a command runs. There can be
+  // more than one, because PowerShell's `Set-Location` moves nothing in Bash, and which shell this is
+  // for is not known; the directory without it stays first.
+  const dirs = new Map([['0', [cwd]]]);
+  const dirsOf = (scope) => {
+    if (!dirs.has(scope)) dirs.set(scope, dirsOf(scope.slice(0, scope.lastIndexOf('/'))));
     return dirs.get(scope);
   };
-  // Bash joins a backslash-newline before it reads anything, so this does too.
-  for (const cmd of commandsOf(command.replace(/\\\r?\n/g, ''))) {
+  // Bounded, so a long chain of moves cannot make this check time out; the first is always kept.
+  const setDirs = (scope, list) => dirs.set(scope, [...new Set(list)].slice(0, 16));
+  const from = (scope, dir) => dirsOf(scope).map((at) => resolve(at, dir.replace(/^~(?=[\\/])/, homedir())));
+  for (const cmd of shellCommands(command)) {
     const { expands, heredocs, scope } = cmd;
     // The words a shell reads before the command itself (`{ cmd; }`, `if cmd`, `do cmd`, `! cmd`).
     const lead = cmd.words.findIndex((w) => !SHELL_WORDS.has(w));
@@ -429,10 +295,16 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
     const words = cmd.words.slice(lead);
     const [head, arg] = words;
     if (head === 'cd' || head === 'pushd') {
-      if (!arg || arg === '~') dirs.set(scope, homedir());
-      else if (!arg.includes('$') && arg !== '-') dirs.set(scope, resolve(dirOf(scope), arg.replace(/^~(?=[\\/])/, homedir())));
+      if (!arg || arg === '~') setDirs(scope, [homedir()]);
+      else if (!arg.includes('$') && arg !== '-') {
+        // `cd -P dir`, `cd -- dir`, `cd -Path dir`: the directory comes after the option.
+        const operand = arg.startsWith('-') && words.slice(2).find((w) => !w.startsWith('-') && !w.includes('$'));
+        setDirs(scope, [...from(scope, arg), ...(operand ? from(scope, operand) : [])]);
+      }
       continue;
     }
+    const moved = changesDirTo(words.map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(' '));
+    if (moved !== null) setDirs(scope, [...dirsOf(scope), ...from(scope, moved)]);
 
     const own = envFile ? new Set() : prefixOverrides(words);
     // What the program it starts can read. The shell expands `$NAME` in this command's own
@@ -443,19 +315,25 @@ export function productionReachRefusal(command, { env = process.env, cwd = proce
     // A production tool allows this simple command, and nothing else in the line. Each file and
     // the files it imports are read once; git is asked only about a possible tool, or a one-off
     // that reads or imports a live credential, so an ordinary `node x.mjs` makes no git call.
-    const files = scriptsRun(words, dirOf(scope)).map((file) => {
+    const files = scriptsRun(words, dirsOf(scope)).map(({ word, file }) => {
       const text = safeRead(file);
       const named = live.filter((name) => text.includes(name));
       const tool = TOOL_FILES.has(base(file)) && CREDENTIALS.some((name) => text.includes(name));
       const oneOff = named.length > 0 && READS_ENV.test(text);
       const imports = importReach(file, text, words, own, armed, envFile);
       const ask = tool || oneOff || imports.readers.length > 0 || imports.over;
-      return { file, named, oneOff, imports, rel: ask ? trackedPath(file) : null };
+      return { word, file, named, oneOff, imports, rel: ask ? trackedPath(file) : null };
     });
     // Only when the tool IS the program: the first file the interpreter is given, with no code of
     // its own beside it (`node -e '...' scripts/admin.mjs` runs the `-e` code, not the tool).
-    const entry = files[0];
-    if (entry?.rel && PRODUCTION_TOOLS.includes(entry.rel) && !words.some((w) => RUNS_OTHER_CODE.test(w))) continue;
+    // Where the command may stand in more than one directory, it has to be the tool from each.
+    const entry = files.filter(({ word }) => word === files[0].word);
+    const runner = runnerAt(words);
+    if (
+      entry.length > 0 && dirsOf(scope).every((dir) => entry.some(({ word, file }) => file === resolve(dir, word))) &&
+      entry.every(({ rel }) => rel && PRODUCTION_TOOLS.includes(rel)) &&
+      (runner < 0 || (TOOL_RUNNERS.has(base(words[runner])) && !SCRIPT.test(commandWords(words)[0]))) && !words.some((w) => RUNS_OTHER_CODE.test(w))
+    ) continue;
 
     const name = commandWords(words)[0] ?? words[0];
     // What this command names: its words, and every heredoc its line feeds it. A text tool may
