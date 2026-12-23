@@ -1,5 +1,5 @@
 // covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions,OpenAnswers,AudienceQuestions}.tsx
-// covers: src/model/questions.ts, src/model/questionOrder.ts, src/model/quizCues.ts, src/model/leaderboard.ts
+// covers: src/model/questions.ts, src/model/questionOrder.ts, src/control/hiddenQuestions.ts, src/model/quizCues.ts, src/model/leaderboard.ts
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
 // focus
@@ -3393,6 +3393,19 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await expect(asked.getByRole('listitem')).toHaveCount(2);
   await expect(asked).not.toContainText('Spam');
 
+  // Rewording an approved question reaches phones when the operator leaves the box, never half typed.
+  await ws.getByTestId('audience-filter-all').click();
+  const trains = ws.locator('[data-testid^="audience-row-"]', { hasText: 'trains' }).getByTestId('audience-edit-body');
+  await trains.fill('Why are trai');
+  await expect(trains).toHaveValue('Why are trai');
+  expect((await ben()).sees).toEqual(['Why are trains late?', 'What about schools?']);
+  await trains.fill('Why are the trains late?');
+  await trains.blur();
+  await expect.poll(async () => (await ben()).sees).toEqual(['Why are the trains late?', 'What about schools?']);
+  await trains.fill('Why are trains late?');
+  await trains.blur();
+  await expect.poll(async () => (await ben()).sees).toEqual(['Why are trains late?', 'What about schools?']);
+
   // One upvote per phone per question, and the result follows the upvotes.
   const approved = panel.getByTestId('qa-question-body');
   await expect(panel.getByTestId('qa-approved').getByTestId('qa-question-body')).toHaveText(['Why are trains late?', 'What about schools?']);
@@ -3421,7 +3434,6 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await expect(asked.getByRole('button')).toHaveCount(2);
 
   // On air through a cue the operator made and took; the rejected one never gets there.
-  await ws.getByTestId('audience-filter-all').click();
   await prepare(ws.locator('[data-testid^="audience-row-"]', { hasText: 'schools' }), 'House Q&A');
   await settleDurableWrites(ws);
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="House Q&A"]');
@@ -3430,6 +3442,15 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await page.getByTestId('verb-take').click();
   await expect(program.locator('body')).toContainText('What about schools?');
   await expect(program.locator('body')).not.toContainText('Spam');
+
+  // A copy of the cue holds the same words, so it is emptied with it.
+  await page.evaluate(async () => {
+    const { copyClip } = await __noacgImport('/src/model/cueClipboard.ts');
+    const { loadShows, pasteInRundown } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    const id = (show.cues ?? []).find((c) => c.stagedFrom)!.id;
+    pasteInRundown(show.id, copyClip(show, [id])!, { after: id });
+  });
 
   // Hidden: off every phone and out of the cue at once; off air on Update.
   await panel.getByTestId('qa-approved').filter({ hasText: 'schools' }).getByTestId('qa-hide').click();

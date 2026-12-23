@@ -1,6 +1,7 @@
 // guards: src/model/questionOrder.ts
 // guards: src/model/questions.ts
 // guards: src/audience/localAudience.ts
+// guards: src/control/hiddenQuestions.ts
 //
 // QUESTIONS AND ANSWERS (docs/work-specs/audience-question-types/spec.md AC-5), in Node: the result
 // is the approved questions by upvotes, or in the operator's order with upvotes off; the switch is
@@ -13,6 +14,7 @@ import './lib/tsResolve.mjs';
 
 const { movedOrder, rankQuestions } = await import('../src/model/questionOrder.ts');
 const { duplicateQuestion, editQuestion, makeQuestion, readQuestions, setQuestionOrder, setUpvotes, toLive } = await import('../src/model/questions.ts');
+const { stillHidden } = await import('../src/control/hiddenQuestions.ts');
 const { createLocalAudience } = await import('../src/audience/localAudience.ts');
 
 const row = (id, minute, status = 'approved', roundId = 'r1') => ({ id, roundId, status, createdAt: `2026-12-23T10:0${minute}:00.000Z` });
@@ -90,6 +92,28 @@ test('rehearsal: a question reaches phones only once approved, takes one upvote 
   assert.equal((await room.upvote('phone-cy', second.id)).ok, false, 'stopped');
   await room.clearResults('q1');
   assert.deepEqual(await room.questionUpvotes(round.id), {});
+});
+
+test('a question leaves its cue only on a fresh reading no prepare ran beside', async () => {
+  const ids = new Set(['a', 'b']);
+  const said = (a) => [{ id: 'a', status: a }, { id: 'b', status: 'approved' }, { id: 'c', status: 'rejected' }];
+  assert.deepEqual([...(await stillHidden(ids, async () => said('rejected'), { now: null, done: 0 }))], ['a']);
+  // Hidden in the page's old reading, approved again since.
+  assert.equal((await stillHidden(ids, async () => said('approved'), { now: null, done: 0 })).size, 0);
+  // Being prepared again now, or unreadable: nothing is emptied.
+  assert.equal((await stillHidden(ids, async () => said('rejected'), { now: 'a', done: 0 })).size, 0);
+  assert.equal((await stillHidden(ids, async () => Promise.reject(new Error('offline')), { now: null, done: 0 })).size, 0);
+  // A prepare that finished during the first reading: that reading is thrown away and asked again.
+  const prepares = { now: null, done: 0 };
+  let reads = 0;
+  const list = async () => {
+    reads += 1;
+    if (reads > 1) return said('approved');
+    prepares.done += 1;
+    return said('rejected');
+  };
+  assert.equal((await stillHidden(ids, list, prepares)).size, 0);
+  assert.equal(reads, 2);
 });
 
 test('an ordinary Open question shows phones nothing anyone sent, approved or not', async () => {

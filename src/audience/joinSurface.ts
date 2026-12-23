@@ -318,13 +318,15 @@ export function mountJoinSurface(
     // Multiple choice one a tap. Nothing else can be sent, because every send names the live round.
     if (state.round?.kind === 'open') {
       renderCompose();
+      // Said beside the send box, not under a long list of questions.
+      if (state.questions) renderNote();
       renderQuestions();
     } else if (state.round?.kind === 'word') renderWord();
     else if (state.round) renderRound();
     else root.appendChild(el('p', 'nj-waiting', 'Standing by.'));
 
     renderNickname();
-    renderNote();
+    if (!state.questions) renderNote();
     renderMine();
   };
 

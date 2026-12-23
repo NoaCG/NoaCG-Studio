@@ -57,6 +57,7 @@ import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
 import OpenAnswers from './OpenAnswers';
 import AudienceQuestions from './AudienceQuestions';
+import { stillHidden, type Prepares } from '../../control/hiddenQuestions';
 import { movedOrder, rankQuestions } from '../../model/questionOrder';
 import { approvedAnswers, clearedQuestions, stageAnswerStrip, stageAnswerWall, staleStrips, staleWalls, stepAnswer, wallRewrite, stripAnswerId, stripDestinationOf, wallDestinationOf, wallRoundOf } from '../../control/answerStaging';
 import { teamShowIds } from '../../model/teamShows';
@@ -344,6 +345,10 @@ function blobId(blob: Blob): number {
   if (id === undefined) blobIds.set(blob, (id = ++nextBlobId));
   return id;
 }
+
+/** Whether a stored cue is filled from one of these messages. */
+const cueHolds = (showId: string, messageIds: ReadonlySet<string>) =>
+  (loadShows().find((x) => x.id === showId)?.cues ?? []).some((c) => c.stagedFrom && messageIds.has(c.stagedFrom.candidateId));
 
 /** Save a file the browser made. */
 function saveFile(blob: Blob, name: string): void {
@@ -1511,18 +1516,26 @@ export default function ProductionAudienceWorkspace({
     }
   };
 
-  /** A hidden question leaves every cue filled from it, hidden here or on another device (AC-5): it
-   *  reaches this page as a rejected message either way. */
-  useEffect(() => {
-    const asked = new Set(questions.filter((q) => q.type === 'qa').flatMap((q) => roundOf.get(q.id)?.id ?? []));
-    const hidden = new Set(rows.filter((r) => r.status === 'rejected' && r.roundId && asked.has(r.roundId) && r.id !== preparing).map((r) => r.id));
-    const held = (loadShows().find((x) => x.id === show.id)?.cues ?? []).some((c) => c.stagedFrom && hidden.has(c.stagedFrom.candidateId));
-    if (!held) return;
+  /** The rounds of the listed Questions and answers. */
+  const qaRounds = useMemo(() => new Set(questions.filter((q) => q.type === 'qa').flatMap((q) => roundOf.get(q.id)?.id ?? [])), [questions, roundOf]);
+  const isQaRow = (row: AudienceSubmission | undefined) => Boolean(row?.roundId && qaRounds.has(row.roundId));
+
+  /** Empty every cue filled from these hidden questions, copies of a cue included. */
+  const emptyHidden = async (hidden: ReadonlySet<string>) => {
+    if (!cueHolds(show.id, hidden)) return;
     const { shows, kept } = keptWrite(() => emptyMessageCues(show.id, hidden));
     setShows(shows);
-    void kept.then((failure) =>
-      setNote(failure ? `The hidden question is still in a cue: ${failure}` : 'Hidden, and taken off its cue. If it is on air, press Update to take it off air too.'),
-    );
+    const failure = await kept;
+    setNote(failure ? `The hidden question is still in a cue: ${failure}` : 'Hidden, and taken off its cue. If it is on air, press Update to take it off air too.');
+  };
+  const prepares = useRef<Prepares>({ now: null, done: 0 });
+
+  /** A question hidden on another device, or by a press whose cue write did not land: it reaches this
+   *  page as a rejected message, and leaves its cues once a fresh reading says so (AC-5). */
+  useEffect(() => {
+    const hidden = new Set(rows.filter((r) => r.status === 'rejected' && isQaRow(r)).map((r) => r.id));
+    if (!cueHolds(show.id, hidden)) return;
+    void stillHidden(hidden, () => backend.list(), prepares.current).then(emptyHidden);
     // Only a new reading runs it; the record is read as stored.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, rounds]);
@@ -1750,6 +1763,8 @@ export default function ProductionAudienceWorkspace({
         setNote(`The message was not changed: ${(err as Error).message}`);
         return;
       }
+      // A hidden question leaves its cues with the press, not with a later reading (AC-5).
+      if (p.status === 'rejected' && isQaRow(rows.find((x) => x.id === id))) await emptyHidden(new Set([id]));
       await followAnswerNow(id);
     } finally {
       following.current.delete(id);
@@ -1937,7 +1952,7 @@ export default function ProductionAudienceWorkspace({
   /** A broadcast name or text edit (typed, so one write per keystroke): once typing pauses or the
    *  box loses focus, and the edit is saved, the lower third holding this answer and the wall of
    *  its round (when it is approved) follow, so a moderation fix reaches them. */
-  const editTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>());
+  const editTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout> | undefined; run: () => void }>());
   // Leaving the page runs what is pending rather than dropping it: the edit is already saved, and
   // a cue left with the old wording would never be reconciled.
   useEffect(() => {
@@ -1955,6 +1970,36 @@ export default function ProductionAudienceWorkspace({
       void saved.then((ok) => (ok ? followAnswer(id) : undefined));
     };
     editTimers.current.set(id, { timer: setTimeout(run, 700), run });
+  };
+  /** The words being typed over a Questions and answers' question. Phones show an approved one, so it
+   *  is saved when the operator leaves the box, never per keystroke. `saved` ones wait for the reading
+   *  that carries them. */
+  const [typed, setTyped] = useState<Record<string, { broadcastAuthor?: string; broadcastBody?: string; saved?: boolean }>>({});
+  const dropTyped = (gone: (id: string, saved: boolean) => boolean) =>
+    setTyped((prev) => {
+      const left = Object.entries(prev).filter(([id, t]) => !gone(id, t.saved === true));
+      return left.length === Object.keys(prev).length ? prev : Object.fromEntries(left);
+    });
+  useEffect(() => dropTyped((_id, saved) => saved), [rows]);
+  const typeOver = (id: string, p: { broadcastAuthor?: string; broadcastBody?: string }) => {
+    const words = { ...typed[id], ...p, saved: false };
+    setTyped((prev) => ({ ...prev, [id]: words }));
+    const run = () => {
+      editTimers.current.delete(id);
+      const { saved: _saved, ...patch } = words;
+      void backend.update(id, patch).then(
+        () => {
+          setTyped((prev) => (prev[id] === words ? { ...prev, [id]: { ...words, saved: true } } : prev));
+          void followAnswer(id);
+        },
+        (err: Error) => {
+          dropTyped((x) => x === id);
+          setNote(`The message was not changed: ${err.message}`);
+        },
+      );
+    };
+    // Held with the other edits, so leaving the box or the page saves it; no timer of its own.
+    editTimers.current.set(id, { timer: undefined, run });
   };
   /** Leaving the box follows at once rather than after the pause. */
   const flushEdit = (id: string) => {
@@ -2420,6 +2465,7 @@ export default function ProductionAudienceWorkspace({
       return;
     }
     setPreparing(row.id);
+    prepares.current.now = row.id;
     try {
       let base = show;
       let cueId: string | undefined;
@@ -2447,6 +2493,8 @@ export default function ProductionAudienceWorkspace({
     } catch (err) {
       setNote(`The message was not prepared: ${(err as Error).message}`);
     } finally {
+      prepares.current.now = null;
+      prepares.current.done += 1;
       setPreparing(null);
     }
   };
@@ -3267,8 +3315,8 @@ export default function ProductionAudienceWorkspace({
                 )}
                 <div className="pd-aud-edit">
                   <input
-                    value={row.broadcastAuthor}
-                    onChange={(e) => editAnswer(row.id, { broadcastAuthor: e.target.value })}
+                    value={typed[row.id]?.broadcastAuthor ?? row.broadcastAuthor}
+                    onChange={(e) => (isQaRow(row) ? typeOver : editAnswer)(row.id, { broadcastAuthor: e.target.value })}
                     onBlur={() => flushEdit(row.id)}
                     placeholder="Name on air"
                     aria-label="Name on air"
@@ -3276,8 +3324,8 @@ export default function ProductionAudienceWorkspace({
                     data-testid="audience-edit-author"
                   />
                   <input
-                    value={row.broadcastBody}
-                    onChange={(e) => editAnswer(row.id, { broadcastBody: e.target.value })}
+                    value={typed[row.id]?.broadcastBody ?? row.broadcastBody}
+                    onChange={(e) => (isQaRow(row) ? typeOver : editAnswer)(row.id, { broadcastBody: e.target.value })}
                     onBlur={() => flushEdit(row.id)}
                     aria-label="Message on air"
                     data-testid="audience-edit-body"
