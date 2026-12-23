@@ -256,81 +256,19 @@ jobs:
 
       - uses: ./.github/actions/playwright-chromium
 
-      # The local stack, its schema/grant/realtime assertions and the test accounts: one copy,
-      # shared with ci.yml's selected configured job (.github/actions/configured-stack).
-      # Two stacks when the plan gave this runner two bins of files (scripts/configured-lanes.mjs,
-      # issue #3873): the tests mostly wait, so two isolated runs fit beside each other.
-      - name: How many stacks this runner needs
-        id: lanes
-        env:
-          SHARD_SPECS: ${{ needs.plan.outputs.shardSpecs }}
-          SHARD_INDEX: ${{ matrix.shardIndex }}
-          SHARD_TOTAL: ${{ matrix.shardTotal }}
-        run: node scripts/configured-lanes.mjs count
-      - uses: ./.github/actions/configured-stack
+      # The stacks, the run and the uploads: one copy, shared with ci.yml's selected configured job.
+      - uses: ./.github/actions/configured-shard
         with:
-          lane: '1'
-      - uses: ./.github/actions/configured-stack
-        if: ${{ steps.lanes.outputs.lanes == '2' }}
-        with:
-          lane: '2'
-
-      # playwright.live.config.ts starts its own Vite dev server; the env exported above is what
-      # puts the app in configured mode, signs the specs in, and gives api/ its server-side half.
-      # A red suite still ends this step green and reaches the verdict - the real outcome is read
-      # from the merged report there.
-      #
-      # This shard's files from the plan, one Playwright run per stack (scripts/configured-lanes.mjs);
-      # an empty list is refused, because Playwright reads no filter as EVERY test.
-      # 1500000 ms stops the run fifteen minutes inside the job cap, room for a cold install and the stack's image pulls, so an overrun ends as a
-      # report naming what it did not reach, not a cancelled job.
-      #
-      # TMPDIR ON THE RUNNER'S DISK, as hosted-latency.yml has it (issue 1574). The runner's /tmp
-      # is a 7.9 GB tmpfs and Playwright starts Chromium with --disable-dev-shm-usage, so its shared
-      # memory lives in TMPDIR. agent-access.spec.ts's published-CLI walk also puts a clean home, an
-      # npm cache and the CLI's own Chromium there; in run 40094380185 that Chromium died on
-      # "Disk quota exceeded" and the test went to the quarantine.
-      - name: Configured E2E suite
-        id: suite
-        env:
-          SHARD_SPECS: ${{ needs.plan.outputs.shardSpecs }}
-          SHARD_INDEX: ${{ matrix.shardIndex }}
-          SHARD_TOTAL: ${{ matrix.shardTotal }}
-          TMPDIR: ${{ runner.temp }}
-        run: node scripts/configured-lanes.mjs run --global-timeout=1500000 --reporter=list,blob
-
-      # Container logs are the difference between "the playout specs are red" and "realtime never
-      # came up". Only on failure, and only the stack's own logs.
-      - name: Supabase container logs (on failure)
-        if: ${{ failure() || steps.suite.outputs.exit != '0' }}
-        run: |
-          for c in $(docker ps -a --filter 'name=supabase_' --format '{{.Names}}'); do
-            echo "===== $c ====="
-            docker logs --tail 60 "$c" 2>&1 || true
-          done
+          shard-specs: ${{ needs.plan.outputs.shardSpecs }}
+          shard-index: ${{ matrix.shardIndex }}
+          shard-total: ${{ matrix.shardTotal }}
+          artifact: configured
 
       # After a failure or a cancellation too: stop this job's stack and prove nothing is left of it
       # (no container, volume, network or process of it, no port of its block held). cf04.
       - name: Take the local stack down and prove it gone
         if: always()
         run: '[ ! -f scripts/configured-stack.mjs ] || node scripts/configured-stack.mjs down'
-      - name: Upload shard report
-        uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: configured-blob-${{ matrix.shardIndex }}
-          path: blob-report/
-          retention-days: 14
-          if-no-files-found: ignore
-
-      - name: Upload failure evidence
-        uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: configured-results-${{ matrix.shardIndex }}
-          path: test-results/
-          retention-days: 14
-          if-no-files-found: ignore
 
   configured:
     name: Configured E2E (authenticated, local Supabase)
@@ -359,37 +297,14 @@ jobs:
       # Playwright's merge-reports, and the verdict script's imports.
       - uses: ./.github/actions/node-modules
 
-      - uses: actions/download-artifact@v4
-        with:
-          path: all-blob-reports
-          pattern: configured-blob-*
-          merge-multiple: true
-
       # EVERY SHARD OR NO CLEAN VERDICT. A shard that sent no report is named here, and its tests
       # are missing from the merged report the floor reads; the last step fails the run on it too.
       - name: Merge the shard reports
         id: merge
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: configured-report.json
-          SHARD_SPECS: ${{ needs.plan.outputs.shardSpecs }}
-        run: |
-          # The nightly's own check, for the same `report-<n>.zip` names.
-          missing="$(node --input-type=module -e '
-            import { existsSync, readdirSync } from "node:fs";
-            import { missingShards } from "./scripts/nightly-triage.mjs";
-            const names = existsSync("all-blob-reports") ? readdirSync("all-blob-reports") : [];
-            // One report per bin of files, so per stack rather than per runner.
-            console.log(missingShards(names, JSON.parse(process.env.SHARD_SPECS || "[]").length).join(" "));
-          ')"
-          if [ -n "$missing" ]; then
-            echo "::error title=A shard sent no report::Shard(s) ${missing} uploaded no blob report, so their tests are not in this verdict."
-            echo "missing=${missing}" >> "$GITHUB_OUTPUT"
-          fi
-          if ls all-blob-reports/*.zip > /dev/null 2>&1; then
-            npx --no-install playwright merge-reports --reporter=json all-blob-reports
-          else
-            echo "::error title=No shard reported::No shard uploaded a blob report."
-          fi
+        uses: ./.github/actions/configured-merge
+        with:
+          shard-specs: ${{ needs.plan.outputs.shardSpecs }}
+          artifact: configured
 
       # A green exit code from this suite means nothing on its own; only the counts do.
       # ONE implementation of the verdict, shared with hosted-latency.yml, because both run the
