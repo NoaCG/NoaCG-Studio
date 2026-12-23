@@ -27,6 +27,7 @@
 // so another browser or account paired with it opens with the same channels; the copy here is what
 // every surface reads, and the only one with an older Bridge.
 
+import { noteBridge } from './clientSeen';
 import type { ObsSceneAnswer } from './obsTally';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowFolder } from '../model/shows';
@@ -603,6 +604,11 @@ async function callBridge(
       const parsed: unknown = JSON.parse(text);
       if (replyMode && !hasUniqueJsonMembers(text)) return { http, body: {}, bodyKind: 'invalid' };
       const bodyKind = parsed === null ? 'null' : typeof parsed === 'object' && !Array.isArray(parsed) ? 'object' : 'invalid';
+      if (path === '/health' && bodyKind === 'object') {
+        const { agent, version } = parsed as BridgeReply;
+        // `noacg-caspar` is the Bridge's first name; it sends no version.
+        if (agent === 'noacg-bridge' || agent === 'noacg-caspar') noteBridge(bridgeUrl, version);
+      }
       return { http, body: parsed as BridgeReply, bodyKind };
     } catch {
       return { http, body: {}, bodyKind: 'invalid' };

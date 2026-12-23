@@ -21,6 +21,7 @@
     "auto_publish_state",
     "control_asset_put",
     "control_assets_missing",
+    "control_client_seen",
     "control_compose_graphics",
     "control_cue_arm",
     "control_cue_arms_for",
