@@ -63,12 +63,24 @@ export function describeNormalize(n: Pick<NormalizeResult, 'converted' | 'dataRe
   return lines;
 }
 
+const isSourceHtml = (name: string): boolean => /\.html?$/i.test(name) && !/^controlpanel\.html$/i.test(name);
+
+/** Refuse to regenerate into a folder that is not the package itself. The importer finds a package
+ *  in a subfolder too, so `validate .` in the folder above one left a second copy of it there. */
+export async function mustBePackageFolder(dir: string): Promise<void> {
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  if (entries.some((e) => isSourceHtml(e.name))) return;
+  const below = await Promise.all(entries.map(async (e) => ((await fs.readdir(path.join(dir, e.name)).catch(() => [] as string[])).some(isSourceHtml) ? e.name : '')));
+  const found = below.filter(Boolean).map((name) => path.join(dir, name));
+  throw new UsageError(`${dir} is not a graphic's own folder: no .html lies directly in it. Nothing was written to it.${found.length ? ` Validate ${found.join(' or ')} instead.` : ''}`);
+}
+
 /** The editable sources as they are on disk (null where a file is missing), read BEFORE
  *  normalizing so the rewrite can be reported afterwards. */
 export async function sourcesOf(dir: string, template: SpxTemplate): Promise<Record<string, string | null>> {
   const read = async (p: string) => fs.readFile(path.join(dir, p), 'utf8').catch(() => null);
   const entries = await fs.readdir(dir).catch(() => [] as string[]);
-  const html = entries.find((n) => /\.html?$/i.test(n) && !/^controlpanel\.html$/i.test(n)) ?? `${template.name}.html`;
+  const html = entries.find(isSourceHtml) ?? `${template.name}.html`;
   return { [html]: await read(html), 'css/template.css': await read('css/template.css'), 'js/template.js': await read('js/template.js') };
 }
 
@@ -197,6 +209,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     }
 
     // ── A NoaCG / SPX package ─────────────────────────────────────────────────
+    if (isDirectory) await mustBePackageFolder(path.resolve(input));
     const before = isDirectory ? await sourcesOf(path.resolve(input), pkg.imported.template) : {};
     const normalized = await bridge.normalize(pkg.imported.template);
     const template = normalized.template;
