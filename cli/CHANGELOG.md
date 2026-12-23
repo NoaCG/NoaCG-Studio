@@ -170,6 +170,13 @@ internal names.
   `-0.02em`) gets a slider of its own size. It used to get the same slider as a value near 1,
   which passed it in two steps and could not hold its third decimal.
 
+- `noacg save` and `noacg pack` can make a cue per row of a spreadsheet, so a list of guests or quiz
+  questions no longer has to be typed or turned into JSON first: `noacg save ./guest --production
+  "Friday show" --rundown guests.xlsx`. It takes one graphic and a `.csv`, `.tsv` or `.xlsx` whose
+  first row names the graphic's fields; a quiz takes Question, Answer A, Answer B and Correct. A wrong
+  row refuses the whole file and says which row. A Duration column is refused, because timing is set
+  in the studio.
+
 ## 0.13.0 - 2026-12-12
 
 `noacg preview <dir>` is new: it shows the graphic playing on a local page while you or your
