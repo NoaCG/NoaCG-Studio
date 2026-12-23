@@ -1767,6 +1767,13 @@ function noacgCrawlOf(el, rule) {
     start: { x: own.x, y: el.getAttribute('y') !== null ? el.getAttribute('y') : first && first.getAttribute('y') !== null ? first.getAttribute('y') : '0' }
   };
   for (var n = 0; n < el.childNodes.length; n++) made.drawn.nodes.push(el.childNodes[n].cloneNode(true));
+  // From here on the fit leaves the layer alone (svgFitNodes), and what it had set comes off.
+  el.noacgCrawl = true;
+  if (typeof svgUnsqueeze === 'function') {
+    svgSetSize(el, '');
+    svgUnsqueeze(el);
+    delete svgFitOver[el.id];
+  }
   noacgCrawlWindow(made);
   made.rested = noacgCrawlAtRest(made);
   noacgCrawls.push(made);
@@ -1842,6 +1849,7 @@ function noacgCrawlRun(item, text, rule) {
   var all = '';
   for (var c = 0; c < copies; c++) all += once;
   el.textContent = all;
+  item.run = all;
   // The run's left edge goes where the copies before the start begin, as the drawn text's left
   // edge (item.start.x) was measured: by its box, whatever anchor the text computes to (a
   // stylesheet's text-anchor, Inkscape's inline one made a class at import, outranks the
@@ -1897,7 +1905,8 @@ function noacgCrawlAll(rules) {
         continue;
       }
       var killed = item.tween && typeof gsap !== 'undefined' && gsap.getTweensOf(item.pos).indexOf(item.tween) === -1;
-      if (item.text !== text || item.restart || !item.tween || killed) {
+      // An update that sends the same words writes them over the run: it is laid again.
+      if (item.text !== text || item.restart || !item.tween || killed || item.el.textContent !== item.run) {
         noacgCrawlRun(item, text, rule);
         item.text = text;
       } else if (item.tween) {
@@ -1907,6 +1916,11 @@ function noacgCrawlAll(rules) {
       }
     }
   }
+}
+// noacgCrawlOwed(): a run was asked for while the graphic was hidden, and waits to be laid.
+function noacgCrawlOwed() {
+  for (var i = 0; i < noacgCrawls.length; i++) if (noacgCrawls[i].text && !noacgCrawls[i].tween) return true;
+  return false;
 }
 // noacgCrawlRestart(): the take - every crawl starts its run again from where it was drawn.
 function noacgCrawlRestart() {

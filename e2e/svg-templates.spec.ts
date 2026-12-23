@@ -976,6 +976,25 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       await page.getByTestId('verb-update').click();
       await expect.poll(pace, { message: 'back to 100, back to the pace it started at' }).toBeLessThan(normal * 1.3);
       expect(await pace(), 'and still moving').toBeGreaterThan(normal * 0.7);
+      const twice = /The bar closes at midnight.*The bar closes at midnight/;
+      await expect(crawl, 'an update that leaves the items alone keeps the run repeated').toHaveText(twice);
+      // Hidden (a control page on another workspace), sent a new list, and shown again: a list
+      // far longer than its window still comes back as a run at its size, never fitted to the window.
+      const size = await crawl.evaluate((el) => getComputedStyle(el).fontSize);
+      await crawl.evaluate(async (el, id) => {
+        const box = el.closest('.imported-design-box') as HTMLElement;
+        const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const value = ['Doors open at 18:00 in the main hall', 'Parking opens at the east gate', 'Registration is in the lobby', 'Lunch is served from noon', 'Please keep the fire doors clear', 'The last bus leaves at eleven', 'The bar closes at midnight'].join('\n');
+        box.style.display = 'none';
+        await frames();
+        (window as unknown as { update(raw: string): void }).update(JSON.stringify({ [id]: value }));
+        await frames();
+        box.style.display = '';
+        await frames();
+      }, items);
+      await expect(crawl, 'back from hidden, the run is repeated').toHaveText(twice);
+      expect(await crawl.evaluate((el) => getComputedStyle(el).fontSize), 'and at its size').toBe(size);
+      await expect.poll(pace, { message: 'and it travels' }).toBeGreaterThan(5);
       await checkAir(page, air, `${t.slug}-2-crawling`);
       // K6: Out leaves it moving under the exit (the exit kills every tween of the page's elements).
       await page.getByTestId('verb-out').click();

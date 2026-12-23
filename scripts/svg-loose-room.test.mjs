@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/templates/importedDesign/runtime/svgFit.js, src/templates/importedDesign/svg.ts, src/components/wizard/import/stageMeasure.ts
+// guards: src/templates/importedDesign/runtime/svgFit.js, src/templates/importedDesign/runtime/svgFitBoot.js, src/templates/importedDesign/svg.ts, src/components/wizard/import/stageMeasure.ts
 //
 // A LONGER NAME KEEPS ITS DRAWN SIZE WHILE THE GRAPHIC HAS ROOM FOR IT (owner, 2026-11-20).
 //
@@ -16,6 +16,10 @@
 //
 // And a name in a tall face keeps off the role drawn close under it: the two line boxes overlap, and
 // the role was read as beside the name, so a wrapped name was painted over it (lower-third-navy.svg).
+// The same goes upwards: a title or a club set low in its card keeps off the line drawn close over it
+// (key-facts.svg, player-card.svg).
+//
+// And a value sent while the graphic is hidden is fitted when it comes back.
 //
 // And `wrap: false` (NOACG_LAYOUT.lines, the mapping step's "stays on one line") keeps a long value
 // on one line where the same line otherwise wraps.
@@ -43,6 +47,9 @@ const TOKENS = {
 let FIT = readFileSync(root('src/templates/importedDesign/runtime/svgFit.js'), 'utf8').replace(/\r\n/g, '\n');
 for (const [name, value] of Object.entries(TOKENS)) FIT = FIT.split(`__${name}__`).join(value);
 assert.equal(/__[A-Z][A-Z0-9_]*__/.exec(FIT), null, 'every runtime token is filled');
+
+// What runs the fit on its own: at load, when a face lands, and when a hidden graphic comes back.
+const BOOT = readFileSync(root('src/templates/importedDesign/runtime/svgFitBoot.js'), 'utf8').split('__PREFIX__').join(TOKENS.PREFIX);
 
 const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const PAGE = `<!doctype html><html><head><style>
@@ -326,4 +333,89 @@ test('a long name in a tall face is never painted over the role under it', async
   await tall.close();
   assert.ok(got.nameBaseline < got.roleTop + 8, `the last line of the name stands above the role (baseline ${got.nameBaseline.toFixed(1)}, role ${got.roleTop.toFixed(1)})`);
   assert.ok(got.box <= 960.5, `and on its panel (${got.box.toFixed(1)})`);
+});
+
+/** One of the template library's cards in Manrope, its two lines bound as f0 (over) and f1 (under). */
+async function card(file, over, under) {
+  const face = readFileSync(root('public/fonts/manrope.woff2')).toString('base64');
+  const p = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  const svg = readFileSync(root(`docs/tutorials/template-library/SVG/${file}.svg`), 'utf8').replace(/<\?xml[^>]*>/, '');
+  await p.setContent(`<!doctype html><style>@font-face{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,${face})} body{margin:0} svg{display:block;width:1920px;height:1080px}</style><div class="${TOKENS.PREFIX}-art">${svg}</div>`);
+  await p.evaluate(async ([over, under]) => {
+    const texts = [...document.querySelectorAll('text')];
+    [over, under].forEach((words, i) => { texts.find((t) => t.textContent.trim() === words).id = `f${i}`; });
+    await document.fonts.load('700 40px Manrope');
+  }, [over, under]);
+  await p.addScriptTag({ content: FIT });
+  await p.evaluate(() => { window.svgRestAndMeasure(); window.fitSvgText(); });
+  return p;
+}
+
+for (const [file, over, under] of [['key-facts', 'KEY FACTS', 'The bridge in numbers'], ['player-card', 'Sam Lindqvist', 'North FC']]) {
+  test(`${file}: a long value is never painted over the line drawn close over it`, async () => {
+    const p = await card(file, over, under);
+    const got = await p.evaluate(() => {
+      const [above, el] = ['f0', 'f1'].map((id) => document.getElementById(id));
+      const y = (t) => t.getStartPositionOfChar(0).y;
+      return ['A much longer title that needs a second line', 'The very long title of a graphic that wraps on to three or perhaps even four lines'].map((value) => {
+        el.textContent = value;
+        window.fitSvgText();
+        return { top: y(el) - 0.72 * parseFloat(getComputedStyle(el).fontSize), above: y(above) };
+      });
+    });
+    await p.close();
+    for (const r of got) assert.ok(r.top > r.above, `its capitals start under the baseline above (${r.top.toFixed(1)} against ${r.above.toFixed(1)})`);
+  });
+}
+
+test('a value sent while the graphic is hidden is fitted when it comes back', async () => {
+  const p = await card('key-facts', 'KEY FACTS', 'The bridge in numbers');
+  await p.addScriptTag({ content: BOOT });
+  const got = await p.evaluate(async (art) => {
+    const el = document.getElementById('f1');
+    const box = document.querySelector(art);
+    const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const value = 'The very long title of a graphic that wraps on to three or perhaps even four lines';
+    const send = (v) => { el.textContent = v; window.fitSvgText(); };
+    await frames();
+    send(value);
+    const read = () => ({ size: getComputedStyle(el).fontSize, length: el.getAttribute('textLength'), lines: el.children.length, text: el.textContent });
+    const shown = read();
+    send('Short');
+    box.style.display = 'none';
+    await frames();
+    send(value);
+    box.style.display = '';
+    await frames();
+    return { shown, back: read() };
+  }, `.${TOKENS.PREFIX}-art`);
+  await p.close();
+  assert.deepEqual(got.back, got.shown, 'the line reads as it does when the value arrives on screen');
+});
+
+test('a drawn look showing beside a line takes no room from it, whenever the line is measured', async () => {
+  const look = await browser.newPage({ viewport: { width: 1000, height: 300 } });
+  const name = `${TOKENS.PREFIX}-look`;
+  const on = `${TOKENS.PREFIX}-on`;
+  await look.setContent(`<!doctype html><style>body{margin:0} svg{display:block;width:1000px;height:300px} .${name}{display:none} .${name}.${on}{display:inline}</style><div class="${TOKENS.PREFIX}-art">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" font-family="sans-serif">
+  <rect id="panel" x="40" y="40" width="920" height="220" fill="#eee"/>
+  <text id="f0" x="80" y="100" font-size="34">Who wins?</text>
+  <g id="answer" class="${name}"><rect x="60" y="120" width="880" height="120" fill="#0a5"/><text id="f1" x="80" y="190" font-size="40">Anna</text></g>
+</svg></div>`);
+  await look.addScriptTag({ content: FIT });
+  const got = await look.evaluate((on) => {
+    const room = (id) => window.svgFitRoom[id] && [window.svgFitRoom[id].width, window.svgFitRoom[id].height];
+    window.svgRestAndMeasure();
+    const before = room('f0');
+    const answer = document.getElementById('answer');
+    answer.classList.add(on);
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    return { before, after: room('f0'), inside: room('f1'), due: window.svgFitDue(), shows: answer.classList.contains(on) };
+  }, on);
+  await look.close();
+  assert.deepEqual(got.after, got.before, 'the question keeps the room it had before the answer showed');
+  assert.ok(got.inside?.[0] > 0 && !got.due, 'and the line inside the look is measured');
+  assert.ok(got.shows, 'and the look still shows');
 });

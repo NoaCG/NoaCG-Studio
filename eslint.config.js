@@ -299,7 +299,7 @@ export default tseslint.config(
   {
     files: ['src/templates/importedDesign/runtime/svgFitBoot.js'],
     languageOptions: {
-      globals: { refitSvgText: 'readonly', svgFitDue: 'readonly' },
+      globals: { fitSvgText: 'readonly', noacgCrawlOwed: 'readonly', noacgRepaintData: 'readonly', refitSvgText: 'readonly', svgFitDue: 'readonly' },
     },
   },
   {
