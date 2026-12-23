@@ -64,7 +64,7 @@ test('a question after the end of a turn does not stop the test', async () => {
   assert.deepEqual(failed, []);
 });
 
-for (const wrong of ['paid-key', 'no-asking-mode']) {
+for (const wrong of ['paid-key', 'no-asking-mode', 'no-modes', 'mode-fails']) {
   test(`no message is sent: ${wrong}`, async () => {
     const { result, folder } = await trial(wrong);
     assert.deepEqual(result.steps.map((step) => [step.id, step.holds]), [['start', false]]);

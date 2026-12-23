@@ -141,7 +141,8 @@ export function codexProtection(env, { home = os.homedir(), windows = process.pl
   try {
     settings = fs.readFileSync(path.join(env.CODEX_HOME || path.join(home, '.codex'), 'config.toml'), 'utf8');
   } catch { /* no settings yet */ }
-  const chosen = /^\s*(windows\.)?sandbox\s*=/m.test(settings) || /^\s*(features\.)?prefer_mxc\s*=\s*true/m.test(settings);
+  const table = /^\s*\[windows\]([^[]*)/m.exec(settings)?.[1] ?? '';
+  const chosen = /^\s*sandbox\s*=/m.test(table) || /^\s*windows(\.sandbox\s*=|\s*=.*\bsandbox\s*=)/m.test(settings) || /^\s*(features\.)?prefer_mxc\s*=\s*true/m.test(settings);
   return chosen ? null : { windows: { sandbox: 'unelevated' } };
 }
 

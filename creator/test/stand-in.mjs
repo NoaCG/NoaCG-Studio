@@ -84,7 +84,9 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default']).map((one) => ({ id: one, name: one })) };
     send({ method: '_auth/status_update', params: { authStatus: { kind: wrong === 'paid-key' ? 'api_key' : 'account', label: 'someone@example.com' } } });
     if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'an old answer' } });
-    send({ id, result: method === 'session/new' ? { sessionId: 'one', modes } : { modes } });
+    send({ id, result: { ...(method === 'session/new' && { sessionId: 'one' }), ...(wrong !== 'no-modes' && { modes }) } });
+  } else if (method === 'session/set_mode' && wrong === 'mode-fails') {
+    send({ id, error: { code: -32603, message: 'no' } });
   } else if (method === 'session/set_mode') {
     mode = params.modeId;
     send({ id, result: {} });

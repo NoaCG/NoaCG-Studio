@@ -4,8 +4,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { AGENTS, agentEnv, findAgent, launch, noacgEntry, packageVersion } from './agents.mjs';
+import { questions } from './ask.mjs';
 import { noacg } from './check.mjs';
 import { writeReceipt } from './receipt.mjs';
 import { AgentSession } from './session.mjs';
@@ -71,36 +71,13 @@ async function check(folder) {
 
 const notTested = (agent, text) => ({ agent: agent.id, name: agent.name, problem: `Not tested: ${text}`, steps: [], pictures: {}, notProtected: [], holds: false });
 
-async function agreed(ready) {
+async function agreed(ready, window) {
   say(`\nThis sends about ${MESSAGES.usual} messages to each of: ${ready.map((one) => one.agent.name).join(', ')} (${MESSAGES.most} at most each).`);
   say('It uses your own subscriptions. No paid key is passed on.');
   if (ready.some((one) => one.agent.id === 'antigravity')) say('Antigravity does not tell how it is signed in. Go on only if that is your subscription.');
   say('Stay at the computer: an agent may ask you something here.');
-  return rest.includes('--yes') || /^\s*yes\s*$/i.test(await question('Type yes to start: '));
+  return rest.includes('--yes') || (await window.ask('Type yes to start: ')) === 'yes';
 }
-
-/** One question in this window. Without an answer in time it is a no. */
-async function question(text, limit = 0) {
-  const line = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    return await line.question(text, limit ? { signal: AbortSignal.timeout(limit) } : {});
-  } catch {
-    say('');
-    return '';
-  } finally {
-    line.close();
-  }
-}
-
-/** The person's answer to an agent, one question at a time. */
-let earlier = Promise.resolve();
-const person = (request) => {
-  earlier = earlier.then(async () => {
-    const answer = await question(`\n  It asks for ${request.what === 'command' ? 'a command' : request.what}: ${request.title || '(it does not say what)'}\n  Allow it this once? Type y for yes, n for no (2 minutes): `, 120_000);
-    return /^\s*y(es)?\s*$/i.test(answer) ? 'allow' : 'refuse';
-  });
-  return earlier;
-};
 
 const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
 const folder = path.join(os.homedir(), 'NoaCG agent test', stamp);
@@ -112,7 +89,8 @@ if (command === 'check') {
   try { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); } catch { /* left behind */ }
   process.exit(ready.length === chosen.length ? 0 : 1);
 }
-if (!ready.length || !(await agreed(ready))) {
+const window = questions();
+if (!ready.length || !(await agreed(ready, window))) {
   say('Nothing was sent.');
   process.exit(1);
 }
@@ -127,7 +105,7 @@ const receipt = {
 for (const { agent, file, version } of ready) {
   let result;
   try {
-    result = await runTrial({ agent, file, folder: path.join(folder, agent.id), say, person });
+    result = await runTrial({ agent, file, folder: path.join(folder, agent.id), say, person: window.person });
   } catch (error) {
     say(`${agent.name}: the test stopped. ${error.message}`);
     result = notTested(agent, error.message);

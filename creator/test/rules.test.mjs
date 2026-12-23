@@ -87,6 +87,8 @@ test('Codex gets protection on Windows only where the person chose none', () => 
   assert.deepEqual(at('none'), { windows: { sandbox: 'unelevated' } });
   assert.deepEqual(at('other', 'model = "x"\nsandbox_mode = "read-only"\n'), { windows: { sandbox: 'unelevated' } });
   assert.equal(at('chosen', '[windows]\r\nsandbox = "elevated"\r\n'), null);
+  assert.equal(at('inline', 'windows = { sandbox = "elevated" }\n'), null);
+  assert.deepEqual(at('another', '[windows]\nx = 1\n[mcp_servers.a]\nsandbox = "b"\n'), { windows: { sandbox: 'unelevated' } });
   assert.equal(at('mxc', '[features]\nprefer_mxc = true\n'), null);
   assert.equal(codexProtection({}, { windows: false }), null);
 });

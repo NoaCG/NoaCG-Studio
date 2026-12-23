@@ -24,6 +24,7 @@ no account names, but look at it before you pass it on.
 | `src/agents.mjs` | Finds the person's own agent programs, checks versions, cleans the environment |
 | `src/session.mjs` | One conversation over ACP, with a named state for every way it can end |
 | `src/policy.mjs` | What an agent may do without a question |
+| `src/ask.mjs` | Shows a question to the person, with everything the agent told about it |
 | `src/trial.mjs` | The steps and what must be true after each |
 | `src/check.mjs`, `src/files.mjs` | The program's own checks of the files, never the agent's word |
 

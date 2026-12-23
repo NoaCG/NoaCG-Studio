@@ -124,22 +124,28 @@ export class AgentSession {
       : await this.#ask(acp.methods.agent.session.new, where);
     this.#replaying = false;
     this.sessionId = resume ?? opened.sessionId;
-    await this.#useMode(opened?.modes);
+    await this.#useMode(opened?.modes, Boolean(resume));
     // The report of the sign-in comes a moment after the start.
     for (let waited = 0; this.agent.adapter && this.signIn === null && waited < 15_000; waited += 250) await Promise.race([later(250), this.#lost]);
     this.#set('ready');
   }
 
   /** Nothing is sent before the agent is known to ask. */
-  async #useMode(modes) {
+  async #useMode(modes, resumed = false) {
     this.mode = modes?.currentModeId ?? null;
     if (this.mode === this.agent.mode) return;
-    if (modes && !modes.availableModes?.some((mode) => mode.id === this.agent.mode)) {
+    // Only an agent that continues a conversation may leave its modes out.
+    if (modes ? !modes.availableModes?.some((mode) => mode.id === this.agent.mode) : !resumed) {
       throw new Error(`${this.agent.name} does not offer the mode "${this.agent.mode}", which asks first`);
     }
     // Set first, so that a different mode that the agent reports after this is not lost.
     this.mode = this.agent.mode;
-    await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: this.agent.mode });
+    try {
+      await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: this.agent.mode });
+    } catch (error) {
+      this.mode = null;
+      throw error;
+    }
     if (this.mode !== this.agent.mode) throw new Error(`${this.agent.name} went on in the mode "${this.mode}" instead of "${this.agent.mode}"`);
   }
 
