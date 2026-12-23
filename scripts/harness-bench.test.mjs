@@ -1344,10 +1344,10 @@ test('the noacg shim hands a slow pipe the whole answer and the exit code', { sk
     const entry = path.join(dir, 'cli.mjs');
     writeFileSync(entry, "process.stdout.write('x'.repeat(200000)); process.exitCode = 3;");
     writeShim(path.join(dir, 'bin'), path.join(dir, 'calls.jsonl'), entry);
-    const r = spawnSync('bash', ['-c', `set -o pipefail; "${path.join(dir, 'bin', 'noacg')}" types --json | (sleep 1; wc -c)`], { encoding: 'utf8' });
+    const r = spawnSync('bash', ['-c', `set -o pipefail; "${path.join(dir, 'bin', 'noacg')}" types --json | (sleep 1; wc -c)`], { encoding: 'utf8', windowsHide: true });
     assert.equal(r.stdout.trim(), '200000');
     assert.equal(r.status, 3);
-    const early = spawnSync('bash', ['-c', `"${path.join(dir, 'bin', 'noacg')}" types | head -c 5`], { encoding: 'utf8' });
+    const early = spawnSync('bash', ['-c', `"${path.join(dir, 'bin', 'noacg')}" types | head -c 5`], { encoding: 'utf8', windowsHide: true });
     assert.deepEqual([early.stdout, early.stderr], ['xxxxx', ''], 'a reader that stops early is no error');
   } finally {
     rmSync(dir, { recursive: true, force: true });
