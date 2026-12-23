@@ -3402,8 +3402,9 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await trains.fill('Why are the trains late?');
   await trains.blur();
   await expect.poll(async () => (await ben()).sees).toEqual(['Why are the trains late?', 'What about schools?']);
+  // Closing the tab with the box still held saves it too.
   await trains.fill('Why are trains late?');
-  await trains.blur();
+  await ws.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await expect.poll(async () => (await ben()).sees).toEqual(['Why are trains late?', 'What about schools?']);
 
   // One upvote per phone per question, and the result follows the upvotes.

@@ -1831,6 +1831,37 @@ export default function ProductionAudienceWorkspace({
     return next;
   };
 
+  /** The words typed over a Questions and answers' question. Phones show an approved one, so a change
+   *  is saved when the operator leaves the box or the page, never half-typed (useDeferredEdits).
+   *  `sent` keeps the box on the new words until the reading that carries them. */
+  const [sent, setSent] = useState<Record<string, { text: string; saved: boolean }>>({});
+  useEffect(() => {
+    setSent((prev) => {
+      const left = Object.entries(prev).filter(([, e]) => !e.saved);
+      return left.length === Object.keys(prev).length ? prev : Object.fromEntries(left);
+    });
+  }, [rows]);
+  const qaKey = (id: string, field: 'broadcastAuthor' | 'broadcastBody') => `${field}:${id}`;
+  const qaEdits = useDeferredEdits((key, text) => {
+    const cut = key.indexOf(':');
+    const id = key.slice(cut + 1);
+    const words = { text, saved: false };
+    setSent((prev) => ({ ...prev, [key]: words }));
+    void backend.update(id, { [key.slice(0, cut)]: text }).then(
+      () => {
+        setSent((prev) => (prev[key] === words ? { ...prev, [key]: { text, saved: true } } : prev));
+        void followAnswer(id);
+      },
+      (err: Error) => {
+        setSent((prev) => (prev[key] === words ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== key)) : prev));
+        setNote(`The message was not changed: ${err.message}`);
+      },
+    );
+  }, { settle: false });
+  const boxText = (row: AudienceSubmission, field: 'broadcastAuthor' | 'broadcastBody') => {
+    const key = qaKey(row.id, field);
+    return qaEdits.text(key, sent[key]?.text ?? row[field]);
+  };
   /** A reject or an anonymise made elsewhere (another device, a presenter or chat source) arrives
    *  only as a refreshed answer list: each lower third it leaves stale is rewritten as this page's
    *  own reject or anonymise would (#3448; control/answerStaging.ts `staleStrips`). */
@@ -1843,7 +1874,8 @@ export default function ProductionAudienceWorkspace({
     // longer takes messages) says so once rather than on every reading.
     // The key holds the cue's staging, so showing the answer again (a re-approve, then Show) is a
     // new attempt.
-    const typing = new Set([...editTimers.current.keys(), ...following.current]);
+    const held = rows.filter((r) => qaEdits.dirty(qaKey(r.id, 'broadcastAuthor')) || qaEdits.dirty(qaKey(r.id, 'broadcastBody')));
+    const typing = new Set([...editTimers.current.keys(), ...following.current, ...held.map((r) => r.id)]);
     const stale = staleStrips(current, before, rows, (r) => broadcastValues(r), typing).filter((s) => {
       if (stripTried.current.get(s.questionId) === s.key) return false;
       stripTried.current.set(s.questionId, s.key);
@@ -1952,7 +1984,7 @@ export default function ProductionAudienceWorkspace({
   /** A broadcast name or text edit (typed, so one write per keystroke): once typing pauses or the
    *  box loses focus, and the edit is saved, the lower third holding this answer and the wall of
    *  its round (when it is approved) follow, so a moderation fix reaches them. */
-  const editTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout> | undefined; run: () => void }>());
+  const editTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>());
   // Leaving the page runs what is pending rather than dropping it: the edit is already saved, and
   // a cue left with the old wording would never be reconciled.
   useEffect(() => {
@@ -1971,35 +2003,11 @@ export default function ProductionAudienceWorkspace({
     };
     editTimers.current.set(id, { timer: setTimeout(run, 700), run });
   };
-  /** The words being typed over a Questions and answers' question. Phones show an approved one, so it
-   *  is saved when the operator leaves the box, never per keystroke. `saved` ones wait for the reading
-   *  that carries them. */
-  const [typed, setTyped] = useState<Record<string, { broadcastAuthor?: string; broadcastBody?: string; saved?: boolean }>>({});
-  const dropTyped = (gone: (id: string, saved: boolean) => boolean) =>
-    setTyped((prev) => {
-      const left = Object.entries(prev).filter(([id, t]) => !gone(id, t.saved === true));
-      return left.length === Object.keys(prev).length ? prev : Object.fromEntries(left);
-    });
-  useEffect(() => dropTyped((_id, saved) => saved), [rows]);
-  const typeOver = (id: string, p: { broadcastAuthor?: string; broadcastBody?: string }) => {
-    const words = { ...typed[id], ...p, saved: false };
-    setTyped((prev) => ({ ...prev, [id]: words }));
-    const run = () => {
-      editTimers.current.delete(id);
-      const { saved: _saved, ...patch } = words;
-      void backend.update(id, patch).then(
-        () => {
-          setTyped((prev) => (prev[id] === words ? { ...prev, [id]: { ...words, saved: true } } : prev));
-          void followAnswer(id);
-        },
-        (err: Error) => {
-          dropTyped((x) => x === id);
-          setNote(`The message was not changed: ${err.message}`);
-        },
-      );
-    };
-    // Held with the other edits, so leaving the box or the page saves it; no timer of its own.
-    editTimers.current.set(id, { timer: undefined, run });
+  const typeBox = (row: AudienceSubmission, field: 'broadcastAuthor' | 'broadcastBody', text: string) =>
+    isQaRow(row) ? qaEdits.type(qaKey(row.id, field), text) : editAnswer(row.id, { [field]: text });
+  const leaveBox = (id: string) => {
+    qaEdits.flush();
+    flushEdit(id);
   };
   /** Leaving the box follows at once rather than after the pause. */
   const flushEdit = (id: string) => {
@@ -3315,18 +3323,20 @@ export default function ProductionAudienceWorkspace({
                 )}
                 <div className="pd-aud-edit">
                   <input
-                    value={typed[row.id]?.broadcastAuthor ?? row.broadcastAuthor}
-                    onChange={(e) => (isQaRow(row) ? typeOver : editAnswer)(row.id, { broadcastAuthor: e.target.value })}
-                    onBlur={() => flushEdit(row.id)}
+                    value={boxText(row, 'broadcastAuthor')}
+                    data-dirty={qaEdits.dirty(qaKey(row.id, 'broadcastAuthor')) || undefined}
+                    onChange={(e) => typeBox(row, 'broadcastAuthor', e.target.value)}
+                    onBlur={() => leaveBox(row.id)}
                     placeholder="Name on air"
                     aria-label="Name on air"
                     disabled={row.anonymize}
                     data-testid="audience-edit-author"
                   />
                   <input
-                    value={typed[row.id]?.broadcastBody ?? row.broadcastBody}
-                    onChange={(e) => (isQaRow(row) ? typeOver : editAnswer)(row.id, { broadcastBody: e.target.value })}
-                    onBlur={() => flushEdit(row.id)}
+                    value={boxText(row, 'broadcastBody')}
+                    data-dirty={qaEdits.dirty(qaKey(row.id, 'broadcastBody')) || undefined}
+                    onChange={(e) => typeBox(row, 'broadcastBody', e.target.value)}
+                    onBlur={() => leaveBox(row.id)}
                     aria-label="Message on air"
                     data-testid="audience-edit-body"
                   />
