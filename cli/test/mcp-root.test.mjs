@@ -84,6 +84,7 @@ const REFUSED = /the only folder this server works in/;
 /** Every argument that carries a path, on every verb that reads it. */
 const CALLS = {
   'scaffold out': (p) => ({ command: 'scaffold', type: 'scoreboard', out: p }),
+  'scaffold svg': (p) => ({ command: 'scaffold', svg: p, out: 'fresh' }),
   'picture path': (p) => ({ command: 'picture', file: 'gone.png', path: p }),
   'validate path': (p) => ({ command: 'validate', path: p }),
   'inspect path': (p) => ({ command: 'inspect', path: p }),
@@ -158,6 +159,11 @@ test('a value that looks like a flag stays a value: a name cannot name a file to
     for (const key of ['name', 'palette', 'font', 'zone', 'design']) {
       const text = said(await call({ command: 'scaffold', out: 'fresh', [key]: `--svg=${secret}` }));
       assert.match(text, /scaffold needs --type/, `${key}: ${text}`);
+    }
+    // Beside a real `svg` too: the file read is the one that was checked, whatever the others say.
+    for (const key of ['name', 'as']) {
+      const text = said(await call({ command: 'scaffold', out: 'fresh', svg: 'gone.svg', [key]: `--svg=${secret}` }));
+      assert.match(text, /cannot read .*show.gone\.svg/, `${key}: ${text}`);
     }
   });
 });
@@ -252,6 +258,16 @@ test('--pictures-from needs a folder and goes with --root', async () => {
   assert.match(await start('--root', project, '--pictures-from', path.join(outside, 'photo.png')), /^2 .*not a folder/s);
 });
 
+test('only a server held to a folder offers to import an SVG', async () => {
+  const properties = async (...flags) => withServer(flags, async (_call, client) => Object.keys((await client.listTools()).tools[0].inputSchema.properties));
+  const free = await properties();
+  const held = await properties('--root', project);
+  assert.deepEqual(held.filter((a) => !free.includes(a)), ['svg', 'as', 'fill']);
+  await withServer([], async (call) => {
+    assert.match(said(await call({ command: 'scaffold', svg: path.join(project, 'board.svg'), out: path.join(project, 'fresh') })), /scaffold needs --type/);
+  });
+});
+
 test('the tool says which folder it is held to', async () => {
   await withServer(['--root', project], async (_call, client) => {
     const [tool] = (await client.listTools()).tools;
@@ -270,6 +286,25 @@ const live = await (async () => {
   }
   return `no NoaCG bridge at NOACG_URL=${liveUrl ?? '(unset)'} - start a dev server and set NOACG_URL`;
 })();
+
+test('an SVG in the folder is imported with its Mapping, as in the terminal, and a broken one is refused at its fault', { skip: live }, async () => {
+  const svg = (end) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect id="Panel" x="100" y="700" width="900" height="280"/>
+<text id="Question" x="140" y="780" font-size="48">Who wins?</text><rect id="Bar_1" x="140" y="820" width="600" height="40"/><text id="Option_1" x="140" y="850">Red</text>
+<rect id="Bar_2" x="140" y="880" width="600" height="40"/><text id="Option_2" x="140" y="910">Blue${end}</svg>`;
+  await fs.writeFile(path.join(project, 'board.svg'), svg('</text>'));
+  await fs.writeFile(path.join(project, 'broken.svg'), svg(''));
+  await withServer(['--root', project], async (call) => {
+    const made = said(await call({ command: 'scaffold', svg: 'board.svg', as: 'vote', name: 'Board', out: 'drawn' }));
+    const terminal = await exec(process.execPath, [cli, 'scaffold', '--svg', path.join(project, 'board.svg'), '--as', 'vote', '--name', 'Board', '--out', path.join(base, 'board-terminal')], { env: { ...process.env, NOACG_URL: liveUrl } });
+    const mapping = (text) => /Mapping \([\s\S]*?\n\n/.exec(text)?.[0];
+    assert.match(mapping(made), /^Mapping \(vote\):\n {2}Question <- "Question"\n/);
+    assert.equal(mapping(made), mapping(terminal.stdout));
+    const broken = await call({ command: 'scaffold', svg: 'broken.svg', out: 'broken' });
+    assert.equal(broken.isError, true);
+    assert.match(said(broken), /could not be read as SVG: line 3, column \d+/);
+    assert.ok(!(await fs.readdir(project)).includes('broken'), 'a broken drawing left a folder');
+  }, liveUrl);
+});
 
 test('a graphic is made, checked and packed inside the folder with both options on', { skip: live }, async () => {
   await withServer(['--root', project, '--no-save'], async (call) => {

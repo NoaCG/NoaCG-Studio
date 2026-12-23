@@ -18,6 +18,10 @@ internal names.
   MCP tool has it too. A server started with `--root` reads pictures from that folder only, plus any
   you name with `--pictures-from <dir>`.
 
+- An MCP server started with `--root` can now turn an SVG drawing in that folder into a graphic with
+  fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
+  answers with the same Mapping.
+
 - `noacg preview` takes several graphics. `noacg preview ./background ./scorebug ./name-strap` shows
   them on one page, side by side or on top of each other in the order you name them, back to front,
   so you see what goes together and what covers what. Each keeps its own controls and sliders, and an

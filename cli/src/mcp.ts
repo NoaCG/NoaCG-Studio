@@ -27,7 +27,7 @@ import { closeBrowser } from './browser.js';
 import { cliVersion, noacgUrl } from './config.js';
 import { describeInspection } from './commands/inspect.js';
 import { docTopics, readDoc } from './commands/docs.js';
-import { fieldListNotes, scaffoldRequestFrom } from './commands/scaffold.js';
+import { describeMapping, fieldListNotes, refuseIgnoredAs, scaffoldRequestFrom } from './commands/scaffold.js';
 import { describePack, makePack, shareProblem } from './commands/pack.js';
 import { addPicture, describePicture } from './commands/picture.js';
 import { rundownInput } from './rundown.js';
@@ -62,6 +62,9 @@ const ARGUMENTS = {
   type: arg(z.string(), 'type id'),
   design: arg(z.string(), 'design id, or "neutral"'),
   fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; Label:select=a|b|c; comma in a value: \\,'),
+  svg: arg(z.string(), 'artwork .svg to import'),
+  as: arg(z.string(), "with svg: what it is, e.g. quiz|score|vote|none"),
+  fill: arg(z.boolean(), 'with svg: fill empty boxes from layer positions'),
   name: arg(z.string(), 'graphic/production name'),
   values: arg(texts(), 'field values'),
   palette: arg(z.string()),
@@ -91,7 +94,7 @@ type ArgName = keyof typeof ARGUMENTS;
 /** Which verb reads which argument - the one source for the descriptions and the refusals. */
 const READS: Record<McpCommand, readonly ArgName[]> = {
   types: ['type', 'screenshots'],
-  scaffold: ['out', 'type', 'design', 'fields', 'name', 'values', 'palette', 'font', 'zone'],
+  scaffold: ['out', 'type', 'design', 'fields', 'svg', 'as', 'fill', 'name', 'values', 'palette', 'font', 'zone'],
   picture: ['file', 'path'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
@@ -113,20 +116,27 @@ const VERB_ABOUT: Record<McpCommand, string> = {
   pack: 'graphics + rundown to Home',
 };
 
-/** What one server offers: all of it, or (`--no-save`) nothing that sends to the user's account. */
+/** Read a file the agent names into a graphic, so only a server held to a folder (`--root`) offers
+ *  them; the schema other sessions pay for stays as it was. */
+const HELD_ONLY: readonly ArgName[] = ['svg', 'as', 'fill'];
+
+/** What one server offers: all of it, less what needs `--root` when there is none, and less what
+ *  sends to the user's account with `--no-save`. */
 interface Offer {
   verbs: readonly McpCommand[];
   reads: Record<McpCommand, readonly ArgName[]>;
   about: Record<McpCommand, string>;
 }
-const offerOf = (saves: boolean): Offer =>
-  saves
-    ? { verbs: MCP_COMMANDS, reads: READS, about: VERB_ABOUT }
+const offerOf = (saves: boolean, held: boolean): Offer => {
+  const reads = held ? READS : { ...READS, scaffold: READS.scaffold.filter((a) => !HELD_ONLY.includes(a)) };
+  return saves
+    ? { verbs: MCP_COMMANDS, reads, about: VERB_ABOUT }
     : {
         verbs: MCP_COMMANDS.filter((v) => v !== 'save'),
-        reads: { ...READS, pack: READS.pack.filter((a) => a !== 'share') },
+        reads: { ...reads, pack: reads.pack.filter((a) => a !== 'share') },
         about: { ...VERB_ABOUT, pack: 'graphics + rundown as one file, "out"' },
       };
+};
 
 const commandSchema = ({ verbs, about }: Offer) =>
   z.enum(verbs as typeof MCP_COMMANDS).describe(verbs.map((v) => `${v}: ${about[v]}`).join(' | '));
@@ -257,11 +267,14 @@ async function types(input: Input): Promise<Result> {
 async function scaffold(input: Input): Promise<Result> {
   const out = need(input, 'out');
   // `--key=value` in one word: as two, a value that begins with `--` is read as a flag of its own,
-  // and `--svg=<file>` in a name would read a file this tool never offers to.
+  // and `--svg=<file>` in a name would read a file nobody checked.
   const argv: string[] = ['scaffold', `--out=${out}`];
   if (input.type) argv.push(`--type=${input.type}`);
   if (input.design) argv.push(`--design=${input.design}`);
   if (input.fields) argv.push(`--fields=${input.fields}`);
+  if (input.svg) argv.push(`--svg=${input.svg}`);
+  if (input.as) argv.push(`--as=${input.as}`);
+  if (input.fill) argv.push('--fill');
   if (input.name) argv.push(`--name=${input.name}`);
   for (const [k, v] of Object.entries(input.values ?? {})) argv.push(`--set=${k}=${v}`);
   if (input.palette) argv.push(`--palette=${input.palette}`);
@@ -270,10 +283,12 @@ async function scaffold(input: Input): Promise<Result> {
   const request = scaffoldRequestFrom(parseArgs(argv));
   if (!(await isEmptyDir(out))) return refuse(`${out} is not empty - scaffold into a new directory.`);
   const b = await bridge();
-  const { template, notes: bridgeNotes } = await b.scaffold(request);
+  const { template, notes: bridgeNotes, mapping } = await b.scaffold(request);
+  refuseIgnoredAs(request, mapping);
   const notes = [...(input.fields ? fieldListNotes(input.fields) : []), ...bridgeNotes];
   const files = await unzipTo(await b.exportPackage(template), out);
-  return { content: text(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(out)}\n\n${notes.map((n) => `- ${n}`).join('\n')}\n\nFiles:\n${files.map((f) => `  ${f}`).join('\n')}`) };
+  const mapped = describeMapping(mapping).map((line) => `${line}\n`).join('');
+  return { content: text(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(out)}\n\n${notes.map((n) => `- ${n}`).join('\n')}\n\n${mapped && `${mapped}\n`}Files:\n${files.map((f) => `  ${f}`).join('\n')}`) };
 }
 
 async function picture(input: Input): Promise<Result> {
@@ -442,6 +457,7 @@ async function pathsInsideRoot(input: Input): Promise<Input> {
   const placed = { ...input };
   if (input.path) placed.path = await insideRoot(input.path);
   if (input.out) placed.out = await insideRoot(input.out);
+  if (input.svg) placed.svg = await insideRoot(input.svg);
   if (input.background && isImageFile(input.background)) placed.background = await insideRoot(input.background.trim());
   if (input.paths) placed.paths = await Promise.all(input.paths.map(insideRoot));
   return placed;
@@ -466,7 +482,7 @@ export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
   const flags = serverFlags(args);
   const root = flags.root === undefined ? null : await stayInside(flags.root);
   const pictures = await picturesFrom(flags.pictures);
-  const offer = offerOf(flags.saves);
+  const offer = offerOf(flags.saves, root !== null);
   const verbs = { ...VERBS, pack: (input: Input) => pack(input, bridge, flags.saves) };
   const server = new McpServer({ name: 'noacg', version: cliVersion() });
 
