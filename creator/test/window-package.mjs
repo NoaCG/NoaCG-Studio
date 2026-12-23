@@ -18,6 +18,8 @@ try {
   await window.fill('#name', `Trial ${Date.now()}`);
   await window.click('#new button');
   await window.waitForSelector('#empty');
+  // The keys for voice typing reach Windows, so what they need came with the package.
+  if (process.platform === 'win32') await window.evaluate(() => window.creator.do('dictate'));
   if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'package.png') }); }
 } finally {
   await app.close();

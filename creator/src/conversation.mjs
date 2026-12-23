@@ -25,7 +25,7 @@ const shorten = (text, most = 80) => (text.length > most ? `${text.slice(0, most
 
 /** What the noacg command makes from the rest of a package, and renews without being told. */
 const GENERATED = /(^|\/)(\.[^/]*|[^/]*\.ograf\.json|graphic\.mjs|FIELDS\.md|README\.md|GETTING-ON-AIR\.md|controlpanel\.html|thumbnail\.png)$/;
-const isSource = (name) => !GENERATED.test(name);
+export const isSource = (name) => !GENERATED.test(name);
 
 /** The files that are not generated, and when each was touched. */
 function touched(project) {

@@ -92,7 +92,7 @@ async function own() {
   await until(() => field('f1').inputValue(), 'Coach');
   guests('Head coach');
   await window.click('#data button');
-  await until(shown('#f1'), 'Head coach');
+  await until(() => field('f1').inputValue(), 'Head coach');
   await window.click('#more');
   await window.click('#add button:has-text("questions")');
   await window.waitForSelector('#given:has-text("Ask me questions first")');
@@ -114,13 +114,14 @@ async function own() {
   await see('7 projects');
   await window.fill('#name', 'Sports day');
   await window.click('#new button');
+  await window.waitForSelector('#starts');
   await see('8 empty');
   await window.click('#starts button:has-text("Templates")');
   await window.waitForSelector('#kits img:not([hidden])');
   await window.waitForTimeout(500);
   await see('9 templates');
   await window.click('#kits .grid button:has-text("Sports")');
-  for (const box of await window.locator('#kits input:checked').all()) if (await box.inputValue() !== 'st01') await box.setChecked(false);
+  for (const box of await window.locator('#kits input:not([value="st01"])').all()) await box.setChecked(false);
   await until(() => window.innerText('#kits .first'), 'Add 1');
   await window.waitForTimeout(500);
   await see('10 kit');
@@ -129,7 +130,7 @@ async function own() {
   fs.writeFileSync(table, 'Team,Points\nHome United,12\nAway City,9\n');
   await hand('paste', 'league.csv', 'text/csv', fs.readFileSync(table, 'utf8'));
   await window.selectOption('#data [aria-label="Spreadsheet"]', { label: 'league.csv' });
-  await until(async () => (await graphicFrame().locator('body').innerText()).includes('Home United'), true);
+  await until(async () => (await graphicFrame().locator('body').innerText()).includes('HOME UNITED'), true);
   await until(async () => (await view()).busy, null);
   await window.waitForTimeout(2500);
   await see('11 standings');

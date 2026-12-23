@@ -81,7 +81,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #given { display: flex; flex-wrap: wrap; gap: 6px; }
 .given { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 2px 2px 9px; border: 1px solid var(--edge); border-radius: 7px; color: var(--mid); font-size: 12.5px; }
 .given span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#write .given select { background: none; color: var(--dim); padding: 2px 4px; }
+#write .given select { background: none; color: var(--dim); padding: 2px 4px; field-sizing: content; }
 .given button { border: 0; padding: 1px 7px; }
 .over iframe { pointer-events: none; }
 .over #write { border-color: var(--amber); }

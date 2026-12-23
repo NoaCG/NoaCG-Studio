@@ -34,14 +34,14 @@ export function materialActions({ bench, window, start = dictation(Menu) }) {
     take: async (files) => {
       const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-creator-'));
       try {
-        const places = [];
+        const [places, passing] = [[], []];
         for (const [i, { place, name, bytes }] of files.slice(0, ONCE).entries()) {
           if (place) { places.push(place); continue; }
           await fs.mkdir(path.join(scratch, String(i)));
-          places.push(path.join(scratch, String(i), path.basename(name === 'image.png' ? 'Pasted picture.png' : name)));
-          await fs.writeFile(places.at(-1), Buffer.from(bytes));
+          passing.push(path.join(scratch, String(i), path.basename(name === 'image.png' ? 'Pasted picture.png' : name)));
+          await fs.writeFile(passing.at(-1), Buffer.from(bytes));
         }
-        await own.add(places);
+        await own.add([...places, ...passing], passing);
       } finally { await fs.rm(scratch, { recursive: true, force: true }); }
     },
 

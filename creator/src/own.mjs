@@ -10,6 +10,7 @@ import { bring, brought, FOLDER, givenNote, INTERVIEW, keepTable, kindOf, LINKS,
 import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
 import { changedValues, fill, fromCsv, graphicAbout, placeOf, readLinks, readTable, sheetLink, toCsv, valuesFrom } from './tables.mjs';
 
+const canRead = (source) => Boolean(source?.file || source?.sheet);
 const list = (names) => new Intl.ListFormat('en').format(names);
 
 export class Own {
@@ -49,8 +50,9 @@ export class Own {
 
   // ── Beside the message ──
 
-  /** @param {string[]} files places on this computer, chosen by the person */
-  async add(files) {
+  /** @param {string[]} files places on this computer, chosen by the person
+   *  @param {string[]} [passing] those of them that are only there for now, as a pasted file is */
+  async add(files, passing = []) {
     const wrong = [];
     for (const file of files) {
       const name = path.basename(file);
@@ -58,7 +60,7 @@ export class Own {
       const found = await tried(() => readPackage(file));
       if (found) await tried(() => this.#build(`Opened ${name}`, found.graphics, found));
       else if (/\.zip$/i.test(name)) continue; // told above
-      else if (kindOf(name) === 'table') await tried(async () => this.#table(await readTable({ file }, this.request), { file }));
+      else if (kindOf(name) === 'table') await tried(async () => this.#table(await readTable({ file }, this.request), passing.includes(file) ? {} : { file }));
       else {
         await this.bench.step(`Added ${name}`, async ({ project }) => {
           const one = await tried(() => bring(project.folder, file));
@@ -184,7 +186,7 @@ export class Own {
   /** Reads a table again from where it came from. */
   async refresh(name) {
     const source = this.bench.project?.sources?.[name];
-    if (!source) throw new Error('Creator does not know where this table came from. Add it again.');
+    if (!canRead(source)) throw new Error('Creator does not know where this table came from. Add it again.');
     this.#work('Reading the table');
     try { await this.#again(name, await readTable(source, this.request), source); } finally { this.#work(null); }
   }
@@ -192,7 +194,7 @@ export class Own {
   /** A table that was added before is read again. Another one gets a name of its own. */
   async #table(read, source) {
     const all = this.bench.project.sources ?? {};
-    const same = (one) => (source.file ? one.file && path.basename(one.file).toLowerCase() === path.basename(source.file).toLowerCase() : one.sheet?.sheetId === source.sheet.sheetId && one.sheet?.gid === source.sheet.gid);
+    const same = ({ sheet, label }) => (source.sheet ? sheet?.sheetId === source.sheet.sheetId && sheet?.gid === source.sheet.gid : !sheet && label?.toLowerCase() === read.name.toLowerCase());
     const there = (await this.#tables(this.bench.project)).find(({ name }) => all[name] && same(all[name]))?.name;
     if (there) await this.#again(there, read, source);
     let name = there;
@@ -239,7 +241,7 @@ export class Own {
 
   async #tables({ folder, sources = {} }) {
     const all = (await brought(folder)).filter(({ kind }) => kind === 'table');
-    return Promise.all(all.map(async ({ name }) => ({ name, label: sources[name]?.label ?? name, again: Boolean(sources[name]), stamp: (await fs.stat(path.join(folder, FOLDER, name)).catch(() => null))?.mtimeMs ?? 0 })));
+    return Promise.all(all.map(async ({ name }) => ({ name, label: sources[name]?.label ?? name, again: canRead(sources[name]), stamp: (await fs.stat(path.join(folder, FOLDER, name)).catch(() => null))?.mtimeMs ?? 0 })));
   }
 
   #text({ folder }, name) { return fs.readFile(path.join(folder, FOLDER, name), 'utf8').catch(() => ''); }

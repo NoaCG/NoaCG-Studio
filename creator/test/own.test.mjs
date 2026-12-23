@@ -147,6 +147,10 @@ test('two tables with the same name but another kind stay apart, and the same fi
   assert.deepEqual(tables.map(({ name, label, again }) => [name, label, again]).sort(), [['people 2.csv', 'people.json', true], ['people.csv', 'people.csv', true]]);
   assert.equal(given.length, 2);
   assert.match(fs.readFileSync(path.join(project, 'material', 'people.csv'), 'utf8'), /Aada/);
+  // A pasted one has no place to be read from again, but pasting it again renews it.
+  for (const name of ['Mo', 'Bo']) { const pasted = file('pasted.csv', `Nr,Name\n1,${name}\n`); await bench.own.add([pasted], [pasted]); }
+  assert.equal((await bench.view()).tables.find(({ label }) => label === 'pasted.csv').again, false);
+  assert.match(fs.readFileSync(path.join(project, 'material', 'pasted.csv'), 'utf8'), /Bo/);
 });
 
 test('a table that does not fit says so and changes nothing', async () => {
