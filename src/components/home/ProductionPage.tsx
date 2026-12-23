@@ -312,6 +312,7 @@ import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import Operate from './Operate';
+import OperateText from './OperateText';
 import { rundownRuns, sceneBeside } from '../../control/operate';
 import { dockLink, multiviewLink, operateLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
@@ -5788,6 +5789,33 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           !hostedSlug ? null : offline ? 'Offline' : resolveWaiting ? 'The server is not answering' : follow?.status !== 'SUBSCRIBED' ? 'Connecting' : null
         }
         monitors={<PanelBoundary name="monitors">{monitors}</PanelBoundary>}
+        text={
+          <PanelBoundary name="editor" resetKey={editingCue?.id ?? null}>
+            <OperateText
+              cue={editingCue}
+              draft={cueDraft}
+              fields={
+                editingCue && poolGraphic
+                  ? fieldGroups.flatMap((g) => g.keys).map((key) => ({
+                      descriptor: descriptorByKey.get(key)!,
+                      source: !!boundFields(poolGraphic.name)[key] || candidateFields(editingCue).includes(key),
+                    }))
+                  : []
+              }
+              images={cueImages}
+              locked={
+                !authoringAllowed ? 'You cannot change this production.' : editingCue?.typed !== undefined ? 'Change this text on the production page.' : null
+              }
+              onEdit={(values) => editDraft({ values })}
+              onBlur={() => cueDraft.blurred(() => { void flushDraft(); void history.closeGroup(); })}
+              live={editingIsLive && !view.disabled.update}
+              unsent={hasUnsent}
+              onUpdate={() => void updateLive()}
+              next={editingIsLive && !view.disabled.next && nextMoves ? (nextLabel ?? 'Next step') : null}
+              onNext={() => void nextLive()}
+            />
+          </PanelBoundary>
+        }
         scene={operateScene}
         rundown={rundownRuns(show)}
         jump={operateJump}

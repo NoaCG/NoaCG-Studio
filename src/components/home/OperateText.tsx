@@ -1,0 +1,72 @@
+import type { FieldDescriptor } from '../../model/fieldModel';
+import type { ShowCue } from '../../model/shows';
+import type { CueDraft } from '../../control/cueDraft';
+import { FieldRow, type FieldImage } from '../fields/FieldControl';
+import { useCueView } from './CueEditor';
+
+/** A field of the cue on PREVIEW. `source`: its value comes from live data, so it is not typed here. */
+export interface OperateField {
+  descriptor: FieldDescriptor;
+  source: boolean;
+}
+
+/**
+ * THE TEXT OF THE CUE ON PREVIEW, on Operate: correct it, then send it with the cue's own Take, or
+ * with Update while the cue is on air. The page's one draft and its own verbs, so a correction made
+ * here is the one the production page shows. Always the same height: a press below never moves.
+ */
+export default function OperateText({ cue, draft, fields, images, locked, onEdit, onBlur, live, unsent, onUpdate, next, onNext }: {
+  cue: ShowCue | null;
+  draft: Pick<CueDraft, 'part'>;
+  fields: readonly OperateField[];
+  images: FieldImage[];
+  /** Why the text cannot be typed here, or null. */
+  locked: string | null;
+  onEdit: (values: Record<string, string>) => void;
+  onBlur: () => void;
+  /** The cue is on air: Update and Next act on it. */
+  live: boolean;
+  /** Air still shows an older value. */
+  unsent: boolean;
+  onUpdate: () => void;
+  /** What Next does, or null when it would do nothing. */
+  next: string | null;
+  onNext: () => void;
+}) {
+  const view = useCueView(draft, cue);
+  return (
+    <section className="operate-text" data-testid="operate-text" data-live={live ? 'true' : 'false'}>
+      <div className="operate-text-head">
+        <strong title={cue?.label}>{cue?.label ?? 'No cue picked'}</strong>
+        <button type="button" className={unsent ? 'primary' : undefined} onClick={onUpdate} disabled={!live || !!locked} data-testid="operate-update">
+          Update
+        </button>
+        <button type="button" onClick={onNext} disabled={!next} title={next ?? undefined} data-testid="operate-next">
+          Next
+        </button>
+      </div>
+      <div className="operate-text-fields" onBlur={onBlur}>
+        {locked ? (
+          <p className="hint" data-testid="operate-text-locked">{locked}</p>
+        ) : (
+          view &&
+          fields.map(({ descriptor, source }) =>
+            source ? (
+              <p key={descriptor.key} className="hint" data-testid={`operate-source-${descriptor.key}`}>{descriptor.label}: live data</p>
+            ) : (
+              <FieldRow
+                key={`${cue!.id}:${descriptor.key}`}
+                descriptor={descriptor}
+                value={String(view.values[descriptor.key] ?? descriptor.defaultValue ?? '')}
+                onChange={(v) => onEdit({ [descriptor.key]: String(v) })}
+                testIdPrefix="operate-field"
+                images={images}
+                imageHint="Add pictures on the production page."
+              />
+            ),
+          )
+        )}
+      </div>
+    </section>
+  );
+}

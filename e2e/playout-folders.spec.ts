@@ -18,7 +18,7 @@
 // covers: src/model/obsScenes.ts, src/components/home/PlayoutPanel.tsx
 // covers: src/components/home/ObsScenesSettings.tsx, src/components/PlayoutSettingsDialog.tsx, src/control/obsSceneRows.ts
 // covers: src/components/home/LiveDock.tsx, src/control/liveDock.ts, src/app/router.ts
-// covers: src/components/home/Operate.tsx, src/control/operate.ts
+// covers: src/components/home/Operate.tsx, src/components/home/OperateText.tsx, src/control/operate.ts
 // covers: src/components/home/Multiview.tsx, src/control/multiview.ts, src/components/home/ProgramStage.tsx
 // covers: src/components/home/ProductionExportDialog.tsx, src/export/showExport.ts
 // covers: src/components/home/PinStrip.tsx, src/control/pinChips.ts, src/model/profile.ts
@@ -1098,6 +1098,48 @@ test('OBS scenes: Operate shows every scene with its Outs, and the rundown besid
   await beside.getByTestId('dock-cue-select').filter({ hasText: 'Score' }).click();
   await expect(operate.getByTestId('mv-card').nth(1)).toHaveAttribute('data-selected', 'true');
   await expect(beside.getByRole('heading', { level: 2 })).toHaveText('Desk');
+});
+
+test('OBS scenes: Operate corrects the text of the cue on PREVIEW and sends it with Update, and Take airs what was typed', async ({ page }) => {
+  const id = await production(page, [], {
+    graphics: [{ name: 'Score' }, { name: 'Hand' }],
+    folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }, { labels: ['Score'], name: 'Desk', scene: true }],
+    obsScenes: true,
+  });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate((showId) => (window.location.hash = `#/operate/${showId}`), id);
+  const operate = page.getByTestId('operate');
+  const text = operate.getByTestId('operate-text');
+  const program = operate.getByTestId('mv-card').nth(2);
+  await program.getByTestId('mv-select').click();
+  const row = operate.getByTestId('dock-cue').filter({ hasText: 'Hand' });
+  const input = text.locator('input, textarea').first();
+  const place = await row.boundingBox();
+  const onProgram = program.locator('[data-testid="mv-stage"] iframe[title="Hand"]').contentFrame().locator('body');
+
+  // Off air: Update and Next do nothing, and a correction goes up with the Take.
+  await expect(text).toHaveAttribute('data-live', 'false');
+  await expect(text.getByTestId('operate-update')).toBeDisabled();
+  await expect(text.getByTestId('operate-next')).toBeDisabled();
+  await input.fill('Anna Nurminen');
+  await row.getByTestId('dock-take').click();
+  await expect(text).toHaveAttribute('data-live', 'true');
+  await expect(onProgram).toContainText('Anna Nurminen');
+
+  // On air: typing changes nothing until Update, and neither moves the rundown.
+  await input.fill('Anna Nieminen');
+  await expect(text.getByTestId('operate-update')).toHaveClass(/primary/);
+  await expect(onProgram).toContainText('Anna Nurminen');
+  await text.getByTestId('operate-update').click();
+  await expect(onProgram).toContainText('Anna Nieminen');
+  await expect(text.getByTestId('operate-update')).not.toHaveClass(/primary/);
+  expect(await row.boundingBox()).toEqual(place);
+
+  // Kept: the production page has the same words.
+  await page.evaluate((showId) => (window.location.hash = `#/production/${showId}`), id);
+  await expect
+    .poll(() => page.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.cues?.some((c) => Object.values(c.values).includes('Anna Nieminen')), id))
+    .toBe(true);
 });
 
 test('a multiview card names its scene on one line that nothing covers, and the cards fill the space (#3379)', async ({ page }) => {
