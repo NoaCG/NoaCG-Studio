@@ -90,7 +90,7 @@ and being a width alone, it never wraps.
 has, shrink (reported past 55%, down to a 30% floor), squeeze only what no size holds, and report it.** Copy that cannot be made to
 fit is warned about, never cut - `noacgTextOverflow()` names the fields, and the warning rides the
 machine-state answer rather than a channel of its own (`control/controlModel.ts`). It also names a line
-painted under `SVG_FIT_SMALLEST` px or over its own `max` characters. Each rung cost a
+under `SVG_FIT_SMALLEST` px or over its `max`. Each rung cost a
 measured defect; §3 holds the evidence:
 
 - **Room, not drawn width.** The budget is what the shape behind the line offers, and it STOPS at
@@ -113,8 +113,7 @@ measured defect; §3 holds the evidence:
   within 5% of the box's and no line of another width in the box starts on its left edge, else
   aligned to the nearer side. An explicit `text-anchor` states the ANCHOR and is believed; **it is
   never an opt-out of the sideways half** - where the line was drawn is measured all the same,
-  because they are two facts and a file can state one while drawing the other (stating one used to
-  skip the anchor, the room and the growth). Agreeing, the line is treated exactly as a derived
+  because they are two facts and a file can state one while drawing the other. Agreeing, the line is treated exactly as a derived
   one; disagreeing (a centre-anchored line composed into a plate's empty left half), the anchor
   stays WHERE IT WAS DRAWN and the room is measured about it, since moving it would invent a
   centring nobody drew. Three things hang off it, and this is why the alignment had to exist
@@ -129,8 +128,7 @@ measured defect; §3 holds the evidence:
   second pass. Never for a PENNED line. - **A block grows about the drawn line rather than only
   downward from it.** The panel's top padding mirrored is the right bound for a line composed
   against the top of its box; for one the designer CENTRED, the space above is not margin at all
-  and mirroring it handed back a fraction of the box - his question measured 64 units of room in a
-  plate 259 tall and shrank to 62% rather than taking the second line that plainly fitted.
+  and mirroring it handed back a fraction of the box.
   Centred, the room is symmetric about the drawn centre with half a line's leading kept from each
   edge, and `svgRise` lifts the painted block by the lines it gained so it stays where it was
   composed. The new rule may only ever ADD room, so a design the mirror already served is
@@ -190,10 +188,8 @@ no rule exists. §6c carries the mechanism; these are the tripwires.
   middle offers less than one side alone does, and then it grows the way there is room to. The stack
   is pinned to the anchored edge, so the drawn bottom padding never moves; furniture SPANNING the
   growing axis travels with it (`svgCollectSpanners`), and an end CAP hugs whichever edge moves.
-- **A row marked `hug` closes up as well** (owner 2026-12-23): its deficit may go below nothing, as
-  far as `svgHugRoom` lets it, and its edge carries only what is drawn beside the panel
-  (`svgRestHug`). A layer past several panels is placed by `svgPushed`, never by the last rule to
-  run, and every move goes through `svgTravel`, which keeps the reasons apart.
+- **A row marked `hug` closes up as well**, as far as `svgHugRoom` lets it. Every move goes through
+  `svgTravel`.
 - **A wrapped line restarts at the text's own `x`, and a layer with NO `x` starts at 0** - SVG's
   default, and where Illustrator puts it since it writes the position in the transform. The value is
   read back through `svgFitValue`, because `textContent` joins tspans with nothing between.

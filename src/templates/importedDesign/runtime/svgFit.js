@@ -813,7 +813,8 @@ function svgPaintedPx(el, size) {
   var from = on && root && root.getScreenCTM ? root.getScreenCTM() : null;
   var box = root && root.viewBox && root.viewBox.baseVal;
   if (!from || !box || !(box.width > 0) || !(root.clientWidth > 0)) return size;
-  var scale = Math.sqrt((on.a * on.a + on.b * on.b) / (from.a * from.a + from.b * from.b));
+  // Down the letters, not along them: type squeezed flat is small however wide it is.
+  var scale = Math.sqrt((on.c * on.c + on.d * on.d) / (from.c * from.c + from.d * from.d));
   return size * scale * (root.clientWidth / box.width);
 }
 

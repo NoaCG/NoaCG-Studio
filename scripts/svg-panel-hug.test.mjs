@@ -236,6 +236,12 @@ test('text painted under the smallest size is reported, and 0 turns that off', a
   assert.ok(on[1].f0.size < 24 && on[1].f0.size > 30 * 0.55, `the case is small type above the 55% line (${on[1].f0.size})`);
   assert.deepEqual(on.map((s) => s.over), [[], ['f0']]);
   assert.deepEqual((await drive(art, [], long, { smallest: 0 })).seen[1].over, []);
+  // Type drawn flat is as small as it stands, however wide: 60 px type down to about 40, at half its height.
+  const wide = (line) => `<rect id="box" x="120" y="800" width="600" height="70" fill="#123"/><text id="f0" ${line} font-size="60">Anna Virtanen</text>`;
+  const upright = (await drive(wide('x="140" y="852"'), [], long)).seen[1];
+  const flat = (await drive(wide('x="140" y="852" transform="matrix(1 0 0 0.5 0 426)"'), [], long)).seen[1];
+  assert.ok(upright.f0.size > 33 && flat.f0.size > 33 && flat.f0.size < 48, `${upright.f0.size} and ${flat.f0.size}`);
+  assert.deepEqual([upright.over, flat.over], [[], ['f0']]);
   // Type the designer drew small is the design, not a fault of the value.
   const small = await drive(art.replace('font-size="30"', 'font-size="18"'), [], [{ f0: 'Anna' }]);
   assert.deepEqual(small.seen[0].over, []);

@@ -1293,15 +1293,11 @@ function svgApplyGrowth(rule, el, rest, grant) {
 /** A SHAPE MADE LONGER AND SHORTER WITH PLATES THAT FIT THEIR TEXT ends where the widest of them does: a
  *  line drawn between a name plate and a role plate belongs to both. */
 function svgStretchShared(rule, f, dir, grant) {
-  for (var i = 0; i < svgGrowStretch.length; i++) {
-    if (svgGrowStretch[i].el !== f.el) continue;
-    if (svgGrowStretch[i].grant >= grant) return;
-    svgGrowSet(f.el, f.base);
-    svgGrowStretch[i].grant = grant;
-    if (grant) svgGrowElBy(rule, f.el, svgGrowBase(rule, f.el, dir), dir, grant / svgUserScale(f.el));
-    return;
-  }
-  svgGrowStretch.push({ el: f.el, grant: grant });
+  var seen = svgGrowStretch.filter(function (g) { return g.el === f.el; })[0];
+  if (seen && seen.grant >= grant) return;
+  if (!seen) svgGrowStretch.push(seen = { el: f.el });
+  seen.grant = grant;
+  svgGrowSet(f.el, f.base);
   if (grant) svgGrowElBy(rule, f.el, svgGrowBase(rule, f.el, dir), dir, grant / svgUserScale(f.el));
 }
 

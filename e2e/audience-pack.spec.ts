@@ -1130,6 +1130,8 @@ test('CLI scaffold --svg builds the studio import\'s own default for every corpu
     const { initialDraft, mergeDraft, draftToOptions } = await __noacgImport('/src/components/wizard/draft/core.ts');
     const D = await __noacgImport('/src/components/wizard/import/draft.ts');
     const { readSvgType } = await __noacgImport('/src/components/wizard/import/svgDefault.ts');
+    const M = await __noacgImport('/src/components/wizard/import/stageMeasure.ts');
+    const host = document.body.appendChild(document.createElement('div'));
     const out: string[] = [];
     let compared = 0;
     for (const [name, m] of all) {
@@ -1145,7 +1147,15 @@ test('CLI scaffold --svg builds the studio import\'s own default for every corpu
         const dropped = mergeDraft(initialDraft(), patch);
         // The wizard reads the type off the drawing by itself (useSvgImport), so untouched holds it.
         const read = dropped.designSvg ? D.svgTypeReadPatch(dropped, await readSvgType(dropped, document)) : {};
-        studio = IMPORTED_SVG.create({ designSvg: draftToOptions(IMPORTED_SVG, mergeDraft(dropped, read)).designSvg });
+        let draft = mergeDraft(dropped, read);
+        // The mapping step then measures which panels fit their text, on the artwork it shows.
+        if (draft.designSvg) {
+          const on = draft.svgFields.filter((f) => f.on).map((f) => f.candidateId);
+          host.innerHTML = `<style>.stage svg{display:block;width:100%;height:auto}</style><div class="stage" style="width:${draft.designSvg.width}px">${draft.designSvg.markup}</div>`;
+          const stage = host.querySelector<HTMLElement>('.stage')!;
+          draft = mergeDraft(draft, { svgStretch: M.proposeStretch(stage, draft.designSvg, on, M.panelsHoldingText(stage, draft.designSvg, on, []), !!draft.svgBehaviour) });
+        }
+        studio = IMPORTED_SVG.create({ designSvg: draftToOptions(IMPORTED_SVG, draft).designSvg });
       } catch (e) {
         studio = `refused: ${(e as Error).message}`;
       }
