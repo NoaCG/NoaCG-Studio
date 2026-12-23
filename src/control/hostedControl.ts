@@ -70,6 +70,7 @@ import { CONTROL_TAIL_PAGE, controlLogPage, createLogFollower, type ControlLogPa
 import { cueDataRows, type CueDataRow } from './cueData';
 import { SHEET_LEASE_MS, initialStatus, type SheetLeaseDoor, type SheetReadState, type SheetStatus } from './sheetSource';
 import { preparedCue, type JsonObject } from '../model/productionData';
+import { loadLiveData } from '../model/productionState';
 import { typedPublishedFields, typedPublishedSchema } from '../model/ografTyped';
 import { nextGraphicCue, readAuto, takesNext, type ArmOp, type MarkerAuto, type WireArm } from './cueAuto';
 import { readLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
@@ -745,8 +746,8 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     // The production-data BINDINGS travel with the publish because they are authored state,
     // like the panel and the payload (docs/PRODUCTION_DATA_PLAN.md §5). The server-side patch
     // RPC resolves against this column, so a production published without it accepts data
-    // and moves no graphic. The live TREE is deliberately not sent: it is runtime state and
-    // the server's own column is its authority once published.
+    // and moves no graphic. The live TREE goes with the first publish alone (`firstRow` below): after
+    // that the server's own column is its authority.
     bindings: show.bindings ?? {},
     // The DATA SOURCES travel with them (migration 0097), so the server tick knows what to read
     // with every page closed. Connect, Disconnect and Pause write both again at once
@@ -804,7 +805,11 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     }
     forgetOwnPublish(show.id);
   }
-  const error = await writeControlShow(sb, published, expected);
+  // THE FIRST PUBLISH STARTS THE SERVER'S TREE from the one this browser ran unpublished, or from the
+  // seed when nobody changed it (#4048): bound fields air what the page showed. Only a new row names
+  // the column. A republish that did would put old values over the ones on air.
+  const firstRow = expected.exists ? published : { ...published, data: loadLiveData(show.id, show.data) };
+  const error = await writeControlShow(sb, firstRow, expected);
   // AN INSTANCE THAT HAS NOT RUN 0058 (or 0097, for `sources`) MUST STILL BE ABLE TO PUBLISH. PostgREST refuses the WHOLE
   // upsert when one named column is not in its schema cache, so naming `profile` unconditionally
   // would take the panel, the payload and the bindings down with it — every publish failing for
@@ -820,7 +825,7 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
   if (error) {
     // An instance behind only on 0102 (PGRST204 naming `collections`) keeps its sources and
     // profile; any other error retries as before, without the three.
-    const { collections: _new, ...withoutCollections } = published;
+    const { collections: _new, ...withoutCollections } = firstRow;
     let retry = error.code === 'PGRST204' && error.message.includes("'collections'") ? await writeControlShow(sb, withoutCollections, expected) : error;
     if (retry && retry !== 'moved') {
       const { profile: _dropped, sources: _unknown, ...withoutProfile } = withoutCollections;

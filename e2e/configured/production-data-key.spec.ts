@@ -8,7 +8,7 @@
 // shapes, and production-data.spec.ts pins the button's absence; both are different claims.
 // covers: src/control/productionDataApi.ts, src/components/home/ProductionDataPanel.tsx
 // covers: api/data/**, scripts/dataDevPlugin.mjs
-// covers: src/control/productionDataSession.ts
+// covers: src/control/productionDataSession.ts, src/model/productionState.ts
 // covers: src/components/home/ProductionDataWorkspace.tsx, src/control/anotherSystem.ts, supabase/migrations/0100_data_api_pause.sql
 // covers: supabase/migrations/0164_paused_feed_deletion_markers.sql, supabase/migrations/0165_paused_feed_branch_deletion.sql
 
@@ -103,6 +103,94 @@ test('a published production shows its data key, and that key writes the product
   expect(body.data?.e2e?.dataKey).toBe('reached');
 
   await data.close();
+  await clearShows(page);
+});
+
+// THE FIRST PUBLISH CARRIES THE SHARED DATA (#4048). The server's tree used to start empty, so a
+// field that follows a shared value aired its cue's own text until somebody changed a value. The
+// server starts from what the page showed; a republish leaves the server's tree alone.
+test('the first publish sends the shared values, a republish leaves the live ones, and an untouched production starts from its seed', async ({ page, context }) => {
+  test.setTimeout(180_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearShows(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const consent = page.getByTestId('analytics-consent');
+  if (await consent.isVisible().catch(() => false)) await consent.getByRole('button', { name: 'No thanks' }).click();
+  const showId = await openProductionWithCurrent(page, `Shared Data ${Date.now()}`);
+  await page.evaluate(async (id) => {
+    const { setShowSeedData, setFieldBindings } = await __noacgImport('/src/model/shows.ts');
+    setShowSeedData(id, { guest: { name: 'Seed name', role: 'Seed role' } });
+    setFieldBindings(id, [
+      { graphic: 'Hairline', fieldId: 'f0', path: 'guest.name' },
+      { graphic: 'Hairline', fieldId: 'f1', path: 'guest.role' },
+    ]);
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, showId);
+  await page.reload();
+  const row = () =>
+    page.evaluate(async (id) => {
+      const sb = (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!;
+      const { data } = await sb.from('control_shows').select('data, output_slug, published_ver').eq('id', id).maybeSingle();
+      return data as { data: unknown; output_slug: string; published_ver: { n: number } } | null;
+    }, showId);
+
+  // ── Unpublished: one value changed from the seed on the Data page, then the first publish. ──
+  const data = await openWorkspace(page, 'data');
+  await data.getByTestId('data-advanced-toggle').click();
+  await data.getByTestId('data-reset').click();
+  const name = data.getByTestId('data-value-guest.name');
+  await name.fill('Typed name');
+  await name.press('Tab');
+  await data.close();
+  await expect(page.frameLocator('iframe[title="Cue preview"]').locator('#f0')).toHaveText('Typed name');
+  await publishProduction(page);
+  await page.keyboard.press('Escape');
+  const first = (await row())!;
+  expect(first.data).toEqual({ guest: { name: 'Typed name', role: 'Seed role' } });
+
+  // ── On air: the Take shows the shared values with nobody having changed one since. ──
+  const output = await context.newPage();
+  await output.goto(`/output?production=${encodeURIComponent(first.output_slug)}&debug=1`);
+  await expect(page.frameLocator('iframe[title="Cue preview"]').locator('#f0')).toHaveText('Typed name', { timeout: 15_000 });
+  await page.getByTestId('verb-take').click();
+  const graphic = output.frameLocator('iframe');
+  await expect(graphic.locator('#f0')).toHaveText('Typed name', { timeout: 30_000 });
+  await expect(graphic.locator('#f1')).toHaveText('Seed role');
+  await output.close();
+
+  // ── A value changed live, then a republish: this browser's old tree never goes over it. ──
+  const live = await openWorkspace(page, 'data');
+  await live.getByTestId('data-advanced-toggle').click();
+  const liveName = live.getByTestId('data-value-guest.name');
+  await expect(liveName).toHaveValue('Typed name');
+  await liveName.fill('Live name');
+  await liveName.press('Tab');
+  await expect.poll(async () => (await row())?.data).toEqual({ guest: { name: 'Live name', role: 'Seed role' } });
+  await live.close();
+  const publishAgain = () =>
+    page.evaluate(async (id) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      await (await __noacgImport('/src/control/hostedControl.ts')).publishControlShow(loadShows().find((s) => s.id === id)!);
+    }, showId);
+  await publishAgain();
+  const again = (await row())!;
+  expect(again.published_ver.n).toBeGreaterThan(first.published_ver.n);
+  expect(again.data).toEqual({ guest: { name: 'Live name', role: 'Seed role' } });
+
+  // ── A browser that never ran it unpublished publishes the seed; a cleared tree stays clear. ──
+  const startOver = async (tree: 'none' | 'cleared') => {
+    await page.evaluate(async ({ id, tree }) => {
+      const { clearLiveData, saveLiveData } = await __noacgImport('/src/model/productionState.ts');
+      await (await __noacgImport('/src/control/hostedControl.ts')).unpublishControlShow(id);
+      if (tree === 'none') clearLiveData(id);
+      else saveLiveData(id, {});
+    }, { id: showId, tree });
+    await publishAgain();
+    return (await row())?.data;
+  };
+  expect(await startOver('none')).toEqual({ guest: { name: 'Seed name', role: 'Seed role' } });
+  expect(await startOver('cleared')).toEqual({});
   await clearShows(page);
 });
 
