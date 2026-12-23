@@ -18,7 +18,10 @@ const cli = path.join(here, '..', 'dist', 'index.js');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const WEBP = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64');
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 1), Buffer.from([0xff, 0xd9])]);
+// A JPEG by its parts: a segment that holds a thumbnail with its own end marker, then the coded
+// picture with an escaped FF and a restart mark in it.
+const THUMBNAIL = Buffer.from([0xff, 0xe1, 0, 8, 0xff, 0xd8, 1, 2, 0xff, 0xd9]);
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8]), THUMBNAIL, Buffer.from([0xff, 0xda, 0, 4, 1, 1]), Buffer.from([5, 0xff, 0x00, 6, 0xff, 0xd0]), Buffer.alloc(40, 1), Buffer.from([0xff, 0xd9])]);
 
 const made = [];
 let base;
@@ -53,6 +56,9 @@ test('the bytes decide what it is: four picture types, the extension corrected, 
   for (const [name, bytes] of Object.entries(not)) await assert.rejects(addPicture(await put(name, bytes), pkg), /not a whole PNG, JPEG, WebP or GIF/, name);
   // Still being written: it begins like a picture and stops.
   for (const bytes of [PNG, GIF, WEBP, JPEG]) assert.equal(pictureType(bytes.subarray(0, bytes.length - 12)), null);
+  // A stray end byte or a thumbnail's end marker is not the picture's end; what follows the end is fine.
+  assert.equal(pictureType(Buffer.concat([GIF.subarray(0, 20), Buffer.from(';x')])), null);
+  assert.equal(pictureType(Buffer.concat([JPEG, Buffer.from('phone data')])), 'jpg');
   assert.deepEqual(await images(), ['art.jpg']);
 });
 
@@ -65,6 +71,12 @@ test('nothing is replaced: another picture gets a new name, the same one keeps i
   assert.equal((await addPicture(file, pkg)).path, 'images/sky-2.png');
   assert.deepEqual(await fs.readFile(path.join(pkg, 'images', 'sky.png')), PNG);
   assert.deepEqual((await images()).sort(), ['sky-2.png', 'sky.png']);
+});
+
+test('pictures in folders under images/ count: a save carries them too', async () => {
+  await fs.mkdir(path.join(pkg, 'images', 'logos'), { recursive: true });
+  await fs.writeFile(path.join(pkg, 'images', 'logos', 'club.png'), Buffer.alloc(1000));
+  assert.equal((await addPicture(await put('sky.png', PNG), pkg)).imagesBytes, PNG.length + 1000);
 });
 
 test('the answer names the limits, and says when images/ is past one save', async () => {

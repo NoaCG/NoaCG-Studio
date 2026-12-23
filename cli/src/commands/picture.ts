@@ -21,16 +21,29 @@ const asFile = (dataUrlBytes: number): number => Math.floor((dataUrlBytes * 3) /
 /** What one save leaves for pictures. The code and the two fonts every graphic carries take about
  *  0.3 MB of it (measured on a scaffolded graphic, whose 2.8 MB picture made 4.01 MB). */
 const SAVE_PICTURES = asFile(MAX_SET_BYTES - 400_000);
-const mb = (bytes: number): string => `${(bytes / 1e6).toFixed(1)} MB`;
+const mb = (bytes: number): string => (bytes < 1e5 ? `${Math.ceil(bytes / 1000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
+
+/** Whether a JPEG reaches its own end marker, segment by segment: the thumbnail inside a photo has
+ *  one too, and a phone may write more after the picture. */
+function jpegEnds(b: Buffer): boolean {
+  for (let at = 2; at + 1 < b.length; ) {
+    // Between segments, and through the coded picture, where FF is followed by 00 or a restart mark.
+    const marker = b[at + 1];
+    if (b[at] !== 0xff || marker === 0xff || marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) at++;
+    else if (marker === 0xd9) return true;
+    else at += 2 + (at + 3 < b.length ? b.readUInt16BE(at + 2) : b.length);
+  }
+  return false;
+}
 
 /** The type of a whole picture, read off its bytes, or null. The end counts as well as the start: a
  *  file still being written begins like a picture too. */
 export function pictureType(b: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | null {
   const ascii = (from: number, to: number) => b.toString('latin1', from, to);
   if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return b.includes('IEND', 8, 'latin1') ? 'png' : null;
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return b.lastIndexOf(Buffer.from([0xff, 0xd9])) > 2 ? 'jpg' : null;
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return jpegEnds(b) ? 'jpg' : null;
   if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return b.length >= b.readUInt32LE(4) + 8 ? 'webp' : null;
-  if (/^GIF8[79]a$/.test(ascii(0, 6))) return b.lastIndexOf(0x3b) > 6 ? 'gif' : null;
+  if (/^GIF8[79]a$/.test(ascii(0, 6))) return b.subarray(6).toString('latin1').replace(/\0+$/, '').endsWith(';') ? 'gif' : null;
   return null;
 }
 
@@ -47,11 +60,22 @@ async function writeUnderFreeName(images: string, stem: string, ext: string, byt
     const target = path.join(images, name);
     await mustBeInside(target);
     // `wx` never replaces a file and never writes through a link.
-    const taken = await fs.writeFile(target, bytes, { flag: 'wx' }).then(() => false, (e: NodeJS.ErrnoException) => {
-      if (e.code === 'EEXIST') return true;
+    const made = await fs.open(target, 'wx').catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'EEXIST') return null;
       throw e;
     });
-    if (!taken) return name;
+    if (made) {
+      try {
+        await made.writeFile(bytes);
+        await made.close();
+        return name;
+      } catch (e) {
+        // A full disk, say: half a picture under a good name would travel in every save.
+        await made.close().catch(() => undefined);
+        await fs.rm(target, { force: true });
+        throw e;
+      }
+    }
     const there = await fs.lstat(target);
     if (there.isFile() && there.size === bytes.length && bytes.equals(await fs.readFile(target))) return name;
   }
@@ -61,7 +85,7 @@ export interface AddedPicture {
   /** The path to write in the html, relative to the package folder. */
   path: string;
   bytes: number;
-  /** All files in `images/` now. */
+  /** All files under `images/` now: a save carries them all, used or not. */
   imagesBytes: number;
 }
 
@@ -81,7 +105,7 @@ export async function addPicture(file: string, dir: string): Promise<AddedPictur
   await mustBeInside(images);
   await fs.mkdir(images, { recursive: true });
   const name = await writeUnderFreeName(images, safeStem(file), type, bytes);
-  const sizes = await Promise.all((await fs.readdir(images)).map(async (f) => fs.lstat(path.join(images, f)).then((s) => (s.isFile() ? s.size : 0))));
+  const sizes = await Promise.all((await fs.readdir(images, { recursive: true })).map(async (f) => fs.lstat(path.join(images, f)).then((s) => (s.isFile() ? s.size : 0))));
   return { path: `images/${name}`, bytes: bytes.length, imagesBytes: sizes.reduce((a, b) => a + b, 0) };
 }
 
@@ -89,7 +113,7 @@ export function describePicture(p: AddedPicture): string {
   return [
     `${p.path} (from css/template.css: ../${p.path})`,
     `${mb(p.bytes)}; images/ now holds ${mb(p.imagesBytes)}. One save carries about ${mb(SAVE_PICTURES)} of pictures, all its graphics together; one graphic holds at most ${mb(asFile(PACKAGE_LIMITS.mediaBytes))} in ${PACKAGE_LIMITS.files} files.`,
-    ...(p.imagesBytes > SAVE_PICTURES ? ['Too large to save as it is: use a smaller picture, as JPEG or WebP where nothing is transparent.'] : []),
+    ...(p.imagesBytes > SAVE_PICTURES ? ['Too large to save as it is: every file in images/ is saved, used or not. Add a smaller picture (JPEG or WebP where nothing is transparent) and delete the one it replaces.'] : []),
   ].join('\n');
 }
 
