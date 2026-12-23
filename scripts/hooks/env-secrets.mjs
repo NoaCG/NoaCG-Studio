@@ -19,7 +19,9 @@
 
 import { readdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { stripHeredocBodies } from '../command-match.mjs';
+import {
+  CODE_INTERPRETERS, INLINE_CODE_FLAGS, SHELL_INTERPRETERS, interpreterOf, joinContinuations, shellCommands, splitShell, stripHeredocBodies,
+} from '../command-match.mjs';
 import { targetDir } from '../command-target.mjs';
 
 /** The .env files this repository commits. Both say they hold no secrets; the test pins the list to git. */
@@ -60,8 +62,8 @@ const PATTERN_FIRST = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'sed
 const TAKES_VALUE = /^(?:-[gtTABCmM]|--(?:i?glob|type|type-not|include|exclude|exclude-dir|max-count|context|after-context|before-context))$/;
 
 /** Interpreters: given inline code by a flag, or a script on a heredoc. */
-const INTERPRETER = String.raw`(?:node|bun|deno|python3?|py|perl|ruby|php)(?:\.exe)?`;
-const INLINE_CODE = new RegExp(String.raw`^${INTERPRETER}\s(?:.*\s)?(?:-e|-p|-c|-r|-ne|-pe|--eval|--print|eval)(?:\s|=|$)`, 'i');
+const INTERPRETER = String.raw`(?:npx\s+(?:-\S+\s+)*)?(?:[^\s"']*[\\/])?(?:${CODE_INTERPRETERS.join('|')})[\d.]*(?:\.exe)?`;
+const INLINE_CODE = new RegExp(String.raw`^${INTERPRETER}\s(?:.*\s)?(?:${INLINE_CODE_FLAGS.join('|')})(?:\s|=|$)`, 'i');
 const HEREDOC_CODE = new RegExp(String.raw`^\s*${INTERPRETER}\b[^\n]*<<`, 'im');
 /** Loading a file for a program, which is not reading it. */
 const ENV_FILE_FLAG = /--env-file[=\s]+(\S+)/g;
@@ -76,10 +78,28 @@ const SECRET_NAME = /(?:^|_)(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|PAT|DAT
  * directory the session runs in; a recursive grep is judged by the folder it searches.
  */
 export function showsEnvSecrets(command, baseDir) {
+  // A wrapped command is judged as it was typed and as Bash joins it: a comment does not continue
+  // over a line break, so either reading alone can hide a read.
+  const joined = joinContinuations(command);
+  return showsAsRead(command, baseDir) ?? (joined === command ? null : showsAsRead(joined, baseDir));
+}
+
+function showsAsRead(command, baseDir) {
   // A script fed to an interpreter on a heredoc: the segmenter below drops heredoc bodies.
   if (HEREDOC_CODE.test(command)) {
     const named = readByCode(command);
     if (named) return `a script on stdin reads ${named}`;
+  }
+  // The same wherever the interpreter stands on the line (`cd x && python3 - <<EOF`), and a shell's
+  // heredoc is commands.
+  for (const { words, heredocs } of shellCommands(command)) {
+    const program = words.some((word) => word.includes('<<')) && words.map(interpreterOf).find(Boolean);
+    if (!program) continue;
+    for (const { body } of heredocs) {
+      const named = readByCode(body);
+      const why = SHELL_INTERPRETERS.includes(program) ? showsEnvSecrets(body, baseDir) : named && `a script on stdin reads ${named}`;
+      if (why) return why;
+    }
   }
   for (const segment of segments(stripHeredocBodies(command))) {
     // Inline code is judged whole, before `parts` takes its quotes and brackets apart. Loading the
@@ -117,7 +137,7 @@ export function showsEnvSecrets(command, baseDir) {
  * `grep "a (b|c)" --include=*.md .` each stay one command.
  */
 function parts(segment) {
-  return split(unwrap(segment), (c, text, i, double) => {
+  return splitShell(unwrap(segment), (c, text, i, double) => {
     const runs = c === '`' || (c === '$' && text[i + 1] === '(');
     const groups = (c === '(' || c === ')' || c === '{' || c === '}') && text[i - 1] !== '$';
     return runs || (!double && groups);
@@ -126,28 +146,9 @@ function parts(segment) {
 
 /** A command line's segments: split at `;`, `|`, `&` and newlines outside quotes (not `2>&1`). */
 function segments(text) {
-  return split(text, (c, all, i, double) => !double && (c === ';' || c === '|' || c === '\n' || (c === '&' && all[i - 1] !== '>' && all[i + 1] !== '>')))
+  return splitShell(text, (c, all, i, double) => !double && (c === ';' || c === '|' || c === '\n' || (c === '&' && all[i - 1] !== '>' && all[i + 1] !== '>')))
     .map((segment) => segment.trim())
     .filter(Boolean);
-}
-
-/** Split `text` where `at` says, never inside single quotes; `at` is told whether it is inside double quotes. */
-function split(text, at) {
-  const pieces = [''];
-  let single = false;
-  let double = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i];
-    if (c === "'" && !double) single = !single;
-    else if (c === '"' && !single && text[i - 1] !== '\\') double = !double;
-    if (!single && at(c, text, i, double)) {
-      pieces.push('');
-      if (c === '$') i += 1; // the `(` of `$(`
-      continue;
-    }
-    pieces[pieces.length - 1] += c;
-  }
-  return pieces;
 }
 
 /** Take off what stands in front of a command: `VAR=x`, `sudo`, `bash -c '...'` and the like. */
