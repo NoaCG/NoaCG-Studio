@@ -531,20 +531,25 @@ function cueRow(cue, stream) {
 }
 // EVERY SEND GOES AT ONCE, whatever is still out: a Take, an Out, All out and ✎ Update never wait
 // for a press. A live press (pressLive) and » Next wait for them. The promise ends with the relay's
-// answer, or when the send's window ends without one, and so lets the next press go.
+// answer, or when the send's window ends without one, and so lets the next press go (of a send held
+// for the boot read it says nothing).
 // press.then(ok, stamp): the relay's own answer to the POST, with the press number the send took. It
 // is not cut off by the send's window: a late success still keeps a press's figures in the cue.
-// press.unheard(): the window ended with no answer.
+// press.unheard(): the window ended with no answer. A send with a press is at its turn (inTurn), past
+// the boot read's hold, so it goes at once.
 function send(items, at, press) {
   if (!relayOk) return Promise.resolve();
   if (at === undefined) at = Date.now();
   var cues = noteCues(items);
   var graphics = [];
   items.forEach(function (it) { if (it.stream !== 'preview' && graphics.indexOf(it.graphic) === -1) graphics.push(it.graphic); });
-  return rule.behind(graphics, new Promise(function (done) {
-    var go = function () { post(items, at, cues, press, done); };
-    if (bootRead) go(); else heldPresses.push(go);
-  }));
+  // Out for the presses after it from here on: one still held is behind the presses held before it.
+  var go = function () {
+    return rule.behind(graphics, new Promise(function (done) { post(items, at, cues, press, done); }));
+  };
+  if (bootRead || press) return go();
+  heldPresses.push(go);
+  return Promise.resolve();
 }
 function post(items, at, cues, press, done) {
   // A program row of a cue's whole value set carries that cue's presses still out: once accepted,
@@ -571,7 +576,7 @@ function post(items, at, cues, press, done) {
   var reply = function (ok) {
     answer(ok);
     if (ok) carried.forEach(function (c) { keepPressed(c.cue, c.out.figures, noted.stamp, c.out.was); });
-    if (press) press.then(ok, noted.stamp);
+    if (press && press.then) press.then(ok, noted.stamp);
     done();
   };
   // No answer in the window: the press waiting behind this send goes first, counting from its
@@ -581,7 +586,7 @@ function post(items, at, cues, press, done) {
     done();
     setTimeout(function () {
       answer(false);
-      if (press) press.unheard();
+      if (press && press.unheard) press.unheard();
     }, 0);
   }, SENT_HOLD_MS);
   fetch('/relay/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -594,10 +599,10 @@ ${MATCH_CLOCK_PAGE_JS}
 // relative to the event row itself (the shared clockRowStep, the wire's decision), against the
 // cue's own resolved values: the value is staged into the cue's draft, so every later ⟳ TAKE and
 // ✎ Update re-sends it. An imported clock is folded on the way out instead (withClocks).
-function clockEffectFor(g, cue, event, at) {
+function clockEffectFor(g, values, event, at) {
   var clock = g && g.clock;
   if (!clock || clock.events) return null;
-  var effect = clockRowStep(clock, { t: 'event', event: event }, cueValues(cue)[clock.field], at);
+  var effect = clockRowStep(clock, { t: 'event', event: event }, values[clock.field], at);
   return effect ? { field: clock.field, value: effect.value, when: effect.when } : null;
 }
 
@@ -855,11 +860,15 @@ ${LIVE_PRESS_PAGE_JS}
 ${ACTION_BUTTONS_PAGE_JS}
 var airedVals = {};  // graphic -> field -> value, from the program rows of the log
 var SENT_HOLD_MS = 7000; // a send's whole window and an attempt's time, as graphicVerbs.ts waits
+// The cue the layer holds, or will once this page's own Take or Out there is back; null for none.
+function layerCue(g) {
+  var due = rule.cueDue(g);
+  return due !== undefined ? due : pgmLive[g] || null;
+}
 // The cue the layer holds, null for none; false while this page's own Take or Out there is still out.
 function holding(g) {
-  var due = rule.cueDue(g);
   var at = pgmLive[g] || null;
-  return due !== undefined && due !== at ? false : at;
+  return layerCue(g) === at ? at : false;
 }
 var rule = createLivePress({
   air: function (g) { return { aired: airedVals[g] || {}, cue: pgmLive[g] || null }; },
@@ -930,36 +939,53 @@ function preparedValue(cue, key) {
 function airBase(cue, key) {
   return rule.base(cue.graphic, key, preparedValue(cue, key));
 }
+// ── PRESSES ON ONE GRAPHIC GO OUT IN ORDER (#1727): run() goes once the relay has answered the press
+// before it, this page's own sends there (one pressed while it waited too), and a Take of
+// this page's that changed the cue there is back in the log. It waits a send's window (SENT_HOLD_MS) at the most, counted from the
+// end of the boot read for a press held for that. ──
+function inTurn(g, run) {
+  var gate = pressGate();
+  var until = null;
+  gate.then(function () { until = Date.now() + SENT_HOLD_MS; });
+  var turn = function () {
+    var waits = rule.outs(g);
+    if (rule.cueDue(g) && holding(g) === false) waits.push(rule.cuesBack(g));
+    var left = until - Date.now();
+    if (!waits.length || left <= 0) return run();
+    var timer;
+    return Promise.race([Promise.all(waits), new Promise(function (end) { timer = setTimeout(end, left); })])
+      .then(function () { clearTimeout(timer); return turn(); });
+  };
+  rule.after(g, [], gate, turn);
+}
 // ── ONE LIVE PRESS (livePress.ts), from a pinned block or the editor: a ⚡ or a ± acts only on the
-// cue on its graphic's layer. PRESSES ON ONE GRAPHIC GO OUT IN ORDER (#1727): each waits until the
-// relay has answered the one before it and this page's own sends there, and for this page's own Take
-// of the cue to come back, for a send's window (SENT_HOLD_MS) at the most. At its turn it is asked
-// for its cue again: an Out, or another cue there by then, ends it. build(at, baseOf) works out
-// the send at its turn, counting each moved figure from baseOf (airBase), and answers
-// { items, moved, said }. An editor ⚡ on a cue while its graphic's layer holds no cue (offAir: an
-// imported clock's Reset keeps its drawn time off air, #2117) is no live press: it counts from the
-// cue's own values, and only while the layer still holds none. The moved figures ride on the cue's
-// values while the send is out and are written into the draft only when the relay takes it: a failed
-// send leaves nothing behind. A field typed since the press keeps what was typed. ──
+// cue on its graphic's layer, in its turn (inTurn). It is asked for its cue again then: an Out, or
+// another cue there meanwhile, ends it. build(at, baseOf, values) works out the send at its turn,
+// counting each moved figure from baseOf (airBase), and answers { items, moved, said }; values are
+// the cue's, a field typed since the press as it was at the press. An editor ⚡ on a cue while its
+// graphic's layer holds no cue (offAir: an imported clock's Reset keeps its drawn time off air,
+// #2117) is no live press: it counts from the cue's own values, and only while the layer still
+// holds none. The moved figures ride on the cue's values while the send is out and are written into
+// the draft only when the relay takes it: a failed send leaves nothing behind. A field typed since
+// the press keeps what was typed. ──
 function pressLive(g, cue, build, offAir) {
   var at = Date.now();
   var atPress = JSON.parse(JSON.stringify(drafts[cue.id] || {}));
+  var valuesAtPress = cueValues(cue);
   var due = rule.cueDue(g.name);
   var taking = due === cue.id;
   var live = pgmLive[g.name] === cue.id || taking;
   if (!live && !(offAir && !pgmLive[g.name] && due === undefined)) { feed('Nothing sent: ' + cue.label + ' is not on air.'); return; }
   if (!relayOk) return;
   var acts = live ? cue.id : null;
-  var changed = function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); };
   // This page's own Out, or its Take of another cue, is on its way there.
-  if (!taking && holding(g.name) !== acts) { changed(); return; }
-  var baseOf = live ? function (key) { return airBase(cue, key); } : function (key) { return cueValues(cue)[key]; };
+  if (layerCue(g.name) !== acts) { feedChanged(g.name); return; }
   var still = rule.claim(g.name, acts);
-  var waits = rule.outs(g.name);
-  if (taking) waits.push(rule.cuesBack(g.name));
-  rule.after(g.name, waits, pressGate(), function () {
-    if (!still() || holding(g.name) !== acts) { changed(); return Promise.resolve(); }
-    var made = build(at, baseOf);
+  inTurn(g.name, function () {
+    if (!still() || holding(g.name) !== acts) { feedChanged(g.name); return Promise.resolve(); }
+    var values = cueValues(cue);
+    for (var k in valuesAtPress) if (!untyped(cue, atPress, k)) values[k] = valuesAtPress[k];
+    var made = build(at, live ? function (key) { return airBase(cue, key); } : function (key) { return values[key]; }, values);
     // The press number its send takes, which it takes at once.
     var off = rule.ride(cue.id, { graphic: g.name, moved: made.moved, was: atPress, stamp: rule.nextStamp() });
     if (editorCueId === cue.id) repaintFields(cue, made.moved);
@@ -979,6 +1005,7 @@ function pressLive(g, cue, build, offAir) {
     });
   });
 }
+function feedChanged(graphic) { feed('Nothing sent: the cue on ' + graphic + ' changed.'); }
 // An accepted send's pressed figures into the cue's draft: those no send pressed after it replaced,
 // each unless the field was typed since (it no longer holds what it held at the press, nor what a
 // press last wrote there).
@@ -1007,8 +1034,7 @@ function repaintFields(cue, figures) {
 // hold, leaves the list off the wire. Every moved field is kept in the cue once the relay takes the
 // press, which is what ⟳ TAKE re-sends (pressLive). offAir: the editor's own, on a cue not on air. ──
 function fireEvent(g, cue, e, offAir) {
-  pressLive(g, cue, function (at, baseOf) {
-    var values = cueValues(cue);
+  pressLive(g, cue, function (at, baseOf, values) {
     var payload = null;
     var moved = {};
     (e.payload || []).forEach(function (key) {
@@ -1065,7 +1091,7 @@ function fireEvent(g, cue, e, offAir) {
     // puts it on every later ⟳ TAKE and ✎ Update: a stamped value is idempotent, so re-sending it a
     // minute later still resolves to the right second, where a plain snapshot dragged a running
     // clock back to it on every score bump.
-    var effect = clockEffectFor(g, cue, e.event, at);
+    var effect = clockEffectFor(g, values, e.event, at);
     var items = [];
     if (effect) {
       moved[effect.field] = effect.value;
@@ -1384,13 +1410,14 @@ function nextLive() {
   var cue = cueById(selectedId);
   if (!cue) return;
   if (!relayOk) return;
-  // In order with the presses on its graphic (pressLive). A Take or an Out pressed while it waits
-  // ends it: it was a step of the showing before.
+  // In its turn, as a live press goes. A Take or an Out here while it waits, or another cue there
+  // from another page, ends it: it was a step of the showing before.
   var still = rule.claim(cue.graphic, false);
-  rule.after(cue.graphic, rule.outs(cue.graphic), pressGate(), function () {
-    if (!still()) { feed('Nothing sent: the cue on ' + cue.graphic + ' changed.'); return Promise.resolve(); }
+  var acts = layerCue(cue.graphic);
+  inTurn(cue.graphic, function () {
+    if (!still() || layerCue(cue.graphic) !== acts) { feedChanged(cue.graphic); return Promise.resolve(); }
     feed('» Next: ' + cue.graphic);
-    return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }]);
+    return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }], undefined, {});
   });
 }
 function outCue(stream, pinned) {
