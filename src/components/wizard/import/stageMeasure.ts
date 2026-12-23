@@ -26,7 +26,7 @@ import { parseCssColor } from '../../../model/cssVars';
 import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
 import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, isHiddenNode, type SvgImportResult } from '../../../assets/svgImport';
-import { drawnStep, lineSitsIn, roomAlignOf, roomsOf, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
+import { drawnStep, emTrim, lineSitsIn, roomAlignOf, roomsOf, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
 import { CREDITS_RENDERED, creditsPreview, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
@@ -529,19 +529,6 @@ export function panelsHoldingText(
       return boxes.some((r) => lineSitsIn(r, box));
     })
     .map((s) => s.id);
-}
-
-/** How far a line's box overhangs its EM box at top and bottom, in screen px - the runtime's
- *  `svgEmTrim` (runtime/svgFit.js), spelled for the step's stage. Zero where it cannot be read. */
-function emTrim(el: Element): number {
-  if (!(el instanceof SVGTextContentElement)) return 0;
-  let run: Element = el;
-  while (run.firstElementChild) run = run.firstElementChild;
-  const size = parseFloat(getComputedStyle(run).fontSize) || 0;
-  const cell = el.getNumberOfChars() > 0 ? el.getExtentOfChar(0).height : 0;
-  const ctm = el.getScreenCTM();
-  const scale = ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1;
-  return Math.max(0, (cell - size) / 2) * (scale || 1);
 }
 
 /**

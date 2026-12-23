@@ -137,6 +137,19 @@ export function drawnStep(el: Element): number {
   return 0;
 }
 
+/** How far a line's box overhangs its EM box at top and bottom, in screen px - the runtime's
+ *  `svgEmTrim` (runtime/svgFit.js), spelled for the step's stage. Zero where it cannot be read. */
+export function emTrim(el: Element): number {
+  if (!(el instanceof SVGTextContentElement)) return 0;
+  let run: Element = el;
+  while (run.firstElementChild) run = run.firstElementChild;
+  const size = parseFloat(getComputedStyle(run).fontSize) || 0;
+  const cell = el.getNumberOfChars() > 0 ? el.getExtentOfChar(0).height : 0;
+  const ctm = el.getScreenCTM();
+  const scale = ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1;
+  return Math.max(0, (cell - size) / 2) * (scale || 1);
+}
+
 /** `svgIsEndCap`, sideways (the only axis the room asks it on). */
 function isEndCap(o: Element, r: Rect, panel: Rect, dir: 1 | -1): boolean {
   if (isText(o)) return false;
@@ -167,6 +180,21 @@ function neighbour(drawn: Drawn, el: SVGGraphicsElement, panel: Rect, dir: 1 | -
     }
   }
   return { edge, cap, near: cap ? null : near };
+}
+
+/** `svgRowInset`: the inset of the first text before the line on its own row, else the line's own. */
+function rowInset(drawn: Drawn, el: SVGGraphicsElement, panel: Rect, inset: number): number {
+  const box = rectOf(el);
+  const trim = emTrim(el);
+  let first = inset;
+  for (const { o, r } of drawn) {
+    if (o.localName !== 'text' || o === el || o.contains(el)) continue;
+    if (!insidePanel(r, panel, null) || r.right > box.left + 1) continue;
+    const own = emTrim(o);
+    if (r.bottom - own < box.top + trim + 1 || r.top + own > box.bottom - trim - 1) continue;
+    first = Math.min(first, r.left - panel.left);
+  }
+  return first;
 }
 
 /** `svgPanelTopPad`: the gap above the first bound line in the panel. */
@@ -205,7 +233,9 @@ function ceiling(drawn: Drawn, el: Element, panel: Rect, pad: number, loose: boo
     if (o === el || o.contains(el) || el.contains(o)) continue;
     if (r.width * r.height >= panel.width * panel.height) continue;
     if (!insidePanel(r, panel, loose ? o : null)) continue;
-    if (r.top < box.bottom - 1) continue;
+    // Two lines of type are told apart by their em boxes, as the runtime does.
+    const text = o.closest('text');
+    if (r.top + (text ? emTrim(text) : 0) < box.bottom - (text ? emTrim(el) : 0) - 1) continue;
     const run = runOf(o, r, spans, bound);
     if (run.right < mine.left + 1 || run.left > mine.right - 1) continue;
     if (box.bottom < top) top = box.bottom;
@@ -733,7 +763,8 @@ export function roomsOf(
     const bnd = neighbour(drawn, el, panel, 1, align.loose);
     room.penned = bnd.edge < panel.right - 0.5 && !bnd.cap;
     const gap = (size * 0.5) / scale;
-    const pad = room.penned || inset < 0 || (align.open && gap < inset) ? gap : inset;
+    const margin = align.h === 'start' && !room.penned ? rowInset(drawn, el, panel, inset) : inset;
+    const pad = room.penned || inset < 0 || (align.open && gap < inset) ? gap : Math.min(inset, Math.max(gap, margin));
     room.width = Math.max(textW, (bnd.edge - pad - box.left) * scale);
     // A START-anchored TURNED line runs along its own length (`svgTurnedReach`).
     const fr = frameOf(root, el);

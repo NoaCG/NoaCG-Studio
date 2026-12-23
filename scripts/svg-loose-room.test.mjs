@@ -11,6 +11,11 @@
 //   tight    the name is drawn a touch taller than its bar
 //   left     the name starts a few units left of its bar's edge
 //   nopanel  the bar is a picture, so no shape holds the line: the graphic's own length is the room
+//   second   another text stands before the name on its row, so the distance to the row's left edge
+//            is that text's place and not a margin to mirror on the right (fixtures.svg)
+//
+// And a name in a tall face keeps off the role drawn close under it: the two line boxes overlap, and
+// the role was read as beside the name, so a wrapped name was painted over it (lower-third-navy.svg).
 //
 // And `wrap: false` (NOACG_LAYOUT.lines, the mapping step's "stays on one line") keeps a long value
 // on one line where the same line otherwise wraps.
@@ -283,4 +288,42 @@ test('own clip: a clip set on the text itself bounds its room', async () => {
   });
   assert.ok(got.rows[0].f0.right <= 700 + 0.5 || got.rows[0].f0.over, `the name stays inside its own clip, or is reported (right ${got.rows[0].f0.right.toFixed(1)})`);
   assert.ok(got.room <= 600, `room ${got.room.toFixed(1)} stays inside the 600-unit clip`);
+});
+
+test('second: a name after another text on its row fills the row to its end', async () => {
+  const second = await browser.newPage({ viewport: { width: 1000, height: 300 } });
+  await second.setContent(`<!doctype html><style>body{margin:0} svg{display:block;width:1000px;height:300px}</style><div class="${TOKENS.PREFIX}-art">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" font-family="sans-serif">
+  <rect id="row" x="40" y="100" width="920" height="96" fill="#eee"/>
+  <text id="f0" x="80" y="160" font-size="30">15:00</text>
+  <text id="f1" x="460" y="160" font-size="34" text-anchor="end">Harbour</text>
+  <text id="f2" x="540" y="160" font-size="34" text-anchor="start">Valley</text>
+</svg></div>`);
+  await second.addScriptTag({ content: FIT });
+  const got = await second.evaluate(STEP, { id: 'f2', drawn: 'Valley', values: ['Wolverhampton Wands', 'Borussia Verein Moenchengladbach 1900'] });
+  await second.close();
+  assert.equal(got.rows[0].size, 34, `a name the row holds keeps its size (room ${got.room.toFixed(1)}, drawn ${got.drawn.toFixed(1)})`);
+  assert.ok(got.rows[1].right <= 920.5, `a longer one keeps the 40 units the row starts with (right edge ${got.rows[1].right.toFixed(1)})`);
+});
+
+test('a long name in a tall face is never painted over the role under it', async () => {
+  const face = readFileSync(root('public/fonts/oswald.woff2')).toString('base64');
+  const tall = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  const svg = readFileSync(root('docs/tutorials/template-library/SVG/lower-third-navy.svg'), 'utf8').replace(/<\?xml[^>]*>/, '');
+  await tall.setContent(`<!doctype html><style>@font-face{font-family:Oswald;font-weight:200 700;src:url(data:font/woff2;base64,${face})} body{margin:0} svg{display:block;width:1920px;height:1080px}</style><div class="${TOKENS.PREFIX}-art">${svg.replace('id="Name"', 'id="f0"').replace('id="Role"', 'id="f1"')}</div>`);
+  await tall.evaluate(() => Promise.all([document.fonts.load('700 60px Oswald'), document.fonts.load('34px Oswald')]));
+  await tall.addScriptTag({ content: FIT });
+  const got = await tall.evaluate(() => {
+    const [name, role] = ['f0', 'f1'].map((id) => document.getElementById(id));
+    window.svgRestAndMeasure();
+    name.textContent = 'Alexandra Konstantopoulos-Vandermeulen';
+    window.fitSvgText();
+    const last = [...name.querySelectorAll('tspan[data-noacg-line]')].pop() ?? name;
+    const m = name.getScreenCTM();
+    const end = last.getEndPositionOfChar(last.getNumberOfChars() - 1);
+    return { nameBaseline: m.b * end.x + m.d * end.y + m.f, roleTop: role.getBoundingClientRect().top, box: name.getBoundingClientRect().right };
+  });
+  await tall.close();
+  assert.ok(got.nameBaseline < got.roleTop + 8, `the last line of the name stands above the role (baseline ${got.nameBaseline.toFixed(1)}, role ${got.roleTop.toFixed(1)})`);
+  assert.ok(got.box <= 960.5, `and on its panel (${got.box.toFixed(1)})`);
 });
