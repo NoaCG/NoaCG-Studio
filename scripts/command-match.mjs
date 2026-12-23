@@ -204,11 +204,69 @@ export function expansionsIn(text) {
  *
  * `Push-Location` is read as the `Set-Location` every rule already follows, in a reading of its own
  * that stops at `Pop-Location`, where the move ends.
+ *
+ * What a heredoc body or a here-string runs is read too (#3995), with the rest of the command before
+ * it so that a `cd` there still counts. `depth` bounds how many heredocs inside one another are followed.
  */
-export function shellReadings(command) {
-  const plain = plainShell(command);
+export function shellReadings(command, depth = 3) {
+  const { text, hereString } = plainShell(command);
+  const plain = text.replaceAll(hereString, ' ');
   const moved = plain.replace(/\bPush-Location\b/gi, 'Set-Location');
-  return [...new Set([command, plain, moved === plain ? plain : moved.split(/\bPop-Location\b/i)[0]])];
+  const readings = [command, plain, moved === plain ? plain : moved.split(/\bPop-Location\b/i)[0]];
+  const fed = depth > 0 ? withFedCommands(text, hereString) : null;
+  return [...new Set(fed === null ? readings : [...readings, ...shellReadings(fed, depth - 1)])];
+}
+
+/**
+ * The command without its heredocs, followed by what Bash runs out of them, or null when that is
+ * nothing: `$(...)` and backquotes in a body whose tag is not quoted, and the here-string an
+ * interpreter reads as its script. It takes what `plainShell` returns.
+ */
+function withFedCommands(text, hereString) {
+  const { text: opened, docs } = takeHeredocs(joinContinuations(text));
+  const fed = docs.flat().filter(({ quoted }) => !quoted).flatMap(({ body }) => substitutionsIn(body));
+  if (text.includes(hereString)) {
+    for (const { words } of shellCommands(text)) {
+      const at = words.indexOf(hereString);
+      if (at < 0 || at + 1 === words.length) continue;
+      // An interpreter that is given a script file reads the here-string as data.
+      const program = interpreterOf(words.slice(0, at).findLast((word) => !word.startsWith('-')) ?? '');
+      if (SHELL_INTERPRETERS.includes(program)) fed.push(words[at + 1]);
+      else if (program) fed.push(`${program} <<'${hereString}'\n${words[at + 1]}\n${hereString}`);
+    }
+  }
+  if (fed.length === 0) return null;
+  return [opened.replace(HEREDOC_OPENER, ' ').replaceAll(hereString, ' '), ...fed].join('\n');
+}
+
+/** The shell text inside each `$(...)` and pair of backquotes in a heredoc body, where quotes do not count. */
+function substitutionsIn(body) {
+  const found = [];
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (body[i] !== '`' && !body.startsWith('$(', i)) continue;
+    const end = substitutionEnd(body, i);
+    found.push(body.slice(i + (body[i] === '`' ? 1 : 2), end));
+    i = end;
+  }
+  return found;
+}
+
+/** Where the `$(...)` or the backquotes opened at `i` close, or the end of the text. */
+function substitutionEnd(text, i) {
+  if (text[i] === '`') {
+    const close = text.indexOf('`', i + 1);
+    return close < 0 ? text.length : close;
+  }
+  let depth = 0;
+  for (let j = i + 1; j < text.length; j += 1) {
+    if (text[j] === '(') depth += 1;
+    else if (text[j] === ')' && (depth -= 1) === 0) return j;
+  }
+  return text.length;
 }
 
 /**
@@ -217,6 +275,9 @@ export function shellReadings(command) {
  * tag, so `<<END-OF` and `<<'END OF'` end where Bash ends them. One that never ends keeps its lines
  * as commands, because nothing says they are only text. Escaped quotes are blanked, since the parsers
  * read some of them as real ones. A shell's `-c` payload is itself shell text, so its `<<` stays.
+ *
+ * Returns `{ text, hereString }`: `hereString` is the word that stands in `text` for each `<<<`. It
+ * and the plain tags start with a name the command does not contain, so no line of a body is one.
  */
 function plainShell(command) {
   const heredocs = [];
@@ -229,6 +290,8 @@ function plainShell(command) {
   const open = [];
   let out = '';
   let tags = 0;
+  const prefix = (command.match(/HEREDOC_*/g) ?? []).reduce((name, used) => (used.length < name.length ? name : `${used}_`), 'HEREDOC_');
+  const hereString = `${prefix}STRING`;
   let i = 0;
   const copy = (to, isCode = false) => {
     out += isCode ? command.slice(i, to) : command.slice(i, to).replace(/<</g, '  ');
@@ -287,9 +350,8 @@ function plainShell(command) {
     } else if (rest.startsWith('<#') && command.includes('#>', i)) {
       i = command.indexOf('#>', i) + 2; // PowerShell's block comment
     } else if (rest.startsWith('<<<')) {
-      copy(i + 2);
-      out += ' ';
-      i += 1;
+      out += ` ${hereString} `;
+      i += 3;
     } else if (rest.startsWith('<<')) {
       const opener = /^<<(-?)[ \t]*((?:\\.|'[^'\n]*'|"[^"\n]*"|[^\s;|&()<>'"\\])+)/.exec(rest);
       if (!opener) {
@@ -297,7 +359,7 @@ function plainShell(command) {
         continue;
       }
       const tag = opener[2].replace(/\\(.)|['"]/g, '$1');
-      const mark = `HEREDOC_${(tags += 1)}`;
+      const mark = `${prefix}${(tags += 1)}`;
       const literal = tag !== opener[2];
       heredocs.push({ tag, mark, at: out.length, indented: opener[1] === '-', length: mark.length + (literal ? 4 : 2) });
       out += literal ? `<<'${mark}'` : `<<${mark}`;
@@ -328,7 +390,7 @@ function plainShell(command) {
     plain += out.slice(from, at) + ' '.repeat(length);
     from = at + length;
   }
-  return plain + out.slice(from);
+  return { text: plain + out.slice(from), hereString };
 }
 
 /** What stands right before the quoted text a shell is given to run. */
@@ -372,6 +434,9 @@ function terminators(command) {
 /** The command with each backslash-newline joined, as Bash reads it. */
 export const joinContinuations = (command) => command.replace(/\\\r?\n/g, '');
 
+/** What opens a heredoc on a line. */
+const HEREDOC_OPENER = /<<-?\s*(['"]?)([A-Za-z_]\w*)\1/g;
+
 /**
  * Heredoc bodies taken out of the text, each kept with the line that opened it: `{ text, docs }`,
  * where `docs[i]` lists `{ body, quoted }` for line i of `text`. A quoted tag (`<<'EOF'`) is not
@@ -385,7 +450,7 @@ function takeHeredocs(command, perLine = Infinity) {
     const mine = [];
     lines.push(all[i]);
     docs.push(mine);
-    for (const [, quote, tag] of [...all[i].matchAll(/<<-?\s*(['"]?)([A-Za-z_]\w*)\1/g)].slice(0, perLine)) {
+    for (const [, quote, tag] of [...all[i].matchAll(HEREDOC_OPENER)].slice(0, perLine)) {
       const body = [];
       while (i + 1 < all.length && all[i + 1].trim() !== tag) body.push(all[(i += 1)]);
       i += 1; // the terminator
@@ -439,24 +504,10 @@ function simpleCommands(text, docs = [], root = '0') {
       word += c;
       continue;
     }
-    if (c === '$' && text[i + 1] === '(') {
+    if (c === '`' || (c === '$' && text[i + 1] === '(')) {
       // A substitution: its text runs as commands of its own, and stands in this word as text.
-      let depth = 0;
-      let j = i + 1;
-      for (; j < text.length; j += 1) {
-        if (text[j] === '(') depth += 1;
-        else if (text[j] === ')' && (depth -= 1) === 0) break;
-      }
-      cur.nested.push(text.slice(i + 2, j));
-      word = (word ?? '') + text.slice(i, j + 1);
-      line += (text.slice(i + 1, j + 1).match(/\n/g) ?? []).length;
-      i = j;
-      continue;
-    }
-    if (c === '`') {
-      const j = text.indexOf('`', i + 1);
-      const end = j < 0 ? text.length : j;
-      cur.nested.push(text.slice(i + 1, end));
+      const end = substitutionEnd(text, i);
+      cur.nested.push(text.slice(i + (c === '`' ? 1 : 2), end));
       word = (word ?? '') + text.slice(i, end + 1);
       line += (text.slice(i + 1, end + 1).match(/\n/g) ?? []).length;
       i = end;

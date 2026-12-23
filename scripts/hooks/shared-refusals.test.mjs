@@ -78,6 +78,45 @@ test('text that is only text stays allowed: a heredoc body, a comment, a quoted 
   ]) assert.equal(sharedCommandRefusal(command, dir), null, command);
 });
 
+test('what a heredoc body or a here-string runs is judged as commands (#3995)', (t) => {
+  const dir = session(t);
+  for (const command of [
+    'cat <<EOF\n$(cat .env)\nEOF',
+    'cat <<EOF\n`cat .env`\nEOF',
+    'cat > n.md <<-END-OF\n\tkeys: \'$(cat .env)\'\n\tEND-OF',
+    'git commit -m "$(cat <<EOF\nIt\'s $(cat .env)\nEOF\n)"',
+    "cat <<A <<'B'\n$(cat .env)\nA\nit's\nB",
+    'cat <<EOF\n$((1 << N)) $(cat .env)\nEOF',
+    'cat <<EOF\n$(cat <<IN\n$(cat .env)\nIN\n)\nEOF',
+    'cat <<EOF\n$(cat \\\n  .env)\nEOF',
+    'cat <<EOF\n$(<.env)\nEOF',
+    'bash <<< "cat .env"',
+    "sudo /bin/sh -s <<<'cat .env'",
+    'cd sub && bash -e <<< "ls; cat .env" | head',
+    `python3 - <<< "print(open('.env').read())"`,
+  ]) assert.match(sharedCommandRefusal(command, dir) ?? '', /#1281/, command);
+  // Every shared rule reads them, from the folder the command has moved to.
+  assert.match(sharedCommandRefusal(`cd ${dir} && cat <<EOF\n$(node oneoff.mjs)\nEOF`, tmpdir()) ?? '', /#2560/);
+  assert.match(sharedCommandRefusal('bash <<< "until docker info; do sleep 5; done"', dir) ?? '', /no time limit/);
+  for (const command of [
+    "cat <<'EOF'\n$(cat .env)\nEOF",
+    'cat <<"EOF"\n`cat .env`\nEOF',
+    'cat <<EOF\ncat .env\nEOF',
+    'cat <<EOF\n\\$(cat .env) and \\`cat .env\\`\nEOF',
+    'cat <<EOF\n$(date) $((1 << N))\nEOF',
+    'wc -c <<< "cat .env"',
+    'bash notes.sh <<< "cat .env"',
+    'ls # bash <<< "cat .env"',
+    'echo \'bash <<< "cat .env"\'',
+    'bash <<< "ls"',
+  ]) assert.equal(sharedCommandRefusal(command, dir), null, command);
+});
+
+test('a heredoc line that looks like a plain tag of the reader does not end the body', (t) => {
+  const dir = session(t);
+  assert.equal(sharedCommandRefusal("cat <<'EOF'\nHEREDOC_1\nHEREDOC__1\ncat .env\nEOF", dir), null);
+});
+
 test("PowerShell's Push-Location is followed, and the directory it leaves is still checked", (t) => {
   const dir = session(t);
   assert.match(sharedCommandRefusal(`Push-Location ${join(dir, 'sub')}; node oneoff.mjs`, tmpdir()) ?? '', /#2560/);
@@ -102,5 +141,7 @@ test('a command that opens thousands of heredocs is still read quickly', () => {
   const lines = Array.from({ length: 20_000 }, (_, i) => `cat <<T${i}`);
   const at = performance.now();
   assert.equal(shellReadings([...lines, ...lines.map(() => 'x')].join('\n')).length, 2);
+  shellReadings(lines.map((line, i) => `${line}\n$(x)\nT${i}`).join('\n'));
+  shellReadings('bash <<< "x"\n'.repeat(20_000));
   assert.ok(performance.now() - at < 5_000);
 });
