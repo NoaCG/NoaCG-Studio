@@ -20,7 +20,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { settleDurableWrites } from './_durable';
 import { evaluateInPage } from './_evaluate';
-import { fakeBridge, fakeVmix, seedSettings } from './_fakeBridge';
+import { fakeBridge, fakeVmix, seedSettings, type Fake } from './_fakeBridge';
 
 /** A production: its graphic, then the given server media, each on its own item. */
 async function production(page: Page, media: Record<string, unknown>[]): Promise<void> {
@@ -50,6 +50,35 @@ async function select(page: Page, text: string): Promise<void> {
 
 const clockTime = (page: Page) => page.getByTestId('clip-clock-time');
 const clockThen = (page: Page) => page.getByTestId('clip-clock-then');
+
+/** Seconds since the run on 2-10 started, by the fake server's clock, which runs as the wall's does. */
+const played = (fake: Fake) => (Date.now() + fake.skew - fake.runs['2-10']!.startedAt) / 1000;
+/** Puts the run on 2-10 exactly this many seconds in, however long the page took to get here. */
+const playTo = (fake: Fake, seconds: number) => {
+  fake.skew += (seconds - played(fake)) * 1000;
+};
+
+/**
+ * The clip clock counts down to these moments of the run on 2-10, in seconds from its start. The
+ * run plays on while the page is read, so the number is held against the server's own time at that
+ * instant: a fixed number would only be right for a second or two after the Take. The page redraws
+ * a moment after the second changes, and a clock one second low would look right in that moment, so
+ * each read waits for that moment to pass.
+ */
+async function expectCountdown(page: Page, fake: Fake, ends: { studio?: number; clip: number }, next: string): Promise<void> {
+  const inTime = async (locator: ReturnType<typeof clockTime>, line: (seconds: string) => string, end: number) => {
+    await expect(async () => {
+      await page.waitForTimeout(Math.max(0, ((end - played(fake)) % 1) - 0.7) * 1000);
+      const before = end - played(fake);
+      const text = (await locator.innerText({ timeout: 1000 })).replace(/\s+/g, ' ');
+      const after = end - played(fake);
+      expect(text).toBe(line(String(Math.ceil(before)).padStart(2, '0')));
+      expect(Math.ceil(after), 'the second changed during the read').toBe(Math.ceil(before));
+    }).toPass({ intervals: [100], timeout: 7000 });
+  };
+  if (ends.studio !== undefined) await inTime(clockTime(page), (s) => `TO STUDIO -0:${s}`, ends.studio);
+  await inTime(clockThen(page), (s) => `clip -0:${s} · next ${next}`, ends.clip);
+}
 
 test('Play next names the clip it plays, past what it skips, and is off with the reason when none qualifies', async ({ page }) => {
   await seedSettings(page);
@@ -137,25 +166,23 @@ test('one Take plays the run as a sequence: TO STUDIO less the overlaps, ON AIR 
   });
 
   // Three 10-second clips joined by two 1-second fades end after 28 seconds, not 30 (§18 case 18).
-  await expect(clockTime(page)).toHaveText(/^TO STUDIO -0:2[78]$/);
-  await expect(clockThen(page)).toHaveText(/^clip -0:(09|10) · next BRAVO 0:10$/);
+  await expectCountdown(page, fake, { studio: 28, clip: 10 }, 'BRAVO 0:10');
   await expect(row(page, 'BRAVO').getByTestId('cue-next-on-server')).toBeVisible();
 
   // The server switches to B by itself 9 seconds in: ON AIR moves with it, the clip's own time is B's.
-  fake.skew += 9_500;
+  playTo(fake, 9.5);
   await expect(row(page, 'BRAVO')).toContainText('ON AIR');
   await expect(row(page, 'ALPHA')).not.toContainText('ON AIR');
-  await expect(clockTime(page)).toHaveText(/^TO STUDIO -0:1[89]$/);
-  await expect(clockThen(page)).toHaveText(/^clip -0:(09|10) · next CHARLIE 0:10$/);
+  await expectCountdown(page, fake, { studio: 28, clip: 19 }, 'CHARLIE 0:10');
   // No timer on the page moved anything: the selection stays where the operator left it.
   await expect(row(page, 'ALPHA').getByTestId('select-cue')).toHaveAttribute('aria-current', 'true');
 
   // In its last seconds the warning is on TO STUDIO.
-  fake.skew += 13_500;
+  playTo(fake, 23.5);
   await expect(page.getByTestId('clip-clock')).toHaveAttribute('data-phase', 'final');
 
   // Out in the middle: the one on air goes, and nothing else is sent or airs.
-  fake.skew -= 10_000;
+  playTo(fake, 18.5);
   await expect(row(page, 'CHARLIE')).toContainText('ON AIR');
   await select(page, 'CHARLIE');
   await page.getByTestId('verb-out').click();
@@ -283,7 +310,7 @@ test('a looping clip switched to Play next while it plays finishes its pass, the
   await expect(page.getByTestId('production-note')).toHaveText('✓ OPENER then plays SHOW');
   await expect(page.getByTestId('clip-end-hint')).toHaveText('Then plays SHOW (cue 3)');
   // The clip clock counts the rest of this pass, then the next clip.
-  await expect(clockThen(page)).toHaveText(/^clip -0:0[67] · next SHOW 0:10$/);
+  await expectCountdown(page, fake, { clip: 10 }, 'SHOW 0:10');
   await expect(row(page, 'OPENER')).toContainText('ON AIR');
 
   // At the end of the pass the server plays SHOW.
