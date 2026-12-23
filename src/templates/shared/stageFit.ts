@@ -109,7 +109,11 @@ function stageSwapContent(from, to) {
     for (name in from[i].attrs) if (!(name in to[i].attrs)) { el.removeAttribute(name); changed = true; }
     for (name in to[i].attrs) if (from[i].attrs[name] !== to[i].attrs[name]) { el.setAttribute(name, to[i].attrs[name]); changed = true; }
     if (from[i].display !== to[i].display) { el.style.display = to[i].display; changed = true; }
-    if (to[i].src != null && el.getAttribute('src') !== to[i].src) { el.setAttribute('src', to[i].src); changed = true; }
+    if (to[i].src !== undefined && el.getAttribute('src') !== to[i].src) {
+      if (to[i].src === null) el.removeAttribute('src');
+      else el.setAttribute('src', to[i].src);
+      changed = true;
+    }
     if (!to[i].nodes) continue;
     var same = from[i].nodes.length === to[i].nodes.length;
     for (var n = 0; same && n < to[i].nodes.length; n++) same = from[i].nodes[n] === to[i].nodes[n];
@@ -130,7 +134,7 @@ function stageHoldForPage(calibrate) {
     var els = [boxes[b]].concat([].slice.call(boxes[b].querySelectorAll('*')));
     for (var k = 0; k < els.length; k++) {
       var is = stageContentOf(els[k]);
-      if (is.display === 'none') is.src = null;    // a closed slot takes no room, whatever is in it
+      if (is.display === 'none') is.src = undefined;   // a closed slot takes no room, whatever is in it
       drawn.push(is);
     }
     // A class above the panel can change its layout too; what else is up there is not the panel's.
@@ -165,6 +169,7 @@ function stageStillHeld() {
   stageHeld = null;
   // What a pass in the substitute face left on the lines goes first, on the typed rows too.
   var lines = stagedLines();
+  var hidden = lines.filter(function (line) { return line.style.display === 'none'; });
   for (var l = 0; l < lines.length; l++) {
     ['room', 'fill', 'selfh', 'selffill'].forEach(function (kept) { lines[l].removeAttribute('data-stage-' + kept); });
     ['fontSize', 'maxWidth', 'height', 'whiteSpace', 'overflowWrap', 'textAlign', 'display'].forEach(function (set) { lines[l].style[set] = ''; });
@@ -184,6 +189,7 @@ function stageStillHeld() {
     held.calibrate();
   } finally {
     stageSwapContent(held.drawn, typed);     // whatever happens, the operator's content is what shows
+    hidden.forEach(function (line) { line.style.display = 'none'; });
   }
   // The operator's board is not the one just measured, so its own height is reserved next.
   held.letGo.forEach(function (box) { box.removeAttribute('data-stage-room'); box.style.minHeight = ''; });

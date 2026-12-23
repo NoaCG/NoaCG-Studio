@@ -284,6 +284,7 @@ const HIDDEN_CASES: Record<string, string[]> = {
   // A changed answer count lets the panel's reserve go (quiz/shared.ts applyAnswerCount).
   qz13: ['two answers'],
   card62: ['a picture'],
+  card05: ['a picture, then none'],
 };
 test('a graphic loaded before it is shown ends exactly where one loaded on the page does', async ({ page }) => {
   test.setTimeout(120_000);
@@ -313,12 +314,13 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
       return row;
     });
     // typed is sent before anyone has seen the graphic, values once it is shown. glimpse hides
-    // it again while the fonts its first layout asked for are still on their way.
-    const run = async (html, size, { typed, values, glimpse }, early) => {
+    // it again while the fonts its first layout asked for are still on their way. before arrives with
+    // the document, ahead of its fonts, so it counts as the design's own.
+    const run = async (html, size, { before, typed, values, glimpse, reset }, early) => {
       const frame = document.createElement('iframe');
       frame.setAttribute('aria-hidden', 'true');
       frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:' + size.width + 'px;height:' + size.height + 'px;' + (early ? 'display:none' : '');
-      await new Promise((res) => { frame.onload = res; frame.srcdoc = html; document.body.appendChild(frame); });
+      await new Promise((res) => { frame.onload = res; frame.srcdoc = before ? html.replace('</body>', () => '<script>update(' + JSON.stringify(JSON.stringify(before)) + ')</' + 'script></body>') : html; document.body.appendChild(frame); });
       const win = frame.contentWindow, doc = frame.contentDocument;
       try {
         await doc.fonts.ready;
@@ -338,6 +340,7 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
           }
         }
         await settled(frame);
+        if (reset) win.noacgResetGraphic();
         const shown = read(doc);
         win.update(JSON.stringify(values));
         await settled(frame);
@@ -355,7 +358,7 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
     const square = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22300%22 height=%22300%22/%3E';
     const out = [];
     for (const [id, only] of Object.entries(ids)) {
-      const template = all.find((v) => v && v.id === id).create(only.includes('a picture') ? { logoEnabled: true } : {});
+      const template = all.find((v) => v && v.id === id).create(only.some((words) => words.startsWith('a picture')) ? { logoEnabled: true } : {});
       const saved = { ...template, js: template.js
         .split(fit.STAGE_FIT_HEAD_V2).join(fit.STAGE_FIT_HEAD_V1).split(fit.STAGE_READY_V2).join(fit.STAGE_READY_V1) };
       if (saved.js === template.js) { out.push(id + ': no longer carries the wait'); continue; }
@@ -373,6 +376,8 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
         'long words': { typed: long, values: long },
         'cleared, then filled': { typed: bare, values: own },
         'two answers': { typed: two, values: two },
+        // The reset opens every slot that still names a picture, so a cleared one must name none.
+        'a picture, then none': { before: pictured, typed: own, values: own, reset: true },
         'a picture': { typed: pictured, values: pictured },
         'more rows': { typed: rows, values: rows },
         'hidden before its fonts are in': { typed: long, values: long, glimpse: true },
