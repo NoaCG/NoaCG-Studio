@@ -1,4 +1,4 @@
-// Edits by hand: the text of an element, its typeface and its size, written into the graphic's own
+// Edits by hand: the text of an element, its typeface, size and color, and a graphic's name, written into the graphic's own
 // files. Everything else in a file stays as it is, to the letter.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -123,12 +123,13 @@ export async function valuesOf(folder, entry) {
   } catch { return {}; }
 }
 
-/** Size and typeface of an element where they were set by hand. */
+/** Size, typeface and color of an element where they were set by hand. */
 export async function styleSet(folder, selector) {
   const css = await read(path.join(folder, STYLE)).catch(() => '');
   const size = /^calc\((\d+)px/.exec(styleOf(css, selector, 'font-size') ?? '')?.[1];
   const typeface = /^"([^"]+)"/.exec(styleOf(css, selector, 'font-family') ?? '')?.[1];
-  return { ...(size && { size: Number(size) }), ...(typeface && { typeface }) };
+  const color = /^#[0-9a-f]{6}$/i.exec(styleOf(css, selector, 'color') ?? '')?.[0];
+  return { ...(size && { size: Number(size) }), ...(typeface && { typeface }), ...(color && { color }) };
 }
 
 export async function textOf(folder, entry, selector) {
@@ -163,4 +164,24 @@ export async function setTypeface(folder, selector, family, add) {
 export async function setSize(folder, selector, pixels) {
   if (!(pixels >= 8 && pixels <= 800)) throw new Error('This size is out of range');
   await styled(folder, (css) => withStyle(css, selector, 'font-size', `calc(${Math.round(pixels)}px * var(--scale, 1) * var(--type-scale, 1))`));
+}
+
+/** @param {string} color like #ff8800 */
+export async function setColor(folder, selector, color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error('This is not a color');
+  await styled(folder, (css) => withStyle(css, selector, 'color', color.toLowerCase()));
+}
+
+/** The page's title is the graphic's name. `noacg validate` names the generated files after it. */
+export async function setName(folder, entry, name) {
+  const file = path.join(folder, entry);
+  const html = await read(file);
+  const title = /(<title>)[^<]*(<\/title>)/i.exec(html);
+  if (!title) throw new Error('This graphic has no name in its page. Ask the agent to change it.');
+  const next = html.slice(0, title.index) + title[1] + escaped(name) + title[2] + html.slice(title.index + title[0].length);
+  // The name that SPX shows. It is the first one in its list, before the fields.
+  await writeWhole(file, next.replace(LIST, (all, before, list, after) => {
+    const renamed = list.replace(/^(\{\s*"description"\s*:\s*)"(?:\\.|[^"\\])*"/, (_, start) => start + JSON.stringify(name).replace(/</g, '\\u003c'));
+    return before + renamed + after;
+  }));
 }

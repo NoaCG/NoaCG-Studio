@@ -39,13 +39,13 @@ async function open() {
   window.on('pageerror', (error) => { throw error; });
 }
 const see = async (name) => { step = name; if (pictures) await window.screenshot({ path: path.join(pictures, `${name}.png`) }); };
-const say = async (text) => { await window.waitForSelector('#send'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
+const say = async (text) => { await until(async () => (await view()).state, 'idle'); await window.fill('#message', text); await window.press('#message', 'Enter'); };
 const view = () => window.evaluate(() => window.creator.do('view'));
 const graphicFrame = () => window.frameLocator('#picture iframe');
 const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
 const until = async (what, wanted) => {
   let now;
-  for (let left = 100; left; left -= 1) {
+  for (const end = Date.now() + 25_000; Date.now() < end;) {
     now = await what().catch((error) => error.message);
     if (now === wanted) return;
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -87,6 +87,25 @@ try {
   await see('1b style');
   await window.keyboard.press('Escape');
 
+  // What the agent may do is always there to read. It offers its models when its list is opened.
+  assert.match(await window.innerText('#rules'), /may change this project without asking.*Commands run on this computer/);
+  await window.click('#agent');
+  await window.selectOption('#model', 'small');
+  await see('1c agent');
+  await window.keyboard.press('Escape');
+
+  // The agent asks something itself. What is written meanwhile goes out afterwards.
+  await say('Ask me');
+  await window.waitForSelector('.question.open .asks');
+  await window.fill('#message', 'Which model');
+  await window.press('#message', 'Enter');
+  await window.waitForSelector('.later');
+  await see('1d asked');
+  await window.click('.asks button:has-text("Blue")');
+  await window.waitForSelector('.agent:has-text("Blue")');
+  await window.waitForSelector('.agent:has-text("small")');
+  await until(() => window.locator('.later').count(), 0);
+
   // A question waits, and the answer is no.
   const outside = path.join(root, 'outside.txt');
   await say(`Write hello into the file ${outside}. It is outside`);
@@ -124,6 +143,8 @@ try {
   await window.press('#text', 'Enter');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');
+  await window.locator('#color').evaluate((input) => { input.value = '#ff8800'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+  await until(() => graphicFrame().locator('#f0').evaluate((element) => getComputedStyle(element).color), 'rgb(255, 136, 0)');
   const size = () => graphicFrame().locator('#f0').evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
   const before = await size();
   await window.click('#larger');
@@ -139,7 +160,7 @@ try {
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);
   const edited = files(strap);
 
-  for (const label of ['Typeface: JetBrains Mono', /^Size/, /^Size/, 'Text: Anna Virtanen']) {
+  for (const label of ['Typeface: JetBrains Mono', /^Size/, /^Size/, 'Color: #ff8800', 'Text: Anna Virtanen']) {
     await until(async () => { const { undo } = await view(); return undo && (label.test?.(undo) ?? undo === label); }, true);
     if (label === 'Text: Anna Virtanen') await window.click('#undo');
     // The keys work after a click on the picture too.
@@ -155,7 +176,7 @@ try {
   await window.click('#list button:has-text("Evening news")');
   await window.waitForSelector('text=Not allowed');
   await until(() => window.innerText('#style'), 'Bold · Alive');
-  for (let left = 4; left; left -= 1) {
+  for (let left = 5; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);
     const { redo } = await view();
     await window.click('#redo');
@@ -171,6 +192,57 @@ try {
     return pen.getImageData(0, 0, one.naturalWidth, one.naturalHeight).data.some((byte) => byte > 0);
   }).length), 4);
   await see('4 again');
+
+  // Studio's keys: the space bar takes it off and plays it again.
+  // The graphic and its panel load again at the same time, and the panel comes last: it is on air again.
+  await window.evaluate(async () => {
+    const loaded = (frame, src) => new Promise((resolve) => { frame.addEventListener('load', resolve, { once: true }); frame.src = src; });
+    const frames = [...document.querySelectorAll('#picture iframe, #panels iframe')];
+    const [graphic, panel] = frames;
+    const was = panel.src;
+    await loaded(panel, 'about:blank');
+    await loaded(graphic, `${graphic.src}&again`);
+    await loaded(panel, was);
+  });
+  await until(shown('#f0'), 'Anna Virtanen');
+  await window.waitForTimeout(1500);
+  assert.equal(await shown('#f0')(), 'Anna Virtanen');
+  await window.evaluate(() => document.activeElement?.blur());
+  await window.keyboard.press(' ');
+  await until(shown('#f0'), 'not on air');
+  await window.keyboard.press(' ');
+  await until(shown('#f0'), 'Anna Virtanen');
+
+  // Ctrl and a click takes a second part into the message.
+  await window.waitForTimeout(1500);
+  await press('#f0');
+  await window.waitForSelector('#points button');
+  await window.keyboard.down('Control');
+  await press('#f1');
+  await window.keyboard.up('Control');
+  await until(() => window.locator('#points button').count(), 2);
+  await say('Hello parts');
+  await until(async () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8')).some((part) => /points at these parts:\n- in the folder "lower-third": #f0.*\n- in the folder "lower-third": #f1/.test(part)), true);
+  await until(async () => (await view()).state, 'idle');
+
+  // A graphic is renamed and removed, and undo brings it back.
+  await window.click('#which');
+  await window.fill('#called', 'Name strap');
+  await window.press('#called', 'Enter');
+  await window.waitForSelector('#strip button:has-text("Name strap")');
+  // The check gives the files their new name a moment later.
+  await until(async () => fs.existsSync(path.join(strap, 'name_strap.html')), true);
+  await until(shown('#f0'), 'Anna Virtanen');
+  await window.click('#which');
+  await see('4b name');
+  await window.click('#remove');
+  await until(async () => (await view()).graphics.length, 1);
+  await until(async () => fs.existsSync(strap), false);
+  await window.click('#undo');
+  await until(async () => (await view()).graphics.length, 2);
+  await until(async () => (await view()).undo, 'Name: Name strap');
+  await window.click('#undo');
+  await window.waitForSelector('#strip button:has-text("Strap")');
 
   // All together: the one in front is clicked, and its own fields come.
   await window.click('#strip button:has-text("All together")');

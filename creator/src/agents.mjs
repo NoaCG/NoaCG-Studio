@@ -25,6 +25,8 @@ export const AGENTS = {
     install: 'https://code.claude.com/docs/en/setup',
     update: 'claude update',
     signIn: 'Open a terminal, run "claude" and sign in with your subscription.',
+    signInArgs: ['auth', 'login', '--claudeai'],
+    asks: 'It asks before every command. Commands run on this computer, and one that you allow can do everything your account can.',
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
       : 'A command that you allow can do everything your account can.',
@@ -40,6 +42,8 @@ export const AGENTS = {
     install: 'https://learn.chatgpt.com/docs/codex/cli',
     update: 'codex update',
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
+    signInArgs: ['login'],
+    asks: 'Commands run on this computer. Codex holds them in its own sandbox and asks before one leaves it. One that you allow can do everything your account can.',
     unprotected: 'Codex holds its own commands in its sandbox. A command that you allow runs outside it.',
   },
   antigravity: {
@@ -52,9 +56,14 @@ export const AGENTS = {
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     update: 'agy update',
     signIn: 'Open a terminal and run "agy acp --login".',
+    signInArgs: ['acp', '--login'],
+    asks: 'It asks before every command. Commands run on this computer, and nothing is known to hold back one that you allow.',
     unprotected: 'Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
   },
 };
+
+/** What the window always says about an agent. */
+export const rules = (agent) => `${agent.name} may change this project without asking. ${agent.asks} Its own settings can allow more.`;
 
 /** Inside the window, this program is Electron. With this it runs a script as Node does. */
 export const AS_NODE = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};

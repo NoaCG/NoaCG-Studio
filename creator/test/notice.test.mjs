@@ -1,0 +1,31 @@
+// When the system hears of the agent's work.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Notices } from '../app/notice.mjs';
+
+test('a message comes when the agent waits or is done and nobody looks, and the computer stays awake while it works', () => {
+  let [shown, awake, n] = [[], 0, 0];
+  const notices = new Notices({ show: (title) => { shown.push(title); return () => shown.push('gone'); }, awake: () => { awake += 1; return () => { awake -= 1; }; } });
+  const now = (state, last, { looking = false, later = [] } = {}) => {
+    shown = [];
+    notices.follow({ state, later, agents: [{ id: 'a', name: 'Codex' }], project: { name: 'News' }, entries: last ? [{ id: `${n += 1}`, agent: 'a', ...last }] : [] }, looking);
+    return [shown, awake];
+  };
+  assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }), [[], 0], 'an opened project is no news');
+  assert.deepEqual(now('working'), [[], 1]);
+  assert.deepEqual(now('waiting', { type: 'question' }), [['Codex waits for your answer'], 0]);
+  assert.deepEqual(now('working'), [[], 1]);
+  assert.deepEqual(now('waiting', { type: 'asked' }), [['gone', 'Codex has a question'], 0]);
+  assert.deepEqual(now('waiting', { type: 'asked' }, { looking: true }), [['gone'], 0]);
+  now('working');
+  assert.deepEqual(now('checking'), [[], 1]);
+  assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }), [['Codex is done'], 0]);
+  now('working');
+  assert.deepEqual(now('idle', { type: 'done', end: 'stopped' }), [[], 0]);
+  now('working');
+  assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }, { later: [{}] }), [[], 0]);
+  now('working');
+  assert.deepEqual(now('idle', { type: 'done', end: 'end_turn' }, { looking: true }), [['gone'], 0]);
+  now('starting');
+  assert.deepEqual(now('idle', { type: 'trouble' }), [['Codex could not finish'], 0]);
+});

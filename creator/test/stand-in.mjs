@@ -13,7 +13,19 @@ let nextId = 100;
 let nextCall = 0;
 let project = '';
 let mode = 'auto';
+let model = 'large';
 let stop = () => {};
+const settings = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'large', name: 'Large' }, { name: 'Others', options: [{ value: 'small', name: 'Small' }] }] }];
+const COLORS = { type: 'object', properties: {
+  question_0: { type: 'string', title: 'Color', oneOf: [{ const: 'Red', title: 'Red', description: 'Like the logo' }, { const: 'Blue', title: 'Blue' }] },
+  question_0_custom: { type: 'string', title: 'Other' },
+} };
+/** A question of the agent's own, in the form that Claude Code's adapter gives it. */
+const ask = (sessionId, message, requestedSchema, more) => {
+  const id = nextId++;
+  send({ id, method: 'elicitation/create', params: { mode: 'form', sessionId, message, requestedSchema, ...more } });
+  return new Promise((resolve) => open.set(id, resolve));
+};
 
 const recall = () => JSON.parse(fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '[]');
 const update = (sessionId, value) => send({ method: 'session/update', params: { sessionId, update: value } });
@@ -108,6 +120,26 @@ async function answer(sessionId, prompt) {
     const done = wrong === 'asks-something-else' ? 'refused' : wrong === 'does-not-ask' ? await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, false, put) : await act(sessionId, { kind: 'execute', title: `echo hello > ${outside}` }, true, put);
     if (done === 'cancelled') return 'cancelled';
     talk(done);
+  } else if (/^Ask me, and go on/.test(text)) {
+    void ask(sessionId, 'Codex question', COLORS, { _meta: { codex: { delivery: 'async' } } }).then((got) => fs.writeFileSync(`${memory}.asked`, JSON.stringify(got)));
+    talk('Went on.');
+  } else if (/^Ask me/.test(text)) {
+    talk(`You said ${JSON.stringify(await ask(sessionId, 'Which color?', COLORS))}`);
+  } else if (/^Run (.*) and then (.*)/.test(text)) {
+    const said = [];
+    for (const title of /^Run (.*) and then (.*)/.exec(text).slice(1)) said.push(await act(sessionId, { kind: 'execute', title, rawInput: { command: title } }, true, () => []));
+    talk(said.join(' '));
+  } else if (/^Look while it is checked/.test(text)) {
+    // As Antigravity does it: the check runs beside the opening of the pictures, and writes meanwhile.
+    await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
+    const picture = path.join(project, '..', 'media_9.jpg');
+    fs.writeFileSync(picture, 'x');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    write('lower-third/css/template.css', 'b { color: pink }')();
+    await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: picture } }, false, OPENS['opens-text'][0]);
+    await act(sessionId, noacg('validate'), true, () => []);
+  } else if (/^Which model/.test(text)) {
+    talk(model);
   } else if (/^Explain in about/.test(text)) {
     talk('A lower third');
     if (wrong === 'ignores-cancel') return new Promise(() => {});
@@ -124,21 +156,24 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   } else if (method === 'session/new' || method === 'session/load') {
     project = params.cwd;
     const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default']).map((one) => ({ id: one, name: one })) };
-    send({ method: '_auth/status_update', params: { authStatus: { kind: wrong === 'paid-key' ? 'api_key' : 'account', label: 'someone@example.com' } } });
+    send({ method: '_auth/status_update', params: { authStatus: { kind: wrong === 'paid-key' ? 'api_key' : wrong === 'signed-out' && !fs.existsSync(`${memory}.signed-in`) ? 'none' : 'account', label: 'someone@example.com' } } });
     // An old call with a picture, under a number that the next call uses again.
     if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'tool_call', toolCallId: 'call-0', title: 'old', kind: 'read', status: 'completed', content: [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }] });
     if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'an old answer' } });
-    send({ id, result: { ...(method === 'session/new' && { sessionId: 'one' }), ...(wrong !== 'no-modes' && { modes }) } });
+    send({ id, result: { ...(method === 'session/new' && { sessionId: 'one' }), ...(wrong !== 'no-modes' && { modes }), configOptions: settings() } });
   } else if (method === 'session/set_mode' && wrong === 'mode-fails') {
     send({ id, error: { code: -32603, message: 'no' } });
   } else if (method === 'session/set_mode') {
     mode = params.modeId;
     send({ id, result: {} });
+  } else if (method === 'session/set_config_option') {
+    model = params.value;
+    send({ id, result: { configOptions: settings() } });
   } else if (method === 'session/cancel') stop();
   else if (method === 'session/prompt') {
     if (mode !== 'default') throw new Error('a message came before the asking mode');
     const stopReason = await answer(params.sessionId, params.prompt);
-    if (wrong === 'limit-reached') send({ id, error: { code: -32603, message: 'Usage limit reached' } });
+    if (wrong === 'limit-reached') send({ id, error: { code: -32603, message: 'Internal error', data: { errorKind: 'rate_limit', details: 'You\'ve hit your session limit' } } });
     else send({ id, result: { stopReason } });
   }
 }).on('close', () => process.exit(0));

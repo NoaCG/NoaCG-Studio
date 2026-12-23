@@ -23,8 +23,10 @@ const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
 
 let view = null;
 let shown = null; // the graphic on the picture, or the one whose fields are shown
+let seen = null; // the graphics that were there last time
 let together = false; // all graphics are on the picture
 let selected = null; // { graphic, selector, text, box }
+let points = []; // other parts that go with the message, chosen with Ctrl or Shift
 let own = null; // a notice of this page itself
 
 const last = {};
@@ -96,21 +98,58 @@ function done(entry, open, last) {
 }
 const more = (text) => make('details', {}, make('summary', {}, 'Details'), make('pre', {}, text));
 
+/** The agent's own question. A click on the only list of choices is the answer. */
+function asked(entry, open) {
+  const { questions, answer } = entry;
+  const card = (...parts) => make('div', { class: open ? 'question open' : 'question' }, open && make('strong', {}, 'Waiting for your answer'), make('div', {}, entry.text || `${agentName(entry.agent)} has a question`), ...parts);
+  if (!open) return card(answer?.length ? answer.map((one) => make('div', { class: 'did' }, questions.length > 1 ? `${one.question}: ${one.answer}` : one.answer)) : make('div', { class: 'did' }, 'Not answered'));
+  const answers = Object.fromEntries(questions.map(({ id }) => [id, { picks: [], own: '' }]));
+  const reply = () => act('reply', entry.id, answers);
+  const atOnce = questions.length === 1 && !questions[0].many;
+  return card(questions.map(({ id, text, choices, many, own }) => {
+    const now = answers[id];
+    const buttons = choices.map(({ name, about }, i) => make('button', {
+      onclick: () => {
+        if (!many) now.picks = [i];
+        else now.picks = now.picks.includes(i) ? now.picks.filter((one) => one !== i) : [...now.picks, i];
+        if (atOnce) return reply();
+        buttons.forEach((button, n) => button.setAttribute('aria-pressed', String(now.picks.includes(n))));
+      },
+    }, make('span', {}, name, about && make('small', {}, about))));
+    const field = own && make('input', { ariaLabel: text || 'Answer', placeholder: choices.length ? 'Something else' : 'Your answer', oninput: () => { now.own = field.value; }, onkeydown: (event) => { if (event.key === 'Enter' && !event.isComposing && questions.length === 1) void reply(); } });
+    return make('div', { class: 'asks' }, text && text !== entry.text && make('div', { class: 'places' }, text), buttons, field);
+  }), make('div', { class: 'row' }, make('button', { class: 'first', onclick: reply }, 'Answer'), make('button', { onclick: () => act('reply', entry.id, null) }, 'Skip')));
+}
+
+/** What a person can do about a fault, while it is the last thing that happened. */
+function trouble(entry, _open, last) {
+  const again = view.entries.findLast((one) => one.type === 'person');
+  return make('div', { class: 'done' }, did(WARN, entry.text, true), entry.details && more(entry.details),
+    last && view.state === 'idle' && make('div', { class: 'row' },
+      entry.kind === 'sign-in' && make('button', { class: 'first', onclick: () => act('signin', entry.agent) }, 'Sign in'),
+      entry.kind === 'long' && make('button', { class: 'first', onclick: () => act('fresh') }, 'New conversation'),
+      entry.kind && again && make('button', { onclick: () => act('send', again.text, again.points) }, 'Try again')));
+}
+
 const DRAW = {
-  person: (entry) => make('div', { class: 'person' }, entry.selected && make('small', {}, entry.selected.text || titleOf(entry.selected.graphic)), entry.text),
+  person: (entry) => make('div', { class: 'person' }, entry.points && make('small', {}, entry.points.map((one) => one.text || titleOf(one.graphic)).join(', ')), entry.text),
   agent: (entry) => make('div', { class: 'agent' }, formatted(entry.text)),
   question: (entry, open) => make('div', { class: open ? 'question open' : 'question' },
     open && make('strong', {}, 'Waiting for your answer'),
     make('div', {}, entry.text, entry.may.length ? `. It may ${listOf(entry.may)}.` : '.'),
     entry.places.length > 0 && make('div', { class: 'places' }, entry.places.join('\n')),
+    open && entry.command && make('pre', {}, entry.command),
     open
-      ? make('div', { class: 'row' }, make('button', { class: 'first', onclick: () => act('answer', entry.id, true) }, 'Allow once'), make('button', { onclick: () => act('answer', entry.id, false) }, 'Don’t allow'))
-      : make('div', { class: 'did' }, { allow: 'Allowed once', refuse: 'Not allowed' }[entry.answer] ?? 'Not answered'),
+      ? make('div', { class: 'row' }, make('button', { class: 'first', onclick: () => act('answer', entry.id, 'allow') }, 'Allow once'), entry.untilDone && make('button', { title: 'All commands until this message is done, also outside this project', onclick: () => act('answer', entry.id, 'until') }, 'Allow until done'), make('button', { onclick: () => act('answer', entry.id, 'refuse') }, 'Don’t allow'))
+      : make('div', { class: 'did' }, { allow: 'Allowed once', until: 'Allowed until done', refuse: 'Not allowed' }[entry.answer] ?? 'Not answered'),
     more(entry.details)),
+  asked,
+  ran: (entry) => make('details', {}, make('summary', {}, 'Ran a command'), make('pre', {}, entry.command || entry.details)),
   done,
+  fresh: (entry) => did(PEN, `New conversation with ${agentName(entry.agent)}. The graphics stay.`),
   noticed: (entry) => did(PEN, `Changed outside Creator: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),
   forgot: (entry) => did(WARN, `${agentName(entry.agent)} started a new conversation and does not know the earlier one`),
-  trouble: (entry) => make('div', { class: 'done' }, did(WARN, entry.text, true), entry.details && more(entry.details)),
+  trouble,
 };
 const WORKING = { starting: 'Starting', working: 'Working', waiting: null, checking: 'Checking the graphics' };
 
@@ -138,6 +177,16 @@ function drawTalk() {
   }
   while (talk.children[place]) talk.children[place].remove();
   if (WORKING[view.state]) talk.append(make('div', { class: 'now' }, WORKING[view.state]));
+  // What is written while the agent works. After a stop it waits until the person sends it.
+  for (const { id, text, points } of view.later) {
+    const back = async () => {
+      const was = await act('back', id);
+      if (was) by('message').value = [was, by('message').value].filter(Boolean).join('\n');
+      return was;
+    };
+    talk.append(make('div', { class: 'person later' }, make('button', { title: 'Take it back', ariaLabel: 'Take it back', onclick: back }, '×'),
+      view.state === 'idle' && make('button', { onclick: async () => { if (await act('back', id)) void act('send', text, points); } }, 'Send'), text));
+  }
   if (atEnd) talk.scrollTop = talk.scrollHeight;
 }
 
@@ -152,6 +201,7 @@ function keep(host, kept, wanted) {
   for (const [name, { element }] of kept) if (!wanted.some((one) => one.name === name)) { element.remove(); kept.delete(name); }
   for (const { name, title, origin, src } of wanted) {
     const was = kept.get(name);
+    if (was) was.element.title = title;
     if (was?.src === src) continue;
     const element = was?.element ?? make('iframe', { title });
     if (!was) {
@@ -172,6 +222,11 @@ function tile(title, pictures, pressed, onclick) {
 
 function drawPicture() {
   const { graphics } = view;
+  // One that was not there before comes to the front.
+  const names = graphics.map((one) => one.name);
+  const added = seen?.length && names.find((name) => !seen.includes(name));
+  if (added && !together) { shown = added; select(null); }
+  seen = names;
   if (!graphics.some((one) => one.name === shown)) { shown = graphics[0]?.name ?? null; select(null); }
   if (graphics.length < 2) together = false;
   const graphic = current();
@@ -225,12 +280,13 @@ window.addEventListener('message', ({ source, origin, data }) => {
     if (selected?.graphic === name) void readAbout();
   }
   if (!data.seen) return;
+  frame.onAir = data.seen.live?.onAir === true;
   const now = data.seen.selected;
   if (data.acted) {
     // So that Ctrl+Z after a click on the picture is Creator's undo.
     frame.element.blur();
     window.focus();
-    if (now) select({ graphic: name, selector: String(now.selector), text: String(now.text), box: now.box });
+    if (now) void pick({ graphic: name, selector: String(now.selector), text: String(now.text), box: now.box });
     else if (selected?.graphic === name) select(null);
   } else if (now && selected?.graphic === name && now.selector === selected.selector) {
     Object.assign(selected, { box: now.box, text: String(now.text) });
@@ -250,6 +306,15 @@ by('glass').addEventListener('click', async ({ offsetX, offsetY }) => {
 // ── Selecting and editing by hand ──
 
 let about = null; // what can be edited of the selected part
+/** Selects a part. With Ctrl or Shift the one before it stays with the message. */
+async function pick(next) {
+  const before = selected;
+  select(next);
+  const more = await creator.do('more', next.graphic).catch(() => false);
+  const same = (a, b) => a.graphic === b.graphic && a.selector === b.selector;
+  points = more ? [...points, before].filter((one) => one && !same(one, next)) : [];
+  nameSelected();
+}
 function select(next) {
   const same = next && selected && next.selector === selected.selector && next.graphic === selected.graphic;
   if (selected && selected.graphic !== next?.graphic) tell(selected.graphic, { select: null });
@@ -261,8 +326,13 @@ function select(next) {
 }
 
 function nameSelected() {
-  by('pointed').hidden = !selected;
-  by('pointed').textContent = selected ? `${selected.text || 'Selected part'} ×` : '';
+  const all = [...points, selected].filter(Boolean);
+  by('points').hidden = !all.length;
+  if (!fresh('points', all.map(({ graphic, selector, text }) => [graphic, selector, text]))) return;
+  by('points').replaceChildren(...all.map((one) => make('button', {
+    type: 'button', class: 'chip', title: 'Take this part out of the message. Ctrl and a click on another part adds it',
+    onclick: () => { if (one === selected || one.selector === selected?.selector && one.graphic === selected.graphic) select(null); else { points = points.filter((other) => other !== one); nameSelected(); } },
+  }, `${one.text || 'Selected part'} ×`)));
 }
 
 async function readAbout() {
@@ -277,6 +347,8 @@ async function readAbout() {
     text.dataset.was = now.text ?? '';
     by('typeface').replaceChildren(...[...new Set([now.typeface, ...now.typefaces])].filter(Boolean).map((name) => make('option', { value: name, selected: name === now.typeface }, name)));
     for (const id of ['smaller', 'larger']) by(id).disabled = !now.size;
+    by('color').disabled = !now.color;
+    if (now.color && document.activeElement !== by('color')) by('color').value = now.color;
   }
   placeBar();
 }
@@ -314,7 +386,7 @@ for (const [id, step] of [['smaller', -1], ['larger', 1]]) by(id).addEventListen
   about.size = pixels;
   void edit('size', pixels);
 });
-by('pointed').addEventListener('click', () => select(null));
+by('color').addEventListener('change', () => edit('color', by('color').value));
 
 // ── Look and motion ──
 
@@ -330,19 +402,65 @@ function drawStyle() {
   by('styles').append(...Object.entries(view.choices).map(([name, values]) => make('fieldset', {}, make('legend', {}, NAMES[name]),
     values.map((value) => make('label', {}, make('input', { type: 'radio', name, value, checked: view.style[name] === value, onchange: () => act('style', name, value) }), value)))));
 }
-by('styles').addEventListener('toggle', ({ newState }) => {
+const above = (popover, button) => by(popover).addEventListener('toggle', ({ newState }) => {
   if (newState !== 'open') return;
-  const { left, top } = by('style').getBoundingClientRect();
-  Object.assign(by('styles').style, { left: `${left}px`, bottom: `${innerHeight - top + 8}px` });
+  const { left, top } = by(button).getBoundingClientRect();
+  Object.assign(by(popover).style, { left: `${left}px`, bottom: `${innerHeight - top + 8}px` });
+});
+above('styles', 'style');
+
+// ── Agent, model and conversation ──
+
+function drawAgent() {
+  const { agent, agents, models, model, state } = view;
+  const one = agents.find(({ id }) => id === agent);
+  by('rules').textContent = one?.rules ?? '';
+  by('free').hidden = !view.free;
+  by('agent').hidden = !agent;
+  by('nobody').hidden = Boolean(agent);
+  by('agent').disabled = state !== 'idle';
+  if (!fresh('agent', agents, agent, models, model) || !one) return;
+  const chosen = models?.find(({ value }) => value === model);
+  by('agent').textContent = one.name;
+  by('who').replaceChildren(
+    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem }) => make('label', { title: problem ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, problem && make('small', {}, 'Not ready')))),
+    ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name }) => make('option', { value, selected: value === chosen?.value }, name))))] : []),
+    make('button', { onclick: () => { by('who').hidePopover(); void act('fresh'); } }, 'New conversation'),
+    make('button', { onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, 'Sign in'),
+  );
+}
+above('who', 'agent');
+by('askagain').addEventListener('click', () => act('askagain'));
+by('who').addEventListener('toggle', ({ newState }) => { if (newState === 'open' && !view.models) void act('models'); });
+
+// ── Names, and taking away ──
+
+let naming = null; // { rename, remove }
+function openAbout(button, name, remove, title, rename, take) {
+  naming = { rename, take };
+  by('called').value = name;
+  by('remove').textContent = remove;
+  by('remove').title = title;
+  by('about').showPopover();
+  const { left, right, bottom } = button.getBoundingClientRect();
+  Object.assign(by('about').style, { left: `${Math.min(left, right - 40, innerWidth - by('about').offsetWidth - 12)}px`, top: `${bottom + 6}px` });
+  by('called').select();
+}
+by('about').addEventListener('submit', (event) => { event.preventDefault(); by('about').hidePopover(); if (by('called').value.trim()) void naming.rename(by('called').value.trim()); });
+by('remove').addEventListener('click', () => { by('about').hidePopover(); void naming.take(); });
+by('which').addEventListener('click', () => {
+  const { name, title } = current();
+  openAbout(by('which'), title, 'Remove', 'Undo brings it back', (next) => act('rename', name, next), () => act('remove', name));
 });
 
 // ── The rest ──
 
 function drawProjects() {
   if (fresh('list', view.projects)) by('list').replaceChildren(...view.projects.map((one) => make('li', {}, make('button', { onclick: () => act(one.missing ? 'find' : 'open', one.id) },
-    one.name, make('small', {}, one.missing ? 'Folder not found. Show where it is' : new Date(one.opened).toLocaleDateString())))));
+    one.name, make('small', {}, one.missing ? 'Folder not found. Show where it is' : new Date(one.opened).toLocaleDateString())),
+    make('button', { class: 'quiet about', ariaLabel: `Rename or remove ${one.name}`, onclick: ({ currentTarget }) => openAbout(currentTarget, one.name, 'Take off the list', 'The folder with the graphics stays', (next) => act('renameproject', one.id, next), () => act('removeproject', one.id)) }, '⋯'))));
   if (fresh('agents', view.agents)) by('agents').replaceChildren(
-    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? 'Ready'), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'))),
+    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? 'Ready'), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
     ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
   );
 }
@@ -370,17 +488,19 @@ function draw() {
     shown = null;
     together = false;
     if (selected) select(null);
+    points = [];
+    by('which').hidden = true;
     return;
   }
   drawTalk();
   drawPicture();
   drawStyle();
-  if (fresh('agent', view.agents, view.agent)) by('agent').replaceChildren(...view.agents.map((one) => make('option', { value: one.id, selected: one.id === view.agent, disabled: Boolean(one.problem), title: one.problem ?? '' }, one.name)));
-  by('agent').disabled = state !== 'idle';
+  const graphic = !together && view.graphics.find((one) => one.name === shown);
+  by('which').hidden = !graphic;
+  by('which').disabled = state !== 'idle';
+  by('which').textContent = graphic ? `${graphic.title} ⌄` : '';
+  drawAgent();
   by('send').disabled = !view.agent;
-  by('agent').hidden = !view.agent;
-  by('nobody').hidden = Boolean(view.agent);
-  by('send').hidden = state !== 'idle';
   by('stop').hidden = state === 'idle' || state === 'checking';
 }
 
@@ -388,24 +508,23 @@ let project = null;
 creator.onView((next) => {
   view = next;
   // Another project: nothing of the last one stays.
-  if (project !== view.project?.id) { project = view.project?.id; shown = null; together = false; selected = null; about = null; }
+  if (project !== view.project?.id) { project = view.project?.id; shown = null; together = false; selected = null; points = []; about = null; seen = null; }
   draw();
 });
 new ResizeObserver(fit).observe(by('room'));
 
 const send = async () => {
   const text = by('message').value;
-  if (!text.trim() || view.state !== 'idle' || !view.agent) return;
+  if (!text.trim() || !view.agent) return;
   by('message').value = '';
   by('talk').scrollTop = by('talk').scrollHeight;
-  const sent = await act('send', text, selected && { graphic: selected.graphic, selector: selected.selector, text: selected.text });
+  const sent = await act('send', text, [...points, selected].filter(Boolean).map((one) => ({ graphic: one.graphic, selector: one.selector, text: one.text })));
   // It was refused before it was sent: the words are not lost.
   if (sent !== true && !by('message').value) by('message').value = text;
 };
 by('write').addEventListener('submit', (event) => { event.preventDefault(); void send(); });
 by('message').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } });
 by('stop').addEventListener('click', () => act('stop'));
-by('agent').addEventListener('change', () => act('agent', by('agent').value));
 by('undo').addEventListener('click', () => act('undo'));
 by('redo').addEventListener('click', () => act('redo'));
 // The list of projects says what each agent needs.
@@ -413,7 +532,15 @@ by('nobody').addEventListener('click', () => act('close'));
 by('home').addEventListener('click', () => act('close'));
 by('folder').addEventListener('click', () => act('folder'));
 by('new').addEventListener('submit', (event) => { event.preventDefault(); const name = by('name').value; by('name').value = ''; void act('create', name); });
+/** Studio's keys. The space bar plays, and takes off what is on air. */
+const KEYS = { ' ': 'Play', r: 'Play', u: 'Update', n: 'Next', 0: 'Stop' };
 window.addEventListener('keydown', (event) => {
+  const name = KEYS[event.key.toLowerCase()];
+  const typing = event.target.closest?.('input, textarea, select, button, summary, [popover]');
+  if (name && shown && view.project && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {
+    event.preventDefault();
+    return void act('press', shown, event.key === ' ' && frames.get(shown)?.onAir ? 'Stop' : name);
+  }
   if (!(event.ctrlKey || event.metaKey) || /^(INPUT|TEXTAREA)$/.test(event.target.tagName)) return;
   const key = event.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;

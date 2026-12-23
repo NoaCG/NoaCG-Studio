@@ -59,6 +59,8 @@ needs except the agents.
 | `src/explain.mjs` | A permission question in plain words |
 | `src/workbench.mjs` | All of the above for the window: what it shows, and each thing a person can do |
 | `src/style.mjs` | The look and motion that a person chooses beside the message |
+| `src/form.mjs` | An agent's own question to the person, and the answer in its form |
+| `src/trouble.mjs` | What went wrong with an agent, in plain words |
 | `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |
 | `src/stage.mjs` | The previews of a project's graphics |
 | `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
@@ -76,6 +78,12 @@ The agent is told about both with its next message.
   mode and refuses to go on without it.
 - Codex sends a short permission request. What it is about was told when the tool call began.
 - In Codex, a no ends the whole turn.
+- Codex can ask something and go on. An answer that comes after its turn would make its adapter start a
+  turn by itself, outside of undo. So the session answers the form empty at once and sends the person's
+  answer as the next message.
+- "Allow until done" is Creator's own: the agent hears "allow once" each time.
+- The graphic and its fields load again when files change, in any order. `app/frames.mjs` puts the graphic
+  back on air when it was on air before.
 - On Windows, Codex asks before every command, even to read a project file, until its own protection
   is set up. Without a choice by the person, the test turns on the light form for its conversation.
 - What a person's own agent settings allow never reaches this program. The receipt counts such calls.

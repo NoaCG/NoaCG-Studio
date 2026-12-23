@@ -1,4 +1,5 @@
 // The window for the journey in window.mjs. Everything is the real program, except the agent.
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { start } from '../app/start.mjs';
@@ -8,10 +9,11 @@ import { AgentSession } from '../src/session.mjs';
 const root = process.env.CREATOR_TEST;
 start({
   data: path.join(root, 'data'),
+  notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
   bench: {
     documents: path.join(root, 'documents'),
     home: root,
-    agents: [{ id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' }],
+    agents: [{ id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in', asks: 'It asks before every command. Commands run on this computer.' }],
     look: async () => ({ version: '1.2.3', problem: null, help: '' }),
     connect: (options) => AgentSession.start({
       ...options, mcpServers: [],

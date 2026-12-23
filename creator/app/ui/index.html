@@ -7,6 +7,7 @@
 <header>
   <button id="home" class="quiet" title="All projects"><img src="icon.png" alt="All projects" width="24" height="24"></button>
   <h1 id="title">NoaCG Creator</h1>
+  <button id="which" class="quiet" title="Rename or remove this graphic" hidden></button>
   <span class="space"></span>
   <button id="undo" class="quiet"><svg viewBox="0 0 16 16"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7"/></svg>Undo</button>
   <button id="redo" class="quiet"><svg viewBox="0 0 16 16"><path d="m10 3 3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9"/></svg>Redo</button>
@@ -22,19 +23,22 @@
   <section id="chat" aria-label="Chat">
     <div id="talk" aria-live="polite"></div>
     <form id="write">
+      <div id="points" hidden></div>
       <textarea id="message" rows="2" placeholder="Describe a graphic or a change" aria-label="Message"></textarea>
       <div class="row">
-        <select id="agent" aria-label="Agent"></select>
+        <button type="button" id="agent" class="chip" popovertarget="who" title="Agent, model and conversation"></button>
         <button type="button" id="nobody" class="chip">No agent is ready</button>
         <button type="button" id="style" class="chip" popovertarget="styles" aria-label="Look and motion"></button>
-        <button type="button" id="pointed" class="chip" title="Take this part out of the message" hidden></button>
         <span class="space"></span>
         <button type="button" id="stop" hidden>Stop</button>
         <button id="send" class="first" aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button>
       </div>
     </form>
+    <p id="rules"></p>
+    <p id="free" hidden>Commands run without asking until this message is done. <button type="button" id="askagain">Ask again</button></p>
   </section>
   <div id="styles" popover></div>
+  <div id="who" popover></div>
   <section id="canvas" aria-label="Graphics">
     <div id="strip"></div>
     <div id="room">
@@ -42,6 +46,7 @@
       <form id="bar" hidden>
         <input id="text" aria-label="Text">
         <select id="typeface" aria-label="Typeface"></select>
+        <input type="color" id="color" aria-label="Text color" title="Text color">
         <button type="button" id="smaller" aria-label="Smaller text">A−</button>
         <button type="button" id="larger" aria-label="Larger text">A+</button>
       </form>
@@ -50,6 +55,10 @@
     <p id="empty" hidden>Your graphics appear here.</p>
   </section>
 </main>
+<form id="about" popover>
+  <input id="called" aria-label="Name" maxlength="80">
+  <div class="row"><button type="button" id="remove"></button><span class="space"></span><button class="first">Rename</button></div>
+</form>
 <script type="module" src="ui.mjs"></script>
 </body>
 </html>

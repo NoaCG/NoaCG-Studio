@@ -32,13 +32,13 @@ export class Projects {
   }
 
   /** @returns {Promise<{ id: string, name: string, folder: string, opened: string, sessions: Record<string, object>, missing: boolean }[]>} the last opened first */
-  async list() {
+  async list({ removed = false } = {}) {
     const ids = await fs.readdir(this.data).catch((error) => (error.code === 'ENOENT' ? [] : Promise.reject(error)));
     const found = [];
     for (const id of ids) {
       // One that cannot be read must not hide the others. Its folder with graphics is not touched.
       const about = await this.#read(id).catch(() => null);
-      if (about) found.push({ ...about, missing: !await exists(about.folder) });
+      if (about && (removed || !about.removed)) found.push({ ...about, missing: !await exists(about.folder) });
     }
     return found.sort((a, b) => b.opened.localeCompare(a.opened));
   }
@@ -74,7 +74,7 @@ export class Projects {
     return this.update(id, { folder: real });
   }
 
-  /** @param {{ name?: string, folder?: string, sessions?: Record<string, object>, agent?: string, style?: object }} change `sessions` holds each agent's conversation, to go on with it later */
+  /** @param {{ name?: string, folder?: string, sessions?: Record<string, object>, agent?: string, style?: object, removed?: boolean }} change `sessions` holds each agent's conversation, to go on with it later */
   update(id, change) {
     // One after another: two at once would each write back what the other had not changed yet.
     const work = async () => {
@@ -87,12 +87,15 @@ export class Projects {
     return done;
   }
 
+  /** Takes a project off the list. Its folder stays, and its undo comes back when the folder is opened again. */
+  remove(id) { return this.update(id, { removed: true }); }
+
   /** @returns {Promise<{ project: object, history: History }>} */
   async open(id) {
     const { folder, name } = await this.#read(id);
     if (!await exists(folder)) throw new Error(`The folder of "${name}" is not there: ${folder}`);
     const history = await History.open(folder, path.join(this.data, id, 'history'));
-    return { project: await this.update(id, { opened: new Date().toISOString() }), history };
+    return { project: await this.update(id, { opened: new Date().toISOString(), removed: false }), history };
   }
 
   #about(id) { return path.join(this.data, id, 'project.json'); }
@@ -115,9 +118,9 @@ export class Projects {
     if ([home, data, documents].some((place) => holds(folder, place)) || holds(data, folder)) {
       throw new Error('Choose a folder that holds only this project');
     }
-    const others = (await this.list()).filter((one) => one.id !== besides);
+    const others = (await this.list({ removed: true })).filter((one) => one.id !== besides);
     const known = others.find((one) => path.relative(one.folder, folder) === '');
-    const near = !known && others.find((one) => holds(one.folder, folder) || holds(folder, one.folder));
+    const near = !known && others.find((one) => !one.removed && (holds(one.folder, folder) || holds(folder, one.folder)));
     if (near) throw new Error(`This folder and the project "${near.name}" are inside one another`);
     return known;
   }

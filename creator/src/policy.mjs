@@ -51,6 +51,12 @@ export function noacgCall(call) {
   return named && call.kind !== 'execute' && NOACG_VERBS.has(args.command) ? args : null;
 }
 
+/** Whether a command can send work to a NoaCG library. Rather once too often than not. */
+export const savesToLibrary = (command) => /noacg/i.test(command) && /\b(save|pack|login)\b/i.test(command);
+
+/** The command that a call runs, as the agent told it. */
+export const commandOf = ({ command, cmd } = {}) => [command, cmd].flat().filter((part) => typeof part === 'string').join(' ');
+
 const list = (value) => (Array.isArray(value) ? value : []);
 
 /** Every file a call names. */

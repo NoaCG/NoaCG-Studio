@@ -17,6 +17,8 @@ button.quiet:hover:enabled { background: var(--raised); }
 button.first { background: var(--amber); border-color: var(--amber); color: #1a1204; font-weight: 600; }
 button.first:hover:enabled { background: #ffc65c; }
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+option { background: #171a21; color: var(--text); }
+option:checked { background: #5a4620; color: #fff; }
 input, select, textarea { border: 1px solid var(--edge); border-radius: 8px; background: var(--input); padding: 7px 10px; }
 svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .space { flex: 1; }
@@ -32,6 +34,8 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 #new input { flex: 1; font-size: 16px; padding: 10px 14px; }
 #new button { padding: 0 20px; font-size: 14px; }
 #list { list-style: none; padding: 0; width: 100%; }
+#list li { display: flex; align-items: center; }
+#list .about { width: auto; color: var(--dim); }
 #list button { width: 100%; justify-content: flex-start; padding: 12px 14px; border-color: transparent; border-radius: 10px; font-size: 14px; color: var(--text); }
 #list button:hover { background: var(--raised); }
 #list small, #agents small { margin-left: auto; color: var(--dim); font-size: 12.5px; font-weight: 400; }
@@ -53,9 +57,18 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 .question { display: flex; flex-direction: column; gap: 9px; padding: 13px; border: 1px solid var(--line); border-radius: 12px; }
 .question.open { border-color: var(--amber-edge); background: var(--amber-ground); }
 .question strong { color: var(--amber); font-size: 12px; font-weight: 600; }
+.question pre { max-height: 130px; overflow: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--mid); }
+.question .row { flex-wrap: wrap; }
 .question .places { color: var(--mid); font-size: 13px; }
 details summary { color: var(--dim); font-size: 13px; cursor: pointer; }
 details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--mid); }
+.asks { display: flex; flex-direction: column; gap: 6px; }
+.asks button { justify-content: flex-start; text-align: left; white-space: normal; }
+.asks button small { display: block; color: var(--dim); font-weight: 400; }
+.asks [aria-pressed=true] { border-color: var(--amber); color: var(--text); }
+.asks input { width: 100%; }
+.later { opacity: .6; }
+.later button { float: right; margin: -3px -6px 0 8px; padding: 2px 7px; border: 0; }
 .now { color: var(--dim); font-size: 13px; }
 .now::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--amber); animation: now 1.4s ease-in-out infinite; }
 @keyframes now { 50% { opacity: .25; } }
@@ -63,15 +76,24 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #write { margin: 0 16px 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--edge); border-radius: 14px; background: var(--input); }
 #write:focus-within { border-color: var(--dim); }
 #message { border: 0; padding: 0; resize: none; background: none; outline: none; max-height: 200px; field-sizing: content; min-height: 42px; }
-#write select, .chip { border: 0; border-radius: 7px; padding: 4px 8px; background: var(--raised); color: var(--mid); font-size: 12.5px; min-width: 0; }
+.chip { border: 0; border-radius: 7px; padding: 4px 8px; background: var(--raised); color: var(--mid); font-size: 12.5px; min-width: 0; }
 .chip { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; display: block; }
 #style { display: inline-flex; flex: none; }
-#styles { position: fixed; inset: auto; margin: 0; width: 230px; padding: 14px; border: 1px solid var(--edge); border-radius: 12px; background: #171a21; color: var(--text); box-shadow: 0 10px 30px #0009; }
+#styles, #who, #about { position: fixed; inset: auto; margin: 0; width: 230px; padding: 14px; border: 1px solid var(--edge); border-radius: 12px; background: #171a21; color: var(--text); box-shadow: 0 10px 30px #0009; }
 #styles:popover-open { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-#styles fieldset { border: 0; padding: 0; min-width: 0; }
-#styles legend { padding: 0 0 6px; color: var(--dim); font-size: 12.5px; }
-#styles label { display: flex; align-items: center; gap: 7px; padding: 4px 0; font-size: 13px; cursor: pointer; }
-#styles input { accent-color: var(--amber); margin: 0; }
+#who:popover-open, #about:popover-open { display: flex; flex-direction: column; gap: 12px; }
+#who { width: 260px; }
+#who small { margin-left: auto; color: var(--dim); }
+#who button { justify-content: flex-start; }
+#who select, #about input { width: 100%; }
+#points { display: flex; flex-wrap: wrap; gap: 6px; }
+#rules { margin: -6px 16px 14px; color: var(--dim); font-size: 12px; line-height: 1.45; }
+#free { margin: -8px 16px 14px; color: var(--amber); font-size: 12px; }
+#free button { padding: 1px 8px; margin-left: 4px; font-size: 12px; }
+#styles fieldset, #who fieldset { border: 0; padding: 0; min-width: 0; }
+#styles legend, #who legend { padding: 0 0 6px; color: var(--dim); font-size: 12.5px; }
+#styles label, #who label { display: flex; align-items: center; gap: 7px; padding: 4px 0; font-size: 13px; cursor: pointer; }
+#styles input, #who input { accent-color: var(--amber); margin: 0; }
 #send { width: 32px; height: 32px; padding: 0; }
 
 #canvas { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 14px 20px 18px; position: relative; }
@@ -95,6 +117,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #panels .behind { visibility: hidden; }
 #bar { position: absolute; display: flex; gap: 4px; align-items: center; padding: 5px; border: 1px solid var(--edge); border-radius: 10px; background: #171a21; box-shadow: 0 10px 30px #0009; }
 #bar input { width: 170px; }
+#bar input[type=color] { width: 34px; height: 30px; padding: 3px; }
 #bar input, #bar select { padding: 4px 8px; font-size: 13px; }
 #bar select { max-width: 150px; }
 #bar button { border-color: transparent; padding: 4px 9px; }

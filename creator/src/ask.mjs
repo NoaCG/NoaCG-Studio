@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { pathsOf } from './policy.mjs';
 
 /** Shows control characters instead of obeying them, so that a text cannot hide a part of itself. */
-const plain = (text) => JSON.stringify(String(text)).slice(1, -1).replace(/[\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
+export const plain = (text) => JSON.stringify(String(text)).slice(1, -1).replace(/[\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /** Everything the agent told about a call: an agent's own title often leaves out what matters.
  *  @param {number} most how much of its details, for a place that cannot scroll */

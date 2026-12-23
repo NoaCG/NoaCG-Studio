@@ -5,10 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { packagesIn } from './check.mjs';
 import { explain } from './explain.mjs';
+import { answersIn } from './form.mjs';
 import { writeWhole } from './history.mjs';
 import { madeAt } from './pictures.mjs';
 import { noacgCall } from './policy.mjs';
 import { styleNote } from './style.mjs';
+import { plainly } from './trouble.mjs';
 
 /** An agent may wait for an answer over night. Stopping it is a button, not a clock. */
 const LONGEST_TURN = 24 * 60 * 60_000;
@@ -19,6 +21,7 @@ const FIRST = `You work in NoaCG Creator, a window for people who make broadcast
 - Make and check graphics with the "noacg" tool. Its docs, topic "skill", explain how.
 - Change files with your file edit tools, not with shell commands. Every command interrupts the person with a question.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
+- The graphics are kept in this folder. Do not speak of saving them to a library, and do not ask to.
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
 
 const shorten = (text, most = 80) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
@@ -46,6 +49,7 @@ function touched(project) {
   walk(project);
   return files;
 }
+const without = (all, name) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== name));
 const differs = (a, b) => a.size !== b.size || [...b].some(([name, mark]) => a.get(name) !== mark);
 
 /**
@@ -62,13 +66,17 @@ export function looked(log) {
 
 /** The graphics that some changed files belong to. */
 export function graphicsWith(names, graphics) {
-  return graphics.filter((graphic) => names.some((name) => graphic === '.' || name.startsWith(`${graphic}/`)));
+  const of = (name) => graphics.find((graphic) => name.startsWith(`${graphic}/`)) ?? '.';
+  const changed = new Set(names.map(of));
+  return graphics.filter((graphic) => changed.has(graphic));
 }
 
 export class Conversation {
   /** 'idle' | 'starting' | 'working' | 'waiting' | 'checking' */
   state = 'idle';
   stopped = false;
+  /** The person allowed every command until the agent is done with this message. */
+  free = false;
   entries = [];
   #session = null;
   #agent = null;
@@ -88,14 +96,15 @@ export class Conversation {
    * @param {string} options.project the folder
    * @param {import('./history.mjs').History} options.history
    * @param {string} options.file where the conversation is kept, outside the project
-   * @param {(options: object) => Promise<import('./session.mjs').AgentSession>} options.connect starts an agent; gets `{ agent, resume, answer, onEvent }`
+   * @param {(options: object) => Promise<import('./session.mjs').AgentSession>} options.connect starts an agent; gets `{ agent, resume, answer, ask, onEvent }`
    * @param {(folder: string) => Promise<{ ok: boolean, output: string }>} options.validate runs `noacg validate` on one graphic
    * @param {Record<string, { id: string, tree: string }>} options.sessions each agent's own conversation, and the project as that agent last knew it
    * @param {(sessions: object) => Promise<void>} options.remember keeps `sessions`
+   * @param {(agent: string, models: object, fresh: boolean) => void} [options.onModels] hears which models an agent offers; `fresh` when it is at its own default
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onChange = () => {} }) {
-    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, onChange = () => {} }) {
+    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, onChange });
     try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
   }
 
@@ -104,26 +113,59 @@ export class Conversation {
 
   /** Sends one message. Everything that happens until the graphics are checked is one step of undo.
    *  @param {object} about
-   *  @param {{ graphic: string, selector: string, text: string }} [about.selected] what the person points at
+   *  @param {{ graphic: string, selector: string, text: string }[]} [about.points] what the person points at
+   *  @param {string} [about.model] one of the agent's own, when it is known
    *  @param {{ look: string, motion: string }} [about.style] how strong it should look and move
    *  @param {string[]} [about.unchecked] graphics that need the check after this, changed or not */
-  send(agent, text, about = {}) {
+  send(agent, text, about = {}) { return this.#run(() => this.#send(agent, text, about)); }
+
+  /** Starts the agent without a message, to hear which models it offers. */
+  prepare(agent) {
+    return this.#run(async () => {
+      this.#begin();
+      try { await this.#ready(agent); } catch (error) { this.#trouble(agent, error); }
+      this.#set('idle');
+      await this.#save();
+    });
+  }
+
+  /** The agent's next message starts a conversation that knows nothing of this one. */
+  renew(agent) {
+    return this.#run(async () => {
+      await this.#session?.close();
+      this.#session = null;
+      this.sessions = without(this.sessions, agent.id);
+      await this.remember(this.sessions);
+      this.#add({ type: 'fresh', agent: agent.id });
+      await this.#save();
+    });
+  }
+
+  /** The agent is started again before its next message, as after a sign-in. */
+  restart() { this.#agent = null; }
+
+  #run(work) {
     if (this.state !== 'idle') return Promise.reject(new Error('The agent is still working'));
-    this.#running = this.#send(agent, text, about);
+    this.#running = work();
     return this.#running;
   }
 
-  async #send(agent, text, about) {
-    const { selected } = about;
+  #begin() {
     this.#set('starting');
     this.stopped = false;
     this.#halt = Promise.withResolvers();
+  }
+
+  async #send(agent, text, about) {
+    const { points = [] } = about;
+    this.#begin();
     this.#refused = false;
     this.#sent = false;
+    this.free = false;
     try {
       const noticed = await this.history.notice();
       if (noticed) this.#add({ type: 'noticed', ...noticed });
-      this.#add({ type: 'person', text, ...(selected && { selected }) });
+      this.#add({ type: 'person', text, ...(points.length && { points }) });
       await this.#save();
       const before = this.#graphics();
       const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, about));
@@ -131,9 +173,10 @@ export class Conversation {
       const changed = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
       this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step) });
     } catch (error) {
-      this.#trouble(error);
+      this.#trouble(agent, error);
     } finally {
       this.#speaking = null;
+      this.free = false;
       this.#set('idle');
     }
     if (this.#sent) {
@@ -143,16 +186,26 @@ export class Conversation {
     await this.#save();
   }
 
-  /** @param {'allow'|'refuse'} answer for this one time */
+  /** @param {'allow'|'until'|'refuse'|object|null} answer for this one time, or until the message is done; to a question of the agent's own the answers, or null for none */
   answer(id, answer) {
     const question = this.#questions.find(({ entry }) => entry.id === id);
     if (!question) return;
     if (answer === 'refuse') this.#refused = true;
-    question.resolve(answer);
+    if (answer !== 'until') return question.resolve(answer);
+    if (!question.entry.untilDone) return;
+    this.free = true;
+    for (const one of [...this.#questions]) if (one.entry.untilDone) one.resolve('until');
+  }
+
+  /** Commands are asked about again. */
+  askAgain() {
+    this.free = false;
+    this.onChange();
   }
 
   async stop() {
     this.stopped = true;
+    this.free = false;
     this.#halt.resolve(null);
     if (this.state !== 'starting') await this.#session?.cancel();
   }
@@ -167,11 +220,14 @@ export class Conversation {
     await this.#session?.close();
   }
 
-  async #work(agent, text, { selected, style, unchecked = [] }) {
+  async #work(agent, text, { points = [], style, unchecked = [], model }) {
     const start = touched(this.project);
     const session = await this.#ready(agent);
-    const points = selected && `From Creator: the person points at this part of the graphic in the folder "${selected.graphic}": ${selected.selector}${selected.text ? `, which shows ${JSON.stringify(selected.text)}` : ''}.`;
-    const news = [await this.#news(agent), points, styleNote(style)].filter(Boolean).join('\n\n') || null;
+    if (session && !this.stopped && model && model !== session.models?.value) {
+      try { await session.useModel(model); } catch (error) { this.#trouble(agent, error); }
+    }
+    const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}:\n${points.map((one) => `- in the folder "${one.graphic}": ${one.selector}${one.text ? `, which shows ${JSON.stringify(one.text)}` : ''}`).join('\n')}`;
+    const news = [await this.#news(agent), at, styleNote(style)].filter(Boolean).join('\n\n') || null;
     this.#log = [];
     this.#files = start;
     this.#said = 0;
@@ -182,11 +238,17 @@ export class Conversation {
       try {
         ({ end } = await session.prompt(text, LONGEST_TURN, news));
         this.#sent = true;
+        // What it asked without waiting for the answer.
+        for (let late; end === 'end_turn' && !this.stopped && (late = await session.late()) && !this.stopped;) {
+          this.#said = 0;
+          this.#speaking = null;
+          ({ end } = await session.prompt(late, LONGEST_TURN));
+        }
       } catch (error) {
         // An error in place of an answer, such as a used up limit. What was changed before it stays.
         if (!error.sent) throw error;
         this.#sent = true;
-        this.#trouble(error);
+        this.#trouble(agent, error);
         end = 'failed';
       }
     }
@@ -222,11 +284,23 @@ export class Conversation {
       const starting = this.connect({
         agent,
         resume,
-        answer: (request, call) => this.#ask(agent, request, call),
+        answer: async (request, call) => {
+          const about = explain(agent.name, request, call);
+          if (this.free && about.untilDone) {
+            this.#speaking = null;
+            this.#add({ type: 'ran', agent: agent.id, command: about.command, details: about.details });
+            return 'allow';
+          }
+          const answer = await this.#ask(request, { type: 'question', agent: agent.id, ...about });
+          // To the agent it is a yes for this one time, each time. Nothing stays in its own settings.
+          return answer === 'until' ? 'allow' : answer;
+        },
+        ask: (form) => this.#ask(form, { type: 'asked', agent: agent.id, ...form }),
         onEvent: (event) => this.#hear(agent, event),
       });
       const session = await Promise.race([starting, this.#halt.promise]);
       if (!session) void starting.then((late) => late.close(), () => {});
+      else if (session.models) this.onModels(agent.id, session.models, !resume);
       return session;
     };
     const earlier = this.sessions[agent.id]?.id;
@@ -235,7 +309,7 @@ export class Conversation {
     }
     this.#session = this.stopped ? null : await connect(null);
     if (this.#session && earlier) {
-      this.sessions = Object.fromEntries(Object.entries(this.sessions).filter(([id]) => id !== agent.id));
+      this.sessions = without(this.sessions, agent.id);
       this.#add({ type: 'forgot', agent: agent.id });
     }
     return this.#session;
@@ -261,9 +335,12 @@ export class Conversation {
     } else if (event.type === 'tool') {
       this.#speaking = null;
       const at = performance.timeOrigin + performance.now();
-      const now = touched(this.project);
+      // Opening a file or a picture changes nothing. When files differ then, a NoaCG command that runs
+      // beside it is writing them.
+      const reads = event.call.picture || ['read', 'search'].includes(event.call.kind);
+      const now = reads ? this.#files : touched(this.project);
       // A NoaCG command rewrites files too. That is not a change that has to be looked at again.
-      const changed = !noacgCall(event.call) && differs(this.#files, now);
+      const changed = !reads && !noacgCall(event.call) && differs(this.#files, now);
       this.#files = now;
       this.#log.push({ at, changed, picture: Boolean(event.call.picture), made: madeAt(event.call, this.project, at) });
     } else if (event.type === 'request') {
@@ -272,13 +349,14 @@ export class Conversation {
     } else if (event.type === 'state' && ['waiting', 'working'].includes(event.state) && ['waiting', 'working'].includes(this.state)) this.#set(event.state);
   }
 
-  #ask(agent, request, call) {
+  #ask(request, about) {
     this.#speaking = null;
-    const entry = this.#add({ type: 'question', agent: agent.id, ...explain(agent.name, request, call), answer: null });
+    const entry = this.#add({ ...about, answer: null });
     return new Promise((done) => {
       const resolve = (answer) => {
         this.#questions = this.#questions.filter((one) => one.entry !== entry);
-        this.#tell(entry, { answer });
+        // Kept in words: the form behind it means nothing later.
+        this.#tell(entry, { answer: entry.type === 'asked' ? answersIn(request, answer) : answer });
         done(answer);
       };
       this.#questions.push({ entry, request, resolve });
@@ -303,8 +381,11 @@ export class Conversation {
     this.onChange();
   }
 
-  #trouble(error) {
-    this.#add({ type: 'trouble', text: error.message, ...(error.detail && { details: error.detail }) });
+  #trouble(agent, error) {
+    const { kind, text, details } = plainly(agent.name, error);
+    // Its next message starts the program again, which then knows the new sign-in.
+    if (kind === 'sign-in') this.restart();
+    this.#add({ type: 'trouble', agent: agent.id, text, ...(kind && { kind }), ...(details && { details }) });
   }
 
   #save() { return writeWhole(this.file, JSON.stringify(this.entries)); }

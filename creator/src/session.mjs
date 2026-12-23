@@ -3,6 +3,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import * as acp from '@agentclientprotocol/sdk';
+import { answersIn, contentOf, readForm } from './form.mjs';
 import { gotPicture } from './pictures.mjs';
 import { decide } from './policy.mjs';
 
@@ -21,6 +22,14 @@ export function within(promise, ms, what) {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
+/** The list of models among an agent's settings. Some agents put them in groups. */
+function modelsIn(options) {
+  const one = options?.find(({ category, id, type }) => type === 'select' && (category === 'model' || id === 'model'));
+  if (!one) return null;
+  const choices = one.options.flatMap((entry) => entry.options ?? [entry]).map(({ value, name }) => ({ value, name }));
+  return choices.length ? { id: one.id, value: one.currentValue, choices } : null;
+}
+
 export class AgentSession {
   /** 'starting' | 'ready' | 'working' | 'waiting' | 'closed' | 'lost' */
   state = 'starting';
@@ -31,6 +40,8 @@ export class AgentSession {
   agentVersion = null;
   text = '';
   requests = [];
+  /** The agent's own models: `{ id, value, choices: [{ value, name }] }`, or null when it offers none. */
+  models = null;
   /** How many finished tool calls of each kind came without a question. */
   unasked = {};
   #child;
@@ -38,6 +49,7 @@ export class AgentSession {
   #calls = new Map();
   #waiting = new Set();
   #lost;
+  #late = [];
   #stderr = '';
   #replaying = false;
   #inTurn = false;
@@ -50,6 +62,7 @@ export class AgentSession {
    * @param {object[]} options.mcpServers
    * @param {string|null} options.resume an earlier session id
    * @param {(request: object, call: object) => Promise<'allow'|'refuse'>} options.answer the person's answer
+   * @param {(form: object) => Promise<object|null>} [options.ask] the person's answers to a question of the agent's own, null for none. Without it the agent is told that there is nobody to ask
    * @param {string[]} options.signIns the kinds of sign-in that may be used
    * @param {(event: object) => void} options.onEvent
    */
@@ -65,8 +78,8 @@ export class AgentSession {
     return session;
   }
 
-  constructor({ agent, project, answer, signIns = ['account'], stopLimit = STOP_LIMIT, onEvent = () => {} }) {
-    Object.assign(this, { agent, project, answer, signIns, stopLimit, onEvent });
+  constructor({ agent, project, answer, ask = null, signIns = ['account'], stopLimit = STOP_LIMIT, onEvent = () => {} }) {
+    Object.assign(this, { agent, project, answer, ask, signIns, stopLimit, onEvent });
   }
 
   async #open({ start, env, mcpServers, resume = null }) {
@@ -97,14 +110,13 @@ export class AgentSession {
       .onNotification(acp.methods.client.session.update, ({ params }) => this.#update(params))
       .onNotification(AUTH_UPDATE, (params) => params, ({ params }) => { this.signIn = params?.authStatus?.kind ?? this.signIn; })
       .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) => this.#permission(params, signal))
-      // A question with a form. This program has no form to show, so the agent chooses itself.
-      .onRequest(acp.methods.client.elicitation.create, () => ({ action: 'decline' }))
+      .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) => this.#question(params, signal))
       .connect(this.#listenFirst(acp.ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout))));
     this.#agent = connection.agent;
 
     const hello = await this.#ask(acp.methods.agent.initialize, {
       protocolVersion: acp.PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(this.ask && { elicitation: { form: {} } }) },
       clientInfo: { name: 'noacg-creator', version: '0.1.0' },
     });
     this.agentVersion = hello.agentInfo?.version ?? null;
@@ -118,6 +130,7 @@ export class AgentSession {
       : await this.#ask(acp.methods.agent.session.new, where);
     this.#replaying = false;
     this.sessionId = resume ?? opened.sessionId;
+    this.models = modelsIn(opened?.configOptions);
     await this.#useMode(opened?.modes, Boolean(resume));
     // The report of the sign-in comes a moment after the start.
     for (let waited = 0; this.agent.adapter && this.signIn === null && waited < 15_000; waited += 250) await Promise.race([later(250), this.#lost]);
@@ -187,6 +200,8 @@ export class AgentSession {
       this.onEvent({ type: 'text' });
     } else if (update.sessionUpdate === 'current_mode_update') {
       this.mode = update.currentModeId;
+    } else if (update.sessionUpdate === 'config_option_update') {
+      this.models = modelsIn(update.configOptions) ?? this.models;
     } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
       const call = this.#know(update);
       const done = call.status === 'completed' || call.status === 'failed';
@@ -212,15 +227,7 @@ export class AgentSession {
     if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
     this.requests.push(request);
     if (!rule.allow) {
-      this.#set('waiting');
-      let end;
-      const ended = new Promise((resolve) => { end = () => resolve('none'); });
-      this.#waiting.add(end);
-      // The agent can take its question back.
-      signal?.addEventListener('abort', end, { once: true });
-      request.answer = await Promise.race([this.answer(request, call), ended]);
-      this.#waiting.delete(end);
-      if (this.state === 'waiting' && this.#waiting.size === 0) this.#set(this.#inTurn ? 'working' : 'ready');
+      request.answer = await this.#wait(this.answer(request, call), signal);
     }
     this.onEvent({ type: 'request', request });
     // Only ever this one time: an "always" answer would outlive the question.
@@ -228,6 +235,54 @@ export class AgentSession {
     const option = options.find((one) => one.kind === kind);
     if (!option && request.answer === 'allow') request.answer = 'none (the agent offered no yes for this one time)';
     return { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } };
+  }
+
+  /** Waits for the person: 'none' when the question ended without an answer. */
+  async #wait(answer, signal) {
+    this.#set('waiting');
+    let end;
+    const ended = new Promise((resolve) => { end = () => resolve('none'); });
+    this.#waiting.add(end);
+    // The agent can take its question back.
+    signal?.addEventListener('abort', end, { once: true });
+    const got = await Promise.race([answer, ended]);
+    this.#waiting.delete(end);
+    if (this.state === 'waiting' && this.#waiting.size === 0) this.#set(this.#inTurn ? 'working' : 'ready');
+    return got;
+  }
+
+  /** A question of the agent's own. */
+  async #question({ mode, message, requestedSchema, _meta }, signal) {
+    const form = this.ask && mode === 'form' ? readForm(message, requestedSchema) : null;
+    if (!form) return { action: 'decline' };
+    const asked = this.#wait(this.ask(form), signal).then((answers) => {
+      this.onEvent({ type: 'request', request: form });
+      return answers;
+    });
+    // Codex can go on working and even end its turn before the answer. It would then start a turn by
+    // itself, so the answer goes to it as the next message instead (`late`).
+    if (_meta?.codex?.delivery === 'async') {
+      this.#late.push(asked.then((answers) => ({ form, answers })));
+      return { action: 'accept', content: {} };
+    }
+    const answers = await asked;
+    if (answers === 'none') return { action: 'cancel' };
+    return answers ? { action: 'accept', content: contentOf(form, answers) } : { action: 'decline' };
+  }
+
+  /** Waits for the answers that the agent did not wait for.
+   *  @returns {Promise<string|null>} them as a message, or null when there are none */
+  async late() {
+    const all = await Promise.all(this.#late.splice(0));
+    const said = all.filter(({ answers }) => answers && answers !== 'none').flatMap(({ form, answers }) => answersIn(form, answers));
+    return said.length ? said.map(({ question, answer }) => `> ${question}\n\n${answer}`).join('\n\n') : null;
+  }
+
+  /** @param {string} value one of `models.choices` */
+  async useModel(value) {
+    if (!this.models?.choices.some((one) => one.value === value)) throw new Error(`${this.agent.name} does not offer this model any more. It goes on with "${this.models?.value ?? 'its own'}".`);
+    const { configOptions } = await this.#ask(acp.methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId: this.models.id, value });
+    this.models = modelsIn(configOptions) ?? { ...this.models, value };
   }
 
   /** The adapters always report the kind of sign-in. An agent without one cannot, and is only named. */
