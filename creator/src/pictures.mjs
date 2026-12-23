@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { noacgCall, pathsOf } from './policy.mjs';
+import { makesPicture, noacgCall, pathsOf } from './policy.mjs';
 
 const IMAGE_FILE = /\.(png|jpe?g|webp|gif)$/i;
 const IMAGE_TYPE = /^image\//i;
@@ -42,7 +42,8 @@ export function openedPicture(call) {
  *  `call_mcp_tool` returns never counts. Its model sees a picture only when it opens the file, and
  *  that result describes the picture without holding it. */
 export function gotPicture(call) {
-  if (call.name === 'call_mcp_tool') return false;
+  // A picture it made with an image model shows that picture, not the graphic.
+  if (call.name === 'call_mcp_tool' || makesPicture(call)) return false;
   // A failed noacg validate still shows its pictures. A failed read shows nothing.
   if (call.kind === 'read' && call.status !== 'completed') return false;
   if (find(results(call), holdsImage)) return true;

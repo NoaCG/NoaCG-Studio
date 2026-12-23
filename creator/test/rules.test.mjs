@@ -40,6 +40,8 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     antigravity({ command: 'docs', topic: 'skill' }),
     antigravity({ command: 'validate', path: path.join(project, 'x'), screenshots: true }),
     { kind: 'other', name: 'noacg__noacg', rawInput: { command: 'inspect', path: 'x' } },
+    { kind: 'other', title: 'Image generation', rawInput: { id: 'ig_1' } },
+    { kind: 'other', name: 'generate_image', rawInput: { Prompt: 'a stage', ImageName: 'stage', ImagePaths: [path.join(project, 'logo.png')] } },
   ];
   const asked = [
     edit(path.join(elsewhere, 'a.html')),
@@ -65,6 +67,9 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     antigravity(undefined),
     { ...antigravity({ command: 'docs' }, 'other'), rawInput: { ServerName: 'other', ToolName: 'x', server: 'noacg', tool: 'noacg', arguments: { command: 'docs' } } },
     { rawInput: { server: 'other', tool: 'noacg', arguments: { command: 'docs' } } },
+    { kind: 'other', name: 'generate_image', rawInput: { Prompt: 'x', ImagePaths: [path.join(elsewhere, 'a.png')] } },
+    { kind: 'other', title: 'Image generation', _meta: { claudeCode: { toolName: 'mcp__other__paint' } }, rawInput: {} },
+    { kind: 'other', title: 'Image generation', rawInput: { server: 'other', tool: 'paint' } },
     { _meta: { claudeCode: { toolName: 'mcp__other__noacg' } }, title: 'noacg: noacg', rawInput: { command: 'docs' } },
   ];
   for (const call of allowed) assert.equal(decide(call, project).allow, true, JSON.stringify(call));
@@ -148,6 +153,8 @@ test('only a picture that reached the agent counts', () => {
     { ...antigravity({ command: 'screenshot' }), status: 'completed', rawOutput: { content: [marker, image] } },
     // Codex reports its own tool for looking at a picture when it starts, and never how it ended.
     { kind: 'read', name: 'view_image', status: 'completed', rawInput: { path: '/x/a.png' }, content: [{ type: 'content', content: { type: 'resource_link', name: '/x/a.png', uri: '/x/a.png' } }] },
+    // A picture made with the agent's own image model is not a look at the graphic.
+    { kind: 'other', title: 'Image generation', status: 'completed', content: [{ type: 'content', content: { ...image, uri: '/x/stage.png' } }], rawOutput: { status: 'completed', savedPath: '/x/stage.png', result: 'AA==' } },
     read({ status: 'failed', rawOutput: image }),
     read({ status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg' } }] }),
     read({ status: 'in_progress', rawOutput: { mime_type: 'image/jpeg', uri: 'x' } }),
