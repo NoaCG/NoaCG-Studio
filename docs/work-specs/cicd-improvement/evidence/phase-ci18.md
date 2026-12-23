@@ -313,7 +313,8 @@ How runs become cost and slowdown points:
   read, and whose tier jobs are not a selected, affected or subset run. Points are compared only
   within one workload (the workflow plus that tier's job names).
 - E14. The durations table is stale when its recorded date is missing or more than 8 days old. An
-  open refresh pull request is pending and never makes it fresh.
+  open refresh pull request is pending and never makes it fresh. A change that moves the recorded
+  date later without a newer recording run is refused.
 
 What each state lets the controls do. A change that adds nothing is never refused by evidence.
 
@@ -353,8 +354,8 @@ from those can tie a renewal to what it renews; the tier is the one scope a chan
 - X3. The first exception ever recorded in a tier needs no receipt. Every later exception in that
   tier (a renewal, a replacement or a new one, whatever its id, name, file or covers) needs a
   measured repayment receipt: a positive repayment, at least one run id, every run id numeric,
-  measured on or after the latest earlier exception's from-date in that tier and on or before its
-  own from-date. Without one it is invalid. This never lapses,
+  measured on or after the latest earlier exception's from-date in that tier and on or before both its
+  own from-date and the day it is judged. Without one it is invalid. This never lapses,
   and every earlier entry counts whatever its state today: a change cannot add an invalid entry, so
   one that reads invalid now was valid when it landed.
 - X4. At most one exception is active per tier: a later exception that starts on or before an
