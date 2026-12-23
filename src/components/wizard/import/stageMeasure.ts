@@ -822,9 +822,9 @@ interface FitParts {
   mirrorInsetY: number;
 }
 
-function fitParts(stage: HTMLElement, textId: string, boxId: string, said?: SaidAlign, setBox = false): FitParts | null {
+function fitParts(stage: HTMLElement, textId: string, holder: string | Element, said?: SaidAlign, setBox = false): FitParts | null {
   const textEl = markerEl(stage, textId) as SVGGraphicsElement | null;
-  const boxEl = markerEl(stage, boxId) as SVGGraphicsElement | null;
+  const boxEl = (typeof holder === 'string' ? markerEl(stage, holder) : holder) as SVGGraphicsElement | null;
   if (!textEl?.getBBox || !textEl.getScreenCTM || !boxEl?.getBBox || !boxEl.getScreenCTM) return null;
   const toText = textEl.getScreenCTM();
   const fromBox = boxEl.getScreenCTM();
@@ -932,16 +932,32 @@ interface RoomOptions {
   setBoxes?: Set<string>;
 }
 
-/** Every line's room, those in `pairs` in their box and the `bare` ones in none. */
-function measureRooms(stage: HTMLElement, pairs: [string, string][], boundIds: string[], opts: RoomOptions, bare: SVGGraphicsElement[] = []) {
+/** Every line's room, those in `pairs` in their box and the `bareIds` ones outside any the step
+ *  offers. The runtime measures in a circle or an ellipse too, which the step names no box for, so
+ *  a line one holds outright is measured there and only the rest are bare. */
+function measureRooms(stage: HTMLElement, pairs: [string, string][], boundIds: string[], opts: RoomOptions, bareIds: string[] = []) {
   const parts = new Map<string, FitParts>();
   for (const [lineId, boxId] of pairs) {
     const p = fitParts(stage, lineId, boxId, opts.said?.[lineId], opts.setBoxes?.has(lineId) ?? false);
     if (p) parts.set(lineId, p);
   }
-  const bound = boundIds.map((id) => markerEl(stage, id)).filter((el): el is Element => !!el);
+  const bare: SVGGraphicsElement[] = [];
+  const rounds = bareIds.length ? [...stage.querySelectorAll('svg ellipse, svg circle')].filter((o) => !opts.skip?.(o)) : [];
+  for (const id of bareIds) {
+    const el = markerEl(stage, id);
+    if (!el || !isFitLine(el)) continue;
+    const round = panelOf(el, rounds, 0);
+    const p = round && fitParts(stage, id, round, opts.said?.[id]);
+    if (p && !p.line.align.loose) parts.set(id, p);
+    else bare.push(el);
+  }
+  // Curved text is no line of the runtime's (`svgFitNodes`), so it bounds others only as artwork.
+  const bound = boundIds.map((id) => markerEl(stage, id)).filter((el): el is Element => !!el && el.tagName !== 'textPath');
   return { parts, rooms: roomsOf(stage, [...parts.values()].map((p) => p.line), bound, opts.skip, bare) };
 }
+
+/** A drawn line the runtime fits (`svgFitNodes`): a `<text>` or `<tspan>`, never curved text. */
+const isFitLine = (el: Element): el is SVGTextContentElement => /^(text|tspan)$/.test(el.tagName);
 
 /**
  * THE ROOM ROUND EACH LINE, AND HOW IT WAS ALIGNED, for every line and the box it is measured in.
@@ -990,8 +1006,8 @@ export function boxFitsOf(
   return out;
 }
 
-/** THE ROOM OF EACH LINE NO BOX HOLDS (`stageRoom.bareRoom`), beside the boxed ones in `pairs`,
- *  whose blocks bound it too. Curved text is left out: the fitter never wraps it. */
+/** THE ROOM OF EACH LINE THE STEP FINDS NO BOX FOR (`stageRoom.bareRoom`), beside the boxed ones in
+ *  `pairs`, whose blocks bound it too. */
 export function bareFitsOf(
   stage: HTMLElement,
   lineIds: string[],
@@ -999,16 +1015,15 @@ export function bareFitsOf(
   boundIds: string[],
   opts: RoomOptions = {},
 ): Record<string, LineFit> {
-  const lines = lineIds.flatMap((id) => {
-    const el = markerEl(stage, id);
-    return el instanceof SVGTextContentElement && !el.querySelector('textPath') ? [[id, el] as const] : [];
-  });
-  if (!lines.length) return {};
-  const { rooms } = measureRooms(stage, pairs, boundIds, opts, lines.map(([, el]) => el));
-  return Object.fromEntries(lines.flatMap(([id, el]) => {
-    const room = rooms.get(el);
-    return room ? [[id, { type: parseFloat(getComputedStyle(el).fontSize) || el.getBBox().height, room }]] : [];
-  }));
+  if (!lineIds.length) return {};
+  const { rooms } = measureRooms(stage, pairs, boundIds, opts, lineIds);
+  const out: Record<string, LineFit> = {};
+  for (const id of lineIds) {
+    const el = markerEl(stage, id) as SVGGraphicsElement | null;
+    const room = el && rooms.get(el);
+    if (room) out[id] = { type: parseFloat(getComputedStyle(el).fontSize) || el.getBBox().height, room };
+  }
+  return out;
 }
 
 /**

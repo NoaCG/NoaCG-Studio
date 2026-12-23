@@ -557,7 +557,7 @@ function drawnExtent(painted: Drawn, el: SVGGraphicsElement, frame: Rect, toText
   const out = { left, right, top, bottom };
   const backdrop = frame.width * frame.height * SVG_BACKPLATE_SHARE;
   for (const { o, r: screen } of painted) {
-    if (o === el || (backdrop > 0 && screen.width * screen.height >= backdrop)) continue;
+    if (o === el || (toText && (o.contains(el) || el.contains(o))) || (backdrop > 0 && screen.width * screen.height >= backdrop)) continue;
     const from = toText && (o as SVGGraphicsElement).getScreenCTM?.();
     const r = !toText ? screen : from ? boxOf(transformedBox((o as SVGGraphicsElement).getBBox(), toText.inverse().multiply(from))) : null;
     if (!r) continue;
@@ -585,7 +585,7 @@ function anchorWord(el: Element): RoomAlign['h'] {
 function bareBound(drawn: Drawn, el: SVGGraphicsElement, line: Rect, ext: Rect, dir: 1 | -1, toText: DOMMatrix | null, bound: Element[]) {
   const { edge, near } = neighbour(drawn, el, ext, dir, false, toText);
   const penned = dir > 0 ? edge < ext.right - 0.5 : edge > ext.left + 0.5;
-  const other = near && bound.find((n) => n.contains(near) || near.contains(n));
+  const other = near && bound.find((n) => isText(n) && (n.contains(near) || near.contains(n)));
   if (!other || other === el || anchorWord(other) === (dir > 0 ? 'start' : 'end')) return { edge, penned };
   if (toText) {
     const m = (other as SVGGraphicsElement).getScreenCTM?.();

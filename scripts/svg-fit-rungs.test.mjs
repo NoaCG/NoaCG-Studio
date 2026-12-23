@@ -159,6 +159,10 @@ const BARE = [
   board('a bare line over a boxed line that fills its box', '<text x="700" y="300" font-size="48">Headline</text><rect x="100" y="500" width="1400" height="120" fill="#123"/><text x="130" y="580" font-size="48">Name</text>'),
   board('lines reading up the screen', '<text transform="matrix(0 -1 1 0 300 900)" font-size="48">First name</text><text transform="matrix(0 -1 1 0 500 300)" font-size="36" text-anchor="end">17</text><rect x="800" y="100" width="60" height="800" fill="#123"/>'),
   board('a line reading up a picture', '<image x="100" y="100" width="300" height="800" href="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="/><text transform="matrix(0 -1 1 0 180 850)" font-size="40">Results</text>'),
+  board('a line beside curved text', '<path id="arc" d="M700,300 L1500,300" fill="none"/><text x="130" y="300" font-size="48">Team name</text><text font-size="48" text-anchor="middle"><textPath href="#arc" startOffset="30%">CHAMPIONS</textPath></text><rect x="640" y="420" width="40" height="20" fill="#c22"/><rect x="1500" y="900" width="300" height="80" fill="#123"/>'),
+  board('three parts of one line reading up the screen', '<text transform="matrix(0 -1 1 0 300 1000)" font-size="40"><tspan x="0" y="0">First</tspan><tspan x="400" y="0">Second</tspan><tspan x="0" y="200">Third</tspan></text>'),
+  board('a line in a circle', '<circle cx="600" cy="500" r="200" fill="#123"/><text x="600" y="515" font-size="48" text-anchor="middle">Team name</text><rect x="1500" y="900" width="300" height="80" fill="#c22"/>'),
+  board('a line hanging off an ellipse', '<ellipse cx="600" cy="500" rx="300" ry="60" fill="#123"/><text x="320" y="515" font-size="60">Team name that runs off</text><rect x="1500" y="900" width="300" height="80" fill="#c22"/>'),
   board('tilted lines', '<g transform="rotate(-5 700 500)"><text x="330" y="470" font-size="44">Name</text><text x="1170" y="590" font-size="44" text-anchor="end">Role</text></g><rect x="100" y="900" width="1400" height="80" fill="#123"/>'),
 ];
 
@@ -446,9 +450,9 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames, declare = null,
       stepLaw: null,
     };
   }
-  // The room of each line neither side finds a box for, as the step reads it and as it airs.
+  // The room of each line the step finds no box for, as the step reads it and as it airs.
   const candidateOf = Object.fromEntries(lineOf.map((l) => [l.id, l.candidateId]));
-  const bareIds = Object.keys(runtimeSide).filter((id) => runtimeSide[id].measured && runtimeSide[id].boxIndex < 0 && stepSide[id]?.boxIndex === -1);
+  const bareIds = Object.keys(runtimeSide).filter((id) => runtimeSide[id].measured && stepSide[id]?.boxIndex === -1);
   const stepBare = S.bareFitsOf(stage, bareIds.map((id) => candidateOf[id]), Object.entries(grouped), boundIds, { said });
   const bareRooms = bareIds.map((id) => {
     const { width, height } = w.svgFitRoom[id];
@@ -1090,7 +1094,7 @@ test('the mirror gate covers every bound line', () => {
   assert.deepEqual(uncovered, [], 'a bound line the step never measured');
 });
 
-test('on a line no shape holds, the step reads the room the runtime airs', () => {
+test('on a line the step finds no box for, it reads the room the runtime airs', () => {
   const bare = Object.entries({ ...raws, ...jevRaws, ...sampleRaws, ...bareRaws })
     .flatMap(([name, raw]) => (raw.bareRooms ?? []).map((b) => ({ ...b, name })));
   measured(bare.length, 'lines with no box');

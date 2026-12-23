@@ -77,6 +77,8 @@ const CASES = {
     <text id="Score" x="1020" y="845" font-size="36" text-anchor="end">17</text>`),
   pictureName: svg(`<image id="Board" x="100" y="700" width="1000" height="300" href="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="/>
     <text id="Name" x="130" y="766" font-size="48">Team name</text>`),
+  inCircle: svg(`<circle cx="600" cy="500" r="200" fill="#123"/><rect x="1500" y="900" width="300" height="80" fill="#c22"/>
+    <text id="Name" x="600" y="515" font-size="48" text-anchor="middle">Team name</text>`),
   loneCaption: svg('<text id="Caption" x="130" y="766" font-size="48">Team name</text>'),
   curved: svg(`<defs><path id="arc" d="M200,600 Q960,300 1720,600"/></defs>
     <rect id="Board" x="100" y="300" width="1720" height="500" fill="#123"/>
@@ -170,6 +172,7 @@ test('wrap: a score below the run a name can fill leaves no room for a second li
     assert.equal(answers[name].wraps.Name, false, name);
   }
   assert.equal(answers.pictureName.wraps.Name, true);
+  assert.equal(answers.inCircle.wraps.Name, true);
   assert.equal(answers.loneCaption.wraps.Caption, false);
 });
 
