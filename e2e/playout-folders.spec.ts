@@ -40,7 +40,7 @@ import { bootstrapGraphic } from './_create';
 import { settleDurableWrites } from './_durable';
 import { armFirstPaint, firstPaintMs } from './_dock';
 import { evaluateInPage } from './_evaluate';
-import { fakeBridge, seedSettings } from './_fakeBridge';
+import { fakeBridge, fakeVmix, seedSettings } from './_fakeBridge';
 import { holdKeyRepeats, parkFocusOffControls } from './_keys';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 
@@ -1739,6 +1739,48 @@ test('Play through from a clip in it plays from there to the end, and the clip p
   const action = fake.actions[0] as { verb: string; entries: { item: { name: string } }[] };
   expect(action.verb).toBe('sequence');
   expect(action.entries.map((e) => e.item.name)).toEqual(['BRAVO', 'CHARLIE']);
+});
+
+test('Play through on vMix: the folder plays on its clips\' player, starts over, and All out still reaches a clip whose cue is gone', async ({ page }, info) => {
+  const folderPath = 'C:/Videos';
+  const files = ['ALPHA.mp4', 'BRAVO.mp4', 'CHARLIE.mp4'];
+  const vmix = fakeVmix(8, { folder: folderPath, timed: true, sequences: true, files: { [folderPath]: { '': files.map((name) => ({ name, kind: 'movie', frames: 250, fps: 25 })) } } });
+  const media = vmix.media!;
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { vmix });
+  fake.features = ['state', 'playback', 'sequence', 'sequence-loop'];
+  const showId = await production(page, files.map((name) => ({ name, adapter: 'vmix', channel: undefined, layer: 0, mediaKind: 'movie', frames: 250, fps: 25 })),
+    { folders: [{ labels: files, mode: 'through', end: 'loop' }] });
+  await expect(folder(page, 'Folder 1').getByTestId('folder-slot')).toHaveText('NoaCG Clips');
+  await folder(page, 'Folder 1').getByTestId('select-folder').click();
+  await expect(page.getByTestId('folder-slot-summary')).toHaveText('NoaCG Clips, the vMix player of its clips');
+  await expect(page.getByTestId('folder-channel')).toHaveCount(0);
+
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'ALPHA')).toContainText('ON AIR');
+  await expect(folder(page, 'Folder 1').getByTestId('folder-air')).toHaveText('ON AIR');
+  expect(media.actions).toHaveLength(1);
+  expect(media.actions[0].action).toMatchObject({ verb: 'sequence', loop: true, slot: { adapter: 'vmix', player: 'clips' }, entries: files.map((name) => ({ item: { name } })) });
+  await page.screenshot({ path: info.outputPath('vmix-folder.png') });
+  for (const next of ['BRAVO', 'CHARLIE', 'ALPHA']) {
+    vmix.playNext('clips');
+    await expect(cue(page, next)).toContainText('ON AIR');
+  }
+
+  // BRAVO leaves the rundown while the run goes on, and the page opens again on it.
+  await evaluateInPage(page, async (id: string) => {
+    const { loadShows, removeShowCue } = await __noacgImport('/src/model/shows.ts');
+    removeShowCue(id, loadShows().find((s) => s.id === id)!.cues!.find((c) => c.label.startsWith('BRAVO'))!.id);
+  }, showId);
+  await settleDurableWrites(page);
+  vmix.playNext('clips');
+  await page.reload();
+  await expect(page.getByTestId('playout-on-air')).toContainText('BRAVO.mp4 (NoaCG Clips)');
+  await expect(folder(page, 'Folder 1').getByTestId('folder-air')).toHaveCount(0);
+  await page.getByTestId('all-out').click();
+  await expect.poll(() => media.actions.length).toBe(2);
+  expect(media.actions[1].action).toMatchObject({ verb: 'out-player-held', slot: { adapter: 'vmix', player: 'clips' }, expectedPlayerInstance: expect.any(String) });
+  await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
 });
 
 test('Loop the folder is offered only by a Bridge that can loop a sequence, and its Take starts it over after the last clip', async ({ page }) => {

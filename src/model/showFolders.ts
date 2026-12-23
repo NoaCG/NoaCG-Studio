@@ -173,16 +173,41 @@ export function settleFolders<T extends FolderMember, F extends Pick<ShowFolder,
  * after another on one slot, so only a clip or an audio file joins. A graphic is taken by the
  * operator, a server template has no end, and a still never ends. A clip whose kind the server's list
  * has not given yet may join; the folder's Take waits for its kind (control/serverPlayout.ts).
+ * `others` are the folder's cues in order: the first that plays through decides where the folder plays,
+ * and a clip that plays elsewhere - on the other server, or on the other vMix player - is refused.
  */
 export function throughRefusal(
   cue: Pick<ShowCue, 'label' | 'source' | 'sourceId'>,
-  items: readonly Pick<PlayoutItem, 'id' | 'adapter' | 'kind' | 'mediaKind'>[],
+  items: readonly ThroughItem[],
+  others: readonly Pick<ShowCue, 'source' | 'sourceId' | 'control'>[] = [],
 ): string | null {
-  if (isServerCue(cue) && items.some(item => item.id === cue.sourceId && item.adapter === 'vmix')) {
-    return `${cue.label} plays on vMix. Choose One by one or All together for this folder.`;
-  }
   const what = throughMisfit(cue, items);
-  return what ? `${cue.label} is ${what}, and a folder that plays through plays clips and audio files only.` : null;
+  if (what) return `${cue.label} is ${what}, and a folder that plays through plays clips and audio files only.`;
+  const own = playsOn(items.find((i) => i.id === cue.sourceId));
+  const folder = throughPlayer(others, items);
+  return folder === undefined || own === folder
+    ? null
+    : `${cue.label} plays on ${PLACE_WORDS[own ?? 'server']}, and this folder plays on ${PLACE_WORDS[folder ?? 'server']}. A folder that plays through keeps to one of them.`;
+}
+
+/** What the Play-through rules read of an item. */
+type ThroughItem = Pick<PlayoutItem, 'id' | 'adapter' | 'kind' | 'mediaKind'>;
+
+const PLACE_WORDS = { clips: 'the vMix player NoaCG Clips', audio: 'the vMix player NoaCG Audio', server: 'CasparCG' } as const;
+
+/** The vMix player a clip plays on, by its kind (control/playoutLink.ts `itemSlot`), or null: it plays
+ *  on a slot of CasparCG. */
+const playsOn = (item: ThroughItem | undefined): 'clips' | 'audio' | null =>
+  item?.adapter === 'vmix' ? (item.mediaKind === 'audio' ? 'audio' : 'clips') : null;
+
+/** The vMix player a Play-through folder of these cues plays on, by the first that plays through; null
+ *  when that one plays on CasparCG, and undefined when none plays through. */
+export function throughPlayer(
+  members: readonly Pick<ShowCue, 'source' | 'sourceId' | 'control'>[],
+  items: readonly ThroughItem[],
+): 'clips' | 'audio' | null | undefined {
+  const first = members.find((c) => !throughMisfit(c, items));
+  return first ? playsOn(items.find((i) => i.id === first.sourceId)) : undefined;
 }
 
 /** What a cue is that keeps it out of a Play-through folder, in words (`a graphic`), or null. */
@@ -495,7 +520,7 @@ export function orderEmptyFolder<F extends Pick<ShowFolder, 'id' | 'empty'>>(
  * Play-through folder's door, naming it. A cue already in that folder may move within it or leave.
  */
 export function placeRefusal(
-  record: { cues?: readonly ShowCue[]; folders?: readonly ShowFolder[]; playoutItems?: readonly Pick<PlayoutItem, 'id' | 'kind' | 'mediaKind'>[] },
+  record: { cues?: readonly ShowCue[]; folders?: readonly ShowFolder[]; playoutItems?: readonly ThroughItem[] },
   what: Movable,
   place: Place,
 ): string | null {
@@ -532,16 +557,17 @@ export function placeRefusal(
 /** Why these cues cannot join `joining`, naming the first, or null: only a Play-through folder
  *  refuses, and only a cue not already in it. What a drop, a move and a paste all ask. */
 export function joinRefusal(
-  record: { folders?: readonly ShowFolder[]; playoutItems?: readonly Pick<PlayoutItem, 'id' | 'kind' | 'mediaKind'>[] },
+  record: { cues?: readonly ShowCue[]; folders?: readonly ShowFolder[]; playoutItems?: readonly ThroughItem[] },
   cues: readonly ShowCue[],
   joining: string | undefined,
   live?: ReadonlySet<string>,
 ): string | null {
   const folder = joining ? record.folders?.find((f) => f.id === joining) : undefined;
   if (!folder || folderMode(folder) !== 'through') return null;
+  const joined = [...(record.cues ?? []).filter((c) => c.folderId === joining), ...cues];
   for (const cue of cues) {
     if ((live ? folderIdOf(cue, live) : cue.folderId) === joining) continue;
-    const why = throughRefusal(cue, record.playoutItems ?? []);
+    const why = throughRefusal(cue, record.playoutItems ?? [], joined);
     if (why) return why;
   }
   return null;

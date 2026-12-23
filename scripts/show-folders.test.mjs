@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const folders = await import('../src/model/showFolders.ts');
-const { appendCue, folderMode, foldersContiguous, foldSelection, gatherFolders, insertAfter, landBlock, leaveFolders, liveFolderIds, nextFolderName, placeInOrder, placeRefusal, pruneFolders, settleFolders, stepInOrder, throughRefusal, unfold } = folders;
+const { appendCue, folderMode, foldersContiguous, foldSelection, gatherFolders, insertAfter, landBlock, leaveFolders, liveFolderIds, nextFolderName, placeInOrder, placeRefusal, pruneFolders, settleFolders, stepInOrder, throughPlayer, throughRefusal, unfold } = folders;
 
 const cue = (id, folderId) => ({ id, sourceId: 'g', label: id, values: {}, ...(folderId ? { folderId } : {}) });
 /** `A B(F) C(F) D` -> cues: a letter per cue, its folder in brackets. */
@@ -117,6 +117,26 @@ test('only a clip or an audio file may play through, and the reason names the cu
   assert.equal(throughRefusal(onItem('still'), items), 'STILL is a still, which never ends, and a folder that plays through plays clips and audio files only.');
   assert.equal(throughRefusal(onItem('tpl'), items), 'TPL is a server template, and a folder that plays through plays clips and audio files only.');
   assert.equal(throughRefusal({ label: 'Lower third', sourceId: 'g' }, items), 'Lower third is a graphic, and a folder that plays through plays clips and audio files only.');
+});
+
+test('a folder that plays through keeps to CasparCG or to one vMix player, by its first clip', () => {
+  const media = (id, mediaKind, adapter = 'vmix') => ({ id, kind: 'media', mediaKind, adapter });
+  const playoutItems = [media('v1', 'movie'), media('v2', 'movie'), media('song', 'audio'), media('still', 'still'), media('caspar', 'movie', 'casparcg')];
+  const on = (id, folderId) => ({ id, label: id.toUpperCase(), source: 'playout', sourceId: id, ...(folderId ? { folderId } : {}) });
+  assert.equal(throughPlayer([on('v1'), on('v2')], playoutItems), 'clips');
+  assert.equal(throughPlayer([on('song')], playoutItems), 'audio');
+  assert.equal(throughPlayer([on('caspar'), on('v1')], playoutItems), null);
+  assert.equal(throughPlayer([on('still')], playoutItems), undefined, 'a still decides nothing');
+  assert.equal(throughRefusal(on('v2'), playoutItems, [on('v1'), on('v2')]), null);
+  assert.match(throughRefusal(on('still'), playoutItems, [on('v1')]), /a still, which never ends/);
+
+  const record = { cues: [on('v1', 'F'), on('v2'), on('song'), on('caspar')], folders: [{ id: 'F', name: 'Reel', mode: 'through' }], playoutItems };
+  const into = (cueId) => placeRefusal(record, { cueId }, { into: 'F' });
+  assert.equal(into('v2'), null);
+  assert.equal(into('song'), 'SONG plays on the vMix player NoaCG Audio, and this folder plays on the vMix player NoaCG Clips. A folder that plays through keeps to one of them.');
+  assert.equal(into('caspar'), 'CASPAR plays on CasparCG, and this folder plays on the vMix player NoaCG Clips. A folder that plays through keeps to one of them.');
+  // Several joining an empty folder are held to the first of them.
+  assert.match(placeRefusal({ ...record, cues: [on('v2'), on('song')], folders: [{ ...record.folders[0], empty: true }] }, { cueIds: ['v2', 'song'] }, { into: 'F' }), /^SONG plays on/);
 });
 
 test('every writer\'s step keeps every folder whole, on every small rundown', () => {

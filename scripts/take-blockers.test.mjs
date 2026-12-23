@@ -219,6 +219,21 @@ test('a disabled adapter occupies no slot in an All-together plan', () => {
   assert.match(takeBlockerFor(folder, { ...ctx, casparOn: true, vmixOn: false }), /both play on 2-10/);
 });
 
+test('a folder of vMix clips plays through on their player, once a Bridge lists the sequence', () => {
+  const folder = { id: 'f', name: 'Reel', mode: 'through' };
+  const items = ['a', 'b'].map(id => vt(id, { adapter: 'vmix', layer: 0 }));
+  const cues = items.map(item => cue(item.id, item.id, { folderId: folder.id }));
+  const released = { state: 'ok', adapter: 'vmix', features: ['playback', 'sequence', 'sequence-loop', 'vmix-media', 'vmix-player-timed'], capabilities: ['state', 'end', 'fade', 'trim', 'level'] };
+  const player = { adapter: 'vmix', player: 'clips' };
+  const ctx = { ...context({ cues, items, folders: [folder], casparOn: false, ability: released }), vmixOn: true, slots: { itemSlot: () => player, folderSlot: () => player } };
+  assert.match(takeBlockerFor(folder, ctx), /plays its clips one after another|one after another/);
+  const able = { ...ctx, ability: { ...released, capabilities: [...released.capabilities, 'sequence'] } };
+  assert.equal(takeBlockerFor(folder, able), null);
+  assert.deepEqual(takePlans(folder, able).map(plan => plan.slot), ['NoaCG Clips']);
+  // The production on CasparCG: the folder is not taken at all.
+  assert.match(takeBlockerFor(folder, { ...able, vmixOn: false, casparOn: true }), /plays on vMix\. This production uses CasparCG/);
+});
+
 test('a One-by-one step onto an OBS cue is not held up by the CasparCG server being down', () => {
   const obsItem = { id: 'o', adapter: 'obs', kind: 'template', name: 'Lower third', layer: 0, obs: { scene: 'Game', source: 'Lower' } };
   const down = { ...context({ cues: [cue('o', 'o'), cue('a', 'a')], items: [obsItem, vt('a')], bridgeDown: true }), bridgeAnswers: true };

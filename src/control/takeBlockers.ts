@@ -11,7 +11,7 @@
 
 import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
 import type { PlayoutSettings } from './playoutLink';
-import type { CasparSlot, Slot } from './playoutProtocol';
+import type { CasparSlot, Slot, VmixPlayerSlot } from './playoutProtocol';
 import type { PlaybackAbility } from './cuePlayback';
 import type { ServerOwnership } from './serverState';
 import { folderMode } from '../model/showFolders.ts';
@@ -25,7 +25,7 @@ import { OBS_NOT_SET_UP } from './obsCues.ts';
 /** Where an item, and a Play-through folder, play by the settings given (control/playoutLink.ts). */
 export interface SlotRules {
   itemSlot: (settings: PlayoutSettings, item: PlayoutItem) => Slot;
-  folderSlot: (settings: PlayoutSettings, folder: Pick<ShowFolder, 'slot'>) => CasparSlot;
+  folderSlot: (settings: PlayoutSettings, folder: Pick<ShowFolder, 'id' | 'slot'>, rundown: { cues: readonly ShowCue[]; items: readonly PlayoutItem[] }) => CasparSlot | VmixPlayerSlot;
 }
 
 /** One render's facts, as the page holds them. */
@@ -109,7 +109,7 @@ export function serverCueAdapterMismatch(cue: ShowCue, ctx: Pick<TakeContext, 'i
 export const takePlans = (target: ShowCue | ShowFolder, ctx: TakeContext): { slot: string; cueIds: () => readonly string[]; folderId?: string }[] => {
   const { cues, items: playoutItems, folders, places } = ctx;
   const addressOfItem = addressOf(ctx);
-  const folderSlotOf = (folder: ShowFolder) => slotAddress(ctx.slots.folderSlot(ctx.settings, folder));
+  const folderSlotOf = (folder: ShowFolder) => slotAddress(ctx.slots.folderSlot(ctx.settings, folder, ctx));
   if (!('sourceId' in target)) {
     const members = ctx.members.get(target.id) ?? [];
     if (folderMode(target) === 'through') return [{ slot: folderSlotOf(target), cueIds: () => members.map((c) => c.id), folderId: target.id }];
@@ -156,7 +156,7 @@ export const takeBlockerFor = (target: ShowCue | ShowFolder | null, ctx: TakeCon
   if ('sourceId' in target && isControlCue(target)) return ctx.controlBlocker ? ctx.controlBlocker(target) : OSC_NOT_YET(target.label);
   const off = 'sourceId' in target ? serverCueOffRefusal(target, ctx.casparOn, ctx.vmixOn, ctx.itemOf(target), ctx.obsOn) : null;
   if (off) return off;
-  if (ctx.vmixOn && !('sourceId' in target) && folderMode(target) === 'through') {
+  if (!('sourceId' in target) && folderMode(target) === 'through') {
     for (const cue of ctx.members.get(target.id) ?? []) {
       const reason = serverCueAdapterMismatch(cue, ctx);
       if (reason) return `${cue.label}: ${reason}`;

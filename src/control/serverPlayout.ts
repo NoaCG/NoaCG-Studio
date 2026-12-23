@@ -375,18 +375,18 @@ export function endingAction(
 
 /**
  * The Play-through folder a cue plays in, or none: a folderId that names no folder is in none, and a
- * cue that cannot play through - a still or a graphic an older build or a merge left there - is taken
- * on its own Take as if it were in none. The folder's Take is refused, naming it.
+ * cue that cannot play through - a still, a graphic or a clip of another server or player that an
+ * older build or a merge left there - is taken on its own Take as if it were in none. The folder's Take is refused, naming it.
  */
 export function throughFolderOf(
   cue: ShowCue,
-  cues: readonly Pick<ShowCue, 'id' | 'folderId'>[],
+  cues: readonly ShowCue[],
   items: readonly PlayoutItem[],
   folders: readonly ShowFolder[] | undefined,
 ): ShowFolder | undefined {
   const id = folderIdOf(cue, liveFolderIds(cues, folders));
   const folder = id ? folders?.find((f) => f.id === id) : undefined;
-  return folder?.mode === 'through' && !throughRefusal(cue, items) ? folder : undefined;
+  return folder?.mode === 'through' && !throughRefusal(cue, items, cues.filter((c) => c.folderId === id)) ? folder : undefined;
 }
 
 /** A clip's place in a Play-through folder, which decides what its row and its panel say of its end. */
@@ -421,7 +421,7 @@ export function throughPlaces(
     if (folder.mode !== 'through' || !members) continue;
     const loop = folder.end === 'loop';
     members.forEach((c, at) => {
-      if (throughRefusal(c, items)) return;
+      if (throughRefusal(c, items, members)) return;
       const role: ThroughRole = members.length === 1 ? (loop ? 'loop-alone' : 'last') : at < members.length - 1 ? 'middle' : loop ? 'loop-last' : 'last';
       out.set(c.id, { folder, role });
     });
@@ -474,7 +474,7 @@ export function folderRun(
   const members: SequenceMember[] = [];
   for (let i = 0; i < order.length; i++) {
     const c = order[i];
-    const refused = throughRefusal(c, items);
+    const refused = throughRefusal(c, items, all);
     if (refused) return { ok: false, reason: refused };
     const item = items.find((x) => x.id === c.sourceId)!;
     // One clip that loops is a plain looping Take; every other clip plays as the folder plays it.

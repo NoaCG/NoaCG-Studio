@@ -23,7 +23,7 @@ import { newestFirst } from '../../model/newestFirst';
 import { libraryKind } from '../../model/foreignPackage';
 import { accentColor, cueColor, graphicsRouteColor, routeColor } from '../../model/outputSetup';
 import { CueAccentControl, GraphicColorControl, RouteColorControl } from './RundownColors';
-import { folderMode, placeRefusal, type Movable, type Place } from '../../model/showFolders';
+import { folderMode, placeRefusal, throughPlayer, type Movable, type Place } from '../../model/showFolders';
 import { bandAt, folderName, headerBandAt, planDrop, rowCueIds, rowTestId, type CueRow, type DropPlan, type RundownRow, type RundownView } from '../../model/rundownRows';
 import { findMatches } from '../../model/rundownFind';
 import { fieldDescriptors } from '../../control/controlModel';
@@ -554,7 +554,7 @@ export default function CueRundown({
     const item = playoutItemFor(cue);
     if (!item) return playoutSettings.channel;
     const through = item.kind === 'media' ? throughRoleOf(cue) : null;
-    return through ? Number(folderSlotOf(through.folder).split('-')[0]) : channelOf(playoutSettings, item);
+    return through && item.adapter !== 'vmix' ? Number(folderSlotOf(through.folder).split('-')[0]) : channelOf(playoutSettings, item);
   };
   /** The channels the rundown plays on, when a server is set up. Rows say theirs only when there are
    *  two or more to tell apart (plan §20.3). */
@@ -957,7 +957,7 @@ export default function CueRundown({
                 inRange={members.length > 0 && members.every((c) => range.has(c.id))}
                 timed={timed}
                 slot={folderMode(folder) === 'through' ? folderSlotOf(folder) : null}
-                slotTone={folderMode(folder) === 'through' ? routeColor(show.rundownColors, Number(folderSlotOf(folder).split('-')[0])) : null}
+                slotTone={folderMode(folder) === 'through' && !throughPlayer(members, show.playoutItems ?? []) ? routeColor(show.rundownColors, Number(folderSlotOf(folder).split('-')[0])) : null}
                 clash={
                   hiddenClash
                     ? {
