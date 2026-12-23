@@ -86,6 +86,10 @@ wrong.
 After the limit, both companies can use credits that the person bought. That is a setting of the person's
 own account, and Creator does not change it. Not tried yet with a real account in Creator.
 
+`noacg picture` puts such a picture into a package without a question (pull request 4043, not on main
+yet). One save holds about 2.7 MB of pictures, and a full-size PNG from an image model can be larger.
+Phase 6 has to bring it into Studio all the same, or make it smaller first without a visible loss.
+
 None of the three returns a picture split into layers. The first try with a real account uses a
 photo-like brief, and notes whether a flat picture under live text was enough. Vector art that an agent
 draws can show in a browser and still be refused by the import, so the agent runs `noacg validate` on it.
@@ -103,8 +107,8 @@ image model. The person drops it in and chooses "Turn into a graphic". The agent
 NoaCG has (`noacg scaffold --svg`), which reads the fields from the layer names. The drawing is kept and
 never drawn again. What this needs:
 
-- `scaffold` in the tool server takes the SVG, read inside the project only. Today just the command line
-  can do it, so in Creator the import is a question to the person.
+- `scaffold` in the tool server takes the SVG, read inside the project only (pull request 4043, not on
+  main yet). Until then only the command line can do it, so in Creator the import is a question.
 - A lower third saved at its own size is recognised as a graphic, not as a logo.
 - A broken file is refused in plain words.
 
