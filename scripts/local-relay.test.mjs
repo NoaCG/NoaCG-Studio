@@ -6,6 +6,8 @@
 // Both are spawned for real against a temp package dir and must answer identically:
 // ping/head/log/send, ordered monotonic ids, batch sends, stream defaulting, static files
 // with a traversal guard, and persistence across a relay restart (relay-log.jsonl).
+// A second test per implementation runs the overlay's real relay block (localReceiver.ts) in
+// several pages at once against it, starting from a long log, and counts every press.
 //
 // Run: npm run test:local-relay
 // Each implementation runs only where its runtime exists (pwsh/powershell, python3/python/py)
@@ -14,10 +16,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, copyFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import http from 'node:http';
+import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { localReceiverJs } from '../src/control/localReceiver.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const relayDir = path.join(here, '..', 'src', 'export', 'local-relay');
@@ -31,7 +36,8 @@ function hasCommand(cmd, args = ['--version']) {
   }
 }
 
-const powershell = ['pwsh', 'powershell'].find((c) => hasCommand(c, ['-NoProfile', '-Command', 'exit 0']));
+// On Windows the one the package's launcher starts.
+const powershell = (process.platform === 'win32' ? ['powershell', 'pwsh'] : ['pwsh']).find((c) => hasCommand(c, ['-NoProfile', '-Command', 'exit 0']));
 const python = ['python3', 'python', 'py'].find((c) => hasCommand(c));
 
 async function fetchJson(url, init) {
@@ -72,6 +78,9 @@ async function runConformance(kind, basePort) {
   copyFileSync(path.join(relayDir, 'relay.ps1'), path.join(dir, 'relay.ps1'));
   copyFileSync(path.join(relayDir, 'relay.py'), path.join(dir, 'relay.py'));
   writeFileSync(path.join(dir, 'test.html'), '<!doctype html><title>relay test</title>ok');
+  const beside = `${dir}-beside`;
+  mkdirSync(beside);
+  writeFileSync(path.join(beside, 'private.txt'), 'private');
 
   let proc = startRelay(kind, dir, basePort);
   try {
@@ -90,6 +99,12 @@ async function runConformance(kind, basePort) {
     assert.match(await page.text(), /relay test/);
     const missing = await fetch(`${base}/nope.html`);
     assert.equal(missing.status, 404);
+    // Sent raw, because fetch resolves the .. itself: a folder beside the package whose name
+    // starts with the package's own is still outside it.
+    const outside = await new Promise((resolve, reject) => {
+      http.get({ host: 'localhost', port, path: `/../${path.basename(beside)}/private.txt` }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject);
+    });
+    assert.notEqual(outside, 200);
 
     // Sends append ordered rows; a batch keeps order; stream defaults to program.
     const one = await fetchJson(`${base}/relay/send`, {
@@ -134,12 +149,102 @@ async function runConformance(kind, basePort) {
     proc.kill();
     await new Promise((r) => setTimeout(r, 400));
     try {
+      rmSync(beside, { recursive: true, force: true });
       rmSync(dir, { recursive: true, force: true });
     } catch {
       /* a straggling handle on Windows — the temp dir reaper gets it */
     }
   }
 }
+
+/** One page running the overlay's real relay block: `applied` is every press it acted on. */
+function openPage(base, graphic) {
+  const applied = [];
+  const timers = new Set();
+  let live;
+  const following = new Promise((resolve) => (live = resolve));
+  const page = {
+    applied,
+    following,
+    close: () => timers.forEach(clearInterval),
+    location: new URL(`${base}/graphic.html`),
+    URLSearchParams,
+    clearTimeout,
+    document: { documentElement: { style: {} } },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    fetch: (url) => fetch(base + url),
+    setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); timers.add(t); return t; },
+    setInterval: (fn, ms) => { const t = setInterval(fn, ms); timers.add(t); live(); return t; },
+    play: () => applied.push('play'),
+    stop: () => applied.push('stop'),
+    update: (json) => applied.push(JSON.parse(json).f0),
+  };
+  page.window = page;
+  vm.runInNewContext(localReceiverJs(graphic), page);
+  return page;
+}
+
+/** Every press reaches every open page once and in the relay's order, whatever the log holds. */
+async function runPresses(kind, basePort, olderIds) {
+  const dir = mkdtempSync(path.join(tmpdir(), `noacg-relay-press-${kind}-`));
+  copyFileSync(path.join(relayDir, `relay.${kind}`), path.join(dir, `relay.${kind}`));
+  writeFileSync(path.join(dir, 'relay-log.jsonl'), olderIds.map((id) => JSON.stringify({ id, graphic: 'Older', stream: 'program', msg: { t: 'play' } }) + '\n').join(''));
+  const proc = startRelay(kind, dir, basePort);
+  const pages = [];
+  try {
+    const port = await findRelay(basePort);
+    assert.ok(port, `${kind}: relay did not answer /relay/ping`);
+    const base = `http://localhost:${port}`;
+    const read = async (after) => (await fetchJson(`${base}/relay/log?after=${after}`)).body;
+
+    // Reads into the older rows: the same rows, at most 500, as a scan of the whole log gives.
+    const head = Math.max(...olderIds);
+    for (const after of [0, 1, 499, 700, head - 1, head, head + 5]) {
+      const got = await read(after);
+      assert.deepEqual(got.rows.map((r) => r.id), olderIds.filter((id) => id > after).slice(0, 500), `${kind}: rows after ${after}`);
+      assert.equal(got.head, head);
+    }
+
+    for (let i = 0; i < 8; i++) pages.push(openPage(base, 'Strap'));
+    await Promise.all(pages.map((p) => p.following));
+
+    // Two operators press at once, each as fast as the relay answers, with batches and another
+    // graphic's presses in between.
+    const send = (items) => fetch(`${base}/relay/send`, { method: 'POST', body: JSON.stringify({ items }) }).then((r) => assert.equal(r.status, 200));
+    const update = (value) => ({ graphic: 'Strap', msg: { t: 'update', data: { f0: value } } });
+    const operator = async (name) => {
+      for (let i = 0; i < 60; i++) {
+        await send(i % 3 === 0 ? [update(`${name}${i}`), { graphic: 'Strap', msg: { t: 'play' } }] : i % 3 === 1 ? [{ graphic: 'Strap', msg: { t: 'stop' } }] : [{ graphic: 'Other', msg: { t: 'play' } }, update(`${name}${i}`)]);
+      }
+    };
+    await Promise.all([operator('a'), operator('b')]);
+
+    const { rows } = await read(head);
+    assert.equal(rows.length, 200);
+    const pressed = rows.filter((r) => r.graphic === 'Strap').map((r) => (r.msg.t === 'update' ? r.msg.data.f0 : r.msg.t));
+    for (const name of ['a', 'b']) {
+      const own = pressed.filter((p) => p.startsWith(name));
+      assert.deepEqual(own, Array.from({ length: 60 }, (_, i) => i).filter((i) => i % 3 !== 1).map((i) => `${name}${i}`));
+    }
+    const until = Date.now() + 10000;
+    while (Date.now() < until && pages.some((p) => p.applied.length < pressed.length)) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 500)); // several more reads, so a doubled press would show
+    for (const p of pages) assert.deepEqual(p.applied, pressed);
+  } finally {
+    pages.forEach((p) => p.close());
+    proc.kill();
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* a straggling handle on Windows, as above */
+    }
+  }
+}
+
+const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
+// What two relays on one folder leave behind: ids that repeat and step back.
+const twoWriters = [...upTo(600), ...upTo(620).slice(590), 621];
 
 test('relay.ps1 answers the v1 protocol (Windows PowerShell)', { skip: !powershell && 'no powershell on PATH' }, async () => {
   assert.ok(existsSync(path.join(relayDir, 'relay.ps1')));
@@ -149,4 +254,14 @@ test('relay.ps1 answers the v1 protocol (Windows PowerShell)', { skip: !powershe
 test('relay.py answers the v1 protocol (python3)', { skip: !python && 'no python on PATH' }, async () => {
   assert.ok(existsSync(path.join(relayDir, 'relay.py')));
   await runConformance('py', 18887);
+});
+
+test('relay.ps1 gives every open page each press once, in order', { skip: !powershell && 'no powershell on PATH' }, async () => {
+  await runPresses('ps1', 18797, upTo(1200));
+  await runPresses('ps1', 18807, twoWriters);
+});
+
+test('relay.py gives every open page each press once, in order', { skip: !python && 'no python on PATH' }, async () => {
+  await runPresses('py', 18897, upTo(1200));
+  await runPresses('py', 18907, twoWriters);
 });

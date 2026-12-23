@@ -7,7 +7,14 @@
 //
 //   relay      An exported overlay in a browser source, driven through the package's local relay:
 //              POST /relay/send to the real relay.py, and the overlay's real relay block
-//              (src/control/localReceiver.ts) polling /relay/log.
+//              (src/control/localReceiver.ts) polling /relay/log. On Windows it is relay.ps1 under
+//              Windows PowerShell, as the package's launcher starts it (--relay py|ps1 picks one).
+//              --sources N opens N more copies of the overlay in one page, all following the log:
+//              a controller's monitors and the other browser sources share the relay, and a
+//              browser's six connections to one address, with the graphic being pressed.
+//              --rows N starts from a log of N older rows, a package that has run shows before.
+//              --poll N times another interval than the block's own. The relay's processor time over
+//              the presses is printed as a share of one core.
 //   obs        The same overlay driven by NoaCG Bridge's OBS adapter: POST /act to the real Bridge
 //              server (cli/src/playout/server.ts, adapters/obs.ts) over obs-websocket to the fake
 //              OBS (cli/test/_fakeObs.mjs). The fake hands obs-browser's `emit_event` to the page
@@ -30,19 +37,19 @@
 //   - the cloud trips (Companion -> page, page -> output): the press-latency instrument above;
 //   - real OBS: its handling of each obs-websocket request, obs-browser's hand-over of the event to
 //     the browser source's renderer, and compositing the source into the program;
-//   - real CasparCG: the AMCP handling, the HTML producer, the mixer and the consumer's buffer;
-//   - relay.ps1, the Windows relay: single-threaded and not runnable here.
+//   - real CasparCG: the AMCP handling, the HTML producer, the mixer and the consumer's buffer.
 //
 //   npm --prefix cli run build      (once: the Bridge is imported from cli/dist)
 //   node scripts/press-to-picture-bench.mjs [--n 40] [--paths relay,obs,caspar] [--json out.json]
+//        [--relay py|ps1] [--sources 0] [--rows 0] [--poll ms]
 //
 // It drives a browser, and its name puts it in the `*bench*` family of SWEEP_SCRIPTS
 // (scripts/command-match.mjs). Queue it rather than running it beside a suite:
 //   node scripts/jobs.mjs add "node scripts/press-to-picture-bench.mjs" --cost 0.5
 
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -78,20 +85,23 @@ function summarize(samples) {
 // A stub graphic with both blocks an exported overlay carries, in the export's order. Before them,
 // a fetch wrapper stamps the /relay/log read that carried a row, and a `noacg` listener stamps the
 // event's arrival (it is added first, so it runs before the block's own).
-function pageHtml() {
+function pageHtml(pollMs) {
+  const receiver = localReceiverJs(GRAPHIC);
+  const timed = pollMs ? receiver.replace(/setInterval\(poll, [^)]+\)/g, `setInterval(poll, ${pollMs})`) : receiver;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="noacg-graphic" content="${GRAPHIC}"></head>
 <body><div id="g" style="opacity:0">bench</div>
 <script>
 var T = () => performance.timeOrigin + performance.now();
 window.__marks = [];
 window.__lastLog = null;
+window.__caughtUp = false;
 var realFetch = window.fetch.bind(window);
 window.fetch = function (u, o) {
   var issued = T();
   return realFetch(u, o).then(function (r) {
     if (String(u).indexOf('/relay/log') < 0) return r;
     var headers = T(), json = r.json.bind(r);
-    r.json = function () { return json().then(function (d) { if (d && d.rows && d.rows.length) window.__lastLog = { issued: issued, headers: headers, parsed: T() }; return d; }); };
+    r.json = function () { return json().then(function (d) { if (d && d.rows && d.rows.length < 500) window.__caughtUp = true; if (d && d.rows && d.rows.length) window.__lastLog = { issued: issued, headers: headers, parsed: T() }; return d; }); };
     return r;
   });
 };
@@ -107,7 +117,7 @@ function stop() { document.getElementById('g').style.opacity = 0; mark('stop'); 
 function update() {}
 function next() {}
 </script>
-<script>${localReceiverJs(GRAPHIC)}</script>
+<script>${timed}</script>
 <script>${obsEventReceiverJs(GRAPHIC)}</script>
 </body></html>`;
 }
@@ -118,18 +128,34 @@ async function nextMark(page, count) {
   return page.evaluate((c) => window.__marks[c], count);
 }
 
-async function startRelay(dir) {
+async function startRelay(dir, kind) {
   const port = 18700 + Math.floor(Math.random() * 1000);
-  const proc = spawn('python3', ['-u', path.join(dir, 'relay.py'), String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const file = path.join(dir, `relay.${kind}`);
+  const [cmd, args] = kind === 'ps1'
+    ? [process.platform === 'win32' ? 'powershell' : 'pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file, '-Port', String(port)]]
+    : ['python3', ['-u', file, String(port)]];
+  const proc = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const base = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('relay.py did not start')), 8000);
+    const timer = setTimeout(() => reject(new Error(`relay.${kind} did not start`)), 60000);
     proc.stdout.on('data', (d) => {
       const m = /http:\/\/localhost:(\d+)\//.exec(String(d));
       if (m) { clearTimeout(timer); resolve(`http://localhost:${m[1]}`); }
     });
-    proc.on('exit', (code) => reject(new Error(`relay.py exited ${code}`)));
+    proc.on('error', reject);
+    proc.on('exit', (code) => reject(new Error(`relay.${kind} exited ${code}`)));
   });
-  return { base, stop: () => proc.kill() };
+  return { base, cpuSeconds: () => cpuSeconds(proc.pid), stop: () => proc.kill() };
+}
+
+/** Processor time a process has used, or null where this machine does not say. */
+function cpuSeconds(pid) {
+  if (process.platform === 'win32') {
+    const r = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).TotalProcessorTime.TotalMilliseconds`], { encoding: 'utf8', windowsHide: true });
+    return parseFloat(r.stdout.replace(',', '.')) / 1000;
+  }
+  if (process.platform !== 'linux') return null;
+  const f = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ');
+  return (Number(f[11]) + Number(f[12])) / 100;
 }
 
 // ── Path: the local relay ────────────────────────────────────────────────────────────────────
@@ -307,21 +333,38 @@ async function main() {
   const n = Number(arg('n', '40'));
   const paths = arg('paths', 'relay,obs,caspar').split(',');
   const out = {};
+  const kind = arg('relay', process.platform === 'win32' ? 'ps1' : 'py');
+  const sources = Number(arg('sources', '0'));
+  const rows = Number(arg('rows', '0'));
   const dir = mkdtempSync(path.join(tmpdir(), 'noacg-press-bench-'));
-  copyFileSync(path.join(root, 'src', 'export', 'local-relay', 'relay.py'), path.join(dir, 'relay.py'));
-  writeFileSync(path.join(dir, 'graphic.html'), pageHtml());
-  const relay = await startRelay(dir);
+  copyFileSync(path.join(root, 'src', 'export', 'local-relay', `relay.${kind}`), path.join(dir, `relay.${kind}`));
+  writeFileSync(path.join(dir, 'graphic.html'), pageHtml(Number(arg('poll', '0'))));
+  writeFileSync(path.join(dir, 'others.html'), '<!doctype html>' + '<iframe src="graphic.html" width="160" height="90"></iframe>'.repeat(sources));
+  if (rows) {
+    const older = Array.from({ length: rows }, (_, i) => JSON.stringify({ id: i + 1, graphic: 'Another graphic', stream: 'program', msg: { t: 'update', data: { f0: `Older row ${i + 1}`, f1: 'Reporter, City Hall' } } }));
+    writeFileSync(path.join(dir, 'relay-log.jsonl'), older.join('\n') + '\n');
+  }
+  const relay = await startRelay(dir, kind);
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+    const page = await context.newPage();
     page.on('pageerror', (e) => console.error('page error:', e.message));
     const pageUrl = `${relay.base}/graphic.html`;
     await page.goto(pageUrl);
     await page.waitForLoadState('load');
+    const others = await context.newPage();
+    if (sources) await others.goto(`${relay.base}/others.html`);
+    for (const f of [page.mainFrame(), ...others.frames().slice(1)]) await f.waitForFunction(() => window.__caughtUp, null, { timeout: 300000 });
     await sleep(1500); // both blocks past their start: the relay's boot read, the OBS block's ready
     console.log(`press to picture, ${new Date().toISOString()}, node ${process.version}, Chromium ${browser.version()}`);
     if (paths.includes('relay')) {
+      console.log(`relay.${kind}, ${sources} more sources, a log of ${rows} rows, poll ${arg('poll', "the block's own")}`);
+      const cpu = relay.cpuSeconds(), from = now();
       const all = await relayPath(page, relay.base, n);
+      const used = cpu === null ? null : (relay.cpuSeconds() - cpu) / ((now() - from) / 1000);
+      out['relay core share'] = used;
+      if (used !== null) console.log(`relay processor use: ${(used * 100).toFixed(1)}% of one core`);
       out['relay play'] = print('relay play', all.filter((s) => s.verb === 'play'));
       out['relay stop'] = print('relay stop', all.filter((s) => s.verb === 'stop'));
     }
