@@ -4726,6 +4726,9 @@ test('a typed OGraf value another page just corrected stays on air, beside this 
   const cleared = typedRig();
   cleared.hear([{ graphic: 'Strap', msg: { t: 'update', data: {}, typed: typed({ name: 'Bea', note: 'new' }) } }]);
   assert.deepEqual((await pressSent(cleared, () => cleared.verbs.take(cleared.cue))).typed.values, { name: 'Bea', note: 'new' }, 'one cleared and one added');
+  const emptied = typedRig();
+  emptied.hear([{ graphic: 'Strap', msg: { t: 'update', data: {}, typed: typed({}) } }]);
+  assert.deepEqual((await pressSent(emptied, () => emptied.verbs.take(emptied.cue))).typed.values, {}, 'every value cleared');
   const other = typedRig();
   other.hear([{ graphic: 'Strap', msg: { t: 'update', data: {}, typed: typed({ name: 'Anna', score: 7 }, 's2') } }]);
   assert.deepEqual((await pressSent(other, () => other.update())).typed.values, { name: 'Anna', score: 2 }, 'another schema\'s value is not this cue\'s');

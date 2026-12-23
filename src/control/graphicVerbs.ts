@@ -412,11 +412,13 @@ const typedParts = (typed: TypedValues | null): Record<string, string> =>
 const ABSENT = '';
 const typedPart = (typed: TypedValues | null, key: string): string | undefined =>
   typedParts(typed)[key] ?? (typed && key.startsWith(typedKey(typed.schema, '')) ? ABSENT : undefined);
-/** What one command puts on air of its cue, by part. */
+/** What one command puts on air of its cue, by part. Typed data names its schema even with no value
+ *  left in it, so what it clears is known (`partsOn`). */
 const partsOf = (msg: { t: string }): Record<string, string> => {
   const m = msg as { t: string; typed?: unknown; appearance?: AppliedAppearance };
   const update = m.t === 'update';
-  return { ...figuresOf(msg), ...(update && m.typed ? typedParts(typedValuesOf(m.typed)) : {}), ...(update && m.appearance ? looksParts(m.appearance) : {}) };
+  const typed = update && m.typed ? typedValuesOf(m.typed) : null;
+  return { ...figuresOf(msg), ...(typed ? { [typedKey(typed.schema, '')]: ABSENT, ...typedParts(typed) } : {}), ...(update && m.appearance ? looksParts(m.appearance) : {}) };
 };
 
 /** The records `cuesEdited` compares: a cue's or a graphic's adjustments, a cue's values and typed data. */
