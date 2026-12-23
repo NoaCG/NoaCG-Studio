@@ -17,7 +17,7 @@
 // fences it on the configuration this review read. scripts/connector-review.test.mjs drives it.
 
 import type { BracketAdapter } from './bracketAdapter.js';
-import { mappingEntries, proposeMapping, RECIPE_VERSION, sourcePaths, sourcePrefix, withBindings, type BindingEntry, type MappingRow, type OfferedValue, type ProductionBindings, type RecipeList, type RecipeValue, type SourceRecipe } from '../model/productionData.ts';
+import { mappingEntries, proposeMapping, RECIPE_VERSION, sourcePaths, sourcePrefix, withBindings, type BindingEntry, type MappingRow, type OfferedValue, type ProductionBindings, type RecipeFormat, type RecipeList, type RecipeValue, type SourceRecipe } from '../model/productionData.ts';
 import { isObject, readExternalRegistration, SEGMENT, type SourceListAdapter } from './externalSource.ts';
 import { normalizeFeedAddress } from './feedSource.ts';
 import { MAX_SEGMENTS, readSourceRecipe, scalarText } from './sourceMapping.ts';
@@ -278,6 +278,18 @@ export function usableOutputs(raw: unknown, sourceId: string, configRevision: nu
   return { outputs, lost };
 }
 
+/** How a source is read once a review is saved: what the review sets (null for none), else what the
+ *  source holds. `shaped`: an adapter's values are read by their own path, with no recipe output,
+ *  so no format either. */
+export function plannedRead<A>(
+  stored: { read?: { everyMs: number }; adapter?: A } | null,
+  set: { read?: { everyMs: number } | null; adapter?: A | null },
+): { read: { everyMs: number } | undefined; adapter: A | undefined; shaped: boolean } {
+  const read = set.read === undefined ? stored?.read : (set.read ?? undefined);
+  const adapter = set.adapter === undefined ? stored?.adapter : (set.adapter ?? undefined);
+  return { read, adapter, shaped: Boolean(read && adapter !== undefined) };
+}
+
 /**
  * The one write a confirmation makes: the reviewed mapping's bindings and the recipe for every
  * leaf of the source still bound after them. This graphic's leaves read what the review chose (a
@@ -300,6 +312,8 @@ export function connectorPlan(o: {
   collections: JsonCollection[];
   adapters: Record<string, SourceListAdapter>;
   columns: Record<string, string[]>;
+  /** The formats this review sets, by leaf (null: as sent); any other leaf keeps what it holds. */
+  formats?: Record<string, RecipeFormat | null>;
   /** Whether NoaCG reads the endpoint itself (obs-scenes OS5a): an interval, null for its agent
    *  only, or absent to keep what the source holds (R13). Never moves the config revision. */
   read?: { everyMs: number } | null;
@@ -340,9 +354,7 @@ export function connectorPlan(o: {
   // leaf), a list's columns follow a pick that fits it, and a leaf it does not read yet is added.
   // NoaCG's read, and an adapter beside it (OS5b, B2). A leaf of an adapter's shape is read by its
   // own path, at any depth: it gets no recipe output, whose paths take at most MAX_SEGMENTS keys.
-  const noacg = o.read === undefined ? stored?.read : (o.read ?? undefined);
-  const kept = o.adapter === undefined ? stored?.adapter : (o.adapter ?? undefined);
-  const shaped = Boolean(noacg && kept !== undefined);
+  const { read: noacg, adapter: kept, shaped } = plannedRead(stored, o);
   const reviewed = new Set(o.rows.map((r) => r.fieldId));
   const mine = sourcePaths(after, id).filter((p) => p.graphic === o.graphic && reviewed.has(p.fieldId));
   for (const { fieldId, path } of mine) {
@@ -353,9 +365,17 @@ export function connectorPlan(o: {
     if (adapter && collection) {
       outputs[leaf] = listOutput(collection, adapter, o.columns[fieldId], stored);
       lists[leaf] = adapter;
-    } else if (!adapter && !stored && !shaped) {
-      outputs[leaf] = { from: leaf };
-      delete lists[leaf];
+    } else if (!adapter && !shaped) {
+      if (!stored) {
+        outputs[leaf] = { from: leaf };
+        delete lists[leaf];
+      }
+      const output = outputs[leaf];
+      if (o.formats && hasOwn(o.formats, leaf) && !('columns' in output)) {
+        const { format: _replaced, ...rest } = output;
+        const format = o.formats[leaf];
+        outputs[leaf] = format ? { ...rest, format } : rest;
+      }
     }
   }
 

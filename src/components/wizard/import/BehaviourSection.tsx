@@ -37,7 +37,7 @@ import { BEHAVIOUR_RECIPES, recipeById } from '../../../templates/behaviours/reg
 import { CLOCK_PICKER_MODES } from '../../../templates/behaviours/clock';
 import { quizHasNoLock } from '../../../templates/behaviours/quiz';
 import { extraPrefixOf } from '../../../templates/behaviours/naming';
-import { formatClockTarget, localTimeZone, parseClockTarget, proposeClockTarget, resolveClockTarget, type ClockTargetResolution } from '../../../control/clockTarget';
+import { formatClockTarget, localTimeZone, parseClockTarget, proposeClockTarget, resolveClockTarget, timeZones, type ClockTargetResolution } from '../../../control/clockTarget';
 import { svgSourceRevision } from '../../../ai/svgInterpretation/contract';
 import { typeChoice } from './typeReading';
 import {
@@ -1754,15 +1754,6 @@ export default function BehaviourSection({
     </>
   );
 }
-
-/** The zones the runtime knows, read once. */
-const RUNTIME_ZONES: readonly string[] = (Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }).supportedValuesOf?.('timeZone') ?? [];
-
-/** The zones the target can be set in: the runtime's list, with the author's own and the stored one on it. */
-function timeZones(...own: string[]): string[] {
-  return [...new Set([...own, ...RUNTIME_ZONES])];
-}
-
 
 /** What the line under the fields says for a target that does not resolve. */
 const TARGET_UNRESOLVED: Record<'gap' | 'time' | 'date' | 'zone', string> = {

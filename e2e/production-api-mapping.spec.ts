@@ -33,6 +33,11 @@
 //   brackets: the rows are found through `*`, each row is one side, the bracket is its place in the
 //   list, rounds go highest number first, and a players list fills the seeds; the saved setting
 //   says so and the graphic follows.
+// - The last (docs/work-specs/value-formats/spec.md) runs in a Finnish browser in Helsinki: a number
+//   starts as sent and takes a picked format, a raw time starts as 20:14, a changed format airs at
+//   the next read, an unchanged save keeps the recipe, and a countdown's Start time takes the raw
+//   time and never a value with a format. The formats' rules are scripts/value-formats.test.mjs.
+// covers: src/control/valueFormats.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -87,9 +92,9 @@ async function readAddress(page: Page) {
   return review;
 }
 
-async function reuseConnector(page: Page, name = 'Guests') {
+async function reuseConnector(page: Page, name = 'Connector: Guests') {
   const review = await openReview(page);
-  await review.getByTestId('cue-connect-reuse').selectOption({ label: `Connector: ${name}` });
+  await review.getByTestId('cue-connect-reuse').selectOption({ label: name });
   await expect(review.getByTestId('cue-connect-map')).toBeVisible();
   return review;
 }
@@ -509,7 +514,7 @@ test('a source only its agent can read is registered with no sample, waits for i
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
   await awaitDurableReady(page);
-  review = await reuseConnector(page, 'Results');
+  review = await reuseConnector(page, 'Connector: Results');
   await review.getByTestId('cue-connect-unregister').click();
   await expect(review).toBeHidden();
   expect((await stored(page, showId)).sources).toEqual([]);
@@ -706,4 +711,93 @@ test('a bracket whose rows are sides, nested under a list: found through *, the 
   await expect(page.getByTestId('cue-bound-f0').locator('input')).toHaveValue('Dahl');
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('5');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test.describe('in a Finnish browser in Helsinki', () => {
+  test.use({ locale: 'fi-FI', timezoneId: 'Europe/Helsinki' });
+
+  test('a number takes the format picked, a raw time starts readable, a saved format stays, and a countdown keeps its raw time', async ({ page }) => {
+    test.setTimeout(120_000);
+    const count = { votes: 225000, counted: '2026-12-23T18:14:00Z', opens: '2026-12-24T08:00:00Z' };
+    await stubSample(page, count);
+    await page.context().route(/\/api\/data\/json\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, payload: count }) }));
+    await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+    const showId = await openProductionWithCurrent(page, 'Count Night');
+    await addCatalogGraphic(page, showId, 'Countdown to Start');
+    await page.evaluate(async (id) => {
+      const { setShowObsScenes } = await __noacgImport('/src/model/shows.ts');
+      setShowObsScenes(id, true);
+      await new Promise((r) => setTimeout(r));
+    }, showId);
+    await settleDurableWrites(page);
+    const cues = page.getByTestId('cue-list').locator('.pd-cue');
+    await expect(cues).toHaveCount(2);
+    await cues.nth(0).locator('.pd-cue-label').click();
+    const preview = page.frameLocator('iframe[title="Cue preview"]');
+    const outputs = async () => ((await stored(page, showId)).sources[0].config.mapping as { outputs: Record<string, unknown> }).outputs;
+
+    // ── The number as sent until a pick; the raw time readable at once, both on PREVIEW. ──
+    let review = await readAddress(page);
+    await review.getByTestId('cue-connect-read-every').fill('10');
+    await review.getByTestId('cue-connect-label').fill('Count');
+    await review.getByTestId('cue-connect-pick-f0').selectOption({ label: 'votes' });
+    await review.getByTestId('cue-connect-pick-f1').selectOption({ label: 'counted' });
+    const number = review.getByTestId('cue-connect-format-f0');
+    await expect(number.locator('option:checked')).toHaveText('As sent');
+    await expect(preview.locator('#f0')).toHaveText('225000');
+    await expect(number.locator('option')).toHaveText(['As sent', '225 000', '225,000', '225.000']);
+    await number.selectOption({ index: 1 });
+    await expect(review.getByTestId('cue-connect-decimals-f0')).toHaveValue('0');
+    await expect(preview.locator('#f0')).toHaveText('225 000');
+    await expect(review.getByTestId('cue-connect-format-f1').locator('option:checked')).toHaveText('20:14');
+    await expect(review.getByTestId('cue-connect-zone-f1')).toHaveValue('Europe/Helsinki');
+    await expect(preview.locator('#f1')).toHaveText('20:14');
+    // Another way and another zone are picks; the zone stays when the way changes.
+    await review.getByTestId('cue-connect-zone-f1').selectOption('Europe/London');
+    await expect(preview.locator('#f1')).toHaveText('18:14');
+    await review.getByTestId('cue-connect-format-f1').selectOption({ label: '18.14' });
+    await expect(preview.locator('#f1')).toHaveText('18.14');
+    await review.getByTestId('cue-connect-zone-f1').selectOption('Europe/Helsinki');
+    await review.getByTestId('cue-connect-format-f1').selectOption({ label: '20:14' });
+    expect(await clipped(review)).toEqual([]);
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review).toBeHidden();
+    const time = { from: 'counted', format: { kind: 'date', locale: 'en-GB', timeZone: 'Europe/Helsinki', show: 'time' } };
+    const saved = { votes: { from: 'votes', format: { kind: 'number', locale: 'fi-FI', decimals: 0 } }, counted: time };
+    expect(await outputs()).toEqual(saved);
+    await expect(page.getByTestId('cue-bound-f0').locator('input')).toHaveValue(/^225\s000$/);
+    await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('20:14');
+
+    // ── Saved unchanged, the recipe stays; a changed format airs at the next read. ──
+    review = await reuseConnector(page, 'JSON: Count');
+    await expect(review.getByTestId('cue-connect-format-f0').locator('option:checked')).toHaveText('225 000');
+    await expect(review.getByTestId('cue-connect-next-change-f0')).toHaveCount(0);
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review).toBeHidden();
+    expect(await outputs()).toEqual(saved);
+    review = await reuseConnector(page, 'JSON: Count');
+    await review.getByTestId('cue-connect-format-f0').selectOption({ label: '225,000' });
+    await expect(review.getByTestId('cue-connect-next-change-f0')).toContainText('on air at the next read');
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(page.getByTestId('cue-bound-f0').locator('input')).toHaveValue('225,000', { timeout: 15_000 });
+
+    // ── The countdown's Start time: never a value with a format, and a raw time as sent. ──
+    await cues.nth(1).locator('.pd-cue-label').click();
+    review = await reuseConnector(page, 'JSON: Count');
+    const start = review.getByRole('row').filter({ hasText: 'Start time' });
+    const field = (await start.getAttribute('data-testid'))!.replace('cue-connect-row-', '');
+    await start.getByTestId(`cue-connect-pick-${field}`).selectOption({ label: 'counted' });
+    await expect(review.getByTestId(`cue-connect-as-sent-${field}`)).toBeVisible();
+    // Neither PREVIEW nor Copy values once, which takes what PREVIEW shows, gives it the formatted text.
+    await expect(preview.locator(`#${field}`)).not.toHaveText('20:14');
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review.getByTestId('cue-connect-save-error').first()).toContainText('needs the value as sent');
+    await start.getByTestId(`cue-connect-pick-${field}`).selectOption({ label: 'opens' });
+    await expect(start).toContainText('2026-12-24T08:00:00Z');
+    await expect(review.getByTestId(`cue-connect-format-${field}`)).toHaveCount(0);
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review).toBeHidden();
+    expect((await outputs()).opens).toEqual({ from: 'opens' });
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
 });

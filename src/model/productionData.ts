@@ -627,10 +627,11 @@ export const externalReadOnly = (source: { kind: string; config?: unknown }): bo
 // goes through. It holds paths, literals and locales only: no credential, no expression. Read and
 // judged by control/sourceMapping.ts `readSourceRecipe`; a later `v` is kept and never evaluated.
 
-/** A finite number with a fixed count of decimals, or a time, in an explicit locale and zone. */
+/** A finite number with a fixed count of decimals, or a time, in an explicit locale and zone.
+ *  A shown time is on the 24-hour clock unless `hours` says 12. */
 export type RecipeFormat =
   | { kind: 'number'; locale: string; decimals: number }
-  | { kind: 'date'; locale: string; timeZone: string; show: 'date' | 'time' | 'datetime' };
+  | { kind: 'date'; locale: string; timeZone: string; show: 'date' | 'time' | 'datetime'; hours?: 12 };
 
 /** One value: the dotted path it reads, an optional format, and the text a missing or null value
  *  writes instead (zero, false and "" are values). */
