@@ -43,7 +43,7 @@ import path from 'node:path';
 import { BridgeClient, type BridgeValidation } from '../bridgeClient.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { ApiError, explainFailure, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type ProductionRequest } from '../auth.js';
+import { explainFailure, isRefusal, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type ProductionRequest } from '../auth.js';
 import { sourceDigest } from '../digest.js';
 import { cuesFromSheet, readDeliveryRundown, type RundownSheet } from '../rundown.js';
 import { handoverProblem } from '../handover.js';
@@ -316,8 +316,7 @@ export async function replaceOne(
       const replayed = done.replayed && attempt === 0;
       return { ok: true, id: g.id, url: g.url, name: g.name, graphics: [{ input, id: g.id, name: g.name, url: g.url }], operationId, replayed, replaced: { productions: done.productions, dropped: done.dropped ?? [] }, ...reports };
     } catch (e) {
-      // A refusal the server SENT is an answer, and so is a deployment with no account backend.
-      if (e instanceof ApiError && ((e.failure.status >= 400 && e.failure.status < 500) || (e.failure.status === 503 && e.failure.code === 'unavailable'))) {
+      if (isRefusal(e)) {
         const { status, code, message } = e.failure;
         // A rate limit or a credential refusal is checked before the operation's claim, so after an
         // earlier send of it (an answer lost in this run, or a resumed run) it says nothing about
