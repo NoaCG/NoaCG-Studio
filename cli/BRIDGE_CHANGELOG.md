@@ -22,15 +22,15 @@ disk, is now refused before the clip on air stops. In 0.15.0 that clip had alrea
 with an in point or a fade does not open within about five seconds, the Take is refused, the clip on
 air plays on, and the disk is usually awake when you press Take again. A file that opens but whose
 length cannot be read, such as a damaged one, still plays, and is still refused only after the clip
-before it has stopped if its settings do not fit. The media list also shows the length of WMV files.
-This is tested against a simulated vMix, not yet on a real one.
+before it has stopped if its settings do not fit. The media list also shows the length of WMV, M4V
+and QT files. This is tested against a simulated vMix, not yet on a real one.
 
 A letter such as ä, å or 日 in a cue's text could, rarely, go on air as broken characters when the
 text reached the Bridge in two pieces. It now stays whole.
 
 The Bridge is better at playing graphics on an OGraf server. Tables, numbers and switches reach the
-graphic as they are, instead of as text. A renderer with nothing on air lists its layers. A Take of a
-graphic the server does not have leaves the one on air in place. This is tested on SuperFly.tv's
+graphic as they are, instead of as text. A renderer with nothing on air can list its layers. A Take of
+a graphic the server does not have leaves the one on air in place. This is tested on SuperFly.tv's
 ograf-server, not yet in a live show. NoaCG Studio does not offer cues for an OGraf server yet, so
 nothing changes in your rundown with this part.
 
