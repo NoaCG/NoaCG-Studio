@@ -56,6 +56,9 @@ export const AGENTS = {
   },
 };
 
+/** Inside the window, this program is Electron. With this it runs a script as Node does. */
+export const AS_NODE = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
+
 /** Any of these would send the work to a paid account instead of the person's subscription, or to
  *  another server. They never reach an agent. */
 const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
@@ -153,7 +156,7 @@ export function launch(agent, file, env = agentEnv().env) {
   const manifest = require.resolve(`${agent.adapter}/package.json`);
   const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   const entry = path.join(path.dirname(manifest), typeof bin === 'string' ? bin : Object.values(bin)[0]);
-  const start = { file: process.execPath, args: [entry], options: {}, env: { [agent.pathVar]: file }, notes: [] };
+  const start = { file: process.execPath, args: [entry], options: {}, env: { ...AS_NODE, [agent.pathVar]: file }, notes: [] };
   if (agent.id === 'codex') {
     start.env.INITIAL_AGENT_MODE = agent.mode;
     const protection = codexProtection(env);

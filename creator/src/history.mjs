@@ -119,20 +119,21 @@ export class History {
    * Runs something that changes the project and keeps it as one step, whatever happens inside: an
    * agent's turn together with the `noacg validate` after it, or one edit by hand. What someone else
    * changed before it gets a step of its own first.
-   * @param {{ label: string, by: string }} about
+   * @param {{ label: string, by: string, amend?: boolean }} about `amend` adds to the newest step instead,
+   *   for what follows from it later: the check after an edit by hand
    * @param {() => Promise<T>} work
    * @returns {Promise<{ result: T, step: object|null, noticed: object|null }>} `step` is null when nothing changed
    * @template T
    */
-  turn({ label, by }, work) {
+  turn({ label, by, amend = false }, work) {
     return this.#alone(async () => {
       const noticed = await this.#notice();
       await this.#save({ kind: 'turn', label, by });
       try {
         const result = await work();
-        return { result, step: await this.#keep({ label, by }), noticed };
+        return { result, step: await this.#keep({ label, by }, { amend }), noticed };
       } catch (error) {
-        await this.#keep({ label, by });
+        await this.#keep({ label, by }, { amend });
         throw error;
       }
     });
@@ -166,7 +167,7 @@ export class History {
       this.#seen = new Map(seen);
     }
     if (this.#at < 0) {
-      await this.#keep({ label: 'Start', by: 'start' }, true);
+      await this.#keep({ label: 'Start', by: 'start' }, { first: true });
     } else if (this.#pending?.kind === 'move') {
       // Stopped in the middle of an undo: finish it. A file that someone changed since stays as it is.
       const { to } = this.#pending;
@@ -190,15 +191,17 @@ export class History {
   }
 
   /** Keeps the project as it is now, when it differs from the step before. */
-  async #keep({ label, by }, first = false) {
+  async #keep({ label, by }, { first = false, amend = false } = {}) {
     const now = await this.#scan();
     const changes = first ? { added: [], removed: [], changed: [] } : difference((await this.#tree(this.#at)).files, now.files);
     if (!first && !anyOf(changes)) {
       if (this.#pending) await this.#save();
       return null;
     }
-    const step = { label, by, at: new Date().toISOString(), changes, tree: await this.#putTree(now) };
-    this.#steps = [...this.#steps.slice(0, this.#at + 1), step].slice(-this.keep);
+    let step = { label, by, at: new Date().toISOString(), changes, tree: await this.#putTree(now) };
+    const into = amend && this.#at > 0;
+    if (into) step = { ...this.#steps[this.#at], tree: step.tree, changes: difference((await this.#tree(this.#at - 1)).files, now.files) };
+    this.#steps = [...this.#steps.slice(0, this.#at + (into ? 0 : 1)), step].slice(-this.keep);
     this.#at = this.#steps.length - 1;
     await this.#save();
     return this.steps[this.#at];

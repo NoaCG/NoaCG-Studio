@@ -10,12 +10,19 @@
     "check": "node src/main.mjs check",
     "start": "node src/main.mjs run",
     "test": "node --test \"test/*.test.mjs\"",
-    "test:programs": "node test/programs.mjs"
+    "test:programs": "node test/programs.mjs",
+    "test:window": "node test/window.mjs",
+    "window": "electron app/main.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.119.2",
     "@agentclientprotocol/codex-acp": "2.17.0",
     "@agentclientprotocol/sdk": "2.16.0",
-    "@noacg/cli": "0.13.0"
+    "@noacg/cli": "0.13.0",
+    "parse5": "8.1.1"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "playwright-core": "1.61.1"
   }
 }

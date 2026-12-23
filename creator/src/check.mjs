@@ -2,11 +2,11 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { noacgEntry } from './agents.mjs';
+import { agentEnv, AS_NODE, noacgEntry } from './agents.mjs';
 import { snapshot } from './files.mjs';
 
-export const noacg = (args, { cwd, env, timeout = 180_000 }) => new Promise((resolve) => {
-  execFile(process.execPath, [noacgEntry(), ...args], { cwd, env, timeout, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
+export const noacg = (args, { cwd, env = agentEnv().env, timeout = 180_000, signal } = {}) => new Promise((resolve) => {
+  execFile(process.execPath, [noacgEntry(), ...args], { cwd, env: { ...env, ...AS_NODE }, timeout, signal, windowsHide: true, maxBuffer: 16e6 }, (error, stdout, stderr) => {
     resolve({ ok: !error, output: `${stdout}${stderr}`.trim() });
   });
 });

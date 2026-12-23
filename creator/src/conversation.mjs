@@ -98,8 +98,9 @@ export class Conversation {
   /** The questions that are open now. */
   get waiting() { return this.#questions.map(({ entry }) => entry); }
 
-  /** Sends one message. Everything that happens until the graphics are checked is one step of undo. */
-  async send(agent, text) {
+  /** Sends one message. Everything that happens until the graphics are checked is one step of undo.
+   *  @param {{ graphic: string, selector: string, text: string }|null} selected what the person points at */
+  async send(agent, text, selected = null) {
     if (this.state !== 'idle') throw new Error('The agent is still working');
     this.#set('starting');
     this.stopped = false;
@@ -108,10 +109,10 @@ export class Conversation {
     try {
       const noticed = await this.history.notice();
       if (noticed) this.#add({ type: 'noticed', ...noticed });
-      this.#add({ type: 'person', text });
+      this.#add({ type: 'person', text, ...(selected && { selected }) });
       await this.#save();
       const before = this.#graphics();
-      const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text));
+      const { result: done, step } = await this.history.turn({ label: shorten(text), by: agent.id }, () => this.#work(agent, text, selected));
       const all = this.#graphics();
       const changed = graphicsWith(step ? [...step.added, ...step.removed, ...step.changed].filter(isSource) : [], all);
       this.#tell(done, { changed, untouched: all.filter((graphic) => !changed.includes(graphic)), gone: before.filter((graphic) => !all.includes(graphic)), step: Boolean(step) });
@@ -145,10 +146,11 @@ export class Conversation {
     await this.#session?.close();
   }
 
-  async #work(agent, text) {
+  async #work(agent, text, selected) {
     const start = touched(this.project);
     const session = await this.#ready(agent);
-    const news = await this.#news(agent);
+    const points = selected && `From Creator: the person points at this part of the graphic in the folder "${selected.graphic}": ${selected.selector}${selected.text ? `, which shows ${JSON.stringify(selected.text)}` : ''}.`;
+    const news = [await this.#news(agent), points].filter(Boolean).join('\n\n') || null;
     this.#log = [];
     this.#files = start;
     this.#said = 0;

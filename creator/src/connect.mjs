@@ -1,0 +1,38 @@
+// Starts a person's own agent for a project, with the NoaCG tools.
+import { agentEnv, AS_NODE, findAgent, launch, noacgEntry } from './agents.mjs';
+import { AgentSession } from './session.mjs';
+
+const WHY_NOT = {
+  older: (agent, version) => `${agent.name} ${version} is too old for Creator. Update it: ${agent.update}`,
+  newer: (agent, version) => `${agent.name} ${version} is newer than Creator knows. Creator needs an update first.`,
+};
+
+/** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, help: string }>} */
+export async function look(agent) {
+  const found = await findAgent(agent);
+  return {
+    id: agent.id,
+    name: agent.name,
+    version: found?.version ?? null,
+    file: found?.file ?? null,
+    problem: !found ? `${agent.name} is not installed` : found.fit === 'ok' ? null : WHY_NOT[found.fit](agent, found.version),
+    help: found ? '' : agent.install,
+  };
+}
+
+export async function connect({ agent, project, resume, answer, onEvent }) {
+  const { file, problem, help } = await look(agent);
+  if (problem) throw new Error([problem, help].filter(Boolean).join('. '));
+  const { env } = agentEnv();
+  const start = launch(agent, file, env);
+  try {
+    return await AgentSession.start({
+      agent, start, project, resume, answer, onEvent,
+      env: { ...env, ...start.env },
+      mcpServers: [{ name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp', '--root', project, '--no-save'], env: Object.entries(AS_NODE).map(([name, value]) => ({ name, value })) }],
+    });
+  } catch (error) {
+    if (/authenticat|log ?in|sign ?in/i.test(error.message)) error.message = `${error.message}. ${agent.signIn}`;
+    throw error;
+  }
+}
