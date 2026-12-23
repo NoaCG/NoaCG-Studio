@@ -132,7 +132,7 @@ const fits = (collection: JsonCollection, picked: string[] | undefined): picked 
   picked !== undefined && picked.length > 0 && picked.every((k) => collection.keys.includes(k));
 
 /** What the source already reads for a leaf from this list, when it does. */
-const storedList = (collection: JsonCollection, stored: RecipeValue | RecipeList | undefined): RecipeList | undefined =>
+export const storedList = (collection: JsonCollection, stored: RecipeValue | RecipeList | undefined): RecipeList | undefined =>
   stored && 'columns' in stored && stored.from === collection.from ? stored : undefined;
 
 /**
@@ -151,16 +151,36 @@ export function columnsFor(
   return defaultColumns(collection, adapter);
 }
 
+/** What a list already reads for a key at a place: a list can read one key twice, in two formats (a
+ *  date and a time), so its own place comes first. */
+export const storedColumn = (list: RecipeList | undefined, from: string, at: number): RecipeValue | undefined =>
+  list?.columns[at]?.from === from ? list.columns[at] : list?.columns.find((c) => c.from === from);
+
+/** An output with the format the review sets for `key` (null: as sent), or as it is. */
+function withFormat(output: RecipeValue, formats: Record<string | number, RecipeFormat | null> | undefined, key: string | number): RecipeValue {
+  if (!formats || !hasOwn(formats, String(key))) return output;
+  const { format: _replaced, ...rest } = output;
+  const format = formats[key];
+  return format ? { ...rest, format } : rest;
+}
+
 /**
- * A list leaf's output: what the source already reads is kept whole (its filter, sort, limit and
- * formats, which this review has no controls for), its columns replaced only by a pick that fits;
- * a list it does not read yet starts from its record key and the columns.
+ * A list leaf's output: what the source already reads is kept whole (its filter, sort and limit,
+ * which this review has no controls for), its columns replaced only by a pick that fits and their
+ * formats only where the review sets one; a list it does not read yet starts from its record key
+ * and the columns.
  */
-function listOutput(collection: JsonCollection, adapter: SourceListAdapter, picked: string[] | undefined, stored: RecipeValue | RecipeList | undefined): RecipeList {
+function listOutput(
+  collection: JsonCollection,
+  adapter: SourceListAdapter,
+  picked: string[] | undefined,
+  stored: RecipeValue | RecipeList | undefined,
+  formats?: Record<number, RecipeFormat | null>,
+): RecipeList {
   const kept = storedList(collection, stored);
-  const columns = columnsFor(collection, adapter, picked, stored);
-  if (kept) return { ...kept, columns: columns.map((from) => kept.columns.find((c) => c.from === from) ?? { from }) };
-  return { from: collection.from, ...(collection.id ? { id: collection.id } : {}), columns: columns.map((from) => ({ from })) };
+  const columns = columnsFor(collection, adapter, picked, stored).map((from, i) => withFormat(storedColumn(kept, from, i) ?? { from }, formats, i));
+  if (kept) return { ...kept, columns };
+  return { from: collection.from, ...(collection.id ? { id: collection.id } : {}), columns };
 }
 
 /**
@@ -314,6 +334,8 @@ export function connectorPlan(o: {
   columns: Record<string, string[]>;
   /** The formats this review sets, by leaf (null: as sent); any other leaf keeps what it holds. */
   formats?: Record<string, RecipeFormat | null>;
+  /** The same for the columns of a list field, by field and the column's place. */
+  columnFormats?: Record<string, Record<number, RecipeFormat | null>>;
   /** Whether NoaCG reads the endpoint itself (obs-scenes OS5a): an interval, null for its agent
    *  only, or absent to keep what the source holds (R13). Never moves the config revision. */
   read?: { everyMs: number } | null;
@@ -363,7 +385,7 @@ export function connectorPlan(o: {
     const collection = byPath.get(path);
     const stored = hasOwn(usable.outputs, leaf) ? usable.outputs[leaf] : undefined;
     if (adapter && collection) {
-      outputs[leaf] = listOutput(collection, adapter, o.columns[fieldId], stored);
+      outputs[leaf] = listOutput(collection, adapter, o.columns[fieldId], stored, o.columnFormats?.[fieldId]);
       lists[leaf] = adapter;
     } else if (!adapter && !shaped) {
       if (!stored) {
@@ -371,11 +393,7 @@ export function connectorPlan(o: {
         delete lists[leaf];
       }
       const output = outputs[leaf];
-      if (o.formats && hasOwn(o.formats, leaf) && !('columns' in output)) {
-        const { format: _replaced, ...rest } = output;
-        const format = o.formats[leaf];
-        outputs[leaf] = format ? { ...rest, format } : rest;
-      }
+      if (!('columns' in output)) outputs[leaf] = withFormat(output, o.formats, leaf);
     }
   }
 

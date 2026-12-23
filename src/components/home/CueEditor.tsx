@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type Ref, type SetStateAction } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type Ref, type SetStateAction } from 'react';
 import { saveAs } from 'file-saver';
 import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, removeRegisteredSource, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
@@ -38,11 +38,11 @@ import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../.
 import { fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
 import { canPickFiles, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
-import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, plannedRead, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource } from '../../control/connectorReview';
+import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, plannedRead, storedList, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource, type JsonCollection } from '../../control/connectorReview';
 import { collectionReads, JSON_DEFAULT_EVERY_MS, jsonEveryMs } from '../../control/jsonSource';
 import { bracketReviewSample, bracketRowKeys, bracketRowPaths, bracketSectionKeys, bracketSectionPaths, FIELDS_FOR, PLAYER_FIELD_KEYS, readSourceAdapter, type BracketAdapter, type BracketFieldKey, type PlayerFieldKey } from '../../control/bracketAdapter';
 import { MAX_DECIMALS, projectSource, type CollectionEntity } from '../../control/sourceMapping';
-import { formatChoices, formatLocale, reviewFormats } from '../../control/valueFormats';
+import { formatChoices, formatLocale, formatsSet, reviewColumns, reviewFormats, type ReviewedFormat } from '../../control/valueFormats';
 import { localTimeZone, timeZones } from '../../control/clockTarget';
 import type { SelectionAir } from '../../control/selectionAir';
 import type { StorePart } from '../../control/storePart';
@@ -254,6 +254,8 @@ function CueConnectReview({
   const [columns, setColumns] = useState<Record<string, string[]>>({});
   /** A value's format as the operator picked it (null: as sent), by the value's leaf. */
   const [formats, setFormats] = useState<Record<string, RecipeFormat | null>>({});
+  /** The same for the columns of a list, by field and the column's place. */
+  const [columnFormats, setColumnFormats] = useState<Record<string, Record<number, RecipeFormat | null>>>({});
   const [read, setRead] = useState<ConnectRead | null>(null);
   const [reading, setReading] = useState(false);
   const [firstTab, setFirstTab] = useState(false);
@@ -367,9 +369,10 @@ function CueConnectReview({
     ...(noacgEvery === undefined ? {} : { read: noacgEvery === null ? null : { everyMs: jsonEveryMs(noacgEvery) } }),
     ...(bracketSetting?.for === id ? { adapter: bracketSetting.adapter } : {}),
   };
+  const shaped = plannedRead(reusedConnector?.config ?? null, readSet).shaped;
   const { byLeaf: formatted, needsAsSent } = reviewFormats({
     rows:
-      !json || plannedRead(reusedConnector?.config ?? null, readSet).shaped
+      !json || shaped
         ? []
         : mapping.flatMap((row) => {
             const path = chosen(row);
@@ -386,6 +389,18 @@ function CueConnectReview({
     picked: formats,
     zone: localTimeZone(),
   });
+  /** A list field's columns, as the review leaves them. */
+  const listed = new Map<string, { list: JsonCollection; columns: string[]; formats: ReviewedFormat[] }>();
+  for (const row of offers ? mapping : []) {
+    const path = chosen(row);
+    const list = adapters[row.fieldId] && row.status !== 'refused' ? offers!.collections.find((c) => c.path === path) : undefined;
+    if (!list || path === null) continue;
+    const kept = outputAt(savedOutputs, path);
+    const picked = columnsFor(list, adapters[row.fieldId], columns[row.fieldId], kept);
+    const wasBound = sourcePaths(show.bindings, id).some((p) => p.path === path);
+    const formats = shaped ? [] : reviewColumns({ columns: picked, from: list.from, stored: storedList(list, kept), wasBound, sample: reviewed!.sample, picked: columnFormats[row.fieldId], zone: localTimeZone() });
+    listed.set(row.fieldId, { list, columns: picked, formats });
+  }
   const planInput: Parameters<typeof connectorPlan>[0] | null = json
     ? {
         graphic: poolGraphic.name,
@@ -396,7 +411,8 @@ function CueConnectReview({
         collections: offers!.collections,
         adapters,
         columns,
-        formats: Object.fromEntries([...formatted].filter(([, f]) => f.sets).map(([leaf, f]) => [leaf, f.format ?? null])),
+        formats: formatsSet(formatted),
+        columnFormats: Object.fromEntries([...listed].map(([fieldId, l]) => [fieldId, formatsSet(l.formats.entries())])),
         ...readSet,
       }
     : null;
@@ -420,8 +436,8 @@ function CueConnectReview({
     changesOutput(path);
   const airsAtNextRead = Boolean(plan && !('error' in plan) && plan.source.config.read);
   /** The other graphics showing a value whose format this review changes. */
-  const alsoChanges = (path: string | null): string[] =>
-    path !== null && formatted.get(leafOf(path))?.sets && changesOutput(path) ? [...new Set(sourcePaths(show.bindings, id).filter((p) => p.path === path && p.graphic !== poolGraphic.name).map((p) => p.graphic))] : [];
+  const alsoChanges = (fieldId: string, path: string | null): string[] =>
+    path !== null && [formatted.get(leafOf(path)), ...(listed.get(fieldId)?.formats ?? [])].some((f) => f?.sets) && changesOutput(path) ? [...new Set(sourcePaths(show.bindings, id).filter((p) => p.path === path && p.graphic !== poolGraphic.name).map((p) => p.graphic))] : [];
   const writes = (path: string): string | null =>
     projection ? (projection.writes[path] ?? null) : pathValue(connectedFields(proposed, path, drawn), sample.get(path) ?? '');
   /** Whether the read says anything for a path: a connector's whole sample, else its offered values. */
@@ -460,6 +476,7 @@ function CueConnectReview({
     setChoices({});
     setColumns({});
     setFormats({});
+    setColumnFormats({});
     setFirstTab(false);
     setAutoHeld(false);
     return readNo.current;
@@ -493,6 +510,7 @@ function CueConnectReview({
     setChoices({});
     setColumns({});
     setFormats({});
+    setColumnFormats({});
     setReading(true);
     // Another choice made while Chrome asks (a newer read) makes this one land nowhere.
     const no = readNo.current;
@@ -933,8 +951,8 @@ function CueConnectReview({
                 // A list field reading one of the sample's lists picks its columns on a line of its own.
                 const path = chosen(row);
                 const written = path === null ? undefined : formatted.get(leafOf(path));
-                const also = alsoChanges(path);
-                const list = offers && adapters[row.fieldId] ? offers.collections.find((c) => c.path === path) : undefined;
+                const also = alsoChanges(row.fieldId, path);
+                const list = listed.get(row.fieldId);
                 const options = optionsFor(row.fieldId);
                 const problem = projection && path !== null ? projection.problems[leafOf(path)] : undefined;
                 const value = path !== null && readable(path) ? writes(path) : undefined;
@@ -951,6 +969,7 @@ function CueConnectReview({
                           setChoices((c) => ({ ...c, [row.fieldId]: e.target.value || null }));
                           // Columns picked for one list mean nothing for another.
                           setColumns(({ [row.fieldId]: _dropped, ...rest }) => rest);
+                          setColumnFormats(({ [row.fieldId]: _dropped, ...rest }) => rest);
                         }}
                         aria-label={`${row.label} follows`}
                         data-testid={`cue-connect-pick-${row.fieldId}`}
@@ -1008,9 +1027,16 @@ function CueConnectReview({
                     <td>
                       <ConnectorColumns
                         fieldId={row.fieldId}
-                        collection={list}
-                        picked={columnsFor(list, adapters[row.fieldId], columns[row.fieldId], path === null ? undefined : outputAt(savedOutputs, path))}
-                        onPick={(next) => setColumns((c) => ({ ...c, [row.fieldId]: next }))}
+                        label={row.label}
+                        keys={list.list.keys}
+                        picked={list.columns}
+                        formats={list.formats}
+                        onPick={(next, at) => {
+                          setColumns((c) => ({ ...c, [row.fieldId]: next }));
+                          // A format picked for one key means nothing for another.
+                          setColumnFormats((f) => ({ ...f, [row.fieldId]: Object.fromEntries(Object.entries(f[row.fieldId] ?? {}).filter(([i]) => Number(i) !== at)) }));
+                        }}
+                        onFormat={(at, format) => setColumnFormats((f) => ({ ...f, [row.fieldId]: { ...f[row.fieldId], [at]: format } }))}
                       />
                     </td>
                   </tr>
@@ -1142,32 +1168,47 @@ function ValueFormat({
 /** A connector list's columns: one pick per cell a row of the list carries, from the records' keys. */
 function ConnectorColumns({
   fieldId,
-  collection,
+  label,
+  keys,
   picked,
+  formats,
   onPick,
+  onFormat,
 }: {
   fieldId: string;
-  collection: { keys: string[] };
+  label: string;
+  /** The records' keys a column can read. */
+  keys: string[];
   picked: string[];
-  onPick: (columns: string[]) => void;
+  /** How each column is written, in the same order. */
+  formats: ReviewedFormat[];
+  onPick: (columns: string[], at: number) => void;
+  onFormat: (at: number, format: RecipeFormat | null) => void;
 }) {
   return (
     <span className="pd-connect-columns" data-testid={`cue-connect-columns-${fieldId}`}>
-      {picked.map((key, i) => (
-        <select
-          key={i}
-          value={key}
-          aria-label={`Column ${i + 1}`}
-          onChange={(e) => onPick(picked.map((k, j) => (j === i ? e.target.value : k)))}
-          data-testid={`cue-connect-column-${fieldId}-${i}`}
-        >
-          {collection.keys.map((k) => (
-            <option key={k} value={k}>
-              {k}
-            </option>
-          ))}
-        </select>
-      ))}
+      {picked.map((key, i) => {
+        const written: ReviewedFormat | undefined = formats[i];
+        return (
+          <Fragment key={i}>
+            <select
+              value={key}
+              aria-label={`Column ${i + 1}`}
+              onChange={(e) => onPick(picked.map((k, j) => (j === i ? e.target.value : k)), i)}
+              data-testid={`cue-connect-column-${fieldId}-${i}`}
+            >
+              {keys.map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </select>
+            {written?.offered && (
+              <ValueFormat fieldId={`${fieldId}-${i}`} label={`${label} column ${i + 1}`} value={written.value} format={written.format} saved={written.saved} onPick={(format) => onFormat(i, format)} />
+            )}
+          </Fragment>
+        );
+      })}
     </span>
   );
 }

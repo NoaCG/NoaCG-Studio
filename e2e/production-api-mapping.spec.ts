@@ -718,12 +718,13 @@ test.describe('in a Finnish browser in Helsinki', () => {
 
   test('a number takes the format picked, a raw time starts readable, a saved format stays, and a countdown keeps its raw time', async ({ page }) => {
     test.setTimeout(120_000);
-    const count = { votes: 225000, counted: '2026-12-23T18:14:00Z', opens: '2026-12-24T08:00:00Z' };
+    const count = { votes: 225000, counted: '2026-12-23T18:14:00Z', opens: '2026-12-24T08:00:00Z', programme: [{ id: 1, start: '2026-12-23T18:14:00Z', title: 'News' }, { id: 2, start: '2026-12-23T19:00:00Z', title: 'Weather' }] };
     await stubSample(page, count);
     await page.context().route(/\/api\/data\/json\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, payload: count }) }));
     await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
     const showId = await openProductionWithCurrent(page, 'Count Night');
     await addCatalogGraphic(page, showId, 'Countdown to Start');
+    await addCatalogGraphic(page, showId, 'Schedule Board');
     await page.evaluate(async (id) => {
       const { setShowObsScenes } = await __noacgImport('/src/model/shows.ts');
       setShowObsScenes(id, true);
@@ -731,7 +732,7 @@ test.describe('in a Finnish browser in Helsinki', () => {
     }, showId);
     await settleDurableWrites(page);
     const cues = page.getByTestId('cue-list').locator('.pd-cue');
-    await expect(cues).toHaveCount(2);
+    await expect(cues).toHaveCount(3);
     await cues.nth(0).locator('.pd-cue-label').click();
     const preview = page.frameLocator('iframe[title="Cue preview"]');
     const outputs = async () => ((await stored(page, showId)).sources[0].config.mapping as { outputs: Record<string, unknown> }).outputs;
@@ -800,6 +801,29 @@ test.describe('in a Finnish browser in Helsinki', () => {
     await expect(review.getByTestId(`cue-connect-format-${field}`)).toHaveCount(0);
     await review.getByTestId('cue-connect-confirm').click();
     await expect(review).toBeHidden();
+    expect((await outputs()).opens).toEqual({ from: 'opens' });
+
+    // ── A list's column: the raw time readable at once, another way a pick, the other column as sent. ──
+    await cues.nth(2).locator('.pd-cue-label').click();
+    review = await reuseConnector(page, 'JSON: Count');
+    const rows = (await review.locator('[data-testid^="cue-connect-columns-"]').getAttribute('data-testid'))!.replace('cue-connect-columns-', '');
+    await expect(review.getByTestId(`cue-connect-column-${rows}-0`)).toHaveValue('start');
+    await expect(review.getByTestId(`cue-connect-format-${rows}-0`).locator('option:checked')).toHaveText('20:14');
+    await expect(review.getByTestId(`cue-connect-format-${rows}-1`)).toHaveCount(0);
+    await expect(preview.locator(`#${rows}`)).toHaveText('20:14 | News\n21:00 | Weather');
+    await review.getByTestId(`cue-connect-format-${rows}-0`).selectOption({ label: '8:14 PM' });
+    await expect(preview.locator(`#${rows}`)).toHaveText('8:14 PM | News\n9:00 PM | Weather');
+    expect(await clipped(review)).toEqual([]);
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review).toBeHidden();
+    const programme = { from: 'programme', id: 'id', columns: [{ from: 'start', format: { kind: 'date', locale: 'en-US', timeZone: 'Europe/Helsinki', show: 'time', hours: 12 } }, { from: 'title' }] };
+    expect((await outputs()).programme).toEqual(programme);
+    // Opened and saved unchanged, the list reads as it did.
+    review = await reuseConnector(page, 'JSON: Count');
+    await expect(review.getByTestId(`cue-connect-format-${rows}-0`).locator('option:checked')).toHaveText('8:14 PM');
+    await review.getByTestId('cue-connect-confirm').click();
+    await expect(review).toBeHidden();
+    expect((await outputs()).programme).toEqual(programme);
     expect((await outputs()).opens).toEqual({ from: 'opens' });
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
