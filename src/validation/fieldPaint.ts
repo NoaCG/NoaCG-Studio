@@ -66,11 +66,22 @@ export const TEXT_FTYPES = new Set(['textfield', 'textarea', 'number', 'hidden']
  * reason. "19:30" is painted as the hours, minutes and seconds left until then, and the catalog default is EMPTY ("count the duration instead"), so no value of
  * it is ever on screen. It is a text field only because a time is not a number. All six
  * starting-soon designs with a start time were told it "reaches no pixels" (#929).
+ *
+ * A clock written by hand has the same holder without the catalog's function: "Ends at (HH:MM)"
+ * is the shape the timer recipe teaches, and all three countdowns made from it were told the field
+ * does nothing. It counts when the title or the default says it is a time AND the code names the
+ * field; a time holder nothing reads is still reported.
  */
-function declaredInputOnly(doc: Document, startTime: string | null, field: SpxTemplate['fields'][number]): boolean {
+function declaredInputOnly(doc: Document, js: string, startTime: string | null, field: SpxTemplate['fields'][number]): boolean {
   if (!doc.getElementById(field.field)?.classList.contains(DATA_SOURCE_CLASS)) return false;
-  return field.ftype === 'number' || field.ftype === 'hidden' || field.field === startTime;
+  if (field.ftype === 'number' || field.ftype === 'hidden' || field.field === startTime) return true;
+  return (TIME_TITLE.test(field.title ?? '') || TIME_VALUE.test(String(field.value ?? ''))) && new RegExp(`['"#]${field.field}['"]`).test(js);
 }
+
+/** A time as an operator types it: `7:05`, `19.30`, `1:30:00`. */
+const TIME_VALUE = /^\s*\d{1,2}([:.][0-5]\d){1,2}\s*$/;
+/** A title that spells the time's format: `HH:MM`, `TT:MM`, `mm:ss`. */
+const TIME_TITLE = /\b(hh?|tt?|mm?)[:.](mm|ss)\b/i;
 
 /**
  * The start-time field a countdown reads (shared/clock.ts `clockTargetSeconds`), from the code it
@@ -133,8 +144,11 @@ export function clockSentinelFor(i: number): string {
   return `${41 + (i % 18)}:${String(13 + (i % 46)).padStart(2, '0')}`;
 }
 
-/** Whether this field's element is the design's match clock (the `.<prefix>-clock` it drives). */
+/** Whether this field is driven with a time: its default is one (a debate clock's correction field
+ *  parses what is typed, like the match clock), or its element is the design's match clock (the
+ *  `.<prefix>-clock` it drives). */
 function isClockField(doc: Document, field: SpxTemplate['fields'][number], prefix: string | null): boolean {
+  if (/^\s*\d{1,2}:[0-5]\d\s*$/.test(String(field.value ?? ''))) return true;
   return !!prefix && !!doc.getElementById(field.field)?.classList.contains(`${prefix}-clock`);
 }
 
@@ -345,7 +359,7 @@ export async function unreachableFields(
   }
 
   const startTime = startTimeField(template.js ?? '');
-  missing = missing.filter((d) => !declaredInputOnly(doc, startTime, d.field));
+  missing = missing.filter((d) => !declaredInputOnly(doc, template.js ?? '', startTime, d.field));
 
   // THE MISSING FIELDS ALONE, every field already seen back at its default, in the pose the
   // caller handed over and then in each state. The drive above changes every field at once, and

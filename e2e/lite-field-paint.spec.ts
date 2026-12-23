@@ -382,6 +382,61 @@ test.describe('a number field whose design checks its range (#3211)', () => {
   });
 });
 
+test.describe('a time field of a clock written by hand (#1244)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/app');
+  });
+
+  /** The neutral spine with a headline, an "Ends at" time in a holder a countdown reads, and a
+   *  clock whose own field corrects it: what is typed is parsed and painted back as m:ss. */
+  async function unpainted(page: Page, add: { endsAt?: string; title?: string; reads?: boolean; css?: string } = {}): Promise<string[]> {
+    return page.evaluate(async ({ endsAt = '', title = 'Ends at (HH:MM)', reads = true, css = '' }) => {
+      const api = await __noacgImport('/src/bridge/bridgeApi.ts');
+      const bench = await __noacgImport('/src/validation/runtimeBench.ts');
+      const { template } = await api.scaffold({
+        fields: [
+          { label: 'Headline', kind: 'text', value: 'Back soon' },
+          { label: 'Ends at', kind: 'text', value: '' },
+          { label: 'Time A', kind: 'text', value: '0:00' },
+        ],
+      } as Parameters<typeof api.scaffold>[0]);
+      if (!/id="f1"/.test(template.html) || !/id="f2"/.test(template.html)) return ['the spine no longer has #f1 and #f2'];
+      const fields = template.fields.map((f) => (f.field === 'f1' ? { ...f, title, value: endsAt } : f));
+      const html = template.html
+        .replace(/(<div[^>]*) id="f1"[^>]*>/, '$1 data-was="f1">')
+        .replace('</body>', `<div id="f1" class="noacg-data-source">${endsAt}</div></body>`);
+      const js = `${template.js}
+;(function () {
+  var base = window.update;
+  window.update = function (data) {
+    if (base) base(data);
+    ${reads ? "window.countdownEnd = document.getElementById('f1').textContent;" : ''}
+    var typed = /^(\\d+):(\\d\\d)$/.exec(document.getElementById('f2').textContent);
+    document.getElementById('f2').textContent = typed ? Number(typed[1]) + ':' + typed[2] : '0:00';
+  };
+})();`;
+      const result = await bench.benchTemplateRuntime(
+        { ...template, fields, html, js, css: `${template.css}\n.noacg-data-source { display: none; }\n${css}` },
+        { fieldPaints: true },
+      );
+      return [...result.errors, ...result.warnings]
+        .filter((w) => w.rule === 'bench-field-unpainted')
+        .map((w) => /\((f\d+)\) is declared/.exec(w.message)?.[1] ?? w.message);
+    }, add);
+  }
+
+  test('an end time and a correction field pass, named by the title or by the default', async ({ page }) => {
+    expect(await unpainted(page)).toEqual([]);
+    expect(await unpainted(page, { title: 'Slutar kl.', endsAt: '00:00' })).toEqual([]);
+  });
+
+  test('a time nothing reads, a holder that is not a time and a hidden clock are still reported', async ({ page }) => {
+    expect(await unpainted(page, { reads: false })).toEqual(['f1']);
+    expect(await unpainted(page, { title: 'Sponsor' })).toEqual(['f1']);
+    expect(await unpainted(page, { css: '#f2 { display: none !important; }' })).toEqual(['f2']);
+  });
+});
+
 // ── The arrow walk: gate 3's promise, measured ──────────────────────────────────────────────
 //
 // The fixture is the vote-show proof case (e2e/fixtures/agent-made/), two graphics an agent
