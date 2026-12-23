@@ -4571,6 +4571,8 @@ test('typing goes through the draft: a refused Update keeps its claim on what wa
   r.session.apply((parts) => ({ ...parts, draft: { cueId: 'c1', label: 'C1', note: '', values: { f0: 'Mine', f1: 'Host' } } }));
   const refused = r.update();
   await settle();
+  // The page applies its own press at once, before the answer.
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { f0: 'Mine', f1: 'Host' } } } }));
   r.sends[0].answer.reject(Object.assign(new Error('stale'), { stale: true, graphics: ['Strap'] }));
   await refused;
   r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected' } } }]);

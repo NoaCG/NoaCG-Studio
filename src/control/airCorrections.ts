@@ -63,6 +63,9 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   const past = new Map<string, string[]>();
   /** Per cue and field, the text typed here and not sent since. */
   const typed = new Map<string, string>();
+  /** The cue fields whose last send from here did not land. This page's own record of air holds it
+   *  all the same, since a press is applied here first. */
+  const notLanded = new Set<string>();
   /** Per cue and field, the saved texts typing here replaced: they may never have been on air. */
   const replaced = new Map<string, Set<string>>();
   let draft: { cueId: string; values: Values } | null = null;
@@ -107,14 +110,17 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         if (shown === undefined) continue;
         const list = pastOf(graphic, cue, key);
         if (figure === aired[key] && figure !== shown) continue;
-        const unsent = typed.get(at(cue, key)) === shown && aired[key] !== shown;
+        const unsent = typed.get(at(cue, key)) === shown && (aired[key] !== shown || notLanded.has(at(cue, key)));
         const older = figure !== shown && (list.includes(figure) ? list.lastIndexOf(shown) > list.lastIndexOf(figure) : !!replaced.get(at(cue, key))?.has(figure));
         if (older) {
           hold.fields.delete(key);
           continue;
         }
         add(list, figure);
-        if (!unsent) typed.delete(at(cue, key));
+        if (!unsent || figure === shown) {
+          typed.delete(at(cue, key));
+          notLanded.delete(at(cue, key));
+        }
         if (unsent || figure === shown) hold.fields.delete(key);
         else hold.fields.set(key, io.now());
       }
@@ -135,11 +141,13 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const own = key in moved || typed.get(field) === figure || (heldAt === undefined && figure !== aired[key]);
         if (own || !list.includes(figure)) add(list, figure);
         typed.delete(field);
+        notLanded.delete(field);
         if (figure === aired[key]) continue;
         hold?.fields.delete(key);
         undo.push(() => {
           if (own) {
             if (!typed.has(field)) typed.set(field, figure);
+            notLanded.add(field);
             const now = holds.get(graphic);
             if (now?.cue === cueId) now.fields.delete(key);
           } else if (heldAt !== undefined && !typed.has(field)) {

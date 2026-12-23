@@ -1030,13 +1030,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     });
   };
   /**
-   * AN UPDATE KEEPS ANOTHER PAGE'S CORRECTION (#3990): a cue's own text, not typed OGraf data and
-   * not its place or size (#3998). It waits for a save
-   * another page announced as a live press does (`sharedSave`), and for a correction heard on air
-   * whose save has not arrived it sends what is on air (./airCorrections.ts), saying so. Both are
-   * bounded: a save that never arrives holds an Update for two seconds at most, and this page's text
-   * for fifteen, after which it goes and the note says so. An Out or another cue's Take pressed during the wait stands: the Update then sends
-   * nothing.
+   * AN UPDATE KEEPS ANOTHER PAGE'S CORRECTION (#3990): of a cue's own text, not of typed OGraf data,
+   * place or size (#3998). It waits for a save another page announced as a live press does
+   * (`sharedSave`), and for a correction heard on air whose save has not arrived it sends what is on
+   * air (./airCorrections.ts), saying so. Both are bounded: a save that never arrives holds an Update
+   * for two seconds at most, and this page's text for fifteen, after which it goes and the note says
+   * so. An Out or another cue's Take pressed during the wait stands: the Update then sends nothing.
    */
   const updateOn = async (s: VerbSender, p: GraphicPage, editingCue: ShowCue, graphic: string) => {
     const wasOn = onLayer(graphic) === editingCue.id;

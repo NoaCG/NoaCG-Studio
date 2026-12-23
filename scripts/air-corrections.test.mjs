@@ -49,10 +49,12 @@ function rig() {
     corrections.read();
   };
   const held = (cue = 'c1') => corrections.held('Strap', cue);
-  /** Typed and pressed, and the server refused it: `during` runs before the answer. */
+  /** Typed and pressed, applied here first as the page does, and the server refused it: `during`
+   *  runs before the answer. */
   const refused = (during = () => {}) => {
     save(at.draft ?? {});
     const undo = corrections.sent('Strap', 'c1', at.saved);
+    at.aired = { ...at.aired, ...at.saved };
     during();
     undo();
   };
@@ -193,10 +195,13 @@ test('an Update that did not land leaves its text unsent, whether the correction
   before.type({ f0: 'Mine' });
   before.refused(() => before.hear({ f0: 'Corrected' }));
   assert.equal(before.update(), 'Mine');
-  const retake = rig();
-  retake.hear({ f0: 'Corrected' });
-  retake.refused();
-  assert.equal(retake.update(), 'Corrected', 'a Re-take of the older copy that failed changes nothing');
+  // Landed after all, by another page's hand: from then on its corrections are held again.
+  const landed = rig();
+  landed.type({ f0: 'Mine' });
+  landed.refused();
+  landed.hear({ f0: 'Mine' });
+  landed.hear({ f0: 'Corrected' });
+  assert.equal(landed.update(), 'Corrected');
 });
 
 test('text typed here and put on air by another page is sent: its corrections are held', () => {
