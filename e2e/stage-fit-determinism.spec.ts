@@ -268,6 +268,20 @@ test('a value whose face lands late ends at the size its face gives it', async (
 // nothing measured, and the next update held every line to one row: gt03's digits sat 147px above
 // the middle of their ring. `saved` is the same graphic with the runtime it was saved with before
 // the fix, which every preview, output and export upgrades (src/blocks/stageFitUpgrade.ts).
+const HIDDEN_CASES: Record<string, string[]> = {
+  gt03: ['own words', 'long words', 'hidden before its fonts are in'],
+  gt04: ['own words', 'long words'],
+  gt07: ['own words', 'long words'],
+  gt08: ['own words', 'long words'],
+  al01: ['own words', 'long words'],
+  qz01: ['own words', 'long words', 'hidden before its fonts are in'],
+  card80: ['own words', 'long words'],
+  // These drop an empty line or tile by a class their own code sets, which moves the lines around it.
+  sb22: ['cleared, then filled'],
+  lb02: ['cleared, then filled'],
+  // Its rows are rebuilt on every update.
+  pl11: ['more rows'],
+};
 test('a graphic loaded before it is shown ends exactly where one loaded on the page does', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/app');
@@ -295,7 +309,9 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
       }
       return row;
     });
-    const run = async (html, size, values, early) => {
+    // typed is sent before anyone has seen the graphic, values once it is shown. glimpse hides
+    // it again after its first layout, before the fonts that layout asked for are in.
+    const run = async (html, size, { typed, values, glimpse }, early) => {
       const frame = document.createElement('iframe');
       frame.setAttribute('aria-hidden', 'true');
       frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:' + size.width + 'px;height:' + size.height + 'px;' + (early ? 'display:none' : '');
@@ -304,13 +320,20 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
       try {
         await doc.fonts.ready;
         await frames(window);
+        // The room is still the design's, never this value's.
+        win.update(JSON.stringify(typed));
+        await frames(window);
         if (early) {
-          // Typed before anyone has seen it: the room is still the design's, never this value's.
-          win.update(JSON.stringify(values));
-          await frames(window);
           frame.style.display = '';
+          if (glimpse) {
+            doc.body.getBoundingClientRect();
+            frame.style.display = 'none';
+            await new Promise((r) => setTimeout(r, 80));
+            frame.style.display = '';
+          }
         }
         await settled(frame);
+        const shown = read(doc);
         win.update(JSON.stringify(values));
         await settled(frame);
         const once = read(doc);
@@ -321,11 +344,11 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
         await settled(frame);
         win.update(JSON.stringify(values));
         await settled(frame);
-        return [once, read(doc)];
+        return [shown, once, read(doc)];
       } finally { frame.remove(); }
     };
     const out = [];
-    for (const id of ids) {
+    for (const [id, only] of Object.entries(ids)) {
       const template = all.find((v) => v && v.id === id).create({});
       const saved = { ...template, js: template.js
         .split(fit.STAGE_FIT_HEAD_V2).join(fit.STAGE_FIT_HEAD_V1).split(fit.STAGE_READY_V2).join(fit.STAGE_READY_V1) };
@@ -333,19 +356,31 @@ test('a graphic loaded before it is shown ends exactly where one loaded on the p
       const own = Object.fromEntries(template.fields.map((f) => [f.field, f.value]));
       const long = Object.fromEntries(template.fields.map((f) =>
         [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? 'Maximilian Oberhausen-Westerholt' : f.value]));
-      for (const [words, values] of [['own words', own], ['long words', long]]) {
-        const [want] = await run(composeDocument(template), template.resolution, values, false);
+      // Every line but the first is cleared, and every list gets rows it was not drawn with.
+      const bare = Object.fromEntries(template.fields.map((f, i) => [f.field, i && /^text/.test(f.ftype) ? '' : f.value]));
+      const rows = Object.fromEntries(template.fields.map((f) =>
+        [f.field, f.value.includes('\\n') ? (f.value + '\\n' + f.value).split('\\n').slice(0, 6).join('\\n') : f.value]));
+      const cases = {
+        'own words': { typed: own, values: own },
+        'long words': { typed: long, values: long },
+        'cleared, then filled': { typed: bare, values: own },
+        'more rows': { typed: rows, values: rows },
+        'hidden before its fonts are in': { typed: long, values: long, glimpse: true },
+      };
+      for (const words of only) {
+        const want = await run(composeDocument(template), template.resolution, cases[words], false);
         for (const [made, from] of [['new', template], ['saved', saved]]) {
-          (await run(composeDocument(from), template.resolution, values, true)).forEach((rows, again) => {
-            const off = want.findIndex((row, i) => !rows[i] || row.at !== rows[i].at || row.box.some((n, k) => !(Math.abs(n - rows[i].box[k]) <= 1)));
-            if (off >= 0 || rows.length !== want.length) out.push([id, made, words, again ? 'shown again' : 'first shown',
-              JSON.stringify(want[off]), JSON.stringify(rows[off])].join(' | '));
+          (await run(composeDocument(from), template.resolution, cases[words], true)).forEach((rows, step) => {
+            const as = want[Math.min(step, 1)];
+            const off = as.findIndex((row, i) => !rows[i] || row.at !== rows[i].at || row.box.some((n, k) => !(Math.abs(n - rows[i].box[k]) <= 1)));
+            if (off >= 0 || rows.length !== as.length) out.push([id, made, words, ['first shown', 'updated', 'shown again'][step],
+              JSON.stringify(as[off]), JSON.stringify(rows[off])].join(' | '));
           });
         }
       }
     }
     return out;
-  })(${JSON.stringify(['gt03', 'gt04', 'gt07', 'gt08', 'al01', 'qz01', 'card80'])})`)) as string[];
+  })(${JSON.stringify(HIDDEN_CASES)})`)) as string[];
   expect(got, 'Loaded before it was shown, a staged graphic kept different room for its words (the ' +
     'first number list is the graphic loaded on the page: left, top, width, height, size, words from ' +
     'the middle). The calibration has to wait for the page: STAGE_HOLD_JS in stageFit.ts.').toEqual([]);

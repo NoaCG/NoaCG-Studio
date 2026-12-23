@@ -5,7 +5,8 @@ import { STAGE_FIT_HEAD_V1, STAGE_FIT_HEAD_V2, STAGE_READY_V1, STAGE_READY_V2 } 
  *
  * A staged graphic carries the fit as code, so one saved earlier still ends its calibration while it
  * is not shown and then holds every line to one row. Only the two openings the wait hangs on are
- * swapped, and they are the same text in every version the product has emitted since August 2026.
+ * swapped, and they are the same text in every version the product has emitted. The three versions
+ * of 21 August 2026, before `stageFitBoxes`, lack what the wait needs and are left as they are.
  * The measuring itself stays the version the graphic was saved with, so a graphic that was measured
  * on the page keeps its sizes. A runtime where either opening was rewritten is left as written.
  */
