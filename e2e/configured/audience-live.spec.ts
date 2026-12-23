@@ -665,6 +665,40 @@ test.describe(() => {
     expect((await chatVotes([{ voter: 'tw:500003', option: 0, at: said(4) }])).error).toContain('that question has closed');
     expect((await tallied()).total).toBe(503);
 
+    // Questions and answers (audience-question-types AC-5, migration 0173), through the phone's and the
+    // operator's own clients: a phone reads a question only once approved, six taps from one phone at
+    // the same moment count once, the switch reaches phones, and a hidden question leaves them.
+    const asked = await page.evaluate(async ({ control, join }) => {
+      const { createSupabaseAudience } = await __noacgImport('/src/audience/audienceData.ts');
+      const { createJoinAudience } = await __noacgImport('/src/audience/joinClient.ts');
+      const operator = createSupabaseAudience({ controlSlug: control, joinSlug: join });
+      const phone = createJoinAudience(join);
+      const read = async () => (await phone.joinView('device-configured-2')).state;
+      const bodies = async () => ((await read()).questions ?? []).map((q: { body: string; upvoted: boolean }) => `${q.body}${q.upvoted ? ' (upvoted)' : ''}`);
+      const round = await operator.goLive({ id: 'q-asks', type: 'open', text: 'Ask the minister', upvotes: true });
+      const sent = await phone.submit('device-configured-1', 'Ana', 'Why are trains late?', { roundId: round.id, revision: round.revision });
+      const id = (await operator.list()).find((r: { roundId?: string | null }) => r.roundId === round.id)!.id;
+      const waiting = { sees: await bodies(), upvote: (await phone.upvote!('device-configured-2', id)).ok };
+      await operator.update(id, { status: 'approved' });
+      const approved = await bodies();
+      const taps = await Promise.all(Array.from({ length: 6 }, () => phone.upvote!('device-configured-2', id)));
+      const upvoted = { counted: taps.filter((t) => t.ok).length, sees: await bodies(), counts: Object.values(await operator.questionUpvotes(round.id)) };
+      await operator.setUpvotes(round.id, false);
+      const off = { upvotes: (await read()).round?.upvotes, upvote: (await phone.upvote!('device-configured-1', id)).ok };
+      await operator.update(id, { status: 'rejected' });
+      const hidden = await bodies();
+      await operator.stop(round.id);
+      return { sent: sent.ok, waiting, approved, upvoted, off, hidden };
+    }, slugs);
+    expect(asked).toEqual({
+      sent: true,
+      waiting: { sees: [], upvote: false },
+      approved: ['Why are trains late?'],
+      upvoted: { counted: 1, sees: ['Why are trains late? (upvoted)'], counts: [1] },
+      off: { upvotes: false, upvote: false },
+      hidden: [],
+    });
+
     // Two operators press Go live on different questions at the same moment, from two pages: one
     // round is open and the state points at it (AC-3).
     const second = await context.newPage();
