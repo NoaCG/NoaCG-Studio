@@ -383,10 +383,14 @@ test('the Live dock names its production, and its bound Take and Out never becom
   await expect(dock.getByTestId('dock-owner')).toHaveText('Personal');
   await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0);
 
-  // A Companion deck the production page answers.
+  // A Companion deck the production page answers. Either page takes a free panel by itself, so the
+  // dock is away until the production page holds it.
+  await dock.goto('about:blank');
   const deck = await pairPanel(op);
   await answerPanel(op);
   await op.getByTestId('panel-close').click();
+  await dock.goto(`/app#/dock/${encodeURIComponent(showId)}`);
+  await expect(dock.getByTestId('live-dock')).toBeVisible({ timeout: 60_000 });
   await deck.hello();
   // The deck lists the Desk folder's row first; the one cue is Hairline.
   expect((await deck.rows()).filter((r) => r.kind === 'cue').map((r) => r.id)).toEqual([cueId]);
