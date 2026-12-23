@@ -23,7 +23,7 @@ async function load(entry) {
   return import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
 }
 
-const { quizFields, readQuizSheet, readSheetFile, quizCueValues, quizCueAuto, boundQuizFields, QUIZ_MAX_QUESTIONS } = await load(path.join(root, 'src/control/quizSheet.ts'));
+const { quizFields, readQuizSheet, readSheetFile, quizCueValues, sheetCueAuto, boundQuizFields, SHEET_MAX_ROWS } = await load(path.join(root, 'src/control/quizSheet.ts'));
 
 const field = (field, title, value = '') => ({ field, ftype: 'textfield', title, value });
 /** The show board's fields, as the catalog compiles them. */
@@ -89,8 +89,8 @@ test('a malformed file is refused whole, naming the row', () => {
   refuse([['Question', 'A', 'B', 'Correct'], ['Q1', 'x', 'y', '']], show, 'Row 2 has no correct answer.');
   refuse([['Q1', 'a', 'b', 'c', 'D']], show, 'Row 1: the correct answer must be A, B or C.');
   refuse([['Q1', 'a', 'b', 'c', 'Nowhere']], show, 'Row 1: without a header row the last cell is the correct answer, as a letter A, B or C.');
-  const many = Array.from({ length: QUIZ_MAX_QUESTIONS + 1 }, (_, i) => [`Q${i}`, 'a', 'b', 'A']);
-  refuse(many, show, `That file has ${QUIZ_MAX_QUESTIONS + 1} questions. Import at most ${QUIZ_MAX_QUESTIONS} at a time.`);
+  const many = Array.from({ length: SHEET_MAX_ROWS + 1 }, (_, i) => [`Q${i}`, 'a', 'b', 'A']);
+  refuse(many, show, `That file has ${SHEET_MAX_ROWS + 1} questions. Import at most ${SHEET_MAX_ROWS} at a time.`);
 });
 
 test('header columns: a bare letter past the board is another column, a gap is refused at the header', () => {
@@ -155,10 +155,10 @@ test('a Duration column gives seconds on air, an empty cell gives none, and anyt
 
 test('a question\'s timing: its Duration over the cue\'s own length, keeping what the cue does then', () => {
   const q = { row: 2, question: 'Q', answers: ['x', 'y'], correct: 'A' };
-  assert.deepEqual(quizCueAuto(undefined, { ...q, duration: 20 }), { after: 20, then: 'out' });
-  assert.deepEqual(quizCueAuto({ after: 8, then: 'next' }, { ...q, duration: 20 }), { after: 20, then: 'next' });
-  assert.deepEqual(quizCueAuto({ after: 8, then: 'next' }, q), { after: 8, then: 'next' });
-  assert.equal(quizCueAuto(undefined, q), undefined);
+  assert.deepEqual(sheetCueAuto(undefined, { ...q, duration: 20 }), { after: 20, then: 'out' });
+  assert.deepEqual(sheetCueAuto({ after: 8, then: 'next' }, { ...q, duration: 20 }), { after: 20, then: 'next' });
+  assert.deepEqual(sheetCueAuto({ after: 8, then: 'next' }, q), { after: 8, then: 'next' });
+  assert.equal(sheetCueAuto(undefined, q), undefined);
 });
 
 test('a field bound to production data is named, so the import can refuse', () => {
