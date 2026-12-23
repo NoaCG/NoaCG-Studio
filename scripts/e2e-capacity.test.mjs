@@ -242,9 +242,12 @@ test('a durations table dated later without a newer run is refused, and does not
     assert.equal(bumped.status, 'refuse');
     const verdict = finalVerdict({ result: { status: 'ok', reason: 'usage' }, growth: bumped });
     assert.deepEqual([verdict.status, verdict.owner], ['refuse', '']);
-    assert.match(verdict.reason, /still recorded from run 1/);
+    assert.match(verdict.reason, /without a newer recording run/);
     assert.notEqual(judge({ run: '2', recordedAt: '2026-12-20' }).status, 'refuse', 'a real refresh');
     assert.notEqual(judge({ run: '1', recordedAt: '2026-12-01' }).status, 'refuse', 'an untouched table');
+    writeFileSync(path.join(root, 'scripts', 'e2e-durations.json'), '<<<<<<< HEAD');
+    git('commit', '-qam', 'broken table');
+    assert.notEqual(judge({ run: '1', recordedAt: '2026-12-01' }).status, 'refuse', 'the repair of an unreadable table');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

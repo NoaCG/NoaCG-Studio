@@ -314,7 +314,7 @@ How runs become cost and slowdown points:
   within one workload (the workflow plus that tier's job names).
 - E14. The durations table is stale when its recorded date is missing or more than 8 days old. An
   open refresh pull request is pending and never makes it fresh. A change that moves the recorded
-  date later without a new recording run is refused.
+  date later without a newer recording run is refused.
 
 What each state lets the controls do. A change that adds nothing is never refused by evidence.
 

@@ -13,7 +13,7 @@ import { HARD_SHARE, MAIN_RUNNERS, WARN_SHARE, applyOfflineStop, assess, knownCo
 import {
   TIERS, admit, ageAlarms, applySlowdown, assessTiers, carryBreaches, costBreaches, cronRunsPerDay, detectSlowdown,
   ceilingsRevision, coverCosts, planBreaches, planStepMet, coverJobs, evidenceOf, exceptionProblems, exceptionStatus, knownCovers, landingDispatched, ledgerChanges, phasesFromLedger, phaseClock, pooledTiming, prClock, priceAdditions, queueClock, sustained,
-  quarantineLines, tableDateProblem, tableFreshness, tierOfCover, tierOfJob, workflowShape,
+  quarantineLines, recordingDate, tableDateProblem, tableFreshness, tierOfCover, tierOfJob, workflowShape,
 } from './growth-controls.mjs';
 import { AGE_ISSUE, GATE_CANDIDATES, MAX_ATTEMPTS, REPORT_ISSUE, RETRY, ages, buildReport, carriedDues, carriedStarts, classifyReport, fetchLatest, findIssue, finishedPrs, gateFile, gateReport, healthAction, lowerBounds, maxBounds, previousForTry, weekOf, listRuns, makeReader, phaseIssueTitle, priceRuns, readJobs, reportAlarm, rerunStillNeeded, sampleJobs, seriesOf, spread, transient } from './growth-report.mjs';
 
@@ -1217,10 +1217,17 @@ test('Rule E15: on complete evidence added cost warns from 85% and is refused at
 
 test('Rule E14: a later recorded date needs a newer recording run', () => {
   const was = { run: '1', recordedAt: '2026-10-19' };
-  assert.match(tableDateProblem(was, { run: '1', recordedAt: '2026-10-30' }), /recordedAt from 2026-10-19 to 2026-10-30 but is still recorded from run 1/);
+  assert.match(tableDateProblem(was, { run: '1', recordedAt: '2026-10-30' }), /recordedAt from 2026-10-19 to 2026-10-30 without a newer recording run \(1 to 1\)/);
+  assert.match(tableDateProblem({ run: '9', recordedAt: '2026-10-19' }, { run: '3', recordedAt: '2026-10-30' }), /9 to 3/, 'an older run');
+  assert.match(tableDateProblem(was, { recordedAt: '2026-10-30' }), /1 to none/, 'the run removed');
+  assert.match(tableDateProblem({ run: '1' }, { run: '1', recordedAt: '2026-10-30' }), /from none/, 'a date added');
   assert.equal(tableDateProblem(was, { run: '2', recordedAt: '2026-10-30' }), null, 'a refresh');
   assert.equal(tableDateProblem(was, was), null, 'an edit that keeps the date');
   assert.equal(tableDateProblem({ run: '2', recordedAt: '2026-10-30' }, was), null, 'a reverted refresh reads older, not newer');
+  assert.equal(tableDateProblem(null, was), null, 'a repair of an unreadable table');
+  // The recorder never writes a table this refuses.
+  for (const run of ['1', '0', '2', 'unknown', undefined]) assert.equal(tableDateProblem(was, { run, recordedAt: recordingDate(was, { run }, '2026-10-30') }), null, `recorded from ${run}`);
+  assert.equal(recordingDate(was, { run: '2' }, '2026-10-30'), '2026-10-30');
 });
 
 test('Rule E16: on partial or stale evidence added cost is refused from 85%', () => {

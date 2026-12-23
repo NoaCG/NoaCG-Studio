@@ -488,7 +488,12 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
       if (/^D/.test(status) && /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) workflows[file.split('/').pop()] = { base: gitShow(base, file, root) ?? '', head: '' };
     }
     const baseTable = gitShow(base, 'scripts/e2e-durations.json', root);
-    if (baseTable) tableDate = tableDateProblem(JSON.parse(baseTable).source, table.source);
+    if (baseTable !== null) {
+      // An unreadable base table has no date to compare, and must not block the change that repairs it.
+      let was = null;
+      try { was = JSON.parse(baseTable).source; } catch { /* no source */ }
+      tableDate = tableDateProblem(was, table.source);
+    }
     const baseCeilings = gitShow(base, 'scripts/growth-ceilings.json', root);
     const baseLedger = baseCeilings ? JSON.parse(baseCeilings) : null;
     if (baseLedger) {

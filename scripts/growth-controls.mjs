@@ -449,15 +449,23 @@ export function tableFreshness({ recordedAt, today, boundDays, pending = [] }) {
   };
 }
 
+/** Whether the durations table's `head` source was recorded from a newer run than `base`: run ids only grow. */
+export const newerRecording = (base, head) => Number(head?.run) > (Number(base?.run) || 0);
+
 /**
- * A change that makes the durations table read newer without a newer recording: `recordedAt` moves
- * later while `source.run`, the newest run it was recorded from, stays. The table's age is what the
- * stale-table warning and the weekly alarm read, so an edited date would silence both. Null when
- * there is nothing wrong. Takes each side's `source`. Pure.
+ * The date a recording made `today` gives the table. The date says how fresh the evidence is, so
+ * recording the same run again, or an older one, keeps the date the table had. Pure.
+ */
+export const recordingDate = (previous, source, today) => (newerRecording(previous, source) ? today : previous?.recordedAt ?? today);
+
+/**
+ * A change that makes the durations table read newer without a newer recording run. The table's age
+ * is what the stale-table warning and the weekly alarm read, so an edited date would silence both.
+ * Null when there is nothing wrong. Takes each side's `source`. Pure.
  */
 export function tableDateProblem(base, head) {
-  if (!(dayMs(head?.recordedAt) > dayMs(base?.recordedAt)) || head.run !== base.run) return null;
-  return `scripts/e2e-durations.json moves recordedAt from ${base.recordedAt} to ${head.recordedAt} but is still recorded from run ${base.run ?? '?'}: keep the old date, or re-record it from newer runs (node scripts/e2e-durations.mjs --refresh)`;
+  if (!Number.isFinite(dayMs(head?.recordedAt)) || dayMs(head.recordedAt) <= dayMs(base?.recordedAt) || newerRecording(base, head)) return null;
+  return `scripts/e2e-durations.json moves recordedAt from ${base?.recordedAt ?? 'none'} to ${head.recordedAt} without a newer recording run (${base?.run ?? 'none'} to ${head.run ?? 'none'}): keep the old date, or re-record it (node scripts/e2e-durations.mjs --refresh)`;
 }
 
 /** The weekly report itself is owed every `maxAgeDays`; a missing one is an owned failure. */
