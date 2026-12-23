@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import LibMenu from './LibMenu';
 import { routeHash } from '../../app/router';
-import { IconDownload, IconLink, IconSliders, IconUsers } from '../icons';
+import { IconDownload, IconLink, IconSliders, IconTv, IconUsers } from '../icons';
 import { panelTone, panelToneWords, type PanelAnswerState } from '../control/PanelControl';
 
 /**
@@ -27,6 +27,7 @@ export function ProductionSetupMenu({
   onPanel,
   onLinks,
   onLook,
+  onDashboard,
   onPlayoutSettings,
   onNormalize,
   onExport,
@@ -42,6 +43,8 @@ export function ProductionSetupMenu({
   onLinks?: () => void;
   /** The production look (home/ProductionLook.tsx), a panel beside the rundown. */
   onLook?: () => void;
+  /** Make an operator dashboard (home/Dashboard.tsx). */
+  onDashboard?: () => void;
   /** Absent while no playout system is on (#2302). */
   onPlayoutSettings?: () => void;
   /** Normalize every clip and audio cue to the production's loudness target
@@ -116,6 +119,11 @@ export function ProductionSetupMenu({
         {onLook && (
           <button role="menuitem" onClick={pick(onLook)} data-testid="setup-look">
             <IconSliders /> Look…
+          </button>
+        )}
+        {onDashboard && (
+          <button role="menuitem" onClick={pick(onDashboard)} data-testid="setup-dashboard">
+            <IconTv /> New dashboard
           </button>
         )}
         {onPlayoutSettings && (

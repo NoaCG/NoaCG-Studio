@@ -2145,6 +2145,42 @@ export function setCueSelection(
 }
 
 /**
+ * ONE PICK FOR SEVERAL CUES (docs/work-specs/operator-dashboards/spec.md): a dashboard's choice sets
+ * the live candidate of every cue it names, in one write that lands whole or not at all. Each cue
+ * keeps its own recipe, so the same record fills each graphic's own fields. `label` as in
+ * `setCueSelection`.
+ */
+export function setCueSelections(
+  showId: string,
+  selections: ReadonlyMap<string, CueSelection>,
+  check: SelectionCheck,
+  label: (cueId: string, current: string) => string,
+): { shows: Show[]; error: string | null } {
+  const cues = new Map([...selections].map(([id, s]) => [id, JSON.stringify(s)] as const));
+  return patchShowChecked(showId, (show) => {
+    // Judged whole first: a refusal leaves this read untouched.
+    const picked: { cue: ShowCue; selection: CueSelection }[] = [];
+    for (const [id, selection] of selections) {
+      const cue = show.cues?.find((c) => c.id === id);
+      if (!cue) return 'A cue of this choice was removed.';
+      if (selectionReadOnly(cue, show.collections)) return `“${cue.label}” was set up by a later version of NoaCG, so it is read-only here.`;
+      if (JSON.stringify(cue.selection ?? null) === cues.get(id)) continue;
+      const refused = check(show, { ...cue, selection });
+      if (refused) return `“${cue.label}”: ${refused}`;
+      picked.push({ cue, selection });
+    }
+    for (const { cue, selection } of picked) {
+      const named = labelAfterPick(cue, selection, (current) => label(cue.id, current));
+      cue.selection = structuredClone(selection);
+      cue.label = named.label;
+      if (named.ownLabel) cue.ownLabel = named.ownLabel;
+      else if (named.ownLabel === null) delete cue.ownLabel;
+    }
+    return picked.length > 0;
+  }, true, { cues });
+}
+
+/**
  * THE TYPED WRITER (docs/work-specs/playout-ograf-contract/spec.md, E1.2a): the one write that turns
  * a cue's typed data on or off. On, the cue's native strings are read through its graphic's declared
  * schema (./ografTyped.ts `migrateToTyped`): losslessly or not at all, and the receipt says which

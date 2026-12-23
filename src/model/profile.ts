@@ -103,7 +103,35 @@ export interface ShowProfile {
    * cue's chip is drawn greyed until it is unpinned (D3).
    */
   pinnedItems?: PinnedItem[];
+  /**
+   * OPERATOR DASHBOARDS (docs/work-specs/operator-dashboards/spec.md): named arrangements of cues,
+   * folders, live controls and choices this production already has, in the order the switcher lists
+   * them. Ids only, like a pin: no values, timers or logic. Additive optional inside v1, left out
+   * when empty, and not pruned when a target goes (its tile is drawn greyed).
+   */
+  dashboards?: Dashboard[];
 }
+
+/** One operator dashboard: groups of tiles, in the order they are drawn. */
+export interface Dashboard {
+  id: string;
+  name: string;
+  groups: DashboardGroup[];
+}
+
+export interface DashboardGroup {
+  name: string;
+  tiles: DashboardTile[];
+}
+
+/** One tile. Every one POINTS at something of this production by its stable id:
+ *  - `cue`, `folder`: one key with that cue's or folder's Take and Out;
+ *  - `live`: a pool graphic's live controls, by the graphic's id (never its name, which can change);
+ *  - `choice`: the records that the live candidates of these cues pick from. A press picks one for
+ *    all of them, which stages it; nothing airs before Update. */
+export type DashboardTile =
+  | { kind: 'cue' | 'folder' | 'live'; id: string }
+  | { kind: 'choice'; cues: string[] };
 
 /** One pin of the strip: a cue or a folder of this production, by id. */
 export interface PinnedItem {
@@ -155,6 +183,7 @@ export function readShowProfile(value: unknown): ProfileRead {
   if (v !== PROFILE_VERSION) return { status: 'read-only', version: v, raw: value };
   const pinned = readPinned((value as { pinnedGraphics?: unknown }).pinnedGraphics);
   const items = readPinnedItems((value as { pinnedItems?: unknown }).pinnedItems);
+  const dashboards = readDashboards((value as { dashboards?: unknown }).dashboards);
   return {
     status: 'ok',
     profile: {
@@ -162,8 +191,36 @@ export function readShowProfile(value: unknown): ProfileRead {
       arrange: readArrange((value as { arrange?: unknown }).arrange),
       ...(pinned.length > 0 ? { pinnedGraphics: pinned } : {}),
       ...(items.length > 0 ? { pinnedItems: items } : {}),
+      ...(dashboards.length > 0 ? { dashboards } : {}),
     },
   };
+}
+
+/** The dashboards, degraded as pins are: what is not a list, an entry without an id, a repeated id
+ *  and a tile of no known kind are dropped. An empty group and an empty dashboard are kept: they are
+ *  what a person sees while arranging one. */
+function readDashboards(value: unknown): Dashboard[] {
+  if (!Array.isArray(value)) return [];
+  const out: Dashboard[] = [];
+  for (const raw of value) {
+    if (!isObject(raw) || typeof raw.id !== 'string' || !raw.id || out.some((d) => d.id === raw.id)) continue;
+    const groups = (Array.isArray(raw.groups) ? raw.groups : []).filter(isObject).map((g) => ({
+      name: typeof g.name === 'string' ? g.name : '',
+      tiles: (Array.isArray(g.tiles) ? g.tiles : []).flatMap(readTile),
+    }));
+    out.push({ id: raw.id, name: typeof raw.name === 'string' ? raw.name : '', groups });
+  }
+  return out;
+}
+
+function readTile(raw: unknown): DashboardTile[] {
+  if (!isObject(raw)) return [];
+  if (raw.kind === 'choice') {
+    const cues = Array.isArray(raw.cues) ? [...new Set(raw.cues.filter((c): c is string => typeof c === 'string' && !!c))] : [];
+    return cues.length > 0 ? [{ kind: 'choice', cues }] : [];
+  }
+  if ((raw.kind === 'cue' || raw.kind === 'folder' || raw.kind === 'live') && typeof raw.id === 'string' && raw.id) return [{ kind: raw.kind, id: raw.id }];
+  return [];
 }
 
 /** The pinned cues and folders, degraded: a value that is not a list is dropped whole; an entry
@@ -271,18 +328,32 @@ export function serializeShowProfile(profile: ShowProfile, pool?: readonly strin
   // Cue and folder pins are not filtered by the pool: their targets are not pool graphics, and a
   // gone target keeps its greyed chip until it is unpinned (D3).
   const items = read.profile.pinnedItems ?? [];
+  const dashboards = read.profile.dashboards ?? [];
   return {
     v: PROFILE_VERSION,
     arrange: orderArrange(read.profile.arrange),
     ...(pinned.length > 0 ? { pinnedGraphics: pinned } : {}),
     ...(items.length > 0 ? { pinnedItems: items } : {}),
+    ...(dashboards.length > 0 ? { dashboards } : {}),
   };
 }
 
-/** A profile that arranges nothing and pins nothing: what a surface deletes rather than stores,
+/** A profile that arranges nothing, pins nothing and has no dashboard: what a surface deletes rather than stores,
  *  so "no profile" stays one state. */
 export function profileIsEmpty(profile: ShowProfile): boolean {
-  return Object.keys(profile.arrange).length === 0 && !profile.pinnedGraphics?.length && !profile.pinnedItems?.length;
+  return Object.keys(profile.arrange).length === 0 && !profile.pinnedGraphics?.length && !profile.pinnedItems?.length && !profile.dashboards?.length;
+}
+
+/** The dashboards a surface may draw: none for no profile or one this build cannot read. */
+export function dashboardsOf(value: unknown): Dashboard[] {
+  return readPublishedProfile(value)?.dashboards ?? [];
+}
+
+/** A profile with its dashboards replaced, canonical, everything else kept. */
+export function withDashboards(profile: ShowProfile | undefined, dashboards: readonly Dashboard[]): ShowProfile {
+  const read = readShowProfile(profile);
+  const base = read.status === 'ok' ? read.profile : emptyProfile();
+  return serializeShowProfile({ ...base, dashboards: [...dashboards] });
 }
 
 /** The pinned cues and folders a surface may draw, in pin order: none for no profile or one this

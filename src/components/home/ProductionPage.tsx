@@ -132,7 +132,7 @@ import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
-import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
+import { createDockPresses, dockRow, type DockAction, type DockMark, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
 import { createOscMarks } from '../../control/oscMarks';
@@ -179,7 +179,7 @@ import { UnorderedSends } from '../UnorderedSends';
 import { PREVIEW_EMPTY_LABEL } from '../../control/spaceMode';
 import { cueDataRows, hasSideFields, rowsForSide } from '../../control/cueData';
 import { groupCueFields } from '../../control/cueFieldGroups';
-import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, withPinnedItem, type ArrangeEntry, type PinnedItem, type ShowProfile } from '../../model/profile';
+import { PROFILE_VERSION, dashboardsOf, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withDashboards, withPinnedGraphic, withPinnedItem, type ArrangeEntry, type Dashboard as DashboardRecord, type DashboardTile, type PinnedItem, type ShowProfile } from '../../model/profile';
 import ProductionDataWorkspace from './ProductionDataWorkspace';
 import { DataIndicator, DataWaitingNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
@@ -211,7 +211,7 @@ import { hasLiveData, ownReaderRemoval, stripLiveData } from '../../control/live
 import { canonical } from '../../model/publishedRecord';
 import { setSceneAirCues, updateCopyFromLibrary } from '../../model/shows';
 import { dropsSentence } from '../../control/addAgainDrops';
-import { setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds, type CuePlayback } from '../../model/shows';
+import { setCueSelection, setCueSelections, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds, type CuePlayback } from '../../model/shows';
 import { cueDraftReceiptUnused, forgetOwedCueEdit, keepOwedCueEdit, readOwedCueEdit } from '../../model/owedCueEdit';
 import ProductionSounds from './ProductionSounds';
 import { soundTopology } from '../../assets/productionSounds';
@@ -336,9 +336,14 @@ import CueEditor, { useCueView, type CandidatePicker, type CueCandidate, type Cu
 import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
+import CueActions from './CueActions';
+import Dashboard, { type TileView } from './Dashboard';
 import { folderPlayRefusal, pinChips, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
 import { liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
+import { addOptions, choiceTile, pickedDashboard, tileId, tileKey } from '../../control/dashboard';
+import { loadDashboardLook, saveDashboardLook, type DashboardLook } from '../../model/dashboardView';
+import { cueShortcutLabel } from '../../model/cueShortcuts';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
 import { pressesUnsettled, reportingLinks, switchQuestion, switchRefusal, type SwitchFacts } from '../../control/dockPick';
 import ServerCueEditor from './ServerCueEditor';
@@ -656,7 +661,7 @@ const SESSION_WIRE_IO: SessionWireIo = {
  * The page only reads what this returns; the part's folds are its writers. `select` is a module
  * function, so the subscription never restarts for it; an unchanged selection renders nothing.
  */
-function usePacedPart<T, S>(part: StorePart<T>, select: (value: T) => S): S {
+function usePacedPart<T, S>(part: Pick<StorePart<T>, 'get' | 'subscribe'>, select: (value: T) => S): S {
   const [value, setValue] = useState(() => select(part.get()));
   useEffect(() => {
     const read = () => setValue(() => select(part.get()));
@@ -722,6 +727,7 @@ function useDrawnDraft(part: StorePart<DraftPart | null>, also: StorePart<unknow
   };
 }
 const wholePart = <T,>(value: T) => value;
+const noPart = () => null;
 /** The cue's text as it is typed, for an editor that takes it as a prop (home/ServerCueEditor): this
  *  child redraws with the draft, the page does not (production-page refactor D12). */
 function DraftView({ draft, cue, children }: { draft: Pick<CueDraft, 'part'>; cue: ShowCue; children: (view: CueText) => ReactNode }) {
@@ -1471,6 +1477,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     [id],
   );
   useEffect(() => () => dockPresses.dispose(), [dockPresses]);
+  /** THE OPERATOR DASHBOARDS (docs/work-specs/operator-dashboards/spec.md): how this browser looks at
+   *  them. The dashboards are the show's; the look is this device's alone. */
+  const [storedLook, setStoredLook] = useState(() => ({ id, look: loadDashboardLook(id) }));
+  const dashboardLook = storedLook.id === id ? storedLook.look : loadDashboardLook(id);
+  const setDashboardLook = (look: DashboardLook) => {
+    saveDashboardLook(id, look);
+    setStoredLook({ id, look });
+  };
+  const boardList = useMemo(() => dashboardsOf(show?.profile), [show?.profile]);
+  /** The dashboard on screen, or null while the page shows the rundown alone. */
+  const board = dock || operate || dashboardLook.view === 'rundown' ? null : pickedDashboard(boardList, dashboardLook.dashboard);
+  /** What each key's last press came to, and which record each layer airs: read only for a dashboard. */
+  const boardMarks = usePacedPart<ReadonlyMap<string, DockMark>, ReadonlyMap<string, DockMark> | null>(dockPresses, board ? wholePart : noPart);
+  const boardAired = usePacedPart<SelectionAir, SelectionAir | null>(session.selections, board ? wholePart : noPart);
+  /** A cue opened from a dashboard, and the place the rundown stood at then. It lasts only while that
+   *  cue is the selected one: any other selection is the operator's own new place. */
+  const [aside, setAside] = useState<{ from: { cueId: string | null; row: { folderId: string; rowId: string } | null }; to: string } | null>(null);
   /** The multiview cards' Outs, by graphic name: a graphic's Out takes off whichever cue holds it. */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const cardOutPresses = useMemo(() => createDockPresses(DOCK_PRESS_IO), [id]);
@@ -3504,6 +3527,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   );
   /** A row clicked in the rundown. With shift, the range runs from the cursor to it and nothing else
    *  moves: not the cursor, not PREVIEW, not what SPACE takes. */
+  const asideFrom = aside && !selectedFolder && selectedCue?.id === aside.to ? aside.from : null;
+  // Moved on from it: the old place is not offered again when that cue is next selected.
+  if (aside && selectedCueId !== aside.to) setAside(null);
   /** Cue ids in the order the rundown plays them. */
   const inRundownOrder = (ids: Iterable<string>) => [...ids].sort((a, b) => (rundown.indexOf.get(a) ?? 0) - (rundown.indexOf.get(b) ?? 0));
   const clickRow = (row: RundownRow, shift: boolean, toggle = false) => {
@@ -4963,6 +4989,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  arrangement was cleared are byte-identical, and every surface downstream recognises a single
    *  "none". Both writes drop a pin whose graphic left the pool (pinned live controls D7). */
   const writeProfile = (profile: ShowProfile) => profileWritten(profileIsEmpty(profile) ? deleteShowProfile(id) : setShowProfile(id, profile));
+  /** Write the dashboards, whole: an arrangement of what is already here, so nothing airs. */
+  const writeDashboards = (list: readonly DashboardRecord[]) => writeProfile(withDashboards(show.profile, list));
+  const newDashboard = () => {
+    const made: DashboardRecord = { id: crypto.randomUUID(), name: boardList.length ? `Dashboard ${boardList.length + 1}` : 'Dashboard', groups: [{ name: '', tiles: [] }] };
+    writeDashboards([...boardList, made]);
+    setDashboardLook({ view: dashboardLook.view === 'rundown' ? 'both' : dashboardLook.view, dashboard: made.id });
+  };
   const writeArrange = (graphic: string, entries: Record<string, ArrangeEntry>) => writeProfile(withGraphicArrange(show.profile, graphic, entries, poolNames));
   /** Pin or unpin one graphic's live controls, from its block head or its rundown row. */
   const writePin = (graphic: string, pinned: boolean) => {
@@ -4984,7 +5017,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  which no block can reach any more. Pins are not arrangements and stay; with none, the profile
    *  key goes, as it does for the last reset. */
   const clearAllArrangements = () => {
-    writeProfile(serializeShowProfile({ v: PROFILE_VERSION, arrange: {}, pinnedGraphics: pinnedGraphicsOf(show.profile), pinnedItems: pinnedItemsOf(show.profile) }, poolNames));
+    writeProfile(serializeShowProfile({ v: PROFILE_VERSION, arrange: {}, pinnedGraphics: pinnedGraphicsOf(show.profile), pinnedItems: pinnedItemsOf(show.profile), dashboards: dashboardsOf(show.profile) }, poolNames));
   };
 
   // Grouped and ordered by the SHARED helper (controlModel `arrangeControls`), so the hosted
@@ -5167,7 +5200,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         void playoutVerb(decision.cue, decision.verb, decision.label);
         return;
       case 'walk': {
-        const next = stepSelection(rundown.rows, cursorRow, decision.step);
+        // From a cue opened on a dashboard, the walk goes on from the rundown's own place.
+        const place = asideFrom ? cursorRowId(rundown, asideFrom.row, asideFrom.cueId) : cursorRow;
+        const next = stepSelection(rundown.rows, place, decision.step);
         if (!next) return;
         if (next.kind === 'cue') selectCue(next.cue.id);
         else selectFolder(next.folder.id, next.id);
@@ -5307,7 +5342,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       steps: stepsOf(graphic, sel),
     };
   };
-  const blockViews: LiveBlockView[] = liveOrder.flatMap((b) => {
+  /** A graphic whose live controls are on the dashboard on screen is not drawn twice. */
+  const onBoard = new Set((board?.groups ?? []).flatMap((g) => g.tiles).map(tileId));
+  const blockViews: LiveBlockView[] = liveOrder.filter((b) => !onBoard.has(`live:${show.graphics.find((g) => g.name === b.graphic)?.id}`)).flatMap((b) => {
     const actions =
       // A pinned block always presses its graphic's on-air cue, even while another cue of it is
       // selected for preparing; only an unpinned selected block uses the page's selection.
@@ -5504,18 +5541,19 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       serverDown: bridgeDown && !(bridgeAnswers && obsOnly(members, playoutItemFor)),
     });
   };
-  const chips = pinChips(pinnedItemsOf(show.profile), {
+  const chipInput = {
     cues,
     folders,
-    isGraphic: (c) => isGraphicCue(c),
+    isGraphic: (c: ShowCue) => isGraphicCue(c),
     cueOnAir: cueOnAirNow,
     // A Take still being sent counts: its Out is the press that stops it.
-    folderOnAir: (f) => folderUp(f.id),
+    folderOnAir: (f: ShowFolder) => folderUp(f.id),
     // What the folder owes is sent by its Out, the verb bar's too (control/folderPlayout.ts `owesOut`).
-    folderOwesOut: (f) => folderPlayout.owesOut(f.id),
+    folderOwesOut: (f: ShowFolder) => folderPlayout.owesOut(f.id),
     playRefusal: cuePlayRefusal,
     folderRefusal,
-  });
+  };
+  const chips = pinChips(pinnedItemsOf(show.profile).filter((p) => !onBoard.has(`${p.kind}:${p.id}`)), chipInput);
   const pressChip = (chip: PinChip, action: 'play' | 'out') => {
     if (chip.gone) return;
     // A chip press holds the rundown where the operator left it, as a cue shortcut does.
@@ -5533,6 +5571,141 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   const pinStrip = chips.length > 0 && (
     <PinStrip chips={chips} onPlay={(c) => pressChip(c, 'play')} onOut={(c) => pressChip(c, 'out')} onUnpin={(c) => writePinItem({ kind: c.kind, id: c.id }, false)} />
+  );
+  // ── THE DASHBOARD (docs/work-specs/operator-dashboards/spec.md): its keys are the pin strip's chips
+  // with the Live dock's bound presses, its choices the rundown's own live candidates. Nothing here
+  // decides what may air or remembers what did, and no key moves the rundown's place. ──
+  const recipeText = (r: CollectionRecipe) => JSON.stringify([r.sourceId, r.from, r.key]);
+  const gateOf = (cue: ShowCue) => selectionGate(cue, show.collections, cueGraphicName(cue), bindings);
+  const listName = (r: CollectionRecipe) => {
+    const last = r.from.split('.').pop() ?? r.from;
+    return last.charAt(0).toUpperCase() + last.slice(1);
+  };
+  const choiceOf = (tile: Extract<DashboardTile, { kind: 'choice' }>) => {
+    const mine = tile.cues.flatMap((cueId) => cues.find((c) => c.id === cueId) ?? []);
+    const read = mine.map((cue) => {
+      const graphic = cueGraphicName(cue);
+      const aired = graphic && liveCue[graphic] === cue.id ? airedSelectionOf(boardAired ?? session.selections.get(), graphic) : null;
+      return { cue, gate: gateOf(cue), aired: aired?.known && aired.cueId === cue.id ? aired.selection.key : null };
+    });
+    const first = read.map((r) => r.gate).find((g) => g.status === 'ok');
+    return { name: first?.status === 'ok' ? listName(first.recipe) : 'Choice', choice: choiceTile(tile.cues.length, read, (recipe) => entitiesIn(recipe, liveData)) };
+  };
+  const cueKind = (cue: ShowCue): string => {
+    if (isControlCue(cue)) return httpControlOf(cue) ? 'HTTP' : 'OSC';
+    const item = playoutItemFor(cue);
+    if (!item) return 'Graphic';
+    return item.kind === 'template' ? 'Template' : item.mediaKind === 'audio' ? 'Audio' : item.mediaKind === 'still' ? 'Image' : 'Video';
+  };
+  /** Every cue but an OSC or HTTP one can be taken off by its own key. A graphic's Take is judged as
+   *  its bound press judges it. */
+  const keyInput = { ...chipInput, isGraphic: (c: ShowCue) => !isControlCue(c), playRefusal: (c: ShowCue) => (isGraphicCue(c) ? ownTakeRefusal(c) : cuePlayRefusal(c)) };
+  const tileView = (tile: DashboardTile): TileView => {
+    if (tile.kind === 'choice') return { kind: 'choice', tile, ...choiceOf(tile) };
+    if (tile.kind === 'live') {
+      const graphic = graphicByPoolId.get(tile.id)?.name;
+      if (!graphic) return { kind: 'live', tile, name: '', gone: 'This graphic was removed', block: null };
+      const actions = liveGraphics.has(graphic) ? pinnedBlock(graphic) : null;
+      const cueId = liveCue[graphic];
+      return {
+        kind: 'live', tile, name: graphic, gone: null,
+        block: actions && <CueActions {...actions} heading={{ graphic, cue: cueId ? cueLabelOf(cueId) : null, out: { live: !!cueId, press: () => void verbs.takeOff(graphic) } }} />,
+      };
+    }
+    const cue = tile.kind === 'cue' ? cues.find((c) => c.id === tile.id) : undefined;
+    const row = cue && isGraphicCue(cue) ? dockRow(boardMarks?.get(cue.id), cueOnAirNow(cue), now) : undefined;
+    const count = tile.kind === 'folder' ? (rundown.members.get(tile.id)?.length ?? 0) : 0;
+    return {
+      kind: 'key', tile,
+      key: tileKey({ kind: tile.kind, id: tile.id }, keyInput, { sends: isControlCue, row }),
+      mark: cue ? cueKind(cue) : `${count} cue${count === 1 ? '' : 's'}`,
+      shortcut: cue?.hotkey ? cueShortcutLabel(cue.hotkey) : null,
+      canOpen: !!cue,
+    };
+  };
+  const pressTile = (tile: DashboardTile, action: DockAction) => {
+    window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
+    if (tile.kind === 'folder') {
+      const folder = folders.find((f) => f.id === tile.id);
+      if (folder) void (action === 'take' ? takeFolder(folder) : outFolder(folder));
+      return;
+    }
+    const cue = tile.kind === 'cue' ? cues.find((c) => c.id === tile.id) : undefined;
+    if (!cue) return;
+    if (isGraphicCue(cue)) pressBoundCue(cue.id, action);
+    else if (action === 'take') onVerb('trigger-cue', { repeat: false, cue: cue.id });
+    else void stepOff([cue]);
+  };
+  /** Put a cue on PREVIEW with its text open. The rundown's place is kept, whatever is opened next. */
+  const openAside = (cueId: string) => {
+    if (cueId === selectedCue?.id && !selectedFolder) return;
+    setAside({ from: asideFrom ?? { cueId: selectedCue?.id ?? null, row: selectedFolder ? selectedFolderRow : null }, to: cueId });
+    selectCue(cueId);
+  };
+  const leaveAside = () => {
+    if (!asideFrom) return;
+    if (asideFrom.row) selectFolder(asideFrom.row.folderId, asideFrom.row.rowId);
+    else if (asideFrom.cueId) selectCue(asideFrom.cueId);
+  };
+  /** One record picked for every cue of a choice: one undoable write, and nothing airs. */
+  const chooseRecord = (tile: DashboardTile, key: (string | number)[]) => {
+    if (tile.kind !== 'choice') return;
+    const picks = new Map<string, CueSelection>();
+    const people = new Map<string, { key: (string | number)[]; label: string }[]>();
+    for (const cue of choiceOf(tile).choice.cues) {
+      const gate = gateOf(cue);
+      if (gate.status !== 'ok') return;
+      picks.set(cue.id, { v: SELECTION_VERSION, recipe: gate.recipe.id, key });
+      const listed = entitiesIn(gate.recipe, liveData);
+      if ('entities' in listed) people.set(cue.id, listed.entities);
+    }
+    const label = (cueId: string, current: string) => {
+      const list = people.get(cueId) ?? [];
+      const next = list.find((e) => JSON.stringify(e.key) === JSON.stringify(key));
+      return next ? pickedLabel(current, list, personText(next)) : current;
+    };
+    void writeRundown(() => setCueSelections(show.id, picks, selectionCheck, label), 'Live candidate', 'The live candidate was not saved');
+  };
+  const placeRow = rundown.rows.find((r) => r.id === (asideFrom ? cursorRowId(rundown, asideFrom.row, asideFrom.cueId) : cursorRow));
+  const rowName = (row: RundownRow | null | undefined) => (!row ? null : row.kind === 'cue' ? row.cue.label : folderName(row.folder));
+  const nextRow = placeRow ? stepSelection(rundown.rows, placeRow.id, 1) : null;
+  const dashboardView = board && (
+    <PanelBoundary name="dashboard">
+      <Dashboard
+        dashboard={board}
+        all={boardList}
+        tiles={board.groups.map((g) => g.tiles.map(tileView))}
+        options={addOptions({
+          cues, folders,
+          live: show.graphics.filter((g) => liveGraphics.has(g.name)),
+          listOf: (cue) => {
+            const gate = gateOf(cue);
+            return gate.status === 'ok' ? { id: recipeText(gate.recipe), name: listName(gate.recipe) } : null;
+          },
+        })}
+        rundown={dashboardLook.view === 'dashboard' && placeRow ? {
+          at: rowName(placeRow)!,
+          next: nextRow && nextRow.id !== placeRow.id ? rowName(nextRow) : null,
+          place: `${rundown.rows.indexOf(placeRow) + 1}/${rundown.rows.length}`,
+          onPrev: () => onVerb('select-prev'),
+          onNext: () => onVerb('select-next'),
+        } : null}
+        back={asideFrom ? { label: rowName(placeRow) ?? 'the rundown', go: leaveAside } : null}
+        readOnly={readOnlyProfile || !authoringAllowed}
+        onPick={(picked) => setDashboardLook({ ...dashboardLook, dashboard: picked })}
+        onPress={pressTile}
+        onOpen={openAside}
+        onChoose={chooseRecord}
+        onUpdateAll={(tile) => { if (tile.kind === 'choice') void verbs.updateSelections(choiceOf(tile).choice.cues); }}
+        onChange={(next) => writeDashboards(boardList.map((d) => (d.id === next.id ? next : d)))}
+        onNew={newDashboard}
+        onDelete={() => writeDashboards(boardList.filter((d) => d.id !== board.id))}
+        onDrawn={() => dockPresses.reconcile((cueId) => {
+          const cue = cues.find((c) => c.id === cueId);
+          return cue ? cueOnAirNow(cue) : null;
+        })}
+      />
+    </PanelBoundary>
   );
   /** Each scene's Ready (obs-scene-operations AC-8, control/sceneReady.ts), read where it shows: the
    *  dock and the multiview. */
@@ -6029,6 +6202,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // A build that cannot publish has no links to show, unless the record already holds some.
       onLinks={backendConfigured || hostedSlug ? () => setLinksOpen(true) : undefined}
       onLook={() => setLookOpen(true)}
+      onDashboard={readOnlyProfile || !authoringAllowed || sub ? undefined : newDashboard}
+      dashboardView={boardList.length > 0 && !sub ? { view: board ? dashboardLook.view : 'rundown', onView: (view) => setDashboardLook({ ...dashboardLook, view }) } : undefined}
       views={views}
       onExport={() => setExportOpen(true)}
       onRename={(name, closing) => {
@@ -6315,6 +6490,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
+        {dashboardLook.view === 'both' && dashboardView}
         {pinStrip && <PanelBoundary name="pins">{pinStrip}</PanelBoundary>}
         <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
@@ -6678,6 +6854,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} /></PanelBoundary>
         </div>
       </section>
+      {dashboardLook.view === 'dashboard' && !sub && dashboardView}
 
       <PanelBoundary name="rundown">
       <CueRundown

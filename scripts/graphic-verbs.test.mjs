@@ -1381,6 +1381,36 @@ test('a send to on-air graphics sends nothing where nothing would change, nor to
   assert.deepEqual(await r3.verbs.sendLook(), { of: 0, updated: 0, gone: [], changed: [], failed: [] });
 });
 
+test('Update all sends one record to every layer airing one of its cues, in one batch, and only the record’s own fields', async () => {
+  const map = graphicCue('map', 'Strap', { title: 'typed' });
+  const bars = graphicCue('bars', 'Score');
+  const off = graphicCue('off', 'Clock');
+  const taken = (district) => ({ status: 'ok', values: { f0: district } });
+  const selections = { map: taken('North'), bars: taken('North'), off: taken('North') };
+  const r = rig({ liveCue: { Strap: 'map', Score: 'bars', Clock: 'another' }, selections });
+  const done = r.verbs.updateSelections([map, bars, off]);
+  await settle();
+  assert.equal(r.sends.length, 1);
+  assert.deepEqual(sentAs(r.sends[0].batches), [[{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'North' } } }, { graphic: 'Score', msg: { t: 'update', data: { f0: 'North' } } }]]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await done;
+  assert.deepEqual(r.log.filter(([k]) => k === 'landed'), [['landed', 'Strap', 'map'], ['landed', 'Score', 'bars']]);
+
+  // One that cannot go stops the whole press: the operator's set is never quietly made smaller.
+  const no = rig({ liveCue: { Strap: 'map', Score: 'bars' }, selections: { ...selections, bars: { status: 'refused', reason: 'North has no result.' } } });
+  await no.verbs.updateSelections([map, bars]);
+  assert.equal(no.sends.length, 0);
+  assert.match(no.notes.at(-1), /Nothing sent\. BARS: North has no result\./);
+
+  // A send that failed gives both records back.
+  const failed = rig({ liveCue: { Strap: 'map', Score: 'bars' }, selections });
+  const press = failed.verbs.updateSelections([map, bars]);
+  await settle();
+  failed.sends[0].answer.reject(new Error('boom'));
+  await press;
+  assert.deepEqual(failed.log.filter(([k]) => k === 'unaired').map((l) => l[1]), ['Strap', 'Score']);
+});
+
 test('Update of a cue not on air sends nothing; a server cue updates through the server verb while it is up', async () => {
   const r = rig();
   await r.verbs.update(sel({ editingCue: graphicCue('c1', 'Strap'), selectedGraphic: 'Strap', editingIsLive: false }));

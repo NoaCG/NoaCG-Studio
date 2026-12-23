@@ -40,7 +40,9 @@ const {
   withPinnedGraphic,
   pinnedGraphicsOf,
   profileIsEmpty,
+  withDashboards,
   withPinnedItem,
+  dashboardsOf,
   pinnedItemsOf,
 } = mod;
 
@@ -442,4 +444,31 @@ test('a profile from a newer build pins no items', () => {
   assert.deepEqual(pinnedItemsOf({ v: 2, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'c1' }] }), []);
   assert.deepEqual(pinnedItemsOf(undefined), []);
   assert.deepEqual(pinnedItemsOf({ v: 1, arrange: {}, pinnedItems: [{ kind: 'cue', id: 'c1' }] }), [{ kind: 'cue', id: 'c1' }]);
+});
+
+// ── Operator dashboards (docs/work-specs/operator-dashboards/spec.md) ───────────────────────────
+
+test('dashboards are read as stable ids, damaged parts dropped, and an empty group kept', () => {
+  const stored = {
+    v: 1, arrange: {},
+    dashboards: [
+      { id: 'd1', name: 'Election', extra: 1, groups: [{ name: 'Results', tiles: [{ kind: 'cue', id: 'c1', label: 'copied' }, { kind: 'live', id: 'g1' }, { kind: 'choice', cues: ['c1', 'c1', 'c2', 3] }, { kind: 'choice', cues: [] }, { kind: 'script', id: 'x' }, { kind: 'cue' }] }, { name: 'Empty', tiles: [] }] },
+      { id: 'd1', name: 'Repeated', groups: [] }, { name: 'No id' }, null,
+    ],
+  };
+  assert.deepEqual(dashboardsOf(stored), [
+    { id: 'd1', name: 'Election', groups: [{ name: 'Results', tiles: [{ kind: 'cue', id: 'c1' }, { kind: 'live', id: 'g1' }, { kind: 'choice', cues: ['c1', 'c2'] }] }, { name: 'Empty', tiles: [] }] },
+  ]);
+  assert.deepEqual(dashboardsOf({ v: 1, arrange: {}, dashboards: {} }), []);
+  assert.deepEqual(dashboardsOf({ ...stored, v: 2 }), [], 'a newer build’s are not read');
+});
+
+test('every other profile write keeps the dashboards, and the last one removed leaves nothing behind', () => {
+  const list = [{ id: 'd1', name: 'Show', groups: [{ name: '', tiles: [{ kind: 'cue', id: 'gone' }] }] }];
+  const p = withDashboards({ ...goodProfile(), pinnedItems: [{ kind: 'cue', id: 'c1' }] }, list);
+  assert.deepEqual(p.pinnedItems, [{ kind: 'cue', id: 'c1' }]);
+  assert.deepEqual(withPinnedItem(p, { kind: 'cue', id: 'c1' }, false).dashboards, list);
+  assert.deepEqual(withPinnedGraphic(p, 'Votes board', true, NAMES).dashboards, list);
+  assert.deepEqual(withGraphicArrange(p, 'Votes board', {}, NAMES).dashboards, list);
+  assert.equal(JSON.stringify(withDashboards(withDashboards(undefined, list), [])), '{"v":1,"arrange":{}}');
 });

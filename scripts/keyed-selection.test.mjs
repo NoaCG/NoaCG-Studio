@@ -2184,6 +2184,18 @@ describe('the selection writer (E7.2a)', () => {
       assert.equal(read().ownLabel, undefined);
       pick(people[0]);
       assert.equal(read().label, 'Leo Virta · 02 102', 'the typed name named Emma, so the pick renames it as before');
+
+      // One pick for several cues lands whole or not at all (a dashboard's choice).
+      shows.addGraphicToShow(show.id, { ...template, name: 'Bars' });
+      const both = () => shows.loadShows().find((s) => s.id === show.id).cues;
+      const picks = (p) => new Map(both().map((c) => [c.id, { v: 1, recipe: 'cands', key: p.key }]));
+      const named = (_id, current) => data.pickedLabel(current, people, data.personText(people[1]));
+      assert.match(shows.setCueSelections(show.id, picks(people[1]), (_s, c) => (c.id === both()[1].id ? 'no such list' : null), named).error, /no such list/);
+      assert.deepEqual(both().map((c) => c.selection?.key ?? null), [['02', 102], null], 'one refused, so neither moved');
+      assert.equal(shows.setCueSelections(show.id, picks(people[1]), () => null, named).error, null);
+      assert.deepEqual(both().map((c) => c.selection.key), [['05', 109], ['05', 109]]);
+      assert.match(shows.setCueSelections(show.id, new Map([...picks(people[0]), ['gone', { v: 1, recipe: 'cands', key: ['02', 102] }]]), () => null, named).error, /removed/);
+      assert.deepEqual(both()[0].selection.key, ['05', 109]);
     } finally {
       globalThis.localStorage = previous;
       rmSync(dir, { recursive: true, force: true });

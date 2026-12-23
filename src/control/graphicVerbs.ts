@@ -338,6 +338,8 @@ export interface GraphicVerbs {
   /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts). */
   press: (cue: ShowCue, action: 'take' | 'out') => Promise<DockOutcome>;
   update: (sel: VerbSelection) => Promise<void>;
+  /** The staged record of a dashboard's choice to every layer airing one of its cues. */
+  updateSelections: (cues: readonly ShowCue[]) => Promise<void>;
   /** A running vote's counts to the layer holding its result cue, as a fields-only update; true once
    *  it reached the output (control/resultFollow.ts, #3423). `mark`: the round and its vote total;
    *  a reading with fewer votes than one already sent or heard on the layer is not sent (#3467). */
@@ -1140,6 +1142,39 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     await behind([graphic], updateOn(s, p, editingCue, graphic));
   };
   /**
+   * UPDATE ALL of a dashboard's choice (docs/work-specs/operator-dashboards/spec.md): the staged
+   * record to every layer that airs one of `cues`, in ONE send, so two graphics never show two
+   * records. Only the record's own fields go: a text being typed into one of the cues stays unsent.
+   * One that cannot go refuses the whole press, so the operator's set is never quietly made smaller,
+   * and a layer that is off, or holds another cue, is left alone.
+   */
+  const updateSelections = async (cues: readonly ShowCue[]) => {
+    const s = sender();
+    const p = page();
+    const rows = cues.flatMap((cue) => {
+      const graphic = isGraphicCue(cue) ? p.graphicOf(cue) : null;
+      return graphic && holding(graphic) === cue.id ? [{ cue, graphic }] : [];
+    });
+    if (rows.length === 0) return;
+    const graphics = rows.map((r) => r.graphic);
+    const go = async () => {
+      await Promise.all(graphics.map(sharedSave));
+      const moved = rows.find((r) => onLayer(r.graphic) !== r.cue.id);
+      if (moved) return s.note(changedNote(moved.graphic));
+      const sends = rows.map(({ cue, graphic }) => ({ cue, graphic, selection: p.selectionFor(cue, graphic) }));
+      const no = sends.find((r) => r.selection.status !== 'ok');
+      if (no) return s.note(`Nothing sent. ${no.cue.label}: ${no.selection.status === 'refused' ? no.selection.reason : 'it picks nothing.'}`);
+      const captured = sends.map((r) => ({ graphic: r.graphic, press: p.selectionAired(r.graphic, r.cue.id, r.selection) }));
+      const sent = await sendWith(s, [sends.map((r) => ({ graphic: r.graphic, msg: { t: 'update' as const, data: r.selection.status === 'ok' ? r.selection.values : {} } }))], 'Update all');
+      if (!sent.ok) s.note(sent.note);
+      for (const { graphic, press } of captured) {
+        if (sent.ok && reachedOutput(sent, graphic)) press.landed();
+        else press.undo(sent.ok ? undefined : sent);
+      }
+    };
+    await behind(graphics, go());
+  };
+  /**
    * A RUNNING VOTE'S COUNTS ON AIR, with no press (#3423, control/resultFollow.ts): one fields-only
    * update of the cue's vote figures to the layer that holds it. No event goes with it, so the board
    * stays in its state and a board that holds its figures until Show result keeps holding them; only
@@ -1755,5 +1790,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out, cuesRead: corrections.read, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, take, press, update, updateSelections, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out, cuesRead: corrections.read, cuesEdited, looksEdited };
 }
