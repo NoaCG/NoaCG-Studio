@@ -1,0 +1,110 @@
+name: Configured shard
+description: >
+  Run one shard's configured specs on local Supabase stacks and upload its report and evidence. One
+  copy for both callers: configured-suite.yml (the full suite) and ci.yml's selected configured job.
+  The job checks out, installs node_modules and Chromium, sets the E2E_* accounts the stack action
+  creates, and runs `node scripts/configured-stack.mjs down` with `if: always()` after this action.
+  The teardown is the job's own step so that a cancelled job still runs it.
+
+inputs:
+  shard-specs:
+    description: The plan's bins of spec files, as JSON (scripts/configured-shards.mjs).
+    required: true
+  shard-index:
+    description: This runner's number, from 1.
+    required: true
+  shard-total:
+    description: How many runners the plan uses.
+    required: true
+  artifact:
+    description: >
+      What the artifact names start with: `<artifact>-blob-<n>` for the report, which
+      configured-merge reads, and `<artifact>-results-<n>` for traces.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Two stacks when the plan gave this runner two bins of files (scripts/configured-lanes.mjs,
+    # issue #3873): the tests mostly wait, so two isolated runs fit beside each other.
+    - name: How many stacks this runner needs
+      id: lanes
+      shell: bash
+      env:
+        SHARD_SPECS: ${{ inputs.shard-specs }}
+        SHARD_INDEX: ${{ inputs.shard-index }}
+        SHARD_TOTAL: ${{ inputs.shard-total }}
+      run: node scripts/configured-lanes.mjs count
+    - uses: ./.github/actions/configured-stack
+      with:
+        lane: '1'
+    - uses: ./.github/actions/configured-stack
+      if: ${{ steps.lanes.outputs.lanes == '2' }}
+      with:
+        lane: '2'
+
+    # playwright.live.config.ts starts its own Vite dev server; the stack's exported env is what
+    # puts the app in configured mode, signs the specs in, and gives api/ its server-side half.
+    # A red suite still ends this step green: the outcome is read from the merged report.
+    #
+    # This shard's files from the plan, one Playwright run per stack; an empty list is refused,
+    # because Playwright reads no filter as EVERY test. Each run's NOACG_E2E_EXPECTED_SPECS makes the
+    # run-integrity reporter fail a listed file that planned no test (ci05). That reporter is named
+    # here because a CLI --reporter replaces the config's list.
+    # 1500000 ms stops the run fifteen minutes inside the jobs' 40-minute cap, room for a cold install
+    # and the stack's image pulls, so an overrun ends as a report naming what it did not reach, not a
+    # cancelled job.
+    #
+    # TMPDIR ON THE RUNNER'S DISK, as hosted-latency.yml has it (issue 1574). The runner's /tmp
+    # is a 7.9 GB tmpfs and Playwright starts Chromium with --disable-dev-shm-usage, so its shared
+    # memory lives in TMPDIR. agent-access.spec.ts's published-CLI walk also puts a clean home, an
+    # npm cache and the CLI's own Chromium there; in run 40094380185 that Chromium died on
+    # "Disk quota exceeded" and the test went to the quarantine.
+    - name: Configured E2E
+      id: suite
+      shell: bash
+      env:
+        SHARD_SPECS: ${{ inputs.shard-specs }}
+        SHARD_INDEX: ${{ inputs.shard-index }}
+        SHARD_TOTAL: ${{ inputs.shard-total }}
+        TMPDIR: ${{ runner.temp }}
+      run: node scripts/configured-lanes.mjs run --global-timeout=1500000 --reporter=list,blob,./scripts/e2e-run-integrity.mjs
+
+    # Container logs are the difference between "the playout specs are red" and "realtime never
+    # came up". Only on failure, and only the stack's own logs.
+    - name: Supabase container logs (on failure)
+      if: ${{ failure() || steps.suite.outputs.exit != '0' }}
+      shell: bash
+      run: |
+        for c in $(docker ps -a --filter 'name=supabase_' --format '{{.Names}}'); do
+          echo "===== $c ====="
+          docker logs --tail 60 "$c" 2>&1 || true
+        done
+
+    # As the offline shards check: a spec that writes into the repository fails here.
+    - name: Tests left the tree clean
+      shell: bash
+      run: |
+        DIRTY="$(git status --porcelain --untracked-files=all)"
+        if [ -n "$DIRTY" ]; then
+          echo "::error title=E2E wrote into the repository::A configured spec in this shard changed or created files git does not ignore. Write test output to testInfo.outputPath() instead."
+          echo "$DIRTY"
+          exit 1
+        fi
+
+    - name: Upload shard report
+      uses: actions/upload-artifact@v4
+      if: ${{ !cancelled() }}
+      with:
+        name: ${{ inputs.artifact }}-blob-${{ inputs.shard-index }}
+        path: blob-report/
+        retention-days: 14
+        if-no-files-found: ignore
+    - name: Upload failure evidence
+      uses: actions/upload-artifact@v4
+      if: ${{ !cancelled() }}
+      with:
+        name: ${{ inputs.artifact }}-results-${{ inputs.shard-index }}
+        path: test-results/
+        retention-days: 14
+        if-no-files-found: ignore

@@ -133,6 +133,8 @@ export interface VerbSender {
   armSpecFor: (cueId: string) => ArmSpec | null;
   /** Published: apply a command here first, minted id and all (`applyCommand`). */
   applyHere: Parameters<GraphicVerbIo['sendControlVerbs']>[0]['applyHere'];
+  /** Published: these are about to leave, every typed one with its id (control/typedFollow.ts). */
+  leaving?: (items: readonly ControlSendItem[]) => void;
   fastEvent: (graphic: string) => boolean;
   /** Which Takes and Updates the row's server time stamps (hostedControl.ts `serverInstant`). */
   serverInstant?: (item: ControlSendItem) => boolean;
@@ -821,6 +823,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
             rule.mine(oid, item.graphic, stamp);
             return { ...item, msg: { ...item.msg, oid } };
           }
+          // A typed command's id is kept by the tab before it leaves (`leaving`).
+          if (item.msg.t === 'update' && item.msg.typed !== undefined && !oidOf(item.msg)) return { ...item, msg: { ...item.msg, oid: mintOid() } };
           if (item.msg.t !== 'cue' || !item.msg.cue || item.msg.auto || item.msg.direct) return item;
           const spec = p.armSpecFor(item.msg.cue);
           return spec ? { ...item, msg: { ...item.msg, auto: markerAuto(spec) } } : item;
@@ -834,6 +838,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Booked here, with nothing left that could throw before the answer settles them.
     markers.press(pressed);
     try {
+      p.leaving?.(marked.flat());
       // BOTH ROADS, from this one press (control/commandRoads.ts): `applyHere` moves this page's own
       // monitor in zero hops, and the minted id is what makes doing both safe. Several batches are
       // ONE press: numbered and based together, now.
