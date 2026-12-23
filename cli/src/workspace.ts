@@ -9,6 +9,7 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { mustBeInside } from './folderGuard.js';
 
 /** The generated half of a package - the files `noacg validate` may overwrite in a workspace. */
 const GENERATED = [/\.ograf\.json$/i, /^graphic\.mjs$/, /^FIELDS\.md$/, /^README\.md$/, /^GETTING-ON-AIR\.md$/, /^controlpanel\.html$/, /^thumbnail\.png$/];
@@ -128,6 +129,7 @@ export interface UnzipOptions {
 /** Write a package zip into a directory (top folder stripped). Returns the files written. */
 export async function unzipTo(bytes: Uint8Array, dir: string, opts: UnzipOptions = {}): Promise<string[]> {
   const abs = path.resolve(dir);
+  await mustBeInside(abs);
   await fs.mkdir(abs, { recursive: true });
   const written: string[] = [];
   for (const [rel, data] of await packageEntries(bytes)) {
@@ -138,6 +140,7 @@ export async function unzipTo(bytes: Uint8Array, dir: string, opts: UnzipOptions
     // the target's - unzipping into /tmp/pkg, an entry `../pkg-evil/x` resolves to /tmp/pkg-evil/x,
     // which starts with /tmp/pkg and would have been written outside the workspace.
     if (target !== abs && !target.startsWith(abs + path.sep)) continue;
+    await mustBeInside(target);
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, data);
     written.push(rel);

@@ -31,6 +31,7 @@ import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, UsageError, typ
 import { readPackageInput } from '../workspace.js';
 import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
+import { mustBeInside } from '../folderGuard.js';
 import { handoverProblem, type Handover } from '../handover.js';
 import { cuesFromSheet, readDeliveryRundown, type RundownCue, type RundownSheet } from '../rundown.js';
 
@@ -177,6 +178,7 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   const outcome: PackOutcome = { ...base, ok: true };
   if (opts.outFile) {
     const file = path.resolve(opts.outFile);
+    await mustBeInside(file);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, `${JSON.stringify(pack, null, 2)}\n`);
     outcome.file = file;

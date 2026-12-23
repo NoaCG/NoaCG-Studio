@@ -129,7 +129,11 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
                                  drive a playout server (docs/BRIDGE.md). 127.0.0.1 only.
   caspar status|send|play|stop   Talk AMCP to a CasparCG server from the terminal, no browser.
-  mcp                            Run as an MCP server over stdio: one tool, noacg, command = the verb.
+  mcp [--root <dir>] [--no-save]
+                                 Run as an MCP server over stdio: one tool, noacg, command = the verb.
+                                 --root holds it to one folder: it reads and writes packages nowhere
+                                 else, links included. --no-save leaves out save and never sends
+                                 anything to your NoaCG; pack still writes its file.
 
 Environment: NOACG_URL (default https://noacg.studio), NOACG_BROWSER (a Chromium executable),
              NOACG_AGENT_KEY (a key for CI - beats the stored one),

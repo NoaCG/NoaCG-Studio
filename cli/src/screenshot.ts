@@ -107,6 +107,9 @@ export const BUSY_PLATE = [
 
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
+/** Does a `--background` name an image file, rather than a ground or a colour? */
+export const isImageFile = (spec: string): boolean => path.extname(spec.trim()).toLowerCase() in IMAGE_TYPES;
+
 /** The named grounds: `--background video|light|busy`, and the grounds `noacg coverage` shoots on. */
 export const GROUND_PLATES = { video: VIDEO_PLATE, light: LIGHT_PLATE, busy: BUSY_PLATE } as const;
 
