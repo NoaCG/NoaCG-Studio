@@ -69,10 +69,14 @@ runs:
     # reads (the repo's dependency audit is weekly-audit.yml, which asks for it deliberately);
     # `--no-fund` is display only. None of them change WHAT is installed - the lockfile decides
     # that - so this remains the same tree `npm ci` has always produced.
+    #
+    # Through npx, for the npm version package.json pins (`engines.npm`): the one bundled with Node
+    # moves with every 24.x release, and two npm versions can disagree about a valid lockfile
+    # (scripts/check-lockfiles.mjs). The player-host install inside `postinstall` gets the same one.
     - name: npm ci
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      run: npm ci --prefer-offline --no-audit --no-fund
+      run: npx --yes --prefer-offline "npm@$(node -p 'require("./package.json").engines.npm')" ci --prefer-offline --no-audit --no-fund
 
     # A restored tree never ran npm's `postinstall`, and three build products that are gitignored
     # come from it: the per-checkout dev port, the generated video @font-face module, and
