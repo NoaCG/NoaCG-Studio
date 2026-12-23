@@ -27,6 +27,9 @@ Antigravity. It works with its own tools on real files.
 - The agent has real freedom: its own tools, planning and pictures. Templates are an optional start.
 - The agent edits freely inside the project folder and uses the NoaCG tools. It asks before anything
   else. The whole project can always be undone, also after a restart.
+- A question about a command has three answers: allow once, allow until done, don't allow. "Until done"
+  covers the commands of that one message and ends with it. It is never the first choice and never
+  remembered (owner's decision, 2026-12-23).
 - The window is simple: a chat and a canvas. Beside the message the person can choose how strong new
   work should be. Look: Auto, Minimal, Clean, Balanced, Bold, Super Hot. Motion: Auto, Static,
   Essential, Alive, Cinematic. The choice only guides the agent, and Auto leaves it to the agent.
@@ -113,6 +116,9 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
   actions, checked by the same validator version.
 - The window always says in plain words what the agent may do without asking, that its commands run on
   this computer, and what a given agent does not enforce.
+- "Allow until done" ends when the agent finishes, is stopped or is lost, and after a restart. While it
+  holds, the window says so and lets the person take it back. Saving to a library, and edits and reads
+  outside the project that are not commands, still ask.
 - An agent's own question to the person appears in the chat with its answers as buttons. Until now the
   session declines such questions.
 - The agent choice also holds the agent's own models, with its default first. It has a way to sign in,

@@ -25,6 +25,7 @@ the plan until this comparison.
 | What | AC | Seen in |
 | --- | --- | --- |
 | What the agent may do is always visible, and that commands run on this computer | 3 | brief |
+| "Allow until done": one yes for the commands of one message | 3 | agent test |
 | The agent's own questions in the chat, with answer buttons | 3 | reference, Gui |
 | Choice of model, sign-in from the window, a fresh conversation | 3 | reference (sign-in), Gui |
 | A message that waits while the agent works | 3 | Gui |
