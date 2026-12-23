@@ -193,7 +193,7 @@ and maps the OGraf actions onto it.
 
 | OGraf | What happens |
 | --- | --- |
-| `load({data, renderType, renderCharacteristics})` | puts the CSS + markup in the element's own open shadow root, adds the design's `@font-face` and `@property` rules to the renderer's head, loads GSAP, runs the graphic's own script and then its DOM-ready code, applies `data`. Resolves when the graphic is ready for actions. |
+| `load({data, renderType, renderCharacteristics})` | puts the CSS + markup in the element's own open shadow root, adds the design's `@font-face` and `@property` rules to the renderer's head, loads GSAP, runs the graphic's own script and then its DOM-ready code, applies `data`. A `resolution` other than the authored one scales the graphic to fit it. Resolves when the graphic is ready for actions. |
 | `playAction({goto, delta, skipAnimation})` | first call plays the entrance (step 0); further calls walk the default path with `next()`. Returns `currentStep`, or `undefined` once the graphic has gone to the end. |
 | `stopAction({skipAnimation})` | plays the exit. |
 | `updateAction({data, skipAnimation})` | writes the changed fields. Data never causes a state change - that is a house rule and an OGraf one. |
@@ -309,12 +309,17 @@ Seek parity is proven for the imported countdown, its pulse and its flash includ
   `e2e/ograf-isolation.spec.ts`, and walked on both renderers
   (`docs/work-specs/ograf-shadow-root/`). A package exported before the shadow root, whose
   `graphic.mjs` never calls `attachShadow`, still mounts in the light DOM; export it again.
-- **The canvas is the authored box.** It is a block of the authored resolution,
-  `position: relative`, so px-positioned designs lay out against it as against the SPX page.
-  Viewport units (`vw`, `vh`, `vmax`) still resolve against the renderer's viewport. A renderer
-  must place and scale that box itself; `load()` does not read `renderCharacteristics` yet
-  ([issue #791](https://github.com/NoaCG/NoaCG-Studio/issues/791)). A renderer that sizes the
-  element smaller than the canvas clips the canvas rather than resizing it.
+- **The canvas is the authored box, fitted once.** It is a block of the authored resolution,
+  `position: relative`, so px-positioned designs lay out against it as against the SPX page. When
+  the renderer states another size in `renderCharacteristics.resolution`, `load()` shows the whole
+  canvas in that area, scaled evenly and centred, so a 1080p lower third sits where it should on a
+  720p page. A renderer that states no size has to place and scale the box itself, and one that
+  changes size after `load()` has to load the graphic again. Viewport units (`vw`, `vh`, `vmax`)
+  resolve against the renderer's viewport unless the canvas is fitted: then the ones in the
+  stylesheet and the markup are the canvas's own, while one a graphic's code writes, and a media
+  query, still read the page. A blend mode (`mix-blend-mode`) does not reach what is behind a fitted
+  graphic. A renderer that sizes the element smaller than the area it states clips it. Packages exported
+  before 23 December 2026 do not read the size; export them again.
 - **Fonts and registered properties go in the renderer's head.** Chromium applies neither
   `@font-face` nor `@property` from inside a shadow tree, so the export lifts both, from the
   stylesheet and from the markup's own `<style>` blocks, into one `<style data-noacg-fonts>` that
