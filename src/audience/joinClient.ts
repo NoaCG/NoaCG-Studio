@@ -8,7 +8,7 @@
 // quiet window.
 
 import { REFUSED, createSupabaseAudience, joinWrite } from './audienceData';
-import { cleanNickname, NICKNAME_REFUSED, type JoinAudience, type SubmitResult } from './audienceTypes';
+import { cleanNickname, NICKNAME_REFUSED, UPVOTE_CLOSED, type JoinAudience, type SubmitResult } from './audienceTypes';
 
 export function createJoinAudience(joinSlug: string): JoinAudience {
   // Named methods on a named object (audienceData.ts), so taking them off it keeps their provider.
@@ -32,6 +32,10 @@ export function createJoinAudience(joinSlug: string): JoinAudience {
       const clean = cleanNickname(name);
       if (!clean) return { ok: false, error: NICKNAME_REFUSED };
       return joinWrite('audience_nickname', { p_join_slug: joinSlug, p_device: deviceToken, p_nickname: clean });
+    },
+    async upvote(deviceToken, questionId): Promise<SubmitResult> {
+      const result = await joinWrite('audience_upvote', { p_join_slug: joinSlug, p_device: deviceToken, p_question: questionId });
+      return result.closed ? { ok: false, error: UPVOTE_CLOSED, closed: true } : result;
     },
   };
 }

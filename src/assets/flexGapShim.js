@@ -55,9 +55,10 @@
   // exist yet when this script sits in the head. `all: initial` keeps a template rule (a
   // `div { min-height }`, say) from voting. A document that has no layout at all - the frame
   // holding it is display:none - answers 0 whatever the engine, so the question is left open
-  // ('unknown') and asked again on the first resize, which a hidden frame gets when it is shown.
+  // ('unknown') and asked again when the frame is shown. Its boxes say whether it has a layout;
+  // clientWidth does not, because a frame that was shown once keeps its last size while hidden.
   function flexGapState() {
-    if (!document.documentElement.clientWidth && !document.documentElement.clientHeight) return 'unknown';
+    if (!document.documentElement.getClientRects().length) return 'unknown';
     var probe = document.createElement('div');
     probe.style.cssText = 'all:initial;display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden';
     for (var i = 0; i < 2; i++) {
@@ -385,5 +386,13 @@
   // A webfont swap and a resize both move line breaks without a DOM mutation.
   window.addEventListener('load', boot);
   window.addEventListener('resize', boot);
+  // A frame shown again at the size it had fires no resize, but its root goes from no box to one.
+  if (state === 'unknown' && typeof ResizeObserver === 'function') {
+    var shown = new ResizeObserver(function () {
+      boot();
+      if (state !== 'unknown') shown.disconnect();
+    });
+    shown.observe(document.documentElement);
+  }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(boot, function () {});
 })();

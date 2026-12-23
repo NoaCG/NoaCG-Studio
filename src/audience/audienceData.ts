@@ -33,6 +33,7 @@ import {
   QUESTION_CLOSED,
   TOO_MANY_VOTES,
   NICKNAME_REFUSED,
+  UPVOTE_IN,
   VOTE_FINAL,
   WORD_ALREADY_SENT,
   clampProvenance,
@@ -88,9 +89,13 @@ interface JoinRow {
       revision?: number;
       /** 0127; absent from a server that has not run it (then a vote can change, as before). */
       allowChange?: boolean;
+      /** 0173; a boolean only for a Questions and answers. */
+      upvotes?: boolean | null;
     } | null;
     /** 0159; absent from a server that has not run it (then no nickname field). */
     nicknames?: boolean;
+    /** 0173; only for a live Questions and answers. */
+    questions?: { id: string; body: string; upvoted?: boolean }[];
   };
   brand: AudienceBrand | null;
   /** `roundId` from 0114: the round each was filed under, so a phone knows its word is in. */
@@ -134,6 +139,8 @@ interface RoundRow {
   /** 0127. */
   allow_change?: boolean;
   earlier_of?: string | null;
+  /** 0173, in the answer to Go live only. */
+  upvotes?: boolean | null;
 }
 
 function readRound(row: RoundRow): AudienceRound {
@@ -149,6 +156,7 @@ function readRound(row: RoundRow): AudienceRound {
     closedAt: row.closed_at,
     allowChange: row.allow_change !== false,
     earlierOf: row.earlier_of ?? null,
+    upvotes: row.upvotes ?? null,
   };
 }
 
@@ -211,6 +219,8 @@ function refusalOf(message: string): SubmitResult {
   if (/already sent your word/.test(message)) return { ok: false, error: WORD_ALREADY_SENT };
   // A vote that is final (0127): this phone's first vote stands.
   if (/your vote is already in/.test(message)) return { ok: false, error: VOTE_FINAL };
+  // This phone's upvote was already counted (0173).
+  if (/your upvote is already in/.test(message)) return { ok: false, error: UPVOTE_IN };
   // The round's burst cap (0127): a big room voting at once, not this phone's fault.
   if (/too many votes at once/.test(message)) return { ok: false, error: TOO_MANY_VOTES };
   // A nickname's length (0159): said, so the phone can fix it.
@@ -228,7 +238,7 @@ function refusalOf(message: string): SubmitResult {
  * option buttons stayed greyed with no message: the vote was simply lost (studio session,
  * 2026-11-23). A plain request has no file to fetch, and every outcome is an answer, never a throw.
  */
-export async function joinWrite(fn: 'audience_vote' | 'audience_submit' | 'audience_nickname', args: Record<string, unknown>): Promise<SubmitResult> {
+export async function joinWrite(fn: 'audience_vote' | 'audience_submit' | 'audience_nickname' | 'audience_upvote', args: Record<string, unknown>): Promise<SubmitResult> {
   const cfg = loadBackendConfig();
   if (!isBackendConfigured(cfg)) return { ok: false, error: REFUSED };
   let res: Response;
@@ -336,9 +346,13 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
                 openedAt: round.openedAt,
                 closedAt: null,
                 allowChange: round.allowChange !== false,
+                upvotes: round.upvotes ?? null,
               }
             : null,
           nicknames: row.state?.nicknames === true,
+          ...(Array.isArray(row.state?.questions)
+            ? { questions: row.state.questions.map((q) => ({ id: q.id, body: q.body, upvoted: q.upvoted === true })) }
+            : {}),
         },
         brand: row.brand ?? null,
         mine: Array.isArray(row.mine) ? row.mine : [],
@@ -449,6 +463,19 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
       await operator<unknown>(() => sb.rpc('audience_set_join', { p_slug: control(), p_patch: { nicknames: true } }));
     },
 
+    async setUpvotes(roundId, on): Promise<void> {
+      const sb = await client();
+      await operator<unknown>(() => sb.rpc('audience_set_upvotes', { p_slug: control(), p_round: roundId, p_on: on }));
+      changed();
+    },
+
+    async questionUpvotes(roundId): Promise<Record<string, number>> {
+      const sb = await client();
+      // One jsonb object, never a set of rows (0173), so no question is cut at a page.
+      const raw = await operator<unknown>(() => sb.rpc('audience_question_upvotes', { p_slug: control(), p_round: roundId }));
+      return Object.fromEntries(Object.entries((raw ?? {}) as Record<string, unknown>).flatMap(([id, n]) => (Number(n) > 0 ? [[id, Number(n)]] : [])));
+    },
+
     async quizPoints(answers): Promise<QuizScore[]> {
       if (answers.length === 0) return [];
       const sb = await client();
@@ -481,6 +508,8 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
             ...(question.type === 'choice'
               ? { options: (question.options ?? []).slice(0, AUDIENCE_LIMITS.options), allow_change: question.allowChange !== false }
               : {}),
+            // 0173: an Open question whose approved questions phones see. An older server ignores it.
+            ...(question.type === 'open' && question.upvotes !== undefined ? { upvotes: question.upvotes } : {}),
             // 0127: keep the counted result as an earlier count and start this one from zero.
             ...(opts?.newCount ? { new_count: true } : {}),
           },
