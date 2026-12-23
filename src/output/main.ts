@@ -341,7 +341,7 @@ async function boot(): Promise<void> {
   } catch {
     // No session storage (a locked-down browser source): nothing is named, and nothing breaks.
   }
-  /** Per graphic, the digest of the design its place was applied to: a design that takes over later
+  /** Per graphic, the digest of the design its place was sent for: a design that takes over later
    *  under the same place does not change it. */
   const placedOn = new Map<string, string>();
   /** Per graphic and design digest, its cues as published with that design: the boxes a place made
@@ -351,8 +351,12 @@ async function boot(): Promise<void> {
     ografReplaced,
     onPlaced: (graphic, look) => void placedOn.set(graphic, look.from?.design || swapper.design(graphic)),
     design: (graphic) => swapper.design(graphic),
-    placeOn: (graphic, look, values) =>
-      placeOnDesign(look, swapper.design(graphic), Object.keys(values).length > 0 ? values : (heldData(graphic) ?? {}), boxed.get(graphic)?.[swapper.design(graphic)] ?? []),
+    placeOn: (graphic, look, values) => {
+      const design = swapper.design(graphic);
+      const pair = speakingClocks.get(graphic);
+      const clocks = [clockSpecs.get(graphic)?.field, pair?.fieldA, pair?.fieldB].filter((f): f is string => !!f);
+      return placeOnDesign(look, design, Object.keys(values).length > 0 ? values : (heldData(graphic) ?? {}), boxed.get(graphic)?.[design] ?? [], clocks);
+    },
     // A scene link draws every Take settled (OS1a R9): no entrance frame on OBS preview or program.
     // …and finds a face the production ships with a graphic of another scene.
     ...(scene !== null ? { settled: true, faceAsset: (src: string) => sceneFaces.get(src) ?? null } : {}),
@@ -719,8 +723,10 @@ async function boot(): Promise<void> {
       false,
     );
   /** Keep `next`'s cues for each graphic's design in it, beside those of the design it runs now. */
-  const learnBoxes = (next: Pick<OutputPayload, 'cues' | 'ver'>) => {
+  const learnBoxes = (next: Pick<OutputPayload, 'cues' | 'ver'>, only?: string) => {
     for (const [graphic, digest] of Object.entries(next.ver?.g ?? {})) {
+      // A graphic added on its own leaves the others the designs they run and have waiting.
+      if (only !== undefined && graphic !== only) continue;
       const runs = swapper.design(graphic);
       const kept = boxed.get(graphic)?.[runs];
       boxed.set(graphic, { ...(kept ? { [runs]: kept } : {}), [digest]: next.cues.filter((c) => c.graphic === graphic) });
@@ -965,8 +971,8 @@ async function boot(): Promise<void> {
           // The place and size held applied ride the report's `state` (playout adjustments: stored
           // as sent, so no migration): what a boot restores, never newer preparation (rule 4).
           const machine = stage.states.get(graphic) ?? null;
-          const look = stage.appearances.get(graphic);
-          // The design it is applied to goes with it, for a restart on a newer one (`replaced`).
+          const look = stage.reported(graphic);
+          // The design it was sent for goes with it, for a restart on a newer one (`replaced`).
           const design = look?.from ? placedOn.get(graphic) : '';
           const withLook = look ? { ...(machine ?? {}), appearance: look, ...(design ? { design } : {}) } : machine;
           const typedState = airingTyped ? { ...(withLook ?? {}), typed: typedEnvelope.get(graphic), steps: stepsSince.get(graphic) ?? 0, on: liveGraphics.has(graphic) } : withLook;
@@ -1535,7 +1541,7 @@ async function boot(): Promise<void> {
           const spec = payload ? payload.graphics.find((g) => g.key === graphic) : undefined;
           const step = demandFor({ hosted: hosts(graphic), covered: covered.has(hold), answered: !!payload, published: !!spec, elsewhere: elsewhere(graphic), cancelled: isCancelled(hold.rows) });
           if (step === 'add' && spec && payload) {
-            learnBoxes(payload);
+            learnBoxes(payload, spec.key);
             swapper.addNow(spec, payload);
           }
           else if (step === 'settle') settleHold(graphic);

@@ -538,15 +538,22 @@ export interface BoxedCue {
  * THE PLACE A LOOK TAKES ON ANOTHER DESIGN THAN IT WAS RESOLVED FOR. A page resolves a Take against
  * the design it holds, and an output may still run an older one (a publish it has not taken yet, or
  * whose design failed to load). `cues` are the graphic's cues as published with `design`: the one of
- * exactly these values, in this type and colour, says what box they have on it, so the preset and
- * size resolve at once, with no measurement. Null when no cue says; the look then stays as sent.
+ * exactly these values, in this type, says what box they have on it, so the preset and size resolve
+ * at once, with no measurement. `clocks` are fields that run on their own: the time on air is not
+ * the cue's, and does not decide. Null when no cue says; the look then stays as sent.
  */
-export function placeOnDesign(look: AppliedAppearance, design: string, values: Readonly<Record<string, string>>, cues: readonly BoxedCue[]): AppliedAppearance | null {
+export function placeOnDesign(
+  look: AppliedAppearance,
+  design: string,
+  values: Readonly<Record<string, string>>,
+  cues: readonly BoxedCue[],
+  clocks: readonly string[] = [],
+): AppliedAppearance | null {
   if (!look.from) return null;
-  const keys = Object.keys(values);
-  const cue = cues.find(
-    (c) => c.adjust?.box && Object.keys(c.values).length === keys.length && keys.every((k) => c.values[k] === values[k]) && styleKey(c.appearance) === styleKey(look),
-  );
+  const said = (v: Readonly<Record<string, string>>) => Object.keys(v).filter((k) => !clocks.includes(k));
+  const keys = said(values);
+  const style = measureStyleKey(look);
+  const cue = cues.find((c) => c.adjust?.box && said(c.values).length === keys.length && keys.every((k) => c.values[k] === values[k]) && measureStyleKey(c.appearance) === style);
   if (!cue?.adjust?.box) return null;
   const from = { ...look.from, design, frame: cue.adjust.frame, stage: cue.adjust.stage };
   return placedAppearance({ ...look, from }, from, cue.adjust.box);

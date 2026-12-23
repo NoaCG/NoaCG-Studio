@@ -335,7 +335,7 @@ describe('a place made for another design than the output runs', () => {
     assert.equal(state('a2', { foreign: {} }).from, null);
   });
 
-  test('the published cue of the same values, type and colour says its box; nothing else does', () => {
+  test('the published cue of the same values and type says its box; nothing else does', () => {
     const from = { v: 1, place: 'br', anchor: 'bl', frame: HD, stage: HD, design: 'a2' };
     const look = { v: 1, frame: { dx: 880, dy: 0, s: 1, ox: 920, oy: 961 }, from };
     const cue = (name, w, appearance) => ({ graphic: 'Strap', values: { name }, ...(appearance ? { appearance } : {}), adjust: { box: strap({ ...LT, w }), frame: HD, stage: HD } });
@@ -346,7 +346,12 @@ describe('a place made for another design than the output runs', () => {
     assert.deepEqual(A.readAppearance(JSON.parse(JSON.stringify(placed))), placed);
     assert.equal(A.placeOnDesign(look, 'a1', { name: 'Cy' }, cues), null);
     assert.equal(A.placeOnDesign(look, 'a1', { name: 'Bo', role: 'x' }, cues), null);
-    assert.equal(A.placeOnDesign({ ...look, vars: { accent: '#123456' } }, 'a1', { name: 'Bo' }, cues), null, 'its box is of another type or colour');
+    assert.equal(A.placeOnDesign({ ...look, vars: { 'font-weight-heading': '800' } }, 'a1', { name: 'Bo' }, cues), null, 'its box is of another type');
+    assert.deepEqual(A.placeOnDesign({ ...look, vars: { accent: '#123456' } }, 'a1', { name: 'Bo' }, cues).frame, placed.frame, 'a colour moves no text');
+    const timed = [{ ...cue('Bo', 500), values: { name: 'Bo', clock: '10:00' } }];
+    const running = { name: 'Bo', clock: '10:00@1766480000000' };
+    assert.equal(A.placeOnDesign(look, 'a1', running, timed), null);
+    assert.deepEqual(A.placeOnDesign(look, 'a1', running, timed, ['clock']).frame, placed.frame, 'a running clock does not decide');
     assert.equal(A.placeOnDesign({ v: 1, frame: look.frame }, 'a1', { name: 'Bo' }, cues), null, 'an older page does not say what it resolved');
     assert.equal(A.placeOnDesign(look, 'a1', { name: 'Bo' }, [{ graphic: 'Strap', values: { name: 'Bo' } }]), null, 'published without a box');
   });
