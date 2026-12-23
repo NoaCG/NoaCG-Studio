@@ -70,6 +70,14 @@ const CASES = {
   nameBesideScore: svg(`<rect id="Board" x="100" y="700" width="1000" height="300" fill="#123"/>
     <text id="Name" x="130" y="766" font-size="48">Team name</text>
     <text id="Score" x="1020" y="845" font-size="36" text-anchor="end">17</text>`),
+  bareNameBesideScore: svg(`<text id="Name" x="130" y="766" font-size="48">Team name</text>
+    <text id="Score" x="1020" y="845" font-size="36" text-anchor="end">17</text>`),
+  pictureNameBesideScore: svg(`<image id="Board" x="100" y="700" width="1000" height="300" href="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="/>
+    <text id="Name" x="130" y="766" font-size="48">Team name</text>
+    <text id="Score" x="1020" y="845" font-size="36" text-anchor="end">17</text>`),
+  pictureName: svg(`<image id="Board" x="100" y="700" width="1000" height="300" href="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="/>
+    <text id="Name" x="130" y="766" font-size="48">Team name</text>`),
+  loneCaption: svg('<text id="Caption" x="130" y="766" font-size="48">Team name</text>'),
   curved: svg(`<defs><path id="arc" d="M200,600 Q960,300 1720,600"/></defs>
     <rect id="Board" x="100" y="300" width="1720" height="500" fill="#123"/>
     <text id="Headline" font-size="80"><textPath href="#arc">CHAMPIONS</textPath></text>`),
@@ -102,8 +110,9 @@ const ASK = async (markup) => {
   // The step asks with the line's HOLDER, a backplate included, as the runtime measures it.
   const holders = S.panelOfEachLine(stage, dsvg, on);
   const fits = S.boxFitsOf(stage, Object.entries(holders), on);
+  const bare = S.bareFitsOf(stage, on.filter((id) => !holders[id]), Object.entries(holders), on);
   const wraps = Object.fromEntries(draft.svgFields.map((f) => [
-    f.title, S.lineCanWrap(stage, f.candidateId, holders[f.candidateId] ?? null, on, fits[f.candidateId]),
+    f.title, S.lineCanWrap(stage, f.candidateId, fits[f.candidateId] ?? bare[f.candidateId]),
   ]));
   stage.remove();
   style.remove();
@@ -155,6 +164,13 @@ test('wrap: a score below the run a name can fill leaves no room for a second li
   const { boxes, wraps } = answers.nameBesideScore;
   assert.equal(boxes.Name, 'Board');
   assert.equal(wraps.Name, false);
+  // The same with no shape behind the name, on nothing and on a picture (#3669).
+  for (const name of ['bareNameBesideScore', 'pictureNameBesideScore']) {
+    assert.equal(answers[name].boxes.Name, null, name);
+    assert.equal(answers[name].wraps.Name, false, name);
+  }
+  assert.equal(answers.pictureName.wraps.Name, true);
+  assert.equal(answers.loneCaption.wraps.Caption, false);
 });
 
 test('the step and the runtime agree on where a value starts being reported too long', () => {

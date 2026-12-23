@@ -8,6 +8,7 @@
 // the last line (`svgPanelTopPad`), a middle or bottom block grows about its band
 // (`svgOwnBand`), a middle or end line reads its room off the box (`svgReach`), nothing reaches
 // past the frame or a clip (`svgFrameOf`), and two lines growing towards each other share the gap.
+// A line with NO box reads what it sits on or what is drawn round it (`bareRoom`).
 //
 // The runtime cannot share code with the app, so `scripts/svg-fit-rungs.test.mjs` compares the
 // two on every corpus line (its mirror gate) and a drift fails there. Change a rule here only in
@@ -16,12 +17,14 @@
 // Like the runtime, the bounds are found in SCREEN px and the room is answered in the LINE's own
 // units, through the scale of the line's parent matrix.
 
-import { SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
+import { PANEL_SAFE, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
 import { SVG_WRAPPED_LINE_ATTR } from '../../../assets/svgImport';
 import { transformedBox } from '../../../assets/svgGeometry';
 
 /** Everything that can bound a line - `SVG_DRAWN_RECT` and the rest, as the runtime asks it. */
 const DRAWN = 'text, tspan, image, rect:not([data-noacg-area]), path, polygon, ellipse, circle';
+/** Everything a line with no box can sit on (`svgUnderOf`); with `text`, all that is drawn (`svgDrawnExtent`). */
+const PAINTED = 'image, use, line, polyline, ellipse, circle, rect:not([data-noacg-area]), path, polygon';
 
 interface Rect { left: number; right: number; top: number; bottom: number; width: number; height: number }
 
@@ -69,11 +72,31 @@ const rectOf = (el: Element): Rect => {
   return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
 };
 
+/** Is this line held by that shape? The runtime's own containment test (`svgLinesInside`,
+ *  importedDesign/svg.ts) - the rows the shape spans, entered from inside its left edge - and
+ *  the ONE place the step spells it, because two spellings of it is how the shapes offered as
+ *  growable and the plates named per layer drift into two different answers. */
+export function lineSitsIn(line: { top: number; bottom: number; left: number }, box: { top: number; bottom: number; left: number; right: number }): boolean {
+  // The runtime's sitting-on test word for word (`svgSitsOnOf`, runtime/svgFit.js): the shape
+  // covers at least half the line's height, and the line starts inside it, within half its own
+  // height of its left edge. A shape that only grazes the line is not where it sits.
+  const h = line.bottom - line.top;
+  const cover = Math.min(line.bottom, box.bottom) - Math.max(line.top, box.top);
+  const tol = Math.max(1, h / 2);
+  return cover >= h / 2 && line.left >= box.left - tol && line.left < box.right;
+}
+
 /** Everything drawn that can bound a line, with where it sits: read once per pass, since nothing
  *  moves while the room is measured. */
 type Drawn = { o: Element; r: Rect }[];
 
 const isText = (o: Element) => /^(text|tspan)$/i.test(o.tagName);
+
+/** A line's own box, in its own units. */
+function ownRect(el: SVGGraphicsElement): Rect {
+  const b = el.getBBox();
+  return { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height, width: b.width, height: b.height };
+}
 
 /** `svgInsidePanel`. */
 function insidePanel(r: Rect, panel: Rect, o: Element | null): boolean {
@@ -123,23 +146,24 @@ function isEndCap(o: Element, r: Rect, panel: Rect, dir: 1 | -1): boolean {
     : r.right >= panel.right - Math.max(2, panel.width * 0.02) && r.left > panel.left + 1;
 }
 
-/** `svgFitNeighbour`. */
-function neighbour(drawn: Drawn, el: Element, panel: Rect, dir: 1 | -1, loose: boolean) {
-  const box = rectOf(el);
+/** `svgFitNeighbour`, and with `toText` its search in a turned line's own frame (`svgTurnedBound`). */
+function neighbour(drawn: Drawn, el: SVGGraphicsElement, panel: Rect, dir: 1 | -1, loose: boolean, toText: DOMMatrix | null = null) {
+  const box = toText ? ownRect(el) : rectOf(el);
   const left = dir < 0;
   let edge = left ? panel.left : panel.right;
   let near: Element | null = null;
   let cap = false;
-  for (const { o, r } of drawn) {
+  for (const { o, r: screen } of drawn) {
     if (o === el || o.contains(el) || el.contains(o)) continue;
-    if (r.width * r.height >= panel.width * panel.height) continue;
+    const r = toText ? turnedLocal(o, toText) : screen;
+    if (!r || r.width * r.height >= panel.width * panel.height) continue;
     if (!insidePanel(r, panel, loose ? o : null)) continue;
     if (r.bottom < box.top + 1 || r.top > box.bottom - 1) continue;
     if (left ? r.right > box.left + 1 : r.left < box.right - 1) continue;
     if (left ? r.right > edge : r.left < edge) {
       edge = left ? r.right : r.left;
       near = o;
-      cap = isEndCap(o, r, panel, dir);
+      cap = !toText && isEndCap(o, r, panel, dir);
     }
   }
   return { edge, cap, near: cap ? null : near };
@@ -227,11 +251,12 @@ function turnedLocal(o: Element, toText: DOMMatrix): Rect | null {
   return b.width > 0 && b.height > 0 ? { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height, width: b.width, height: b.height } : null;
 }
 
-/** `svgTurnedRoomHeight`: the top pad mirrored and the ceiling, asked in the line's own frame. */
-function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, boxEl: SVGGraphicsElement, bound: Element[], loose: boolean, span: Span | null, pending: Pending[]): number | null {
+/** `svgTurnedRoomHeight`: the top pad mirrored and the ceiling, asked in the line's own frame.
+ *  `within` is the line's box, or the screen rectangle drawn round a line with none. */
+function turnedRoomHeight(drawn: Drawn, el: SVGGraphicsElement, within: SVGGraphicsElement | Rect, bound: Element[], loose: boolean, span: Span | null, pending: Pending[]): number | null {
   const toText = el.getScreenCTM?.();
   if (!toText) return null;
-  const panel = turnedLocal(boxEl, toText);
+  const panel = within instanceof Element ? turnedLocal(within, toText) : turnedRect(within, toText);
   if (!panel) return null;
   const own = el.getBBox();
   let first: number | null = null;
@@ -394,7 +419,7 @@ function slopeRoom(drawn: Drawn, p: Pending, pending: Pending[], bound: Set<Elem
   const toText = el.getScreenCTM?.();
   if (!toText || p.at == null) return;
   const inverse = toText.inverse();
-  const localPanel = turnedLocal(p.boxEl, toText);
+  const localPanel = p.boxEl && turnedLocal(p.boxEl, toText);
   const gap = p.size * 0.5;
   const top = own.y + 1;
   const bottom = own.y + own.height - 1;
@@ -406,7 +431,7 @@ function slopeRoom(drawn: Drawn, p: Pending, pending: Pending[], bound: Set<Elem
   for (const { o, r } of drawn) {
     if (o === el || o.contains(el) || el.contains(o)) continue;
     if (r.width * r.height >= panel.width * panel.height) continue;
-    if (!insidePanel(r, panel, align.loose ? o : null)) continue;
+    if (!insidePanel(r, panel, align?.loose ? o : null)) continue;
     const g = o as SVGGraphicsElement;
     const local = turnedLocal(o, toText);
     const from = g.getScreenCTM?.();
@@ -493,18 +518,185 @@ function frameOf(root: SVGSVGElement, el: Element): Omit<Rect, 'width' | 'height
   return out;
 }
 
+/** `svgPaintBox`: a drawn thing's painted rectangle, a hairline's stroke added across it. */
+function paintRect(o: Element): Rect {
+  const r = rectOf(o);
+  if (r.width >= 1 && r.height >= 1) return r;
+  const cs = getComputedStyle(o);
+  const stroke = cs.stroke && cs.stroke !== 'none' ? parseFloat(cs.strokeWidth) || 0 : 0;
+  const ctm = (o as SVGGraphicsElement).getScreenCTM?.();
+  const half = (stroke * (ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1)) / 2;
+  const x = r.width < 1 ? half : 0;
+  const y = r.height < 1 ? half : 0;
+  return sized({ left: r.left - x, right: r.right + x, top: r.top - y, bottom: r.bottom + y });
+}
+
+const sized = (r: Omit<Rect, 'width' | 'height'>): Rect =>
+  ({ ...r, width: Math.max(0, r.right - r.left), height: Math.max(0, r.bottom - r.top) });
+
+/** `svgTurnedRect`: a screen rectangle in a turned line's own frame. */
+const turnedRect = (r: Rect, toText: DOMMatrix): Rect => sized(mapRect(toText.inverse(), r.left, r.top, r.width, r.height));
+
+/** `svgUnderOf`: what a line with no box sits on, the one covering most of it, then the smallest. */
+function underOf(painted: Drawn, box: Rect, frameArea: number): Rect | null {
+  let best: { r: Rect; cover: number } | null = null;
+  for (const { o, r } of painted) {
+    const area = r.width * r.height;
+    if (isText(o) || !lineSitsIn(box, r) || area <= box.width * box.height) continue;
+    if (frameArea > 0 && area >= frameArea * SVG_BACKPLATE_SHARE) continue;
+    const cover = Math.min(1, (Math.min(box.bottom, r.bottom) - Math.max(box.top, r.top)) / box.height);
+    if (!best || cover > best.cover + 0.01 || (Math.abs(cover - best.cover) <= 0.01 && area < best.r.width * best.r.height)) best = { r, cover };
+  }
+  return best && best.r;
+}
+
+/** `svgDrawnExtent`, and with `toText` its search in a turned line's own frame (`svgTurnedDrawn`):
+ *  the line's own box grown by everything drawn but a backdrop. */
+function drawnExtent(painted: Drawn, el: SVGGraphicsElement, frame: Rect, toText: DOMMatrix | null): Omit<Rect, 'width' | 'height'> {
+  const { left, right, top, bottom } = toText ? ownRect(el) : rectOf(el);
+  const out = { left, right, top, bottom };
+  const backdrop = frame.width * frame.height * SVG_BACKPLATE_SHARE;
+  for (const { o, r: screen } of painted) {
+    if (o === el || (backdrop > 0 && screen.width * screen.height >= backdrop)) continue;
+    const from = toText && (o as SVGGraphicsElement).getScreenCTM?.();
+    const r = !toText ? screen : from ? boxOf(transformedBox((o as SVGGraphicsElement).getBBox(), toText.inverse().multiply(from))) : null;
+    if (!r) continue;
+    out.left = Math.min(out.left, r.left);
+    out.right = Math.max(out.right, r.right);
+    out.top = Math.min(out.top, r.top);
+    out.bottom = Math.max(out.bottom, r.bottom);
+  }
+  return out;
+}
+
+const boxOf = (b: { x: number; y: number; width: number; height: number }) =>
+  ({ left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height });
+
+/** `svgAnchorWord`. */
+function anchorWord(el: Element): RoomAlign['h'] {
+  const said = el.getAttribute('text-anchor');
+  const word = said === 'middle' || said === 'end' || said === 'start' ? said : getComputedStyle(el).textAnchor;
+  return word === 'middle' || word === 'end' ? word : 'start';
+}
+
+/** `svgUnboxedBound` and `svgTurnedBound`: where a line with no box stops on one side of `ext`. A
+ *  bound line growing towards it shares the gap (`svgSharedBound`), a turned one only where both
+ *  run the same way. */
+function bareBound(drawn: Drawn, el: SVGGraphicsElement, line: Rect, ext: Rect, dir: 1 | -1, toText: DOMMatrix | null, bound: Element[]) {
+  const { edge, near } = neighbour(drawn, el, ext, dir, false, toText);
+  const penned = dir > 0 ? edge < ext.right - 0.5 : edge > ext.left + 0.5;
+  const other = near && bound.find((n) => n.contains(near) || near.contains(n));
+  if (!other || other === el || anchorWord(other) === (dir > 0 ? 'start' : 'end')) return { edge, penned };
+  if (toText) {
+    const m = (other as SVGGraphicsElement).getScreenCTM?.();
+    const along = m ? (m.a * toText.a + m.b * toText.b) / (Math.hypot(m.a, m.b) * Math.hypot(toText.a, toText.b) || 1) : 0;
+    if (!(along > 0.99)) return { edge, penned };
+  }
+  return { edge: ((dir > 0 ? line.right : line.left) + edge) / 2, penned };
+}
+
+/** THE ROOM OF A LINE NO SHAPE HOLDS, `measureSvgRoom`'s no-panel half: sideways it fills the
+ *  picture or stroke it sits on, else what is drawn past it, else the frame, and stops at what is
+ *  drawn on its rows. Its height is measured with the others', into drawn room only, so a lone
+ *  caption keeps to one line. */
+function bareRoom(root: SVGSVGElement, painted: Drawn, drawn: Drawn, el: SVGGraphicsElement, bound: Element[]): Pending {
+  const box = rectOf(el);
+  const scale = 1 / frameScale(el);
+  const own = el.getBBox();
+  const size = parseFloat(getComputedStyle(el).fontSize) || 0;
+  const textW = blockWidth(el);
+  const h = anchorWord(el);
+  const frame = sized(frameOf(root, el));
+  const screenGap = (size * 0.5) / scale;
+  const art = rectOf(root);
+  const under = underOf(painted, box, art.width * art.height);
+  /** The drawn extent where it runs past the line on that side, else the frame. */
+  const openTo = (d: Omit<Rect, 'width' | 'height'>, line: Rect, f: Rect, gap: number): Rect => sized({
+    left: d.left < line.left - gap ? d.left : f.left,
+    right: d.right > line.right + gap ? d.right : f.right,
+    top: f.top,
+    bottom: f.bottom,
+  });
+  const extent = under ? { ...under } : drawnExtent(painted, el, frame, null);
+  cut(extent, frame);
+  const drawnRoom = sized(extent);
+  const panel = under ? drawnRoom : openTo(drawnRoom, box, frame, screenGap);
+  // Sideways is along the line, so a turned one is read in its own frame (`svgTurnedSpan`).
+  const toText = turned(el) ? el.getScreenCTM() : null;
+  const line = toText ? ownRect(el) : box;
+  const edges = toText ? turnedRect(frame, toText) : frame;
+  const gap = toText ? screenGap / (Math.hypot(toText.a, toText.b) || 1) : screenGap;
+  const ext = !toText ? panel : under ? turnedRect(drawnRoom, toText) : openTo(drawnExtent(painted, el, frame, toText), line, edges, gap);
+  const safe = PANEL_SAFE * (edges.right - edges.left);
+  const leftDrawn = ext.left > edges.left + 0.5;
+  const rightDrawn = ext.right < edges.right - 0.5;
+  /** The margin kept off an open edge: the drawn inset mirrored on a picture, else within the safe margin. */
+  const openPad = (inset: number, nearDrawn: boolean, farDrawn: boolean) => {
+    if (under) return inset > 0 ? inset : gap;
+    if (farDrawn && !nearDrawn) return gap;
+    return Math.max(gap, Math.min(Math.max(0, inset), safe));
+  };
+  const leftIn = line.left - ext.left;
+  const rightIn = ext.right - line.right;
+  const boundAt = (dir: 1 | -1) => bareBound(drawn, el, line, ext, dir, toText, bound);
+  const room: Room = { width: textW, height: 0, top: 0, penned: false };
+  let reach: number;
+  if (h === 'middle') {
+    const [l, r] = [boundAt(-1), boundAt(1)];
+    const cx = (line.left + line.right) / 2;
+    const open = under ? openPad(Math.min(leftIn, rightIn), true, true) : gap;
+    reach = 2 * Math.min(cx - (l.edge + (l.penned ? gap : open)), r.edge - (r.penned ? gap : open) - cx);
+    room.penned = l.penned || r.penned;
+  } else if (h === 'end') {
+    const l = boundAt(-1);
+    reach = line.right - (l.penned ? gap : openPad(rightIn, rightDrawn, leftDrawn)) - l.edge;
+    room.penned = l.penned;
+  } else {
+    const r = boundAt(1);
+    reach = r.edge - (r.penned ? gap : openPad(leftIn, leftDrawn, rightDrawn)) - line.left;
+    room.penned = r.penned;
+  }
+  room.width = Math.max(textW, reach * (toText ? 1 : scale));
+  const entry: Pending = { el, boxEl: null, align: null, box, scale, panel, drawnRoom, own, size, room, h, ax: null, lx: null, at: null };
+  settle(entry, null, frame, textW, false);
+  return entry;
+}
+
+/** Where a line's block grows from, for the room below it (`svgFillSpans`), and its width cut to the
+ *  frame. `anchor` is where its box puts it. A turned start line in a box was `reached`: cut along
+ *  its own length already; any other turned line is cut that way here (`svgTurnedMost`). */
+function settle(entry: Pending, anchor: number | null, fr: Omit<Rect, 'width' | 'height'>, textW: number, reached: boolean) {
+  const { el, box, own, scale, room, h } = entry;
+  const lx = anchor ?? (h === 'middle' ? own.x + own.width / 2 : h === 'end' ? own.x + own.width : own.x);
+  // A turned or tilted line's anchor is never read back off the screen.
+  if (turned(el) || tilted(el)) entry.at = lx;
+  if (turned(el)) {
+    entry.lx = lx;
+    const most = reached ? null : turnedMost(el, fr, lx, h);
+    if (most != null && most < room.width) room.width = Math.max(textW, most);
+  } else {
+    let ax = h === 'middle' ? (box.left + box.right) / 2 : h === 'end' ? box.right : box.left;
+    if (anchor != null) ax = box.left + (anchor - own.x) / scale;
+    entry.ax = ax;
+    const most = h === 'middle' ? 2 * Math.min(ax - fr.left, fr.right - ax) : h === 'end' ? ax - fr.left : fr.right - ax;
+    if (most * scale < room.width) room.width = Math.max(textW, most * scale);
+  }
+}
+
 /**
  * THE ROOM OF EVERY GIVEN LINE, as `measureSvgRoom` measures it at rest.
  *
  * `bound` is every bound line on the stage (what the runtime's `svgFitNodes` walks), the lines
  * whose top padding the panel keeps and whose parts stand for them beside a neighbour. `skip`
  * names what the built graphic will not draw (a row taken off), so it bounds nothing here either.
+ * `bare` are the lines with no box, measured beside the others (`bareRoom`).
  */
 export function roomsOf(
   stage: HTMLElement,
   lines: RoomLine[],
   bound: Element[],
   skip: (o: Element) => boolean = () => false,
+  bare: SVGGraphicsElement[] = [],
 ): Map<Element, Room> {
   const out = new Map<Element, Room>();
   const root = stage.querySelector('svg');
@@ -577,24 +769,20 @@ export function roomsOf(
     }
     const entry: Pending = { el, boxEl, align, box, scale, panel, own, size, room, h: align.h, ax: null, lx: null, at: null };
     pending.push(entry);
-    // Never past the frame (a turned start line was cut along its own length; any other turned
-    // line is cut along its own length here, `svgTurnedMost`).
-    // Where the block grows from, for the room below it (`svgFillSpans`).
-    const lx = align.anchor ?? (align.h === 'middle' ? own.x + own.width / 2 : align.h === 'end' ? own.x + own.width : own.x);
-    // A turned or tilted line's anchor is never read back off the screen.
-    if (turned(el) || tilted(el)) entry.at = lx;
-    if (turned(el)) {
-      entry.lx = lx;
-      const most = reach ? null : turnedMost(el, fr, lx, align.h);
-      if (most != null && most < room.width) room.width = Math.max(textW, most);
-    } else {
-      let ax = align.h === 'middle' ? (box.left + box.right) / 2 : align.h === 'end' ? box.right : box.left;
-      if (align.anchor != null) ax = box.left + (align.anchor - own.x) / scale;
-      entry.ax = ax;
-      const most = align.h === 'middle' ? 2 * Math.min(ax - fr.left, fr.right - ax) : align.h === 'end' ? ax - fr.left : fr.right - ax;
-      if (most * scale < room.width) room.width = Math.max(textW, most * scale);
-    }
+    settle(entry, align.anchor, fr, textW, !!reach);
     out.set(el, room);
+  }
+  if (bare.length) {
+    const painted: Drawn = [...root.querySelectorAll(`${PAINTED}, text`)]
+      .filter((o) => !skip(o))
+      .map((o) => ({ o, r: paintRect(o) }))
+      .filter(({ r }) => r.width > 0 && r.height > 0);
+    for (const el of bare) {
+      if (!(rectOf(el).width > 0)) continue;
+      const entry = bareRoom(root, painted, drawn, el, bound);
+      pending.push(entry);
+      out.set(el, entry.room);
+    }
   }
   // Two lines growing towards each other share the gap between them.
   for (const pair of facing) {
@@ -621,9 +809,14 @@ export function roomsOf(
   const sloped = pending.filter((p) => p.run && tilted(p.el));
   for (const p of sloped) slopeRoom(drawn, p, pending, boundSet, widths.get(p.el) ?? 0);
   if (sloped.length) spans = fillSpans(pending);
-  // A bound line the step finds no box for has no run here, where the runtime gives it one: such a
-  // line has no panel in the runtime either, so it stands inside no other line's box to bound it.
-  for (const { el, boxEl, align, box, scale, panel, own, size, room, run } of pending) {
+  for (const { el, boxEl, align, box, scale, panel, drawnRoom, own, size, room, run } of pending) {
+    if (!boxEl || !align) {
+      if (!drawnRoom) continue;
+      room.height = (turned(el) ? turnedRoomHeight(drawn, el, drawnRoom, bound, false, run ?? null, pending) : null)
+        ?? Math.max(box.height, ceiling(drawn, el, drawnRoom, panelTopPad(drawnRoom, bound), false, spans, bound) - box.top) * scale;
+      room.top = own.y;
+      continue;
+    }
     if (!topPads.has(boxEl)) topPads.set(boxEl, panelTopPad(panel, bound));
     // A TURNED line, or one tilted with its box, is measured in its own frame (`svgSameSlope`).
     const turnedHeight = turned(el) || (tilted(el) && sameSlope(boxEl, el)) ? turnedRoomHeight(drawn, el, boxEl, bound, align.loose, run ?? null, pending) : null;
@@ -659,11 +852,15 @@ export function roomsOf(
 /** One line whose room below is measured once every width is known. */
 interface Pending {
   el: SVGGraphicsElement;
-  boxEl: SVGGraphicsElement;
-  align: RoomAlign;
+  /** Its box and how it sits there, null for a line with no box (`bareRoom`). */
+  boxEl: SVGGraphicsElement | null;
+  align: RoomAlign | null;
   box: Rect;
   scale: number;
+  /** The box, or what a line with no box is bounded by sideways. */
   panel: Rect;
+  /** What a line with no box may wrap into. */
+  drawnRoom?: Rect;
   own: DOMRect;
   size: number;
   room: Room;
