@@ -291,7 +291,7 @@ test('a Take whose play brings a waiting change in lands at the preset of the ne
 /** A published cue of the strap, with the box its design gives it. */
 const boxedCue = (width: number, name: string) => {
   const rect = { x: 120, y: 865, w: width, h: 96 };
-  return { id: `c-${name}`, graphic: 'Strap', label: name, values: { f0: name }, adjust: { graphicId: 'g', box: { info: rect, paint: rect }, frame: HD, stage: HD } };
+  return { id: `c-${name}`, graphic: 'Strap', label: name, values: { f0: name }, adjust: { graphicId: 'g', box: { info: rect, paint: rect, exact: true }, frame: HD, stage: HD } };
 };
 
 test('a Take or an Update made for a design this output does not run yet lands at the preset of the one it runs, at once', async ({ page }) => {
@@ -318,6 +318,12 @@ test('a Take or an Update made for a design this output does not run yet lands a
   expect(await placedAtOnce([{ t: 'update', data: { f0: 'Grace' }, appearance: made(800, 'a2') }])).toEqual(placedFor(400));
   // Values no published cue has: nothing says their box here, so the place is taken as sent.
   expect(await placedAtOnce([{ t: 'update', data: { f0: 'Alan' }, appearance: made(800, 'a2') }])).toEqual(placedFor(800));
+  await placedAtOnce([{ t: 'update', data: { f0: 'Ada' }, appearance: made(800, 'a2') }]);
+  // A place that needs no move on this design is held as none: a type sent alone still keeps it.
+  const home = { v: 1, place: 'bl', anchor: 'bl', frame: HD, stage: HD, design: 'a2' };
+  const left = { v: 1, frame: { dx: -80, dy: 0, s: 1, ox: 200, oy: 961 }, from: home };
+  expect(await placedAtOnce([{ t: 'update', data: { f0: 'Ada' }, appearance: left }])).toBeNull();
+  expect(await placedAtOnce([{ t: 'update', data: {}, appearance: { ...left, ...bold } }])).toEqual({ v: 1, ...bold });
   await placedAtOnce([{ t: 'update', data: { f0: 'Ada' }, appearance: made(800, 'a2') }]);
   // The publish arrives and waits; the next Take brings its design in, at the place made for it.
   published = withCues(production(2, [strap(800, 'v2')], { Strap: 'a2' }), 800);

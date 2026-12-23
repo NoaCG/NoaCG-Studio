@@ -205,7 +205,7 @@ import { clearCueAdjustRow, clearStyleExceptions, editShowLook, promoteCueAdjust
 import { ADJUST_ROWS, patchWithin, type AdjustPatch, type AdjustRow, type FontRef } from '../../model/adjust';
 import CueAdjust from './CueAdjust';
 import ProductionLook from './ProductionLook';
-import { publishedAdjustOf } from '../../control/hostedAdjust';
+import { measuredBox, publishedAdjustOf } from '../../control/hostedAdjust';
 import { formerReaders as storedFormerReaders, setFormerReaders as setStoredFormerReaders, setOwnReaderHolds } from '../../model/ownReaderHolds';
 import { hasLiveData, ownReaderRemoval, stripLiveData } from '../../control/liveData';
 import { canonical } from '../../model/publishedRecord';
@@ -3900,8 +3900,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           const frame = frameOf(g, lib);
           const look = ctx.lookFor?.(g.id);
           const rest = publishedAdjustOf(g, cue, look, null, frame, stage);
-          const box = stored ? publishBox(state.m, stored.get(cue.id), { values: cue.values, rest, digest: digests.get(g.id) ?? null }) : state.m;
-          if (box && box !== state.m && snapshot) of.carriedFrom = snapshot.ver;
+          const measured = measuredBox(state, airedValuesOf(cue), cue.values);
+          const box = stored ? publishBox(measured, stored.get(cue.id), { values: cue.values, rest, digest: digests.get(g.id) ?? null }) : measured;
+          if (box && box !== measured && snapshot) of.carriedFrom = snapshot.ver;
           const adjust = publishedAdjustOf(g, cue, look, box, frame, stage);
           return { ...(state.send ? { appearance: state.send } : {}), adjust };
         };

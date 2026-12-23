@@ -23,6 +23,7 @@ import './lib/tsResolve.mjs';
 const adjust = await import('../src/model/adjust.ts');
 const A = await import('../src/control/cueAdjust.ts');
 const G = await import('../src/control/adjustGeometry.ts');
+const H = await import('../src/control/hostedAdjust.ts');
 const St = await import('../src/control/cueStyle.ts');
 const TextFit = await import('../src/templates/shared/textFit.ts');
 const { fontById, fontStack, LATIN_EXT_RANGE, fontAssetPath, bundledFaceRules, latinExtFile } = await import('../src/model/fonts.ts');
@@ -338,7 +339,7 @@ describe('a place made for another design than the output runs', () => {
   test('the published cue of the same values and type says its box; nothing else does', () => {
     const from = { v: 1, place: 'br', anchor: 'bl', frame: HD, stage: HD, design: 'a2' };
     const look = { v: 1, frame: { dx: 880, dy: 0, s: 1, ox: 920, oy: 961 }, from };
-    const cue = (name, w, appearance) => ({ graphic: 'Strap', values: { name }, ...(appearance ? { appearance } : {}), adjust: { box: strap({ ...LT, w }), frame: HD, stage: HD } });
+    const cue = (name, w, appearance) => ({ graphic: 'Strap', values: { name }, ...(appearance ? { appearance } : {}), adjust: { box: { ...strap({ ...LT, w }), exact: true }, frame: HD, stage: HD } });
     const cues = [cue('Ann', 400), cue('Bo', 500)];
     const placed = A.placeOnDesign(look, 'a1', { name: 'Bo' }, cues);
     assert.deepEqual(placed.frame, A.placedAppearance(look, from, strap({ ...LT, w: 500 })).frame);
@@ -354,6 +355,25 @@ describe('a place made for another design than the output runs', () => {
     assert.deepEqual(A.placeOnDesign(look, 'a1', running, timed, ['clock']).frame, placed.frame, 'a running clock does not decide');
     assert.equal(A.placeOnDesign({ v: 1, frame: look.frame }, 'a1', { name: 'Bo' }, cues), null, 'an older page does not say what it resolved');
     assert.equal(A.placeOnDesign(look, 'a1', { name: 'Bo' }, [{ graphic: 'Strap', values: { name: 'Bo' } }]), null, 'published without a box');
+  });
+
+  test('a box published for a cue nobody measured decides nothing: only one of its own values does', () => {
+    // Two cues of a graphic nobody adjusted: Publish measures one, and the other carries its box.
+    const part = G.measured(G.NO_GEOMETRY, 'ann', 'g', 'ann-id', strap({ ...LT, w: 400 }));
+    const published = (cueId, id, name, aired = { name }) => ({
+      graphic: 'Strap',
+      values: { name },
+      adjust: H.publishedAdjustOf({ id: 'g' }, {}, undefined, H.measuredBox(G.geometryOf(part, cueId, 'g', id), aired, { name }), HD, HD),
+    });
+    const from = { v: 1, place: 'br', anchor: 'bl', frame: HD, stage: HD, design: 'a2' };
+    const look = { v: 1, frame: { dx: 980, dy: 0, s: 1, ox: 820, oy: 961 }, from };
+    const place = (cue) => A.placeOnDesign(look, 'a1', cue.values, [cue]);
+    assert.ok(place(published('ann', 'ann-id', 'Ann')));
+    const other = published('bart', 'bart-id', 'Bartholomew');
+    assert.ok(other.adjust.box, 'it still carries a box, for a page that adjusts it');
+    assert.equal(place(other), null);
+    assert.equal(place(published('ann', 'edited-id', 'Ann')), null, 'measured before an edit');
+    assert.equal(place(published('ann', 'ann-id', 'Ann', { name: 'Live' })), null, 'measured with a value of a data feed');
   });
 });
 

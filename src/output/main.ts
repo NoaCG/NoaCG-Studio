@@ -729,7 +729,7 @@ async function boot(): Promise<void> {
       if (only !== undefined && graphic !== only) continue;
       const runs = swapper.design(graphic);
       const kept = boxed.get(graphic)?.[runs];
-      boxed.set(graphic, { ...(kept ? { [runs]: kept } : {}), [digest]: next.cues.filter((c) => c.graphic === graphic && c.adjust?.box) });
+      boxed.set(graphic, { ...(kept ? { [runs]: kept } : {}), [digest]: next.cues.filter((c) => c.graphic === graphic && c.adjust?.box?.exact) });
     }
   };
   learnBoxes(payload);

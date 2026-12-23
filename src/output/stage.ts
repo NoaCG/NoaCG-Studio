@@ -1093,10 +1093,11 @@ export function createOutputStage(
         if (asked) {
           const before = sentLooks.get(graphic);
           const applied = appearances.get(graphic);
-          // A new style under the place it was sent before keeps where that place put it here.
+          // A new style under the place it was sent before keeps where that place put it here (none
+          // applied: the design it runs needed no move).
           const look =
-            alone && before && applied && samePlace(asked, before)
-              ? { ...asked, frame: applied.frame, from: applied.from }
+            alone && before && samePlace(asked, before)
+              ? { ...asked, frame: applied?.frame, from: applied?.from ?? asked.from }
               : (onDesign(graphic, asked, msg.data ?? {}) ?? asked);
           sentLooks.set(graphic, asked);
           if (again && !samePlace(look, applied) && !samePlace(look, again.now)) placedAgain.delete(graphic);

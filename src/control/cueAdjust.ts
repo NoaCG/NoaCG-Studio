@@ -525,13 +525,17 @@ export function placedDesign(stamp: { g: Record<string, string>; t?: Record<stri
   return Date.parse(published) === Date.parse(editedAt) ? stamp.g[graphic] : UNPUBLISHED_DESIGN;
 }
 
-/** A published cue as a place reads it (./hostedControl.ts `OutputCue`): its box is of `values`, in
- *  the type and colour of `appearance`. */
+/** A box as a publish carries it: `exact` when it was measured for this cue's own `values`, in the
+ *  type of its `appearance`. A publish also carries a box of older values or of another cue of the
+ *  graphic (./adjustGeometry.ts `geometryOf`), a start for a page that adjusts it and nothing more. */
+export type PublishedMeasurement = Measurement & { exact?: true };
+
+/** A published cue as a place reads it (./hostedControl.ts `OutputCue`). */
 export interface BoxedCue {
   graphic: string;
   values: Record<string, string>;
   appearance?: AppliedAppearance;
-  adjust?: { box?: Measurement; frame: Size; stage: Size };
+  adjust?: { box?: PublishedMeasurement; frame: Size; stage: Size };
 }
 
 /**
@@ -553,7 +557,7 @@ export function placeOnDesign(
   const said = (v: Readonly<Record<string, string>>) => Object.keys(v).filter((k) => !clocks.includes(k));
   const keys = said(values);
   const style = measureStyleKey(look);
-  const cue = cues.find((c) => c.adjust?.box && said(c.values).length === keys.length && keys.every((k) => c.values[k] === values[k]) && measureStyleKey(c.appearance) === style);
+  const cue = cues.find((c) => c.adjust?.box?.exact && said(c.values).length === keys.length && keys.every((k) => c.values[k] === values[k]) && measureStyleKey(c.appearance) === style);
   if (!cue?.adjust?.box) return null;
   const from = { ...look.from, design, frame: cue.adjust.frame, stage: cue.adjust.stage };
   return placedAppearance({ ...look, from }, from, cue.adjust.box);
