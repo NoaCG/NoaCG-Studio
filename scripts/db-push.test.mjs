@@ -727,11 +727,20 @@ test('the quiet window reads productions on air, and any failure to read it is N
 test('a renderer heartbeat alone is not on air: something must be airing or recently pressed', () => {
   const sql = QUIET_WINDOW_SQL;
   assert.match(sql, /where s\.output_seen_at > now\(\) - interval '10 minutes'/, 'every answer still needs a fresh heartbeat');
-  assert.match(sql, /where no_head or graphic_on or cue_on or commanded\n/, 'and one sign that something airs');
+  assert.match(sql, /where no_head or \(\(graphic_on or cue_on\) and not off_screen\) or commanded\n/, 'and one sign that something airs');
   assert.match(sql, /h\.show_id is null as no_head/, 'no head to read counts as on air');
   assert.match(sql, /g\.value->'on' = 'true'::jsonb\) as graphic_on/);
   assert.match(sql, /public\.control_live_cue_view\(s\.live_cue, h\.graphics\)/, 'cues read by the pages\' own rule');
   assert.match(sql, /e\.created_at > now\(\) - interval '10 minutes'\s+and not \(e\.msg \? 'src'\)\) as commanded/, 'a data feed is not an operator');
+});
+
+// Its cases were run against Postgres too, in the pull request that introduced off_screen.
+test('a graphic left on does not count while every output says OBS is not showing, streaming or recording it', () => {
+  const sql = QUIET_WINDOW_SQL;
+  assert.match(sql, /bool_and\(o\.program = 'obs' and o\.page_visible is false and o\.source_active is false\s+and o\.obs_streaming is false and o\.obs_recording is false\)/, 'all four answers, and an unknown one (null) is not a no');
+  assert.match(sql, /and max\(o\.last_seen_at\) >= s\.output_seen_at\s+from/, 'an output that only sends the old heartbeat counts');
+  assert.match(sql, /o\.last_seen_at > now\(\) - interval '10 minutes'\), false\)/, 'no output on record counts');
+  assert.match(sql, /o\.started_at > now\(\) - interval '1 day'\) < 100 as off_screen/, 'so does one the daily cap left out');
 });
 
 test('quiet: every pending migration applies, live-path included', async () => {

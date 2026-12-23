@@ -371,7 +371,9 @@ the usual timeouts. On a landing, `db:push` applies every pending file before th
 one, then reads the quiet window: no production on air. A production is on air while its renderer
 heartbeat (`control_shows.output_seen_at`) is under ten minutes old AND it has a graphic on, a live
 cue, or a command or renderer report in those ten minutes (a data feed's rows do not count), or has
-no command head to tell (`QUIET_WINDOW_SQL` in `scripts/db-push.mjs`). A heartbeat alone is not
+no command head to tell (`QUIET_WINDOW_SQL` in `scripts/db-push.mjs`). A graphic or cue left on does
+not count while every output of the production reports from OBS that it is hidden and that OBS is
+neither streaming nor recording; an output that does not report all of that counts. A heartbeat alone is not
 enough: a CasparCG server left running with the output loaded beats for days after the show, and
 held 0102 and 0104 until they were applied by hand. Quiet, it applies (its `lock_timeout` still protects it). Not quiet, or the window could not be read, it
 HOLDS that file, prints the live production ids and the command to apply it, and exits 0 with a
