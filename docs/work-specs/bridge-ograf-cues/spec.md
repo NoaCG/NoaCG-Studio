@@ -278,7 +278,9 @@ and `src/model/ografItem.ts`; `scripts/ograf-cues.test.mjs` runs each rule. Adde
   it off, by the server's `graphicInstanceId`, and does not call it "Loaded, may be on air" again after
   a Bridge restart. The Bridge's own `instance` is another id and is never compared with it.
 - A Take, an Update or a Next that has not left the page yet never goes once All out, or a newer Take or
-  Out on its place, was pressed. An Out never follows a newer Take.
+  Out on its place, was pressed. An Out that knows no
+  instance never follows a newer Take; one that names its instance goes, and the Bridge refuses it when
+  another take is there.
 - With a server set up the page reads every 10 s even with no OGraf cue, because the Bridge then names
   the places where it still holds a take. A graphic whose cue and item were both removed is found so.
 - All out is also offered while a place of the rundown could not be read.

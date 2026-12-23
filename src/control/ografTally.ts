@@ -101,7 +101,9 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
   const address = slotAddress(p.slot);
   const was = placeOf(own, p.server, p.slot);
   const late = p.press < was.answered;
-  const place: OgrafPlaceState = { ...was, out: Math.max(0, was.out - 1), answered: Math.max(was.answered, p.press) };
+  // A refusal changed nothing, so an older answer that comes after it still counts.
+  const changed = r.state === 'ok' || !!r.uncertain || !!r.ograf?.cleared || !!r.ograf?.loaded;
+  const place: OgrafPlaceState = { ...was, out: Math.max(0, was.out - 1), answered: changed ? Math.max(was.answered, p.press) : was.answered };
   if (place.taking?.press === p.press) delete place.taking;
   const onAir: OnAir = { ...own.onAir };
   const mine = p.item ? onAir[p.item.id] : undefined;
@@ -222,6 +224,7 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
   const next: OgrafPlaceState = { ...place };
   delete next.holds;
   delete next.off;
+  next.foreign = '';
   if ((next.unsureUntil ?? 0) <= ctx.now) delete next.unsureUntil;
   const here = Object.entries(onAir).filter(([, live]) => isUpAt(live, server, address));
   const leave = (keep?: string) => {
@@ -242,9 +245,13 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
     const named = row.stopped || row.ended ? null : readOgrafIdentity(row.cueId, ctx.showId);
     if (!named) {
       leave();
-      // Another production's take: the Bridge runs a place's actions in order, so this page's earlier
-      // press cannot land after it, and the place is no longer this production's to clear.
-      if (!row.stopped && !row.ended) delete next.unsureUntil;
+      // Another production's take, new since the last reading: the Bridge runs a place's actions in
+      // order, so this page's earlier press cannot land after it, and the place is no longer this
+      // production's to clear. One that was there before the press says nothing about it.
+      if (!row.stopped && !row.ended) {
+        if (place.foreign !== undefined && place.foreign !== row.instance) delete next.unsureUntil;
+        next.foreign = row.instance;
+      }
       if ((row.stopped || row.ended) && row.graphic) next.off = listedAs((row.graphics ?? []).filter((g) => g.graphic === row.graphic), row.graphic);
       return next;
     }

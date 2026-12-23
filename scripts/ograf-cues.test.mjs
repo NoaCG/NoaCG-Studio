@@ -963,3 +963,31 @@ test('All out leaves another production’s graphic that came after this one’s
   assert.deepEqual(await r.allOut(), []);
   assert.equal(r.bridge.showing.size, 1);
 });
+
+test('All out still clears where another production’s older graphic stands and this one’s unanswered Take may yet land', async () => {
+  for (const readBefore of [true, false]) {
+    const r = rig(ONE());
+    await rig({ ...ONE(), bridge: r.bridge, showId: 'p2' }).press('take', 'a');
+    if (readBefore) r.read();
+    r.bridge.fault.take = 'lost';
+    await r.press('take', 'a');
+    r.bridge.fault = {};
+    r.read();
+    r.read();
+    assert.deepEqual(ografClears(r.own(), r.items, SERVER, r.now).map((c) => slotAddress(c.slot)), [addressOf(strap)]);
+  }
+});
+
+test('an Out is not lost to a newer Take that the server then refuses', async () => {
+  const r = rig(ONE());
+  await r.press('take', 'a');
+  let release;
+  r.bridge.health = (action) => (action.verb === 'out' ? new Promise((resolve) => { release = resolve; }) : undefined);
+  const out = r.press('out', 'a');
+  r.bridge.fault.take = 'refused';
+  assert.equal((await r.press('take', 'b')).ok, false);
+  release();
+  assert.equal((await out).ok, true);
+  assert.equal(r.bridge.showing.size, 0);
+  assert.deepEqual(r.up(), {});
+});

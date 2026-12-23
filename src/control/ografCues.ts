@@ -63,6 +63,8 @@ export interface OgrafPlaceState {
   /** The last reading found a graphic of this production here that no cue of the rundown can be named
    *  for: its graphic's id, or '' when the server names none. */
   holds?: string;
+  /** Another production's take the last reading found here, or '' for none. */
+  foreign?: string;
   /** A graphic taken off here that the server still lists as loaded, and its instance once a reading
    *  has named it. It is not back on air until it is taken again. */
   off?: { graphic: string; at?: string };

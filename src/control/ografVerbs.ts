@@ -65,11 +65,13 @@ async function send(store: Store, io: Pick<OgrafVerbIo, 'act' | 'now'>, settings
   });
   // Each action asks the Bridge if it is there before it goes, so a later press can get there first. A
   // Take, an Update or a Next that went after a newer Take or Out would put the wrong graphic on air,
-  // and an Out that went after a newer Take would take that one off.
+  // and an Out that went after a newer Take would take that one off. An Out that names its instance
+  // always goes: the Bridge refuses it once another take is there, and the newer Take may never happen.
   const overtaken = () => {
     const place = store.ownership.get().ograf?.[slotAddress(action.slot)];
     const newest = Math.max(place?.lastTake ?? 0, action.verb === 'out' || action.verb === 'clear' ? 0 : place?.lastOff ?? 0);
-    return action.verb !== 'clear' && newest > press ? 'a newer press on this place replaced it.' : null;
+    const names = action.verb === 'out' && 'expectedInstance' in action && !!action.expectedInstance;
+    return action.verb !== 'clear' && !names && newest > press ? 'a newer press on this place replaced it.' : null;
   };
   let result: PlayoutResult;
   try {
