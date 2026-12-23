@@ -16,11 +16,19 @@ export function packagesIn(project) {
   const found = [];
   const walk = (dir) => {
     const entries = fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => !entry.name.startsWith('.') && entry.name !== 'node_modules');
-    if (entries.some((entry) => entry.isFile() && /\.html$/i.test(entry.name))) return void found.push(dir);
-    for (const entry of entries) if (entry.isDirectory()) walk(path.join(dir, entry.name));
+    const pages = entries.filter((entry) => entry.isFile() && /\.html$/i.test(entry.name)).map((entry) => entry.name);
+    if (pages.length) found.push({ dir, pages });
+    // The project's own folder can be a graphic and still hold more of them.
+    if (!pages.length || dir === project) for (const entry of entries) if (entry.isDirectory()) walk(path.join(dir, entry.name));
   };
   walk(project);
-  return found;
+  const [top] = found;
+  if (top?.dir !== project) return found.map(({ dir }) => dir);
+  // Only with a style or a script beside it: a folder inside a graphic can hold a page as well.
+  const inside = found.slice(1).filter(({ dir }) => ['css', 'js'].some((name) => fs.existsSync(path.join(dir, name))));
+  // An agent that names the whole project to a NoaCG tool can leave a copy of its one graphic there.
+  const copy = inside.some(({ pages }) => pages.some((name) => name !== 'controlpanel.html' && top.pages.includes(name)));
+  return [...(copy ? [] : [top]), ...inside].map(({ dir }) => dir);
 }
 
 /** Checks every graphic in the project and keeps its pictures. It works on a copy, because `noacg

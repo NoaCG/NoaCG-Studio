@@ -1,0 +1,1348 @@
+[
+ {
+  "id": "sports",
+  "name": "Sports",
+  "description": "Scorebug, match events, fixtures and the table - live match coverage for any sport.",
+  "palette": "royal",
+  "graphics": [
+   {
+    "type": "lower-third",
+    "design": "lt05",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "scorebug",
+    "design": "sb06",
+    "name": "Scorebug",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card08",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "match-event",
+    "design": "sb18",
+    "name": "Match event",
+    "starter": true
+   },
+   {
+    "type": "fixtures",
+    "design": "ig27",
+    "name": "Fixtures & results",
+    "starter": true
+   },
+   {
+    "type": "standings",
+    "design": "st01",
+    "name": "Standings",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt02",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "sponsor-bug",
+    "design": "bug03",
+    "name": "Sponsor bug",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig16",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss15",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "match-status",
+    "design": "sb14",
+    "name": "Match status",
+    "starter": false
+   },
+   {
+    "type": "match-board",
+    "design": "sb10",
+    "name": "Match board",
+    "starter": false
+   },
+   {
+    "type": "roster",
+    "design": "rs01",
+    "name": "Lineup",
+    "starter": false
+   },
+   {
+    "type": "scoreboard",
+    "design": "sb01",
+    "name": "Scoreboard",
+    "starter": false
+   },
+   {
+    "type": "timing-tower",
+    "design": "tt01",
+    "name": "Timing tower",
+    "starter": false
+   },
+   {
+    "type": "holding-screen",
+    "design": "ss02",
+    "name": "Holding screen",
+    "starter": false
+   },
+   {
+    "type": "now-next",
+    "design": "card20",
+    "name": "Now / Next",
+    "starter": false
+   },
+   {
+    "type": "agenda",
+    "design": "ig10",
+    "name": "Agenda",
+    "starter": false
+   },
+   {
+    "type": "notice-card",
+    "design": "card32",
+    "name": "Public notice",
+    "starter": false
+   },
+   {
+    "type": "event-bug",
+    "design": "bug27",
+    "name": "Event ident",
+    "starter": false
+   },
+   {
+    "type": "live-bug",
+    "design": "bug11",
+    "name": "Live status",
+    "starter": false
+   },
+   {
+    "type": "sponsor-strip",
+    "design": "bug19",
+    "name": "Sponsor strip",
+    "starter": false
+   },
+   {
+    "type": "status-chip",
+    "design": "bug35",
+    "name": "Location chip",
+    "starter": false
+   },
+   {
+    "type": "ticker",
+    "design": "tk09",
+    "name": "Ticker",
+    "starter": false
+   },
+   {
+    "type": "winner-card",
+    "design": "wn01",
+    "name": "Winner card",
+    "starter": false
+   }
+  ]
+ },
+ {
+  "id": "esports",
+  "name": "Esports",
+  "description": "A Volt tournament package: pre-show, match-up, live series, results and sponsors.",
+  "graphics": [
+   {
+    "type": "matchup",
+    "design": "mu01",
+    "name": "Match-up",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card08",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "holding-screen",
+    "design": "ss02",
+    "name": "Holding screen",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt05",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "esports-score",
+    "design": "es01",
+    "name": "Esports scorebug",
+    "starter": true
+   },
+   {
+    "type": "map-round",
+    "design": "mr01",
+    "name": "Map / round / veto indicator",
+    "starter": true
+   },
+   {
+    "type": "standings",
+    "design": "st01",
+    "name": "Standings",
+    "starter": true
+   },
+   {
+    "type": "notice-card",
+    "design": "card32",
+    "name": "Public notice",
+    "starter": true
+   },
+   {
+    "type": "sponsor-bug",
+    "design": "bug03",
+    "name": "Sponsor bug",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss15",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt02",
+    "name": "Countdown",
+    "starter": false
+   },
+   {
+    "type": "now-next",
+    "design": "card20",
+    "name": "Now / Next",
+    "starter": false
+   },
+   {
+    "type": "agenda",
+    "design": "ig10",
+    "name": "Agenda",
+    "starter": false
+   },
+   {
+    "type": "station-bug",
+    "design": "bug07",
+    "name": "Station ident",
+    "starter": false
+   },
+   {
+    "type": "live-bug",
+    "design": "bug11",
+    "name": "Live status",
+    "starter": false
+   },
+   {
+    "type": "event-bug",
+    "design": "bug27",
+    "name": "Event ident",
+    "starter": false
+   },
+   {
+    "type": "status-chip",
+    "design": "bug35",
+    "name": "Location chip",
+    "starter": false
+   },
+   {
+    "type": "social-bug",
+    "design": "lt17",
+    "name": "Social handle",
+    "starter": false
+   },
+   {
+    "type": "sponsor-strip",
+    "design": "bug19",
+    "name": "Sponsor strip",
+    "starter": false
+   },
+   {
+    "type": "sponsor-rotator",
+    "design": "bug23",
+    "name": "Sponsor rotation",
+    "starter": false
+   },
+   {
+    "type": "transition",
+    "design": "tr01",
+    "name": "Transition",
+    "starter": false
+   },
+   {
+    "type": "head-to-head",
+    "design": "h201",
+    "name": "Head-to-head",
+    "starter": false
+   },
+   {
+    "type": "player-card",
+    "design": "pc01",
+    "name": "Player card",
+    "starter": false
+   },
+   {
+    "type": "roster",
+    "design": "rs01",
+    "name": "Lineup",
+    "starter": false
+   },
+   {
+    "type": "match-event",
+    "design": "sb18",
+    "name": "Match event",
+    "starter": false
+   },
+   {
+    "type": "match-status",
+    "design": "sb14",
+    "name": "Match status",
+    "starter": false
+   },
+   {
+    "type": "fixtures",
+    "design": "ig27",
+    "name": "Fixtures & results",
+    "starter": false
+   },
+   {
+    "type": "bracket",
+    "design": "br01",
+    "name": "Bracket",
+    "starter": false
+   },
+   {
+    "type": "ticker",
+    "design": "tk09",
+    "name": "Ticker",
+    "starter": false
+   },
+   {
+    "type": "scoreboard",
+    "design": "sb01",
+    "name": "Scoreboard",
+    "starter": false
+   },
+   {
+    "type": "winner-card",
+    "design": "wn01",
+    "name": "Winner card",
+    "starter": false
+   }
+  ]
+ },
+ {
+  "id": "talk-show",
+  "name": "Talk Show",
+  "description": "Guest straps, topic and question cards, polls - panels, podcasts and Q&As.",
+  "palette": "frost",
+  "graphics": [
+   {
+    "type": "lower-third",
+    "design": "lt15",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "topic-card",
+    "design": "card03",
+    "name": "Topic card",
+    "starter": true
+   },
+   {
+    "type": "viewer-question",
+    "design": "aq03",
+    "name": "Viewer question",
+    "starter": true
+   },
+   {
+    "type": "qa-card",
+    "design": "qa03",
+    "name": "Q&A card",
+    "starter": true
+   },
+   {
+    "type": "poll",
+    "design": "ig02",
+    "name": "Poll result",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig15",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt06",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "station-bug",
+    "design": "bug06",
+    "name": "Station ident",
+    "starter": true
+   },
+   {
+    "type": "social-bug",
+    "design": "lt16",
+    "name": "Social handle",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss16",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "agenda",
+    "design": "ig09",
+    "name": "Agenda",
+    "starter": false
+   },
+   {
+    "type": "sponsor-bug",
+    "design": "bug01",
+    "name": "Sponsor bug",
+    "starter": false
+   },
+   {
+    "type": "recap-card",
+    "design": "ig19",
+    "name": "Recap / actions",
+    "starter": false
+   },
+   {
+    "type": "sponsor-rotator",
+    "design": "bug22",
+    "name": "Sponsor rotation",
+    "starter": false
+   },
+   {
+    "type": "chat-highlight",
+    "design": "ch03",
+    "name": "Chat highlight",
+    "starter": false
+   },
+   {
+    "type": "question-queue",
+    "design": "qq03",
+    "name": "Question queue",
+    "starter": false
+   },
+   {
+    "type": "live-poll",
+    "design": "pl03",
+    "name": "Live vote",
+    "starter": false
+   }
+  ]
+ },
+ {
+  "id": "newsroom",
+  "name": "Newsroom",
+  "description": "Anchor straps, the wire ticker, headline cards and alerts for news programs.",
+  "palette": "ivory",
+  "graphics": [
+   {
+    "type": "headline-card",
+    "design": "card22",
+    "name": "Headline card",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card07",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt02",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "ticker",
+    "design": "tk10",
+    "name": "Ticker",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig14",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "live-bug",
+    "design": "bug12",
+    "name": "Live status",
+    "starter": true
+   },
+   {
+    "type": "station-bug",
+    "design": "bug08",
+    "name": "Station ident",
+    "starter": true
+   },
+   {
+    "type": "alert-level",
+    "design": "al01",
+    "name": "Alert level",
+    "starter": true
+   },
+   {
+    "type": "holding-screen",
+    "design": "ss01",
+    "name": "Holding screen",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss14",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "topic-card",
+    "design": "card01",
+    "name": "Topic card",
+    "starter": false
+   },
+   {
+    "type": "agenda",
+    "design": "ig06",
+    "name": "Agenda",
+    "starter": false
+   },
+   {
+    "type": "sponsor-bug",
+    "design": "bug04",
+    "name": "Sponsor bug",
+    "starter": false
+   },
+   {
+    "type": "notice-card",
+    "design": "card30",
+    "name": "Public notice",
+    "starter": false
+   },
+   {
+    "type": "status-chip",
+    "design": "bug36",
+    "name": "Location chip",
+    "starter": false
+   },
+   {
+    "type": "public-notice",
+    "design": "pi09",
+    "name": "Two-language notice",
+    "starter": false
+   }
+  ]
+ },
+ {
+  "id": "election",
+  "name": "Election",
+  "description": "Result bars, the live count, candidate straps and the ticker for civic broadcasts.",
+  "palette": "signal",
+  "graphics": [
+   {
+    "type": "poll",
+    "design": "ig13",
+    "name": "Poll result",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card07",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt02",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "live-poll",
+    "design": "pl04",
+    "name": "Live vote",
+    "starter": true
+   },
+   {
+    "type": "ticker",
+    "design": "tk10",
+    "name": "Ticker",
+    "starter": true
+   },
+   {
+    "type": "headline-card",
+    "design": "card22",
+    "name": "Headline card",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig14",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt01",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "live-bug",
+    "design": "bug12",
+    "name": "Live status",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss14",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "agenda",
+    "design": "ig06",
+    "name": "Agenda",
+    "starter": false
+   },
+   {
+    "type": "status-chip",
+    "design": "bug36",
+    "name": "Location chip",
+    "starter": false
+   },
+   {
+    "type": "public-notice",
+    "design": "pi09",
+    "name": "Two-language notice",
+    "starter": false
+   }
+  ]
+ },
+ {
+  "id": "corporate",
+  "name": "Corporate Event",
+  "description": "Agendas, speaker straps, session titles and Q&A for keynotes, webinars and lectures.",
+  "palette": "mint",
+  "graphics": [
+   {
+    "type": "agenda",
+    "design": "ig06",
+    "name": "Agenda",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card07",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt02",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "topic-card",
+    "design": "card01",
+    "name": "Topic card",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig14",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "now-next",
+    "design": "card18",
+    "name": "Now / Next",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt01",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "event-bug",
+    "design": "bug28",
+    "name": "Event ident",
+    "starter": true
+   },
+   {
+    "type": "qa-card",
+    "design": "qa04",
+    "name": "Q&A card",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss14",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "poll",
+    "design": "ig13",
+    "name": "Poll result",
+    "starter": false
+   },
+   {
+    "type": "holding-screen",
+    "design": "ss01",
+    "name": "Holding screen",
+    "starter": false
+   },
+   {
+    "type": "process-steps",
+    "design": "card26",
+    "name": "Process / checklist",
+    "starter": false
+   },
+   {
+    "type": "recap-card",
+    "design": "ig18",
+    "name": "Recap / actions",
+    "starter": false
+   },
+   {
+    "type": "sponsor-strip",
+    "design": "bug20",
+    "name": "Sponsor strip",
+    "starter": false
+   },
+   {
+    "type": "logo-bug",
+    "design": "bug16",
+    "name": "Logo mark",
+    "starter": false
+   },
+   {
+    "type": "question-queue",
+    "design": "qq04",
+    "name": "Question queue",
+    "starter": false
+   },
+   {
+    "type": "viewer-question",
+    "design": "aq04",
+    "name": "Viewer question",
+    "starter": false
+   },
+   {
+    "type": "live-poll",
+    "design": "pl04",
+    "name": "Live vote",
+    "starter": false
+   },
+   {
+    "type": "qr-card",
+    "design": "card45",
+    "name": "QR card",
+    "starter": false
+   },
+   {
+    "type": "quiz-board",
+    "design": "qz04",
+    "name": "Quiz board",
+    "starter": false
+   },
+   {
+    "type": "answer-board-2",
+    "design": "qz08",
+    "name": "Two-answer board",
+    "starter": false
+   },
+   {
+    "type": "answer-board-3",
+    "design": "qz12",
+    "name": "Three-answer board",
+    "starter": false
+   },
+   {
+    "type": "verdict-card",
+    "design": "vd03",
+    "name": "Verdict card",
+    "starter": false
+   },
+   {
+    "type": "scoreboard",
+    "design": "sb02",
+    "name": "Scoreboard",
+    "starter": false
+   },
+   {
+    "type": "standings",
+    "design": "st04",
+    "name": "Standings",
+    "starter": false
+   }
+  ]
+ },
+ {
+  "id": "creator",
+  "name": "Creator Stream",
+  "description": "Starting-soon, straps, alerts, chat and polls - the streamer kit, shop cards included.",
+  "palette": "noacg",
+  "graphics": [
+   {
+    "type": "holding-screen",
+    "design": "ss04",
+    "name": "Holding screen",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt11",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "topic-card",
+    "design": "card06",
+    "name": "Topic card",
+    "starter": true
+   },
+   {
+    "type": "process-steps",
+    "design": "card29",
+    "name": "Process / checklist",
+    "starter": true
+   },
+   {
+    "type": "social-bug",
+    "design": "lt14",
+    "name": "Social handle",
+    "starter": true
+   },
+   {
+    "type": "event-notification",
+    "design": "sn01",
+    "name": "Event notification",
+    "starter": true
+   },
+   {
+    "type": "chat-highlight",
+    "design": "ch01",
+    "name": "Chat highlight",
+    "starter": true
+   },
+   {
+    "type": "live-poll",
+    "design": "pl01",
+    "name": "Live vote",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt05",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss17",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "sponsor-bug",
+    "design": "bug02",
+    "name": "Sponsor bug",
+    "starter": false
+   },
+   {
+    "type": "poll",
+    "design": "ig11",
+    "name": "Poll result",
+    "starter": false
+   },
+   {
+    "type": "now-next",
+    "design": "card21",
+    "name": "Now / Next",
+    "starter": false
+   },
+   {
+    "type": "title-card",
+    "design": "card05",
+    "name": "Title card",
+    "starter": false
+   },
+   {
+    "type": "key-facts",
+    "design": "ig17",
+    "name": "Key facts",
+    "starter": false
+   },
+   {
+    "type": "ticker",
+    "design": "tk07",
+    "name": "Ticker",
+    "starter": false
+   },
+   {
+    "type": "station-bug",
+    "design": "bug05",
+    "name": "Station ident",
+    "starter": false
+   },
+   {
+    "type": "live-bug",
+    "design": "bug09",
+    "name": "Live status",
+    "starter": false
+   },
+   {
+    "type": "logo-bug",
+    "design": "bug13",
+    "name": "Logo mark",
+    "starter": false
+   },
+   {
+    "type": "viewer-question",
+    "design": "aq01",
+    "name": "Viewer question",
+    "starter": false
+   },
+   {
+    "type": "goal-meter",
+    "design": "ig22",
+    "name": "Goal meter",
+    "starter": false
+   },
+   {
+    "type": "milestone-track",
+    "design": "ig24",
+    "name": "Milestone track",
+    "starter": false
+   },
+   {
+    "type": "call-to-action",
+    "design": "lt55",
+    "name": "Call to action",
+    "starter": false
+   },
+   {
+    "type": "product-card",
+    "design": "card38",
+    "name": "Product card",
+    "starter": false
+   },
+   {
+    "type": "offer-card",
+    "design": "card74",
+    "name": "Offer card",
+    "starter": false
+   },
+   {
+    "type": "listing-card",
+    "design": "card43",
+    "name": "Listing card",
+    "starter": false
+   },
+   {
+    "type": "qr-card",
+    "design": "card44",
+    "name": "QR card",
+    "starter": false
+   },
+   {
+    "type": "sponsor-strip",
+    "design": "bug17",
+    "name": "Sponsor strip",
+    "starter": false
+   },
+   {
+    "type": "sponsor-rotator",
+    "design": "bug21",
+    "name": "Sponsor rotation",
+    "starter": false
+   }
+  ]
+ },
+ {
+  "id": "stage",
+  "name": "Stage & Awards",
+  "description": "Artist straps, setlists, intermissions, nominees and the winner - concerts and galas.",
+  "palette": "orchid",
+  "graphics": [
+   {
+    "type": "nominee-reveal",
+    "design": "nm02",
+    "name": "Nominee reveal",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card09",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt15",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "holding-screen",
+    "design": "ss03",
+    "name": "Holding screen",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt06",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "now-next",
+    "design": "card19",
+    "name": "Now / Next",
+    "starter": true
+   },
+   {
+    "type": "statement-card",
+    "design": "card35",
+    "name": "Statement",
+    "starter": true
+   },
+   {
+    "type": "award-reveal",
+    "design": "aw02",
+    "name": "Award / launch reveal",
+    "starter": true
+   },
+   {
+    "type": "event-bug",
+    "design": "bug26",
+    "name": "Event ident",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss16",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "social-bug",
+    "design": "lt16",
+    "name": "Social handle",
+    "starter": false
+   },
+   {
+    "type": "agenda",
+    "design": "ig09",
+    "name": "Agenda",
+    "starter": false
+   },
+   {
+    "type": "ticker",
+    "design": "tk08",
+    "name": "Ticker",
+    "starter": false
+   },
+   {
+    "type": "notice-card",
+    "design": "card31",
+    "name": "Public notice",
+    "starter": false
+   },
+   {
+    "type": "award-bug",
+    "design": "bug30",
+    "name": "Award mark",
+    "starter": false
+   }
+  ]
+ },
+ {
+  "id": "ceremony",
+  "name": "Worship & Ceremony",
+  "description": "Service titles, readings, the order of service and a quiet countdown.",
+  "palette": "mint",
+  "graphics": [
+   {
+    "type": "statement-card",
+    "design": "card35",
+    "name": "Statement",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card09",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt15",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "topic-card",
+    "design": "card03",
+    "name": "Topic card",
+    "starter": true
+   },
+   {
+    "type": "agenda",
+    "design": "ig09",
+    "name": "Agenda",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt06",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "holding-screen",
+    "design": "ss03",
+    "name": "Holding screen",
+    "starter": true
+   },
+   {
+    "type": "logo-bug",
+    "design": "bug14",
+    "name": "Logo mark",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss16",
+    "name": "Sign-off",
+    "starter": true
+   },
+   {
+    "type": "event-bug",
+    "design": "bug26",
+    "name": "Event ident",
+    "starter": false
+   },
+   {
+    "type": "community-request",
+    "design": "rq03",
+    "name": "Community request",
+    "starter": false
+   },
+   {
+    "type": "viewer-question",
+    "design": "aq03",
+    "name": "Viewer question",
+    "starter": false
+   },
+   {
+    "type": "question-queue",
+    "design": "qq03",
+    "name": "Question queue",
+    "starter": false
+   }
+  ]
+ },
+ {
+  "id": "sticker-quiz",
+  "name": "Sticker Quiz",
+  "description": "A bright, hand-cut game show: quiz board, running score, answer clock and straps.",
+  "graphics": [
+   {
+    "type": "quiz-show",
+    "design": "qz13",
+    "name": "Quiz show board",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card84",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt68",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "duel-score",
+    "design": "sb26",
+    "name": "Two-player score",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt07",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig40",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "logo-bug",
+    "design": "bug38",
+    "name": "Logo mark",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss22",
+    "name": "Sign-off",
+    "starter": true
+   }
+  ]
+ },
+ {
+  "id": "showtime-quiz",
+  "name": "Showtime Quiz",
+  "description": "A marquee-lit Saturday-night game show: quiz board, score, clock and straps.",
+  "graphics": [
+   {
+    "type": "quiz-show",
+    "design": "qz14",
+    "name": "Quiz show board",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card85",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt69",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "duel-score",
+    "design": "sb27",
+    "name": "Two-player score",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt08",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig41",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "logo-bug",
+    "design": "bug39",
+    "name": "Logo mark",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss23",
+    "name": "Sign-off",
+    "starter": true
+   }
+  ]
+ },
+ {
+  "id": "arcade-quiz",
+  "name": "Arcade Quiz",
+  "description": "A neon cabinet game show: quiz board, score, clock and straps.",
+  "graphics": [
+   {
+    "type": "quiz-show",
+    "design": "qz15",
+    "name": "Quiz show board",
+    "starter": true
+   },
+   {
+    "type": "title-card",
+    "design": "card86",
+    "name": "Title card",
+    "starter": true
+   },
+   {
+    "type": "lower-third",
+    "design": "lt70",
+    "name": "Lower third",
+    "starter": true
+   },
+   {
+    "type": "duel-score",
+    "design": "sb28",
+    "name": "Two-player score",
+    "starter": true
+   },
+   {
+    "type": "countdown",
+    "design": "gt09",
+    "name": "Countdown",
+    "starter": true
+   },
+   {
+    "type": "key-facts",
+    "design": "ig42",
+    "name": "Key facts",
+    "starter": true
+   },
+   {
+    "type": "logo-bug",
+    "design": "bug40",
+    "name": "Logo mark",
+    "starter": true
+   },
+   {
+    "type": "sign-off",
+    "design": "ss24",
+    "name": "Sign-off",
+    "starter": true
+   }
+  ]
+ }
+]

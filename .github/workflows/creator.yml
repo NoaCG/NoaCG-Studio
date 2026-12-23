@@ -7,7 +7,8 @@ name: Creator agent test
 on:
   push:
     branches-ignore: [main]
-    paths: ['creator/**', '.github/workflows/creator.yml']
+    # The window stands on the preview and starts the command line.
+    paths: ['creator/**', '.github/workflows/creator.yml', 'cli/src/preview/**', 'cli/src/mcp*', 'cli/package.json', 'cli/package-lock.json']
 
 concurrency:
   group: creator-${{ github.ref }}
@@ -81,6 +82,8 @@ jobs:
           (cd ../cli && npm ci --no-audit --no-fund && npm pack --silent --pack-destination "$RUNNER_TEMP")
           npm ci --omit=optional --no-audit --no-fund
           npm install --no-save --no-package-lock --omit=optional --no-audit --no-fund "$RUNNER_TEMP"/noacg-cli-*.tgz
+      - name: The parts from Studio are up to date
+        run: node scripts/build-shared.mjs --check
       - name: Walk through the window
         if: ${{ runner.os == 'Linux' }}
         run: |

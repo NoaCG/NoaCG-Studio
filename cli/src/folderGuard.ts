@@ -12,11 +12,19 @@
 // anything; the terminal commands never set one.
 
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { UsageError } from './output.js';
 
 /** The folder as it was named, and where it really is; a path may be written from either. */
-let root: { named: string; real: string } | null = null;
+let root: Folder | null = null;
+interface Folder {
+  named: string;
+  real: string;
+}
+
+/** Folders outside the root that `noacg picture` may read a picture from (`--pictures-from`). */
+let pictureFolders: Folder[] = [];
 
 /** Hold this process to `dir`, which must exist. Returns the folder's real path. */
 export async function stayInside(dir: string): Promise<string> {
@@ -31,6 +39,41 @@ const holds = (folder: string, target: string): boolean => {
   const rel = path.relative(folder, target);
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
+
+/** Let `noacg picture` read from `dirs` too. One that is not there yet is fine, since an image tool
+ *  may make its folder with its first picture: where it will be is settled now, so a link put in
+ *  its place later leads nowhere. A mistyped one looks the same, so `note` says it is missing. `~` is
+ *  the home folder, which a program that starts this server without a shell leaves as it is. */
+export async function picturesFrom(dirs: string[], note: (line: string) => void): Promise<string[]> {
+  pictureFolders = await Promise.all(
+    dirs.map(async (dir) => {
+      const named = path.resolve(dir.replace(/^~(?=$|[\\/])/, os.homedir()));
+      const stat = await fs.stat(named).catch(() => null);
+      if (stat && !stat.isDirectory()) throw new UsageError(`--pictures-from ${dir}: not a folder.`);
+      if (!stat) note(`--pictures-from ${dir}: ${named} is not there yet; pictures are read from it once it is.`);
+      for (let at = named; ; at = path.dirname(at)) {
+        const real = await fs.realpath(at).catch(() => null);
+        if (real) return { named, real: path.join(real, path.relative(at, named)) };
+        if (at === path.dirname(at)) return { named, real: named };
+      }
+    }),
+  );
+  return pictureFolders.map((f) => f.real);
+}
+
+/** Where the picture `named` really is, links followed, when this process may read it: anywhere
+ *  without a root; with one, inside it or a `--pictures-from` folder. */
+export async function pictureSource(named: string): Promise<string> {
+  if (!root) return path.resolve(named);
+  const abs = path.resolve(root.real, named);
+  const folders = [root, ...pictureFolders];
+  const refusal = () => new UsageError(`${named} is, or leads, outside the folders this server reads pictures from: ${folders.map((f) => f.real).join(', ')}.`);
+  if (!folders.some((f) => holds(f.named, abs) || holds(f.real, abs))) throw refusal();
+  const real = await fs.realpath(abs).catch(() => null);
+  if (!real) throw new UsageError(`${named}: no such file.`);
+  if (!folders.some((f) => holds(f.real, real))) throw refusal();
+  return real;
+}
 
 /** Refuse `target` when it is, or leads, outside the root. It need not exist yet. */
 export async function mustBeInside(target: string): Promise<void> {

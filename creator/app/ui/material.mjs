@@ -1,0 +1,139 @@
+// What a person brings: files beside the message, templates, tables for the fields, speech, and
+// projects from earlier test versions.
+import { above, by, fresh, icon, make } from './dom.mjs';
+
+const { creator } = window;
+const REFRESH = 'M13 5.5A5.5 5.5 0 1 0 13.5 9M13.5 2.5v3.3h-3.3';
+
+let act; // how ui.mjs asks the program for something
+let view = null;
+
+/** The ways to start, beside the message and on an empty canvas. */
+const ways = () => [
+  make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void act('files'); } }, 'Files'),
+  make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void openKits(); } }, 'Templates'),
+  make('button', { type: 'button', onclick: () => { by('add').hidePopover(); by('message').focus(); void act('ask', true); } }, 'Ask me questions first'),
+];
+
+function drawGiven() {
+  const { given, ask } = view;
+  if (!fresh('given', view.project.id, given, ask)) return;
+  by('given').hidden = !given.length && !ask;
+  const away = (what, onclick) => make('button', { type: 'button', ariaLabel: `Take ${what} out of the message`, onclick }, '×');
+  by('given').replaceChildren(
+    ...given.map(({ name, label, use, uses }) => {
+      const choice = use && make('select', { ariaLabel: `What ${label} is for`, onchange: () => act('use', name, choice.value) }, Object.entries(uses).map(([id, title]) => make('option', { value: id, selected: id === use }, title)));
+      return make('span', { class: 'given' }, make('span', { title: label }, label), choice, away(label, () => act('drop', name)));
+    }),
+    ...(ask ? [make('span', { class: 'given' }, make('span', {}, 'Ask me questions first'), away('this', () => act('ask', false)))] : []),
+  );
+}
+
+// ── Tables ──
+
+let turns = 0;
+/** What could not be done must not stay chosen. */
+const choose = async (...what) => { await act(...what); turns += 1; if (view.project) void drawData(shown); };
+let shown = null;
+
+async function drawData(graphic) {
+  shown = graphic;
+  const { tables, links } = view;
+  const data = by('data');
+  data.hidden = !graphic || !tables.length;
+  if (data.hidden || !fresh('data', view.project.id, graphic.name, graphic.stamp, tables, links, turns)) return;
+  const name = graphic.name;
+  const now = await creator.do('rows', name).catch(() => null);
+  if (by('fields').dataset.of !== name) return;
+  const table = make('select', { ariaLabel: 'Spreadsheet', onchange: () => choose('follow', name, table.value || null) },
+    make('option', { value: '' }, 'No spreadsheet'), tables.map((one) => make('option', { value: one.name, selected: one.name === now?.table }, one.label)));
+  const row = now?.rows.length > 0 && make('select', { ariaLabel: 'Row', onchange: () => choose('row', name, Number(row.value)) },
+    !now.rows.some((one) => one.now) && make('option', { value: '', disabled: true, selected: true }, 'Choose a row'),
+    now.rows.map((one) => make('option', { value: String(one.place), selected: one.now }, one.label)));
+  const again = tables.find((one) => one.name === now?.table)?.again && make('button', { type: 'button', class: 'quiet', onclick: () => act('refresh', now.table) }, icon(REFRESH), 'Refresh');
+  data.replaceChildren(...[table, row, again].filter(Boolean));
+}
+
+// ── Templates ──
+
+let kits = null;
+const pictures = new Map();
+async function show(designs) {
+  const missing = designs.filter((design) => !pictures.has(design));
+  if (missing.length) for (const [design, picture] of Object.entries(await act('pictures', missing) ?? {})) pictures.set(design, picture);
+  for (const image of by('kits').querySelectorAll('img')) if (pictures.get(image.dataset.design)) { image.src = pictures.get(image.dataset.design); image.hidden = false; }
+}
+const cover = (design) => { const image = make('img', { alt: '', hidden: true }); image.dataset.design = design; return make('i', {}, image); };
+const shut = () => make('button', { type: 'button', class: 'quiet', onclick: () => by('kits').close() }, 'Close');
+
+async function openKits() {
+  kits ??= await act('kits');
+  if (!kits) return;
+  by('kits').replaceChildren(
+    make('div', { class: 'row' }, make('h2', {}, 'Templates'), make('span', { class: 'space' }), shut()),
+    make('div', { class: 'grid' }, kits.map((kit) => make('button', { type: 'button', onclick: () => openKit(kit) }, cover(kit.graphics[0].design), make('span', {}, kit.name)))),
+  );
+  if (!by('kits').open) by('kits').showModal();
+  void show(kits.map((kit) => kit.graphics[0].design));
+}
+
+function openKit(kit) {
+  const add = make('button', { class: 'first' });
+  const form = make('form', { onsubmit: (event) => {
+    event.preventDefault();
+    by('kits').close();
+    void act('start', kit.id, chosen());
+  } },
+  make('div', { class: 'row' }, make('button', { type: 'button', class: 'quiet', onclick: openKits }, 'All templates'), make('h2', {}, kit.name), make('span', { class: 'space' }), shut(), add),
+  make('div', { class: 'grid' }, kit.graphics.map((one) => make('label', {}, cover(one.design), make('span', {}, make('input', { type: 'checkbox', value: one.design, checked: Boolean(one.starter) }), one.name)))));
+  const chosen = () => [...form.querySelectorAll('input:checked')].map((input) => input.value);
+  const count = () => { add.textContent = `Add ${chosen().length}`; add.disabled = !chosen().length; };
+  form.addEventListener('change', count);
+  count();
+  by('kits').replaceChildren(form);
+  void show(kit.graphics.map((one) => one.design));
+}
+
+// ── What ui.mjs calls ──
+
+/** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask
+ *  @param {(files: File[]) => Promise<unknown>} add */
+export function startMaterial(ask, add) {
+  act = ask;
+  by('add').append(...ways());
+  by('starts').append(...ways());
+  above(by('more'), by('add'));
+  // The words go to where the cursor is.
+  by('transcribe').addEventListener('click', () => { by('message').focus(); void act('dictate'); });
+
+  const take = (files) => { if (files.length && view?.project) void add([...files]); };
+  by('message').addEventListener('paste', (event) => {
+    const { files } = event.clipboardData;
+    const text = event.clipboardData.getData('text/plain').trim();
+    // Spreadsheet programs put a picture of the cells beside their text.
+    if (files.length && !text) { event.preventDefault(); take(files); }
+    else if (/^https:\/\/docs\.google\.com\/spreadsheets\/\S+$/.test(text)) { event.preventDefault(); void act('sheet', text); }
+  });
+  // A file can be dropped anywhere in the window. The pictures would take it for themselves.
+  const over = (on) => document.body.classList.toggle('over', on && Boolean(view?.project));
+  window.addEventListener('dragenter', ({ dataTransfer }) => { if (dataTransfer.types.includes('Files')) over(true); });
+  window.addEventListener('dragleave', ({ relatedTarget }) => { if (!relatedTarget) over(false); });
+  window.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
+  window.addEventListener('drop', (event) => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); over(false); take(event.dataTransfer.files); });
+}
+
+/** @param {object} next what the program shows
+ *  @param {object|null} graphic the one whose fields are shown */
+export function drawMaterial(next, graphic) {
+  view = next;
+  if (!view.project) {
+    if (by('kits').open) by('kits').close();
+    by('earlier').hidden = !view.old.length;
+    if (fresh('earlier', view.old, view.busy)) by('earlier').querySelector('ul').replaceChildren(...view.old.map((one) => make('li', {}, make('button', { disabled: Boolean(view.busy), onclick: () => act('earlier', one.id) }, one.name, make('small', {}, new Date(one.opened).toLocaleDateString())))));
+    return;
+  }
+  by('transcribe').hidden = !view.dictation;
+  by('fields').dataset.of = graphic?.name ?? '';
+  drawGiven();
+  void drawData(graphic);
+}

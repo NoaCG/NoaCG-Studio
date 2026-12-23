@@ -25,26 +25,45 @@ const LOOK = `
 /** Runs in the panel, each time it or its graphic has loaded. `files` holds the values in the files. */
 function panel(look, files) {
   const graphics = typeof GRAPHICS === 'undefined' ? [] : GRAPHICS;
-  // What this panel still has to press is kept over a load in between. It is pressed when the graphic
-  // is there, and again when the graphic went before it answered.
   const pending = () => sessionStorage.getItem('creator-press');
-  const press = () => {
-    if (!pending() || !graphics.length || window.creatorPressing) return;
-    window.creatorPressing = true;
+  if (!window.creatorRun && graphics.length) {
+    // The graphic loads again whenever its files change, and so can this panel, in any order. The one
+    // that comes last finds the other off air. So what was on air before is remembered here, over a
+    // load in between, and played again when it does not come back by itself.
     const line = new BroadcastChannel(graphics[0].channel);
-    const click = () => [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(pending()))?.click();
-    const end = () => { clearInterval(timer); line.close(); sessionStorage.removeItem('creator-press'); window.creatorPressing = false; };
-    let [there, pressed, left] = [false, false, 40];
+    const click = (word) => [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(word))?.click();
+    let [there, answers, run] = [false, false, null];
+    const end = () => { sessionStorage.removeItem('creator-press'); run = null; };
+    window.creatorRun = () => { run ??= { left: 60, waited: 0, plays: 0, pressed: false }; };
+    window.creatorEnd = end;
     line.onmessage = ({ data }) => {
-      if (data?.t === 'graphic-online') [there, pressed] = [true, false];
-      else if (data?.t === 'state') { if (pressed) end(); else there = true; }
+      if (data?.t === 'state') [there, answers] = [true, true];
+      if (data?.t !== 'graphic-online') return;
+      there = true;
+      window.creatorRun();
+      Object.assign(run, { waited: 0, pressed: run.pressed && answers });
     };
-    const timer = setInterval(() => {
-      left -= 1;
-      // A graphic without a state never answers.
-      if (!left) { click(); end(); } else if (there && !pressed) { pressed = true; click(); } else if (!there) line.postMessage({ t: 'hello' });
+    // What a person presses counts from then on.
+    document.addEventListener('click', (event) => { if (event.isTrusted && event.target.closest('.actions, .events')) end(); }, true);
+    setInterval(() => {
+      const on = document.querySelector('.card.on-air') !== null;
+      if (!run) return void (on ? sessionStorage.setItem('creator-air', '1') : sessionStorage.removeItem('creator-air'));
+      const word = pending();
+      run.left -= 1;
+      if (!there) {
+        line.postMessage({ t: 'hello' });
+        // A graphic without a state never answers.
+        if (!run.left) { if (word) click(word); end(); }
+      } else if (word && !run.pressed) {
+        Object.assign(run, { pressed: true, waited: 0 });
+        click(word);
+      } else if ((run.waited += 1) < (answers ? 4 : 12)) return;
+      else if (answers && !on && run.plays < 3 && (word === 'Play' || sessionStorage.getItem('creator-air'))) {
+        Object.assign(run, { plays: run.plays + 1, waited: 0 });
+        click('Play');
+      } else end();
     }, 250);
-  };
+  }
   if (!window.creatorLook) {
     window.creatorLook = true;
     const style = document.createElement('style');
@@ -55,19 +74,24 @@ function panel(look, files) {
   for (const { channel, controls } of graphics) {
     const own = `creator-${channel}`;
     const now = Object.fromEntries(controls.map(({ key, defaultValue }) => [key, typeof defaultValue === 'string' && typeof files[key] === 'string' ? files[key] : defaultValue]));
-    const before = JSON.parse(localStorage.getItem(own) ?? 'null');
+    const known = JSON.parse(localStorage.getItem(own) ?? 'null');
     localStorage.setItem(own, JSON.stringify(now));
-    if (!before) { sessionStorage.setItem('creator-press', 'Play'); continue; }
+    if (!known) sessionStorage.setItem('creator-press', 'Play');
+    // The panel can be older than the graphic: the check that renews it comes a moment after an edit.
+    const before = known ?? Object.fromEntries(controls.map(({ key, defaultValue }) => [key, defaultValue]));
     // A value that changed in the files wins over the one that this panel remembers.
     const changed = Object.keys(now).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(now[key]));
     if (!changed.length) continue;
-    const key = `noacg-log-${channel}`;
-    const log = JSON.parse(localStorage.getItem(key) ?? 'null') ?? { v: 1, seq: 0, sent: [], data: null, state: null };
-    log.data = { ...log.data, ...Object.fromEntries(changed.map((name) => [name, now[name]])) };
-    localStorage.setItem(key, JSON.stringify(log));
+    // Written as the panel goes: until then an answer of the graphic makes it save its old values again.
+    addEventListener('pagehide', () => {
+      const key = `noacg-log-${channel}`;
+      const log = JSON.parse(localStorage.getItem(key) ?? 'null') ?? { v: 1, seq: 0, sent: [], data: null, state: null };
+      log.data = { ...log.data, ...Object.fromEntries(changed.map((name) => [name, now[name]])) };
+      localStorage.setItem(key, JSON.stringify(log));
+    });
     again = true;
   }
-  if (!again) return press();
+  if (!again) return window.creatorRun?.();
   if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
   location.reload();
 }
@@ -91,17 +115,29 @@ function click(x, y) {
 }
 export const clickAt = (x, y) => `(${click})(${Number(x)}, ${Number(y)})`;
 
-/** The size and typeface of an element, at the graphic's own size. */
+/** The size, typeface and color of an element, at the graphic's own size. */
 function look(selector) {
   const element = document.querySelector(selector);
   if (!element) return null;
   const style = getComputedStyle(element);
   const root = getComputedStyle(document.documentElement);
   const factor = ['--scale', '--type-scale'].map((name) => Number.parseFloat(root.getPropertyValue(name)) || 1).reduce((a, b) => a * b);
+  const plain = element instanceof HTMLElement;
+  // Any way to write a color becomes #rrggbb.
+  const pen = document.createElement('canvas').getContext('2d');
+  pen.fillStyle = style.color;
   return {
+    color: plain && /^#[0-9a-f]{6}$/.test(pen.fillStyle) ? pen.fillStyle : null,
     // A size that the graphic sets itself, to make a text fit, cannot be set from outside.
-    size: element.style.fontSize || !(element instanceof HTMLElement) ? null : Math.round(Number.parseFloat(style.fontSize) / factor),
+    size: element.style.fontSize || !plain ? null : Math.round(Number.parseFloat(style.fontSize) / factor),
     typeface: style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''),
   };
 }
 export const measure = (selector) => `(${look})(${JSON.stringify(selector)})`;
+
+/** Remembers whether the last click was one that adds to what is selected. The preview does not tell. */
+export const hearClicks = () => '(() => { if (window.creatorClicks) return; window.creatorClicks = true; addEventListener("click", (event) => { window.creatorMore = event.ctrlKey || event.metaKey || event.shiftKey; }, true); })()';
+export const clickedMore = () => 'Boolean(window.creatorMore)';
+
+/** Presses a button of the panel by its name, as the keys of Studio do. */
+export const pressPanel = (name) => `window.creatorEnd?.(); [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(${JSON.stringify(String(name))}))?.click()`;

@@ -59,9 +59,17 @@ needs except the agents.
 | `src/explain.mjs` | A permission question in plain words |
 | `src/workbench.mjs` | All of the above for the window: what it shows, and each thing a person can do |
 | `src/style.mjs` | The look and motion that a person chooses beside the message |
+| `src/form.mjs` | An agent's own question to the person, and the answer in its form |
+| `src/trouble.mjs` | What went wrong with an agent, in plain words |
 | `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |
 | `src/stage.mjs` | The previews of a project's graphics |
 | `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
+| `src/own.mjs` | What a person brings, for the window: files, tables, templates, earlier projects |
+| `src/material.mjs` | The project's folder `material`, and what the agent is told about it |
+| `src/tables.mjs` | Spreadsheets and Google Sheets, and which row fills which fields |
+| `src/starts.mjs` | Kits, packages and projects of earlier test versions, made into graphics |
+| `src/dictate.mjs` | Starts the computer's own dictation |
+| `src/shared/` | Studio's spreadsheet readers and kits, made by `node scripts/build-shared.mjs`. Not edited by hand |
 
 Everything that changes a project goes through `history.turn()`. An agent's message and the `noacg
 validate` after it are one turn, so they are one step. A change by another program becomes a step of
@@ -70,12 +78,32 @@ What another program changes during an agent's turn cannot be told apart from th
 The agent is told about both with its next message.
 `.git` is left alone. The newest 200 steps are kept.
 
+## What a person brings
+
+Files that are added, dropped or pasted are copied into `material` in the project, so undo and every
+agent know them. A table is kept there as CSV. `material/data.json` says which graphic follows which
+table and row, in the form that `src/material.mjs` tells the agent, so an agent can connect a graphic
+too. Where a table came from is only in Creator's own notes: a project folder names no Google Sheet.
+
+A refresh changes the fields whose cells changed. A row is found by a column that tells the rows apart.
+When it is gone or there twice, the graphic stays as it was and the window says so. A text that a person
+changed by hand stays.
+
+Transcribe presses the Windows key and H, or starts dictation on macOS. The computer types the words
+where the cursor is, and sends nothing. Windows does this with Microsoft's own online service.
+
 ## Traps
 
 - Without a mode, both adapters start in one that approves by itself. The session sets the asking
   mode and refuses to go on without it.
 - Codex sends a short permission request. What it is about was told when the tool call began.
 - In Codex, a no ends the whole turn.
+- Codex can ask something and go on. An answer that comes after its turn would make its adapter start a
+  turn by itself, outside of undo. So the session answers the form empty at once and sends the person's
+  answer as the next message.
+- "Allow until done" is Creator's own: the agent hears "allow once" each time.
+- The graphic and its fields load again when files change, in any order. `app/frames.mjs` puts the graphic
+  back on air when it was on air before.
 - On Windows, Codex asks before every command, even to read a project file, until its own protection
   is set up. Without a choice by the person, the test turns on the light form for its conversation.
 - What a person's own agent settings allow never reaches this program. The receipt counts such calls.
@@ -83,6 +111,9 @@ The agent is told about both with its next message.
 - Antigravity saves the pictures of a tool as files and only names them. The model gets a picture when
   it opens the file, so the name alone does not count as a look.
 - The ACP library leaves out parts of a message that it does not know. `call.raw` holds them.
+- Electron has no speech recognition of its own: the one of Chrome needs Google's keys.
+- On Linux a file that replaced another one can escape the preview's watcher, so `src/stage.mjs` looks too.
+- npm installs the ready part of `koffi` only on its own system. `package-window.mjs` unpacks it by hand.
 - Claude Code reports its sign-in a moment after the start.
 - `noacg validate` also renews the generated parts of a package, so two moments are compared by
   validated copies.

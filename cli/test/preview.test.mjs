@@ -951,6 +951,18 @@ test('status tells what the page saw and what was tuned since the last read, to 
   assert.deepEqual([odd.selected, odd.onAir, odd.state, odd.fields], [null, null, null, null]);
   assert.equal((await fetch(`${running.url}seen`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
   assert.equal((await post('seen', JSON.stringify({ selected: null, live: {}, pad: 'x'.repeat(20000) }))).status, 400);
+  // A letter cut between two pieces of a request arrives whole.
+  const name = 'Häkkinen 日本 🎉';
+  const said = Buffer.from(JSON.stringify({ page: 'a', acted: false, selected: null, live: { onAir: true, state: null, fields: { f0: name } } }));
+  for (const cut of [...said.keys()].filter((i) => (said[i] & 0xc0) === 0x80)) {
+    await new Promise((resolve, reject) => {
+      const req = http.request(`${running.url}seen`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-noacg-tune-token': token, 'content-length': said.length } }, (res) => res.resume().on('end', resolve));
+      req.on('error', reject);
+      req.setNoDelay(true);
+      req.write(said.subarray(0, cut), () => setTimeout(() => req.end(said.subarray(cut)), 20));
+    });
+    assert.equal((await status()).fields.f0, name, `cut at byte ${cut}`);
+  }
 
   // The selection is drawn again by a page that loads later.
   await post('seen', seen);

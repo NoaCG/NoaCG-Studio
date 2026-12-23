@@ -111,6 +111,7 @@ npx @noacg/cli save ./football-scoreboard
 | `scaffold --type <id> [--design <id>\|neutral] [--name N] [--set key=value]... --out <dir>` | A complete, valid package from a type: a catalog chassis or the NEUTRAL scaffold (fields, machine, controls and runtime on a plain spine). |
 | `scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>` | A typeless graphic with exactly the fields you declare. |
 | `scaffold --svg <file.svg> [--as <type>] [--name N] --out <dir>` | Your own SVG artwork, imported as the studio imports it: the layer names, then the drawing itself, decide the fields and any behaviour. `--as quiz` (or `score`, `vote`, `none`...) says what it is when you know. A live vote board (layers `Question`, `Option 1`, `Bar 1` drawn at full length, `Vote count`) gets the Question, Options and Vote count fields and draws each bar at its share; a layer named `QR` draws the `Join link` field as a QR code. The naming rules are in the studio's SVG guide. |
+| `picture <file> <dir>` | Copies a picture you or your agent made into the graphic's `images/` folder and prints the path to use, its size and the size limits. PNG, JPEG, WebP or GIF; it never replaces a file. |
 | `validate <dir\|zip> [--no-bench] [--no-house-contract] [--screenshots <dir>]` | The static gate + the live runtime bench, every finding as a teaching line, readiness rows, how much text each line takes, optional off/on-air/stress frames - and the package's generated half regenerated from the sources. Third-party OGraf packages: manifest conformance + a host-driven lifecycle check. |
 | `inspect <dir\|zip>` | The operator surface NoaCG derives from the graphic's own contract (inputs, buttons, steps). |
 | `screenshot <dir\|zip> --state off\|onair\|stress --out <png>` | One transparent frame. |
@@ -118,7 +119,7 @@ npx @noacg/cli save ./football-scoreboard
 | `preview <dir>... [--open] [--port N] [--foreground]` | The graphic playing on a local page with its own control panel beside it, following every edit to the folder. Several folders share one page, side by side or on top of each other, named back to front. Prints the address and returns; `--open` also opens it in your browser. No account and no network. The Tune tab has a slider or colour picker for each value in the stylesheet's `:root` block, for where the graphic sits and for the motion speed; a change shows at once and is written to the file when you let go, with Undo. Click any part of the graphic to select it, then tell your agent what to change: `noacg preview status <dir>` tells the agent what you selected and what you tuned. A second run for the same folder prints the same address. It stops with `preview stop <dir>`, or by itself after 30 minutes with no page open. |
 | `pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...` | Several graphics as ONE package - layers plus an optional rundown of cues. With one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`) makes a cue per row. `--save` validates them and sends the package to your NoaCG Home, where it waits on Home → Productions with an Install button that creates the production; `--out` writes it as a file for the Import a package card. With `--save`, `--share --license cc-by-4.0 --shown-as S --description D` also sends it for review to Community packs, without cues, when you want it shared. |
 | `docs [topic]` | The skill's reference texts. |
-| `mcp [--root <dir>] [--no-save]` | The same verbs as an MCP server over stdio, held to one folder and without `save` if you ask for it ([MCP](#mcp)). |
+| `mcp [--root <dir> [--pictures-from <dir>]...] [--no-save]` | The same verbs as an MCP server over stdio, held to one folder and without `save` if you ask for it ([MCP](#mcp)). |
 | `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The key can only create graphics in your library; revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
 | `logout [--local]` / `whoami` | Revoke + forget this machine's key / show which key is held and whether it is still valid. |
 | `save <dir\|zip>... [--name N] [--folder F] [--no-bench]` | Validate (gate + bench), refuse on errors, then put the graphics in your NoaCG library in one delivery and print each `#/graphic/<id>` link. All of them arrive or none; running the same command again after an interruption resumes it and never saves a second copy. Save = the library, never a production. |
@@ -159,11 +160,16 @@ the frames as images. The skill's references are also resources (`noacg://docs/<
 `noacg-graphic` skill ships under `skill/`.
 
 An MCP server runs outside the sandbox your agent has for its own commands, so by default it can
-read and write packages wherever your account can. Two options narrow that:
+read and write packages wherever your account can. These options narrow that:
 
 - `noacg mcp --root <dir>` works in that folder only. A path that leaves it, by `..`, by an absolute
   path or through a link, is refused, and a relative path starts there. It guards against a path
   that leads out, not against another program on your computer that swaps files while it works.
+- With `--root`, `scaffold` also imports an SVG drawing from that folder (`svg`, `as` and `fill`, the
+  terminal's `--svg`, `--as` and `--fill`). A server without it does not offer that.
+- `--pictures-from <dir>`, beside `--root`, names a folder outside it that `picture` may copy from,
+  such as the one your agent's image tool saves to. Repeat it for more folders. Nothing else is read
+  there and nothing is written there.
 - `noacg mcp --no-save` leaves out `save` and sends nothing to your NoaCG, also when this computer is
   logged in. `pack` still writes its file, and you put it in NoaCG yourself.
 

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const NOACG_VERBS = new Set(['types', 'scaffold', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
+const NOACG_VERBS = new Set(['types', 'scaffold', 'picture', 'validate', 'inspect', 'screenshot', 'docs', 'save', 'pack']);
 /** These can send work out of the project, so a person decides. `pack` also saves to the library of
  *  a person who is signed in to NoaCG. */
 const ASK_VERBS = new Set(['save', 'pack']);
@@ -51,10 +51,27 @@ export function noacgCall(call) {
   return named && call.kind !== 'execute' && NOACG_VERBS.has(args.command) ? args : null;
 }
 
+/** Whether a command can send work to a NoaCG library. Rather once too often than not. */
+export const savesToLibrary = (command) => /noacg/i.test(command) && /\b(save|pack|login)\b/i.test(command);
+
+/** The command that a call runs, as the agent told it. */
+export const commandOf = ({ command, cmd } = {}) => [command, cmd].flat().filter((part) => typeof part === 'string').join(' ');
+
 /** An agent makes a new picture with its own image model, on the person's subscription. Codex reports
  *  this under a fixed title, Antigravity under its tool's name. */
 export const makesPicture = (call) => call.name === 'generate_image'
   || (call.kind === 'other' && call.title === 'Image generation' && !call.name && !call._meta?.claudeCode && !call.rawInput?.server);
+
+/** What an agent does on the web with its own tools, never with those of another server.
+ *  @returns {'search'|'page'|null} */
+export function webCall(call) {
+  const raw = call.rawInput ?? {};
+  const tool = call._meta?.claudeCode?.toolName ?? call.name;
+  const own = { WebSearch: 'search', WebFetch: 'page', search_web: 'search', read_url_content: 'page' }[tool];
+  if (own) return own;
+  if (call.kind !== 'fetch' || raw.server || raw.serverName || /^mcp__/.test(tool ?? '')) return null;
+  return typeof raw.query === 'string' && !raw.url ? 'search' : 'page';
+}
 
 const list = (value) => (Array.isArray(value) ? value : []);
 
@@ -70,16 +87,18 @@ export function pathsOf(call) {
   return [...new Set(paths.filter((file) => typeof file === 'string' && file))];
 }
 
-/** @returns {{ allow: boolean, what: 'noacg'|'picture'|'edit'|'read'|'command'|'other', why: string }} */
+/** @returns {{ allow: boolean, what: 'noacg'|'picture'|'web'|'edit'|'read'|'command'|'other', why: string }} */
 export function decide(call, project) {
   const args = noacgCall(call);
   if (args) {
     const what = 'noacg';
     if (!NOACG_VERBS.has(args.command)) return { allow: false, what, why: 'unknown NoaCG command' };
     if (ASK_VERBS.has(args.command)) return { allow: false, what, why: `noacg ${args.command} can send work out of the project` };
+    // `file` is not looked at: the tool server itself reads pictures only from the project and from the
+    // folder where the agent's own image model puts them (src/connect.mjs).
     // `background` is a word or a colour, or an image file.
     const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
-    const outside = [args.path, args.out, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
+    const outside = [args.path, args.out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
     return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
   }
   if (makesPicture(call)) {
@@ -88,6 +107,7 @@ export function decide(call, project) {
       ? { allow: true, what: 'picture', why: 'a new picture' }
       : { allow: false, what: 'picture', why: 'it uses a picture outside the project' };
   }
+  if (webCall(call)) return { allow: false, what: 'web', why: 'it uses the web' };
   const what = { edit: 'edit', delete: 'edit', move: 'edit', read: 'read', search: 'read', execute: 'command' }[call.kind] ?? 'other';
   if (what !== 'edit' && what !== 'read') return { allow: false, what, why: what === 'command' ? 'a command' : 'something else than a file' };
   const paths = pathsOf(call);

@@ -1,16 +1,18 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, dialog, ipcMain, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENTS } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
-import { connect, look } from '../src/connect.mjs';
+import { connect, look, signIn } from '../src/connect.mjs';
 import { Stage } from '../src/stage.mjs';
 import { CHOICES } from '../src/style.mjs';
 import { Workbench } from '../src/workbench.mjs';
-import { clickAt, firstPlay, measure, panelLook } from './frames.mjs';
+import { clickAt, clickedMore, firstPlay, hearClicks, measure, panelLook, pressPanel } from './frames.mjs';
+import { materialActions } from './material.mjs';
+import { Notices } from './notice.mjs';
 import { closed, Thumbnails } from './thumbnails.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -34,6 +36,8 @@ async function page(request) {
 /** @param {object} options replaces parts of the workbench, for the tests */
 export async function start(options = {}) {
   app.setName('NoaCG Creator');
+  // Windows shows messages only for a program with a name of this kind.
+  app.setAppUserModelId('studio.noacg.creator');
   if (options.data) app.setPath('userData', options.data);
   // Two windows on one project would undo each other's work.
   if (!app.requestSingleInstanceLock()) return app.quit();
@@ -63,20 +67,39 @@ export async function start(options = {}) {
       planned = null;
       thumbnails.follow(bench.graphics);
       const now = await view().catch(() => null);
-      if (now && !webContents.isDestroyed()) webContents.send('view', now);
+      if (!now || webContents.isDestroyed()) return;
+      webContents.send('view', now);
+      notices.follow(now, window.isFocused());
     }, 80);
   };
   const thumbnails = new Thumbnails(tell);
+  const notices = new Notices({
+    show: options.notify ?? ((title, body) => {
+      const message = new Notification({ title, body });
+      message.on('click', () => { if (window.isMinimized()) window.restore(); window.show(); window.focus(); });
+      message.show();
+      // Seen also where the system shows no messages.
+      window.flashFrame(true);
+      return () => { message.close(); if (!window.isDestroyed()) window.flashFrame(false); };
+    }),
+    awake: () => { const id = powerSaveBlocker.start('prevent-app-suspension'); return () => powerSaveBlocker.stop(id); },
+  });
+  window.on('focus', () => notices.seen());
   const bench = new Workbench({
     data,
     documents: path.join(app.getPath('documents'), 'NoaCG Creator'),
     agents: Object.values(AGENTS),
     look,
     connect,
+    signIn,
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
     addTypeface: async (family, folder) => {
       const { ok, output } = await noacg(['fonts', 'add', family, folder]);
       if (!ok) throw new Error(`The typeface could not be added. ${output.split('\n')[0]}`);
+    },
+    shrink: (picture) => {
+      const whole = nativeImage.createFromBuffer(picture);
+      return whole.isEmpty() ? null : `data:image/jpeg;base64,${whole.resize({ width: Math.min(640, whole.getSize().width) }).toJPEG(80).toString('base64')}`;
     },
     stage: ({ project, onChange }) => new Stage({ project, onChange, embedIn: ORIGIN, state: path.join(data, 'preview') }),
     ...options.bench,
@@ -84,7 +107,7 @@ export async function start(options = {}) {
   });
   const view = async () => {
     const now = await bench.view();
-    return { ...now, choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
+    return { ...now, ...material.also(now), choices: CHOICES, graphics: now.graphics.map((one) => ({ ...one, thumbnail: thumbnails.of(one) })) };
   };
 
   const frame = (name) => {
@@ -93,7 +116,9 @@ export async function start(options = {}) {
   };
   const run = (child, code) => child?.executeJavaScript(code).catch(() => null) ?? null;
 
+  const material = materialActions({ bench, window, ...options.material });
   const actions = {
+    ...material.actions,
     view,
     create: (name) => bench.create(String(name)),
     open: (id) => bench.open(String(id)),
@@ -108,10 +133,25 @@ export async function start(options = {}) {
     },
     agents: () => bench.findAgents(),
     agent: (id) => bench.pickAgent(String(id)),
+    models: () => bench.askModels(),
+    model: (value) => bench.pickModel(String(value)),
+    fresh: () => bench.newConversation(),
+    signin: (id) => bench.signInTo(id && String(id)),
+    renameproject: (id, name) => bench.renameProject(String(id), String(name)),
+    removeproject: (id) => bench.removeProject(String(id)),
+    rename: (graphic, name) => bench.renameGraphic(String(graphic), String(name)),
+    remove: (graphic) => bench.removeGraphic(String(graphic)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
-    send: (text, selected) => bench.send(String(text), selected && { graphic: String(selected.graphic), selector: String(selected.selector), text: String(selected.text) }),
-    answer: (id, yes) => bench.answer(String(id), yes === true ? 'allow' : 'refuse'),
+    send: async (text, points = []) => {
+      await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })));
+      return true;
+    },
+    back: (id) => bench.takeBack(String(id)),
+    answer: (id, answer) => bench.answer(String(id), ['allow', 'until'].includes(answer) ? answer : 'refuse'),
+    askagain: () => bench.askAgain(),
+    /** The answers to a question of the agent's own, or null for none. */
+    reply: (id, answers) => bench.answer(String(id), answers && typeof answers === 'object' ? answers : null),
     stop: () => bench.stop(),
     undo: () => bench.undo(),
     redo: () => bench.redo(),
@@ -119,37 +159,51 @@ export async function start(options = {}) {
     click: async (names, x, y) => {
       for (const name of names) if (await run(frame(name), clickAt(x, y))) return name;
     },
+    more: (name) => run(frame(name), clickedMore()),
+    /** Presses Play, Next, Update or Stop below the picture. */
+    press: (name, button) => run(webContents.mainFrame.frames.find((child) => child.url.startsWith(`${bench.graphics.find((one) => one.name === name)?.origin}/controlpanel.html`)), pressPanel(button)),
     /** What can be edited of the selected element, and how it looks now. */
     about: async (graphic, selector) => ({ ...await run(frame(graphic), measure(selector)), ...await bench.about(graphic, selector) }),
     text: (graphic, selector, text) => bench.setText({ graphic, selector, text: String(text) }),
     typeface: (graphic, selector, family) => bench.setTypeface({ graphic, selector, family: String(family) }),
+    color: (graphic, selector, color) => bench.setColor({ graphic, selector, color: String(color) }),
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };
-  ipcMain.handle('do', async (event, name, ...args) => {
+  const answer = async (event, work, ...args) => {
     // Only the page itself, never a graphic in one of its frames.
-    if (event.senderFrame !== webContents.mainFrame || !Object.hasOwn(actions, name)) throw new Error('Refused');
-    try { return { value: await actions[name](...args) ?? null }; } catch (error) { return { error: error.message }; }
-  });
+    if (event.senderFrame !== webContents.mainFrame || !work) throw new Error('Refused');
+    try { return { value: await work(...args) ?? null }; } catch (error) { return { error: error.message }; }
+  };
+  ipcMain.handle('do', (event, name, ...args) => answer(event, Object.hasOwn(actions, name) && actions[name], ...args));
+  ipcMain.handle('take', (event, files) => answer(event, material.take, files));
 
   // The graphic loads again whenever its files change, by an edit, an undo or an agent. Its panel then
-  // hears which values the files hold now.
-  webContents.on('did-frame-finish-load', async () => {
+  // hears which values the files hold now. One look at the files after another: an older answer that
+  // came last would put the old values back.
+  let looks = Promise.resolve();
+  const passOn = async () => {
     for (const child of webContents.mainFrame.frames) {
       const one = bench.graphics.find(({ origin }) => child.url.startsWith(`${origin}/`));
       if (!one) continue;
       if (child.url.startsWith(`${one.origin}/controlpanel.html`)) void run(child, panelLook(await bench.valuesOf(one.name).catch(() => ({}))));
-      else if (!one.panel) void run(child, firstPlay());
+      else {
+        void run(child, hearClicks());
+        if (!one.panel) void run(child, firstPlay());
+      }
     }
-  });
+  };
+  webContents.on('did-frame-finish-load', () => { looks = looks.then(passOn).catch(() => {}); });
 
   let closing = false;
   window.on('close', (event) => {
     if (closing) return;
     event.preventDefault();
     closing = true;
+    window.hide();
+    notices.close();
     thumbnails.close();
-    // An agent that does not answer must not keep the window open.
-    const patience = new Promise((resolve) => setTimeout(resolve, 10_000));
+    // What an agent changed is still kept, but it cannot hold this up for ever.
+    const patience = new Promise((resolve) => setTimeout(resolve, 30_000));
     void Promise.race([bench.close().catch(() => {}), patience]).finally(() => window.destroy());
   });
   app.on('second-instance', () => { if (window.isMinimized()) window.restore(); window.focus(); });

@@ -1,0 +1,35 @@
+// What went wrong with an agent, in plain words. The agent's own words stay one click away.
+
+/** The adapters name the common causes: Claude Code's in `errorKind`, Codex's in `codexErrorInfo`. */
+const NAMED = {
+  authentication_failed: 'sign-in', oauth_org_not_allowed: 'sign-in', unauthorized: 'sign-in',
+  billing_error: 'limit', account_on_hold: 'limit', rate_limit: 'busy', usageLimitExceeded: 'limit', rateLimitExceeded: 'busy',
+  overloaded: 'busy', server_error: 'busy', serverOverloaded: 'busy', internalServerError: 'busy',
+  contextWindowExceeded: 'long', httpConnectionFailed: 'offline', responseStreamConnectionFailed: 'offline',
+};
+/** ACP's own numbers: sign in first, and the one that both adapters use for a used up plan. */
+const CODES = { [-32000]: 'sign-in', [-32003]: 'limit' };
+const WORDS = [
+  [/usage limit|out of credit|credit balance|quota|billing|hit your (session|weekly|\w+) limit/i, 'limit'],
+  [/not (logged|signed) in|log ?in again|sign ?in|authenticat|subscription sign-in|\/login/i, 'sign-in'],
+  [/prompt is too long|context (length|window)/i, 'long'],
+  [/overloaded|rate.?limit|too many requests|\b(429|5\d\d)\b/i, 'busy'],
+  [/ECONNRE|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|fetch failed|network error|socket hang up/i, 'offline'],
+];
+const PLAIN = {
+  limit: (name) => `The limit of your plan for ${name} is used up for now. The project is safe. Wait until the limit starts again, or go on with another agent.`,
+  'sign-in': (name, said) => (said.includes('(api_key)') ? `${name} is signed in with a paid key, not with your subscription. Nothing was sent.` : `${name} is not signed in with your subscription.`),
+  long: (name) => `This conversation has become too long for ${name}. Start a new one. The graphics stay.`,
+  busy: (name) => `${name} is too busy at the moment. Try again in a minute.`,
+  offline: (name) => `${name} cannot reach its servers. Check the internet connection.`,
+};
+
+/** @returns {{ kind: 'limit'|'sign-in'|'long'|'busy'|'offline'|null, text: string, details: string }} */
+export function plainly(name, error) {
+  const data = error.data ?? {};
+  const info = data.codexErrorInfo;
+  const said = [error.message, typeof data === 'string' ? data : data.details ?? data.message, error.detail].filter(Boolean).join('\n');
+  // A used up plan also comes under the name of a short rush. Then only its words tell.
+  const kind = CODES[error.code] ?? (WORDS[0][0].test(said) ? 'limit' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
+  return { kind, text: kind ? PLAIN[kind](name, said) : error.message, details: kind ? said : error.detail ?? '' };
+}

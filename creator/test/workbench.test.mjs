@@ -55,6 +55,12 @@ async function open(options) {
   return id;
 }
 const read = (...name) => fs.readFileSync(path.join(project, ...name), 'utf8');
+async function until(what) {
+  for (let left = 200; !await what(); left -= 1) {
+    assert.ok(left, 'it did not happen');
+    await wait(20);
+  }
+}
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test('an edit by hand and the check after it are one step, and nothing else changes', async () => {
@@ -155,4 +161,125 @@ test('look and motion guide the agent, and "Auto" says nothing', async () => {
   await bench.close();
   await bench.open(id);
   assert.deepEqual((await bench.view()).style, { look: 'Super Hot', motion: 'Auto' });
+});
+
+test('a check that did not run before the project was left runs when it is opened', async () => {
+  const id = await open({ checkAfter: 5000 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.close();
+  assert.deepEqual(checked, []);
+  bench.checkAfter = 10;
+  await bench.open(id);
+  await bench.settled();
+  assert.deepEqual(checked, ['strap']);
+  assert.equal((await bench.view()).undo, 'Text: Anna');
+});
+
+test('a message right after an edit by hand also brings its check', async () => {
+  await open({ checkAfter: 5000 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.send('Hello');
+  assert.deepEqual(checked, ['strap']);
+});
+
+test('opening twice at once opens once, and each project keeps the agent it was used with', async () => {
+  const other = { ...agent, id: 'other', name: 'Other' };
+  const id = await open({ agents: [other, agent] });
+  await bench.pickAgent('stand-in');
+  await bench.create('Second');
+  await bench.send('Hello');
+  const { project: { id: second } } = await bench.view();
+  await bench.close();
+  let stages = 0;
+  const { stage } = bench;
+  bench = make({ agents: [other, agent], stage: (options) => { stages += 1; return stage(options); } });
+  await Promise.all([bench.open(second), bench.open(second)]);
+  assert.equal(stages, 1);
+  // The agents are found a moment after the project was opened.
+  await bench.findAgents();
+  assert.equal((await bench.view()).agent, 'stand-in');
+  await bench.open(id);
+  assert.equal((await bench.view()).agent, 'stand-in');
+});
+
+test('a message without a usable agent is refused, not lost', async () => {
+  await open({ look: async () => ({ version: null, problem: 'not installed', help: '' }) });
+  await assert.rejects(bench.send('A long description'), /No agent/);
+});
+
+test('a page in an old encoding is not touched', async () => {
+  await open();
+  const old = Buffer.from(PAGE.replace('Anchor', 'J\u00e4rvi'), 'latin1');
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), old);
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  assert.match((await bench.view()).notice, /old text format/);
+  assert.deepEqual(fs.readFileSync(path.join(project, 'strap', 'index.html')), old);
+});
+
+test('a message written while the agent works goes out afterwards, unless it is taken back or the agent was stopped', async () => {
+  await open();
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.send('One');
+  await bench.send('Two');
+  const { later } = await bench.view();
+  assert.deepEqual(later.map(({ text }) => text), ['One', 'Two']);
+  assert.equal(await bench.takeBack(later[0].id), 'One');
+  await bench.stop();
+  await first;
+  assert.deepEqual((await bench.view()).later.map(({ text }) => text), ['Two'], 'a stop is not a reason to send more');
+  const third = bench.send('Three');
+  await bench.send('Four');
+  await third;
+  const said = (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text);
+  assert.deepEqual(said, ['Explain in about', 'Three', 'Two', 'Four']);
+});
+
+test('a model is chosen for a project, and the agent keeps its own elsewhere', async () => {
+  const id = await open();
+  assert.equal((await bench.view()).models, null);
+  await bench.askModels();
+  assert.equal((await bench.view()).model, 'large');
+  await bench.pickModel('small');
+  await bench.send('Which model');
+  const said = async () => (await bench.view()).entries.findLast(({ type }) => type === 'agent').text;
+  assert.equal(await said(), 'small');
+  await bench.create('Second');
+  await bench.send('Which model');
+  assert.equal(await said(), 'large');
+  await bench.close();
+  bench = make();
+  await bench.findAgents();
+  await bench.open(id);
+  assert.equal((await bench.view()).model, 'small');
+});
+
+test('a graphic is renamed, colored and removed by hand, and undo brings all of it back', async () => {
+  await open();
+  const page = PAGE.replace('<head>', '<head><title>Strap</title>').replace('{"DataFields"', '{"description":"Strap","DataFields"');
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), page);
+  await bench.renameGraphic('strap', 'Host & guest');
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  assert.ok(read('strap', 'index.html').includes('<title>Host &amp; guest</title>') && read('strap', 'index.html').includes('{"description":"Host & guest","DataFields"'));
+  assert.equal((await bench.about('strap', '#f0')).color, '#ff8800');
+  await bench.removeGraphic('strap');
+  assert.deepEqual([bench.graphics.map(({ name }) => name), fs.existsSync(path.join(project, 'strap'))], [['reporter'], false]);
+  await bench.undo();
+  assert.deepEqual(bench.graphics.map(({ name }) => name), ['reporter', 'strap']);
+  await bench.undo();
+  await bench.undo();
+  assert.equal(read('strap', 'index.html'), page);
+});
+
+test('a project off the list keeps its folder, and is the same one when it is opened again', async () => {
+  const id = await open();
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  await bench.close();
+  await bench.renameProject(id, 'Morning news');
+  assert.deepEqual((await bench.view()).projects.map(({ name }) => name), ['Morning news']);
+  await bench.removeProject(id);
+  assert.deepEqual([(await bench.view()).projects, fs.existsSync(path.join(project, 'strap'))], [[], true]);
+  await bench.adopt(project);
+  const now = await bench.view();
+  assert.deepEqual([now.project.id, now.undo], [id, 'Text: Anna']);
 });

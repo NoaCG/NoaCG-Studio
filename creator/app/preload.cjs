@@ -1,11 +1,18 @@
 // The only bridge between the page and the program.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const ask = async (channel, ...args) => {
+  const { value, error } = await ipcRenderer.invoke(channel, ...args);
+  if (error) throw new Error(error);
+  return value;
+};
 
 contextBridge.exposeInMainWorld('creator', {
-  do: async (name, ...args) => {
-    const { value, error } = await ipcRenderer.invoke('do', name, ...args);
-    if (error) throw new Error(error);
-    return value;
-  },
+  do: (name, ...args) => ask('do', name, ...args),
+  /** Files that a person dropped or pasted. The page never names a place on the disk: it has the files. */
+  add: async (files) => ask('take', await Promise.all(files.map(async (file) => {
+    const place = webUtils.getPathForFile(file);
+    return place ? { place } : { name: file.name, bytes: await file.arrayBuffer() };
+  }))),
   onView: (show) => { ipcRenderer.on('view', (_event, view) => show(view)); },
 });

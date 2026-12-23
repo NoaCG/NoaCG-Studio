@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Conversation, looked } from '../src/conversation.mjs';
+import { packagesIn } from '../src/check.mjs';
+import { Conversation, graphicsWith, looked } from '../src/conversation.mjs';
 import { explain } from '../src/explain.mjs';
 import { History } from '../src/history.mjs';
 import { AgentSession } from '../src/session.mjs';
@@ -36,6 +37,7 @@ async function talk(wrong = '', { onChange, connect } = {}) {
     sessions,
     remember: async (now) => { sessions = now; },
     onChange,
+    shrink: (picture) => `small ${picture.length > 100}`,
     validate: async (folder) => {
       validated.push(path.basename(folder));
       // As the real one does it: it writes the generated half.
@@ -196,7 +198,7 @@ test('an agent that cannot start, or lost its conversation, does not block the p
 test('a paid sign-in sends nothing and says why', async () => {
   const conversation = await talk('paid-key');
   await conversation.send(agent, 'Hello');
-  assert.match(last(conversation, 'trouble').text, /not using a subscription/);
+  assert.match(last(conversation, 'trouble').text, /signed in with a paid key, not with your subscription/);
   assert.ok(!fs.existsSync(path.join(root, 'memory.json')));
   assert.deepEqual(sessions, {});
 });
@@ -208,4 +210,171 @@ test('a question in plain words', () => {
   assert.deepEqual(ask('noacg', { rawInput: { server: 'noacg', tool: 'noacg', arguments: { command: 'save' } } })[0], 'Codex wants to save a graphic to your NoaCG library');
   assert.deepEqual(ask('read', { kind: 'read', locations: [{ path: '/home/x/logo.png' }] })[0], 'Codex wants to read a file outside this project');
   assert.deepEqual(ask('edit', { kind: 'edit' })[0], 'Codex wants to change a file, and does not say which one');
+});
+
+test('leaving in the middle of a turn keeps what was changed and lets the project go', async () => {
+  const conversation = await talk();
+  const sent = conversation.send(agent, outside());
+  await until(() => conversation.waiting.length);
+  fs.writeFileSync(path.join(project, 'opening', 'index.html'), 'changed in the turn');
+  await conversation.close();
+  await sent;
+  assert.equal(conversation.state, 'idle');
+  assert.equal((await History.open(project, path.join(root, 'history'))).steps.at(-1).by, agent.id);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'conversation.json'), 'utf8')).some(({ type }) => type === 'done'));
+  assert.ok(sessions[agent.id].id);
+});
+
+test('an agent that is still starting is stopped, and does not stay behind', async () => {
+  let started; let closed = false;
+  const conversation = await talk('', { connect: () => new Promise((resolve) => { started = resolve; }) });
+  const sent = conversation.send(agent, MAKE);
+  await until(() => started);
+  await conversation.close();
+  await sent;
+  assert.equal(last(conversation, 'done').end, 'stopped');
+  started({ close: async () => { closed = true; } });
+  await until(() => closed);
+});
+
+test('an error in place of an answer still checks and shows what was changed', async () => {
+  const conversation = await talk('limit-reached');
+  await conversation.send(agent, MAKE);
+  const trouble = last(conversation, 'trouble');
+  assert.equal(trouble.kind, 'limit');
+  assert.match(trouble.text, /limit of your plan for Stand-in is used up/);
+  assert.match(trouble.details, /session limit/);
+  const done = last(conversation, 'done');
+  assert.deepEqual([done.end, done.changed, validated], ['failed', ['lower-third'], ['lower-third']]);
+  assert.ok(sessions[agent.id].id);
+});
+
+test('a question of the agent waits, and the answer goes back in its form', async () => {
+  const conversation = await talk();
+  const ask = async (answers) => {
+    const sent = conversation.send(agent, 'Ask me');
+    await until(() => conversation.waiting.length);
+    assert.equal(conversation.state, 'waiting');
+    const [entry] = conversation.waiting;
+    assert.deepEqual([entry.type, entry.text, entry.questions[0].choices.map(({ name }) => name), entry.questions[0].own], ['asked', 'Which color?', ['Red', 'Blue'], 'question_0_custom']);
+    conversation.answer(entry.id, answers);
+    await sent;
+    return [last(conversation, 'agent').text, last(conversation, 'asked').answer.map(({ answer }) => answer)];
+  };
+  assert.deepEqual(await ask({ question_0: { picks: [1] } }), ['You said {"action":"accept","content":{"question_0":"Blue"}}', ['Blue']]);
+  assert.deepEqual(await ask({ question_0: { picks: [], own: 'Green' } }), ['You said {"action":"accept","content":{"question_0_custom":"Green"}}', ['Green']]);
+  assert.deepEqual(await ask(null), ['You said {"action":"decline"}', []]);
+});
+
+test('an answer that the agent did not wait for goes to it as the next message, in the same step', async () => {
+  const conversation = await talk();
+  const sent = conversation.send(agent, 'Ask me, and go on');
+  await until(() => conversation.waiting.length && last(conversation, 'agent'));
+  await until(() => fs.existsSync(path.join(root, 'memory.json.asked')));
+  conversation.answer(conversation.waiting[0].id, { question_0: { picks: [0] } });
+  await sent;
+  assert.equal(memory().at(-1), '> Color\n\nRed');
+  assert.equal(conversation.entries.filter(({ type }) => type === 'person').length, 1);
+  assert.equal(last(conversation, 'done').end, 'end_turn');
+});
+
+test('stopping ends a question of the agent too', async () => {
+  const conversation = await talk();
+  const sent = conversation.send(agent, 'Ask me, and go on');
+  await until(() => conversation.waiting.length);
+  await conversation.stop();
+  await sent;
+  assert.equal(conversation.waiting.length, 0);
+  assert.equal(last(conversation, 'done').end, 'stopped');
+});
+
+test('without a sign-in nothing is sent, and after it the program is started again', async () => {
+  const conversation = await talk('signed-out');
+  await conversation.send(agent, 'Hello');
+  assert.equal(last(conversation, 'trouble').kind, 'sign-in');
+  assert.equal(fs.existsSync(path.join(root, 'memory.json')), false);
+  fs.writeFileSync(path.join(root, 'memory.json.signed-in'), '');
+  await conversation.send(agent, 'Hello');
+  assert.equal(last(conversation, 'agent').text, 'OK');
+});
+
+test('a chosen model is used, and a new conversation knows nothing of the old one', async () => {
+  const heard = [];
+  const conversation = await talk();
+  conversation.onModels = (...one) => heard.push(one);
+  await conversation.prepare(agent);
+  assert.deepEqual(heard, [['stand-in', { id: 'model', value: 'large', choices: [{ value: 'large', name: 'Large' }, { value: 'small', name: 'Small' }] }, true]]);
+  await conversation.send(agent, 'Which model', { model: 'small' });
+  assert.equal(last(conversation, 'agent').text, 'small');
+  await conversation.send(agent, 'Which model', { model: 'gone' });
+  assert.match(last(conversation, 'trouble').text, /does not offer this model any more/);
+  const before = memory().length;
+  await conversation.renew(agent);
+  await conversation.send(agent, 'Hello');
+  assert.equal(last(conversation, 'fresh').agent, 'stand-in');
+  assert.match(memory()[before], /You work in NoaCG Creator/);
+});
+
+test('one yes covers the commands of one message, but never a library or what follows', async () => {
+  const conversation = await talk();
+  const answers = (text, ...given) => {
+    const sent = conversation.send(agent, text);
+    return (async () => {
+      for (const answer of given) {
+        await until(() => conversation.waiting.length);
+        conversation.answer(conversation.waiting[0].id, answer);
+      }
+      await sent;
+      return last(conversation, 'agent').text;
+    })();
+  };
+  assert.equal(await answers('Run dir and then copy a b', 'until'), 'done done');
+  assert.equal(last(conversation, 'question').answer, 'until');
+  assert.equal(last(conversation, 'ran').command, 'copy a b');
+  assert.equal(conversation.free, false);
+  assert.equal(await answers('Run dir and then https://noacg.studio', 'until'), 'done done');
+  assert.deepEqual([last(conversation, 'ran').command, last(conversation, 'ran').web], ['https://noacg.studio', true]);
+  assert.equal(await answers('Run dir and then npx @noacg/cli@latest save x', 'until', 'refuse'), 'done refused');
+  assert.equal(last(conversation, 'question').untilDone, false);
+  const sent = conversation.send(agent, 'Run dir and then dir');
+  await until(() => conversation.waiting.length);
+  conversation.answer(conversation.waiting[0].id, 'until');
+  conversation.askAgain();
+  await until(() => conversation.waiting.length);
+  conversation.answer(conversation.waiting[0].id, 'refuse');
+  await sent;
+});
+
+test('a picture that the agent makes itself is no question and is shown, but is no look at the graphic', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Paint a stage');
+  assert.equal(last(conversation, 'question'), undefined);
+  assert.equal(last(conversation, 'made').picture, 'small true');
+  assert.equal(last(conversation, 'done').pictures, 0);
+});
+
+test('the first message says that everything may be used and that nothing has to be set up', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Hello');
+  assert.match(memory()[0], /its image model and the web/);
+  assert.match(memory()[0], /Do not run setup/);
+});
+
+test('pictures opened while a NoaCG check writes files are looked at after the last change', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Look while it is checked');
+  assert.equal(last(conversation, 'done').looked, 'after');
+});
+
+test('a copy of a graphic in the top folder hides nothing', () => {
+  const put = (name) => { fs.mkdirSync(path.join(project, name, 'css'), { recursive: true }); fs.writeFileSync(path.join(project, name, `${path.basename(name)}.html`), 'x'); };
+  put('strap');
+  put('topic');
+  fs.rmSync(path.join(project, 'opening'), { recursive: true });
+  const names = () => packagesIn(project).map((dir) => path.relative(project, dir) || '.');
+  fs.writeFileSync(path.join(project, 'strap.html'), 'x');
+  assert.deepEqual(names(), ['strap', 'topic']);
+  fs.renameSync(path.join(project, 'strap.html'), path.join(project, 'own.html'));
+  assert.deepEqual(names(), ['.', 'strap', 'topic']);
+  assert.deepEqual([graphicsWith(['topic/a.css'], names()), graphicsWith(['own.html'], names())], [['topic'], ['.']]);
 });

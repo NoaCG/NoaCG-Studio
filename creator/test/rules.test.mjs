@@ -7,7 +7,8 @@ import { after, test } from 'node:test';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, startable } from '../src/agents.mjs';
 import { onlyLabel } from '../src/files.mjs';
 import { corrections, gotPicture, madeAt, openedPicture } from '../src/pictures.mjs';
-import { decide, insideProject } from '../src/policy.mjs';
+import { explain } from '../src/explain.mjs';
+import { decide, insideProject, webCall } from '../src/policy.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -38,6 +39,7 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     claude({ command: 'docs', topic: 'skill' }),
     { ...claude({ command: 'docs', topic: 'skill' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
     antigravity({ command: 'docs', topic: 'skill' }),
+    codex({ command: 'picture', file: path.join(elsewhere, 'stage.png'), path: path.join(project, 'x') }),
     antigravity({ command: 'validate', path: path.join(project, 'x'), screenshots: true }),
     { kind: 'other', name: 'noacg__noacg', rawInput: { command: 'inspect', path: 'x' } },
     { kind: 'other', title: 'Image generation', rawInput: { id: 'ig_1' } },
@@ -45,6 +47,8 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
   ];
   const asked = [
     edit(path.join(elsewhere, 'a.html')),
+    codex({ command: 'picture', file: path.join(project, 'stage.png'), path: path.join(elsewhere, 'x') }),
+    codex({ command: 'scaffold', out: path.join(project, 'x'), svg: path.join(elsewhere, 'a.svg') }),
     { kind: 'edit', locations: [{ path: 'a.html' }, { path: path.join(elsewhere, 'b') }] },
     { kind: 'edit', locations: [{ path: 'a.html' }], rawInput: { file_path: path.join(elsewhere, 'b') } },
     { kind: 'edit' },
@@ -74,6 +78,18 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
   ];
   for (const call of allowed) assert.equal(decide(call, project).allow, true, JSON.stringify(call));
   for (const call of asked) assert.equal(decide(call, project).allow, false, JSON.stringify(call));
+});
+
+test('the web is named as what it is, and only for the agent\'s own tools', () => {
+  const claude = (toolName, rawInput) => ({ kind: 'fetch', _meta: { claudeCode: { toolName } }, rawInput });
+  assert.equal(webCall(claude('WebSearch', { query: 'x' })), 'search');
+  assert.equal(webCall(claude('WebFetch', { url: 'https://a.b', prompt: 'x' })), 'page');
+  assert.equal(webCall({ kind: 'search', name: 'search_web', rawInput: { query: 'x' } }), 'search');
+  assert.equal(webCall(claude('mcp__other__fetch', { url: 'https://a.b' })), null);
+  assert.equal(webCall({ kind: 'fetch', rawInput: { serverName: 'other', url: 'https://a.b' } }), null);
+  assert.equal(webCall({ kind: 'execute', rawInput: { command: 'curl https://a.b' } }), null);
+  assert.equal(decide(claude('WebFetch', { url: 'https://a.b' }), project).what, 'web');
+  assert.match(explain('Claude Code', { what: 'web', title: '', why: '' }, claude('WebSearch', { query: 'x' })).text, /search the web$/);
 });
 
 test('only the label may differ', () => {

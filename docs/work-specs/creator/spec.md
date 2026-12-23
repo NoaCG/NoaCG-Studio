@@ -120,9 +120,10 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
   actions, checked by the same validator version.
 - The window always says in plain words what the agent may do without asking, that its commands run on
   this computer, and what a given agent does not enforce.
-- "Allow until done" ends when the agent finishes, is stopped or is lost, and after a restart. While it
-  holds, the window says so and lets the person take it back. Saving to a library, and edits and reads
-  outside the project that are not commands, still ask.
+- "Allow until done" covers commands, web searches and web pages. It ends when the agent finishes, is
+  stopped or is lost, and after a restart. While it holds, the window says so and lets the person take
+  it back. Saving to a library, and edits and reads outside the project that are not commands, still
+  ask.
 - An agent's own question to the person appears in the chat with its answers as buttons. Until now the
   session declines such questions.
 - The agent choice also holds the agent's own models, with its default first. It has a way to sign in,
@@ -282,3 +283,21 @@ For the phases after it:
   to the agent, and the window says so.
 - In "All together" a click goes to the front graphic that shows something there, because each graphic
   is as large as the picture.
+
+### Phase 5, the person's own material (2026-12-23)
+
+In `creator/src/own.mjs` and the files it names, and `creator/app/material.mjs` with
+`creator/app/ui/material.mjs` for the window. AC-5 is **not** met yet: the walk with a stand-in agent
+covers it, except for a real agent, dictation on a real Windows and macOS, and the owner's walk.
+
+- Material is ordinary files in the project's folder `material`. The agent hears with the message what
+  each new file is for. An example picture may be looked at and never copied.
+- A brand is a short text that the agent keeps in `material/brand.md` and follows in every graphic.
+- A graphic follows one table through `material/data.json`, which an agent can write too. The table fills
+  the values that the graphic starts with. It is no live connection: that stays Studio's work.
+- Rows are matched by a column that tells them apart. A row that is gone or doubled changes nothing, and
+  a text that a person changed by hand stays through a refresh.
+- Templates, packs and earlier projects become graphics through the same bridge as `noacg scaffold`, so
+  they need the internet. An earlier project stays where it is, and Creator makes a new one from it.
+- Transcribe starts the computer's own dictation. The questions of "Ask me questions first" come as
+  ordinary messages until the window can show an agent's questions with buttons.
