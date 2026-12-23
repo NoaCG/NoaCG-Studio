@@ -271,6 +271,7 @@ export class AgentSession {
     } catch (error) {
       if (error instanceof acp.RequestError) {
         this.#set('ready');
+        error.sent = true;
         throw error;
       }
       if (!(error instanceof TookTooLong)) {

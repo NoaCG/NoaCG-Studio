@@ -20,6 +20,8 @@ export function folderName(name) {
 }
 
 export class Projects {
+  #line = Promise.resolve();
+
   /**
    * @param {object} places
    * @param {string} places.data Creator's own folder
@@ -73,10 +75,16 @@ export class Projects {
   }
 
   /** @param {{ name?: string, folder?: string, sessions?: Record<string, object>, agent?: string, style?: object }} change `sessions` holds each agent's conversation, to go on with it later */
-  async update(id, change) {
-    const about = { ...await this.#read(id), ...change };
-    await writeWhole(this.#about(id), JSON.stringify(about, null, 2));
-    return about;
+  update(id, change) {
+    // One after another: two at once would each write back what the other had not changed yet.
+    const work = async () => {
+      const about = { ...await this.#read(id), ...change };
+      await writeWhole(this.#about(id), JSON.stringify(about, null, 2));
+      return about;
+    };
+    const done = this.#line.then(work);
+    this.#line = done.catch(() => {});
+    return done;
   }
 
   /** @returns {Promise<{ project: object, history: History }>} */

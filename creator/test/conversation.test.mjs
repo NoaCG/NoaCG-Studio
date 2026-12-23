@@ -209,3 +209,37 @@ test('a question in plain words', () => {
   assert.deepEqual(ask('read', { kind: 'read', locations: [{ path: '/home/x/logo.png' }] })[0], 'Codex wants to read a file outside this project');
   assert.deepEqual(ask('edit', { kind: 'edit' })[0], 'Codex wants to change a file, and does not say which one');
 });
+
+test('leaving in the middle of a turn keeps what was changed and lets the project go', async () => {
+  const conversation = await talk();
+  const sent = conversation.send(agent, outside());
+  await until(() => conversation.waiting.length);
+  fs.writeFileSync(path.join(project, 'opening', 'index.html'), 'changed in the turn');
+  await conversation.close();
+  await sent;
+  assert.equal(conversation.state, 'idle');
+  assert.equal((await History.open(project, path.join(root, 'history'))).steps.at(-1).by, agent.id);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'conversation.json'), 'utf8')).some(({ type }) => type === 'done'));
+  assert.ok(sessions[agent.id].id);
+});
+
+test('an agent that is still starting is stopped, and does not stay behind', async () => {
+  let started; let closed = false;
+  const conversation = await talk('', { connect: () => new Promise((resolve) => { started = resolve; }) });
+  const sent = conversation.send(agent, MAKE);
+  await until(() => started);
+  await conversation.close();
+  await sent;
+  assert.equal(last(conversation, 'done').end, 'stopped');
+  started({ close: async () => { closed = true; } });
+  await until(() => closed);
+});
+
+test('an error in place of an answer still checks and shows what was changed', async () => {
+  const conversation = await talk('limit-reached');
+  await conversation.send(agent, MAKE);
+  assert.match(last(conversation, 'trouble').text, /limit/);
+  const done = last(conversation, 'done');
+  assert.deepEqual([done.end, done.changed, validated], ['failed', ['lower-third'], ['lower-third']]);
+  assert.ok(sessions[agent.id].id);
+});

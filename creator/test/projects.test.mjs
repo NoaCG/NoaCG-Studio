@@ -305,3 +305,11 @@ test('a folder that holds more than a project is refused', async () => {
 test('names for folders work on every system', () => {
   assert.deepEqual(['CON', 'aux.txt', '  ..', 'Näytös 5/12', 'a.', '???'].map(folderName), ['CON project', 'aux.txt project', 'Untitled', 'Näytös 5 12', 'a', 'Untitled']);
 });
+
+test('two changes to what a project remembers do not undo each other', async () => {
+  const projects = new Projects({ data: path.join(root, 'data'), documents: path.join(root, 'documents'), home: root });
+  const { id } = await projects.create('Evening news');
+  await Promise.all([projects.update(id, { agent: 'codex' }), projects.update(id, { style: { look: 'Bold' } })]);
+  const [about] = await projects.list();
+  assert.deepEqual([about.agent, about.style], ['codex', { look: 'Bold' }]);
+});

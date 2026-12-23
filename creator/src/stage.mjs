@@ -9,11 +9,12 @@ export class Stage {
   #turn = Promise.resolve();
 
   /**
-   * @param {{ project: string, embedIn: string, state: string, onChange: () => void }} options
-   *   `embedIn` is the window's origin, `state` a folder for the servers' own notes
+   * @param {{ project: string, embedIn: string, state: string, onChange: () => void, onLost?: () => void }} options
+   *   `embedIn` is the window's origin, `state` a folder for the servers' own notes,
+   *   `onLost` asks for another `follow`
    */
-  constructor({ project, embedIn, state, onChange }) {
-    Object.assign(this, { project, embedIn, state, onChange });
+  constructor({ project, embedIn, state, onChange, onLost = onChange }) {
+    Object.assign(this, { project, embedIn, state, onChange, onLost });
   }
 
   /** What the window draws. `stamp` and `panelStamp` change when a frame has to load again. */
@@ -26,7 +27,8 @@ export class Stage {
     this.#turn = this.#turn.then(async () => {
       let changed = false;
       for (const [name, one] of this.#shown) {
-        if (names.includes(name)) continue;
+        // A folder that was removed and made again is another one: the preview follows the old one.
+        if (names.includes(name) && same(one.folder, folderAt(path.join(this.project, name)))) continue;
         await this.#end(name, one);
         changed = true;
       }
@@ -47,12 +49,20 @@ export class Stage {
 
   async #begin(name) {
     const dir = path.join(this.project, name);
+    const folder = folderAt(dir);
     // Any free port: the window finds it, and nobody types this address.
     const preview = await startPreview({ dir, port: 0, idleMs: 2 ** 31 - 1, stateDir: this.state, embedIn: this.embedIn });
     const { hostname, port } = new URL(preview.contentUrl);
-    const one = { preview, stop: new AbortController(), about: { ...await this.#read(dir), origin: `http://${hostname}:${port}`, stamp: 0, panelStamp: 0 } };
+    const one = { preview, folder, stop: new AbortController(), about: { ...await this.#read(dir), origin: `http://${hostname}:${port}`, stamp: 0, panelStamp: 0 } };
     this.#shown.set(name, one);
     void this.#listen(name, one, dir);
+    // A preview can end by itself, when its folder went away.
+    void preview.closed.then(() => {
+      if (this.#shown.get(name) !== one) return;
+      this.#shown.delete(name);
+      one.stop.abort();
+      this.onLost();
+    });
   }
 
   async #read(dir) {
@@ -92,3 +102,6 @@ export class Stage {
     await preview.close();
   }
 }
+
+const folderAt = (dir) => fs.statSync(dir, { throwIfNoEntry: false, bigint: true });
+const same = (a, b) => Boolean(a && b) && a.ino === b.ino && a.dev === b.dev && a.birthtimeNs === b.birthtimeNs;

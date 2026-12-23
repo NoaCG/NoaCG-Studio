@@ -18,6 +18,7 @@ export class Workbench {
   #agent = null;
   #notice = null;
   #line = Promise.resolve();
+  #door = Promise.resolve();
   #check = null;
   #owed = new Set();
 
@@ -67,18 +68,30 @@ export class Workbench {
       const { problem, help, version } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
       return { id: agent.id, name: agent.name, version, problem, help };
     }));
-    this.#agent ??= this.#agents.find((agent) => !agent.problem)?.id ?? null;
+    this.#agent = this.#usable(this.#open?.project.agent) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null;
     this.onChange();
   }
+
+  #usable(id) { return this.#agents.find((agent) => agent.id === id && !agent.problem)?.id ?? null; }
 
   async create(name) { return this.open((await this.projects.create(name)).id); }
   async adopt(folder) { return this.open((await this.projects.adopt(folder)).id); }
 
-  async open(id) {
-    await this.close();
+  /** Projects are opened and closed one after another: two at once would write one undo history. */
+  #through(work) {
+    const done = this.#door.then(work);
+    this.#door = done.catch(() => {});
+    return done;
+  }
+
+  open(id) { return this.#through(() => (this.#open?.project.id === id ? null : this.#enter(id))); }
+  close() { return this.#through(() => this.#leave()); }
+
+  async #enter(id) {
+    await this.#leave();
     const { project, history } = await this.projects.open(id);
     const changed = () => { void this.#follow(); this.onChange(); };
-    const stage = this.stage({ project: project.folder, onChange: this.onChange });
+    const stage = this.stage({ project: project.folder, onChange: this.onChange, onLost: () => { void this.#follow(); this.onChange(); } });
     const talk = new Conversation({
       project: project.folder,
       history,
@@ -90,18 +103,20 @@ export class Workbench {
       onChange: changed,
     });
     this.#open = { project, history, stage, talk };
-    this.#agent = this.#agents.find((agent) => agent.id === project.agent && !agent.problem)?.id ?? this.#agent;
+    this.#agent = this.#usable(project.agent) ?? this.#agent;
     if (history.noticed) this.#say('Files of this project were changed outside Creator. Undo takes that back.');
     await this.#follow();
+    // Creator was closed before these were checked.
+    this.#owed = new Set((project.unchecked ?? []).filter((name) => this.graphics.some((one) => one.name === name)));
+    if (this.#owed.size) this.#planCheck();
     this.onChange();
   }
 
-  async close() {
+  async #leave() {
     const open = this.#open;
     if (!open) return;
     this.#stopCheck();
     await this.#line;
-    if (open.talk.state !== 'idle') await open.talk.stop();
     await open.talk.close();
     await open.stage.close();
     this.#open = null;
@@ -113,28 +128,43 @@ export class Workbench {
   async pickAgent(id) {
     if (!this.#agents.some((agent) => agent.id === id && !agent.problem)) return;
     this.#agent = id;
-    if (this.#open) await this.projects.update(this.#open.project.id, { agent: id });
+    if (this.#open) await this.#remember({ agent: id });
     this.onChange();
+  }
+
+  /** Keeps something with the open project. */
+  #remember(change) {
+    const { project } = this.#need();
+    Object.assign(project, change);
+    return this.projects.update(project.id, change);
   }
 
   /** @param {{ look?: string, motion?: string }} change kept with the project, for the messages after it */
   async setStyle(change) {
-    const { project } = this.#need();
-    project.style = styleFrom({ ...project.style, ...change });
-    await this.projects.update(project.id, { style: project.style });
+    await this.#remember({ style: styleFrom({ ...this.#need().project.style, ...change }) });
     this.onChange();
   }
 
   async send(text, selected = null) {
     const { talk } = this.#need();
     const agent = this.agents.find((one) => one.id === this.#agent);
-    if (!text.trim() || talk.state !== 'idle') return;
-    if (!agent) return this.#say('No agent can be used yet.');
+    if (!agent) throw new Error('No agent can be used yet.');
+    if (!text.trim() || talk.state !== 'idle') throw new Error('Wait until the agent is done.');
     this.#notice = null;
     this.#stopCheck();
     await this.#line;
-    await talk.send(agent, text.trim(), selected, this.#open.project.style);
+    // The project was left in the meantime.
+    if (this.#open?.talk !== talk) return;
+    if (this.#open.project.agent !== agent.id) await this.#remember({ agent: agent.id });
+    const { project } = this.#open;
+    const unchecked = [...this.#owed];
+    await talk.send(agent, text.trim(), { selected, style: project.style, unchecked });
+    if (this.#open?.talk !== talk) return;
+    const { checks = [] } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
+    for (const { graphic } of checks) this.#owed.delete(graphic);
+    await this.#remember({ unchecked: [...this.#owed] });
     await this.#follow();
+    if (this.#owed.size) this.#planCheck();
   }
 
   answer(id, answer) { this.#need().talk.answer(id, answer); }
@@ -148,7 +178,10 @@ export class Workbench {
     return this.#next(async ({ history }) => {
       const { moved, noticed, step } = await history[way]();
       if (noticed) this.#say(`Another program changed ${count(noticed)}. Nothing was undone. Press Undo again to take that change back.`);
-      if (moved) this.#owed.clear();
+      if (moved) {
+        this.#owed.clear();
+        await this.#remember({ unchecked: [] });
+      } else if (this.#owed.size) this.#planCheck();
       await this.#follow();
       // The check after this edit may not have run before it was undone.
       if (way === 'redo' && moved && step.by === 'person' && history.steps.at(-1).now) {
@@ -197,7 +230,10 @@ export class Workbench {
     return this.#next(async ({ history }) => {
       const folder = this.#folder(graphic);
       const { step } = await history.turn({ label, by: 'person' }, () => work(folder));
-      if (step) this.#owed.add(graphic);
+      if (step && !this.#owed.has(graphic)) {
+        this.#owed.add(graphic);
+        await this.#remember({ unchecked: [...this.#owed] });
+      }
       if (this.#owed.size) this.#planCheck();
     });
   }
@@ -222,6 +258,7 @@ export class Workbench {
         const { result } = await history.turn({ label: 'Check', by: 'person', amend: true }, () => this.validate(this.#folder(graphic), stop.signal));
         if (stop.signal.aborted) return;
         this.#owed.delete(graphic);
+        await this.#remember({ unchecked: [...this.#owed] });
         if (!result.ok) this.#say(`The check found something in ${graphic}. Ask the agent to look at it.`);
       }
     })));

@@ -83,7 +83,8 @@ function done(entry, open, last) {
   const { changed = [], untouched = [], gone = [], checks = [] } = entry;
   const bad = checks.filter((check) => !check.ok);
   const lines = [];
-  if (entry.end !== 'end_turn') lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
+  // What failed is told just above.
+  if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
   if (changed.length) lines.push(did(PEN, `Changed ${listOf(changed.map(titleOf))}.${untouched.length ? ` Untouched: ${listOf(untouched.map(titleOf))}.` : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${listOf(gone)}.`));
   if (changed.length && entry.looked === 'after') lines.push(did(EYE, 'Looked at the result'));
@@ -392,15 +393,17 @@ creator.onView((next) => {
 });
 new ResizeObserver(fit).observe(by('room'));
 
-const send = () => {
+const send = async () => {
   const text = by('message').value;
-  if (!text.trim() || view.state !== 'idle') return;
+  if (!text.trim() || view.state !== 'idle' || !view.agent) return;
   by('message').value = '';
   by('talk').scrollTop = by('talk').scrollHeight;
-  void act('send', text, selected && { graphic: selected.graphic, selector: selected.selector, text: selected.text });
+  const sent = await act('send', text, selected && { graphic: selected.graphic, selector: selected.selector, text: selected.text });
+  // It was refused before it was sent: the words are not lost.
+  if (sent !== true && !by('message').value) by('message').value = text;
 };
-by('write').addEventListener('submit', (event) => { event.preventDefault(); send(); });
-by('message').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
+by('write').addEventListener('submit', (event) => { event.preventDefault(); void send(); });
+by('message').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } });
 by('stop').addEventListener('click', () => act('stop'));
 by('agent').addEventListener('change', () => act('agent', by('agent').value));
 by('undo').addEventListener('click', () => act('undo'));

@@ -45,6 +45,12 @@ export function find(document, selector) {
   return found;
 }
 
+/** A file as text. One in an old encoding is refused: writing it back would spoil its other letters. */
+async function read(file) {
+  const bytes = await fs.readFile(file);
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { throw new Error('This graphic is saved in an old text format. Ask the agent to change it to UTF-8 first.'); }
+}
+
 const LIST = /(SPXGCTemplateDefinition\s*=\s*)(\{[\s\S]*?\})(\s*;?\s*<\/script>)/;
 
 const escaped = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -111,7 +117,7 @@ export const typefacesIn = (css) => [...new Set([...css.matchAll(/@font-face\s*\
 
 /** The value that each field of the graphic starts with, by the field's name. */
 export async function valuesOf(folder, entry) {
-  const html = await fs.readFile(path.join(folder, entry), 'utf8');
+  const html = await read(path.join(folder, entry));
   try {
     return Object.fromEntries(JSON.parse(LIST.exec(html)[2]).DataFields.map(({ field, value }) => [field, value]));
   } catch { return {}; }
@@ -119,14 +125,14 @@ export async function valuesOf(folder, entry) {
 
 /** Size and typeface of an element where they were set by hand. */
 export async function styleSet(folder, selector) {
-  const css = await fs.readFile(path.join(folder, STYLE), 'utf8').catch(() => '');
+  const css = await read(path.join(folder, STYLE)).catch(() => '');
   const size = /^calc\((\d+)px/.exec(styleOf(css, selector, 'font-size') ?? '')?.[1];
   const typeface = /^"([^"]+)"/.exec(styleOf(css, selector, 'font-family') ?? '')?.[1];
   return { ...(size && { size: Number(size) }), ...(typeface && { typeface }) };
 }
 
 export async function textOf(folder, entry, selector) {
-  const html = await fs.readFile(path.join(folder, entry), 'utf8');
+  const html = await read(path.join(folder, entry));
   const element = find(parse(html, { sourceCodeLocationInfo: true }), selector);
   const text = element?.childNodes.map((child) => child.value ?? '').join('').replace(/\s+/g, ' ').trim();
   return withText(html, selector, text ?? '') === null ? null : text;
@@ -134,21 +140,21 @@ export async function textOf(folder, entry, selector) {
 
 export async function setText(folder, entry, selector, text) {
   const file = path.join(folder, entry);
-  const next = withText(await fs.readFile(file, 'utf8'), selector, text);
+  const next = withText(await read(file), selector, text);
   if (next === null) throw new Error('This text is not in one place in the graphic. Ask the agent to change it.');
   await writeWhole(file, next);
 }
 
 const styled = async (folder, change) => {
   const file = path.join(folder, STYLE);
-  const css = await fs.readFile(file, 'utf8').catch(() => { throw new Error('This graphic has no stylesheet that Creator knows. Ask the agent to change it.'); });
+  const css = await read(file).catch((error) => { throw error.code === 'ENOENT' ? new Error('This graphic has no stylesheet that Creator knows. Ask the agent to change it.') : error; });
   await writeWhole(file, change(css));
 };
 
 /** @param {(family: string, folder: string) => Promise<void>} add brings a typeface with its licence into the graphic */
 export async function setTypeface(folder, selector, family, add) {
   if (!/^[\p{L}\p{N} -]+$/u.test(family)) throw new Error('This is not the name of a typeface');
-  const css = await fs.readFile(path.join(folder, STYLE), 'utf8').catch(() => '');
+  const css = await read(path.join(folder, STYLE)).catch(() => '');
   if (!typefacesIn(css).includes(family)) await add(family, folder);
   await styled(folder, (now) => withStyle(now, selector, 'font-family', `"${family}", Arial, sans-serif`));
 }

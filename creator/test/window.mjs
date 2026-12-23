@@ -102,9 +102,19 @@ try {
 
   // Another program puts a second graphic beside it. Nothing below may touch it.
   fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
-  const untouched = files(path.join(project, 'reporter'));
   await say('Hello');
   await window.waitForSelector('text=Changed outside Creator: Reporter');
+  // Removed and made again, as an agent does it with a command: the picture follows the new folder.
+  fs.rmSync(path.join(project, 'reporter'), { recursive: true });
+  fs.cpSync(reporter, path.join(project, 'reporter'), { recursive: true });
+  await until(async () => (await view()).state, 'idle');
+  await say('Hello again');
+  await window.waitForSelector('text=Hello again');
+  await until(async () => (await view()).state, 'idle');
+  const { stamp } = (await view()).graphics.find((one) => one.name === 'reporter');
+  fs.appendFileSync(path.join(project, 'reporter', 'css', 'template.css'), '\n');
+  await until(async () => (await view()).graphics.find((one) => one.name === 'reporter').stamp > stamp, true);
+  const untouched = files(path.join(project, 'reporter'));
   await window.click('#strip button:has-text("Strap")');
 
   await until(shown('#f0'), name);
