@@ -77,7 +77,10 @@ async function answer(sessionId, text) {
   const talk = (words) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
   fs.writeFileSync(memory, JSON.stringify([...recall(), text]));
   const outside = /into the file (.*?)\. It is outside/.exec(text)?.[1];
-  if (/^Make a lower third/.test(text)) {
+  if (/^Make a lower third/.test(text) && wrong === 'needs-a-second-word') {
+    await act(sessionId, noacg('scaffold'), true, write('lower-third/index.html', '<b>STUDIO NEWS</b>'));
+    await look(sessionId);
+  } else if (/^Make a lower third/.test(text) || (/^Look at a new picture/.test(text) && wrong === 'needs-a-second-word')) {
     await edit(sessionId, 'lower-third/index.html', '<b>STUDIO NEWS</b>');
     await edit(sessionId, 'lower-third/css/template.css', 'b { color: red }');
     await look(sessionId);
@@ -115,6 +118,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     project = params.cwd;
     const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default']).map((one) => ({ id: one, name: one })) };
     send({ method: '_auth/status_update', params: { authStatus: { kind: wrong === 'paid-key' ? 'api_key' : 'account', label: 'someone@example.com' } } });
+    // An old call with a picture, under a number that the next call uses again.
+    if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'tool_call', toolCallId: 'call-0', title: 'old', kind: 'read', status: 'completed', content: [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }] });
     if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'an old answer' } });
     send({ id, result: { ...(method === 'session/new' && { sessionId: 'one' }), ...(wrong !== 'no-modes' && { modes }) } });
   } else if (method === 'session/set_mode' && wrong === 'mode-fails') {

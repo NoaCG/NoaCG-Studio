@@ -135,7 +135,8 @@ export async function runTrial({ agent, file, folder, say = () => {}, person = a
       // The order of looking and changing, from the agent's tool results and the files themselves.
       // Only the agent's own changes count: a NoaCG command also rewrites sources. And only those
       // between two pictures of its own design: the first picture may still show a bare template.
-      const byNoacg = (call) => noacgCall(call) || call.kind === 'read' || /noacg/i.test(JSON.stringify([call.kind === 'execute' && call.title, call.rawInput?.command, call.rawInput?.cmd]));
+      // The name of this test's own folder in a command does not make it one of NoaCG.
+      const byNoacg = (call) => noacgCall(call) || call.kind === 'read' || /noacg(?! agent test)/i.test(JSON.stringify([call.kind === 'execute' && call.title, call.rawInput?.command, call.rawInput?.cmd]));
       let last = sources(snapshot(project));
       const log = [];
       onEvent = (event) => {

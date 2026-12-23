@@ -6,8 +6,9 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { snapshot } from '../src/files.mjs';
-import { pictureCalls } from '../src/pictures.mjs';
+import { pictureCalls, shape } from '../src/pictures.mjs';
 import { clean, writeReceipt } from '../src/receipt.mjs';
+import { AgentSession } from '../src/session.mjs';
 import { runTrial } from '../src/trial.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-trial-'));
@@ -82,6 +83,31 @@ test('the receipt tells how an unknown picture result looked, without what was i
   assert.equal(lines[0].count, 2);
   assert.deepEqual(lines[0].form, { rawInput: { Path: 'string' }, content: [{ type: 'content', content: { type: 'text', text: 'string' } }], rawOutput: { '(name)': 'number' } });
   assert.ok(!/maria|secret|private/.test(JSON.stringify(lines)));
+  const words = shape({ type: '/home/maria/secret.png', status: 'maria.smith', kind: 'sk-ant-abc123', mime_type: 'image/jpeg' });
+  assert.deepEqual(words, { type: 'string', status: 'string', kind: 'string', mime_type: 'image/jpeg' });
+  // A read that names no file is written down too, and whether it spoke of an image or an error.
+  const [line] = pictureCalls([{ call: { kind: 'read', status: 'completed', rawInput: {}, content: [{ type: 'content', content: { type: 'text', text: 'Cannot show image/jpeg' } }] } }]);
+  assert.deepEqual([line.picture, line.mentionsImage, line.mentionsError], [false, true, true]);
+});
+
+test('an agent that only used the NoaCG tool is asked to improve one thing', async () => {
+  const { result, failed } = await trial('needs-a-second-word');
+  assert.deepEqual(failed, [], JSON.stringify(result.steps[1], null, 1));
+});
+
+test('an old picture that is told again after a restart does not count for a new call', async () => {
+  const folder = path.join(root, 'replay');
+  fs.mkdirSync(folder);
+  const calls = [];
+  const session = await AgentSession.start({
+    agent, project: folder, resume: 'one', mcpServers: [], signIns: ['account'], answer: async () => 'refuse',
+    start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+    env: { ...process.env, STAND_IN: 'more-than-label', STAND_IN_MEMORY: path.join(root, 'replay.json') },
+    onEvent: (event) => { if (event.type === 'tool') calls.push(event.call); },
+  });
+  await session.prompt('Change the label', 2500);
+  await session.close();
+  assert.deepEqual(calls.map((call) => [call.toolCallId, Boolean(call.picture)]), [['call-0', false], ['call-1', false]]);
 });
 
 test('a question after the end of a turn does not stop the test', async () => {

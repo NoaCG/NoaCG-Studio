@@ -160,13 +160,18 @@ export class AgentSession {
     return Object.assign(this.#calls.get(told.toolCallId), Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)));
   }
 
+  /** An old message that is told again, or one of another conversation. */
+  #notNow(sessionId) {
+    return this.#replaying || Boolean(this.sessionId && sessionId !== this.sessionId);
+  }
+
   /** Hears what the agent told about its tool calls before the ACP library does. The library leaves
    *  out, without a word, every part of a result that is not in its own list, such as a picture that
    *  is named but not included. `raw` keeps it as it came. */
   #listenFirst({ readable, writable }) {
     const hear = ({ method, params }) => {
       const told = params?.update;
-      if (method !== 'session/update' || !told?.toolCallId) return;
+      if (method !== 'session/update' || !told?.toolCallId || this.#notNow(params.sessionId)) return;
       const call = this.#know({ toolCallId: told.toolCallId });
       call.raw = { ...call.raw, ...Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)) };
       // After every report: a picture can come after the one that says "completed".
@@ -176,7 +181,7 @@ export class AgentSession {
   }
 
   #update({ sessionId, update }) {
-    if (this.#replaying || (this.sessionId && sessionId !== this.sessionId)) return;
+    if (this.#notNow(sessionId)) return;
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
       this.text += update.content.text;
       this.onEvent({ type: 'text' });

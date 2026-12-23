@@ -39,11 +39,11 @@ export function insideProject(project, file) {
 /** The arguments of a NoaCG tool call, or null when the call is something else. */
 export function noacgCall(call) {
   const raw = call.rawInput ?? {};
+  // Antigravity has one tool for every server's tools, reported as a command.
+  if (call.name === 'call_mcp_tool') return raw.ServerName === 'noacg' && raw.ToolName === 'noacg' ? raw.Arguments ?? {} : null;
   // Codex names the server and the tool. Claude Code names the tool in its own field, with the
   // plugin before it when the person has NoaCG's own plugin.
   if (raw.server !== undefined) return raw.server === 'noacg' && raw.tool === 'noacg' ? raw.arguments ?? {} : null;
-  // Antigravity has one tool for every server's tools, reported as a command.
-  if (call.name === 'call_mcp_tool') return raw.ServerName === 'noacg' && raw.ToolName === 'noacg' ? raw.Arguments ?? {} : null;
   const claude = call._meta?.claudeCode?.toolName;
   if (claude !== undefined) return /^mcp__(plugin_noacg(-mcp)?_)?noacg__noacg$/.test(claude) ? raw : null;
   const named = [call.name, call.title].some((name) => /^(mcp[_:]*)?noacg\W*_*\W*noacg\b/i.test(name ?? ''));

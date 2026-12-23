@@ -169,9 +169,10 @@ Each phase adds here what the next one must allow for.
 ### Phase 1, the agent test (2026-12-23)
 
 **AC-1 holds**, on the evidence in [the receipt](evidence/ac-1-real-agents.md): Claude Code and Codex 9
-of 9, Antigravity 8 of 9 as recorded and 9 of 9 after a reading of its saved conversation. The fault
-was in the test's own count. The repaired count is proven without an agent. Its first real run is
-still to come, with the first use of Antigravity in phase 3 at the latest.
+of 9, Antigravity 8 of 9 as recorded and 9 of 9 after a reading of its saved conversation. The owner
+took the reading as the result and asked to go on. The fault was in the test's own count. The repaired
+count is proven without an agent. Its first real run is still to come, with the first use of
+Antigravity in phase 3 at the latest.
 
 For phase 3:
 
@@ -179,8 +180,9 @@ For phase 3:
   interface and know nothing about the test.
 - **Each agent reports a NoaCG call in its own form.** Codex names server and tool, Claude Code has
   its own field, Antigravity sends a command `call_mcp_tool`. One function knows them, `noacgCall`.
-- **Antigravity does not get pictures in a tool's result.** They become files beside the project, and
-  its model opens each one. Reading them did not lead to a question in the real run.
+- **Antigravity does not get pictures in a tool's result.** They become files outside that result,
+  and its model has to open each one. After the label change it did not, and still said that it had
+  looked. Opening them did not lead to a question in the real run.
 - **The ACP library drops what it does not know** from a message, without an error. Read `call.raw`
   for anything that a person or a check relies on.
 - Both adapters start in a mode that approves by itself. The session sets the asking mode first.

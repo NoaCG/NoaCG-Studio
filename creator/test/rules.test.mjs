@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, startable } from '../src/agents.mjs';
 import { onlyLabel } from '../src/files.mjs';
-import { corrections, gotPicture } from '../src/pictures.mjs';
+import { corrections, gotPicture, madeAt, openedPicture } from '../src/pictures.mjs';
 import { decide, insideProject } from '../src/policy.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
@@ -63,6 +63,7 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     antigravity({ command: 'docs' }, 'other'),
     antigravity({ command: 'docs' }, 'noacg', 'other'),
     antigravity(undefined),
+    { ...antigravity({ command: 'docs' }, 'other'), rawInput: { ServerName: 'other', ToolName: 'x', server: 'noacg', tool: 'noacg', arguments: { command: 'docs' } } },
     { rawInput: { server: 'other', tool: 'noacg', arguments: { command: 'docs' } } },
     { _meta: { claudeCode: { toolName: 'mcp__other__noacg' } }, title: 'noacg: noacg', rawInput: { command: 'docs' } },
   ];
@@ -136,8 +137,6 @@ test('only a picture that reached the agent counts', () => {
     { ...codex({ command: 'validate' }), status: 'failed', rawOutput: { result: { content: [{ type: 'text', text: 'x' }, image] } } },
     { ...claude({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: image }] },
     { kind: 'read', status: 'completed', rawInput: { file_path: 'a.png' }, _meta: { claudeCode: { toolResponse: { type: 'image', file: { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } } } } } },
-    // Codex's own tool for looking at a picture names it only.
-    { kind: 'read', status: 'completed', rawInput: { path: '/x/a.png' }, content: [{ type: 'content', content: { type: 'resource_link', name: '/x/a.png', uri: '/x/a.png' } }] },
     read({ rawOutput: { media: { mime_type: 'image/jpeg', uri: 'file:///media_0.jpg' } } }),
     read({ content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg (MediaResolution=high)' } }] }),
   ];
@@ -146,16 +145,23 @@ test('only a picture that reached the agent counts', () => {
     { ...antigravity({ command: 'screenshot' }), status: 'completed' },
     { ...antigravity({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: marker }], rawOutput: { mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' } },
     { ...codex({ command: 'screenshot' }), status: 'completed', content: [{ type: 'content', content: { type: 'resource_link', uri: 'a.png', mimeType: 'image/png' } }] },
+    { ...antigravity({ command: 'screenshot' }), status: 'completed', rawOutput: { content: [marker, image] } },
+    // Codex reports its own tool for looking at a picture when it starts, and never how it ended.
+    { kind: 'read', name: 'view_image', status: 'completed', rawInput: { path: '/x/a.png' }, content: [{ type: 'content', content: { type: 'resource_link', name: '/x/a.png', uri: '/x/a.png' } }] },
+    read({ status: 'failed', rawOutput: image }),
     read({ status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/jpeg' } }] }),
     read({ status: 'in_progress', rawOutput: { mime_type: 'image/jpeg', uri: 'x' } }),
     read({}),
     read({ content: [{ type: 'content', content: { type: 'text', text: 'Cannot show image/jpeg' } }] }),
     // A list of a folder with pictures in it.
     { kind: 'read', status: 'completed', rawInput: { Path: '/x' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
+    { kind: 'read', status: 'completed', rawInput: { Path: '/x/*.jpg' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
+    { kind: 'read', status: 'completed', rawInput: { Path: '/x', Pattern: '*.jpg' }, rawOutput: [{ mime_type: 'image/jpeg', uri: 'file:///x/media_0.jpg' }] },
     { kind: 'read', status: 'completed', rawInput: { Path: 'a.md' }, rawOutput: { text: 'image/png' } },
   ];
   for (const call of got) assert.equal(gotPicture(call), true, JSON.stringify(call));
   for (const call of not) assert.equal(gotPicture(call), false, JSON.stringify(call));
+  assert.equal(openedPicture(read({ rawInput: { toolSummary: 'Look at onair.png', AbsolutePath: 'C:/m/media_0.jpg' } })), 'C:/m/media_0.jpg');
 });
 
 test('a correction is a change between two pictures of the agent\'s own design', () => {
@@ -168,6 +174,12 @@ test('a correction is a change between two pictures of the agent\'s own design',
   assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b')]), []);
   // Opened after the change, made before it.
   assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4, 2)]), []);
+  // Opened from a file that is gone, so nobody can tell what it showed.
+  assert.deepEqual(corrections([did(1, 'a'), saw(2), did(3, 'b'), saw(4, null)]), []);
+  assert.equal(madeAt({ kind: 'read', rawInput: { Path: 'gone.png' } }, project, 5), null);
+  assert.equal(madeAt({ kind: 'execute' }, project, 5), 5);
+  // Only the NoaCG tool did something.
+  assert.deepEqual(corrections([did(1), saw(2)]), []);
   assert.deepEqual(corrections([]), []);
 });
 
