@@ -2100,7 +2100,7 @@ export default function ProductionAudienceWorkspace({
       const roundId = top ? top.roundId : asked?.id;
       const answer = answerId ? approvedAnswers(fresh, roundId).find((a) => a.id === answerId && a.broadcastBody.trim()) ?? null : null;
       if (answerId ? !answer : !isQa || fresh.length > 0) {
-        setNote(answerId ? `That ${isQa ? 'question' : 'answer'} is not approved now, so nothing was written.` : 'A question was approved meanwhile, so nothing was written. Press again.');
+        setNote(answerId || !isQa ? `That ${isQa ? 'question' : 'answer'} is not approved now, so nothing was written.` : 'A question was approved meanwhile, so nothing was written. Press again.');
         return;
       }
       let chosen = on.graphicId ?? null;
