@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         load: ['--sources 25 --rows 0', '--sources 25 --rows 5000', '--sources 1 --rows 5000']
-        poll: [100, 50]
+        poll: [100]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
