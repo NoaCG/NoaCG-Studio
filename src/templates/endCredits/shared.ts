@@ -230,10 +230,11 @@ function creditsCapsRole(line) {
   return line.length <= ROLE_LABEL_MAX && line !== line.toLowerCase() && line === line.toUpperCase();
 }
 
-// A schedule's leading time - "13:00", "9:30", "13.00" - ended by a space, a separator or the
-// line. In item mode (parseCreditItems) it is the role whole, so "13:00 Lunch" reads as a slot
-// rather than splitting at the time's own colon. Credit lists never ask it.
-var CREDITS_ITEM_TIME = /^\\d{1,2}[:.]\\d{2}(?=[\\s|]|$)/;
+// A schedule's leading time - "13:00", "9:30", "13.00", or on the 12-hour clock "8:14 PM",
+// "8:14 p.m." - ended by a space, a separator or the line. In item mode (parseCreditItems) it is
+// the role whole, so "13:00 Lunch" reads as a slot rather than splitting at the time's own colon.
+// Credit lists never ask it.
+var CREDITS_ITEM_TIME = /^(?:(?:0?[1-9]|1[0-2])[:.]\\d{2}[^\\S\\t]?(?:[AP]M|[ap]m|[AaPp]\\.[^\\S\\t]?[Mm]\\.?)|\\d{1,2}[:.]\\d{2})(?=[\\s|]|$)/;
 
 function parseCredits(text, escape) {
   return readCredits(text, escape, false);

@@ -332,8 +332,14 @@ test('removeStaleGenerated never follows a manifest to a path outside the folder
     JSON.stringify({ v_noacg: { format: 'noacg-graphic', source: { html: '../keep.html' } } }),
   );
 
+  // On Windows `..\\` is the same way out; elsewhere it is an odd file name, left alone too.
+  await fs.writeFile(
+    path.join(dir, 'pkg', 'windows.ograf.json'),
+    JSON.stringify({ v_noacg: { format: 'noacg-graphic', source: { html: '..\\keep.html' } } }),
+  );
+
   const removed = await removeStaleGenerated(path.join(dir, 'pkg'), []);
-  assert.deepEqual(removed.map((r) => r.file), ['stale.ograf.json'], 'the manifest itself goes');
+  assert.deepEqual(removed.map((r) => r.file).sort(), ['stale.ograf.json', 'windows.ograf.json'], 'only the manifests go');
   assert.equal(await fs.readFile(victim, 'utf8'), 'not yours', 'a path with a separator is never followed');
 });
 

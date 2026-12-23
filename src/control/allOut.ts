@@ -24,6 +24,10 @@ export function allOutTargets(input: {
   return targets.filter((graphic) => !input.keep?.has(graphic));
 }
 
+/** The button's words on hover: with scene graphics in the production, what the press leaves on. */
+export const allOutTitle = (keeps: boolean): string =>
+  keeps ? 'Take everything off except the scenes’ graphics. Each of those has its own Out.' : 'Play every live layer off and clear the frame';
+
 /** How long All out reads Clearing… waiting for the heads to say each graphic is off, before it
  *  names the ones that are not (AC-13). */
 export const ALL_OUT_CONFIRM_MS = 5_000;

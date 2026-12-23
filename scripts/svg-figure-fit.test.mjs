@@ -15,6 +15,10 @@
 //
 // And a centred line of WORDS keeps the half-type margin it had, which is the control.
 //
+// Then two scores drawn close together in the middle of ONE board (#778), where each had only the
+// digit it was drawn with: the thing on its other side was read as its bound, or it stood in the
+// half of the board that made it grow towards the other score. It grows to the side with room.
+//
 //   node --test scripts/svg-figure-fit.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,6 +61,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1000, height: 300 } });
 await page.setContent(PAGE);
 await page.addScriptTag({ content: FIT });
+await page.evaluate((source) => { window.FIT_SOURCE = source; }, FIT);
 test.after(() => browser.close());
 
 /** Each value written into a line and fitted: its painted size, whether it is reported, and
@@ -94,6 +99,107 @@ test('words: a centred line of words keeps half its type as margin on each side'
   const got = await page.evaluate(STEP, { id: 'f3', values: [] });
   assert.equal(got.panel, 'words');
   assert.ok(Math.abs(got.room - (300 - 40)) < 0.5, `room is the plate less half the type each side (${got.room})`);
+});
+
+// Two scores 24 units apart, each beside its team, and what the file says about their anchors.
+const BOARDS = {
+  'drawn from the left': ['x="450"', 'x="526"', ''],
+  'the first stating its right edge': ['x="474" text-anchor="end"', 'x="526"', ''],
+  'a stylesheet naming the default': ['class="s" x="450"', 'class="s" x="526"', '<style>.s{text-anchor:start}</style>'],
+};
+for (const [how, [one, two, css]] of Object.entries(BOARDS)) {
+  test(`two scores side by side on one board, ${how}: 10 keeps its size, and neither moves nor meets the other`, async () => {
+    const got = await page.evaluate(({ one, two, css, prefix }) => {
+      const frame = document.createElement('iframe');
+      document.body.appendChild(frame);
+      frame.style.cssText = 'width:1000px;height:300px';
+      frame.contentDocument.write(`<body style="margin:0"><div class="${prefix}-art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="1000" height="300" font-family="monospace">${css}
+        <rect x="100" y="80" width="800" height="80" fill="#fc0"/>
+        <text id="f0" x="120" y="134" font-size="40">HOME</text><text id="f1" ${one} y="134" font-size="40">2</text>
+        <text id="f2" ${two} y="134" font-size="40">1</text><text id="f3" x="880" y="134" text-anchor="end" font-size="40">AWAY</text></svg></div>`);
+      frame.contentDocument.close();
+      const w = frame.contentWindow;
+      const script = frame.contentDocument.createElement('script');
+      script.textContent = window.FIT_SOURCE;
+      const el = (id) => frame.contentDocument.getElementById(id);
+      const at = (id) => { const r = el(id).getBoundingClientRect(); return { left: r.left, right: r.right, size: parseFloat(w.getComputedStyle(el(id)).fontSize), over: !!w.svgFitOver?.[id] }; };
+      const drawn = [at('f1'), at('f2')];
+      frame.contentDocument.body.appendChild(script);
+      w.svgRestAndMeasure();
+      w.fitSvgText();
+      const rest = [at('f1'), at('f2')];
+      for (const [id, v] of [['f1', '12'], ['f2', '10'], ['f0', 'HOME TEAM LONG'], ['f3', 'AWAY TEAM LONG']]) el(id).textContent = v;
+      w.fitSvgText();
+      const long = ['f0', 'f1', 'f2', 'f3'].map(at);
+      w.svgRestAndMeasure();
+      w.fitSvgText();
+      const again = ['f0', 'f1', 'f2', 'f3'].map(at);
+      frame.remove();
+      return { drawn, rest, long, again };
+    }, { one, two, css, prefix: TOKENS.PREFIX });
+    got.rest.forEach((r, i) => assert.ok(Math.abs(r.left - got.drawn[i].left) < 0.5, `score ${i + 1} stands where it was drawn (${r.left} against ${got.drawn[i].left})`));
+    for (const r of [got.long[1], got.long[2]]) {
+      assert.equal(r.size, 40, 'two digits paint at the drawn size');
+      assert.equal(r.over, false);
+    }
+    for (let i = 1; i < 4; i++) assert.ok(got.long[i].left > got.long[i - 1].right, `line ${i} stays clear of the one before it`);
+    assert.deepEqual(got.again, got.long, 'and a second pass answers the same');
+  });
+}
+
+test('an anchor the author names on such a score leaves it where it was drawn, whichever of the two it is', async () => {
+  const lefts = await page.evaluate(() => {
+    const svg = document.querySelector('svg');
+    svg.insertAdjacentHTML('beforeend', '<rect x="100" y="200" width="800" height="80" fill="#fc0"/><text id="f8" x="450" y="254" font-size="40">2</text><text id="f9" x="526" y="254" font-size="40">1</text>');
+    return [undefined, 'start', 'end', 'middle'].map((h) => {
+      window.NOACG_LAYOUT = { version: 1, rules: [], lines: h ? [{ el: 'f8', h, v: 'middle' }] : [] };
+      window.svgFitAlign = {};
+      const el = document.getElementById('f8');
+      el.setAttribute('x', '450');
+      el.removeAttribute('text-anchor');
+      el.style.textAnchor = '';
+      window.svgRestAndMeasure();
+      window.fitSvgText();
+      return el.getBoundingClientRect().left;
+    });
+  });
+  const centred = lefts.pop();
+  for (const left of lefts) assert.ok(Math.abs(left - lefts[0]) < 0.5, lefts.join(' '));
+  assert.ok(centred > lefts[0] + 20, 'and the middle of the board, where the author asks for it');
+});
+
+test('a right-aligned column of figures keeps its right edge and is not turned, though the columns stand close', async () => {
+  const got = await page.evaluate(() => {
+    window.NOACG_LAYOUT = undefined;
+    const svg = document.querySelector('svg');
+    svg.insertAdjacentHTML('beforeend', '<g font-family="monospace"><text id="f10" x="560" y="54" font-size="30">9</text><text id="f11" x="640" y="54" font-size="30">3</text><text id="f12" x="720" y="54" font-size="30">2</text></g>');
+    window.svgRestAndMeasure();
+    window.fitSvgText();
+    const at = () => ['f10', 'f11', 'f12'].map((id) => document.getElementById(id).getBoundingClientRect().right);
+    const drawn = at();
+    for (const id of ['f10', 'f11', 'f12']) document.getElementById(id).textContent = '10';
+    window.fitSvgText();
+    return { drawn, ten: at() };
+  });
+  got.ten.forEach((right, i) => assert.ok(Math.abs(right - got.drawn[i]) < 0.5, `column ${i + 1} ends at ${right}, drawn ${got.drawn[i]}`));
+});
+
+test('words no score can hold end at the edge of the picture, and the next score stands where it was drawn', async () => {
+  const got = await page.evaluate(() => {
+    window.NOACG_LAYOUT = undefined;
+    const svg = document.querySelector('svg');
+    svg.insertAdjacentHTML('beforeend', '<rect x="600" y="0" width="400" height="60" fill="#fc0"/><rect x="820" y="5" width="50" height="50"/><text id="f6" x="890" y="44" font-size="40">2</text>');
+    const el = document.getElementById('f6');
+    window.svgRestAndMeasure();
+    const at = (v) => { el.textContent = v; window.fitSvgText(); return el.getBoundingClientRect(); };
+    const drawn = at('2').left;
+    const right = at('Postponed-until-the-second-of-February').right;
+    window.svgRestAndMeasure();
+    return { h: window.svgFitAlign.f6.h, away: window.svgFitAlign.f6.away, drawn, right, back: at('3').left };
+  });
+  assert.equal(got.away && got.h, 'start', 'the score was turned to fill rightwards');
+  assert.ok(got.right <= 1000.5, `the words end on the picture (${got.right.toFixed(1)})`);
+  assert.ok(Math.abs(got.back - got.drawn) < 0.5, 'and leave nothing moved');
 });
 
 test('the mapping step and the runtime spell "a figure" the same way', () => {

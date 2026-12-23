@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import SyncStatus from '../SyncStatus';
 import { routeHash, type ProductionSub } from '../../app/router';
 import { useDeferredEdits } from './useDeferredEdits';
+import { sceneGraphicNames } from '../../model/obsScenes';
+import { allOutTitle } from '../../control/allOut';
 import type { Show, ShowCue } from '../../model/shows';
 import type { ControlFollowStatus } from '../../control/hostedControl';
 import {
@@ -360,7 +362,7 @@ export default function ProductionShell({
           className="pd-allout"
           disabled={!(allOutEnabled ?? liveLayers.length > 0)}
           onClick={onAllOut}
-          title="Play every live layer off and clear the frame"
+          title={allOutTitle(sceneGraphicNames(show).size > 0)}
           data-testid="verb-out-all"
           data-clearing={allOutClearing ? 'true' : undefined}
         >

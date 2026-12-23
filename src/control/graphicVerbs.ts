@@ -55,10 +55,10 @@ import type { ServerVerb, ServerVerbOutcome } from './serverPlayout';
 import type { SelectionTake, SendFailure } from './selectionAir';
 import type { PlayoutSession } from './playoutSession';
 import type { BoundPress } from './productionDataSession';
-import type { AppliedAppearance, PlaceHint } from './cueAdjust';
 import type { createSendDebts } from './failedSends';
 import { ALL_OUT_CONFIRM_MS, allOutTargets } from './allOut.ts';
 import { createAirCorrections } from './airCorrections.ts';
+import { askedPlace, effectiveAdjust, IDENTITY, styleKey, type AppliedAppearance, type PlaceHint } from './cueAdjust.ts';
 import { createLivePress } from './livePress.ts';
 import { moveLiveCue } from './airState.ts';
 import { mintOid, oidOf } from './commandRoads.ts';
@@ -73,7 +73,7 @@ import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
 import { behindMark, readVoteMark, type VoteMark } from './voteMark.ts';
 import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
-import { typedReadOnly, typedSendRefusal, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
+import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import type { PressDone } from './panelActions';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { crossSceneLayerMates, crossSceneRefusal } from './sceneLayers.ts';
@@ -369,7 +369,12 @@ export interface GraphicVerbs {
    *  graphic off (`placeTaken`'s `latest`), for a Take sent outside these verbs (./cueArmEngine.ts). */
   lookStands: (graphic: string) => () => boolean;
   /** This page's cues moved: a correction whose save arrived is no longer held (./airCorrections.ts). */
-  cuesRead: () => void;
+  cuesRead: (cues: readonly ShowCue[]) => void;
+  /** This page changed its record other than by typing in the draft (place and size, a typed form,
+   *  Undo): what changed is its own, and never held as another page has it on air. */
+  cuesEdited: (before: EditedRundown, after: EditedRundown) => void;
+  /** This page changed the production look, which every cue's style follows. */
+  looksEdited: (cues: readonly ShowCue[]) => void;
   /** The graphics whose marker a press of this page moved and whose answer is not back yet: the
    *  marker says nothing yet about what airs there. */
   markersOut: () => string[];
@@ -392,6 +397,55 @@ const figuresOf = (msg: { t: string }): Record<string, string> | undefined => {
   const m = msg as { t: string; data?: Record<string, string>; payload?: Record<string, string> };
   return m.t === 'update' ? m.data : m.t === 'event' ? m.payload : undefined;
 };
+
+/** THE PARTS OF A CUE A CORRECTION IS HELD BY (./airCorrections.ts, #3998), beside its own fields:
+ *  each typed OGraf value, under its schema, its place and size as one, and its style. */
+const PLACE = '#place';
+const STYLE = '#style';
+const looksParts = (a: AppliedAppearance | undefined): Record<string, string> => ({ [PLACE]: askedPlace(a), [STYLE]: styleKey(a) });
+const typedKey = (schema: string, field: string) => `#typed ${schema} ${field}`;
+/** The typed field a part names, or null for another part. */
+const typedFieldOf = (key: string) => (key.startsWith('#typed ') ? key.slice(key.indexOf(' ', 7) + 1) : null);
+const typedParts = (typed: TypedValues | null): Record<string, string> =>
+  typed ? Object.fromEntries(Object.entries(typed.values).map(([field, value]) => [typedKey(typed.schema, field), canonicalJson(value)])) : {};
+/** What a typed part reads as in an envelope that leaves its field out: no value's own text. */
+const ABSENT = '';
+const typedPart = (typed: TypedValues | null, key: string): string | undefined =>
+  typedParts(typed)[key] ?? (typed && key.startsWith(typedKey(typed.schema, '')) ? ABSENT : undefined);
+/** What one command puts on air of its cue, by part. Typed data names its schema even with no value
+ *  left in it, so what it clears is known (`partsOn`). */
+const partsOf = (msg: { t: string }): Record<string, string> => {
+  const m = msg as { t: string; typed?: unknown; appearance?: AppliedAppearance };
+  const update = m.t === 'update';
+  const typed = update && m.typed ? typedValuesOf(m.typed) : null;
+  return { ...figuresOf(msg), ...(typed ? { [typedKey(typed.schema, '')]: ABSENT, ...typedParts(typed) } : {}), ...(update && m.appearance ? looksParts(m.appearance) : {}) };
+};
+
+/** The records `cuesEdited` compares: a cue's or a graphic's adjustments, a cue's values and typed data. */
+export interface EditedRundown {
+  cues: readonly Pick<ShowCue, 'id' | 'sourceId' | 'values' | 'adjust' | 'typed'>[];
+  graphics: readonly { id: string; adjust?: unknown }[];
+}
+/** The parts of each cue that differ between two records. */
+function editedParts(before: EditedRundown, after: EditedRundown): { id: string; keys: string[] }[] {
+  const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+  const was = new Map(before.cues.map((cue) => [cue.id, cue]));
+  const adjusted = new Map(before.graphics.map((g) => [g.id, g.adjust]));
+  const now = new Map(after.graphics.map((g) => [g.id, g.adjust]));
+  return after.cues.flatMap((cue) => {
+    const old = was.get(cue.id);
+    if (!old) return [];
+    const parts = { ...cue.values, ...typedParts(typedValuesOf(cue.typed)) };
+    const oldParts: Record<string, string> = { ...old.values, ...typedParts(typedValuesOf(old.typed)) };
+    const keys = [...new Set([...Object.keys(parts), ...Object.keys(oldParts)])].filter((key) => parts[key] !== oldParts[key]);
+    // What the cue itself comes to: a graphic's default it does not follow changes nothing on it.
+    const had = effectiveAdjust(adjusted.get(cue.sourceId ?? ''), old.adjust);
+    const has = effectiveAdjust(now.get(cue.sourceId ?? ''), cue.adjust);
+    if (!same([had.place, had.x, had.y, had.scale, had.anchor], [has.place, has.x, has.y, has.scale, has.anchor])) keys.push(PLACE);
+    if (!same([had.vars, had.font, had.keepStyle], [has.vars, has.font, has.keepStyle])) keys.push(STYLE);
+    return keys.length > 0 ? [{ id: cue.id, keys }] : [];
+  });
+}
 
 /** What a press a later press of this page already replaced came to (#2655 R7): for a list of what
  *  each graphic came to and a press's mark, never the note line. */
@@ -448,11 +502,19 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   // ANOTHER PAGE'S CORRECTION, HEARD ON AIR BEFORE ITS SAVE (#3990): what an Update keeps of it.
   const corrections = createAirCorrections({
     liveCue: (graphic) => session.air.get().liveCue[graphic],
-    aired: (graphic) => session.air.get().aired[graphic],
-    values: (cueId) => {
+    aired: (graphic, key) => {
+      const air = session.air.get();
+      if (key === PLACE || key === STYLE) return looksParts(air.looks?.[graphic])[key];
+      return typedFieldOf(key) === null ? air.aired[graphic]?.[key] : typedPart(air.typedAired?.[graphic] ?? null, key);
+    },
+    shown: (cueId, key) => {
       const p = page();
       const cue = p.cueById?.(cueId);
-      return cue && p.cueView(cue).values;
+      if (!cue) return undefined;
+      if (typedFieldOf(key) !== null) return typedPart(typedValuesOf(cue.typed), key);
+      if (key !== PLACE && key !== STYLE) return p.cueView(cue).values[key];
+      const graphic = p.graphicOf(cue);
+      return graphic && p.takeAppearanceOf ? looksParts(p.takeAppearanceOf(cue, graphic).appearance)[key] : undefined;
     },
     saved: (cueId) => page().savedValues?.(cueId),
     now: io.now,
@@ -463,7 +525,67 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const p = page();
     const cue = p.cueById?.(cueId);
     const others = new Set([...Object.keys(p.boundFields(graphic)), ...(cue ? p.candidateFields(cue) : []), ...p.airedCandidateFields(graphic)]);
-    return Object.fromEntries(Object.entries(figures).filter(([key]) => !others.has(key)));
+    return Object.fromEntries(Object.entries(figures).filter(([key]) => !others.has(typedFieldOf(key) ?? key)));
+  };
+  /** WHAT A PRESS KEEPS OF ANOTHER PAGE'S CORRECTION of a cue: its own fields, its typed values, and
+   *  the look on air. Read from memory, so a Re-take waits for nothing (#3998). `note` says what was
+   *  kept, or what was replaced since its save never came. */
+  const keptOf = (graphic: string, cue: ShowCue) => {
+    const held = corrections.held(graphic, cue.id);
+    const parts = Object.entries(cuesOwn(graphic, cue.id, held.kept));
+    const typed = parts.filter(([key]) => typedFieldOf(key) !== null);
+    const values = Object.fromEntries(parts.filter(([key]) => key !== PLACE && key !== STYLE && typedFieldOf(key) === null));
+    const airs = session.air.get().looks?.[graphic] ?? IDENTITY;
+    const looked = PLACE in held.kept || STYLE in held.kept;
+    return {
+      values,
+      /** This page's envelope, with the kept values over its own. */
+      typed: (send: TypedSend): TypedSend => {
+        if (send.status !== 'ok' || typed.length === 0) return send;
+        const over = { ...send.typed.values };
+        for (const [key, text] of typed) {
+          const field = typedFieldOf(key)!;
+          if (key !== typedKey(send.typed.schema, field)) continue;
+          if (text === ABSENT) delete over[field];
+          else put(over, field, JSON.parse(text));
+        }
+        return { ...send, typed: { ...send.typed, values: over } };
+      },
+      /** The look a press sends with these values: a corrected one as it is on air, else this
+       *  page's. A preset is placed against a text's own box: with the text on air as it is, the
+       *  look on air has that place, and with another, `place` asks an output to work it out (only
+       *  a Take can). Null: this page's stands, and its own hint. */
+      look: (own: AppliedAppearance | undefined, sends: { data: Record<string, string>; typed?: TypedValues }): { appearance: AppliedAppearance; place?: PlaceHint } | null => {
+        if (parts.length === 0 || (!own && !looked)) return null;
+        const air = session.air.get();
+        const now = air.aired[graphic] ?? {};
+        const asAired = sends.typed
+          ? canonicalJson(sends.typed.values) === canonicalJson(air.typedAired?.[graphic]?.values ?? null)
+          : Object.keys(sends.data).every((key) => sends.data[key] === now[key]);
+        const { vars, fonts } = (STYLE in held.kept ? airs : own) ?? IDENTITY;
+        const style = { ...(vars ? { vars } : {}), ...(fonts ? { fonts } : {}) };
+        // Nothing the box is measured with changes, so the place on air is exact.
+        const boxAsAired = asAired && styleKey({ v: 1, ...style }) === styleKey(airs);
+        const placed = PLACE in held.kept || (boxAsAired && askedPlace(airs) === askedPlace(own)) ? airs : own;
+        const { frame, from } = placed ?? IDENTITY;
+        const { design: _design, ...hint } = from ?? {};
+        return {
+          appearance: { v: 1, ...(frame ? { frame } : {}), ...style, ...(from ? { from } : {}) },
+          ...(from && !(boxAsAired && placed === airs) ? { place: hint as PlaceHint } : {}),
+        };
+      },
+      note: (native: boolean): string | null =>
+        (native ? Object.keys(values).length : typed.length) > 0 || looked ? correctionKeptNote(graphic) : held.lapsed ? correctionReplacedNote(graphic) : null,
+    };
+  };
+  /** A figure another page moved by itself (a ± press): an update with only part of the cue's own
+   *  values, none of them a vote's, which a board press sends as that page holds them, and no look
+   *  or typed data. */
+  const movedAlone = (graphic: string, cueId: string, msg: { t: string }, figures: Record<string, string>) => {
+    const cue = page().cueById?.(cueId);
+    const keys = Object.keys(figures);
+    if (msg.t !== 'update' || !cue || keys.some((key) => key.startsWith('#') || page().voteFigures?.(graphic).includes(key))) return false;
+    return Object.keys(cuesOwn(graphic, cueId, page().cueView(cue).values)).some((key) => !keys.includes(key));
   };
   // `behind` marks this page's own Takes, Updates and Outs of a graphic as still out, all of which
   // the next live press there waits for too (`afterPress`): a press never overlaps one unless its own
@@ -536,6 +658,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   });
   /** Per marker id, what a Take that got no answer does when its row is heard (`heard`). */
   const lateTakes = new Map<string, () => void>();
+  /** The parts one update sets of a cue, with the typed fields it leaves out that the cue or air
+   *  has: a value cleared on purpose is a change too. */
+  const partsOn = (graphic: string, cueId: string, parts: Record<string, string>): Record<string, string> => {
+    const schemas = new Set(Object.keys(parts).filter((key) => typedFieldOf(key) !== null).map((key) => key.slice(0, key.indexOf(' ', 7) + 1)));
+    if (schemas.size === 0) return parts;
+    const known = { ...typedParts(typedValuesOf(page().cueById?.(cueId)?.typed)), ...typedParts(session.air.get().typedAired?.[graphic] ?? null) };
+    return { ...Object.fromEntries(Object.keys(known).filter((key) => schemas.has(key.slice(0, key.indexOf(' ', 7) + 1))).map((key) => [key, ABSENT])), ...parts };
+  };
+  /** Per graphic, what another page's last update sent, until its Take's own marker follows. */
+  const lastUpdates = new Map<string, Record<string, string>>();
   const heard = <T extends { graphic: string; msg: { t: string } }>(items: readonly T[], applied?: (msg: unknown) => boolean): T[] => {
     // Before any of them: the page applies them all after this returns; what they take past is
     // the rule's (livePress.ts `hear`), and what they leave on air's record is booked as accounted
@@ -549,13 +681,20 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (mark) heardVote(graphic, mark);
     }
     for (const { graphic, msg } of others) {
-      const figures = figuresOf(msg);
-      if (!figures || (msg as { vote?: unknown }).vote !== undefined) continue;
-      // Not a correction of the cue on air when the same commands put another cue on the layer.
-      const on = session.air.get().liveCue[graphic];
-      const cueRow = others.find((item) => item.graphic === graphic && item.msg.t === 'cue');
-      if (!on || (cueRow && (cueRow.msg as { cue?: unknown }).cue !== on)) continue;
-      corrections.heard(graphic, cuesOwn(graphic, on, figures));
+      const airing = session.air.get().liveCue[graphic];
+      if (msg.t === 'cue') {
+        // The log hands a Take over row by row: what its update sent belongs to the cue named now.
+        const { cue } = msg as { cue?: string | null };
+        const parts = lastUpdates.get(graphic);
+        lastUpdates.delete(graphic);
+        if (cue && cue !== airing && parts) corrections.heard(graphic, cue, cuesOwn(graphic, cue, partsOn(graphic, cue, parts)));
+        continue;
+      }
+      const parts = partsOf(msg);
+      if (Object.keys(parts).length === 0 || (msg as { vote?: unknown }).vote !== undefined) continue;
+      if (msg.t === 'update') lastUpdates.set(graphic, parts);
+      const named = others.find((item) => item.graphic === graphic && item.msg.t === 'cue')?.msg as { cue?: string | null } | undefined;
+      if (airing && (!named || named.cue === airing)) corrections.heard(graphic, airing, cuesOwn(graphic, airing, partsOn(graphic, airing, parts)), movedAlone(graphic, airing, msg, parts));
     }
     // A Take that got no answer and is heard now committed after all: its live candidate is the
     // one on air, so the layer follows it again (#1714).
@@ -632,19 +771,20 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       [...new Set(batch.map((item) => item.graphic))].flatMap((graphic) => {
         const items = batch.filter((item) => item.graphic === graphic);
         const figures: Record<string, string> = Object.assign({}, ...items.map((item) => figuresOf(item.msg) ?? {}), moved ?? {});
-        if (Object.keys(figures).length === 0) return [];
+        const parts: Record<string, string> = Object.assign({}, ...items.map((item) => partsOf(item.msg)), moved ?? {});
+        if (Object.keys(parts).length === 0) return [];
         const marker = items.find((item) => item.msg.t === 'cue')?.msg as { cue?: string | null } | undefined;
         const cueId = marker ? marker.cue : session.air.get().liveCue[graphic];
         const vote = items.some((item) => (item.msg as { vote?: unknown }).vote !== undefined);
-        const unsent = cueId && !vote ? corrections.sent(graphic, cueId, figures, moved) : () => {};
-        return [{ graphic, batch: index, unsent, entry: rule.book(graphic, stamp, figures) }];
+        const unsent = cueId && !vote ? corrections.sent(graphic, cueId, partsOn(graphic, cueId, parts), moved) : () => {};
+        return [{ graphic, batch: index, unsent, entry: Object.keys(figures).length > 0 ? rule.book(graphic, stamp, figures) : null }];
       }),
     );
     /** Settle them with what the send came to: `reached` says whether a batch's commands for a
      *  graphic reached the output (each batch lands or fails on its own). */
     const settle = (reached: (graphic: string, batch: number) => boolean) => {
       for (const { graphic, batch, entry, unsent } of entries) {
-        rule.settle(graphic, entry, reached(graphic, batch));
+        if (entry) rule.settle(graphic, entry, reached(graphic, batch));
         if (!reached(graphic, batch)) unsent();
       }
       // An Out that reached the output took the graphic off: nothing pressed before it is a base.
@@ -887,19 +1027,22 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // values. A page without `takeAppearanceOf` answers through `appearanceOf`.
     const fromMemory = p.takeAppearanceOf?.(cue, graphic);
     const pending = fromMemory ? fromMemory.appearance : p.appearanceOf?.(cue, graphic);
-    const appearance = pending instanceof Promise ? await pending : pending;
+    let appearance = pending instanceof Promise ? await pending : pending;
     let place = fromMemory?.place;
     // A live candidate resolves whole from one revision, or the cue is not taken: an unknown B
     // never airs B's prepared values, or A's (E7.1).
     const selection = p.selectionFor(cue, graphic);
     if (selection.status === 'refused') return { ok: false, note: `${cue.label}: ${selection.reason}` };
     // Typed data is validated whole before anything is dispatched (E1.2a): refused, nothing goes.
-    const typed = typedOf(p, cue, graphic);
+    const kept = keptOf(graphic, cue);
+    const typed = kept.typed(typedOf(p, cue, graphic));
     if (typed.status === 'refused') return { ok: false, note: `${cue.label}: ${typed.reason}` };
     // Bound fields come from the LIVE tree, not from what this cue stored when it was prepared
     // (plan §2.7): otherwise taking an old cue would re-air a stale score. A typed cue's data is its
     // envelope's, bound values included, and its native `data` is empty.
-    const { data: values, typed: envelope } = sendData(p, cue, graphic, selection, typed);
+    const { data: values, typed: envelope } = sendData(p, cue, graphic, selection, typed, kept.values);
+    const look = kept.look(appearance, { data: values, ...envelope });
+    if (look) ({ appearance, place } = look);
     // Captured at the press, so a correction for the cue this replaces cannot follow it on air.
     // What else is up on its layer goes off with it, by its own Out, as on a playout server: the
     // log, every output and this page's marker all see it. In the Take's own batch when they fit in
@@ -949,6 +1092,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (place && appearance && reachedOutput(sent, graphic)) p.placeTaken?.(cue, graphic, appearance, values, place, latest);
     p.clearMisses([cue.id]);
     const named = namedOnce(label, cue.label);
+    const said = kept.note(typed.status !== 'ok');
+    if (said) s.note(said);
     const off = s.published ? s.offOutputs?.(graphic) : null;
     if (off) s.note(`${cue.label} is not on the outputs yet. ${off}`);
     if (p.answersOnOutput?.(graphic)) return { ok: true, unconfirmed: true, note: `${named} sent to the outputs` };
@@ -1030,8 +1175,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     });
   };
   /**
-   * AN UPDATE KEEPS ANOTHER PAGE'S CORRECTION (#3990): of a cue's own text, not of typed OGraf data,
-   * place or size (#3998). It waits for a save another page announced as a live press does
+   * AN UPDATE KEEPS ANOTHER PAGE'S CORRECTION (#3990), as a Re-take and a Snap do (`keptOf`): of a
+   * cue's text, its typed OGraf values, its place, size and style. It waits for a save another page announced as a live press does
    * (`sharedSave`), and for a correction heard on air whose save has not arrived it sends what is on
    * air (./airCorrections.ts), saying so. Both are bounded: a save that never arrives holds an Update
    * for two seconds at most, and this page's text for fifteen, after which it goes and the note says
@@ -1046,7 +1191,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return;
     }
     const pending = p.appearanceOf?.(editingCue, graphic);
-    const appearance = pending instanceof Promise ? await pending : pending;
+    const own = pending instanceof Promise ? await pending : pending;
     // An explicit Update may move the aired cue to the selection it now has, only once that whole
     // replacement resolves; refused, the layer keeps what it airs and follows (E7.1).
     const selection = p.selectionFor(editingCue, graphic);
@@ -1054,27 +1199,27 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       s.note(`${editingCue.label}: ${selection.reason}`);
       return;
     }
-    const typed = typedOf(p, editingCue, graphic);
+    const kept = keptOf(graphic, editingCue);
+    const typed = kept.typed(typedOf(p, editingCue, graphic));
     if (typed.status === 'refused') {
       s.note(`${editingCue.label}: ${typed.reason}`);
       return;
     }
     // Same overlay as Take: ✎ Update must not push a bound field back to its prepared value.
-    const held = corrections.held(graphic, editingCue.id);
-    const kept = typed.status === 'ok' ? {} : cuesOwn(graphic, editingCue.id, held.kept);
-    const { data, typed: envelope } = sendData(p, editingCue, graphic, selection, typed, kept);
+    const { data, typed: envelope } = sendData(p, editingCue, graphic, selection, typed, kept.values);
+    const appearance = kept.look(own, { data, ...envelope })?.appearance ?? own;
+    const said = kept.note(typed.status !== 'ok');
     const captured = p.selectionAired(graphic, editingCue.id, selection);
     const sent = await sendWith(s, [[{ graphic, msg: { t: 'update', data, ...(appearance ? { appearance } : {}), ...envelope } }]], 'Update');
     if (!sent.ok) s.note(sent.note);
-    else if (Object.keys(kept).length > 0) s.note(correctionKeptNote(graphic));
-    else if (held.lapsed) s.note(correctionReplacedNote(graphic));
+    else if (said) s.note(said);
     if (sent.ok && reachedOutput(sent, graphic)) captured.landed();
     else captured.undo(sent.ok ? undefined : sent);
   };
 
   /** What a Take or an Update puts in its update: the cue's values with the live tree and its
    *  live candidate over them, or for a typed cue its envelope beside empty native data. `kept`:
-   *  the fields an Update leaves as another page corrected them, over the cue's own only. */
+   *  the fields left as another page corrected them (`keptOf`), over the cue's own only. */
   const sendData = (p: GraphicPage, cue: ShowCue, graphic: string, selection: SelectionTake, typed: TypedSend, kept: Record<string, string> = {}): { data: Record<string, string>; typed: { typed?: TypedValues; follow?: TypedFollowMark } } =>
     typed.status === 'ok'
       ? { data: {}, typed: { typed: typed.typed, ...(typed.follow ? { follow: typed.follow } : {}) } }
@@ -1373,17 +1518,18 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** The data that belongs to AIR: the cue live on the selected layer, draft included. Events and
    *  snaps act on the live graphic, so their values come from ITS cue, read when they send. A live
    *  candidate's fields are what its aired instance shows; with no instance here they are left out,
-   *  so the layer keeps what it shows rather than the cue's prepared text (E7.1). */
-  const airValues = (p: GraphicPage, sel: VerbSelection): Record<string, string> => {
+   *  so the layer keeps what it shows rather than the cue's prepared text (E7.1). `kept`: the fields
+   *  another page just corrected, as they are on air (`keptOf`). */
+  const airValues = (p: GraphicPage, sel: VerbSelection, kept: Record<string, string> = {}): Record<string, string> => {
     if (!sel.airCue) return {};
-    const values = p.cueView(sel.airCue).values;
+    const values = { ...p.cueView(sel.airCue).values, ...kept };
     // The cue's own candidate fields, and every field the layer protects: a candidate's Take may
     // have reached the output while the marker still names this cue (E7.1).
     const fields = [...new Set([...p.candidateFields(sel.airCue), ...(sel.selectedGraphic ? p.airedCandidateFields(sel.selectedGraphic) : [])])];
     if (fields.length === 0) return values;
-    const kept = Object.fromEntries(Object.entries(values).filter(([key]) => !fields.includes(key)));
+    const own = Object.fromEntries(Object.entries(values).filter(([key]) => !fields.includes(key)));
     const aired = sel.selectedGraphic ? p.airedCandidate(sel.selectedGraphic, sel.airCue.id) : null;
-    return aired ? { ...kept, ...aired } : kept;
+    return aired ? { ...own, ...aired } : own;
   };
 
   /**
@@ -1418,7 +1564,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const before = candidate();
     if (before) return refused(before);
     if (!still()) return refused(changedNote(graphic));
-    const values = airValues(p, sel);
+    const values = airValues(p, sel, sel.airCue ? keptOf(graphic, sel.airCue).values : {});
     // A press that would move a SHARED value waits for the tree, and the EVENT waits with it.
     if (movedList.some((key) => bound[key]) && !p.boundReady()) return refused('The production data is not read yet.');
     // A field the press MOVES counts from what AIR shows; a field it only READS is the cue's own
@@ -1546,15 +1692,18 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     await afterPress(graphic, async () => {
       await p.flush();
       if (!still()) return;
-      await runWith(s,
+      const kept = sel.airCue ? keptOf(graphic, sel.airCue) : null;
+      const sent = await runWith(s,
         [
           [
             { graphic, msg: { t: 'snap' as const, snap: assignments } },
-            { graphic, msg: { t: 'update' as const, data: airValues(p, sel) } },
+            { graphic, msg: { t: 'update' as const, data: airValues(p, sel, kept?.values) } },
           ],
         ],
         'Snap',
       );
+      const said = sent && kept?.note(true);
+      if (said) s.note(said);
     });
   };
 
@@ -1599,5 +1748,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return result;
   };
 
-  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out, cuesRead: corrections.read };
+  const cuesEdited: GraphicVerbs['cuesEdited'] = (before, after) => {
+    for (const { id, keys } of editedParts(before, after)) corrections.edited(id, keys);
+  };
+  const looksEdited: GraphicVerbs['looksEdited'] = (cues) => {
+    for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
+  };
+
+  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out, cuesRead: corrections.read, cuesEdited, looksEdited };
 }

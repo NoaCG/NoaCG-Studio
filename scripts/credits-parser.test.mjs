@@ -210,6 +210,18 @@ test("a schedule's leading time is the time whole, typed with or without a separ
     slot('13.00', 'Panel: Kim, Jo'),
     { type: 'group', role: '14:00', names: [] },
   ]]);
+  // On the 12-hour clock its AM or PM belongs to the time, however it is written (#4008).
+  for (const time of ['8:14 PM', '8:14PM', '08.14 am', '12:00 p.m.', '8:14 p.m', '8:14 a. m.', '8:14\u202fPM', '8:14\u00a0PM']) {
+    for (const mark of [' | ', '|', '\t', ' ']) assert.deepEqual(parseCreditItems(`${time}${mark}Lunch`), [[slot(time, 'Lunch')]], time + mark);
+    assert.deepEqual(parseCreditItems(time), [[{ type: 'group', role: time, names: [] }]]);
+  }
+  // Words that only start like it stay in the item, and a 24-hour time takes none.
+  assert.deepEqual(parseCreditItems('8:14 AMA awards\n9:00 Am Rhein\n8:14\tPM briefing\n13:00 PM briefing'), [[
+    slot('8:14', 'AMA awards'),
+    slot('9:00', 'Am Rhein'),
+    slot('8:14', 'PM briefing'),
+    slot('13:00', 'PM briefing'),
+  ]]);
   // A further separator inside the item is kept, a tab pasted out of a table reading as a pipe.
   assert.deepEqual(parseCreditItems('13:00 | Lunch | foyer\n14:00\tPanel\tRoom 2\n15:00 Talk | Hall\n16:00|Close'), [[
     slot('13:00', 'Lunch | foyer'),

@@ -12,6 +12,23 @@ internal names.
 
 ## Unreleased
 
+- You can now press every action of a graphic in one go and see what each one does. `noacg screenshot
+  <dir> --event goalA --event final --screenshots <dir>` starts from one Take, takes a picture after
+  every press and puts them side by side in `presses.jpg`. The text says what each press changed,
+  points out one the graphic refused, and names the actions you did not press. Over MCP it
+  is `events` with `screenshots`. `noacg validate --screenshots` now also names the buttons its
+  pictures do not show, such as a goal that only adds a point; before, nothing said so.
+
+- `noacg mcp --root <dir>` holds the MCP server to one folder. An MCP server runs outside the
+  protection your agent has around its own commands, so until now it could read and write packages
+  anywhere your account can. With `--root`, a path that leaves the folder is refused, also through a
+  link, and a relative path starts there. `noacg mcp --no-save` starts the server without `save`, and
+  `pack` then only writes its file, so nothing reaches your NoaCG until you send it. Without these
+  options the server works as before, except that it now refuses a flag it does not know.
+
+- Over MCP, a `scaffold` value that begins with `--` is now used as written. Before, a name such as
+  `--Late` was lost, or read as an option of the command.
+
 - `noacg types <id> --sheet designs.jpg` draws every catalog design of a type side by side, on air
   with its sample text and its id under it, close enough to read, so you or your agent can pick a design by its look
   instead of scaffolding them one by one. The MCP tool returns the same picture for `types` with a

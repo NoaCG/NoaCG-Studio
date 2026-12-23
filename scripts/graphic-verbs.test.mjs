@@ -4510,10 +4510,16 @@ function correctedRig(extra = {}) {
   const hear = (items) => {
     r.verbs.heard(items);
     for (const { graphic, msg } of items) {
-      if (msg.t === 'update') r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { ...parts.air.aired, [graphic]: { ...parts.air.aired[graphic], ...msg.data } } } }));
+      if (msg.t === 'cue') r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { ...parts.air.liveCue, [graphic]: msg.cue } } }));
+      if (msg.t === 'update') r.session.apply((parts) => ({ ...parts, air: {
+        ...parts.air,
+        aired: { ...parts.air.aired, [graphic]: { ...parts.air.aired[graphic], ...msg.data } },
+        ...(msg.appearance ? { looks: { ...parts.air.looks, [graphic]: msg.appearance } } : {}),
+        ...(msg.typed ? { typedAired: { ...parts.air.typedAired, [graphic]: msg.typed } } : {}),
+      } }));
     }
   };
-  return { ...r, hear, update: () => r.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Strap', editingIsLive: true })) };
+  return { ...r, cue, hear, update: () => r.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Strap', editingIsLive: true })) };
 }
 const figuresSent = (r) => r.sends.map((s) => s.batches[0][0].msg.data);
 
@@ -4526,7 +4532,7 @@ test('an Update pressed after another page corrected the cue on air, before its 
   assert.deepEqual(figuresSent(r), [{ f0: 'Corrected', f1: 'Guest' }], 'this page\'s own edit goes with it');
   r.sends[0].answer.resolve({ ...noneLeft });
   await updating;
-  assert.deepEqual(r.notes, ['Strap: another page just corrected this text, so Update kept the correction. To change it, type in the field.']);
+  assert.deepEqual(r.notes, ['Strap: another page just corrected this cue, so the correction was kept. To change it, edit the cue here.']);
 });
 
 test('what an Update keeps is a correction of the cue on air: not a Take of another cue, a vote\'s counts, or a bound field (#3990)', async () => {
@@ -4593,7 +4599,164 @@ test('an Update after a correction whose save never came sends this page\'s text
   assert.deepEqual(figuresSent(r), [{ f0: 'Older', f1: 'Host' }]);
   r.sends[0].answer.resolve({ ...noneLeft });
   await updating;
-  assert.deepEqual(r.notes, ["Strap: another page's correction was never saved to this page, so Update sent the text shown here."]);
+  assert.deepEqual(r.notes, ["Strap: another page's correction was never saved to this page, so what is shown here was sent."]);
+});
+
+const KEPT_NOTE = 'Strap: another page just corrected this cue, so the correction was kept. To change it, edit the cue here.';
+/** A press answered by the server: the update it sent. */
+async function pressSent(r, press) {
+  const going = press();
+  await settle();
+  const send = r.sends.at(-1);
+  send.answer.resolve({ ...noneLeft });
+  await going;
+  return send.batches.flat().map((item) => item.msg).find((msg) => msg.t === 'update');
+}
+
+test('a Re-take right after another page\'s correction sends the corrected text at once and says so; without one it sends this page\'s (#3998)', async () => {
+  const r = correctedRig();
+  r.page.shared = () => new Promise(() => {});
+  assert.deepEqual((await pressSent(r, () => r.verbs.take(r.cue))).data, { f0: 'Older', f1: 'Host' });
+  assert.deepEqual(r.notes.filter((n) => n === KEPT_NOTE), []);
+  r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' } } }]);
+  assert.deepEqual((await pressSent(r, () => r.verbs.take(r.cue))).data, { f0: 'Corrected', f1: 'Host' });
+  assert.ok(r.notes.includes(KEPT_NOTE));
+});
+
+test('a Snap and a live button read the corrected text; a vote\'s own figures go as this page holds them (#3998)', async () => {
+  const view = (r) => sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue: r.cue });
+  const correct = (r) => r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' } } }]);
+  const snap = correctedRig();
+  correct(snap);
+  assert.deepEqual((await pressSent(snap, () => snap.verbs.snap(view(snap), null))).data, { f0: 'Corrected', f1: 'Host' });
+  assert.deepEqual(snap.notes, [KEPT_NOTE]);
+
+  const button = correctedRig({ voteFigures: { Strap: ['f1'] } });
+  button.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: '3' } } }]);
+  const pressing = button.verbs.event(view(button), { event: 'reveal', payload: ['f0'] });
+  await settle();
+  const sent = button.sends[0].batches.flat().map((item) => item.msg);
+  assert.deepEqual(sent.find((msg) => msg.t === 'event').payload, { f0: 'Corrected' });
+  assert.deepEqual(sent.find((msg) => msg.t === 'update').data, { f1: 'Host' }, 'the final count this page holds');
+  button.sends[0].answer.resolve({ ...noneLeft });
+  await pressing;
+});
+
+test('a place, size or style another page just corrected stays on air, until it is changed here (#3998)', async () => {
+  const theirs = { v: 1, frame: { dx: 0, dy: -20, s: 1, ox: 100, oy: 50 } };
+  const mine = { v: 1, frame: { dx: 30, dy: 0, s: 1, ox: 0, oy: 0 } };
+  const looked = () => {
+    const r = correctedRig();
+    r.look = { v: 1 };
+    r.page.takeAppearanceOf = () => ({ appearance: r.look });
+    r.page.appearanceOf = () => r.look;
+    r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Older', f1: 'Host' }, appearance: theirs } }]);
+    return r;
+  };
+  for (const press of [(r) => r.update(), (r) => r.verbs.take(r.cue)]) {
+    const r = looked();
+    assert.deepEqual((await pressSent(r, () => press(r))).appearance, theirs);
+    assert.ok(r.notes.includes(KEPT_NOTE));
+  }
+  const edited = looked();
+  edited.look = mine;
+  const cue = (adjust) => ({ cues: [{ ...edited.cue, adjust }], graphics: [] });
+  edited.verbs.cuesEdited(cue(undefined), cue({ v: 1, x: 30 }));
+  assert.deepEqual((await pressSent(edited, () => edited.verbs.take(edited.cue))).appearance, mine);
+  // A style changed here leaves the place another page corrected, and a graphic's default its own cues do not follow.
+  const styled = looked();
+  styled.look = { v: 1, vars: { accent: '#f00' } };
+  styled.verbs.looksEdited([styled.cue]);
+  assert.deepEqual((await pressSent(styled, () => styled.update())).appearance, { ...theirs, vars: { accent: '#f00' } });
+  const exception = looked();
+  const record = (x) => ({ cues: [{ ...exception.cue, adjust: { v: 1, x: 5 } }], graphics: [{ id: 'g-Strap', adjust: { v: 1, x } }] });
+  exception.verbs.cuesEdited(record(1), record(2));
+  assert.deepEqual((await pressSent(exception, () => exception.update())).appearance, theirs);
+});
+
+test('a preset placed against text this page does not hold yet goes as it is on air (#3998)', async () => {
+  const from = { place: 'top', x: 0, y: 0, scale: 1, anchor: null, frame: { width: 1920, height: 1080 }, stage: { width: 1920, height: 1080 } };
+  const at = (dx, extra = {}) => ({ v: 1, frame: { dx, dy: 0, s: 1, ox: 0, oy: 0 }, from: { ...from, ...extra } });
+  const r = correctedRig();
+  r.page.takeAppearanceOf = () => ({ appearance: at(5) });
+  r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'A much longer name', f1: 'Host' }, appearance: at(-40, { design: 'd1' }) } }]);
+  const sent = await pressSent(r, () => r.verbs.take(r.cue));
+  assert.equal(sent.data.f0, 'A much longer name');
+  assert.equal(sent.appearance.frame.dx, -40);
+  assert.equal(sent.place, undefined, 'the place on air is of this very text: no output holds the Take to measure it');
+
+  // A text of this page's own beside the corrected one: the place on air is not of these values.
+  const wider = correctedRig();
+  wider.page.takeAppearanceOf = () => ({ appearance: at(5) });
+  wider.page.appearanceOf = () => at(9);
+  wider.draft.c1 = { f1: 'A much longer title' };
+  wider.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' }, appearance: at(-40) } }]);
+  const taken = await pressSent(wider, () => wider.verbs.take(wider.cue));
+  assert.equal(taken.appearance.frame.dx, 5);
+  assert.deepEqual(taken.place, from);
+  // Another preset picked here, for the corrected text: never as measured for the older one.
+  const moved = correctedRig();
+  moved.page.takeAppearanceOf = () => ({ appearance: at(5, { place: 'bottom' }) });
+  moved.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'A much longer name', f1: 'Host' }, appearance: at(-40) } }]);
+  moved.verbs.cuesEdited({ cues: [moved.cue], graphics: [] }, { cues: [{ ...moved.cue, adjust: { v: 1, place: 'bc' } }], graphics: [] });
+  assert.deepEqual((await pressSent(moved, () => moved.verbs.take(moved.cue))).place, { ...from, place: 'bottom' });
+  const updated = correctedRig();
+  updated.page.takeAppearanceOf = () => ({ appearance: at(5) });
+  updated.page.appearanceOf = () => at(9);
+  updated.draft.c1 = { f1: 'A much longer title' };
+  updated.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' }, appearance: at(-40) } }]);
+  assert.equal((await pressSent(updated, () => updated.update())).appearance.frame.dx, 9, 'as this page measured it');
+});
+
+test('a typed OGraf value another page just corrected stays on air, beside this page\'s own other values (#3998)', async () => {
+  const typed = (values, schema = 's1') => ({ v: 1, kind: 'values', standard: OGRAF_STANDARD.commit, schema, values });
+  const typedRig = () => {
+    const own = typed({ name: 'Anna', score: 2 });
+    const r = correctedRig({ typedSends: { c1: { status: 'ok', typed: own } } });
+    r.cue.typed = own;
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, typedAired: { Strap: own } } }));
+    return r;
+  };
+  for (const press of [(r) => r.update(), (r) => r.verbs.take(r.cue)]) {
+    const r = typedRig();
+    r.hear([{ graphic: 'Strap', msg: { t: 'update', data: {}, typed: typed({ name: 'Anna', score: 7 }) } }]);
+    assert.deepEqual((await pressSent(r, () => press(r))).typed.values, { name: 'Anna', score: 7 });
+    assert.ok(r.notes.includes(KEPT_NOTE));
+  }
+  const cleared = typedRig();
+  cleared.hear([{ graphic: 'Strap', msg: { t: 'update', data: {}, typed: typed({ name: 'Bea', note: 'new' }) } }]);
+  assert.deepEqual((await pressSent(cleared, () => cleared.verbs.take(cleared.cue))).typed.values, { name: 'Bea', note: 'new' }, 'one cleared and one added');
+  const emptied = typedRig();
+  emptied.hear([{ graphic: 'Strap', msg: { t: 'update', data: {}, typed: typed({}) } }]);
+  assert.deepEqual((await pressSent(emptied, () => emptied.verbs.take(emptied.cue))).typed.values, {}, 'every value cleared');
+  const other = typedRig();
+  other.hear([{ graphic: 'Strap', msg: { t: 'update', data: {}, typed: typed({ name: 'Anna', score: 7 }, 's2') } }]);
+  assert.deepEqual((await pressSent(other, () => other.update())).typed.values, { name: 'Anna', score: 2 }, 'another schema\'s value is not this cue\'s');
+});
+
+test('another page\'s fresh Take of a corrected cue is kept, and so is a correction through an Out and a Take here (#3998)', async () => {
+  const fresh = correctedRig({ liveCue: {}, aired: {} });
+  fresh.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' } } }, { graphic: 'Strap', msg: { t: 'play' } }, { graphic: 'Strap', msg: { t: 'cue', cue: 'c1' } }]);
+  assert.equal((await pressSent(fresh, () => fresh.update())).data.f0, 'Corrected');
+  const byRow = correctedRig({ liveCue: {}, aired: {} });
+  for (const msg of [{ t: 'update', data: { f0: 'Corrected', f1: 'Host' } }, { t: 'play' }, { t: 'cue', cue: 'c1' }]) byRow.hear([{ graphic: 'Strap', msg }]);
+  assert.equal((await pressSent(byRow, () => byRow.update())).data.f0, 'Corrected', 'as the log hands it over');
+  const off = correctedRig();
+  off.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Corrected', f1: 'Host' } } }]);
+  const out = off.verbs.takeOff('Strap');
+  await settle();
+  off.sends.at(-1).answer.resolve({ ...noneLeft });
+  await out;
+  assert.equal((await pressSent(off, () => off.verbs.take(off.cue))).data.f0, 'Corrected');
+});
+
+test('a figure another page moved by itself is kept, back to an earlier one too (#3998)', async () => {
+  const r = correctedRig();
+  r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: '1' } } }]);
+  r.draft.c1 = { f0: '1' };
+  r.verbs.cuesRead([r.cue]);
+  r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f0: 'Older' } } }]);
+  assert.equal((await pressSent(r, () => r.verbs.take(r.cue))).data.f0, 'Older');
 });
 
 test('an Update waits for a save another page announced, and goes without it, saying so, when the wait gives up (#3990)', async () => {

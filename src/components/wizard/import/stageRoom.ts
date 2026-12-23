@@ -40,6 +40,9 @@ export interface RoomAlign {
   anchor: number | null;
   /** Set from the left but standing near the middle, so its left gap is no margin (`align.open`). */
   open: boolean;
+  /** The line is a figure, and one turned round to grow away from what stands beside it. */
+  figure: boolean;
+  away: boolean;
   /** The room the box gives a middle or end line (`align.width`), 0 where it gives none. */
   width: number;
   /** The middle a centred block is put back on. */
@@ -48,6 +51,12 @@ export interface RoomAlign {
   loose: boolean;
   /** How far a line the author sent to its box's top or bottom stands from where it was drawn. */
   stand: number;
+}
+
+/** A figure turned to grow the other way, and the margin it keeps there (`svgFigureTurn`). */
+export interface FigureTurn {
+  h: 'start' | 'end';
+  margin: number;
 }
 
 /** What one line is measured as. `el` and `boxEl` are on the step's stage. */
@@ -90,6 +99,13 @@ export function lineSitsIn(line: { top: number; bottom: number; left: number }, 
  *  moves while the room is measured. */
 type Drawn = { o: Element; r: Rect }[];
 
+function drawnThings(root: SVGSVGElement, skip: (o: Element) => boolean): Drawn {
+  return [...root.querySelectorAll(DRAWN)]
+    .filter((o) => !skip(o))
+    .map((o) => ({ o, r: rectOf(o) }))
+    .filter(({ r }) => r.width > 0 && r.height > 0);
+}
+
 const isText = (o: Element) => /^(text|tspan)$/i.test(o.tagName);
 
 /** A line's own box, in its own units. */
@@ -120,6 +136,39 @@ function blockWidth(el: SVGGraphicsElement): number {
     return kids.reduce((w, k) => Math.max(w, k.getComputedTextLength ? k.getComputedTextLength() : 0), 0);
   }
   return text.getComputedTextLength ? text.getComputedTextLength() : el.getBBox().width;
+}
+
+/** `svgDigitWidth`: the width one digit more takes on a drawn figure, in its own units. */
+function digitWidth(el: SVGGraphicsElement): number {
+  const size = parseFloat(getComputedStyle(el).fontSize) || 0;
+  return Math.max(blockWidth(el) / (el.textContent ?? '').trim().length, size * 0.6);
+}
+
+/** The width a drawn figure takes with one digit more, in its own units. */
+export const oneDigitMore = (el: SVGGraphicsElement) => blockWidth(el) + digitWidth(el);
+
+/** `svgFigureTurn`: the anchor and margin of a drawn figure that has no room on the side it was
+ *  read to grow to, or null. `skip` names what the built graphic will not draw. */
+export function figureTurn(el: SVGGraphicsElement, boxEl: SVGGraphicsElement, read: RoomAlign['h'], loose: boolean, skip: (o: Element) => boolean = () => false): FigureTurn | null {
+  if (read === 'middle' || !isSvgFigure(el.textContent ?? '') || turned(el)) return null;
+  const drawn = drawnThings(boxEl.ownerSVGElement!, skip);
+  const box = rectOf(el);
+  const panel = rectOf(boxEl);
+  const px = frameScale(el);
+  const gap = (parseFloat(getComputedStyle(el).fontSize) || 0) * 0.5 * px;
+  const digit = digitWidth(el) * px;
+  const dir = read === 'end' ? -1 : 1;
+  const ahead = neighbour(drawn, el, panel, dir, loose);
+  if (dir < 0 ? ahead.edge <= panel.left + 0.5 : ahead.edge >= panel.right - 0.5) return null;
+  const other = ahead.near && isSvgFigure(ahead.near.textContent ?? '') ? rectOf(ahead.near) : null;
+  const facing = !!other && (other.left + other.right - panel.left - panel.right) * dir > 0;
+  const free = (dir < 0 ? box.left - ahead.edge : ahead.edge - box.right) / (facing ? 2 : 1) - gap;
+  const margin = facing ? 0 : gap;
+  const back = neighbour(drawn, el, panel, dir < 0 ? 1 : -1, loose);
+  const penned = dir < 0 ? back.edge < panel.right - 0.5 : back.edge > panel.left + 0.5;
+  const behind = (dir < 0 ? back.edge - box.right : box.left - back.edge) - (penned ? gap : margin);
+  if (free >= digit / 2 || behind < free + digit / 4) return null;
+  return { h: read === 'end' ? 'start' : 'end', margin: margin / px };
 }
 
 /** The leading the designer drew between a block's first two lines (`svgFitStep`), or 0. */
@@ -745,10 +794,7 @@ export function roomsOf(
   const measured = new Map<Element, { box: Rect; scale: number; gap: number; at: number | null }>();
   const facing: { near: Element | null; right: Element; at: number; centred: boolean; reach: number }[] = [];
   const widths = new Map<Element, number>();
-  const drawn: Drawn = [...root.querySelectorAll(DRAWN)]
-    .filter((o) => !skip(o))
-    .map((o) => ({ o, r: rectOf(o) }))
-    .filter(({ r }) => r.width > 0 && r.height > 0);
+  const drawn = drawnThings(root, skip);
   const topPads = new Map<Element, number>();
   const boundSet = new Set(bound);
   const pending: Pending[] = [];
@@ -789,6 +835,9 @@ export function roomsOf(
       : null;
     measured.set(el, { box, scale, gap, at: centre });
     if (align.width > 0 && !room.penned) room.width = Math.max(textW, align.width);
+    // Beside another line a figure takes one digit more, whatever is drawn after an END-anchored one.
+    else if (align.h === 'end' && align.figure) room.width = Math.max(room.width, Math.min(align.width, oneDigitMore(el)));
+    else if (align.away) room.width = Math.min(room.width, oneDigitMore(el));
     // A turned start line is cut to the frame along its own length, the box's room included.
     if (reach) room.width = Math.max(textW, Math.min(room.width, reach.most));
     if (align.h === 'end' || align.h === 'middle') {
@@ -834,10 +883,13 @@ export function roomsOf(
     const r = measured.get(pair.right);
     const penned = left ? penNear.get(left) : null;
     if (!left || !leftRoom || !leftLine || !l || !r || leftLine.align.h === 'end' || !penned || !pair.right.contains(penned)) continue;
-    const middle = (l.box.right + pair.at - (pair.centred ? r.box.width / 2 : r.box.width)) / 2;
+    const half = (l.box.right + pair.at - (pair.centred ? r.box.width / 2 : r.box.width)) / 2;
+    // A figure that takes one digit more stops there, and the line facing it has the rest.
+    const stop = leftLine.align.away ? l.box.left + leftRoom.width / l.scale : half;
+    const middle = Math.min(half, stop);
     const meet = Math.max(middle, pair.reach);
     const leftReach = l.at != null ? 2 * (meet - l.gap - l.at) : meet - l.gap - l.box.left;
-    leftRoom.width = Math.max(widths.get(left) ?? 0, Math.min(leftRoom.width, leftReach * l.scale));
+    if (stop >= half) leftRoom.width = Math.max(widths.get(left) ?? 0, Math.min(leftRoom.width, leftReach * l.scale));
     const rightRoom = out.get(pair.right);
     if (pair.reach < middle && rightRoom) {
       rightRoom.width = Math.max(widths.get(pair.right) ?? 0, Math.min(rightRoom.width, (pair.at - r.gap - middle) * (pair.centred ? 2 : 1) * r.scale));
@@ -927,12 +979,15 @@ export interface SaidAlign {
  * a longer value grows from, the room the box gives it sideways, the middle a centred block is put
  * on, and how far a line the author sent to an edge stands from where it was drawn. `stated` is
  * the file's own text-anchor, `placed` and `placedV` where the line was drawn in its box and band,
- * and `shared` that another line starts on its left edge (`svgStartsWithAnother`).
+ * `shared` that another line starts on its left edge (`svgStartsWithAnother`), `turn` how a
+ * figure was turned (`figureTurn`), and `oneMore` its width with one digit more.
  */
 export function roomAlignOf(p: {
   stated: RoomAlign['h'] | null;
   placed: RoomAlign['h'];
   shared: boolean;
+  turn: FigureTurn | null;
+  oneMore: number;
   placedV: RoomAlign['v'];
   own: DOMRect;
   box: RoomAlign['box'];
@@ -944,7 +999,9 @@ export function roomAlignOf(p: {
   said?: SaidAlign;
 }): RoomAlign {
   const { own, box, band, type, said } = p;
-  const read = p.stated ?? (p.shared ? 'start' : p.placed);
+  const read = p.turn?.h ?? p.stated ?? (p.shared ? 'start' : p.placed);
+  const away = !!p.turn;
+  const figure = isSvgFigure(p.value);
   const h = said?.h ?? read;
   const v = said?.v ?? p.placedV;
   const keepNudge = !!said?.nudge;
@@ -962,16 +1019,18 @@ export function roomAlignOf(p: {
     anchor = h === 'middle' ? boxCx : h === 'end' ? box.right - side : box.left + side;
   } else if (h !== 'start') {
     anchor = h === 'end' ? own.x + own.width : h === p.placed ? boxCx : cx;
+  } else if (away) {
+    anchor = own.x;
   }
   let width = 0;
   if (anchor != null) {
     const nudge = own.x + (h === 'middle' ? own.width / 2 : h === 'end' ? own.width : 0) - anchor;
     if (keepNudge) anchor += nudge;
     if (pad > 0) width = reach(anchor, pad);
-    if (h === 'middle' || (landmark && p.placed === 'middle')) {
-      const open = reach(anchor, isSvgFigure(p.value) ? 0 : halfType);
-      if (open > width) width = open;
-    }
+    if (h === 'middle' || (landmark && p.placed === 'middle')) width = Math.max(width, reach(anchor, figure ? 0 : halfType));
+    // A figure that fills leftwards has room for one digit more, whatever gap is on its right.
+    if (p.turn) width = Math.max(width, reach(anchor, p.turn.margin));
+    else if (figure && h === 'end') width = Math.max(width, Math.min(reach(anchor, halfType), p.oneMore));
   }
   // Where the block's centre goes: the band's middle for a middle line, the other edge for a line
   // the author sent there, else where it was drawn.
@@ -993,6 +1052,8 @@ export function roomAlignOf(p: {
     band,
     anchor,
     open: p.shared && !p.stated && h === 'start',
+    figure,
+    away,
     width,
     boxCy: keepY ? cy : (band.top + band.bottom) / 2,
     loose: p.loose,
