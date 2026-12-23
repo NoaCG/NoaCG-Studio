@@ -9,7 +9,8 @@
 // The Bridge stays stateless. A take replaces whatever is on the render target (clear, load,
 // play), the way a CasparCG take replaces its layer, and every later verb asks the target which
 // graphic instance it holds instead of remembering an id: a Bridge restart, or a second
-// controller, cannot strand an instance.
+// controller, cannot strand an instance. A take first asks for its graphic, so one the server
+// does not have is refused while what is on air stays there.
 //
 // Honest results. A 200 is the server saying the graphic ACCEPTED the call, not that its
 // animation finished. A command that was sent and got no clear answer back - a timeout, a
@@ -35,6 +36,8 @@ export const OGRAF_API_PATH = '/ograf/v1';
  *  its answer - even an uncertain one - before then; a list and its renderers stay inside the
  *  page's 16 s the same way. */
 export const OGRAF_TIMEOUT_MS = 7_000;
+/** How much of it a take may spend finding out whether the server has its graphic. */
+const OGRAF_LOOK_MS = 1_500;
 
 /** The API root for a target's base URL, or a UsageError naming what is wrong with it. */
 export function ografApiBase(baseUrl: string): string {
@@ -69,6 +72,11 @@ function ografSlot(slot: Slot): OgrafSlot {
 
 const instancePath = (slot: OgrafSlot, route: string) =>
   `/renderers/${encodeURIComponent(slot.rendererId)}/target/graphicInstance/${route}`;
+
+/** One graphic's own record: whether the server has it. */
+export function graphicRequest(graphicId: string): OgrafRequest {
+  return { method: 'GET', path: `/graphics/${encodeURIComponent(graphicId)}` };
+}
 
 /** Which graphic instances a render target holds: the identifier travels JSON-stringified. */
 export function targetInfoRequest(slot: OgrafSlot): OgrafRequest {
@@ -164,7 +172,9 @@ async function call(api: string, req: OgrafRequest, budget: Budget, act: boolean
         },
       };
     }
-    return { ok: false, error: { hop: 'target', code: 'unreachable', detail: `The OGraf server did not answer at ${api} (${why}). Is it running, and is that its address?` } };
+    // A renderer's routes wait for the renderer itself, so silence there may be its page, not the server.
+    const hint = timedOut && req.path.startsWith('/renderers/') ? 'Is it running, and is its renderer open and awake?' : 'Is it running, and is that its address?';
+    return { ok: false, error: { hop: 'target', code: 'unreachable', detail: `The OGraf server did not answer at ${api} (${why}). ${hint}` } };
   }
   let body: unknown;
   try {
@@ -173,8 +183,9 @@ async function call(api: string, req: OgrafRequest, budget: Budget, act: boolean
     body = undefined;
   }
   if (res.ok) return { ok: true, status: res.status, body };
-  // The standard's errors are RFC 7807 problem details: a title and a detail.
-  const problem = isRecord(body) ? [str(body.title), str(body.detail)].filter(Boolean).join(': ') : '';
+  // The standard's errors are RFC 7807 problem details: a title and a detail. SuperFly.tv's
+  // ograf-server says what it did not find in an `error` of its own.
+  const problem = isRecord(body) ? [str(body.title) ?? str(body.error), str(body.detail)].filter(Boolean).join(': ') : '';
   const raw = `${res.status}${problem ? ` ${problem}` : ''}`;
   if (act && (res.status === 502 || res.status === 504)) {
     return { ok: false, error: { hop: 'target', code: 'uncertain', detail: `A gateway in front of the OGraf server answered ${label} with ${res.status}; the server may still have acted on it.`, raw } };
@@ -210,16 +221,54 @@ function renderTargetOf(v: unknown): RenderTargetId | undefined {
   return out;
 }
 
+/**
+ * The render targets a renderer offers. The standard has it report only the ACTIVE ones, and
+ * SuperFly.tv's ograf-server reports a layer only while a graphic is loaded on it, so an idle
+ * renderer's come from its schema: one per value, where the schema is a single list to pick from.
+ */
+function targetsOf(info: Record<string, unknown>): PlayoutRenderer['targets'] {
+  const targets = (Array.isArray(info.renderTargets) ? info.renderTargets : []).filter(isRecord).flatMap((t) => {
+    const renderTarget = renderTargetOf(t.renderTarget);
+    if (!renderTarget) return [];
+    return [{ renderTarget, name: str(t.name) ?? JSON.stringify(renderTarget), ...(str(t.description) ? { description: t.description as string } : {}) }];
+  });
+  const schema = isRecord(info.renderTargetSchema) ? info.renderTargetSchema : {};
+  const properties = Object.entries(isRecord(schema.properties) ? schema.properties : {});
+  const [key, property] = properties[0] ?? [];
+  if (properties.length === 1 && key !== undefined && isRecord(property) && Array.isArray(property.enum)) {
+    const options = isRecord(property.gddOptions) ? property.gddOptions : {};
+    const labels = isRecord(options.labels) ? options.labels : {};
+    const listed = property.enum.flatMap((value: unknown) => {
+      const renderTarget = renderTargetOf({ [key]: value });
+      if (!renderTarget) return [];
+      const reported = targets.find((t) => Object.keys(t.renderTarget).length === 1 && t.renderTarget[key] === value);
+      return [reported ?? { renderTarget, name: str(labels[String(value)]) ?? String(value) }];
+    });
+    return [...listed, ...targets.filter((t) => !listed.includes(t))];
+  }
+  return Array.isArray(info.renderTargets) ? targets : undefined;
+}
+
 const notOgraf = (api: string, route: string): AgentError => ({
   hop: 'target',
   code: 'refused',
   detail: `${api} answered ${route}, but not the way an OGraf server does. Is that the Server API's address?`,
 });
 
+/** A route every OGraf server has answered 404: the address is not the API's. Any other error stays. */
+const noApi = (api: string, error: AgentError): { ok: false; error: AgentError } => ({
+  ok: false,
+  error:
+    error.code === 'not-found'
+      ? { ...error, detail: `There is no OGraf Server API at ${api}. If the server keeps it under a path of its own, put that in the address: SuperFly.tv's ograf-server is http://<address>/api.` }
+      : error,
+});
+
 // --- The adapter ------------------------------------------------------------------------------
 
 export function createOgrafAdapter(options: { timeoutMs?: number } = {}): PlayoutAdapter<OgrafTarget> {
   const timeoutMs = options.timeoutMs ?? OGRAF_TIMEOUT_MS;
+  const lookMs = Math.min(OGRAF_LOOK_MS, timeoutMs);
   const start = (): Budget => ({ until: Date.now() + timeoutMs, ms: timeoutMs });
   const usage = (e: unknown): { ok: false; error: AgentError } => {
     if (e instanceof UsageError) return { ok: false, error: { hop: 'agent', code: 'usage', detail: e.message } };
@@ -270,7 +319,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       if (!('api' in root)) return root;
       const { api } = root;
       const r = await call(api, { method: 'GET', path: '/' }, start(), false);
-      if (!r.ok) return r;
+      if (!r.ok) return noApi(api, r.error);
       if (!isRecord(r.body) || !str(r.body.name)) return { ok: false, error: notOgraf(api, 'GET /') };
       const version = [str(r.body.name), str(r.body.version)].filter(Boolean).join(' ');
       return { ok: true, value: { version }, raw: `${r.status}` };
@@ -284,7 +333,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       if (!('api' in root)) return root;
       const { api } = root;
       const r = await call(api, { method: 'GET', path: '/graphics' }, start(), false);
-      if (!r.ok) return r;
+      if (!r.ok) return noApi(api, r.error);
       const graphics = isRecord(r.body) && Array.isArray(r.body.graphics) ? r.body.graphics : undefined;
       if (!graphics) return { ok: false, error: notOgraf(api, 'GET /graphics') };
       const items = graphics
@@ -303,27 +352,25 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       if (!r.ok) return r;
       const listed = isRecord(r.body) && Array.isArray(r.body.renderers) ? r.body.renderers : undefined;
       if (!listed) return { ok: false, error: notOgraf(api, 'GET /renderers') };
-      const renderers: PlayoutRenderer[] = [];
-      for (const entry of listed.filter(isRecord)) {
-        const id = str(entry.id);
-        if (!id || id === '.' || id === '..') continue;
-        const renderer: PlayoutRenderer = { id, name: str(entry.name) ?? id, ...(str(entry.description) ? { description: entry.description as string } : {}) };
-        // The list names a renderer; only its own record says what a render target looks like
-        // and which ones it has. A renderer that left between the two calls keeps its name.
-        const d = await call(api, { method: 'GET', path: `/renderers/${encodeURIComponent(id)}` }, budget, false);
-        const info = d.ok && isRecord(d.body) && isRecord(d.body.renderer) ? d.body.renderer : undefined;
-        if (info) {
-          if (isRecord(info.renderTargetSchema)) renderer.renderTargetSchema = info.renderTargetSchema;
-          if (Array.isArray(info.renderTargets)) {
-            renderer.targets = info.renderTargets.filter(isRecord).flatMap((t) => {
-              const renderTarget = renderTargetOf(t.renderTarget);
-              if (!renderTarget) return [];
-              return [{ renderTarget, name: str(t.name) ?? JSON.stringify(renderTarget), ...(str(t.description) ? { description: t.description as string } : {}) }];
-            });
-          }
-        }
-        renderers.push(renderer);
-      }
+      const ids = listed.filter(isRecord).filter((e) => str(e.id) && e.id !== '.' && e.id !== '..');
+      // The list names a renderer; only its own record says what a render target looks like and
+      // which ones it has. They are read together, so one that sleeps does not use up the others'
+      // time, and one that left between the two calls keeps its name.
+      const renderers = await Promise.all(
+        ids.map(async (entry): Promise<PlayoutRenderer> => {
+          const id = entry.id as string;
+          const d = await call(api, { method: 'GET', path: `/renderers/${encodeURIComponent(id)}` }, budget, false);
+          const info = d.ok && isRecord(d.body) && isRecord(d.body.renderer) ? d.body.renderer : {};
+          const targets = targetsOf(info);
+          return {
+            id,
+            name: str(entry.name) ?? id,
+            ...(str(entry.description) ? { description: entry.description as string } : {}),
+            ...(isRecord(info.renderTargetSchema) ? { renderTargetSchema: info.renderTargetSchema } : {}),
+            ...(targets ? { targets } : {}),
+          };
+        }),
+      );
       return { ok: true, value: renderers, raw: `${r.status}` };
     },
 
@@ -357,6 +404,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
         if (action.verb === 'take' && action.item.kind !== 'template') {
           throw new UsageError(`An OGraf server plays graphics; it cannot take an item of kind "${action.item.kind}".`);
         }
+        if (action.verb === 'take' && (action.item.name === '.' || action.item.name === '..')) throw new UsageError(`"${action.item.name}" is not a graphic id.`);
         if (action.verb === 'pause' || action.verb === 'resume') throw new UsageError(`An OGraf server has no "${action.verb}".`);
       } catch (e) {
         return usage(e);
@@ -371,8 +419,18 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
       }
 
       if (action.verb === 'take') {
-        // Replace, then load, then play - and stop at the first step that does not go through,
-        // saying what state it leaves behind. Nothing is retried.
+        // Look for the graphic, replace, then load, then play - and stop at the first step that
+        // does not go through, saying what state it leaves behind. Nothing is retried.
+        // The look has a short time of its own: a server too slow to answer it must not leave the
+        // clear done and no time for the load.
+        const look = { until: Date.now() + lookMs, ms: lookMs };
+        const known = await call(api, graphicRequest(action.item.name), look, false);
+        if (!known.ok) {
+          if (known.error.code !== 'not-found') return known;
+          const server = await call(api, { method: 'GET', path: '/' }, look, false);
+          if (!server.ok && server.error.code === 'not-found') return noApi(api, server.error);
+          return { ok: false, error: { ...known.error, detail: `The OGraf server has no graphic "${action.item.name}". Nothing was sent to the renderer.` } };
+        }
         const cleared = await call(api, clearRequest(slot), budget, true);
         if (!cleared.ok) return cleared;
         const gone = (error: AgentError): { ok: false; error: AgentError } => ({

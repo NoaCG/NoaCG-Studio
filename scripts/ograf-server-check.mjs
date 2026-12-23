@@ -20,14 +20,7 @@
 // Each package gets a server of its own on a free port, in an empty folder: the server keeps one
 // graphic per manifest id, and four rows of the matrix are the same design exported four ways.
 //
-// THE SERVER IS NOT VENDORED (MIT, but a whole application and its dependencies). Build it first:
-//
-//   git clone https://github.com/SuperFlyTV/ograf-server <dir>
-//   git -C <dir> checkout <tools.ograf-server.commit from matrix.json>
-//   (cd <dir> && corepack yarn install --immutable && corepack yarn build)
-//
-// Where repo.yarnpkg.com is blocked, COREPACK_NPM_REGISTRY=https://registry.npmjs.org makes corepack
-// take the same yarn from npm. YARN_ENABLE_SCRIPTS=false is enough for the build.
+// The server is not vendored: scripts/ograf-reference-server.mjs says how to build it.
 //
 // Usage (browser work - enqueue it):
 //
@@ -37,23 +30,15 @@
 // `--record` writes the answers into the matrix instead of comparing; `--only` prints one row's.
 // Every request, answer and picture is left in ograf-external-out/interop. Exit 1 on a difference,
 // 2 on a checkout that is not the pinned commit or not built.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
-import JSZip from 'jszip';
 import { GRAPHIC_BODY_SCRIPT } from '../e2e/_graphicBody.ts';
-import { interopPackages, pinnedCheckout, settleCells } from './ograf-interop-matrix.mjs';
-import { defaults, flag, payloadFor, prepareOut, root, say, startChild, stopChild, stopChildren, waitFor } from './ograf-walk-common.mjs';
+import { interopPackages, settleCells } from './ograf-interop-matrix.mjs';
+import { HAS_PIXELS, READ_LAYER, referenceServer, startOgrafServer, uploadPackage } from './ograf-reference-server.mjs';
+import { defaults, flag, payloadFor, prepareOut, root, say, stopChildren } from './ograf-walk-common.mjs';
 
-const checkout = pinnedCheckout('--server', 'ograf-server');
-const serverMain = join(checkout, 'packages/server/dist/main.js');
-const rendererDist = join(checkout, 'packages/renderer-layer/dist');
-if (!existsSync(serverMain) || !existsSync(rendererDist)) {
-  console.error(`The server at ${checkout} is not built: run the lines in this file's header.`);
-  process.exit(2);
-}
+const checkout = referenceServer();
 const only = flag('--only');
 const outDir = join(root, 'ograf-external-out/interop');
 
@@ -62,75 +47,6 @@ const LANES = 8;
 /** The text an update sends, and the one the second copy is loaded with. */
 const UPDATED = 'Interop Update';
 const SECOND = 'Second Copy';
-
-/** Ports given to this run's servers: a lane must never be handed one another lane is about to use. */
-const taken = new Set();
-async function freePort() {
-  for (;;) {
-    const port = await new Promise((done, fail) => {
-      const probe = createServer();
-      probe.once('error', fail);
-      probe.listen(0, '127.0.0.1', () => {
-        const { port } = probe.address();
-        probe.close(() => done(port));
-      });
-    });
-    if (taken.has(port)) continue;
-    taken.add(port);
-    return port;
-  }
-}
-
-/** A server of its own, with an empty store: it keeps its graphics and finds its pages from its working folder. */
-async function startOgrafServer() {
-  const home = mkdtempSync(join(tmpdir(), 'noacg-ograf-server-'));
-  const cwd = join(home, 'server');
-  mkdirSync(cwd);
-  symlinkSync(rendererDist.slice(0, -'/dist'.length), join(home, 'renderer-layer'), 'junction');
-  const port = await freePort();
-  // Somebody else's program: it is given a path to run on, and none of this shell's variables.
-  const child = startChild(process.execPath, [serverMain, '--port', String(port)], { cwd, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot } });
-  const origin = `http://127.0.0.1:${port}`;
-  await waitFor(`${origin}/api/ograf/v1/graphics`, 'ograf-server', 20_000);
-  if (child.exitCode !== null) throw new Error(`ograf-server stopped at once, and something else answers on ${origin}`);
-  return {
-    origin,
-    stop() {
-      stopChild(child);
-      rmSync(home, { recursive: true, force: true, maxRetries: 5 });
-    },
-  };
-}
-
-/** In the page: what the graphic on layer `z` holds - its text, its probe attributes, its boxes. */
-const READ_LAYER = (z) => {
-  const layer = [...document.querySelectorAll('div')].find((el) => el.style.position === 'fixed' && el.style.zIndex === String(z));
-  const host = layer?.firstElementChild;
-  if (!host) return null;
-  /* global graphicBody -- the renderer page's, from GRAPHIC_BODY_SCRIPT */
-  const body = graphicBody(host);
-  const inside = [...(body === host && host.shadowRoot ? host.shadowRoot : body).querySelectorAll('*')].filter((el) => !el.closest('style, script'));
-  return {
-    text: inside.flatMap((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data)).join(' ').replace(/\s+/g, ' ').trim(),
-    probe: inside.filter((el) => el.hasAttribute('data-probe')).map((el) => [el.dataset.on, el.dataset.step, el.dataset.text].join('/')),
-    boxes: inside.map((el) => {
-      const r = el.getBoundingClientRect();
-      const cs = getComputedStyle(el);
-      return `${el.tagName}#${el.id}.${el.getAttribute('class')} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} ${Number(cs.opacity).toFixed(2)} ${cs.visibility} ${cs.display} ${cs.color} ${cs.fill}`;
-    }),
-  };
-};
-
-/** In a page: whether a PNG has one pixel that is not fully transparent. */
-const HAS_PIXELS = async (b64) => {
-  const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  const context = canvas.getContext('2d');
-  context.drawImage(image, 0, 0);
-  const { data } = context.getImageData(0, 0, image.width, image.height);
-  for (let i = 3; i < data.length; i += 4) if (data[i]) return true;
-  return false;
-};
 
 const squash = (text) => text.replace(/\s+/g, '').toLowerCase();
 
@@ -141,7 +57,7 @@ async function drive(browser, { name, files }) {
   const log = [];
   const cell = [];
   const trouble = new Set();
-  const server = await startOgrafServer();
+  const server = await startOgrafServer(checkout);
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   try {
     const api = async (method, path, body) => {
@@ -157,15 +73,10 @@ async function drive(browser, { name, files }) {
       return { status: res.status, ...answer };
     };
 
-    const zip = new JSZip();
-    for (const [file, bytes] of files) zip.file(`${name}/${file}`, bytes);
-    const form = new FormData();
-    form.set('graphic', new Blob([await zip.generateAsync({ type: 'nodebuffer' })], { type: 'application/zip' }), `${name}.zip`);
-    const upload = await fetch(`${server.origin}/api/serverApi/internal/graphics/graphic`, { method: 'POST', body: form });
-    const stored = await upload.json();
-    log.push({ upload: upload.status, stored });
+    const { status, stored } = await uploadPackage(server.origin, name, files);
+    log.push({ upload: status, stored });
     const graphicId = stored.graphics?.[0]?.id;
-    if (!graphicId) return [`upload: ${upload.status} ${stored.message ?? ''}`.trim()];
+    if (!graphicId) return [`upload: ${status} ${stored.message ?? ''}`.trim()];
     const { graphic: manifest } = await api('GET', `/graphics/${graphicId}`);
 
     const page = await context.newPage();

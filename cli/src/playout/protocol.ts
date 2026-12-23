@@ -702,7 +702,7 @@ export interface PlayoutRenderer {
   description?: string;
   /** The renderer's GDD object schema for `OgrafSlot.renderTarget`, as the server sent it. */
   renderTargetSchema?: Record<string, unknown>;
-  /** The render targets the renderer reports, each with its own label. */
+  /** The render targets it offers, idle ones included, each with its own label. */
   targets?: { renderTarget: RenderTargetId; name: string; description?: string }[];
 }
 
