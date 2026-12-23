@@ -1,0 +1,30 @@
+name: Measure the local relay on Windows
+on:
+  push:
+    branches: [claude/measure-relay-windows]
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.sources }} sources, ${{ matrix.rows }} rows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sources: [1, 25]
+        rows: [0, 5000]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install chromium --only-shell
+      - run: node scripts/press-to-picture-bench.mjs --paths relay --n 20 --sources ${{ matrix.sources }} --rows ${{ matrix.rows }}
+      - if: always()
+        run: node scripts/press-to-picture-bench.mjs --paths relay --n 20 --sources ${{ matrix.sources }} --rows ${{ matrix.rows }} --poll 100
