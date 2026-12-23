@@ -132,7 +132,7 @@ export function drawMaterial(next, graphic) {
     if (fresh('earlier', view.old, view.busy)) by('earlier').querySelector('ul').replaceChildren(...view.old.map((one) => make('li', {}, make('button', { disabled: Boolean(view.busy), onclick: () => act('earlier', one.id) }, one.name, make('small', {}, new Date(one.opened).toLocaleDateString())))));
     return;
   }
-  by('transcribe').hidden = !view.dictation || view.state !== 'idle';
+  by('transcribe').hidden = !view.dictation;
   by('fields').dataset.of = graphic?.name ?? '';
   drawGiven();
   void drawData(graphic);

@@ -76,6 +76,25 @@ test('a file goes with the message, and only with that one', async () => {
   assert.equal(heard(), 'Hello again');
 });
 
+test('a file goes with the message it was beside, also when that one waits', async () => {
+  await bench.own.add([file('logo.png', 'a')]);
+  const first = bench.send('Hello');
+  await bench.own.add([file('late.png', 'b')]).catch(() => {});
+  await bench.send('Use this');
+  await first;
+  const said = (await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text, given }) => [text, given ?? []]);
+  assert.deepEqual(said[0], ['Hello', ['logo.png']]);
+  assert.equal(said[1][0], 'Use this');
+  assert.ok(!said[1][1].includes('logo.png'));
+
+  const next = bench.send('More');
+  const later = [{ id: 'w', text: 'With a picture', points: [], material: { given: [{ name: 'logo.png', use: 'logo' }], ask: true, names: ['logo.png'], first: '', note: 'x' } }];
+  await bench.remember({ later });
+  assert.equal(await bench.takeBack('w'), 'With a picture');
+  assert.deepEqual([(await bench.view()).given.map(({ name }) => name), (await bench.view()).ask], [['logo.png'], true]);
+  await next;
+});
+
 test('a message that the agent never got keeps what came with it', async () => {
   await bench.own.add([file('logo.png', 'a')]);
   broken = true;

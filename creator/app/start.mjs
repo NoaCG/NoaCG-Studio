@@ -174,8 +174,10 @@ export async function start(options = {}) {
   ipcMain.handle('take', (event, files) => answer(event, material.take, files));
 
   // The graphic loads again whenever its files change, by an edit, an undo or an agent. Its panel then
-  // hears which values the files hold now.
-  webContents.on('did-frame-finish-load', async () => {
+  // hears which values the files hold now. One look at the files after another: an older answer that
+  // came last would put the old values back.
+  let looks = Promise.resolve();
+  const passOn = async () => {
     for (const child of webContents.mainFrame.frames) {
       const one = bench.graphics.find(({ origin }) => child.url.startsWith(`${origin}/`));
       if (!one) continue;
@@ -185,7 +187,8 @@ export async function start(options = {}) {
         if (!one.panel) void run(child, firstPlay());
       }
     }
-  });
+  };
+  webContents.on('did-frame-finish-load', () => { looks = looks.then(passOn).catch(() => {}); });
 
   let closing = false;
   window.on('close', (event) => {

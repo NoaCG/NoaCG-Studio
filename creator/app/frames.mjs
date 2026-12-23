@@ -82,10 +82,13 @@ function panel(look, files) {
     // A value that changed in the files wins over the one that this panel remembers.
     const changed = Object.keys(now).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(now[key]));
     if (!changed.length) continue;
-    const key = `noacg-log-${channel}`;
-    const log = JSON.parse(localStorage.getItem(key) ?? 'null') ?? { v: 1, seq: 0, sent: [], data: null, state: null };
-    log.data = { ...log.data, ...Object.fromEntries(changed.map((name) => [name, now[name]])) };
-    localStorage.setItem(key, JSON.stringify(log));
+    // Written as the panel goes: until then an answer of the graphic makes it save its old values again.
+    addEventListener('pagehide', () => {
+      const key = `noacg-log-${channel}`;
+      const log = JSON.parse(localStorage.getItem(key) ?? 'null') ?? { v: 1, seq: 0, sent: [], data: null, state: null };
+      log.data = { ...log.data, ...Object.fromEntries(changed.map((name) => [name, now[name]])) };
+      localStorage.setItem(key, JSON.stringify(log));
+    });
     again = true;
   }
   if (!again) return window.creatorRun?.();
