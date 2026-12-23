@@ -212,7 +212,7 @@ test('#3398: every + Add door lands in the held folder - clips and audio last in
     const refusals = [
       [[clip('OPEN'), clip('LOGO', 'still')], /LOGO is a still, which never ends, and a folder that plays through plays clips and audio files only\./],
       [[{ adapter: 'casparcg', kind: 'template', channel: 2, name: 'STRAP' }], /STRAP is a server template, and a folder that plays through/],
-      [[{ adapter: 'vmix', kind: 'media', name: 'Clip.mp4', mediaKind: 'movie' }], /Clip\.mp4 plays on vMix\. Choose One by one or All together for this folder\./],
+      [[{ adapter: 'vmix', kind: 'media', name: 'Clip.mp4', mediaKind: 'movie' }], /Clip\.mp4 plays on the vMix player NoaCG Clips, and this folder plays on CasparCG\./],
       [[{ adapter: 'obs', kind: 'template', name: 'Cam', obs: { scene: 'Desk', source: 'Cam' } }], /Cam is a server template/],
     ];
     for (const [batch, why] of refusals) {

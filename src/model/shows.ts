@@ -2550,10 +2550,9 @@ export function removeShowCue(showId: string, cueId: string): Show[] {
 // first cue joins. Every write here keeps each folder's cues together (./showFolders.ts).
 
 /** Why these cues cannot be in a Play-through folder, naming the first that cannot, or null. */
-function throughProblem(show: Show, cueIds: readonly string[]): string | null {
-  for (const id of cueIds) {
-    const cue = show.cues?.find((c) => c.id === id);
-    const why = cue ? throughRefusal(cue, show.playoutItems ?? []) : null;
+function throughProblem(show: Show, cues: readonly ShowCue[]): string | null {
+  for (const cue of cues) {
+    const why = throughRefusal(cue, show.playoutItems ?? [], cues);
     if (why) return why;
   }
   return null;
@@ -2646,7 +2645,7 @@ export function setFolderMode(showId: string, folderId: string, mode: ShowFolder
     const folder = folderOf(show, folderId);
     if (!folder || folder.mode === mode) return false;
     if (mode === 'through') {
-      error = throughProblem(show, (show.cues ?? []).filter((c) => c.folderId === folderId).map((c) => c.id));
+      error = throughProblem(show, (show.cues ?? []).filter((c) => c.folderId === folderId));
       if (error) return false;
     }
     folder.mode = mode;

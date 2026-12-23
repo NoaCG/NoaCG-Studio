@@ -63,6 +63,28 @@ export interface ServerOwnership {
   /** Cues OBS stopped showing, by slot address: the page behind the source still holds the graphic, so
    *  showing it again puts it back (./obsTally.ts). Absent when there are none. */
   obsHidden?: Readonly<Record<string, ObsHidden>>;
+  /** What this production took on a vMix player and no cue names any more, by slot address: the cue
+   *  left the rundown, and this page never had it up. Absent when there is none. */
+  vmixUnnamed?: Readonly<Record<string, VmixUnnamed>>;
+}
+
+/** A playback on a vMix player whose cue has left the rundown. */
+export interface VmixUnnamed {
+  slot: VmixPlayerSlot;
+  instance: string;
+  file: string;
+}
+
+/** Every vMix playback of this production that no cue of the rundown names, so only All out can end it:
+ *  what a reading found (`vmixUnnamed`), and a clip this page took whose cue has gone since, which
+ *  the next reading would find. */
+export function vmixWithoutCue(own: ServerOwnership, cues: readonly { id: string }[], items: readonly { id: string; name: string }[]): VmixUnnamed[] {
+  const found: Record<string, VmixUnnamed> = { ...own.vmixUnnamed };
+  for (const [itemId, live] of Object.entries(own.onAir)) {
+    if (!('player' in live.slot) || !live.instance || cues.some((c) => c.id === live.cueId)) continue;
+    found[slotAddress(live.slot)] = { slot: live.slot, instance: live.instance, file: items.find((i) => i.id === itemId)?.name ?? 'a removed clip' };
+  }
+  return Object.values(found);
 }
 
 /** A cue as it was up when OBS stopped showing its source. */
@@ -71,6 +93,11 @@ export interface ObsHidden {
   live: ServerLive;
   /** Its whole scene is gone, or OBS is closed: nothing can be sent to it. */
   gone?: true;
+}
+
+function withoutUnnamed(own: ServerOwnership, address: string): ServerOwnership['vmixUnnamed'] {
+  const { [address]: _gone, ...rest } = own.vmixUnnamed ?? {};
+  return rest;
 }
 
 function withoutHidden(own: ServerOwnership, address: string): ServerOwnership['obsHidden'] {
@@ -141,7 +168,9 @@ export function settle(prev: ServerOwnership, next: ServerOwnership): ServerOwne
   };
   const hidden = next.obsHidden && Object.keys(next.obsHidden).length ? next.obsHidden : undefined;
   if (hidden) merged.obsHidden = same(prev.obsHidden, hidden) ? prev.obsHidden : hidden;
-  return ([...Object.keys(merged), 'obsHidden'] as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
+  const unnamed = next.vmixUnnamed && Object.keys(next.vmixUnnamed).length ? next.vmixUnnamed : undefined;
+  if (unnamed) merged.vmixUnnamed = same(prev.vmixUnnamed, unnamed) ? prev.vmixUnnamed : unnamed;
+  return ([...Object.keys(merged), 'obsHidden', 'vmixUnnamed'] as (keyof ServerOwnership)[]).every((k) => merged[k] === prev[k]) ? prev : merged;
 }
 
 /**
@@ -360,6 +389,10 @@ export function vmixCueIdentity(showId: string, cueId: string, itemId: string): 
   return showId && cueId && itemId && identity.length <= 200 ? identity : undefined;
 }
 
+/** Whether a vMix wire cue is one of this production's, in its rundown or not. */
+const ofShow = (showId: string, identity: string | undefined): boolean =>
+  !!identity?.startsWith('vmix:' + JSON.stringify([showId]).slice(0, -1) + ',');
+
 export function vmixCueItem(cue: ShowCue | undefined, items: readonly PlayoutItem[]): PlayoutItem | undefined {
   return isServerCue(cue) ? items.find(item => item.id === cue.sourceId && item.adapter === 'vmix' && item.kind === 'media') : undefined;
 }
@@ -409,8 +442,8 @@ export function applyVmixReading(
 
   const recovered = cue && item && attested && slotAddress(ctx.slotOf(item)) === address;
   // One Take, whose sequence moved on to its next file: ON AIR follows it. A file whose cue has left
-  // the rundown keeps the last cue on air, so Out still reaches the player.
-  if (mine && reading.instance && reading.instance === mine[1].instance
+  // the rundown keeps the last cue on air, so Out still reaches the player, while that cue is there.
+  if (mine && (recovered || ctx.cues.some(c => c.id === mine[1].cueId)) && reading.instance && reading.instance === mine[1].instance
     && reading.cueId !== vmixCueIdentity(ctx.showId, mine[1].cueId, mine[0])) {
     const { [mine[0]]: held, ...others } = ownership.onAir;
     const sent = recovered ? ownership.sequences[address]?.next.find(entry => entry.cueId === cue.id) : undefined;
@@ -439,7 +472,9 @@ export function applyVmixReading(
   const replaced = mine && mine[1].instance?.startsWith(session + '.')
     ? { ...cleared.ownership.replaced, [mine[0]]: { cueId: mine[1].cueId, slot, ...(reading.file ? { file: reading.file } : {}) } }
     : { ...cleared.ownership.replaced, ...Object.fromEntries(Object.entries(ownership.replaced).filter(([, old]) => slotAddress(old.slot) === address)) };
-  return { ownership: settle(ownership, { ...cleared.ownership, replaced }), timing: cleared.timing };
+  const vmixUnnamed = reading.instance && reading.file && !cue && ofShow(ctx.showId, reading.cueId)
+    ? { ...cleared.ownership.vmixUnnamed, [address]: { slot, instance: reading.instance, file: reading.file } } : cleared.ownership.vmixUnnamed;
+  return { ownership: settle(ownership, { ...cleared.ownership, replaced, vmixUnnamed }), timing: cleared.timing };
 }
 
 /** Discard both players' observations and action counters when their shared Bridge changes. */
@@ -531,7 +566,7 @@ export function applyAccepted(
   return {
     ownership: settle(ownership, {
       ...ownership, onAir, generations, replaced, unidentified, sequences,
-      ...(a.verb === 'take' || a.verb === 'out' ? { obsHidden: withoutHidden(ownership, at) } : {}),
+      ...(a.verb === 'take' || a.verb === 'out' ? { obsHidden: withoutHidden(ownership, at), vmixUnnamed: withoutUnnamed(ownership, at) } : {}),
     }),
     timing: nextTiming,
   };
@@ -585,7 +620,7 @@ export function applyClearedSlot(parts: ServerParts, action: { slot: Slot; gener
       onAir: Object.fromEntries(Object.entries(ownership.onAir).filter(([, live]) => slotAddress(live.slot) !== at)),
       replaced: Object.fromEntries(Object.entries(ownership.replaced).filter(([, live]) => slotAddress(live.slot) !== at)),
       unidentified: ownership.unidentified.filter(u => slotAddress(u.slot) !== at),
-      obsHidden: withoutHidden(ownership, at),
+      obsHidden: withoutHidden(ownership, at), vmixUnnamed: withoutUnnamed(ownership, at),
       queued: exceptSlot(ownership.queued), sequences: exceptSlot(ownership.sequences),
       generations: action.generation === undefined ? ownership.generations : { ...ownership.generations, [at]: { generation: action.generation, ...(action.session ? { session: action.session } : {}) } },
     }),

@@ -616,8 +616,8 @@ faded clips. `ending-player-held` changes how a playing clip ends, and needs the
 `playerCompleted`, not `paused`. A Bridge without the feature gets a cut instead of a faded Out and
 no live ending. Which clip settings the page offers follows `/status` `capabilities`: from 0.15.0
 vMix lists `state`, `end`, `fade`, `trim` and `level`, and not `sequence`, so the page keeps Play next
-off on vMix. The page can already send a vMix `sequence` and follow it from file to file: Play next
-turns on with the first Bridge that lists `sequence`. All of this is tested against the simulated
+off on vMix, and folders that play through with it. The page can already send a vMix `sequence` and
+follow it from file to file: both turn on with the first Bridge that lists `sequence`. All of this is tested against the simulated
 vMix only; the checks on a real one are open (issue #760).
 
 vMix reports a length only for the selected file, so a Take with a start point or a fade first reads

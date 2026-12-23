@@ -128,6 +128,33 @@ test('vMix watch retires its poll when the Bridge changes player contract', asyn
   assert.equal(fixture.serverPlayout.ownership.get().onAir.clip.instance, 'mix.3');
 });
 
+test('vMix watch finds a playback whose cue is gone on a page that never saw it, and follows it to its end', async () => {
+  const item = vt('clip', { adapter: 'vmix', mediaKind: 'movie', name: 'clip.mp4', layer: 0, fps: 25, frames: 250 });
+  const r = rig({ items: [item] });
+  // Its cue was the rundown's only vMix one.
+  Object.assign(r.rundown, { cues: [], playoutItems: [] });
+  const playing = { player: 'clips', layer: 0, producer: 'video', generation: 1, file: 'clip.mp4', playerSource: 'clip.mp4',
+    cueId: 'vmix:["show-1","c1","clip"]', instance: 'mix.1', position: 1, segment: { start: 0, length: 10 }, paused: false, loop: false };
+  let row = playing;
+  let reads = 0;
+  const status = { ...OK, features: ['vmix-media'] };
+  r.io.readVmixPlayers = () => Promise.resolve({ result: status, reply: { session: 'mix', observedAt: ++reads, current: () => true, players: [row] } });
+  const pairing = vmixPairing(SETTINGS);
+  r.update({ target: pairing, casparOn: false, vmixOn: true, vmixPairing: pairing, mediaRev: 0, serverFiles: null });
+  r.answer(status);
+  await settle();
+  const unnamed = () => r.serverPlayout.ownership.get().vmixUnnamed;
+  assert.equal(unnamed()['NoaCG Clips'].instance, 'mix.1');
+  row = { player: 'clips', layer: 0, producer: 'empty', playerOccupied: false, generation: 2, paused: false, loop: false };
+  r.watch.wake();
+  await settle();
+  assert.equal(unnamed(), undefined);
+  const before = reads;
+  r.watch.wake();
+  await settle();
+  assert.equal(reads, before, 'nothing of this production is left to read');
+});
+
 /** A watch on a fresh session, with every request recorded in order. */
 function rig({ settings = SETTINGS, items = [vt('clip', { frames: 250, fps: 25, mediaKind: 'movie' })], library, browser = newBrowser(), server = { layer: ourPage }, asyncLocks = false, watchPlayoutPairing, vmixMediaRevision, currentVmixRundown = () => true } = {}) {
   const calls = [];

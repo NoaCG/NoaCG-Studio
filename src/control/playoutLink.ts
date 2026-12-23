@@ -30,7 +30,8 @@
 import { noteBridge } from './clientSeen';
 import type { ObsSceneAnswer } from './obsTally';
 import { counted, noteSendStarted } from './sendsInFlight';
-import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowFolder } from '../model/shows';
+import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
+import { throughPlayer } from '../model/showFolders';
 import { DEFAULT_STUDIO, defaultChannelName, sameServer, sameStudio, studioFields, studioOf, studioStep } from './studioSetup';
 import {
   MAX_VMIX_OVERLAYS,
@@ -302,8 +303,10 @@ export function channelOf(s: PlayoutSettings, item: { channel?: number }): numbe
 
 /** Where a Play-through folder plays its clips (docs/CLIP_PLAYBACK_PLAN.md §7; owner, 2026-09-28): the
  *  folder's own slot, and for a part it leaves unset the clip default - layer 10 on the studio's
- *  clip channel - never its first clip's own slot. */
-export function folderSlot(s: PlayoutSettings, folder: Pick<ShowFolder, 'slot'>): CasparSlot {
+ *  clip channel - never its first clip's own slot. A folder of vMix clips plays on their player. */
+export function folderSlot(s: PlayoutSettings, folder: Pick<ShowFolder, 'id' | 'slot'>, rundown: { cues: readonly ShowCue[]; items: readonly PlayoutItem[] }): CasparSlot | VmixPlayerSlot {
+  const player = throughPlayer(rundown.cues.filter((c) => c.folderId === folder.id), rundown.items);
+  if (player) return { adapter: 'vmix', player };
   return slotOf(s, folder.slot?.layer ?? PLAYOUT_CLIP_LAYER, channelNumber(folder.slot?.channel) ?? s.clipChannel);
 }
 

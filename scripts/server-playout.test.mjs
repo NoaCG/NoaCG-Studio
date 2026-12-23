@@ -36,12 +36,24 @@ test('vMix observations recover an exact production, cue and full selected file'
   assert.equal(read(base, row, { showId: 'show-copy' }).ownership, NO_OWNERSHIP);
   assert.equal(read(base, { ...row, cueId: opening.id }).ownership, NO_OWNERSHIP);
   assert.equal(read(base, { ...row, playerSource: 'Alias/Reel.MOV' }).ownership, NO_OWNERSHIP);
-  assert.equal(read(base, row, { cues: [duplicate] }).ownership, NO_OWNERSHIP);
+  // Its cue has left the rundown: no cue is on air, and All out still knows what to cut.
+  const unnamed = { ...NO_OWNERSHIP, vmixUnnamed: { 'NoaCG Clips': { slot: clips, instance: 'b1.first', file: row.file } } };
+  const gone = read(base, row, { cues: [duplicate] });
+  assert.deepEqual(gone.ownership, unnamed);
+  assert.equal(read(gone, { ...row, position: 4 }, { cues: [duplicate] }).ownership, gone.ownership);
+  // A run on a file with no cue keeps the last cue on air only while that cue is in the rundown.
+  const running = { ...row, cueId: 'vmix:["show-A","removed","other"]' };
+  const held = read(read(base, row), running);
+  assert.deepEqual([Object.keys(held.ownership.onAir), held.ownership.vmixUnnamed], [['media'], undefined]);
+  const lost = read(held, running, { cues: [duplicate] });
+  assert.deepEqual([lost.ownership.onAir, lost.ownership.vmixUnnamed], [{}, unnamed.vmixUnnamed]);
+  assert.equal(read(gone, row).ownership.vmixUnnamed, undefined, 'the cue back in the rundown names it again');
+  assert.deepEqual(read(gone, { player: 'clips', producer: 'empty' }).ownership, NO_OWNERSHIP);
   const staged = { ...row, file: movie.name, playerSource: undefined, position: 5 };
   assert.equal(read(base, staged).ownership, NO_OWNERSHIP, 'the older canonical path cannot authorize reload recovery');
   const otherItem = { ...movie, id: 'other-source' };
   const rebound = { cues: [{ ...opening, sourceId: otherItem.id }], items: [movie, otherItem] };
-  assert.equal(read(base, row, rebound).ownership, NO_OWNERSHIP, 'same-path replacement item cannot acquire the cue');
+  assert.deepEqual(read(base, row, rebound).ownership, unnamed, 'same-path replacement item cannot acquire the cue');
   const recovered = read(base, row);
   assert.deepEqual(recovered.ownership.onAir.media, { cueId: opening.id, instance: 'b1.first', slot: clips, takenAt: 10 });
   assert.equal(clipClock(recovered.ownership, recovered.timing, [movie], [opening], 1010).remaining, 11);

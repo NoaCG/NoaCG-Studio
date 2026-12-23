@@ -12,11 +12,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { changeEnding, changesEndingOnAir, changeVmixEnding, finishVmixAllOut, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
+const { changeEnding, changesEndingOnAir, changeVmixEnding, finishVmixAllOut, outVmixUnnamed, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
-const { applyVmixReading, NO_OWNERSHIP } = await import('../src/control/serverState.ts');
+const { applyVmixReading, NO_OWNERSHIP, vmixWithoutCue } = await import('../src/control/serverState.ts');
 
 const slot = (channel, layer) => ({ adapter: 'casparcg', channel, layer });
 const SETTINGS = { channel: 1, layer: 20, clipChannel: 2 };
@@ -631,6 +631,57 @@ test('Out and All out still take a vMix sequence off when it plays its next file
   await retake;
   assert.equal((await stale).ok, false);
   assert.deepEqual(replaced.sent.map(a => a.verb), ['sequence', 'take']);
+});
+
+test('a vMix folder that loops goes as one looping sequence on its player, from whichever clip is taken', async () => {
+  const r = await vmixSequence();
+  const folder = { id: 'f', name: 'Reel', mode: 'through', end: 'loop' };
+  const cues = r.cues.map(c => ({ ...c, folderId: 'f' }));
+  const rundown = rundownOf(cues, r.items, [folder]);
+  rundown.slots = { itemSlot: () => vmixSlot('clips'), folderSlot: () => vmixSlot('clips') };
+  const outcome = await runVmixAndRecord(r.h.store, r.h.io, intentOf(rundown, cues[1], 'take'), () => true, 'show');
+  assert.equal(outcome.ok, true, outcome.note);
+  const action = r.sent.at(-1);
+  assert.deepEqual([action.verb, action.loop, action.slot, action.entries.map(e => e.item.name)], ['sequence', true, vmixSlot('clips'), ['two.mov', 'three.mov', 'one.mov']]);
+  assert.equal(action.entries[0].cueId, 'vmix:["show","c2","two"]');
+});
+
+test('All out cuts a vMix playback whose cue has left the rundown, by its instance', async () => {
+  const orphaned = async () => {
+    const r = await vmixSequence();
+    const row = { player: 'clips', layer: 0, producer: 'video', generation: 1, paused: false, loop: false, file: 'two.mov', playerSource: 'two.mov', instance: 'mix.1', cueId: r.entries[1].cueId, position: 1, segment: { start: 0, length: 10 } };
+    r.h.store.apply(() => applyVmixReading({ ownership: NO_OWNERSHIP, timing: {} }, row, 'mix', { showId: 'show', cues: [r.cues[0], r.cues[2]], items: r.items, slotOf: () => vmixSlot('clips'), now: 2000 }));
+    assert.deepEqual(r.own().onAir, {});
+    return r;
+  };
+  const allOut = async (r, ofCues) => {
+    const notes = [];
+    await finishVmixAllOut(r.h.store, SETTINGS, () => () => {}, async (cut, report) => { if (ofCues) report(ofCues); }, () => null,
+      { held: vmixWithoutCue(r.own(), [], r.items), cut: (held, { current }) => outVmixUnnamed(r.h.store, r.h.io, held, current) }, note => notes.push(note));
+    return notes;
+  };
+  const r = await orphaned();
+  assert.deepEqual(await allOut(r), []);
+  assert.deepEqual([r.sent.at(-1).verb, r.sent.at(-1).expectedPlayerInstance, r.own().vmixUnnamed], ['out', 'mix.1', undefined]);
+
+  // Pressed twice: the second finds it gone, and neither sends again nor says that it failed.
+  const twice = await orphaned();
+  assert.deepEqual(await Promise.all([allOut(twice), allOut(twice)]), [[], []]);
+  assert.deepEqual(twice.sent.map(a => a.verb), ['sequence', 'out']);
+
+  const refused = await orphaned();
+  refused.h.io.act = async () => ({ state: 'refused', detail: 'The playback instance changed.' });
+  const why = 'All out: NoaCG Clips did not clear: The playback instance changed.';
+  assert.deepEqual(await allOut(refused), [why]);
+  assert.equal((await allOut(refused, 'All out did not clear Lower third.')).at(-1), `All out did not clear Lower third. ${why}`, 'neither failure covers the other');
+  assert.ok(refused.own().vmixUnnamed, 'still there until the player is read again');
+
+  // The cue of a clip this page has on air goes, and All out is pressed before the next reading.
+  const deleted = await vmixSequence();
+  assert.deepEqual(vmixWithoutCue(deleted.own(), deleted.cues, deleted.items), [], 'its cue names it');
+  assert.deepEqual(vmixWithoutCue(deleted.own(), [], deleted.items).map(u => u.file), ['one.mov']);
+  assert.deepEqual(await allOut(deleted), []);
+  assert.deepEqual([deleted.sent.at(-1).verb, deleted.sent.at(-1).expectedPlayerInstance, deleted.own().onAir], ['out', 'mix.1', {}]);
 });
 
 test('a playing vMix clip changed to Play next is told nothing, and the operator that it waits for a Take', async () => {
