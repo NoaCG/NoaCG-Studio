@@ -1872,7 +1872,7 @@ export function addOgrafGraphic(
     const item: PlayoutItem = there
       ? { ...there, ograf: { ...there.ograf, manifest: graphic.manifest } }
       : { id: itemId, adapter: 'ograf', kind: 'template', name: graphic.id, layer: OGRAF_NO_LAYER, ograf: { ...graphic.place, manifest: graphic.manifest } };
-    const typed = there ? carriedCues(show, item) : new Map<string, TypedValues | null>();
+    const typed = there ? carriedCues(show, item, there) : new Map<string, TypedValues | null>();
     return { item, typed: typed.set(cueId, ografStartValues(item)) };
   }, (show, { item, typed }) => {
     const items = show.playoutItems ?? [];
@@ -1897,7 +1897,7 @@ export function setOgrafManifest(showId: string, itemId: string, manifest: Ograf
     const there = show.playoutItems?.find((i) => i.id === itemId);
     if (!isOgrafItem(there)) return 'This graphic was removed.';
     const item = { ...there, ograf: { ...there.ograf, manifest } };
-    return { item, typed: carriedCues(show, item) };
+    return { item, typed: carriedCues(show, item, there) };
   }, (show, { item, typed }) => {
     show.playoutItems = (show.playoutItems ?? []).map((i) => (i.id === item.id ? item : i));
     landTyped(show, typed);

@@ -292,4 +292,7 @@ test('one member’s newer definition of an OGraf graphic carries the other’s 
   assert.deepEqual(Object.keys(doc.playoutItems[0].ograf.manifest.schema.properties), ['name', 'title']);
   assert.deepEqual(doc.cues[0].typed, { ...ografStartValues(item(['name', 'title'])), values: { name: 'Grace', title: 'title!' } });
   assert.deepEqual(theirs.cues[0].typed, edited, 'their own document is left as it was');
+  const wider = show([], { playoutItems: [item(['name', 'team', 'title'])], cues: [cue(old)] });
+  const without = show([], { playoutItems: base.playoutItems, cues: [cue({ ...old, values: { name: 'Grace' } }, 'Theirs')] });
+  assert.deepEqual(mergeTeamShow(base, wider, without, AT).doc.cues[0].typed.values, { name: 'Grace', title: 'title!' }, 'a value they left out stays out');
 });

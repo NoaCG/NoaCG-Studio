@@ -160,21 +160,26 @@ export function ografAirWords(live: ServerLive | undefined, item: PlayoutItem | 
 
 const nameOf = (cues: readonly ShowCue[], live: ServerLive) => cues.find((c) => c.id === live.cueId)?.label ?? 'the graphic';
 
+/** A press here is unanswered, or had no clear answer and may still happen. */
+const settling = (p: OgrafPlaceState, now: number) => p.out > 0 || (p.unsureUntil ?? 0) > now;
+const OGRAF_SETTLING = 'Wait until the last press is settled, or press All out.';
+
 /** Why this item's place may not change now, or null: a cue of it is up, or may be, and Out would then
- *  look for it somewhere else. */
-export function ografMoveRefusal(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, item: PlayoutItem, cues: readonly ShowCue[]): string | null {
+ *  look for it somewhere else. Without a time, as in a render, a press with no clear answer counts until
+ *  a reading settles it. */
+export function ografMoveRefusal(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, item: PlayoutItem, cues: readonly ShowCue[], now = 0): string | null {
   const live = own.onAir[item.id];
   if (live) return `Take ${nameOf(cues, live)} off first.`;
   const slot = ografSlotOf(item);
   const place = slot ? own.ograf?.[slotAddress(slot)] : undefined;
-  return place?.out ? 'Wait until the last press is answered.' : null;
+  return place && settling(place, now) ? OGRAF_SETTLING : null;
 }
 
 /** Why the studio's OGraf server may not change or be removed now, or null. */
-export function ografServerRefusal(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, cues: readonly ShowCue[]): string | null {
+export function ografServerRefusal(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, cues: readonly ShowCue[], now = 0): string | null {
   const live = Object.values(own.onAir).find((l) => l.ograf);
   if (live) return `Take ${nameOf(cues, live)} off first.`;
-  if (Object.values(own.ograf ?? {}).some((p) => p.out)) return 'Wait until the last press is answered.';
+  if (Object.values(own.ograf ?? {}).some((p) => settling(p, now))) return OGRAF_SETTLING;
   return Object.values(own.ograf ?? {}).some((p) => p.holds !== undefined) ? 'Press All out first: a graphic of this production is still on the server.' : null;
 }
 
@@ -184,7 +189,7 @@ export interface OgrafClear {
   slot: OgrafSlot;
 }
 
-const mayHold = (p: OgrafPlaceState, now: number) => p.out > 0 || p.holds !== undefined || (p.unsureUntil ?? 0) > now;
+const mayHold = (p: OgrafPlaceState, now: number) => settling(p, now) || p.holds !== undefined;
 
 /** Something of this production is, or may be, on an OGraf server: what lights All out. Without a time,
  *  as in a render, an unanswered press counts until a reading settles it. */

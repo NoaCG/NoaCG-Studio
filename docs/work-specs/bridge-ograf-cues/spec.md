@@ -288,3 +288,6 @@ and `src/model/ografItem.ts`; `scripts/ograf-cues.test.mjs` runs each rule. Adde
 - For 30 s after a Take or a clear with no clear answer, All out clears that place unless a later reading
   shows another production has taken it since. If that production was already there at the first reading
   after the lost answer, its graphic is cleared too: the page cannot tell which came last.
+- Moving a graphic and changing the server wait as long, since the late Take would land on the old place.
+- A newer definition gives a cue the defaults of its new fields only. A value the operator left out of a
+  field that was already there stays out, unless the newer definition requires it.

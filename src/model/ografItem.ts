@@ -106,24 +106,32 @@ export function ografStartValues(item: ItemLike): TypedValues | null {
 }
 
 /** A cue's values carried to a newer definition: each field that still exists keeps its value, a new
- *  one takes its default. Null when the newer one takes no data. */
-export function ografCarried(typed: unknown, item: ItemLike): TypedValues | null {
+ *  one takes its default, and one of the earlier definition (`before`) left out on purpose stays out
+ *  while it may. Values made for this very definition are returned as they are. Null when the newer one
+ *  takes no data. */
+export function ografCarried(typed: unknown, item: ItemLike, before?: ItemLike): TypedValues | null {
   const fresh = ografStartValues(item);
   const was = typedValuesOf(typed);
   const declared = ografDeclared(item);
   if (!fresh || !was || declared.status !== 'ok' || !declared.fields) return fresh;
-  const known = new Set((declared.fields.properties ?? []).map((p) => p.key));
+  if (was.schema === fresh.schema) return was;
+  const properties = declared.fields.properties ?? [];
+  const known = new Set(properties.map((p) => p.key));
   const kept = Object.fromEntries(Object.entries(was.values).filter(([key]) => known.has(key)));
-  return { ...fresh, values: typedWithDefaults(declared.fields, kept).values };
+  const old = ografDeclared(before);
+  const offered = new Set(old.status === 'ok' && old.description.schema === was.schema ? old.fields?.properties?.map((p) => p.key) : []);
+  const leftOut = new Set(properties.filter((p) => !p.required && offered.has(p.key) && !Object.prototype.hasOwnProperty.call(was.values, p.key)).map((p) => p.key));
+  const filled = Object.entries(typedWithDefaults(declared.fields, kept).values).filter(([key]) => !leftOut.has(key));
+  return { ...fresh, values: Object.fromEntries(filled) };
 }
 
 /** The cues of an item whose typed values follow a new definition of it. A cue whose values another
  *  version wrote is never changed. */
-export function carriedCues(show: Partial<Pick<Show, 'cues'>>, item: PlayoutItem): Map<string, TypedValues | null> {
+export function carriedCues(show: Partial<Pick<Show, 'cues'>>, item: PlayoutItem, before?: PlayoutItem): Map<string, TypedValues | null> {
   const typed = new Map<string, TypedValues | null>();
   for (const cue of show.cues ?? []) {
     if (cue.sourceId !== item.id || cue.typed === undefined || typedReadOnly(cue)) continue;
-    const next = ografCarried(cue.typed, item);
+    const next = ografCarried(cue.typed, item, before);
     if (JSON.stringify(next ?? null) !== JSON.stringify(cue.typed)) typed.set(cue.id, next);
   }
   return typed;
@@ -138,13 +146,21 @@ export function landTyped(show: Partial<Pick<Show, 'cues'>>, typed: ReadonlyMap<
 }
 
 /** A definition and a cue can come from two browsers of a team: each cue made for another definition of
- *  its graphic than the one the record holds is carried to that one, or it could never be taken. */
-export function settleOgrafCues(show: Partial<Pick<Show, 'cues' | 'playoutItems'>>): void {
+ *  its graphic than the one the record holds is carried to that one, or it could never be taken.
+ *  `earlier` are both sides' items, one of which may hold the definition a cue was made for. */
+export function settleOgrafCues(show: Partial<Pick<Show, 'cues' | 'playoutItems'>>, earlier: readonly PlayoutItem[] = []): void {
   for (const item of show.playoutItems ?? []) {
     if (!isOgrafItem(item)) continue;
     const declared = ografDeclared(item);
     if (declared.status !== 'ok') continue;
-    const other = (show.cues ?? []).filter((c) => sourceMatches(c, item) && typedValuesOf(c.typed) && typedValuesOf(c.typed)?.schema !== declared.description.schema);
-    if (other.length) landTyped(show, carriedCues({ cues: other }, item));
+    for (const cue of show.cues ?? []) {
+      const made = sourceMatches(cue, item) ? typedValuesOf(cue.typed)?.schema : undefined;
+      if (!made || made === declared.description.schema) continue;
+      const before = earlier.find((i) => {
+        const read = i.id === item.id ? ografDeclared(i) : null;
+        return read?.status === 'ok' && read.description.schema === made;
+      });
+      landTyped(show, carriedCues({ cues: [cue] }, item, before));
+    }
   }
 }

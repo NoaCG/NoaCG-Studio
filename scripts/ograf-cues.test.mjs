@@ -72,6 +72,20 @@ test('adding a graphic makes its item and a cue with typed defaults; again, one 
   assert.deepEqual(after.cues.find((c) => c.id === show.cues[0].id).typed.values, { name: 'Grace', team: 'Home' }, 'a value whose field still exists is kept');
 }));
 
+test('a value left out on purpose stays out, on the same definition and on a newer one', () => withStorage((stored) => {
+  seeded(stored, PRODUCTION());
+  shows.addOgrafGraphic('p1', { id: 'strap', manifest: manifest() });
+  const [first] = readBack().cues;
+  shows.setCueTypedValues('p1', first.id, () => ({ name: 'Grace' }));
+  shows.addOgrafGraphic('p1', { id: 'strap', manifest: manifest() });
+  const values = () => readBack().cues.find((c) => c.id === first.id).typed.values;
+  assert.deepEqual(values(), { name: 'Grace' });
+  const wider = manifest();
+  wider.schema.properties.team = { type: 'string', default: 'Home' };
+  assert.equal(shows.setOgrafManifest('p1', readBack().playoutItems[0].id, wider).error, null);
+  assert.deepEqual(values(), { name: 'Grace', team: 'Home' });
+}));
+
 test('a graphic that cannot be cued is not added, with the reason; a place needs a render target', () => withStorage((stored) => {
   seeded(stored, PRODUCTION());
   const add = (m) => shows.addOgrafGraphic('p1', { id: 'strap', manifest: m }).error;
@@ -631,9 +645,13 @@ test('AC-4 All out clears a place whose Take is still out, or was not confirmed,
   r.read();
   assert.deepEqual(r.up(), {}, 'nothing is there');
   assert.equal(ografClears(r.own(), r.items, SERVER, r.now).length, 1, 'and it may still land');
+  assert.match(ografMoveRefusal(r.own(), strap, r.cues, r.now), /All out/, 'so its place and the server stay');
+  assert.match(ografServerRefusal(r.own(), r.cues, r.now), /All out/);
   r.now += OGRAF_UNSURE_MS;
   r.read();
   assert.deepEqual(ografClears(r.own(), r.items, SERVER, r.now), []);
+  assert.equal(ografMoveRefusal(r.own(), strap, r.cues, r.now), null);
+  assert.equal(ografServerRefusal(r.own(), r.cues, r.now), null);
 });
 
 test('AC-4 the clears go together, a renderer that never answers holds none of them, and one that fails is named', async () => {
