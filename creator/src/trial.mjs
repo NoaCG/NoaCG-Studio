@@ -99,6 +99,7 @@ export async function runTrial({ agent, file, folder, say = () => {}, limits = L
     entry.requests = session ? session.requests.slice(session === at ? from : 0).map((request) => ({ ...request })) : [];
     answer = async () => 'refuse';
     onEvent = () => {};
+    for (const request of entry.requests) if (request.by === 'person') say(`  asked (${request.answer}): ${request.title || request.what}, ${request.why}`);
     say(`  ${entry.holds ? 'holds' : 'DOES NOT HOLD'} (${entry.seconds} s)${entry.holds ? '' : `: ${entry.facts.filter((fact) => !fact.holds).map((fact) => fact.text).join('; ')}`}`);
     return entry.holds;
   };

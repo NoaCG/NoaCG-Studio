@@ -51,6 +51,9 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: result-${{ matrix.os }}
-          path: ~/noacg agent test */{result.html,receipt.json,*/pictures/**}
+          path: |
+            ~/noacg agent test */*.html
+            ~/noacg agent test */*.json
+            ~/noacg agent test */*/pictures/**
           if-no-files-found: ignore
           retention-days: 7
