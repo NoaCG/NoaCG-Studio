@@ -117,7 +117,7 @@ const CSS = `
 .nj-waiting { text-align:center; padding:26px 10px; color:var(--nj-muted); font-size:16px; line-height:1.5; }
 /* The host page (src/audience/hostView.ts): read at arm's length, so the note and the answer are
    the largest words on it, and the note's edge is the accent so it is found at a glance. */
-.nj-host .nj-prompt { margin:0; }
+.nj-host .nj-prompt { margin:0; white-space:pre-line; }
 .nj-host-note { border-color:var(--nj-accent-line); }
 .nj-host-note .nj-prompt { font-size:30px; line-height:1.25; }
 .nj-host-offair { margin-left:10px; padding:2px 8px; border:1px solid var(--nj-edge); border-radius:999px; }

@@ -177,6 +177,10 @@ internal names.
   row refuses the whole file and says which row. A Duration column is refused, because timing is set
   in the studio.
 
+- `noacg pack --save` against a NoaCG without accounts, such as one running on your own machine, now
+  says plainly that nothing was sent. Before, it said the package may or may not have arrived. Nothing
+  to do.
+
 ## 0.13.0 - 2026-12-12
 
 `noacg preview <dir>` is new: it shows the graphic playing on a local page while you or your

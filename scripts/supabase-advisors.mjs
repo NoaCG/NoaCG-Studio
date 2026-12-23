@@ -101,6 +101,9 @@ const ACCEPTED_CLASSES = {
     'both are read by the service role and the owner\'s own SQL, with every client privilege revoked. ' +
     '0140\'s self-check asserts row level security with no policy on both and the absent grants on ' +
     'usage_daily; the sessions table\'s revoke is in the file\'s timed tail, where no check may run. ' +
+    'control_clients (0169, which builds of the operator pages, Bridges and old output pages are running) ' +
+    'is written only by control_client_seen and control_output_seen (0170) and read by the service role, ' +
+    'with every client privilege revoked and the absence asserted by 0170\'s self-check. ' +
     'production_typed_follows (0139, which typed graphics the server is following for a show) is ' +
     'read and written only by 0139\'s control_typed_follow_* functions, with every client ' +
     'privilege revoked. ' +
@@ -155,6 +158,10 @@ const ACCEPTED_CLASSES = {
     'same output_seen_at and writes only that page\'s own session row, each value checked against a ' +
     'fixed shape (else stored as unknown), at most 100 new rows a production a day. It reaches ' +
     'no page, topic or log and answers only ok, or null for an unknown slug. ' +
+    'control_client_seen (0170) takes the control slug an operator page already holds and writes only ' +
+    'that page\'s own rows in control_clients, each value checked against a fixed shape (else stored as ' +
+    'unknown), at most 100 new rows a production a day. It reaches no page, topic or log and answers ' +
+    'only ok, or null for an unknown slug. ' +
     'host_view_by_slug (0150, the host page, #2300) is audience_presenter_by_slug\'s door again: ' +
     'keyed by the private presenter slug, it answers the note to the host and the listed field values ' +
     'of the listed graphics on air (a quiz\'s answer among them), and since 0167 the open or last ' +
@@ -220,6 +227,7 @@ const ACCEPTED_CLASSES = {
     'host_view_by_slug (0150) is the anon presenter-slug read of the same name, reached by a signed-in caller. ' +
     'host_set (0150) is the anon control-slug write of the same name, reached by a signed-in operator. ' +
     'control_output_checkin (0140) is the anon output-slug heartbeat of the same name, reached by a signed-in caller. ' +
+    'control_client_seen (0170) is the anon control-slug report of the same name, reached by a signed-in operator. ' +
     'audience_operator_add (0095) and audience_operator_settle (0098) are the anon control-slug ' +
     'doors above, reached by a signed-in operator, and so is control_data_pause_by_slug (0100). ' +
     'control_data_owner_patch (0100, the owner\'s Data view on a published production) is granted to ' +

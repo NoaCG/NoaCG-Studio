@@ -1093,7 +1093,7 @@ test('on Windows the consent URL goes whole to the URL handler, never through cm
 // asked about; a readback is what turns "accepted" into "verified"; and the CLI never sends twice.
 
 /** A deployment whose save door answers `writeStatus` and whose readback answers `readStatus`. */
-function receiptDeployment({ writeStatus = 201, readStatus = 200, readState = 'saved' } = {}) {
+function receiptDeployment({ writeStatus = 201, readStatus = 200, readState = 'saved', code = 'x' } = {}) {
   const seen = { writes: [], reads: [] };
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
@@ -1109,7 +1109,7 @@ function receiptDeployment({ writeStatus = 201, readStatus = 200, readState = 's
         if (req.method === 'POST') {
           seen.writes.push(op);
           res.writeHead(writeStatus, { 'content-type': 'application/json' });
-          res.end(JSON.stringify(writeStatus === 201 ? { id: 'g1', url: 'https://noacg.test/app#/graphic/g1', receipt: receipt(false) } : { error: { code: 'x', message: 'Refused by the stub.' } }));
+          res.end(JSON.stringify(writeStatus === 201 ? { id: 'g1', url: 'https://noacg.test/app#/graphic/g1', receipt: receipt(false) } : { error: { code, message: 'Refused by the stub.' } }));
           return;
         }
         seen.reads.push(new URL(req.url, 'http://x').searchParams.get('id'));
@@ -1165,6 +1165,13 @@ test('a lost answer is asked about, never resent: found means delivered, not fou
   const no = await deliverAndConfirm(refused.origin, 'k', 'graphic', (op) => saveGraphic(refused.origin, 'k', {}, op));
   assert.equal(no.receipt.state, 'failed', 'a refusal the server sent is an answer: nothing was written');
   assert.deepEqual(refused.seen.reads, [], 'so there is nothing to ask about');
+
+  // #3949: a deployment with no accounts says so with a 503, which is an answer too.
+  const offline = await receiptDeployment({ writeStatus: 503, code: 'unavailable' });
+  t.after(() => offline.server.close());
+  const nowhere = await deliverAndConfirm(offline.origin, 'k', 'graphic', (op) => saveGraphic(offline.origin, 'k', {}, op));
+  assert.deepEqual([nowhere.reason, nowhere.receipt.state], ['refused', 'failed']);
+  assert.deepEqual(offline.seen.reads, []);
 });
 
 test('status reads back by id, and an unknown id says nothing is visible to this key', async (t) => {

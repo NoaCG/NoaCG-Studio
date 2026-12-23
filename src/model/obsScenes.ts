@@ -119,7 +119,7 @@ export function sceneLink(outputUrl: string, sceneId: string): string {
 
 // ── One graphic, one scene (OS1b C1 to C6) ─────────────────────────────────────────────────────
 
-type SceneRecord = Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics' | 'bindings' | 'profile'>;
+type SceneRecord = Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graphics' | 'bindings' | 'profile' | 'hostPicks' | 'messageTarget'>;
 
 /** C1, the one reading of it: each scene's graphic and picture cues, by folder id, in rundown
  *  order (the first cue of a folder places it). A server cue, or one over a graphic the pool does
@@ -347,7 +347,7 @@ function addSceneCopy(
 /**
  * A copy of a pool graphic, placed after it in the pool under a free name built from `base`: its
  * own id, name and layer, everything else (design, library link, adjustments, sounds, binding,
- * arrangement) as the source has it. `sceneCopyOf` marks it as not the original, so re-adding the
+ * arrangement, the host page's tick) as the source has it. `sceneCopyOf` marks it as not the original, so re-adding the
  * library graphic still replaces the original (poolIdentity.ts `poolPlacement`). Used by the OBS
  * scene separation and by a cue given its own layer (shows.ts `setCueLayer`).
  */
@@ -364,6 +364,9 @@ export function addPoolCopy(show: SceneRecord, sourceId: string, { id, base, lay
   show.graphics = [...show.graphics.slice(0, at + 1), copy, ...show.graphics.slice(at + 1)];
   const bound = show.bindings && Object.prototype.hasOwnProperty.call(show.bindings, source.name) ? show.bindings[source.name] : undefined;
   if (bound) show.bindings = Object.fromEntries([...Object.entries(show.bindings!), [name, { ...bound }]]);
+  // The message graphic is ticked without a stored pick, and its copy is not the message graphic.
+  const picked = show.hostPicks?.[source.id] ?? (source.id === show.messageTarget ? true : undefined);
+  if (picked !== undefined) show.hostPicks = { ...show.hostPicks, [id]: picked };
   // Only a profile this build reads: one a newer build wrote stays byte for byte.
   const profile = readShowProfile(show.profile);
   const arranged = profile.status === 'ok' && Object.prototype.hasOwnProperty.call(profile.profile.arrange, source.name) ? profile.profile.arrange[source.name] : undefined;
