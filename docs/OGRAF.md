@@ -534,6 +534,22 @@ a run compares with it. First recorded on 2026-12-23 against the commit the matr
 export plays, updates, stops and clears as it should there, except that a placed Lottie is on screen
 before play and after stop (#3960).
 
+**Without anything of NoaCG's own (2026-12-23).** The same check was run once on the ten NoaCG
+export shapes with every vendor key (`v_noacg`, `v_spx`) taken out of the manifest and the files no
+renderer reads left out: the editable sources, the guides and SPX's action script. Every answer and
+every picture was the recorded one, so load, take, update, steps, custom actions, out and clear need
+only what the standard defines. What is lost is on the authoring side:
+
+- NoaCG takes the package back as somebody else's: it plays, and it can no longer be edited, and its
+  graphic type is not known. (Only packages that carry their sources can be edited again at all: the
+  CLI's folder, not the plain OGraf export.)
+- A field no standard type describes shows as a plain text box, and an action loses its group and
+  its warning that it cannot be taken back.
+- SPX 1.4 no longer gets the layer, the out mode and its own field types, and has no buttons for the
+  custom actions.
+- The licence text for the bundled fonts was among the files left out. A package passed on to others
+  has to keep it.
+
 **`scripts/ograf-bridge-check.mjs`** has NoaCG Bridge drive the same server: list, take, update,
 next, out and All out, with the renderer's page read after each (`docs/BRIDGE.md` §3a). Give a
 renderer page an id of its own (`/renderer/default/?id=program`): without one the server numbers it,
