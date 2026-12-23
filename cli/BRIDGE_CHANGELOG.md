@@ -15,6 +15,20 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## 0.16.0 - 2026-12-24
+
+The Bridge is ready for cues on an OGraf server, which NoaCG Studio gets in a coming update. Until
+then nothing changes in your rundown.
+
+It can now tell the page what a graphic's fields are, what is loaded on each layer of the server, and
+which of it was taken from NoaCG. Update and Next reach only the graphic NoaCG took, never one another
+controller put in its place. Next does not put a graphic back on air after Out. Out works after the
+Bridge has been restarted, and when the server cannot say what is on the layer. A Take that fails says
+whether the graphic before it is still on air. This is tested on SuperFly.tv's ograf-server, not yet in
+a live show.
+
+CasparCG, vMix and OBS work as in 0.15.1.
+
 ## 0.15.1 - 2026-12-23
 
 On vMix, an in point or fade that does not fit a WMV or MP3 file, or a file on a slow or sleeping

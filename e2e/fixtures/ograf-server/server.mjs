@@ -26,8 +26,13 @@ const isRecord = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
  * `fault(route, reply)` makes the next calls to one route misbehave: `route` is `load`,
  * `playAction`, `graphics`, ... (the last path segment, or `target` / `renderer` / `graphic` / `server`), and
  * `reply` is `{ status, body }` to answer with, `{ delayMs }` to answer as usual but late,
- * `'hang'` to never answer, or `'drop'` to close the connection without a word. `clearFaults()`
+ * `{ hangFor }` to never answer for that one renderer, `'hang'` to never answer, or `'drop'` to close the connection without a word. `clearFaults()`
  * puts it right.
+ *
+ * A graphic with a `stepCount` names no step once played past its last, as the standard has it.
+ * `manifestAs` is the property `GET /graphics/{id}` answers the manifest under: the standard names
+ * `graphic` and requires `manifest`. `reload()` is the renderer page reloaded: nothing is loaded, and
+ * instance ids start again from the first, as ograf-server's do.
  */
 export async function startFakeOgrafServer(options = {}) {
   const prefix = options.prefix ?? '/ograf/v1';
@@ -90,7 +95,7 @@ export async function startFakeOgrafServer(options = {}) {
     }
     if (parts[0] === 'graphics' && parts.length === 2 && method === 'GET') {
       const graphic = graphics.find((g) => g.id === parts[1]);
-      return graphic ? { status: 200, body: { graphic, metadata: {} } } : { status: 404, body: { error: 'Graphic not found' } };
+      return graphic ? { status: 200, body: { [options.manifestAs ?? 'graphic']: graphic, metadata: {} } } : { status: 404, body: { error: 'Graphic not found' } };
     }
     if (parts[0] !== 'renderers') return problem(404, 'Not Found', 'No such route');
     if (parts.length === 1 && method === 'GET') {
@@ -158,7 +163,8 @@ export async function startFakeOgrafServer(options = {}) {
       }
       if (route === 'playAction') {
         instance.step = typeof body.params.goto === 'number' ? body.params.goto : instance.step + (body.params.delta ?? 1);
-        return { status: 200, body: { graphicInstanceId: instance.graphicInstanceId, statusCode: 200, statusMessage: 'Playing', currentStep: instance.step } };
+        const ended = instance.step >= (graphics.find((g) => g.id === instance.graphicId)?.stepCount ?? Infinity);
+        return { status: 200, body: { graphicInstanceId: instance.graphicInstanceId, statusCode: 200, statusMessage: 'Playing', ...(ended ? {} : { currentStep: instance.step }) } };
       }
       instance.step = -1;
       return { status: 200, body: { graphicInstanceId: instance.graphicInstanceId, statusCode: 200, statusMessage: 'Stopped' } };
@@ -198,13 +204,13 @@ export async function startFakeOgrafServer(options = {}) {
       requests.push(entry);
 
       const fault = faults.get(routeName(parts));
-      if (fault === 'hang') return;
+      if (fault === 'hang' || (fault?.hangFor && fault.hangFor === parts[1])) return;
       if (fault === 'drop') {
         req.socket.destroy();
         return;
       }
       const respond = () => {
-        const reply = fault && !fault.delayMs ? fault : answer(req.method, parts, url.searchParams, body);
+        const reply = fault && !fault.delayMs && !fault.hangFor ? fault : answer(req.method, parts, url.searchParams, body);
         res.writeHead(reply.status, reply.headers ?? { 'Content-Type': 'application/json' });
         res.end(reply.body === undefined ? '' : JSON.stringify(reply.body));
       };
@@ -223,6 +229,10 @@ export async function startFakeOgrafServer(options = {}) {
     instances,
     fault: (route, reply) => faults.set(route, reply),
     clearFaults: () => faults.clear(),
+    reload: () => {
+      instances.length = 0;
+      nextInstance = 1;
+    },
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections?.();

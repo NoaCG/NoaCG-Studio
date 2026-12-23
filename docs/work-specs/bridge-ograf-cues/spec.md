@@ -125,9 +125,9 @@ Out and All out work from every one of these states.
   place is touched, and no clear is sent without a complete `renderTarget`: the standard reads an
   empty filter as everything. The clears go together and beside the other systems' and the NoaCG
   graphics', never ahead of them, because one unanswering renderer can hold a clear for 7 seconds.
-- **A reading.** A 404 for a renderer or a place is an answer: nothing is there. A timeout, a server
-  error or no connection is a failed reading and changes nothing on screen. Nothing is ever sent
-  because of a reading.
+- **A reading.** A 404 for a renderer or a place reads as empty, but is no proof that a graphic is off
+  air (see the phase notes). A timeout, a server error or no connection is a failed reading and
+  changes nothing on screen. Nothing is ever sent because of a reading.
 - **Beside the others.** Take, Out and Update of an OGraf cue do not wait for the CasparCG or vMix
   server's status, and with vMix on they bypass the vMix cut, as OBS cues do.
 - **An older Bridge** without `ograf-cues`: Take is refused with "Update NoaCG Bridge". Out is sent.
@@ -264,3 +264,24 @@ uploading a package; several servers; another controller driving NoaCG's output 
   no exposure, and the guide says to keep it on the studio network.
 - **Read time.** A reading is one request per place. It runs every 2 seconds while an OGraf cue is up,
   every 10 seconds otherwise, and never overlaps itself.
+
+## Phase notes
+
+**Phase 1, NoaCG Bridge 0.16.0.** The shapes are in `cli/src/playout/protocol.ts`, the behaviour in
+`docs/BRIDGE.md` §3a. What the page must allow for:
+
+- A place that could not be read is `read: false` beside the others, never a failed reply.
+- `unconfirmed` covers a play that failed and a play, Next or Out with no clear answer. An accepted
+  Take, Next or Out ends it.
+- Send `item` with Next and Out. After a Bridge restart Out has only the graphic's id to go by.
+- `expectedInstance` on Update, Next and Out keeps a press off a graphic another browser took a moment
+  before.
+- A 404 is not proof that a graphic is off air. `ograf-server` answers it as soon as a renderer page
+  loses its connection, while the page still shows the graphic and soon returns with the same instance.
+  The place then reads empty, so the row leaves ON AIR, and goes back when a reading carries the
+  instance again. Out, Update and Next to it answer `not-found` and send nothing: show the message and
+  let the next reading decide.
+- `ograf-server` numbers its instances from 0 again when the renderer page reloads. An instance id alone
+  never says a graphic is the same one.
+- `ograf-server` answers step 1 for a graphic whose `playAction` returned nothing. The steps of a graphic
+  that does not name 0 for its first therefore count as not given.
