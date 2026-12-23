@@ -1,0 +1,53 @@
+name: Merge configured shard reports
+description: >
+  Merge the reports configured-shard uploaded into configured-report.json, and name every shard that
+  sent none. One copy for configured-suite.yml's verdict and ci.yml's selected one. A missing report
+  does not fail this step: the caller's last step fails the run on `missing`, after the verdict has
+  said what did run. The job checks out and installs node_modules.
+
+inputs:
+  shard-specs:
+    description: The plan's bins of spec files, as JSON. Each bin sends one report.
+    required: true
+  artifact:
+    description: The `artifact` the shards were given.
+    required: true
+
+outputs:
+  missing:
+    description: The bins that sent no report, separated by spaces. Empty when every one did.
+    value: ${{ steps.merge.outputs.missing }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with:
+        path: all-blob-reports
+        pattern: ${{ inputs.artifact }}-blob-*
+        merge-multiple: true
+
+    - name: Merge the shard reports
+      id: merge
+      shell: bash
+      env:
+        PLAYWRIGHT_JSON_OUTPUT_NAME: configured-report.json
+        SHARD_SPECS: ${{ inputs.shard-specs }}
+      run: |
+        # The nightly's own check, for the same `report-<n>.zip` names.
+        missing="$(node --input-type=module -e '
+          import { existsSync, readdirSync } from "node:fs";
+          import { missingShards } from "./scripts/nightly-triage.mjs";
+          const names = existsSync("all-blob-reports") ? readdirSync("all-blob-reports") : [];
+          // One report per bin of files, so per stack rather than per runner.
+          console.log(missingShards(names, JSON.parse(process.env.SHARD_SPECS || "[]").length).join(" "));
+        ')"
+        if [ -n "$missing" ]; then
+          echo "::error title=A shard sent no report::Shard(s) ${missing} uploaded no blob report, so their tests are not in this verdict."
+          echo "missing=${missing}" >> "$GITHUB_OUTPUT"
+        fi
+        if ls all-blob-reports/*.zip > /dev/null 2>&1; then
+          npx --no-install playwright merge-reports --reporter=json all-blob-reports
+        else
+          echo "::error title=No shard reported::No shard uploaded a blob report."
+        fi

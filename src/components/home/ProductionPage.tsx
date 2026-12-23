@@ -2988,9 +2988,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (slug) {
         // …and learns which typed graphics on air the server follows, which the tab never keeps.
         const typedOnAir = Object.keys(session.air.get().typedAired ?? {});
+        const readTyped = async (graphic: string, after: number | null) => (await readControlLog(slug, { after, graphic }))?.rows ?? null;
         void Promise.all([
-          restoreTab(typedFollow, typedMemory, resolved.lastEventId, (graphic, after) => hostedControlTail(slug, after, graphic)),
-          restoreServed(typedFollow, typedMemory, typedOnAir, resolved.lastEventId, async (graphic) => (await readControlLog(slug, { after: null, graphic }))?.rows ?? null),
+          restoreTab(typedFollow, typedMemory, resolved.lastEventId, readTyped),
+          restoreServed(typedFollow, typedMemory, typedOnAir, resolved.lastEventId, (graphic) => readTyped(graphic, null)),
         ])
           .catch(() => {})
           .finally(() => setTypedFollowTurn((n) => n + 1));
@@ -3607,6 +3608,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     armSpecFor: (cueId) => armEngine.current?.specFor(cueId) ?? null,
     applyHere: applyCommand,
+    leaving: typedFollow.sending,
     fastEvent: (graphic) => fastEventGraphicsRef.current.has(graphic),
     // An imported duration's Take and a running clock's correction go slow, stamped by their row
     // (#1886): judged against the clock as this page's PROGRAM holds it.

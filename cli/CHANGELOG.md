@@ -31,6 +31,10 @@ internal names.
 - `noacg validate ./graphic --zip graphic.zip` writes the checked graphic as one file that any OGraf
   renderer and NoaCG Studio both open.
 
+- `noacg validate` given the folder above a graphic, such as `.` in a folder that holds one, now
+  refuses and names the graphic's own folder. Before, it wrote a second copy of the whole graphic
+  into the folder it was given.
+
 - `noacg preview` takes several graphics. `noacg preview ./background ./scorebug ./name-strap` shows
   them on one page, side by side or on top of each other in the order you name them, back to front,
   so you see what goes together and what covers what. Each keeps its own controls and sliders, and an

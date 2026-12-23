@@ -14,14 +14,14 @@ const runtime = source.slice(start, source.indexOf('`;', start)).replace(/\$\{[^
 
 /** A board of rows whose figures measure `fallback` px wide until the faces load, `face` after,
  *  for the final share; a shorter text that a count-up shows measures narrower. */
-function board({ loading, fallback = 64.2, face = 93.4 }) {
-  let settle;
+function board({ loading, hidden = false, fallback = 64.2, face = 93.4 }) {
+  let settle, observed = null;
   const fonts = { status: loading ? 'loading' : 'loaded', ready: loading ? new Promise((r) => { settle = r; }) : Promise.resolve() };
   const style = new Map();
   let measures = 0;
   const value = { textContent: '43.2%', getAttribute: (k) => (k === 'data-target' ? '43.2%' : null) };
   const figure = {
-    getBoundingClientRect: () => ({ width: (fonts.status === 'loaded' ? face : fallback) * (value.textContent.length / 5) }),
+    getBoundingClientRect: () => ({ width: hidden ? 0 : (fonts.status === 'loaded' ? face : fallback) * (value.textContent.length / 5) }),
   };
   const host = {
     attrs: {},
@@ -37,13 +37,19 @@ function board({ loading, fallback = 64.2, face = 93.4 }) {
     querySelector: () => null,
     querySelectorAll: () => [],
   };
+  class ResizeObserver {
+    constructor(run) { this.run = run; }
+    observe() { observed = this.run; }
+    disconnect() { observed = null; }
+  }
   const context = {
-    document,
+    document, ResizeObserver,
     pollRebuild() {}, pollBarsGrow() {}, pollPaintState() {}, pollResetBoard() {}, motionSpeed: () => 1,
   };
   vm.runInNewContext(runtime, context);
   const land = async () => { fonts.status = 'loaded'; settle(); await fonts.ready; await null; };
-  return { column: () => style.get('--poll-fig-w'), measures: () => measures, land, context, value };
+  const show = () => { hidden = false; observed(); };
+  return { show, observing: () => observed !== null, column: () => style.get('--poll-fig-w'), measures: () => measures, land, context, value };
 }
 
 test('a column measured while the face loads is measured again in the face', async () => {
@@ -76,4 +82,14 @@ test('a face landing mid count-up measures the final share, and leaves the count
   await b.land();
   assert.equal(b.column(), '94px');
   assert.equal(b.value.textContent, '9%');
+});
+
+test('a board loaded before it is shown is measured once it is on the page', () => {
+  const b = board({ loading: false, hidden: true });
+  assert.equal(b.column(), undefined);
+  b.context.pollRebuild();
+  assert.equal(b.observing(), true);
+  b.show();
+  assert.equal(b.column(), '94px');
+  assert.equal(b.observing(), false);
 });

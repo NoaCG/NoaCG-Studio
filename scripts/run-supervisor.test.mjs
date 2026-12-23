@@ -122,8 +122,10 @@ test('supervisor killed after external success reconciles receipt after lease ex
   const before = JSON.parse(f.db.prepare('SELECT doc FROM runs').get().doc);
   assert.equal(before.pending.receipt, undefined);
   assert.equal((await tickRun(f.db, 'test-run')).verdict, 'leased');
-  // Advance the deterministic clock past the abandoned lease; no wall-clock inactivity heuristic.
-  assert.equal((await tickRun(f.db, 'test-run', { now: () => f.now + 61_000 })).verdict, 'alive');
+  // Advance the clock just past the abandoned lease. The killed process took it at its own start,
+  // which on a busy machine is well after the fixture's, so read its real end from the store.
+  const { leaseUntil } = f.db.prepare('SELECT leaseUntil FROM runs').get();
+  assert.equal((await tickRun(f.db, 'test-run', { now: () => leaseUntil + 1 })).verdict, 'alive');
   assert.equal(actionCount(f.dir), 1);
 });
 

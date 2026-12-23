@@ -164,6 +164,20 @@ test('scaffold -> validate -> inspect -> screenshot on a neutral scoreboard', { 
   assert.ok(stat.size > 1024, `png too small: ${stat.size}`);
 });
 
+test('validate given the folder above a graphic names the graphic and writes nothing there', { skip }, async () => {
+  const above = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-above-'));
+  try {
+    await run(['scaffold', '--fields', 'Title:text=Hello', '--name', 'Strap', '--out', path.join(above, 'strap')]);
+    const v = await run(['validate', above]);
+    assert.equal(v.code, 2);
+    assert.ok(v.stderr.includes(`Validate ${path.join(above, 'strap')} instead.`), v.stderr);
+    assert.deepEqual(await fs.readdir(above), ['strap']);
+    assert.equal((await run(['validate', path.join(above, 'strap'), '--no-bench'])).code, 0);
+  } finally {
+    await fs.rm(above, { recursive: true, force: true });
+  }
+});
+
 test('a typeless graphic from a field list validates', { skip }, async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
   const pkg = path.join(dir, 'now-playing');
