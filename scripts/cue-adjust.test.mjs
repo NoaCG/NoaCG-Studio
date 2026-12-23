@@ -323,6 +323,57 @@ test('a command applied while the read was out keeps what this page believes is 
   assert.equal(seed({ BUG: 1 }).looks.L3, undefined, 'the report, with no appearance, clears it');
 });
 
+describe('a place resolved again on a newer design', () => {
+  const graphic = (adjust) => ({ id: 'g', savedAt: 's1', adjust });
+  const values = { name: 'Ann' };
+  const stateOf = (adjust) => {
+    const part = G.measured(G.NO_GEOMETRY, 'c', 'g', A.measureId('g', 's1', 'c', values, HD), strap());
+    return G.cueAdjustState(graphic(adjust), { id: 'c' }, HD, HD, values, part, undefined, false);
+  };
+  const take = (adjust) => G.takeAppearance({ rendered: () => 'r', stateOf: () => stateOf(adjust), sizes: () => ({ frame: HD, stage: HD }) }).appearance;
+  const update = (adjust) => G.updateAppearance({ pendingWrites: () => 0, rendered: () => 'r', stateOf: () => stateOf(adjust) });
+  const wire = (a) => JSON.parse(JSON.stringify(a));
+
+  test('a Take and an Update say what a preset or a size was resolved from; a nudge alone, a box never moves', () => {
+    for (const send of [take, update]) {
+      assert.deepEqual(send({ v: 1, place: 'br', anchor: 'bl' }).from, { v: 1, place: 'br', anchor: 'bl', frame: HD, stage: HD });
+      assert.equal(send({ v: 1, scale: 0.9, anchor: 'bl' }).from.scale, 0.9);
+      assert.equal('from' in send({ v: 1, x: 12, anchor: 'bl' }), false);
+    }
+    assert.equal('from' in stateOf({ v: 1, place: 'br' }).send, false, 'what Publish stores is as it was');
+    const board = G.cueAdjustState({ ...graphic({ v: 1, scale: 0.9, anchor: 'mc' }), template: { foreign: {} } }, { id: 'c' }, HD, HD, values, G.NO_GEOMETRY, undefined, false);
+    const sent = G.takeAppearance({ rendered: () => 'r', stateOf: () => board, sizes: () => null }).appearance;
+    assert.deepEqual(Object.keys(sent), ['v', 'frame'], 'a package is its whole frame in every design');
+  });
+
+  test('it survives the wire, moves nothing, and stays with the place through a look sent alone', () => {
+    const sent = take({ v: 1, place: 'br', anchor: 'bl' });
+    assert.deepEqual(A.readAppearance(wire(sent)), sent);
+    const bare = A.readAppearance({ ...wire(sent), from: { v: 9 } });
+    assert.deepEqual(bare, { v: 1, frame: sent.frame }, 'one this build cannot read is dropped, the place kept');
+    assert.ok(A.appearanceEquals(sent, bare));
+    assert.ok(A.isIdentity(A.withSource(A.IDENTITY, sent.from)));
+    assert.deepEqual(A.lookAfter({ G: bare }, 'G', { t: 'update', appearance: wire(sent) }).G, sent);
+    const styled = G.lookAppearance({ style: { vars: { accent: '#123456' } } }, sent);
+    assert.deepEqual(styled, { v: 1, frame: sent.frame, vars: { accent: '#123456' }, from: sent.from });
+  });
+
+  test('only a report of another design than the published one is resolved again, and lands at the preset of the new box', () => {
+    const appearance = take({ v: 1, place: 'br', anchor: 'bl' });
+    const report = { state: { appearance, design: 'a1' } };
+    assert.equal(A.lookOfOlderDesign(report, 'a1'), null, 'the same design');
+    assert.equal(A.lookOfOlderDesign(report, undefined), null, 'no stamp');
+    assert.equal(A.lookOfOlderDesign({ state: { appearance } }, 'a2'), null, 'an older output wrote it');
+    assert.equal(A.lookOfOlderDesign({ state: { appearance: { v: 1, frame: appearance.frame }, design: 'a1' } }, 'a2'), null, 'nothing to resolve from');
+    const look = A.lookOfOlderDesign(wire(report), 'a2');
+    const wider = strap({ ...LT, w: 820 });
+    const box = A.composeRect(wider.info, A.placedAppearance(look, look.from, wider).frame);
+    assert.equal(box.x + box.w, 1800);
+    const before = A.composeRect(wider.info, look.frame);
+    assert.equal(before.x + before.w, 2210, 'as it was, it hangs off the screen');
+  });
+});
+
 describe('measurements: identified and qualified', () => {
   test('one qualify rule for both measurers: agree, ask again, or give up after three', () => {
     const a = { info: { x: 0, y: 0, w: 100, h: 10 }, paint: null, minText: 20 };

@@ -43,6 +43,8 @@ export interface Swapper {
   /** Add a graphic the stage does not host now, from `payload`, ahead of any build (G2 section 3:
    *  a held Take's demand). */
   addNow(spec: OutputGraphicSpec, payload: OutputPayload): void;
+  /** The digest of the design `graphic`'s frame was built from ('' when nobody knows it). */
+  design(graphic: string): string;
   /** The changes that failed, one issue each. */
   failed(): ReadyIssue[];
   /** Every graphic holds the version `next` stamps, and nothing waits or failed. */
@@ -224,6 +226,9 @@ export function createSwapper(opts: SwapperOptions): Swapper {
     },
     waiting() {
       return swapsNow(pending(), opts.onAir).wait;
+    },
+    design(graphic) {
+      return held[graphic] ?? '';
     },
     failed() {
       return Array.from(failures.values());
