@@ -72,7 +72,7 @@ export async function mustBePackageFolder(dir: string): Promise<void> {
   if (entries.some((e) => isSourceHtml(e.name))) return;
   const below = await Promise.all(entries.map(async (e) => ((await fs.readdir(path.join(dir, e.name)).catch(() => [] as string[])).some(isSourceHtml) ? e.name : '')));
   const found = below.filter(Boolean).map((name) => path.join(dir, name));
-  throw new UsageError(`${dir} is not a graphic's own folder: no .html lies directly in it. Nothing was written to it.${found.length ? ` Validate ${found.join(' or ')} instead.` : ''}`);
+  throw new UsageError(`${dir} is not a graphic's own folder: no .html lies directly in it.${found.length ? ` Validate ${found.join(' or ')} instead.` : ''}`);
 }
 
 /** The editable sources as they are on disk (null where a file is missing), read BEFORE
