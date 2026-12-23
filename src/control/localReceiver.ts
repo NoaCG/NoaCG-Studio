@@ -12,6 +12,12 @@ import { APPEARANCE_REFIT_JS, APPEARANCE_RUNTIME_JS } from './appearanceRuntime.
 const OPEN = '/* == LOCAL RELAY (NoaCG) — edit or delete this whole block == */';
 const CLOSE = '/* == END LOCAL RELAY == */';
 
+/** How often an exported page reads the relay's log: the longest wait a press can meet there.
+ *  Set from scripts/press-to-picture-bench.mjs with 26 pages open (#3073). The reads are short and
+ *  not held open until a row lands: a browser gives one address six connections, and a controller's
+ *  monitors and the browser sources would hold them all, a press's own send included. */
+export const RELAY_POLL_MS = 100;
+
 export function hasLocalReceiver(js: string): boolean {
   return js.includes(OPEN);
 }
@@ -276,7 +282,7 @@ ${applyMessageJs(looks)}
         // whole block exists to prevent. Try the read again; following from the head is the
         // last resort, taken only once retrying is hopeless.
         if (tries < 5) { setTimeout(function () { recoverFrom(base, head, tries + 1); }, backoff(tries)); return; }
-        cursor = head; gate.ran = null; openGate(); setInterval(poll, 400); return;
+        cursor = head; gate.ran = null; openGate(); setInterval(poll, ${RELAY_POLL_MS}); return;
       }
       // THE BASELINE HAS TO DESCRIBE THIS LOG, and row numbers alone do not say that. A relay
       // whose relay-log.jsonl was deleted starts counting from 1 again, and once the new show
@@ -321,7 +327,7 @@ ${applyMessageJs(looks)}
         saveBaseline();
         gate.ran = null;
         openGate();
-        setInterval(poll, 400);
+        setInterval(poll, ${RELAY_POLL_MS});
         return;
       }
       if (gate.early) {
@@ -331,7 +337,7 @@ ${applyMessageJs(looks)}
         cursor = head;
         saveBaseline();
         openGate();
-        setInterval(poll, 400);
+        setInterval(poll, ${RELAY_POLL_MS});
         return;
       }
 
@@ -361,7 +367,7 @@ ${applyMessageJs(looks)}
       gate.held = again.concat(gate.held);
       gate.open = false;
       openGate();
-      setInterval(poll, 400);
+      setInterval(poll, ${RELAY_POLL_MS});
       setTimeout(function () {
         root.style.opacity = prior;
         if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(false);

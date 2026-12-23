@@ -1184,8 +1184,17 @@ test('± LIVE NUMBERS on the EXPORTED controller: the bump is a partial, carryin
   await ctl.locator('#v-take').click();
   await expect(ctl.locator('.cue').first()).toHaveClass(/on-air/, { timeout: 10_000 });
   await expect(air.locator('#f2')).toHaveText('0', { timeout: 10_000 });
-  // …and the take is what enables it, on the controller's own 400 ms log poll.
+  // …and the take is what enables it, on the controller's own log poll.
   await expect(scoreSteps.first()).toBeEnabled({ timeout: 10_000 });
+
+  // ONE LOG READ AT A TIME: while an answer is out, no second read asks for the same rows.
+  const parked: Route[] = [];
+  await ctl.route(`${origin}/relay/log**`, (route) => void parked.push(route));
+  await expect.poll(() => parked.length).toBe(1);
+  await ctl.waitForTimeout(600);
+  expect(parked.length).toBe(1);
+  await ctl.unroute(`${origin}/relay/log**`);
+  await serve(parked[0]);
 
   /** Every PROGRAM `update` this page has sent, newest last. */
   const programUpdates = () =>
@@ -2598,7 +2607,7 @@ test('the EXPORTED controller carries both SPACE modes, read off the relay: prev
   await expect(ben).not.toHaveClass(/on-pvw/);
   expect(tallies().slice(-3)).toEqual(['preview:on', 'program:off', 'preview:on']);
 
-  // THE OWNER'S GESTURE AS FAST AS A HAND MAKES IT: two presses inside this page's 400 ms log
+  // THE OWNER'S GESTURE AS FAST AS A HAND MAKES IT: two presses inside this page's log
   // poll, on a fresh cue. "On PREVIEW" is held the moment the preview rows are sent, so the
   // second press AIRS. Read back off the poll instead, both presses previewed and nothing aired.
   await ctl.keyboard.press('ArrowDown');

@@ -19,12 +19,16 @@ $logFile = Join-Path $root 'relay-log.jsonl'
 
 $rows = New-Object System.Collections.ArrayList
 $script:head = 0
+# Whether the ids only ever rise, which lets a read find its first row without scanning them all.
+# A log two relays wrote to at once may not.
+$ordered = $true
 if (Test-Path $logFile) {
   foreach ($line in Get-Content $logFile) {
     if ($line.Trim().Length -gt 0) {
       try {
         $row = $line | ConvertFrom-Json
         [void]$rows.Add($row)
+        if ($row.id -le $script:head) { $ordered = $false }
         if ($row.id -gt $script:head) { $script:head = $row.id }
       } catch { }
     }
@@ -66,8 +70,12 @@ $types = @{
 }
 
 function Send-Json($ctx, $obj, $status) {
+  Send-Text $ctx ($obj | ConvertTo-Json -Depth 12 -Compress) $status
+}
+
+function Send-Text($ctx, $json, $status) {
   if ($null -eq $status) { $status = 200 }
-  $bytes = [Text.Encoding]::UTF8.GetBytes(($obj | ConvertTo-Json -Depth 12 -Compress))
+  $bytes = [Text.Encoding]::UTF8.GetBytes($json)
   $ctx.Response.StatusCode = $status
   $ctx.Response.ContentType = 'application/json; charset=utf-8'
   $ctx.Response.ContentLength64 = $bytes.Length
@@ -85,6 +93,19 @@ function Append-Row($item) {
   return $row
 }
 
+# The rows after an id, at most 500. Every open graphic asks ten times a second, so this must not
+# scan the whole log, which is never trimmed.
+function Get-RowsAfter($after) {
+  if (-not $ordered) { return $rows | Where-Object { $_.id -gt $after } | Select-Object -First 500 }
+  $low = 0
+  $high = $rows.Count
+  while ($low -lt $high) {
+    $mid = [int][Math]::Floor(($low + $high) / 2)
+    if ($rows[$mid].id -gt $after) { $high = $mid } else { $low = $mid + 1 }
+  }
+  return $rows.GetRange($low, [Math]::Min(500, $rows.Count - $low))
+}
+
 while ($listener.IsListening) {
   try { $ctx = $listener.GetContext() } catch { break }
   try {
@@ -97,8 +118,12 @@ while ($listener.IsListening) {
       $after = 0
       $q = $ctx.Request.QueryString['after']
       if ($q) { $after = [int]$q }
-      $out = @($rows | Where-Object { $_.id -gt $after } | Select-Object -First 500)
-      Send-Json $ctx @{ rows = $out; head = $script:head }
+      if ($after -ge $script:head) {
+        # Nothing new: nearly every read, so it is answered without building any JSON.
+        Send-Text $ctx "{`"rows`":[],`"head`":$($script:head)}"
+      } else {
+        Send-Json $ctx @{ rows = @(Get-RowsAfter $after); head = $script:head }
+      }
     } elseif ($path -eq '/relay/send' -and $ctx.Request.HttpMethod -eq 'POST') {
       $body = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8).ReadToEnd()
       $parsed = $body | ConvertFrom-Json

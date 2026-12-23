@@ -512,7 +512,7 @@ follows whatever a wider window set.
   on PREVIEW too in `preview-then-take` mode: one press shows it, the next takes it.
 - **"On PREVIEW" is ONE cue or folder on every surface, the last one put there, held synchronously** -
   page state on the production page, a `stagedId` on the exported controller set the moment the
-  preview rows are sent, never read back off its 400 ms log poll (a decision that waited for the
+  preview rows are sent, never read back off its log poll (a decision that waited for the
   poll previewed twice under the owner's two-press gesture and aired nothing). It is never
   stored: a check of what is about to air does not survive a reload, so a reloaded page starts
   with PREVIEW empty ("nothing in preview") and the button reading **→ PREVIEW**. The exported

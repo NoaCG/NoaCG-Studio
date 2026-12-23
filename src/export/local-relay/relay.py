@@ -27,6 +27,9 @@ LOG_FILE = os.path.join(ROOT, 'relay-log.jsonl')
 
 ROWS = []
 HEAD = 0
+# Whether the ids only ever rise, which lets a read find its first row without scanning them all.
+# A log two relays wrote to at once may not.
+ORDERED = True
 LOCK = threading.Lock()
 
 if os.path.exists(LOG_FILE):
@@ -38,7 +41,9 @@ if os.path.exists(LOG_FILE):
             try:
                 row = json.loads(line)
                 ROWS.append(row)
-                HEAD = max(HEAD, int(row.get('id', 0)))
+                row_id = int(row.get('id', 0))
+                ORDERED = ORDERED and row_id > HEAD
+                HEAD = max(HEAD, row_id)
             except ValueError:
                 pass
 
@@ -78,7 +83,29 @@ def append_row(item):
         return row
 
 
+def rows_after(after):
+    """The rows after an id, at most 500. Every open graphic asks ten times a second, so this
+    must not scan the whole log, which is never trimmed."""
+    if after >= HEAD:
+        return []
+    if not ORDERED:
+        return [r for r in ROWS if r['id'] > after][:500]
+    low, high = 0, len(ROWS)
+    while low < high:
+        mid = (low + high) // 2
+        if ROWS[mid]['id'] > after:
+            high = mid
+        else:
+            low = mid + 1
+    return ROWS[low:low + 500]
+
+
 class Handler(BaseHTTPRequestHandler):
+    # Each page keeps its connection instead of opening one per read, and an answer leaves in one
+    # write, so a kept connection never waits on the other side's delayed acknowledgement.
+    protocol_version = 'HTTP/1.1'
+    wbufsize = -1
+
     def log_message(self, *args):  # keep the terminal readable for operators
         pass
 
@@ -105,8 +132,8 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     after = 0
             with LOCK:
-                out = [r for r in ROWS if r['id'] > after][:500]
-            return self.send_json({'rows': out, 'head': HEAD})
+                out, head = rows_after(after), HEAD
+            return self.send_json({'rows': out, 'head': head})
         # Static: this folder is the web root. Resolve inside it only (no .. escapes).
         rel = url.path.lstrip('/') or PANEL
         full = os.path.realpath(os.path.join(ROOT, rel))
@@ -123,11 +150,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlparse(self.path)
+        # Read even when it is refused: left behind, it would be taken for the next request.
+        body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
         if url.path != '/relay/send':
             return self.send_json({'error': 'not found'}, 404)
-        length = int(self.headers.get('Content-Length') or 0)
         try:
-            parsed = json.loads(self.rfile.read(length).decode('utf-8'))
+            parsed = json.loads(body.decode('utf-8'))
         except ValueError:
             return self.send_json({'error': 'bad json'}, 400)
         items = parsed.get('items') if isinstance(parsed, dict) and 'items' in parsed else [parsed]
