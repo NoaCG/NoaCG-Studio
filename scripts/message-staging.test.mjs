@@ -774,20 +774,26 @@ test('the audience backend interface has no method that airs anything', async ()
   assert.ok(backend, 'AudienceBackend is where this test expects it');
   assert.ok(phone, 'JoinAudience is where this test expects it');
   const body = backend[1] + phone[1];
-  const methods = [...body.matchAll(/^\s+(\w+)\(/gm)].map((m) => m[1]).sort();
+  // Optional methods count too: a provider without one is still an interface that names it.
+  const methods = [...body.matchAll(/^\s+(\w+)\??\(/gm)].map((m) => m[1]).sort();
   assert.deepEqual(methods, [
     'addCandidates',
+    'askNicknames',
+    'chatVotes',
     'clearResults',
     'getState',
     'goLive',
     'joinView',
     'list',
+    'nickname',
     // Questions and answers (audience-question-types AC-5, 0173): how many phones upvoted each
     // question (a read), and the Upvotes switch and a phone's upvote, which reach phones only.
     'questionUpvotes',
     // The quiz leaderboard's read (0159): approved nicknames and their points, nothing written.
     'quizPoints',
+    'readPage',
     'rounds',
+    'setPage',
     'setUpvotes',
     'settleImported',
     'stop',

@@ -1,5 +1,5 @@
-// covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions,OpenAnswers}.tsx
-// covers: src/model/questions.ts, src/model/quizCues.ts, src/model/leaderboard.ts
+// covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions,OpenAnswers,AudienceQuestions}.tsx
+// covers: src/model/questions.ts, src/model/questionOrder.ts, src/model/quizCues.ts, src/model/leaderboard.ts
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
 // focus
@@ -3342,4 +3342,107 @@ test('a vote reads real data: its Options field bound to the production data mov
   await data.getByTestId('data-value-poll.options').blur();
   await expect.poll(bar(1), { timeout: 10_000 }).toBe(140);
   await expect.poll(bar(2)).toBe(420);
+});
+
+test('a phone question reaches phones only once approved, takes one upvote per phone, and leaves phones and its cue when hidden (audience-question-types AC-5)', async ({ page, context }, info) => {
+  await bootstrapGraphic(page, { name: 'House Q&A' });
+  const showId = await productionFor(page, 'Ask Night');
+  const ws = await openWorkspace(page, 'audience');
+  const row = await addQuestion(ws, 'qa', 'What should we ask the minister?');
+  await expect(row).toContainText('Q&A');
+  await goLive(ws, 'What should we ask the minister?');
+  await row.click();
+  const panel = ws.getByTestId('qa-questions');
+
+  // Ana's phone asks. Ben's phone is another device in the same rehearsal room.
+  const ana = await context.newPage();
+  await ana.setViewportSize({ width: 390, height: 844 });
+  await ana.goto(`/join?rehearse=${showId}`);
+  await expect(ana.locator('#join .nj-prompt')).toHaveText('What should we ask the minister?');
+  for (const body of ['Why are trains late?', 'What about schools?', 'Spam nobody should see']) {
+    await ana.locator('#nj-body').fill(body);
+    await ana.locator('#join .nj-send').click();
+    await expect(ana.locator('#join .nj-mine')).toContainText(body);
+  }
+  /** What Ben's phone is handed, and an upvote from it: true when it counted. */
+  const ben = (upvote?: string) =>
+    ws.evaluate(async ({ showId, upvote }) => {
+      const { localAudienceFor, LOCAL_ROOM_KEY } = await __noacgImport('/src/audience/localAudience.ts');
+      const room = localAudienceFor(showId, 'Ask Night');
+      const asked = async () => (await room.joinView('phone-ben-0001')).state.questions ?? [];
+      const target = upvote ? (await asked()).find((q: { body: string }) => q.body === upvote) : null;
+      const counted = target ? (await room.upvote('phone-ben-0001', target.id)).ok : null;
+      if (counted) window.dispatchEvent(new StorageEvent('storage', { key: LOCAL_ROOM_KEY }));
+      return { sees: (await asked()).map((q: { body: string }) => q.body), counted };
+    }, { showId, upvote });
+
+  // Waiting: under the question in Messages and on its panel, on no other phone.
+  const waiting = (body: string) => panel.getByTestId('qa-waiting').filter({ hasText: body });
+  await expect(panel.getByTestId('qa-waiting')).toHaveCount(3);
+  await expect(ws.locator('[data-testid^="audience-row-"]')).toHaveCount(3);
+  expect((await ben()).sees).toEqual([]);
+  await expect(ana.getByTestId('nj-questions').getByRole('listitem')).toHaveCount(0);
+
+  await waiting('Spam nobody').getByTestId('qa-reject').click();
+  await waiting('trains').getByTestId('qa-approve').click();
+  await expect(panel.getByTestId('qa-approved')).toHaveCount(1);
+  expect((await ben()).sees).toEqual(['Why are trains late?']);
+  await waiting('schools').getByTestId('qa-approve').click();
+  await expect(panel.getByTestId('qa-approved')).toHaveCount(2);
+  const asked = ana.getByTestId('nj-questions');
+  await expect(asked.getByRole('listitem')).toHaveCount(2);
+  await expect(asked).not.toContainText('Spam');
+
+  // One upvote per phone per question, and the result follows the upvotes.
+  const approved = panel.getByTestId('qa-question-body');
+  await expect(panel.getByTestId('qa-approved').getByTestId('qa-question-body')).toHaveText(['Why are trains late?', 'What about schools?']);
+  const schools = asked.getByRole('listitem').filter({ hasText: 'schools' }).getByRole('button');
+  await schools.click();
+  await expect(schools).toBeDisabled();
+  expect((await ben('What about schools?')).counted).toBe(true);
+  expect((await ben('What about schools?')).counted).toBe(false);
+  await expect(approved).toHaveText(['What about schools?', 'Why are trains late?']);
+  await expect(panel.getByTestId('qa-count')).toHaveText(['▲ 2', '▲ 0']);
+  await panel.screenshot({ path: info.outputPath('qa-panel.png') });
+  await ana.screenshot({ path: info.outputPath('qa-phone.png'), fullPage: true });
+
+  // Upvotes off: phones lose the button and keep the questions; the operator orders them.
+  await panel.getByTestId('qa-upvotes').uncheck();
+  await expect(asked.getByRole('button')).toHaveCount(0);
+  await expect(asked.getByRole('listitem')).toHaveCount(2);
+  await expect(approved).toHaveText(['Why are trains late?', 'What about schools?']);
+  await panel.getByTestId('qa-approved').filter({ hasText: 'schools' }).getByTestId('qa-up').click();
+  await expect(approved).toHaveText(['What about schools?', 'Why are trains late?']);
+  await panel.screenshot({ path: info.outputPath('qa-panel-ordered.png') });
+  await panel.getByTestId('qa-upvotes').check();
+  await expect(asked.getByRole('button')).toHaveCount(2);
+
+  // On air through a cue the operator made and took; the rejected one never gets there.
+  await prepare(ws.locator('[data-testid^="audience-row-"]', { hasText: 'schools' }), 'House Q&A');
+  await settleDurableWrites(ws);
+  const program = page.frameLocator('[data-testid="program-stage"] iframe[title="House Q&A"]');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  await page.locator('.pd-cue').last().click();
+  await page.getByTestId('verb-take').click();
+  await expect(program.locator('body')).toContainText('What about schools?');
+  await expect(program.locator('body')).not.toContainText('Spam');
+
+  // Hidden: off every phone and out of the cue at once; off air on Update.
+  await panel.getByTestId('qa-approved').filter({ hasText: 'schools' }).getByTestId('qa-hide').click();
+  await expect(ws.getByTestId('audience-note')).toContainText('press Update to take it off air too');
+  await expect(asked.getByRole('listitem')).toHaveCount(1);
+  await expect(asked).not.toContainText('schools');
+  expect((await ben()).sees).toEqual(['Why are trains late?']);
+  await expect(approved).toHaveText(['Why are trains late?']);
+  const held = () =>
+    ws.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      return JSON.stringify((loadShows()[0].cues ?? []).map((c) => c.values));
+    });
+  await expect.poll(held).not.toContain('What about schools?');
+  await expect(program.locator('body')).toContainText('What about schools?');
+  await settleDurableWrites(ws);
+  await page.locator('.pd-cue').last().click();
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('body')).not.toContainText('What about schools?');
 });

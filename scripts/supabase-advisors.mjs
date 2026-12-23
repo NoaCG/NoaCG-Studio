@@ -216,7 +216,12 @@ const ACCEPTED_CLASSES = {
     'join slug, checks the kill switch, refuses unless the production asks for nicknames, and inserts ' +
     'one submission under the guard trigger\'s caps. audience_quiz_points (0159) is a control-slug ' +
     'read like audience_votes_export: it answers only approved nicknames and their points, never a ' +
-    'device token, and stores nothing.',
+    'device token, and stores nothing. ' +
+    'audience_upvote (0173, questions and answers) is a phone door like audience_vote: it takes the ' +
+    'join slug, checks the kill switch, and stores one upvote per phone on an approved question of ' +
+    'that production\'s open round, under a burst cap. audience_set_upvotes and ' +
+    'audience_question_upvotes (0173) are the control-slug door of audience_go_live: one sets a ' +
+    'round\'s Upvotes switch, the other answers message ids and counts, never a device token.',
   authenticated_security_definer_function_executable:
     'Signed-in callers reaching the same control and entitlement helpers. The definer rights ' +
     'are what let a policy read a table the caller cannot. The community_pack_* functions (0079, ' +

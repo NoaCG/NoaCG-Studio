@@ -1037,9 +1037,9 @@ export default function ProductionAudienceWorkspace({
   const [rounds, setRounds] = useState<AudienceRound[]>([]);
   const liveRound = openRoundOf(rounds);
   const roundOf = useMemo(() => new Map(rounds.filter((r) => r.questionId).map((r) => [r.questionId!, r] as const)), [rounds]);
-  /** Counts per round, for every vote this production has asked. */
   /** Each Questions and answers round's upvotes by message id, as last read. */
   const [upvoteCounts, setUpvoteCounts] = useState<Record<string, Record<string, number>>>({});
+  /** Counts per round, for every vote this production has asked. */
   const [tallies, setTallies] = useState<Record<string, AudienceTally>>({});
   /** Which state of each round its counts were read in: a closed round is read once per state. */
   const tallyRead = useRef(new Map<string, string>());
