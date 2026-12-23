@@ -457,3 +457,20 @@ test('clearedQuestions: a round whose revision moved on is a clear; nothing on t
   // A new count is a new round, not a clear of the old one; an earlier count has no question.
   assert.deepEqual(clearedQuestions([round()], [round({ id: 'r2' }), round({ questionId: null })]), []);
 });
+
+test("a question's upvotes are on its receipt, so live data is never connected over them, and are never read as its name (audience-question-types AC-6)", async () => {
+  const lower = { id: 'g-up', name: 'Upvoted', template: { fields: [{ field: 'f0', title: 'Question', value: 'Sample' }, { field: 'f1', title: 'Upvotes', value: '48' }] } };
+  const s = store({ id: 's', graphics: [lower], cues: [], resultCues: {} });
+  const out = await stageAnswerStrip(s.record, input(air(rows[1]), { chosen: 'g-up', qa: { upvotes: '12' } }), s.deps);
+  assert.equal(out.ok, true);
+  const [cue] = s.record.cues;
+  assert.deepEqual(cue.values, { f0: 'Approved two', f1: '12' });
+  assert.deepEqual(cue.stagedFrom.fields, ['f0', 'f1']);
+  const read = (body) => [{ ...rows[1], body, broadcastBody: body, broadcastAuthor: 'Ben' }];
+  const onAir = (r) => ({ author: r.author, body: r.body });
+  assert.deepEqual(staleStrips(s.record, read('Approved two'), read('Approved two'), onAir), []);
+  assert.equal(staleStrips(s.record, read('Approved two'), read('Reworded'), onAir).length, 1);
+  // A rewrite keeps the count it was shown with.
+  await stageAnswerStrip(s.record, input({ id: 'a2', air: { author: 'Ben', body: 'Reworded' } }, { closeOnly: true }), s.deps);
+  assert.deepEqual(s.record.cues[0].values, { f0: 'Reworded', f1: '12' });
+});

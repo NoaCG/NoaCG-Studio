@@ -103,7 +103,7 @@ export function staleStrips<R extends ReadAnswer>(
       stale();
       continue;
     }
-    const [bodyField, nameField] = receipt.fields;
+    const [bodyField, nameField] = receipt.fields.filter((f) => f !== receipt.upvotes);
     const shows = cue.values?.[bodyField] === want.body && (!nameField || cue.values?.[nameField] === want.author);
     const real = now.broadcastAuthor.trim();
     if (now.anonymize && nameField && real && cue.values?.[nameField] === real && real !== want.author) {
@@ -235,7 +235,10 @@ export async function stageAnswerStrip(
     holding: input.holding,
     stagedFrom: (fields) => {
       const at = stripFields(fields);
-      return answer && at ? { candidateId: answer.id, fields: at.name ? [at.body, at.name] : [at.body], at: input.at } : null;
+      if (!answer || !at) return null;
+      // The Upvotes field is on the receipt too, so no live data can be connected over the count.
+      const upvotes = upvotesField(fields);
+      return { candidateId: answer.id, fields: [at.body, at.name, upvotes].filter((f) => f !== null), at: input.at, ...(upvotes ? { upvotes } : {}) };
     },
   });
   deps.setShows(made.shows);

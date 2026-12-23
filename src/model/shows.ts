@@ -42,8 +42,7 @@ import { uuid } from './id';
 import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
-import { dropRows, rewordRow, UPVOTES_TITLE } from './questionRows';
-import { lastTitled } from './wordCloud';
+import { dropRows, rewordRow } from './questionRows';
 import { scrubAudienceCues } from './quizCues';
 import { planResultCue, readResultCues, type ResultPlan, type ResultTargetKey } from './resultCues';
 import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
@@ -191,6 +190,8 @@ export interface MessageReceipt {
   /** A Questions and answers' top list only: the message each row was written from and its words then,
    *  in row order. `fields` is then each row's question and upvotes in turn (model/questionRows.ts). */
   rows?: { id: string; text: string }[];
+  /** A question's lower third only: which of `fields` holds its upvotes. */
+  upvotes?: string;
 }
 
 /** What a timed cue does when its time is up: play its layer off, take the next graphic cue in the
@@ -3332,8 +3333,7 @@ export function emptyMessageCues(showId: string, messageIds: ReadonlySet<string>
     for (const cue of show.cues ?? []) {
       if (dropRows(cue, messageIds)) changed = true;
       if (!cue.stagedFrom || !messageIds.has(cue.stagedFrom.candidateId)) continue;
-      const count = lastTitled(show.graphics.find((g) => g.id === cue.sourceId)?.template.fields ?? [], [UPVOTES_TITLE]);
-      cue.values = { ...cue.values, ...Object.fromEntries([...cue.stagedFrom.fields, ...(count ? [count] : [])].map((f) => [f, ''])) };
+      cue.values = { ...cue.values, ...Object.fromEntries(cue.stagedFrom.fields.map((f) => [f, ''])) };
       delete cue.stagedFrom;
       changed = true;
     }
