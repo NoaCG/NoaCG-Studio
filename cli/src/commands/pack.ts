@@ -202,7 +202,8 @@ async function writeLiveFolder(pack: PackFile, folder: string, bridge: BridgeCli
 async function placeDataFiles(folder: string, html: string, input?: string): Promise<string[]> {
   const page = await fs.readFile(path.join(folder, html), 'utf8');
   const lines: string[] = [];
-  for (const [tag] of page.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<meta\b[^>]*\bname\s*=\s*["']noacg-data-file["'][^>]*>/gi)) {
+  for (const { 0: tag, index } of page.matchAll(/<meta\b[^>]*\bname\s*=\s*["']noacg-data-file["'][^>]*>/gi)) {
+    if (page.lastIndexOf('<!--', index) > page.lastIndexOf('-->', index)) continue; // in a comment
     const name = /\bcontent\s*=\s*["']([\w-][\w.-]*\.csv)["']/i.exec(tag)?.[1];
     if (!name) continue;
     const target = path.join(folder, path.dirname(html), name);
