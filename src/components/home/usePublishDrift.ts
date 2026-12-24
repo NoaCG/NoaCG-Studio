@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { libraryGraphicDigests } from '../../control/hostedControl';
-import { rendersDiffer } from '../../control/payloadVersion';
+import { rendersChanged, rendersDiffer } from '../../control/payloadVersion';
 import type { PublishDue } from '../../control/additivePublish';
 import { loadGraphics } from '../../model/library';
 import { recordChangedSincePublish as recordChanged } from '../../model/publishedRecord';
@@ -22,6 +22,7 @@ import type { Show } from '../../model/shows';
 
 /** How long the production must sit still before the digests are read again. */
 const SETTLE_MS = 400;
+const NONE: readonly string[] = [];
 
 /**
  * `unpublished`: publishing `show` now would change something - the record, or what its outputs
@@ -30,11 +31,14 @@ const SETTLE_MS = 400;
  * `show` is re-read by the page on every landed write, a library edit in another tab included, and
  * the library is read fresh each time, so either kind of change reaches it.
  *
+ * `edited`: the graphics whose design a publish would change.
+ *
  * `check()` answers the same question NOW, without the settle delay, for a press that must not act
  * on a reading a moment old (Prepare for Live deciding whether to publish).
  */
-export function usePublishDrift(show: Show | null, published: Record<string, string> | null): { unpublished: boolean; due: PublishDue; check: () => Promise<boolean> } {
+export function usePublishDrift(show: Show | null, published: Record<string, string> | null): { unpublished: boolean; edited: readonly string[]; due: PublishDue; check: () => Promise<boolean> } {
   const [drift, setDrift] = useState(false);
+  const [edited, setEdited] = useState<readonly string[]>(NONE);
   const latest = useRef({ show, published });
   latest.current = { show, published };
   const check = useCallback(async () => {
@@ -56,12 +60,18 @@ export function usePublishDrift(show: Show | null, published: Record<string, str
   useEffect(() => {
     if (!show?.publishedAt || !published) {
       setDrift(false);
+      setEdited(NONE);
       return;
     }
     let alive = true;
     const timer = setTimeout(() => {
       void libraryGraphicDigests(show, loadGraphics()).then(
-        digests => { if (alive) setDrift(rendersDiffer(digests, published)); },
+        digests => {
+          if (!alive) return;
+          const names = rendersChanged(digests, published);
+          setDrift(names.length > 0);
+          setEdited((held) => (held.join('\n') === names.join('\n') ? held : names));
+        },
         () => { if (alive) setDrift(true); },
       );
     }, SETTLE_MS);
@@ -71,5 +81,5 @@ export function usePublishDrift(show: Show | null, published: Record<string, str
     };
   }, [show, published, changed, check]);
   const due: PublishDue = { drift, added, removed, unstamped: changed && !published };
-  return { unpublished: changed || drift || poolChanged, due, check };
+  return { unpublished: changed || drift || poolChanged, edited, due, check };
 }
