@@ -63,6 +63,8 @@ import {
   listVmixMedia,
   actVmixMedia,
   actObsCue,
+  actOgraf,
+  readOgrafPlaces,
   obsSourceName,
   bridgePaired,
   sendOsc,
@@ -128,7 +130,10 @@ import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
-import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
+import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
+import { allAnswerForThemselves, answersForItself, ografAllOutOffered, ografDataOf, ografMayBeUp, ografNextMoves, ografSetUp } from '../../control/ografCues';
+import { clearOgraf, runOgrafVerb, type OgrafVerbIo } from '../../control/ografVerbs';
+import { isOgrafItem, ografPlaceName } from '../../model/ografItem';
 import { changeEnding, changesEndingOnAir, changeVmixEnding, runAndRecord, finishVmixAllOut, outVmixUnnamed, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type GraphicVerbs, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayers';
@@ -453,6 +458,8 @@ const DRAFT_ADAPTERS: CueDraftAdapters = {
     };
   },
 };
+/** The page's own clock (ms). */
+const pageClock = () => performance.now();
 /** Where an item and a Play-through folder play, for the Take refusals and the server verbs. */
 const PLAYOUT_SLOTS: SlotRules = { itemSlot, folderSlot };
 /** The Bridge watch's browser half (control/bridgeWatch.ts): the link, storage, timers and the tab. */
@@ -465,6 +472,7 @@ const BRIDGE_IO: BridgeWatchIo = {
   readVmixPlayers,
   bridgePaired,
   readObsCues,
+  readOgrafPlaces,
   listLibrary,
   listVmixMedia,
   vmixMediaRevision: vmixMediaFolderRevision,
@@ -4018,9 +4026,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const vmixUnnamed = vmixWithoutCue(serverOwnership, cues, playoutItems);
   /** Those that are on air: not a cue up in an OBS scene that is not on program. */
   const airingServerLayers = [...livePlayoutLayers.filter((l) => !l.offProgram), ...vmixUnnamed.map((u) => ({ slot: u.slot, label: u.file }))];
-  /** What All out takes off the servers: also a cue hidden in OBS, which showing it there would bring back. */
-  const allOutLayers = [...livePlayoutLayers, ...hiddenObsCues(serverOwnership, cues).map((cue) => ({ cue }))];
+  /** What All out takes off the servers: also a cue hidden in OBS, which showing it there would bring
+   *  back. An OGraf server's places are cleared beside these (control/ografVerbs.ts `clearOgraf`). */
+  const allOutLayers = [...livePlayoutLayers.filter((l) => l.slot.adapter !== 'ograf'), ...hiddenObsCues(serverOwnership, cues).map((cue) => ({ cue }))];
+  const ografUp = ografMayBeUp(serverOwnership);
   airHeldRef.current =
+    ografUp ||
     liveLayers.length > 0 ||
     livePlayoutLayers.length > 0 ||
     vmixUnnamed.length > 0 ||
@@ -4037,7 +4048,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  up on its item (docs/BRIDGE.md §5). */
   const selectedPlayoutItem = selectedCue ? playoutItemFor(selectedCue) : null;
   const selectedVmix = selectedPlayoutItem?.adapter === 'vmix';
-  const selectedServerOn = selectedPlayoutItem?.adapter === 'obs' || (selectedVmix ? !!vmixBinding && serverPlayout.vmixBinding()?.key === vmixBinding : !vmixOn);
+  const selectedServerOn = selectedPlayoutItem?.adapter === 'obs' || isOgrafItem(selectedPlayoutItem) || (selectedVmix ? !!vmixBinding && serverPlayout.vmixBinding()?.key === vmixBinding : !vmixOn);
   const selectedPlayoutLive = selectedServerOn && serverCueLive(serverOnAir, selectedPlayoutItem, selectedCue);
   /** What the Bridge and its server can do, for a cue's settings: null while it is still being
    *  asked, and a studio with no Bridge set up says so rather than being asked forever. */
@@ -4052,10 +4063,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return g ? { name: g.name, layer: graphicLayer(g), foreignRefusal: foreignTakeRefusal(g.template, g.name) } : null;
   };
   const bridgeDown = bridgeStatus !== null && bridgeStatus.state !== 'ok';
-  /** NoaCG Bridge itself answered, and what is down is its server: an OBS cue is not held by it. */
+  /** NoaCG Bridge itself answered, and what is down is its server: an OBS or OGraf cue is not held by it. */
   const bridgeAnswers = bridgeStatus?.state === 'server' || bridgeStatus?.state === 'scanner';
   /** OBS is set up: an OBS cue may go (control/obsCues.ts). */
   const obsOn = obsSetUp(playoutSettings);
+  const ografOn = ografSetUp(playoutSettings);
   /** The folders, and each clip's place in one, as a Take of one cue reads them. */
   const cueFolders = foldersForCueTakes(cues, playoutItems, folders, playbackAbility);
   const cuePlaces = cueFolders === folders ? places : throughPlaces(cues, playoutItems, cueFolders);
@@ -4074,6 +4086,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     bridgeDown,
     bridgeAnswers,
     obsOn,
+    ografOn,
     itemOf: playoutItemFor,
     graphicOf: graphicOfCue,
     slots: PLAYOUT_SLOTS,
@@ -4086,7 +4099,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       return typed?.status === 'refused' ? typed.reason : null;
     },
   };
-  const cueServerOff = (cue: ShowCue): string | null => serverOff(cue, casparOn, vmixOn, playoutItemFor(cue), obsOn);
+  const cueServerOff = (cue: ShowCue): string | null => serverOff(cue, casparOn, vmixOn, playoutItemFor(cue), obsOn, ografOn);
   const enabledHeldMembers = heldMembers.filter(cue => !serverCueAdapterMismatch(cue, takeContext));
   const takeBlockerFor = (target: ShowCue | ShowFolder | null): string | null => takeBlockerOf(target, takeContext);
   const selectedTakeBlocked = takeBlockerFor(selectedCue);
@@ -4191,10 +4204,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     previewCueId: spaceMode === 'take' ? (previewCue?.id ?? null) : staged?.kind === 'cue' ? (previewCue?.id ?? null) : null,
     casparOn,
     bridgeDown,
-    obsOnly: bridgeAnswers && obsOnly(selectedFolder ? enabledHeldMembers : selectedCue ? [selectedCue] : [], playoutItemFor),
+    answersItself: bridgeAnswers && allAnswerForThemselves(selectedFolder ? enabledHeldMembers : selectedCue ? [selectedCue] : [], playoutItemFor),
     takeBlocked: selectedTakeBlocked,
     selectedTaking,
     advances,
+    ...(isOgrafItem(selectedPlayoutItem) ? { ografNext: ografNextMoves(serverOnAir[selectedPlayoutItem.id], selectedPlayoutItem) } : {}),
     folder: selectedFolder
       ? {
           name: folderName(selectedFolder),
@@ -4210,7 +4224,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         }
       : null,
     clearing,
-    anyUp: liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
+    anyUp: ografAllOutOffered(serverOwnership, playoutItems) || liveLayers.length > 0 || allOutLayers.length > 0 || vmixUnnamed.length > 0 || sendingFolders.size > 0 || cues.some((c) => oscOwed.has(c.id)),
     selectedOwesOut: !!selectedCue && oscOwed.get(selectedCue.id) === true,
     unnamedUp: () => unnamedSlots(serverOwnership).size > 0,
   });
@@ -4296,6 +4310,22 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   editingCueIdRef.current = editingCue?.id ?? null;
 
+  /** What an OGraf cue's verbs and All out's clears send with (control/ografVerbs.ts). */
+  const ografIo: OgrafVerbIo = {
+    act: actOgraf,
+    alive: pageCanDispatch,
+    loadSettings: loadPlayoutSettings,
+    now: pageClock,
+    wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+    flush: async () => { if (pageCanDispatch()) { await flushDraft(); await history.closeGroup(); } },
+    // The form saves each edit as it is made: what is stored goes out, and an edit that did not save
+    // refuses the press.
+    dataOf: (cue, item) => {
+      const unsaved = cue.typed === undefined ? null : typedSaves.current.refusal(cue.id, [TYPED_VALUES_PART]);
+      return unsaved ? { status: 'refused', reason: unsaved } : ografDataOf(storedCue(cue), item);
+    },
+  };
+
   /**
    * ONE VERB ON THE PLAYOUT SERVER, reporting nothing: control/serverPlayout.ts decides what it sends
    * and how the on-air map moves, through NoaCG Bridge with the settings as they stand now. The
@@ -4314,6 +4344,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   ): Promise<ServerVerbOutcome | null> => {
     const item = playoutItemFor(cue);
     if (!item) return null;
+    if (isOgrafItem(item)) {
+      if (!pageCanDispatch()) return null;
+      const blocked = verb === 'take' ? (options.direct ? directBlocker(cue) : takeBlockerFor(cue)) : null;
+      const sent = runOgrafVerb(serverPlayout, ografIo, { showId: show.id, cue, item, verb, label, blocked, at: options.at });
+      if (verb === 'take' && !blocked) serverTakes.mark(cue.id, sent);
+      return await sent;
+    }
     // An OBS cue (control/obsCues.ts): sent to the OBS target, on its own source, beside either
     // server, and refused for its own reasons only.
     const obs = item.adapter === 'obs';
@@ -4740,6 +4777,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     noteStep,
     stopFolders: () => folderPlayout.stopAll('all-out', sceneFolderIds(show)),
     outUnnamed,
+    clearOgraf: () => clearOgraf(serverPlayout, ografIo, playoutItems),
     clearThroughBridge,
     clearing: setClearing,
   };
@@ -4797,7 +4835,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // with a folder row held. ──
   historySafety.current = (expected, replacement) => {
     const ownership = serverPlayout.ownership.get();
-    const liveIds = new Set([...Object.values(liveCueRef.current).filter((cue): cue is string => !!cue), ...Object.values(ownership.onAir).map(item => item.cueId)]);
+    const liveIds = new Set([...Object.values(liveCueRef.current).filter((cue): cue is string => !!cue), ...Object.values(ownership.onAir).flatMap(item => [item.cueId, ...(item.ograf?.also ?? [])])]);
     const sources = new Set(expected.cues.filter(c => liveIds.has(c.id)).map(c => c.sourceId));
     for (const itemId of Object.keys(ownership.onAir)) sources.add(itemId);
     return liveRundownRefusal(expected, replacement, { cues: liveIds, sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), unidentifiedServer: ownership.unidentified.length > 0 });
@@ -4829,12 +4867,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       caspar: casparOn ? `${playoutSettings.channel}-${playoutSettings.layer}` : null,
       casparLoaded: outputSlot?.holds === 'ours',
       serverAdapter: selectedFolder
-        ? (held.length && held.every(c => playoutItemFor(c)?.adapter === 'obs') ? 'obs' : vmixOn ? 'vmix' : 'casparcg')
+        ? (held.length && held.every(c => playoutItemFor(c)?.adapter === 'obs') ? 'obs' : held.length && held.every(c => isOgrafItem(playoutItemFor(c))) ? 'ograf' : vmixOn ? 'vmix' : 'casparcg')
         : selectedPlayoutItem?.adapter,
       server: serverOnly
         ? selectedFolder && folderMode(selectedFolder) === 'through'
           ? folderSlotOf(selectedFolder)
-          : [...new Set((selectedFolder ? held : selectedCue ? [selectedCue] : []).map((c) => playoutItemFor(c)).filter((i): i is PlayoutItem => !!i).map(addressOfItem))].join(', ') || null
+          : [...new Set((selectedFolder ? held : selectedCue ? [selectedCue] : []).map((c) => playoutItemFor(c)).filter((i): i is PlayoutItem => !!i).map((i) => ografPlaceName(i) || addressOfItem(i)))].join(', ') || null
         : null,
       serverToo: !!selectedFolder && !serverOnly && held.some(isServerCue),
     });
@@ -5109,7 +5147,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       onAirNow: cueOnAirNow,
       stepBlocked: stepBlocker,
       directBlocked: directBlocker,
-      playsOnObs: (cue: ShowCue) => bridgeAnswers && playsOnObs(cue, playoutItemFor),
+      answersItself: (cue: ShowCue) => bridgeAnswers && answersForItself(cue, playoutItemFor),
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,
@@ -5513,7 +5551,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  a cue's by the shortcut's own rule (control/verbDispatch.ts `judgeTrigger`), a folder's by its
    *  Take's (control/pinChips.ts `folderPlayRefusal`). */
   const cuePlayRefusal = (c: ShowCue): string | null => {
-    const judged = judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, playsOnObs: (x) => bridgeAnswers && playsOnObs(x, playoutItemFor), taking: serverTakes.has });
+    const judged = judgeTrigger(c, { directBlocked: directBlocker, bridgeDown, answersItself: (x) => bridgeAnswers && answersForItself(x, playoutItemFor), taking: serverTakes.has });
     return judged.held ? TAKE_STILL_OUT : judged.blocked;
   };
   const folderRefusal = (folder: ShowFolder): string | null => {
@@ -5523,7 +5561,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       members: members.length,
       takeBlocked: members.length ? takeBlockerFor(folder) : null,
       serverMembers: members.some(isServerCue),
-      serverDown: bridgeDown && !(bridgeAnswers && obsOnly(members, playoutItemFor)),
+      serverDown: bridgeDown && !(bridgeAnswers && allAnswerForThemselves(members, playoutItemFor)),
     });
   };
   const chips = pinChips(pinnedItemsOf(show.profile), {
@@ -6276,7 +6314,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 selected LAYER, which is not always the selected cue's. */}
             ■ Out <kbd>0</kbd>
           </button>
-          {selectedPlayoutItem && !selectedVmix && <button className="pd-verb pd-verb-secondary" data-testid="verb-clear-slot" disabled={vmixOn} onClick={() => void clearSlot(serverOnAir[selectedPlayoutItem.id]?.slot ?? itemSlot(playoutSettings, selectedPlayoutItem))} title={vmixOn ? 'This production uses vMix.' : 'Immediately clear this CasparCG slot, including queued media. Other slots keep playing.'}>Stop/Clear slot</button>}
+          {selectedPlayoutItem && !selectedVmix && !isOgrafItem(selectedPlayoutItem) && <button className="pd-verb pd-verb-secondary" data-testid="verb-clear-slot" disabled={vmixOn} onClick={() => void clearSlot(serverOnAir[selectedPlayoutItem.id]?.slot ?? itemSlot(playoutSettings, selectedPlayoutItem))} title={vmixOn ? 'This production uses vMix.' : 'Immediately clear this CasparCG slot, including queued media. Other slots keep playing.'}>Stop/Clear slot</button>}
           {/* The bar's small print, as ONE block: the on-air chip and, under it, THE OPERATOR'S
               CHOICE of what SPACE does (owner, 2026-09-10: "a checkbox for this so the operator
               can choose for themselves") - here beside the key, not on a settings screen. One

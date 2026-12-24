@@ -970,6 +970,35 @@ test('All out stops the folders first, cuts each server cue in turn, clears the 
   assert.deepEqual(r.notes, ['bridge: All out did not clear Score']);
 });
 
+test('All out clears the OGraf places at once and never waits for them; one that does not clear is said when it answers (#790)', async () => {
+  const r = rig({ liveCue: { Strap: 'c1' } });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  r.page.livePlayoutLayers = [{ cue: serverCue('v1') }];
+  const out = held();
+  r.page.playoutVerb = (cue) => {
+    r.log.push(['playoutVerb', cue.id]);
+    return out.promise;
+  };
+  const places = held();
+  r.page.clearOgraf = () => {
+    r.log.push(['clearOgraf']);
+    return places.promise;
+  };
+  const clearing = r.verbs.allOut();
+  assert.deepEqual(r.log, [['stopFolders'], ['clearOgraf'], ['playoutVerb', 'v1']], 'both go in the press itself');
+  out.resolve(true);
+  await settle();
+  assert.equal(r.sends[0].allOut, true, 'the NoaCG graphics clear with the OGraf server still silent');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await clearing;
+  assert.deepEqual(r.liveCue(), {});
+  assert.deepEqual(r.notes, []);
+  places.resolve(['Studio A · Layer 1 did not clear: No answer.']);
+  await settle();
+  assert.equal(r.notes.length, 1);
+  assert.match(r.notes[0], /Studio A · Layer 1 did not clear: No answer/);
+});
+
 test('All out answered with a graphic pressed again keeps that graphic up; a failed All out says it through the Bridge and stops Clearing…', async () => {
   const r = rig({ liveCue: { Strap: 'c1', Score: 's1' } });
   r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1', Score: 's1' } } }));

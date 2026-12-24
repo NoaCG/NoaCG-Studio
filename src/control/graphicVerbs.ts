@@ -290,6 +290,9 @@ export interface GraphicPage {
   /** Stop every folder's Take and send what On Out messages they owe; answers the failures. */
   stopFolders: () => Promise<string[]> | void;
   outUnnamed: () => Promise<void>;
+  /** Clear this rundown's places on an OGraf server, all at once (control/ografVerbs.ts `clearOgraf`):
+   *  each that did not clear, in words. Never waited for: one clear there may take 7 s. */
+  clearOgraf?: () => Promise<string[]>;
   /** All out's fallback sentence through the Bridge (the publish flow's). */
   clearThroughBridge: (note: string) => Promise<string>;
   clearing: (on: boolean) => void;
@@ -1448,6 +1451,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // A folder's Take still being sent sends nothing more, and what of it lands after is cut too:
     // nothing airs after the panic control. Every One-by-one folder starts again from its first cue.
     const oscOuts = p.stopFolders();
+    const ografCleared = p.clearOgraf?.();
+    let ografFailures: string[] = [];
+    let graphicSaid = '';
     // The panic control cuts, as it always did, whatever fade out a clip is set to.
     const cutFailures: string[] = [];
     let lastCutNote = '';
@@ -1466,11 +1472,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     let unloaded = '';
     // The On Out messages go alongside the clears; their failures are only waited for to be said.
     const report = async (graphicFailure?: string) => {
+      if (graphicFailure) graphicSaid = graphicFailure;
       const oscFailures = (await oscOuts) ?? [];
-      const said = [...cutFailures, ...oscFailures, graphicFailure].filter(Boolean).join(' ');
+      const said = [...cutFailures, ...oscFailures, ...ografFailures, graphicSaid].filter(Boolean).join(' ');
       const note = (said && unloaded ? `${said.replace(/\.?$/, '.')} ${unloaded}` : said || unloaded) || lastCutNote;
       if (note) (server?.report ?? s.note)(note);
     };
+    void ografCleared?.then((failures) => {
+      ografFailures = failures;
+      if (failures.length) return report();
+    });
     await p.outUnnamed();
     // WHAT THE SERVER SAYS IS ON, not only what this page believes (AC-13): a graphic whose cue
     // marker went missing, or one a renderer kept across a republish, is cleared too.
