@@ -6,6 +6,7 @@
 
 import type { ReactNode } from 'react';
 import { broadcastValues, type AudienceSubmission } from '../../audience/audienceTypes';
+import StripActions from './StripActions';
 
 export default function OpenAnswers({
   answers,
@@ -49,7 +50,6 @@ export default function OpenAnswers({
 }) {
   const waiting = answers.filter((a) => a.status === 'new');
   const approved = answers.filter((a) => a.status === 'approved');
-  const at = approved.findIndex((a) => a.id === onStrip);
   return (
     <div className="pd-aud-answers" data-testid="open-answers">
       <div className="pd-aud-round-actions">
@@ -92,32 +92,7 @@ export default function OpenAnswers({
         </ul>
       )}
       {approved.length > 0 && (
-        <div className="pd-aud-round-actions">
-          <button
-            className="primary"
-            disabled={busy}
-            onClick={() => onShow(at >= 0 ? approved[at].id : approved[0].id)}
-            data-testid="answers-strip-stage"
-          >
-            {destination ? `Add lower third to rundown on ${destination}` : 'Add lower third to rundown'}
-          </button>
-          {onChange && (
-            <button disabled={busy} onClick={onChange} data-testid="answers-strip-change">
-              Change
-            </button>
-          )}
-          <button disabled={busy || at <= 0} onClick={() => onStep(-1)} data-testid="answers-strip-prev">
-            ‹ Previous
-          </button>
-          <button disabled={busy || at < 0 || at >= approved.length - 1} onClick={() => onStep(1)} data-testid="answers-strip-next">
-            Next ›
-          </button>
-          {at >= 0 && (
-            <span className="hint" data-testid="answers-strip-at">
-              {at + 1} of {approved.length}
-            </span>
-          )}
-        </div>
+        <StripActions approved={approved} onStrip={onStrip} destination={destination} busy={busy} onShow={(id) => id && onShow(id)} onStep={onStep} onChange={onChange} />
       )}
       {picker}
       {approved.length > 0 && (

@@ -1,6 +1,7 @@
 // covers: src/backend/auth.ts, src/components/auth/{AuthStatus,SignInDialog,accountCopy,useAuthState}.{ts,tsx}, src/components/SettingsDialog.tsx
 // covers: supabase/migrations/0141_usernames.sql, src/backend/username.ts, src/backend/usernameRules.ts, src/components/auth/UsernameItem.tsx
 // covers: supabase/migrations/0157_improvement_consent.sql, src/backend/improvementConsent.ts
+// covers: supabase/migrations/0175_agent_review_outcomes.sql
 // covers: supabase/migrations/0155_profile_kind.sql, src/model/accountProfile.ts, src/components/profile/{ProfileSettings,useAccountProfile}.{ts,tsx}, src/components/home/GraphicRow.tsx
 
 import { test, expect, type Page } from '@playwright/test';
@@ -315,6 +316,45 @@ test.describe('improve-NoaCG setting', () => {
     expect((await anon.from('improvement_consent').select('allowed')).error?.code).toBe('42501');
     expect((await admin.rpc('improvement_consent_on', { p_user: ids.b })).data).toBe(true);
     expect((await admin.rpc('improvement_consent_on', { p_user: ids.a })).data).toBe(false);
+  });
+
+  // consent-and-review AC-4: a Take is a row of the command log, pruned after 14 days, so the review
+  // item has to remember it. The reviewer it lists is this describe's own throwaway account.
+  test('a review item still reads as aired once the command log is pruned, for a listed reviewer only', async () => {
+    const [graphic, production] = [crypto.randomUUID(), crypto.randomUUID()];
+    const made = '2026-12-01T10:00:00.000Z';
+    const must = <T,>(r: { data: T; error: { message: string } | null }) => {
+      expect(r.error).toBeNull();
+      return r.data;
+    };
+    must(await admin.from('improvement_consent').insert({ user_id: ids.b, allowed: true }));
+    must(await admin.from('documents').insert([
+      { id: graphic, user_id: ids.b, kind: 'graphic', name: 'Strap', body: { id: graphic, name: 'Strap', createdAt: made, updatedAt: made } },
+      { id: production, user_id: ids.b, kind: 'show', name: 'Show', body: { id: production, name: 'Show', updatedAt: made, graphics: [{ id: 'pool-1', name: 'Strap on air', graphicId: graphic }] } },
+    ]));
+    const slug = must(await admin.from('control_shows').insert({ id: production, owner_id: ids.b, title: 'Show' }).select('slug').single())!.slug as string;
+    const item = must(await admin.from('agent_review_items').insert({ user_id: ids.b, operation_id: crypto.randomUUID(), document_ids: [graphic], brief: 'a strap for a match' }).select('id').single())!.id as string;
+
+    const read = () => admin.rpc('agent_review_item', { p_reviewer: ids.a, p_item: item });
+    const anon = createClient(ownBackendUrl(), ANON_KEY, noSession);
+    expect((await read()).error?.code, 'not listed').toBe('42501');
+    expect((await anon.rpc('agent_review_item', { p_reviewer: ids.a, p_item: item })).error, 'the service key only').not.toBeNull();
+    must(await admin.from('admin_users').insert({ user_id: ids.a, role: 'support' }));
+    try {
+      expect(must(await read()).graphics[0].outcome).toEqual({});
+      must(await anon.rpc('control_send', { p_slug: slug, p_graphic: 'Strap on air', p_msg: { t: 'play' } }));
+      const aired = must(await read()).graphics[0].outcome.firstAiredAt as string;
+      expect(aired).toBeTruthy();
+      must(await admin.from('control_events').delete().eq('show_id', production));
+      expect(must(await read()).graphics[0].outcome).toEqual({ firstAiredAt: aired });
+      expect(must(await admin.from('admin_audit_log').select('id').eq('action', 'review.read').eq('target_id', item)), 'every read logged').toHaveLength(3);
+      // Turning the setting off takes the item, what became of it included, and leaves the graphic.
+      must(await admin.from('improvement_consent').insert({ user_id: ids.b, allowed: false }));
+      expect(must(await read())).toBeNull();
+      expect(must(await admin.from('documents').select('id').eq('id', graphic))).toHaveLength(1);
+    } finally {
+      await admin.from('admin_users').delete().eq('user_id', ids.a);
+    }
   });
 
   test('off by default, follows the account across browsers, each change recorded', async ({ page, browser }) => {

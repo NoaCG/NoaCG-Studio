@@ -38,6 +38,7 @@ import type { Show, ShowCue } from './shows';
 import { cueFieldsKey, cueTextKey } from './rundownHistory.ts';
 import { selectedFields, selectionReadOnly } from './productionData.ts';
 import { typedReadOnly } from './ografTyped.ts';
+import { settleOgrafCues } from './ografItem.ts';
 import { settleFolders } from './showFolders.ts';
 import { keepAlsoInScenes, pruneAlsoIn } from './obsScenes.ts';
 import { freeName } from './poolIdentity.ts';
@@ -333,7 +334,8 @@ export function mergeTeamShow(
       else delete doc[key];
       continue;
     }
-    if (key === 'ownReaderStops') {
+    // The deleted Questions and answers' rounds merge the same way: each side's are kept.
+    if (key === 'ownReaderStops' || key === 'pastQaRounds') {
       const stops = mergeStops(b[key], o[key], t[key]);
       if (stops.length > 0) doc[key] = stops;
       else delete doc[key];
@@ -392,6 +394,7 @@ export function mergeTeamShow(
   // The three-way merge can reuse input cues. Keep the returned server baseline intact.
   if (merged.cues) merged.cues = merged.cues.map(cue => ({ ...cue }));
   scrubAudienceCues(merged);
+  settleOgrafCues(merged, [...(ours.playoutItems ?? []), ...(theirs.playoutItems ?? [])]);
   const dropped = dropBindingsOnPreparedFields(doc as unknown as Show);
   if ((dropBindingsOnStoppedReaders(doc as unknown as Show) || dropped) && !lost.includes(FIELD_LABEL.bindings)) {
     lost.push(FIELD_LABEL.bindings);

@@ -495,7 +495,8 @@ var svgFitLoose = {};
  *  line's height and that the line starts inside, within half its own height of the shape's
  *  left edge - the step's `lineSitsIn`, word for word. A shape that merely grazes the line (a
  *  badge touching its descenders) is not where it sits. The one covering most of the line wins,
- *  then the smallest. Never a frame-sized shape, and never one no bigger than the line. */
+ *  then the smallest. Never a frame-sized shape, never one no bigger than the line, and never one
+ *  whose drawing ends before the line starts (svgEndsBefore). */
 function svgSitsOnOf(box, shapes, frameArea) {
   var best = null;
   var bestCover = 0;
@@ -510,6 +511,7 @@ function svgSitsOnOf(box, shapes, frameArea) {
     var area = q.width * q.height;
     if (area <= box.width * box.height) continue;
     if (frameArea > 0 && area >= frameArea * __SVG_BACKPLATE_SHARE__) continue;
+    if (svgEndsBefore(shapes[j], box)) continue;
     var c = Math.min(1, cover / box.height);
     if (!best || c > bestCover + 0.01 || (Math.abs(c - bestCover) <= 0.01 && area < bestArea)) {
       best = shapes[j];
@@ -520,6 +522,24 @@ function svgSitsOnOf(box, shapes, frameArea) {
   return best;
 }
 
+/** DOES A SHAPE'S DRAWING END BEFORE THE LINE STARTS, on the line's own rows (#778)? A bent path's
+ *  rectangle spans far more than its stripe: the last stop of a route, named beside a rail that
+ *  bends away under it, read as sitting on the rail, was set against the rectangle's right edge,
+ *  and a shorter name came loose from its dot. */
+function svgEndsBefore(o, box) {
+  if (!/^(path|polygon)$/i.test(o.tagName || '') || !o.getScreenCTM) return false;
+  var reach = svgOnRows(o.getScreenCTM(), svgOutline(o), box.top, box.bottom);
+  return !!reach && box.left >= reach.right + svgHalfStroke(o);
+}
+
+/** How far a shape's stroke reaches past its outline, in screen px. */
+function svgHalfStroke(o) {
+  var cs = getComputedStyle(o);
+  var sw = cs.stroke && cs.stroke !== 'none' ? parseFloat(cs.strokeWidth) || 0 : 0;
+  var ctm = o.getScreenCTM ? o.getScreenCTM() : null;
+  return (sw * (ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1)) / 2;
+}
+
 /** A drawn thing's PAINTED rectangle in screen px. A stroked line or a hairline path has no
  *  geometry across its stroke, so its stroke is added on that axis: a bar drawn as one thick
  *  `<line>` is a bar, not nothing. */
@@ -527,10 +547,7 @@ function svgPaintBox(o) {
   var r = o.getBoundingClientRect();
   var out = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
   if (r.width < 1 || r.height < 1) {
-    var cs = getComputedStyle(o);
-    var sw = cs.stroke && cs.stroke !== 'none' ? parseFloat(cs.strokeWidth) || 0 : 0;
-    var ctm = o.getScreenCTM ? o.getScreenCTM() : null;
-    var half = (sw * (ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1)) / 2;
+    var half = svgHalfStroke(o);
     if (r.height < 1) { out.top -= half; out.bottom += half; }
     if (r.width < 1) { out.left -= half; out.right += half; }
   }

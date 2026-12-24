@@ -33,7 +33,7 @@
 // Pure and Node-importable (production-page spec §5.2): every door arrives through `io`, so
 // scripts/sheet-source.test.mjs drives it with a fake clock, fetch and storage.
 
-import { fillList, graphicListFormat, valueFor, type FilledRow, type GraphicShape, type ListAdapter, type ListFormat } from './contentFormats.js';
+import { fillList, STARTER_HEADERS, graphicListFormat, valueFor, type FilledRow, type GraphicShape, type ListAdapter, type ListFormat } from './contentFormats.js';
 import { parseDelimited } from '../model/csv.js';
 import { isSourcePath, mergePatch, patchForPath, sourcePrefix, type JsonObject, type OfferedValue } from '../model/productionData.js';
 
@@ -95,8 +95,27 @@ export function sheetCsvUrl(link: SheetLink): string {
 /** The part of `fetch` a read uses. */
 export type SheetFetch = (url: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
 
+/** A cell that has no value to show: a formula's error, or a formula saved without its result
+ *  (control/fileSource.ts, an Excel file). 0-based; its text in `rows` is ''. */
+export interface NoValueCell {
+  row: number;
+  col: number;
+  why: string;
+}
+
+/** Column A is 0, AA is 26. */
+const columnLetters = (col: number): string => (col < 26 ? '' : columnLetters(Math.floor(col / 26) - 1)) + String.fromCharCode(65 + (col % 26));
+
+/** Cells as the spreadsheet names them, with why each has no value: "B4 (#DIV/0!), B7 (#N/A) and
+ *  2 more". Three at most, as the text travels with the source's status. */
+export function cellNames(cells: readonly NoValueCell[]): string {
+  const named = cells.slice(0, cells.length > 4 ? 3 : 4).map((c) => `${columnLetters(c.col)}${c.row + 1} (${c.why})`);
+  const last = cells.length > named.length ? `${cells.length - named.length} more` : named.length > 1 ? named.pop()! : null;
+  return last === null ? named.join('') : `${named.join(', ')} and ${last}`;
+}
+
 export type SheetRead =
-  | { ok: true; rows: string[][] }
+  | { ok: true; rows: string[][]; noValue?: NoValueCell[] }
   | { ok: false; error: string; fix: string };
 
 /** What one read of any source answers: a Sheet read, or a JSON source's parsed payload
@@ -177,8 +196,9 @@ export interface SheetContent {
   preview: FilledRow[];
   /** Rows the read could not use, said plainly. Nothing in them is written. */
   problems: string[];
-  /** Keyed leaves the tab names on more than one row: said once in `problems`, never again as missing. */
-  doubled?: string[];
+  /** Leaves the tab names but gives no one value (on two rows, or a cell without a value): said once
+   *  in `problems`, never again as missing. */
+  held?: string[];
   /** A valid read with no rows. */
   empty: boolean;
   /** Keyed by the data template's Field ID, so each key names a field of the graphic. */
@@ -200,14 +220,91 @@ export function listLeaves(shape: ListAdapter, graphic?: GraphicShape): { leaf: 
   return leaves.map((l, i) => ({ ...l, field: own?.adapter === shape && i === 0 ? own.main : undefined }));
 }
 
-/** Read a tab's rows in a shape. */
-export function sheetContent(shape: SheetShape, rows: string[][]): SheetContent {
-  const empty = rows.every((r) => r.every((c) => c.trim() === ''));
-  if (shape === 'values') return { ...keyedValues(rows), empty };
+const isBlank = (row: readonly string[]): boolean => row.every((c) => c.trim() === '');
+
+/** Whether a list's graphic draws a row at all: a schedule board skips a row without a time or a
+ *  programme, a standings board one without a name, and a ticker reads two cells. */
+function draws(shape: ListAdapter, row: readonly string[]): boolean {
+  const [a = '', b = ''] = row.map((c) => c.trim());
+  if (shape === 'lines') return a !== '' || b !== '';
+  if (shape === 'schedule') return (a !== '' && b !== '') || a.includes('|');
+  return shape === 'standings' ? a !== '' : !isBlank(row);
+}
+
+/** The first column past the table: the first one, after its first text, holding nothing at all. */
+function tableEnd(rows: readonly (readonly string[])[], noValue: readonly NoValueCell[]): number {
+  const used = new Set(noValue.map((c) => c.col));
+  for (const row of rows) for (let col = 0; col < row.length; col += 1) if (row[col].trim() !== '') used.add(col);
+  let end = 0;
+  while (end < rows[0]?.length && !used.has(end)) end += 1;
+  while (used.has(end)) end += 1;
+  return end;
+}
+
+/**
+ * A list's rows without those a cell without a value took the point of, and whether what is left
+ * may be shown. A cell like that is left empty and the other rows go on updating, but:
+ *  - a row its graphic would then not draw goes, since a blank one reads as a section break;
+ *  - nothing moves under the wrong label: a credit whose role is lost goes with the names under it,
+ *    and a ticker line whose label is lost follows a blank line, which closes the label above;
+ *  - the list keeps what it has when no row is left to draw, or no name in the credits;
+ *  - standings also do when a heading is lost, or a whole row between others: the board counts its
+ *    columns by heading and its places by line, so either would show wrong ones.
+ */
+function withoutLost(shape: ListAdapter, rows: string[][], lost: readonly NoValueCell[]): { rows: string[][]; hold: boolean } {
+  if (lost.length === 0) return { rows, hold: false };
+  const inRow = new Set(lost.map((c) => c.row));
+  if (shape === 'standings') {
+    const heading = rows.findIndex((r, i) => inRow.has(i) || !isBlank(r));
+    const filled = rows.map((r) => !isBlank(r));
+    const hold = inRow.has(heading) || !rows.some((r, i) => i > heading && draws(shape, r)) || filled.slice(0, filled.lastIndexOf(true)).some((f, i) => !f && inRow.has(i));
+    return { rows, hold };
+  }
+  const noFirst = new Set(lost.filter((c) => c.col === 0).map((c) => c.row));
+  const kept: string[][] = [];
+  let underLost = false;
+  rows.forEach((row, i) => {
+    if (shape === 'credits') {
+      underLost = noFirst.has(i) || (underLost && !isBlank(row) && row[0].trim() === '');
+      if (underLost) return;
+    }
+    if (inRow.has(i) && !draws(shape, row)) return;
+    if (shape === 'lines' && noFirst.has(i)) kept.push(['']);
+    kept.push(row);
+  });
+  const header = STARTER_HEADERS[shape];
+  const isHeader = (row: string[]) => header !== null && header.every((h, i) => row[i]?.trim().toLowerCase() === h.toLowerCase());
+  const shown = kept.filter((row) => draws(shape, row) && !isHeader(row));
+  // Credits that lost their names would show the roles alone.
+  const nameless = shape === 'credits' && lost.some((c) => c.col > 0) && !shown.some((row) => !isBlank(row.slice(1)));
+  return { rows: kept, hold: shown.length === 0 || nameless };
+}
+
+/**
+ * Read a tab's rows in a shape. A cell without a value (`noValue`) never clears anything by itself:
+ * a keyed field keeps what it has, and a list goes by `withoutLost`.
+ */
+export function sheetContent(shape: SheetShape, rows: string[][], noValue: readonly NoValueCell[] = []): SheetContent {
+  if (shape === 'values') return { ...keyedValues(rows, noValue), empty: rows.every(isBlank) && noValue.length === 0 };
   const format: ListFormat = shape === 'standings' ? { adapter: shape, main: 'rows', headers: 'headers' } : { adapter: shape, main: 'lines' };
-  const fill = fillList(format, rows);
-  // A list's labels are its adapter's (`listLeaves`), so the read carries none.
-  return { leaves: fill.values, labels: {}, preview: fill.rows, problems: [], empty, byFieldId: false };
+  // A ticker and a schedule read two columns, so an error past them is nothing to them. One apart
+  // from any other list is named, and changes nothing.
+  const twoCells = shape === 'lines' || shape === 'schedule';
+  const read = twoCells ? noValue.filter((c) => c.col < 2) : noValue;
+  const end = twoCells || read.length === 0 ? 2 : tableEnd(rows, read);
+  const left = withoutLost(shape, rows, read.filter((c) => c.col < end));
+  const fill = fillList(format, left.rows);
+  const hold = left.hold || (read.length > 0 && fill.values[format.main] === '');
+  return {
+    leaves: hold ? {} : fill.values,
+    // A list's labels are its adapter's (`listLeaves`), so the read carries none.
+    labels: {},
+    preview: hold ? [] : fill.rows,
+    problems: read.length === 0 ? [] : [`No value in ${cellNames(read)}${hold ? ', so the list keeps what it has' : ', left out of the list'}`],
+    ...(hold ? { held: Object.keys(fill.values) } : {}),
+    empty: rows.every(isBlank) && read.length === 0,
+    byFieldId: false,
+  };
 }
 
 /**
@@ -218,7 +315,7 @@ export function sheetContent(shape: SheetShape, rows: string[][]): SheetContent 
 export function offeredValues(sourceId: string, shape: SheetShape, content: SheetContent, kind: 'sheet' | 'feed' | 'file', graphic?: GraphicShape): OfferedValue[] {
   const prefix = sourcePrefix(sourceId, kind);
   if (shape !== 'values') {
-    return listLeaves(shape, graphic).map((l) => ({ path: `${prefix}.${l.leaf}`, label: l.label, sample: content.leaves[l.leaf] ?? '', ...(l.field ? { key: l.field } : {}) }));
+    return listLeaves(shape, graphic).filter((l) => !content.held?.includes(l.leaf)).map((l) => ({ path: `${prefix}.${l.leaf}`, label: l.label, sample: content.leaves[l.leaf] ?? '', ...(l.field ? { key: l.field } : {}) }));
   }
   return Object.keys(content.leaves).map((leaf) => ({
     path: `${prefix}.${leaf}`,
@@ -239,9 +336,9 @@ const keyOf = (cell: string): string | null => {
  *
  * Every row is read before anything is decided, so a duplicate is caught whichever copy comes
  * first, and then neither copy is written: the field keeps its value (data-sources AC-13). An
- * empty Value is a value, and clears its field.
+ * empty Value is a value, and clears its field; a cell without a value (`noValue`) keeps it.
  */
-function keyedValues(rows: string[][]): Omit<SheetContent, 'empty'> {
+function keyedValues(rows: string[][], noValue: readonly NoValueCell[]): Omit<SheetContent, 'empty'> {
   const filled = rows.map((cells, i) => ({ cells, row: i + 1 })).filter((r) => r.cells.some((c) => c.trim() !== ''));
   const head = filled[0]?.cells.map((c) => c.trim().toLowerCase()) ?? [];
   const template = head.includes('field id') && head.includes('value');
@@ -252,9 +349,16 @@ function keyedValues(rows: string[][]): Omit<SheetContent, 'empty'> {
   const body = template || named ? filled.slice(1) : filled;
 
   const problems: string[] = [];
-  const seen = new Map<string, { rows: number[]; value: string; label: string }>();
+  const lost = new Map(noValue.map((c) => [`${c.row}:${c.col}`, c]));
+  const unread: NoValueCell[] = [];
+  const seen = new Map<string, { rows: number[]; value: string; label: string; lost?: NoValueCell }>();
   for (const { cells, row } of body) {
     const key = keyOf(cells[idAt] ?? '');
+    const lostKey = lost.get(`${row - 1}:${idAt}`);
+    if (lostKey) {
+      unread.push(lostKey);
+      continue;
+    }
     if (!key) {
       problems.push(`Row ${row} has no usable ${template ? 'Field ID' : 'name'}`);
       continue;
@@ -262,22 +366,28 @@ function keyedValues(rows: string[][]): Omit<SheetContent, 'empty'> {
     const before = seen.get(key);
     const value = (cells[valueAt] ?? '').replace(/\r\n?/g, '\n');
     const label = (cells[labelAt] ?? '').trim() || key;
-    seen.set(key, { rows: [...(before?.rows ?? []), row], value, label: before?.label ?? label });
+    seen.set(key, { rows: [...(before?.rows ?? []), row], value, label: before?.label ?? label, lost: lost.get(`${row - 1}:${valueAt}`) });
   }
   const leaves: Record<string, string> = {};
   const labels: Record<string, string> = {};
-  const doubled: string[] = [];
-  for (const [key, { rows: at, value, label }] of seen) {
+  const held: string[] = [];
+  for (const [key, { rows: at, value, label, lost: cell }] of seen) {
     if (at.length > 1) {
       problems.push(`${key} is on rows ${at.join(' and ')}, so it keeps its value`);
-      doubled.push(`values.${key}`);
+      held.push(`values.${key}`);
+      continue;
+    }
+    if (cell) {
+      unread.push(cell);
+      held.push(`values.${key}`);
       continue;
     }
     leaves[`values.${key}`] = value;
     labels[`values.${key}`] = label;
   }
+  if (unread.length > 0) problems.push(`No value in ${cellNames(unread)}, so ${unread.length === 1 ? 'its field keeps what it has' : 'their fields keep what they have'}`);
   const preview = Object.keys(leaves).map((leaf) => ({ text: `${labels[leaf]}: ${leaves[leaf]}` }));
-  return { leaves, labels, preview, problems, doubled, byFieldId: template };
+  return { leaves, labels, preview, problems, held, byFieldId: template };
 }
 
 /**
@@ -503,7 +613,7 @@ export function readStatus(
   const fingerprint = JSON.stringify(content.leaves);
   const problems = [
     ...content.problems,
-    ...writes.missing.filter((leaf) => !content.doubled?.includes(leaf)).map((leaf) => `${leaf.replace(/^values\./, '')} is missing from the tab, so it keeps its value`),
+    ...writes.missing.filter((leaf) => !content.held?.includes(leaf)).map((leaf) => `${leaf.replace(/^values\./, '')} is missing from the tab, so it keeps its value`),
     ...writes.unfit.map((leaf) => `${leaf.replace(/^values\./, '')} holds “${content.leaves[leaf]}”, which not every field connected to it can show, so it keeps its value`),
   ];
   const status: SheetStatus = {
@@ -539,7 +649,7 @@ export function nextReadState(
     if (!source.project) return { next: { ...held, status: missedStatus(held.status, { error: 'this source is not read here', fix: 'Connect it again.' }, now, reader) }, writes: {} };
     return projectedState(held, source.project(result.payload, held.snapshot), source, now, reader);
   }
-  const content = sheetContent(source.shape, result.rows);
+  const content = sheetContent(source.shape, result.rows, result.noValue);
   const written = sheetWrites(source.sourceId, content, source.connected, held.snapshot, source.accept);
   const { status, fingerprint } = readStatus(held, content, written, now, reader);
   const writes: Record<string, string> = {};

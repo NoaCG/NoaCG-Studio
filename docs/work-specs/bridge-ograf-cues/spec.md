@@ -155,8 +155,10 @@ All additive, protocol version 2, under one feature word, `ograf-cues`:
 ## Records and older pages
 
 - `PlayoutItem.adapter` gains `'ograf'`, with `ograf: { rendererId, renderTarget, rendererName,
-  targetName, manifest }`, `kind: 'template'`, `name` the graphic's id and `layer: 0`. The names are
-  what the row shows when the server is away.
+  targetName, manifest }`, `kind: 'template'`, `name` the graphic's id and `layer: -1`,
+  a layer no CasparCG has: a page from before these cues reads the item as CasparCG's, and on a real
+  layer its All out would clear another operator's clip. The names are what the row shows when the
+  server is away.
 - The cue is saved with `source: 'ograf'`, and `cueKind` reads it as a server cue. **Older pages need
   no waiting time**: since 2026-11-20 every build reads a `source` it does not know as a cue it cannot
   read, never sends it and keeps it unchanged. With `source: 'playout'` such a page would send the
@@ -264,6 +266,31 @@ uploading a package; several servers; another controller driving NoaCG's output 
   no exposure, and the guide says to keep it on the studio network.
 - **Read time.** A reading is one request per place. It runs every 2 seconds while an OGraf cue is up,
   every 10 seconds otherwise, and never overlaps itself.
+
+## Phase notes, the page
+
+**Phase 2, the rules.** The code is `src/control/ografCues.ts`, `ografTally.ts` and `ografVerbs.ts`,
+and `src/model/ografItem.ts`; `scripts/ograf-cues.test.mjs` runs each rule. Added while building:
+
+- "Not found" to an Out, an Update, a Next or a clear sent nothing, so the row stays as it was and the
+  next reading decides.
+- The server lists what is loaded, so a graphic taken off stays listed. The page remembers that it took
+  it off, by the server's `graphicInstanceId`, and does not call it "Loaded, may be on air" again after
+  a Bridge restart. The Bridge's own `instance` is another id and is never compared with it.
+- A Take, an Update or a Next that has not left the page yet never goes once All out, or a newer Take or
+  Out on its place, was pressed. An Out that knows no
+  instance never follows a newer Take; one that names its instance goes, and the Bridge refuses it when
+  another take is there.
+- With a server set up the page reads every 10 s even with no OGraf cue, because the Bridge then names
+  the places where it still holds a take. A graphic whose cue and item were both removed is found so.
+- All out is also offered while a place of the rundown could not be read.
+- A reading that crosses a press from another browser can say "Loaded, may be on air" for one round.
+- For 30 s after a Take or a clear with no clear answer, All out clears that place unless a later reading
+  shows another production has taken it since. If that production was already there at the first reading
+  after the lost answer, its graphic is cleared too: the page cannot tell which came last.
+- Moving a graphic and changing the server wait as long, since the late Take would land on the old place.
+- A newer definition gives a cue the defaults of its new fields only. A value the operator left out of a
+  field that was already there stays out, unless the newer definition requires it.
 
 ## Phase notes
 

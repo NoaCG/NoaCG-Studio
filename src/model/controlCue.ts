@@ -2,7 +2,9 @@
 //
 // A rundown cue is one of three kinds. A GRAPHIC cue drives a pool graphic (`source` absent,
 // `sourceId` = SavedGraphic.id). A SERVER cue drives an item in the playout server's own library
-// (`source: 'playout'`, `sourceId` = PlayoutItem.id). A CONTROL cue sends one message to an external
+// (`source: 'playout'`, `sourceId` = PlayoutItem.id), or a graphic on an OGraf server (`source:
+// 'ograf'`, ./ografItem.ts): its own value, because a build that does not know it would send the
+// graphic to CasparCG as a template under 'playout'. A CONTROL cue sends one message to an external
 // device (`source: 'control'`, `sourceId` = '', the message in `control`); it never goes on air.
 //
 // Read the kind only through `cueKind`. Most of the code once read "not a server cue" as "a
@@ -15,11 +17,11 @@
 
 export type CueKind = 'graphic' | 'server' | 'control';
 
-/** What a cue is. Absent `source` = graphic, `playout` = server, anything else = control. */
+/** What a cue is. Absent `source` = graphic, `playout` or `ograf` = server, anything else = control. */
 export function cueKind(cue: { source?: unknown }): CueKind {
   const source = cue.source;
   if (source === undefined) return 'graphic';
-  return source === 'playout' ? 'server' : 'control';
+  return source === 'playout' || source === 'ograf' ? 'server' : 'control';
 }
 
 /** The argument types an OSC message carries in this version: string, int32, float32. */
@@ -122,14 +124,14 @@ export function isGraphicCue<T extends { source?: unknown }>(cue: T | null | und
   return !!cue && cueKind(cue) === 'graphic';
 }
 
-/** A server item CasparCG plays, on a channel and layer: not a vMix player's or an OBS source's,
- *  which name their own slot. An item saved before `adapter` existed is CasparCG's. */
+/** A server item CasparCG plays, on a channel and layer. Every other system names its own place. An
+ *  item saved before `adapter` existed is CasparCG's. */
 export function casparRouted(item: { adapter?: string }): boolean {
-  return item.adapter !== 'vmix' && item.adapter !== 'obs';
+  return item.adapter === undefined || item.adapter === 'casparcg';
 }
 
 /** A server cue (and not missing). Use where the code means "a cue over a playout server item". */
-export function isServerCue<T extends { source?: unknown }>(cue: T | null | undefined): cue is T & { source: 'playout' } {
+export function isServerCue<T extends { source?: unknown }>(cue: T | null | undefined): cue is T & { source: 'playout' | 'ograf' } {
   return !!cue && cueKind(cue) === 'server';
 }
 

@@ -608,8 +608,8 @@ English whatever language is on air: a poll board for a Finnish show still has f
 `Question` and `Options`, and only the words it draws are Finnish. A graphic whose fields are
 titled in another language never appears in the pickers, and nothing warns. `noacg inspect`
 prints `Interaction fits: Results, Join card` (or `none`), and names the missing title when a
-graphic carries a field only Results, Word cloud or Answer wall uses (Options, Vote status, Live
-figures, Words, Answer cards) but lacks one it needs.
+graphic carries a field only Results, Word cloud, Answer wall or an audience question uses (Options,
+Vote status, Live figures, Words, Answer cards, Upvotes) but lacks one it needs.
 
 Titles match case-blind; any one title in a row fills that field. Imported artwork may carry a
 designer's layer with the same title: Message writes the FIRST field with the title, every other
@@ -632,6 +632,12 @@ picker the LAST.
 | Answer wall | Answer cards | yes | one `answer \| name` line per approved answer, at most 12 |
 | Leaderboard | Name 1 | yes | the quiz's top nickname (approved ones only, most points first); Name 2, Name 3 and on take the next rows, as many as the graphic has both fields for, and a row past the last name is empty |
 | Leaderboard | Points 1 | yes | that row's points, `3`; Points 2, Points 3 and on go with their Name |
+| Audience question | Message, Question, Comment, Body, Text, Request | yes | one approved question from a Questions and answers |
+| Audience question | Name, Author, From, Sender, Handle, Asked by | no | who asked it |
+| Audience question | Upvotes | yes | its upvotes, `12`, empty when upvotes are switched off |
+| Top questions | Heading | no | what the audience was asked |
+| Top questions | Question 1 | yes | the approved question with the most upvotes; Question 2, Question 3 and on take the next rows, as many as the graphic has both fields for, and a row past the last question is empty |
+| Top questions | Upvotes 1 | yes | that row's upvotes, `12`, empty when upvotes are switched off; Upvotes 2, Upvotes 3 and on go with their Question |
 | Message | Message, Question, Comment, Body, Text, Request | yes | the audience message |
 | Message | Name, Author, From, Sender, Handle, Asked by | no | the sender's name |
 

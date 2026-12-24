@@ -1572,8 +1572,15 @@ function svgTravel(el, way, step, base) {
     svgGrowTravel.push(at = { el: el, x: 0, y: 0, stack: 0 });
   }
   at[way] = step;
-  var down = at.y + at.stack;
-  var move = (at.x ? at.x.toFixed(2) : '0') + ',' + (down ? down.toFixed(2) : '0');
+  // The transform is written in the frame the layer is DRAWN in, and a group turned on its side
+  // has its own x down the screen (#778). So the step goes along whichever of that frame's axes
+  // runs the wanted way, as the panel's growth does (svgGrowAxis). Asked of both axes at once: one
+  // alone, in a group stretched one way or skewed, reads as a turn that is not there.
+  var m = el.parentNode && el.parentNode.getScreenCTM ? el.parentNode.getScreenCTM() : null;
+  var side = m && Math.abs(m.a * m.d) < Math.abs(m.b * m.c);
+  var right = m && (side ? m.c : m.a) < 0 ? -at.x : at.x;
+  var down = m && (side ? m.b : m.d) < 0 ? -(at.y + at.stack) : at.y + at.stack;
+  var move = [side ? down : right, side ? right : down].map(function (n) { return n ? n.toFixed(2) : '0'; }).join(',');
   // A BOUND LINE TRAVELS TOO, and the fit leaves a style attribute on it that the rest keeps
   // (svgSetSize), so a transform the rest took off would come back AFTER it on the next pass and
   // before it on the first: the same value serialized two ways. The transform goes back in

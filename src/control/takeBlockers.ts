@@ -21,6 +21,8 @@ import { outputSlotRefusal, slotAddress } from './playoutSlots.ts';
 import { effectiveEnd } from './cuePlayback.ts';
 import { casparRouted, isControlCue, isGraphicCue, isServerCue, OSC_NOT_YET } from '../model/controlCue.ts';
 import { OBS_NOT_SET_UP } from './obsCues.ts';
+import { answersForItself, ografDataRefusal, ografOffRefusal } from './ografCues.ts';
+import { isOgrafCue } from '../model/ografItem.ts';
 
 /** Where an item, and a Play-through folder, play by the settings given (control/playoutLink.ts). */
 export interface SlotRules {
@@ -49,8 +51,10 @@ export interface TakeContext {
   /** OBS is set up for this studio (a paired Bridge and an OBS scene): an OBS cue may go. Absent
    *  reads as set up, and the send itself says when it is not. */
   obsOn?: boolean;
-  /** NoaCG Bridge itself answers, and `bridgeDown` is its server's trouble: an OBS cue, which the
-   *  Bridge sends to OBS, is not held by it. */
+  /** An OGraf server is set up (./ografCues.ts `ografSetUp`). Absent reads as set up, as above. */
+  ografOn?: boolean;
+  /** NoaCG Bridge itself answers, and `bridgeDown` is its server's trouble: an OBS or OGraf cue,
+   *  which the Bridge sends elsewhere, is not held by it. */
   bridgeAnswers?: boolean;
   itemOf: (cue: ShowCue) => PlayoutItem | null;
   /** A graphic cue's pool graphic, null when the production no longer has it. `foreignRefusal`:
@@ -67,11 +71,14 @@ export interface TakeContext {
 }
 
 /** The first graphic cue of this cue, or of this folder's cues, that is not ready to Take: over a
- *  stranger's OGraf package this build cannot act on, or with a live candidate that is not ready. */
+ *  stranger's OGraf package this build cannot act on, or with a live candidate that is not ready; or
+ *  an OGraf server's cue whose data does not fit its graphic. */
 const selectionRefusal = (target: ShowCue | ShowFolder, ctx: TakeContext): string | null => {
   const cues = 'sourceId' in target ? [target] : (ctx.members.get(target.id) ?? []);
   for (const cue of cues) {
-    const why = isGraphicCue(cue) ? ctx.graphicOf(cue)?.foreignRefusal || (ctx.selectionBlocker?.(cue) ?? null) : null;
+    const why = isGraphicCue(cue)
+      ? ctx.graphicOf(cue)?.foreignRefusal || (ctx.selectionBlocker?.(cue) ?? null)
+      : isOgrafCue(cue) && !serverCueAdapterMismatch(cue, ctx) ? ografDataRefusal(cue, ctx.itemOf(cue)) : null;
     if (why) return 'sourceId' in target ? why : `${cue.label}: ${why}`;
   }
   return null;
@@ -83,9 +90,12 @@ const addressOf = (ctx: TakeContext) => (i: PlayoutItem) => slotAddress(ctx.slot
 /** Why a server cue's adapter is unavailable in this production. The Take button, editor,
  *  One-by-one step and dispatcher all use this reason.
  *  An All-together folder still takes its other cues and marks such a member NOT TAKEN.
- *  `obsOn`: OBS is set up (a paired Bridge and Settings > Playout's OBS scene). */
-export function serverCueOffRefusal(cue: ShowCue, casparOn: boolean, vmixOn = false, item?: PlayoutItem | null, obsOn = true): string | null {
+ *  `obsOn`: OBS is set up (a paired Bridge and Settings > Playout's OBS scene). `ografOn`: so is an
+ *  OGraf server. */
+export function serverCueOffRefusal(cue: ShowCue, casparOn: boolean, vmixOn = false, item?: PlayoutItem | null, obsOn = true, ografOn = true): string | null {
   if (!isServerCue(cue)) return null;
+  // Never CasparCG's, whatever this production uses and whatever became of its item.
+  if (isOgrafCue(cue)) return ografOffRefusal(item, ografOn);
   // An OBS cue plays beside either server: only OBS being set up decides it.
   if (item?.adapter === 'obs') return obsOn ? null : OBS_NOT_SET_UP;
   if (item?.adapter === 'vmix') {
@@ -95,9 +105,9 @@ export function serverCueOffRefusal(cue: ShowCue, casparOn: boolean, vmixOn = fa
 }
 
 /** Adapter mismatches in a mixed rundown. A CasparCG-only rundown keeps its existing folder rules. */
-export function serverCueAdapterMismatch(cue: ShowCue, ctx: Pick<TakeContext, 'itemOf' | 'casparOn' | 'vmixOn' | 'obsOn'>): string | null {
+export function serverCueAdapterMismatch(cue: ShowCue, ctx: Pick<TakeContext, 'itemOf' | 'casparOn' | 'vmixOn' | 'obsOn' | 'ografOn'>): string | null {
   const item = ctx.itemOf(cue);
-  return ctx.vmixOn || (!!item && !casparRouted(item)) ? serverCueOffRefusal(cue, ctx.casparOn, ctx.vmixOn, item, ctx.obsOn) : null;
+  return ctx.vmixOn || isOgrafCue(cue) || (!!item && !casparRouted(item)) ? serverCueOffRefusal(cue, ctx.casparOn, ctx.vmixOn, item, ctx.obsOn, ctx.ografOn) : null;
 }
 
 /**
@@ -154,7 +164,7 @@ export const takePlans = (target: ShowCue | ShowFolder, ctx: TakeContext): { slo
 export const takeBlockerFor = (target: ShowCue | ShowFolder | null, ctx: TakeContext): string | null => {
   if (!target) return null;
   if ('sourceId' in target && isControlCue(target)) return ctx.controlBlocker ? ctx.controlBlocker(target) : OSC_NOT_YET(target.label);
-  const off = 'sourceId' in target ? serverCueOffRefusal(target, ctx.casparOn, ctx.vmixOn, ctx.itemOf(target), ctx.obsOn) : null;
+  const off = 'sourceId' in target ? serverCueOffRefusal(target, ctx.casparOn, ctx.vmixOn, ctx.itemOf(target), ctx.obsOn, ctx.ografOn) : null;
   if (off) return off;
   if (!('sourceId' in target) && folderMode(target) === 'through') {
     for (const cue of ctx.members.get(target.id) ?? []) {
@@ -186,9 +196,11 @@ export const directBlocker = (cue: ShowCue, ctx: TakeContext, settings: PlayoutS
   if (isControlCue(cue)) return ctx.controlBlocker ? ctx.controlBlocker(cue) : OSC_NOT_YET(cue.label);
   if (isGraphicCue(cue)) return !ctx.graphicOf(cue)?.name ? `${cue.label} has no graphic.` : selectionRefusal(cue, ctx);
   const item = ctx.itemOf(cue);
-  const off = serverCueOffRefusal(cue, ctx.casparOn, ctx.vmixOn, item, ctx.obsOn);
+  const off = serverCueOffRefusal(cue, ctx.casparOn, ctx.vmixOn, item, ctx.obsOn, ctx.ografOn);
   if (off) return off;
   if (!item) return `${cue.label} has no media file.`;
+  const data = ografDataRefusal(cue, item);
+  if (data) return data;
   const addressOfItem = addressOf(ctx);
   return outputSlotRefusal(slotAddress(ctx.slots.itemSlot(settings, item)), settings) ?? takeBlocker(cue, [cue], ctx.items, addressOfItem, ctx.ability, [], ctx.graphicOf);
 };
@@ -202,8 +214,8 @@ export const stepBlocker = (next: ShowCue, ctx: TakeContext): string | null =>
     : isServerCue(next)
     ? !ctx.itemOf(next)
       ? `${next.label} plays a file this production no longer lists.`
-      // The Bridge status is the CasparCG or vMix server's: an OBS cue's send says its own trouble.
-      : serverCueAdapterMismatch(next, ctx) ?? (ctx.bridgeDown && !(ctx.bridgeAnswers && ctx.itemOf(next)?.adapter === 'obs')
+      // The Bridge status is the CasparCG or vMix server's: an OBS or OGraf cue's send says its own trouble.
+      : serverCueAdapterMismatch(next, ctx) ?? (ctx.bridgeDown && !(ctx.bridgeAnswers && answersForItself(next, ctx.itemOf))
         ? `${next.label} plays on the playout server, and NoaCG Bridge is not connected.`
         : takeBlockerFor(next, ctx))
     : !ctx.graphicOf(next)?.name
