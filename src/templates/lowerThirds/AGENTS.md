@@ -113,7 +113,7 @@ whichever preset was picked; a preset swapped later in the Motion panel rewrites
 it, so every part a refine animates rests VISIBLE in the design's CSS. Both leave `line-reveal`
 out of their presets, because it is the one preset that scales the accent on X.
 
-**lt73-lt78 GROW TO THE SAFE AREA, not to the usual 42% cap.** A long name widens the design to the
+**lt73-lt78 GROW TO THE SAFE AREA, not to the bank's usual width cap.** A long name widens the design to the
 horizontal safe area, then wraps, then comes down in size to the shared floor. `growFit.ts` holds
 both halves (`growCapCss` + `growFitJs`); it REPLACES `keepWords.ts`, and a design never carries
 both, because two fits on one line undo each other. lt77 "Stairs" rebuilds the inside of `#f0` (one
