@@ -272,7 +272,9 @@ window.addEventListener('unhandledrejection', function (ev) {
   ${serializeHelper(reportGraphicBox, 'report')}
   var run = function () {
     settle(window, ${JSON.stringify(options.settleWithData)}${typeof options.posterAt === 'number' ? `, ${JSON.stringify(options.posterAt)}` : ''});
-    report(window);
+    // A design that refits its text does it in a mutation observer, which answers after this task:
+    // measured in it, the card would frame the box from before the refit.
+    Promise.resolve().then(function () { report(window); });
   };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(run, run);
   else run();

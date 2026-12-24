@@ -2853,6 +2853,12 @@
    ".lower-third-mask:y"
   ]
  },
+ "lt75": {
+  "off": [],
+  "clip": [
+   ".lower-third-accent:y"
+  ]
+ },
  "lt67": {
   "off": [],
   "clip": [

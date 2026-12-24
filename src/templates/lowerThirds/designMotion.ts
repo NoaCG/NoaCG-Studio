@@ -41,3 +41,13 @@ export function editableSteps(data: AnimData): { steps: AnimStep[]; enter: AnimS
   if (!enter || !out || enter === out) return null;
   return { steps, enter, out };
 }
+
+/** The step's tracks with only the TEXT LINES (`#fN`) moved later: the box keeps its time while
+ *  the design's own parts land before the words. The step is lengthened to match. */
+export function linesLater(step: AnimStep, by: number): void {
+  const later = delayed(step, by);
+  for (const selector of Object.keys(step.layers)) {
+    if (/^#f\d+$/.test(selector)) step.layers[selector] = later[selector];
+  }
+  step.duration = round(step.duration + by);
+}

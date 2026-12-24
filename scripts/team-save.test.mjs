@@ -1850,3 +1850,67 @@ test('a stored map of another version than the changes is not used: it is read a
   assert.equal(h.requests.at(-1).p_expected, at(1));
   assert.equal(h.controller.getTeamState().saving.show, undefined, 'saved');
 });
+
+// #4097: a failure's line is written over the one saying a teammate's change stood, and was then
+// taken away with the failure, so nobody read the first.
+for (const cause of ['four refusals', 'an error']) {
+  test(`the line that a teammate's change replaced yours is back once a save that failed by ${cause} lands (#4097)`, async () => {
+    const h = harness(false);
+    const theirs = { ...h.local(), name: 'Theirs' };
+    const refused = (at) => ({ data: { saved: false, updated_at: at, updated_by: 'other', doc: theirs }, error: null });
+    const accepted = { data: { saved: true, updated_at: 'landed', updated_by: 'owner' }, error: null };
+    const note = () => h.controller.teamNoteText(h.controller.getTeamState().notes.show);
+    const fail = async () => {
+      h.answers.push(refused('t1'), ...(cause === 'an error' ? [{ data: null, error: { message: 'timeout' } }] : ['t2', 't3', 't4'].map(refused)));
+      await h.controller.pushForTest('show');
+      assert.match(note(), cause === 'an error' ? /timeout/ : /Teammates keep saving/, 'the failure is what shows while it lasts');
+    };
+    const land = async () => {
+      h.answers.push(accepted);
+      await h.controller.pushForTest('show');
+    };
+    h.edit('Mine');
+    h.disk.resolve(null);
+    await fail();
+    // A second failure covers the first one's line, not the kept one.
+    h.answers.push({ data: null, error: { message: 'offline' } });
+    await h.controller.pushForTest('show');
+    assert.match(note(), /offline/);
+    await land();
+    assert.match(note(), /^A teammate saved a newer version at .* Your change to .* was replaced by theirs\.$/);
+    // Read once, it stays away: a later failure takes its own line with it.
+    h.controller.dismissTeamNote('show');
+    h.edit('Theirs, retitled');
+    h.answers.push({ data: null, error: { message: 'offline' } });
+    await h.controller.pushForTest('show');
+    await land();
+    assert.equal(note(), undefined);
+    // OK on the failure's line does not count as reading the one under it.
+    h.edit('Mine again');
+    await fail();
+    h.controller.dismissTeamNote('show');
+    await land();
+    assert.match(note(), /was replaced by theirs/);
+  });
+}
+
+test('lines two merges wrote around failed saves are all read once a save lands (#4097)', async () => {
+  const cue = (id, label) => ({ id, sourceId: 'g', label, values: {} });
+  const h = harness(false, [], undefined, undefined, undefined, [cue('a', 'A'), cue('b', 'B')]);
+  const refused = (at, name, labels) => ({ data: { saved: false, updated_at: at, updated_by: 'other', doc: { ...h.local(), name, cues: [cue('a', labels[0]), cue('b', labels[1])] } }, error: null });
+  const offline = { data: null, error: { message: 'offline' } };
+  const push = (...answers) => { h.answers.push(...answers); return h.controller.pushForTest('show'); };
+  const note = () => h.controller.teamNoteText(h.controller.getTeamState().notes.show);
+  const replaced = () => note().match(/was replaced by theirs/g)?.length ?? 0;
+  h.edit('Mine');
+  h.disk.resolve(null);
+  await push(refused('t1', 'Theirs', ['A', 'B']), offline);
+  h.typeCue('b', 'My B');
+  await push(refused('t2', 'Theirs', ['A', 'Their B']), offline);
+  assert.equal(note(), 'offline');
+  h.typeCue('a', 'My A');
+  await push(refused('t3', 'Theirs', ['Their A', 'Their B']), { data: { saved: true, updated_at: 'landed' }, error: null });
+  assert.equal(replaced(), 3, note());
+  h.controller.dismissTeamNote('show');
+  assert.equal(note(), undefined);
+});
