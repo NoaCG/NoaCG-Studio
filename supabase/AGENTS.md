@@ -313,7 +313,8 @@ stops the use first, then the cleanup in a pull request at least 14 days later: 
 sooner, and refuses a cleanup whose source still names what it drops. A narrowed object (a policy, a revoke, a trigger, an overload)
 stays, so the build lets it through, but the proof still holds it while any code names it. A column
 passes only when its name is in no shipped file at all, so one with an ordinary name (`title`) needs
-a person's `--live`.
+a person's `--live`. Three functions always hold, because graphics exported in summer 2026 call them
+from playout machines (`EXPORTED`).
 
 A held cleanup holds only the files that touch it, and `held-retry.yml` asks again every half hour.
 Its alarm is 21 days rather than one, since a client seen just before it landed counts for 14. The destructive-statement guard

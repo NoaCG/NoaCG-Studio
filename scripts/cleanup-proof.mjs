@@ -53,18 +53,25 @@ const ships = (file) => CODE.test(file) && !TEST.test(file);
 
 export const describeTaken = (t) => (t.kind === 'column' ? `${t.table}.${t.name}` : t.kind === 'topic' ? `${t.name}*` : t.name);
 
-/** Whether a string literal names `t`. A template matches what it can spell (`${x}_v2`). */
+/** What graphics exported from 2026-07-21 to 2026-08-05 call from a playout machine
+ *  (docs/CLOUD_PLAYOUT.md). They report nothing and no wait covers a file, so these always hold. */
+const EXPORTED = ['control_show_by_slug', 'control_tail', 'control_report'];
+
+/** Whether a string literal may name `t`: in full, as a template that can spell it (`${x}_v2`, or the
+ *  end of a path), or as the start of a name put together (`'control_' + x`). */
 function literalNames(s, t) {
   if (t.kind === 'topic') return s.value === t.name;
   if (new RegExp(`(?<![\\w$])${t.name}(?![\\w$])`).test(s.value)) return true;
-  return Boolean(s.pattern && /^[a-z0-9_]{3,}$/.test(s.value) && /_/.test(s.value) && /[a-z]/.test(s.value) && new RegExp(`^${s.pattern}$`).test(t.name));
+  if (!s.pattern) return /^[a-z][a-z0-9_]*_$/.test(s.value) && t.name.startsWith(s.value);
+  const [value, pattern] = [s.value, s.pattern].map((x) => x.split('/').pop());
+  return /^[a-z0-9_]{3,}$/.test(value) && /_/.test(value) && /[a-z]/.test(value) && new RegExp(`^${pattern}$`).test(t.name);
 }
 
 /** Which of `takes` one file names: in a string literal, and with `words` as any identifier too. */
 function namedInText(text, takes, { words = false } = {}) {
   // Cheap first: a template's own text can be any part of a name, so only a file with neither the
-  // name nor a template can be skipped unread.
-  if (!text.includes('`') && !takes.some((t) => text.includes(t.name))) return [];
+  // name, a template nor the start of a name can be skipped unread.
+  if (!/`|_['"]/.test(text) && !takes.some((t) => text.includes(t.name))) return [];
   const { strings, masked } = scanSource(text);
   const idents = words ? new Set(masked.match(/[A-Za-z_$][\w$]*/g)) : new Set();
   return takes.filter((t) => idents.has(t.name) || strings.some((s) => literalNames(s, t)));
@@ -189,11 +196,15 @@ export function repository(root = ROOT, main = 'origin/main') {
       const texts = readBlobs(shipped.map((v) => v.oid), root);
       return shipped.map(({ at: commitId, oid, file }) => ({ at: commitId, file, text: texts.get(oid) }));
     },
-    /** When `since` reached main (seconds): its own time when main moved to it, else its merge's. */
+    /** When `since` reached main (seconds): its own time when it is on main's own line, else that of
+     *  the merge that brought it. Throws when neither can be told. */
     landedAt: (since) => {
-      const later = lines(git(['log', '--first-parent', '--ancestry-path', '--format=%H %ct', `${since}..${main}`]));
-      const [first, time] = later.pop()?.split(' ') ?? [];
-      return first && commit(`${first}^1`) !== since ? Number(time) : Number(git(['log', '-1', '--format=%ct', since]).stdout);
+      // Asked apart: with --first-parent, git does not follow the branch from its merge back to `since`.
+      const built = new Set(lines(git(['rev-list', '--ancestry-path', `${since}..${main}`])));
+      const [first, time] = lines(git(['log', '--first-parent', '--format=%H %ct', `${since}..${main}`])).map((l) => l.split(' ')).findLast(([id]) => built.has(id)) ?? [];
+      if (first && commit(`${first}^1`) !== since) return Number(time);
+      if (!first && commit(main) !== since) throw new Error(`when ${since.slice(0, 9)} reached main cannot be told`);
+      return Number(git(['log', '-1', '--format=%ct', since]).stdout);
     },
   };
 }
@@ -336,7 +347,8 @@ function healthProblems({ running, repo, since }) {
 
 /** Check 1, and the part of a cleanup nobody could prove anything about. */
 function nowProblems({ repo, takes, bodies }) {
-  const found = [...namedIn(repo.checkout(), takes), ...namedInDatabase(bodies, takes)];
+  const exported = takes.filter((t) => t.kind === 'function' && EXPORTED.includes(t.name)).map((item) => ({ item, where: 'graphics exported in summer 2026' }));
+  const found = [...namedIn(repo.checkout(), takes), ...namedInDatabase(bodies, takes), ...exported];
   return found.length ? [`still named: ${listFound(found)}`] : [];
 }
 

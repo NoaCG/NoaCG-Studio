@@ -1658,7 +1658,14 @@ export function liveKindNeeds(statements, before, { all = false } = {}) {
     else if (unique) need(name, 'change', `${!was ? 'a unique index on' : was.unique ? `rebuilds the unique index ${name} differently on` : `makes the index ${name} unique on`} ${table}, which may fail an old client's write`);
     else if (!was) need(name, 'add', `a new index on ${table}`);
   }
-  // Tables: a dropped one is a cleanup; a new one is an add.
+  // Tables: a dropped one is a cleanup; a new one is an add. One dropped and made again has lost its
+  // rows, and perhaps columns, which the state does not keep.
+  for (const { code, line } of statements) {
+    const dropped = /^drop table (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code || '');
+    for (const t of dropped ? splitObjects(dropped[1]) : []) {
+      if (isTable(t) && before.tables.has(t) && after.tables.has(t)) needs.push({ line, kind: 'cleanup', takes: null, why: `drops the table ${t} and makes it again, without its rows` });
+    }
+  }
   for (const t of before.tables) if (isTable(t) && !after.tables.has(t)) need(t, 'cleanup', `removes the table ${t}`, [{ kind: 'table', name: t, gone: true }]);
   for (const t of after.tables) if (isTable(t) && fresh.has(t)) need(t, 'add', `a new table ${t}`);
   return needs.sort((a, b) => a.line - b.line);
@@ -1666,6 +1673,12 @@ export function liveKindNeeds(statements, before, { all = false } = {}) {
 
 /** A file that takes something away from a live client, by its header or by what it does. */
 export const isCleanup = (m) => Boolean(m.livePath?.kind === 'cleanup' || m.livePath?.needs?.some((n) => n.kind === 'cleanup'));
+
+/** The SQL a replayed state would still run by itself, by what holds it. */
+const databaseCode = (state) => new Map([
+  ...[...state.bodies].map(([name, sql]) => [`the database function ${name}`, sql]),
+  ...[...state.jobs].map(([name, sql]) => [`the scheduled job ${name}`, sql]),
+]);
 
 /**
  * What the dependency proof asks about: `{ since, takes, bodies }`, `bodies` being the database
@@ -1686,10 +1699,7 @@ export function cleanupOf(version, text) {
   return {
     since: livePathKind(text)?.since ?? null,
     takes: hidden || takes.includes(null) ? null : takes.flat(),
-    bodies: new Map([
-      ...[...after.bodies].map(([name, sql]) => [`the database function ${name}`, sql]),
-      ...[...after.jobs].map(([name, sql]) => [`the scheduled job ${name}`, sql]),
-    ]),
+    bodies: databaseCode(after),
   };
 }
 
@@ -1705,7 +1715,7 @@ export function cleanupBuildProblems(version, text, { repo = repository(), lande
   // something else, and the replay keeps no columns.
   const back = (t) => (t.kind === 'function' ? now.functions.has(t.name) : t.kind === 'column' || now.tables.has(t.name) || now.views.has(t.name));
   const takes = cleanup.takes?.filter((t) => t.gone && !(landed && back(t))) ?? null;
-  return landed ? sourceProblems({ ...cleanup, takes }, repo, { history: false }) : newCleanupProblems({ ...cleanup, takes }, repo);
+  return landed ? sourceProblems({ ...cleanup, takes, bodies: databaseCode(now) }, repo, { history: false }) : newCleanupProblems({ ...cleanup, takes }, repo);
 }
 
 /** Why a live-path file's declared kind does not fit what it does, as `{ line, why }`. */

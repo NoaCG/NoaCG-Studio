@@ -107,6 +107,8 @@ test('check 1 alone: code or a database function that stays still names what goe
   assert.match(heldBy(CHECKS.now, prove({ bodies: new Map([['the database function control_new', 'perform public.control_old(1);']]) })), /the database function control_new/);
   assert.deepEqual(prove({ bodies: new Map([['the database function control_new', '-- was control_old\nselect control_older();']]) }), [], 'a comment or a longer name is not a use');
   assert.match(heldBy(CHECKS.now, prove({ takes: null })), /cannot be read/);
+  // Graphics exported in summer 2026 still call it from a playout machine, and no source has to say so.
+  assert.match(heldBy(CHECKS.now, prove({ takes: [fn('control_tail')] })), /control_tail in graphics exported/);
 });
 
 test('check 2 alone: the commit is on main, and nothing from it on names what goes', () => {
@@ -166,6 +168,16 @@ test('check 3: pages nobody records get the whole window from when the commit re
     assert.equal(local.landedAt(written), NOW - 2 * DAY);
     assert.equal(local.landedAt(local.main()), NOW - 2 * DAY);
     assert.equal(local.landedAt(LATER), COMMITTED);
+    // Not the last commit of its branch, which is the usual case.
+    run(NOW, 'checkout', '-q', '-b', 'longer');
+    run(NOW - 8 * DAY, 'commit', '-q', '--allow-empty', '-m', 'stops the use');
+    const early = run(NOW, 'rev-parse', 'HEAD');
+    run(NOW - 7 * DAY, 'commit', '-q', '--allow-empty', '-m', 'more');
+    run(NOW, 'checkout', '-q', 'main');
+    assert.throws(() => local.landedAt(early), /cannot be told/);
+    run(NOW - DAY, 'merge', '-q', '--no-ff', '-m', 'm', 'longer');
+    const again = repository(fresh, 'main');
+    assert.equal(again.landedAt(early), NOW - DAY);
   } finally {
     rmSync(fresh, { recursive: true, force: true });
   }
@@ -207,6 +219,9 @@ test('a column counts only where a live page reads it, a topic only as its own p
   assert.deepEqual(namedIn(tree(files), [column('live_cue'), column('title')]).map((f) => f.item.name), ['live_cue']);
   assert.deepEqual(namedIn(tree(files), [{ kind: 'topic', name: 'live-' }, { kind: 'topic', name: 'log-' }]).map((f) => f.item.name), ['live-']);
   assert.deepEqual(namedIn(tree({ 'src/a.ts': "// 'control_old'\n", 'src/a.test.ts': calls('control_old') }), [fn('control_old')]), [], 'comments and tests ship nothing');
+  for (const src of ['const f = (x) => sb.rpc(`control_${x}`);', 'const f = (x) => fetch(`${u}/rest/v1/rpc/control_${x}`);', "const f = (x) => sb.rpc('control_' + x);"]) {
+    assert.equal(namedIn(tree({ 'src/a.ts': src }), [fn('control_old')]).length, 1, src);
+  }
 });
 
 // ── db-push: what a cleanup file takes, and how the hold treats it ───────────────────────────────
@@ -229,6 +244,7 @@ test('what a file removes is read in the names a client could use', () => {
   for (const sql of [
     'revoke execute on all functions in schema public from anon;',
     'alter table public.teams rename to squads;',
+    'drop table public.control_clients;\ncreate table public.control_clients (show_id uuid primary key);',
     'drop table public.control_clients cascade;',
     'alter table public.control_shows drop column live_cue cascade;',
     'revoke usage on sequence public.control_events_id_seq from anon;',
