@@ -565,6 +565,10 @@ test('a press that validate warns about is named by screenshot too, in one frame
   const kind = source.indexOf('"number"', field);
   assert.ok(field > 0 && kind > field);
   await fs.writeFile(html, `${source.slice(0, kind)}"hidden"${source.slice(kind + 8)}`);
+  const script = path.join(pkg, 'js', 'template.js');
+  const code = await fs.readFile(script, 'utf8');
+  assert.ok(code.includes('"label": "Add point"'));
+  await fs.writeFile(script, code.replace('"label": "Add point"', '"label": "Add {f9|point}"'));
   const warning = /Machine controls: "addPoint" adjusts "f2", which is a hidden field, not a number/;
   const [checked, one, each, other] = await withServer(
     async (client) => [
@@ -575,7 +579,10 @@ test('a press that validate warns about is named by screenshot too, in one frame
     ],
     liveUrl,
   );
-  for (const answer of [checked, one, each]) assert.match(textOf(answer), warning);
+  for (const answer of [checked, one, each]) {
+    assert.match(textOf(answer), warning);
+    assert.match(textOf(answer), /Machine controls: the "addPoint" label names \{f9\}/);
+  }
   assert.doesNotMatch(textOf(other), warning, 'only the press that was made');
 });
 

@@ -1280,7 +1280,7 @@ async function buttonWarnings(bridge: BridgeClient, template: SpxTemplate, ops: 
     // The pictures are made: they are worth more than what could be said about them.
     return [`What validate says of these buttons could not be read (${e instanceof Error ? e.message.split('\n')[0] : String(e)}).`];
   }
-  return merged.warnings.map((w) => w.message).filter((m) => pressed.some((event) => m.startsWith(`Machine controls: "${event}" `)));
+  return merged.warnings.map((w) => w.message).filter((m) => pressed.some((event) => m.startsWith(`Machine controls: "${event}" `) || m.startsWith(`Machine controls: the "${event}" label `)));
 }
 
 /** A Take with the state's data (and `values` over it), then the caller's ops, shot `atMs` after
