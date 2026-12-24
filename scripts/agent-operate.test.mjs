@@ -1,4 +1,4 @@
-// guards: src/control/agentOperate.ts, src/control/agentSession.ts, src/model/controlCue.ts
+// guards: src/control/agentOperate.ts, src/control/agentSession.ts, src/model/controlCue.ts, src/backend/agentPass.ts
 //
 // AN AGENT'S PRESS ON THE PRODUCTION PAGE (docs/work-specs/agent-operation/spec.md AC-3, AC-4, AC-5):
 // what may run, that nothing but a graphic of an unpublished production is ever touched, that an old
@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 
 const { agentState, cueRevision, runAgentPress } = await import('../src/control/agentOperate.ts');
 const { createAgentSession, LATE_MS, LOOK_MS } = await import('../src/control/agentSession.ts');
+const { readRecord } = await import('../src/backend/agentPass.ts');
 
 // ── The judgement ───────────────────────────────────────────────────────────────────────────────
 
@@ -318,4 +319,22 @@ test('Allow waits for a look on its way, and Don’t allow during it wins', asyn
 test('a cue whose timer only takes the next one is not said to go off by itself', () => {
   const { page } = rig({ cues: [{ ...ben, auto: { after: 5, then: 'next' } }] });
   assert.equal(agentState(page).cues[0].timed, undefined);
+});
+
+// ── The record ──────────────────────────────────────────────────────────────────────────────────
+
+test('the record reads on until every ask and every press is in it, newest first', async () => {
+  // As agent_pass_record answers: 20 asks with 500 presses of each, behind an ask or behind a press.
+  const count = (i) => (i === 3 ? 1200 : i === 7 ? 500 : 2);
+  const asks = Array.from({ length: 45 }, (_, i) => ({ id: `p${i}`, presses: Array.from({ length: count(i) }, (_, k) => ({ n: count(i) - k })) }));
+  const first = (ask, before = Infinity) => ({ ...ask, presses: ask.presses.filter((r) => r.n < before).slice(0, 500) });
+  let reads = 0;
+  const page = async (after, press) => {
+    reads += 1;
+    const at = asks.findIndex((a) => a.id === after);
+    return press === undefined ? asks.slice(at + 1, at + 21).map((a) => first(a)) : [first(asks[at], press)];
+  };
+  assert.deepEqual(await readRecord(page), asks);
+  assert.equal(reads, 6, 'three pages of asks, two more of the long one, one that finds the exact 500 ended');
+  assert.deepEqual(await readRecord(async () => []), []);
 });

@@ -17,7 +17,7 @@ grant execute on function public.agent_pass_look(uuid) to authenticated;
 grant execute on function public.agent_pass_allow(uuid, text) to authenticated;
 grant execute on function public.agent_pass_end(uuid, text) to authenticated;
 grant execute on function public.agent_pass_beat(uuid, text, integer, jsonb, jsonb) to authenticated;
-grant execute on function public.agent_pass_record(uuid) to authenticated;
+grant execute on function public.agent_pass_record(uuid, uuid, integer) to authenticated;
 
 -- What those functions call themselves, closed to every role as 0182 left them.
 revoke all on function public.agent_production_open_to(uuid, uuid) from public, anon, authenticated, service_role;

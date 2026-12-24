@@ -403,10 +403,10 @@
       "level": "WARN",
       "detail": "Function `public.agent_pass_look(p_production uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_pass_look`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
-    "authenticated_security_definer_function_executable_public_agent_pass_record_p_production uuid": {
+    "authenticated_security_definer_function_executable_public_agent_pass_record_p_production uuid, p_after uuid, p_press integer": {
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
-      "detail": "Function `public.agent_pass_record(p_production uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_pass_record`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+      "detail": "Function `public.agent_pass_record(p_production uuid, p_after uuid, p_press integer)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/agent_pass_record`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "authenticated_security_definer_function_executable_public_audience_clear_results_p_slug text, p_question text": {
       "name": "authenticated_security_definer_function_executable",

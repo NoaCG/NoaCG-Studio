@@ -41,6 +41,28 @@ export interface AgentRecordPass {
   presses: AgentRecordPress[];
 }
 
+const ASKS = 20;
+const PRESSES = 500;
+
+/** The whole record (R13), newest first: `page` answers the newest 20 asks with 500 presses of each,
+ *  or what lies behind an ask, or behind one press of it. Nearly always one read. */
+export async function readRecord(page: (after?: string, press?: number) => Promise<AgentRecordPass[]>): Promise<AgentRecordPass[]> {
+  const all: AgentRecordPass[] = [];
+  for (;;) {
+    const asks = await page(all[all.length - 1]?.id);
+    for (const ask of asks) {
+      let got = ask.presses;
+      const presses = [...got];
+      while (got.length === PRESSES) {
+        got = (await page(ask.id, got[got.length - 1].n))[0]?.presses ?? [];
+        presses.push(...got);
+      }
+      all.push({ ...ask, presses });
+    }
+    if (asks.length < ASKS) return all;
+  }
+}
+
 export interface AgentPassDoor {
   look: (production: string) => Promise<AgentPassSeen | null>;
   allow: (pass: string, page: string) => Promise<boolean>;
@@ -63,5 +85,5 @@ export const agentPassDoor: AgentPassDoor = {
   allow: async (pass, page) => 'allowed' in (await call<object>('agent_pass_allow', { p_pass: pass, p_page: page })),
   end: async (pass, reason) => void (await call('agent_pass_end', { p_pass: pass, p_reason: reason })),
   beat: (pass, page, had, state, result) => call('agent_pass_beat', { p_pass: pass, p_page: page, p_had: had, p_state: state, p_result: result }),
-  record: (production) => call('agent_pass_record', { p_production: production }),
+  record: (production) => readRecord((after, press) => call('agent_pass_record', { p_production: production, p_after: after ?? null, p_press: press ?? null })),
 };

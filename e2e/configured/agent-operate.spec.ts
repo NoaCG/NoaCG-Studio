@@ -1,16 +1,16 @@
-// covers: supabase/migrations/0182_agent_passes.sql, api/_lib/me/operate.ts, cli/src/commands/operate.ts
+// covers: api/_lib/me/operate.ts, cli/src/commands/operate.ts
 // covers: src/backend/agentPass.ts, src/control/{agentOperate,agentSession}.ts, src/components/home/AgentBar.tsx
 //
-// AN AGENT PLAYS A REHEARSAL (docs/work-specs/agent-operation/spec.md AC-1 to AC-6): the built `noacg`
+// AN AGENT PLAYS A REHEARSAL (docs/work-specs/agent-operation/spec.md AC-1 to AC-3, AC-5, AC-6): the built `noacg`
 // against the real page, route and database. Nobody but the person on the page lets it in; its presses
-// move that page's PROGRAM and it hears what came of each; Stop holds, for a press on its way too; and a
-// production that is published is refused at every point, whatever an agent was allowed before.
+// move that page's PROGRAM and it hears what came of each; and Stop holds, for a press on its way too. The
+// database's own rules, a published production's among them, are agent-passes.spec.ts's.
 //
-// Configured only: the pass, the key and the publish are the database's.
+// Configured only: the pass and the key are the database's.
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -25,7 +25,7 @@ test.skip(!haveCreds || !haveServiceKey, 'needs the test account and the service
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const CLI = path.join(ROOT, 'cli', 'dist', 'index.js');
 
-test('an agent is allowed on the page, plays a rehearsal, is stopped, and never reaches a published production', async ({ page, baseURL }) => {
+test('an agent is allowed on the page, plays a rehearsal, and is stopped', async ({ page, baseURL }) => {
   test.setTimeout(300_000);
   const origin = baseURL!.replace(/\/+$/, '');
   const built = spawnSync(process.execPath, [createRequire(import.meta.url).resolve('typescript/bin/tsc'), '-p', path.join(ROOT, 'cli', 'tsconfig.json')], { cwd: ROOT, encoding: 'utf8' });
@@ -79,13 +79,6 @@ test('an agent is allowed on the page, plays a rehearsal, is stopped, and never 
       });
     const route = async (body: Record<string, unknown>, as = key) =>
       (await (await fetch(`${origin}/api/me/operate`, { method: 'POST', headers: { authorization: `Bearer ${as}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json()) as { refused?: string; n?: number; status?: string };
-    /** A call the page's own session makes. */
-    const asPage = (on: Page, fn: string, args: Record<string, unknown>) =>
-      on.evaluate(async ([name, given]) => {
-        const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
-        const { data, error } = await (await getSupabase())!.rpc(name as string, given as Record<string, unknown>);
-        return { data: data as unknown, error: error?.code ?? null };
-      }, [fn, args] as const);
 
     // ── AC-1: only a person on the page lets an agent in ──
     await expect.poll(() => route({ do: 'press', production: showId, verb: 'all-out' }), { timeout: 30_000 }).toMatchObject({ refused: 'no-pass' });
@@ -175,59 +168,6 @@ test('an agent is allowed on the page, plays a rehearsal, is stopped, and never 
     expect(pass).toEqual({ state: null, end_reason: 'stopped' });
     expect((await admin.from('agent_presses').select('n').eq('pass_id', ask!.id).not('press', 'is', null)).data).toEqual([]);
 
-    // ── AC-4: a published production is refused at each point, and ends a pass that was allowed ──
-    const publish = async () => {
-      const { error } = await admin.from('control_shows').insert({ id: showId, owner_id: user, slug: randomUUID().replace(/-/g, ''), title: 'x', panel: {} });
-      expect(error).toBeNull();
-    };
-    const unpublish = () => admin.from('control_shows').delete().eq('id', showId);
-    const openPass = async () => {
-      expect(await route({ do: 'ask', production: showId })).toMatchObject({ status: 'asked' });
-      return (await admin.from('agent_passes').select('id').eq('production_id', showId).is('ended_at', null).single()).data!.id as string;
-    };
-    const reason = async (id: string) => (await admin.from('agent_passes').select('end_reason').eq('id', id).single()).data!.end_reason as string | null;
-    // The page is elsewhere, so only the database answers here.
-    await page.goto('/app#/home');
-    const me = 'b'.repeat(16);
-    await publish();
-    expect(await route({ do: 'ask', production: showId })).toMatchObject({ refused: 'published' });
-    await unpublish();
-    const atAllow = await openPass();
-    await publish();
-    expect((await asPage(page, 'agent_pass_allow', { p_pass: atAllow, p_page: me })).data).toEqual({ refused: 'gone' });
-    expect(await reason(atAllow)).toBe('published');
-    await unpublish();
-    const atPress = await openPass();
-    expect((await asPage(page, 'agent_pass_allow', { p_pass: atPress, p_page: me })).data).toEqual({ allowed: true });
-    await publish();
-    expect(await route({ do: 'press', production: showId, verb: 'all-out' })).toMatchObject({ refused: 'no-pass' });
-    expect(await reason(atPress)).toBe('published');
-    await unpublish();
-    const atHandOver = await openPass();
-    await asPage(page, 'agent_pass_allow', { p_pass: atHandOver, p_page: me });
-    const beat = async (had: number, result: unknown = null) =>
-      (await asPage(page, 'agent_pass_beat', { p_pass: atHandOver, p_page: me, p_had: had, p_state: null, p_result: result })).data;
-    // AC-5: one press at a time, each handed out once, and only to the page that has the pass.
-    expect(await route({ do: 'press', production: showId, verb: 'all-out' })).toEqual({ n: 1 });
-    expect(await route({ do: 'press', production: showId, verb: 'all-out' })).toMatchObject({ refused: 'busy' });
-    expect((await asPage(page, 'agent_pass_beat', { p_pass: atHandOver, p_page: 'c'.repeat(16), p_had: 0, p_state: null, p_result: null })).data).toEqual({ elsewhere: true });
-    expect(await beat(0)).toEqual({ press: { n: 1, verb: 'all-out', target: '' } });
-    expect(await beat(1)).toEqual({});
-    await beat(1, { n: 1, outcome: 'ran', label: '' });
-    expect(await route({ do: 'press', production: showId, verb: 'all-out' })).toEqual({ n: 2 });
-    // One sent too long ago never runs.
-    await admin.from('agent_presses').update({ sent_at: new Date(Date.now() - 11_000).toISOString() }).eq('pass_id', atHandOver).eq('n', 2);
-    expect(await beat(1)).toEqual({});
-    expect(await route({ do: 'press', production: showId, verb: 'all-out' })).toEqual({ n: 3 });
-    await publish();
-    expect(await beat(1)).toEqual({ ended: 'published' });
-    await unpublish();
-
-    // A revoked key ends its pass at once.
-    const last = await openPass();
-    await asPage(page, 'agent_pass_allow', { p_pass: last, p_page: me });
-    await admin.from('agent_keys').update({ revoked_at: new Date().toISOString() }).eq('name', agent);
-    expect((await asPage(page, 'agent_pass_beat', { p_pass: last, p_page: me, p_had: 0, p_state: null, p_result: null })).data).toEqual({ ended: 'key' });
     await admin.from('agent_passes').delete().eq('production_id', showId);
   } finally {
     await admin.from('agent_keys').delete().like('name', `% ${tag}`);

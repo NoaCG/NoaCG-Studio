@@ -119,8 +119,10 @@ returns void language plpgsql security definer set search_path = '' as $$
 begin
   update public.agent_passes a set ended_at = now(), end_reason = p_reason, state = null, state_at = null
    where a.id = p_pass and a.ended_at is null;
-  -- A press nobody was handed never runs. One the page has may still finish, and says so.
-  update public.agent_presses r set finished_at = now(), outcome = 'refused', note = 'it ended before this ran', press = null
+  -- What the presses carried goes now. One nobody was handed never runs. One the page has may still
+  -- finish, and says so.
+  update public.agent_presses r set press = null where r.pass_id = p_pass and r.press is not null;
+  update public.agent_presses r set finished_at = now(), outcome = 'refused', note = 'it ended before this ran'
    where r.pass_id = p_pass and r.started_at is null and r.finished_at is null;
 end;
 $$;
@@ -376,7 +378,9 @@ begin
 end;
 $$;
 
-create or replace function public.agent_pass_record(p_production uuid)
+-- Newest first, a page at a time: 20 asks with the newest 500 presses of each. `p_after` answers the
+-- asks before that one; with `p_press`, that one alone and its presses before that number.
+create or replace function public.agent_pass_record(p_production uuid, p_after uuid default null, p_press integer default null)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin
   if not public.agent_production_open_to(p_production, (select auth.uid())) then return '[]'::jsonb; end if;
@@ -388,10 +392,16 @@ begin
              'endedAt', a.ended_at, 'reason', a.end_reason,
              'presses', coalesce((select jsonb_agg(jsonb_build_object('n', r.n, 'verb', r.verb, 'target', r.target, 'label', r.label,
                  'at', r.sent_at, 'outcome', r.outcome, 'note', r.note) order by r.n desc)
-               from (select * from public.agent_presses x where x.pass_id = a.id order by x.n desc limit 500) r), '[]'::jsonb))
-           order by a.asked_at desc)
+               from (select * from public.agent_presses x where x.pass_id = a.id and (p_press is null or x.n < p_press)
+                      order by x.n desc limit 500) r), '[]'::jsonb))
+           order by a.asked_at desc, a.id desc)
       from (select * from public.agent_passes y where y.production_id = p_production and y.asked_at > now() - interval '31 days'
-             order by y.asked_at desc limit 20) a), '[]'::jsonb);
+               and case
+                 when p_after is null then true
+                 when p_press is not null then y.id = p_after
+                 else (y.asked_at, y.id) < (select z.asked_at, z.id from public.agent_passes z where z.id = p_after and z.production_id = p_production)
+               end
+             order by y.asked_at desc, y.id desc limit 20) a), '[]'::jsonb);
 end;
 $$;
 
@@ -407,6 +417,9 @@ begin
   loop
     if v_fault is not null then perform public.agent_pass_close(v_id, v_fault); end if;
   end loop;
+  -- A press whose page went away is settled here when nobody read it.
+  perform public.agent_presses_settle(q.pass_id)
+     from (select distinct r.pass_id from public.agent_presses r where r.finished_at is null) q;
   delete from public.agent_passes a where a.ended_at < now() - interval '30 days';
   -- A pass still open keeps 30 days too, and its newest press, which the next one's number comes from.
   delete from public.agent_presses r where r.sent_at < now() - interval '30 days' and r.finished_at is not null
@@ -429,7 +442,7 @@ revoke all on function public.agent_pass_look(uuid) from public, anon, authentic
 revoke all on function public.agent_pass_allow(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.agent_pass_end(uuid, text) from public, anon, authenticated, service_role;
 revoke all on function public.agent_pass_beat(uuid, text, integer, jsonb, jsonb) from public, anon, authenticated, service_role;
-revoke all on function public.agent_pass_record(uuid) from public, anon, authenticated, service_role;
+revoke all on function public.agent_pass_record(uuid, uuid, integer) from public, anon, authenticated, service_role;
 grant execute on function public.agent_pass_ask(uuid, uuid, uuid) to service_role;
 grant execute on function public.agent_pass_press(uuid, uuid, text, text, jsonb) to service_role;
 grant execute on function public.agent_pass_read(uuid, uuid, integer) to service_role;
@@ -438,12 +451,13 @@ grant execute on function public.agent_pass_look(uuid) to authenticated;
 grant execute on function public.agent_pass_allow(uuid, text) to authenticated;
 grant execute on function public.agent_pass_end(uuid, text) to authenticated;
 grant execute on function public.agent_pass_beat(uuid, text, integer, jsonb, jsonb) to authenticated;
-grant execute on function public.agent_pass_record(uuid) to authenticated;
+grant execute on function public.agent_pass_record(uuid, uuid, integer) to authenticated;
 
 select cron.schedule('noacg-prune-agent-passes', '40 3 * * *', $$select public.agent_passes_prune()$$);
 
 -- SELF-CHECK: who may call what. What the functions do is played through in
--- e2e/configured/agent-operate.spec.ts, on a database of its own.
+-- e2e/configured/agent-passes.spec.ts, on a database of its own: a throwaway production here would be
+-- rows in `documents` and `control_shows`, which a running show uses.
 do $$
 begin
   if has_function_privilege('authenticated', 'public.agent_pass_ask(uuid, uuid, uuid)', 'execute')
