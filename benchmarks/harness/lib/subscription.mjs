@@ -218,6 +218,8 @@ function readRun(r, started) {
   };
   // Only a child that failed can have hit the limit: a delivered session's summary may well say
   // "limit reached" about the graphic it made.
+  // One it cuts can also end with no answer at all, saying nothing of a limit (#1469).
+  out.cut = json === null && !out.timedOut && !r.error && out.exit !== 0 && out.exit !== null;
   out.paused = out.isError || (out.exit !== 0 && out.exit !== null) || out.timedOut ? usageLimit(out) : null;
   return out;
 }
