@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { packagesIn } from './check.mjs';
+import { graphicsIn } from './check.mjs';
 import { doing, explain } from './explain.mjs';
 import { answersIn, lacksNumber } from './form.mjs';
 import { writeWhole } from './history.mjs';
@@ -247,11 +247,7 @@ export class Conversation {
     this.stopped = true;
     this.free = false;
     this.#halt.resolve(null);
-    if (this.state === 'starting' || !this.#session) return;
-    const [session, running] = [this.#session, this.#running];
-    await session.cancel();
-    // One that does not listen is ended, so that the person can go on.
-    setTimeout(() => { if (this.#running === running && !['idle', 'checking'].includes(this.state)) void session.kill(); }, session.stopLimit).unref();
+    if (this.state !== 'starting') await this.#session?.cancel();
   }
 
   /** Ends everything, a running message too: what it changed is kept before the project is let go. */
@@ -420,8 +416,10 @@ export class Conversation {
       // A new graphic is on the picture as soon as its files are there, also when the agent says nothing.
       if (!reads) this.onChange();
     } else if (event.type === 'notice') {
+      const said = warning(agent.name, event.text);
+      if (said.note && this.entries.some((one) => one.note && one.agent === agent.id && one.details === said.details)) return;
       this.#speaking = null;
-      this.#add({ type: 'warned', agent: agent.id, ...warning(agent.name, event.text) });
+      this.#add({ type: 'warned', agent: agent.id, ...said });
     } else if (event.type === 'request') {
       // Also when the agent took its question back, or the turn was stopped.
       this.#questions.find(({ request }) => request === event.request)?.resolve('none');
@@ -480,6 +478,6 @@ export class Conversation {
   #save() { return writeWhole(this.file, JSON.stringify(this.entries)); }
 
   #graphics() {
-    return packagesIn(this.project).map((folder) => path.relative(this.project, folder).split(path.sep).join('/') || '.');
+    return graphicsIn(this.project);
   }
 }

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { rules } from './agents.mjs';
-import { packagesIn } from './check.mjs';
+import { graphicsIn } from './check.mjs';
 import { Conversation, graphicsWith } from './conversation.mjs';
 import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
@@ -16,6 +16,9 @@ import { styleFrom } from './style.mjs';
 const TYPEFACES = ['Anton', 'Archivo', 'Bebas Neue', 'Big Shoulders', 'DM Sans', 'IBM Plex Sans', 'Inter', 'JetBrains Mono', 'Libre Franklin', 'Manrope', 'Oswald', 'Outfit', 'Playfair Display', 'Saira', 'Sora', 'Source Serif 4', 'Space Grotesk'];
 const CHECK_AFTER = 1500;
 
+/** The picture follows what an agent writes within this time. */
+const LOOK_AFTER = 150;
+
 export class Workbench {
   #open = null;
   #agents = [];
@@ -25,6 +28,9 @@ export class Workbench {
   #taken = Promise.resolve();
   #door = Promise.resolve();
   #check = null;
+  #looking = null;
+  /** By agent: whether its subscription is signed in, or null when that is not known. */
+  #signedIn = {};
   #owed = new Set();
   /** The models that each agent offered last, and `own`, the one it takes by itself. */
   #models = {};
@@ -37,6 +43,7 @@ export class Workbench {
    * @param {(agent: object) => Promise<object>} options.look whether an agent can be used
    * @param {(options: object) => Promise<object>} options.connect starts one
    * @param {(agent: object) => Promise<void>} options.signIn opens the agent's own sign-in
+   * @param {(agent: object, file: string|null) => Promise<boolean|null>} [options.signedIn] what the agent's program says of it
    * @param {(folder: string, signal?: AbortSignal) => Promise<{ ok: boolean, output: string }>} options.validate
    * @param {(family: string, folder: string) => Promise<void>} options.addTypeface
    * @param {(picture: Buffer) => string|null} [options.shrink] a small one of a picture that an agent made
@@ -62,7 +69,7 @@ export class Workbench {
     const models = this.#models[this.#agent];
     return {
       notice: this.#notice,
-      agents: this.#agents,
+      agents: this.#agents.map((one) => ({ ...one, signedIn: this.#signedIn[one.id] ?? null })),
       agent: this.#agent,
       projects: open ? [] : (await this.projects.list()).map(({ id, name, opened, missing }) => ({ id, name, opened, missing })),
       project: open && { id: project.id, name: project.name },
@@ -84,11 +91,23 @@ export class Workbench {
 
   async findAgents() {
     this.#agents = await Promise.all(this.agents.map(async (agent) => {
-      const { problem, help, version } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      const { problem, help, version, file = null } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
+      if (!problem) void this.#askSignedIn(agent, file);
       return { id: agent.id, name: agent.name, version, problem, help, ...rules(agent) };
     }));
     this.#models = await fs.readFile(this.#modelsFile, 'utf8').then(JSON.parse).catch(() => ({}));
     this.#agent = this.#usable(this.#open?.project.agent) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null;
+    this.onChange();
+  }
+
+  async #askSignedIn(agent, file) {
+    const known = await this.signedIn?.(agent, file) ?? null;
+    if (known !== null) this.#knowSignedIn(agent.id, known);
+  }
+
+  #knowSignedIn(id, known) {
+    if (this.#signedIn[id] === known) return;
+    this.#signedIn[id] = known;
     this.onChange();
   }
 
@@ -107,6 +126,9 @@ export class Workbench {
     this.onChange();
     await writeWhole(this.#modelsFile, JSON.stringify(this.#models)).catch(() => { /* asked again next time */ });
   }
+
+  /** The edited graphics that still need their check, also when Creator is closed before it. */
+  #keepOwed() { return this.remember({ unchecked: [...this.#owed] }); }
 
   /** What Creator knows of the chosen agent, or of another one. */
   #about(id = this.#agent) { return this.agents.find((one) => one.id === id); }
@@ -129,8 +151,13 @@ export class Workbench {
   async #enter(id) {
     await this.#leave();
     const { project, history } = await this.projects.open(id);
-    const changed = () => { void this.#follow(); this.onChange(); };
-    const stage = this.stage({ project: project.folder, onChange: this.onChange, onLost: () => { void this.#follow(); this.onChange(); } });
+    const look = () => this.#follow().catch(() => { /* the next change looks again */ });
+    // An answer comes word by word, and each look reads the whole project.
+    const changed = () => {
+      this.onChange();
+      this.#looking ??= setTimeout(() => { this.#looking = null; if (!this.#open?.leaving) void look(); }, LOOK_AFTER);
+    };
+    const stage = this.stage({ project: project.folder, onChange: this.onChange, onLost: changed });
     const talk = new Conversation({
       project: project.folder,
       history,
@@ -157,6 +184,8 @@ export class Workbench {
     const open = this.#open;
     if (!open) return;
     open.leaving = true;
+    clearTimeout(this.#looking);
+    this.#looking = null;
     this.#stopCheck();
     await this.#line;
     await open.talk.close();
@@ -201,6 +230,8 @@ export class Workbench {
     if (!agent) return;
     await this.signIn(agent);
     this.#open?.talk.restart();
+    const { file = null } = await this.look(agent).catch(() => ({}));
+    await this.#askSignedIn(agent, file);
   }
 
   async renameProject(id, name) {
@@ -309,11 +340,14 @@ export class Workbench {
       if (project.agent !== agent.id) await this.remember({ agent: agent.id });
       await talk.send(agent, text, { points, style: project.style, unchecked: [...this.#owed], model: this.#model(), material });
       if (this.#open !== open) return;
-      const { type: last, checks = [] } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
+      const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
+      // An answer is the best proof. Antigravity's program does not tell it in another way.
+      if (end === 'end_turn') this.#knowSignedIn(agent.id, true);
+      if (talk.entries.slice(-2).some(({ kind }) => kind === 'sign-in')) this.#knowSignedIn(agent.id, false);
       // The agent never got it, so it stays beside the message.
       if (last === 'person' && material) this.own.giveBack(material);
       for (const { graphic } of checks) this.#owed.delete(graphic);
-      await this.remember({ unchecked: [...this.#owed] });
+      await this.#keepOwed();
       await this.#follow();
     } finally {
       open.sending = false;
@@ -389,7 +423,7 @@ export class Workbench {
         });
       } finally { await this.#follow(); }
       this.#owed.delete(graphic);
-      await this.remember({ unchecked: [...this.#owed] });
+      await this.#keepOwed();
       if (this.#owed.size) this.#planCheck();
     });
   }
@@ -429,7 +463,7 @@ export class Workbench {
       await this.#follow();
       if (step && graphics.some((name) => !this.#owed.has(name))) {
         for (const name of graphics) this.#owed.add(name);
-        await this.remember({ unchecked: [...this.#owed] });
+        await this.#keepOwed();
       }
       if (this.#owed.size) this.#planCheck();
     });
@@ -455,11 +489,11 @@ export class Workbench {
       for (const graphic of [...this.#owed]) {
         if (stop.signal.aborted) return;
         // Renamed or removed by the agent.
-        if (!this.graphics.some((one) => one.name === graphic)) { this.#owed.delete(graphic); await this.remember({ unchecked: [...this.#owed] }); continue; }
+        if (!this.graphics.some((one) => one.name === graphic)) { this.#owed.delete(graphic); await this.#keepOwed(); continue; }
         const { result } = await history.turn({ label: 'Check', by: 'person', amend: true }, () => this.validate(this.#folder(graphic), stop.signal));
         if (stop.signal.aborted) return;
         this.#owed.delete(graphic);
-        await this.remember({ unchecked: [...this.#owed] });
+        await this.#keepOwed();
         if (!result.ok) this.#say([this.#notice, `The check found something in ${graphic}. Ask the agent to look at it.`].filter(Boolean).join(' '));
       }
     }, { keepNotice: true })));
@@ -500,8 +534,7 @@ export class Workbench {
   async #follow() {
     const open = this.#open;
     if (!open) return;
-    const names = packagesIn(open.project.folder).map((folder) => path.relative(open.project.folder, folder).split(path.sep).join('/') || '.');
-    await open.stage.follow(names);
+    await open.stage.follow(graphicsIn(open.project.folder));
   }
 }
 

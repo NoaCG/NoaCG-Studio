@@ -93,7 +93,8 @@ async function studio() {
   await window.waitForSelector('#studioplan:has-text("Changes in “Morning show” too")');
   assert.equal(fs.existsSync(added), false);
   await window.click('#studioplan button:has-text("Add to Studio")');
-  await window.waitForSelector('#studioplan button:has-text("Open in Studio")');
+  await window.waitForSelector('#studioplan:has-text("Added.")');
+  await until(() => window.innerText('#openstudio'), 'Open “Late show” in Studio');
   const { production, repeat, graphics } = JSON.parse(fs.readFileSync(added, 'utf8'));
   assert.deepEqual([production, repeat, graphics.length], [THERE, 'update', 2]);
   await see('5d added');
@@ -153,6 +154,20 @@ async function own() {
   await window.waitForSelector('.person:has-text("Club logo.svg")');
   await until(async () => (await view()).state, 'idle');
   assert.equal(await window.isVisible('#given'), false);
+
+  // Escape goes back from the first screen to the same graphic, and a button there says so.
+  await window.click('#strip button:has-text("Reporter")');
+  await window.click('#home');
+  await until(() => window.innerText('#goback'), 'Back to Evening news');
+  await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
+  await see('6b back');
+  await window.keyboard.press('Escape');
+  await until(async () => (await view()).project?.name, 'Evening news');
+  assert.equal(await window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  await window.click('#tostudio');
+  await window.waitForSelector('#openstudio:has-text("Late show")');
+  await window.keyboard.press('Escape');
+  assert.equal((await view()).project?.name, 'Evening news');
 
   // Another project starts from templates, and a third from an earlier test version.
   await window.click('#home');
@@ -358,12 +373,12 @@ try {
   await window.click('#strip button:has-text("Strap")');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');
-  // Each small picture shows something, and the first one shows all graphics.
+  // Each small picture shows something, and there is one for each graphic.
   await until(() => window.evaluate(() => [...document.querySelectorAll('#strip img')].filter((one) => {
     const pen = new OffscreenCanvas(one.naturalWidth, one.naturalHeight).getContext('2d');
     pen.drawImage(one, 0, 0);
     return pen.getImageData(0, 0, one.naturalWidth, one.naturalHeight).data.some((byte) => byte > 0);
-  }).length), 4);
+  }).length), 2);
   await see('4 again');
 
   // Studio's keys: the space bar takes it off and plays it again.
@@ -418,7 +433,7 @@ try {
   await window.waitForSelector('#strip button:has-text("Strap")');
 
   // All together: the one in front is clicked, and its own fields come.
-  await window.click('#strip button:has-text("All together")');
+  await window.click('#strip button:has-text("Both together")');
   await until(() => window.locator('#picture iframe').count(), 2);
   const front = window.frameLocator('#picture iframe[title="Strap"]').locator('#f0');
   await until(() => front.evaluate((element) => element.checkVisibility({ opacityProperty: true })), true);

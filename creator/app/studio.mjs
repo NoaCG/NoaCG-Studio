@@ -4,6 +4,9 @@ import path from 'node:path';
 import { noacg } from '../src/check.mjs';
 import { moved, readRundown, Studio, writeRundown } from '../src/studio.mjs';
 
+/** The page of the production that a project was added to. */
+const pageOf = (project) => (/^https?:\/\//.test(project?.page) ? project.page : null);
+
 /**
  * @param {object} parts
  * @param {import('../src/workbench.mjs').Workbench} parts.bench
@@ -20,7 +23,6 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
   void command(['--help']).then(({ output }) => { able = output.includes('--plan'); if (able) onChange(); });
   /** The last plan the person saw. What it left out, the add leaves out too. */
   let seen = null;
-  let added = null;
   let page = null;
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => bench.graphic(String(name)).folder;
@@ -40,7 +42,7 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
   };
   return {
     /** What the page has to know besides the view of the workbench. */
-    also: () => ({ studio: able }),
+    also: () => ({ studio: able, inStudio: pageOf(bench.project) && { production: bench.project.production } }),
     actions: {
       account: () => studio.account(),
       signinstudio: () => studio.signIn((address) => { page = address; }).finally(() => { page = null; }),
@@ -69,13 +71,16 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
         const { one, id, leftOut } = seen;
         const result = await studio.add({ ...one, leftOut });
         if (result.ok) {
-          [added, seen] = [result.url, null];
+          seen = null;
+          const went = { production: result.production, page: result.url };
           // It takes a while, and another project can be open by now.
-          await (bench.project?.id === id ? bench.remember({ production: result.production }) : bench.projects.update(id, { production: result.production }));
+          await (bench.project?.id === id ? bench.remember(went) : bench.projects.update(id, went));
+          onChange();
         }
         return result;
       },
-      openstudio: () => (added && /^https?:\/\//.test(added) ? open(added) : undefined),
+      /** The production where the graphics of this project went last. */
+      openstudio: () => (pageOf(bench.project) ? open(pageOf(bench.project)) : undefined),
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, (file) => ['validate', folderOf(graphic), '--zip', file]),
       /** All the graphics in one file for NoaCG Studio. */

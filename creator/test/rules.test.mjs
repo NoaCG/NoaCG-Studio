@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { AGENTS, agentEnv, codexProtection, findAgent, fits, startable } from '../src/agents.mjs';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, readSignedIn, startable } from '../src/agents.mjs';
 import { onlyLabel } from '../src/files.mjs';
+import { warning } from '../src/trouble.mjs';
 import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
 import { explain } from '../src/explain.mjs';
 import { decide, insideProject, webCall } from '../src/policy.mjs';
@@ -250,4 +251,20 @@ test('the saved order of a real Antigravity run counts nine pictures and three c
   const blind = replay(order.filter((step) => step.kind !== 'read'));
   assert.equal(blind.filter(({ call }) => call.picture).length, 0);
   assert.deepEqual(corrections(blind), []);
+});
+
+test('only a sign-in with the subscription counts as signed in, and nothing else of the answer goes on', async () => {
+  const says = (id, text) => readSignedIn({ signedIn: { ...AGENTS[id].signedIn, args: ['-e', `console.error(${JSON.stringify(text)})`] } }, process.execPath);
+  const claude = (loggedIn, authMethod) => says('claude', JSON.stringify({ loggedIn, authMethod, email: 'someone@example.com' }, null, 2));
+  assert.deepEqual(await Promise.all([claude(true, 'claude.ai'), claude(false, 'none'), claude(true, 'api_key')]), [true, false, null]);
+  assert.deepEqual(await Promise.all([says('codex', 'Logged in using ChatGPT'), says('codex', 'Not logged in'), says('codex', 'Logged in using an API key'), says('codex', 'error: unknown')]), [true, false, null, null]);
+  assert.equal(await readSignedIn(AGENTS.antigravity, process.execPath), null);
+});
+
+test('a setting that Codex does not know is no fault, and a real warning stays one', () => {
+  const said = 'Codex is ignoring 2 unrecognized configuration settings. Check for typos or deprecated settings.\n  user (C:\\Users\\x\\.codex\\config.toml): `a.b` is ignored.';
+  const { note, text, details } = warning('Codex', said);
+  assert.deepEqual([note, details], [true, said]);
+  assert.match(text, /^Codex skipped 2 settings that it does not know/);
+  assert.equal(warning('Codex', 'A tool did not start').note, undefined);
 });

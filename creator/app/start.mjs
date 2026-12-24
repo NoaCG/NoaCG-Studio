@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerSa
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENTS } from '../src/agents.mjs';
+import { AGENTS, readSignedIn } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { Stage } from '../src/stage.mjs';
@@ -104,6 +104,7 @@ export async function start(options = {}) {
     look,
     connect,
     signIn,
+    signedIn: readSignedIn,
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
     addTypeface: async (family, folder) => {
       const { ok, output } = await noacg(['fonts', 'add', family, folder]);
@@ -113,7 +114,7 @@ export async function start(options = {}) {
       const whole = nativeImage.createFromBuffer(picture);
       return whole.isEmpty() ? null : `data:image/jpeg;base64,${whole.resize({ width: Math.min(640, whole.getSize().width) }).toJPEG(80).toString('base64')}`;
     },
-    stage: ({ project, onChange }) => new Stage({ project, onChange, embedIn: ORIGIN, state: path.join(data, 'preview') }),
+    stage: ({ project, onChange, onLost }) => new Stage({ project, onChange, onLost, embedIn: ORIGIN, state: path.join(data, 'preview') }),
     ...options.bench,
     onChange: tell,
   });
@@ -213,7 +214,13 @@ export async function start(options = {}) {
       }
     }
   };
-  webContents.on('did-frame-finish-load', () => { looks = looks.then(passOn).catch(() => {}); });
+  let queued = false;
+  webContents.on('did-frame-finish-load', () => {
+    // One that has not begun yet sees this frame too.
+    if (queued) return;
+    queued = true;
+    looks = looks.then(() => { queued = false; return passOn(); }).catch(() => {});
+  });
 
   let closing = false;
   window.on('close', (event) => {

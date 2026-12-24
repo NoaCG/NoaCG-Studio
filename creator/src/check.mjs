@@ -18,7 +18,10 @@ const named = (file) => { const page = fs.readFileSync(file, 'utf8'); return [/<
 export function packagesIn(project) {
   const found = [];
   const walk = (dir) => {
-    const entries = fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => !entry.name.startsWith('.') && entry.name !== 'node_modules');
+    let all;
+    // An agent can remove a folder while this looks.
+    try { all = fs.readdirSync(dir, { withFileTypes: true }); } catch (error) { if (dir === project) throw error; return; }
+    const entries = all.filter((entry) => !entry.name.startsWith('.') && entry.name !== 'node_modules');
     const pages = entries.filter((entry) => entry.isFile() && /\.html$/i.test(entry.name)).map((entry) => entry.name);
     if (pages.length) found.push({ dir, pages });
     // The project's own folder can be a graphic and still hold more of them.
@@ -34,6 +37,10 @@ export function packagesIn(project) {
   return [...(copy ? [] : [top]), ...inside].map(({ dir }) => dir);
 }
 
+const nameIn = (project, dir) => path.relative(project, dir).split(path.sep).join('/') || '.';
+/** The same folders by their names in the project. */
+export const graphicsIn = (project) => packagesIn(project).map((dir) => nameIn(project, dir));
+
 /** Checks every graphic in the project and keeps its pictures. It works on a copy, because `noacg
  *  validate` also writes: it renews the parts of a package that it generates. The copy after that is
  *  what two moments are compared by, so a renewed part never looks like a change by the agent. */
@@ -42,7 +49,7 @@ export async function checkProject(project, { env, pictures, scratch }) {
   fs.cpSync(project, scratch, { recursive: true, verbatimSymlinks: true });
   const graphics = [];
   for (const dir of packagesIn(scratch)) {
-    const name = path.relative(scratch, dir).split(path.sep).join('/') || '.';
+    const name = nameIn(scratch, dir);
     const shots = path.join(pictures, name.replace(/[^\w-]+/g, '-'));
     const { ok, output } = await noacg(['validate', dir, '--screenshots', shots], { env });
     const files = fs.existsSync(shots) ? fs.readdirSync(shots).filter((file) => /\.(png|jpe?g)$/i.test(file)) : [];

@@ -138,6 +138,8 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #canvas { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 14px 20px 18px; position: relative; }
 #strip { flex: none; display: flex; gap: 14px; overflow-x: auto; padding: 3px; margin: -3px; }
 #strip button { flex: none; width: 138px; padding: 0; border: 0; border-radius: 7px; flex-direction: column; align-items: stretch; gap: 5px; color: var(--dim); font-size: 12.5px; font-weight: 400; }
+#strip .all { width: auto; align-self: center; padding: 6px 12px; border: 1px solid var(--edge); }
+#strip .all[aria-pressed=true] { border-color: var(--amber); }
 #strip span { overflow: hidden; text-overflow: ellipsis; text-align: left; }
 #strip i { display: grid; aspect-ratio: 16 / 9; border-radius: 7px; border: 1px solid var(--edge); background: center / contain no-repeat; overflow: hidden; }
 #strip [aria-pressed=true] { color: var(--text); }
@@ -192,5 +194,6 @@ h2 { font-size: 14px; font-weight: 600; }
 #studioplan .row { margin-top: 4px; }
 #studio .files { display: flex; gap: 4px; margin: 12px -8px -6px; padding-top: 8px; border-top: 1px solid var(--line); }
 #studio .files button { color: var(--dim); }
+#openstudio { width: 100%; margin-bottom: 12px; }
 #signed:not(:empty) { margin-bottom: 10px; }
 #saved:not(:empty) { margin-top: 8px; overflow-wrap: anywhere; }

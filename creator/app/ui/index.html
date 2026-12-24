@@ -6,6 +6,7 @@
 <body>
 <header>
   <button id="home" class="quiet" title="All projects"><img src="icon.png" alt="All projects" width="24" height="24"></button>
+  <button id="goback" class="quiet" title="Escape" hidden><svg viewBox="0 0 16 16"><path d="M9.5 3.5 5 8l4.5 4.5"/></svg><span></span></button>
   <h1 id="title">NoaCG Creator</h1>
   <button id="which" class="quiet" title="Rename or remove this graphic" hidden></button>
   <span class="space"></span>
@@ -67,6 +68,7 @@
 </form>
 <div id="studio" popover aria-label="Add to Studio">
   <p id="signed" role="status"></p>
+  <button type="button" id="openstudio" hidden></button>
   <form id="studioname" hidden><label>Production <input id="production" maxlength="120"></label></form>
   <div id="studioplan" aria-live="polite"></div>
   <div class="files"><button type="button" id="ograf" class="quiet">Export OGraf</button><button type="button" id="pack" class="quiet">NoaCG package</button></div>

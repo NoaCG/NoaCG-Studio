@@ -61,7 +61,7 @@ async function add() {
   by('production').disabled = false;
   if (mine !== asked) return;
   if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => look(), false));
-  say(line(result.message), make('div', { class: 'row' }, action('Open in Studio', () => { by('studio').hidePopover(); void act('openstudio'); })));
+  say(line(result.message));
 }
 
 async function signIn() {
@@ -110,6 +110,7 @@ export function startStudio(ask) {
   const typed = () => { if (!by('studioplan').childElementCount) void look(); };
   by('studioname').addEventListener('submit', (event) => { event.preventDefault(); typed(); });
   by('production').addEventListener('blur', typed);
+  by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio'); });
   by('ograf').addEventListener('click', () => exported(by('ograf'), 'ograf', (graphic ?? view.graphics[0]).name));
   by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
 }
@@ -120,6 +121,8 @@ export function drawStudio(next, current) {
   view = next;
   graphic = current;
   if (project !== view.project?.id) { project = view.project?.id; by('production').value = ''; }
+  by('openstudio').hidden = !view.inStudio;
+  by('openstudio').textContent = view.inStudio ? `Open “${view.inStudio.production}” in Studio` : '';
   const ready = Boolean(view.studio && view.project && view.graphics.length);
   by('tostudio').hidden = !ready;
   by('tostudio').disabled = view.state !== 'idle';

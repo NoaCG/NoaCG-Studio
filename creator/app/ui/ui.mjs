@@ -7,6 +7,7 @@ import { drawStudio, startStudio } from './studio.mjs';
 const { creator } = window;
 const EYE = 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z';
 const PEN = 'm3 13 .7-3L11 2.7 13.3 5 6 12.3Z';
+const NOTE = 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM8 7.5v3.3M8 5v.1';
 const WARN = 'M8 2.5 14.5 13.5h-13ZM8 6.5v3M8 11.6v.1';
 
 let view = null;
@@ -157,7 +158,7 @@ const DRAW = {
   noticed: (entry) => did(PEN, `${entry.late ? 'Changed after the stop' : 'Changed outside Creator'}: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),
   forgot: (entry) => did(WARN, `${agentName(entry.agent)} started a new conversation and does not know the earlier one`),
   trouble,
-  warned: (entry) => make('div', { class: 'done' }, did(WARN, entry.details ? entry.text : `${agentName(entry.agent)}: ${entry.text}`), entry.details && more(entry.details)),
+  warned: (entry) => make('div', { class: 'done' }, did(entry.note ? NOTE : WARN, entry.details ? entry.text : `${agentName(entry.agent)}: ${entry.text}`), entry.details && more(entry.details)),
 };
 const WORKING = { starting: 'Starting', working: 'Working', waiting: null, checking: 'Checking the graphics' };
 
@@ -166,12 +167,15 @@ function drawTalk() {
   const talk = by('talk');
   const atEnd = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 60;
   let place = 0;
+  const titles = view.graphics.map((one) => one.title);
   for (const entry of view.entries) {
     const open = view.waiting.includes(entry.id);
     // A fault that ended a message is followed by the summary of that message.
     const [before, end] = view.entries.slice(-2);
     const last = entry === view.entries.at(-1) || (entry === before && entry.type === 'trouble' && end.end === 'failed');
-    const key = JSON.stringify([entry, open, last && view.state, view.graphics.map((one) => one.title)]);
+    // A picture never changes, and it is long.
+    const { picture: _, ...told } = entry;
+    const key = JSON.stringify([told, open, last && view.state, titles]);
     let was = drawn.get(entry.id);
     if (was?.key !== key) {
       // What a person opened stays open while the text grows.
@@ -224,8 +228,8 @@ function keep(host, kept, wanted) {
   }
 }
 
-function tile(title, pictures, pressed, onclick) {
-  const button = make('button', { title, onclick }, make('i', {}, pictures.filter(Boolean).map((src) => make('img', { src, alt: '' }))), make('span', {}, title));
+function tile(title, src, pressed, onclick) {
+  const button = make('button', { title, onclick }, make('i', {}, src && make('img', { src, alt: '' })), make('span', {}, title));
   button.setAttribute('aria-pressed', String(pressed));
   return button;
 }
@@ -244,8 +248,9 @@ function drawPicture() {
   for (const id of ['strip', 'room', 'fields']) by(id).hidden = !graphic;
   if (fresh('strip', !together && shown, together, graphics)) {
     by('strip').replaceChildren(...(graphics.length < 2 ? [] : [
-      tile('All together', graphics.map((one) => one.thumbnail), together, () => { together = true; select(null); draw(); }),
-      ...graphics.map((one) => tile(one.title, [one.thumbnail], !together && one.name === shown, () => { together = false; shown = one.name; select(null); draw(); })),
+      ...graphics.map((one) => tile(one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; select(null); draw(); })),
+      // Without a picture, so that it does not look like one more graphic.
+      make('button', { class: 'all', ariaPressed: String(together), onclick: () => { together = true; select(null); draw(); } }, graphics.length === 2 ? 'Both together' : `All ${graphics.length} together`),
     ]));
   }
   const drawn = together ? graphics : graphics.filter((one) => one === graphic);
@@ -445,7 +450,7 @@ function drawAgent() {
     make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem }) => make('label', { title: problem ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, problem && make('small', {}, 'Not ready')))),
     ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name }) => make('option', { value, selected: value === chosen?.value }, name))))] : []),
     make('div', { class: 'rare' }, make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('fresh'); } }, 'New conversation'),
-      make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, 'Sign in')),
+      make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, one.signedIn ? 'Sign in again' : 'Sign in')),
   );
 }
 above(by('agent'), by('who'));
@@ -482,7 +487,7 @@ function drawProjects() {
   by('agents').classList.toggle('needed', needed);
   if (fresh('agents', view.agents)) by('agents').replaceChildren(
     ...(needed ? [make('h2', {}, 'Install one of these to start')] : []),
-    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? 'Ready'), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
+    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? { true: 'Signed in', false: 'Not signed in' }[one.signedIn] ?? 'Installed'), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && !one.signedIn && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
     ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
   );
 }
@@ -493,6 +498,10 @@ function draw() {
   by('projects').hidden = Boolean(project);
   by('work').hidden = !project;
   by('title').textContent = project?.name ?? 'NoaCG Creator';
+  by('home').hidden = !project;
+  const last = !project && backTo();
+  by('goback').hidden = !last;
+  by('goback').lastChild.textContent = last ? `Back to ${last.name}` : '';
   for (const id of ['undo', 'redo']) {
     by(id).hidden = !project;
     by(id).disabled = !view[id];
@@ -531,11 +540,23 @@ function draw() {
 }
 
 let project = null;
+/** The project that was left last, and what was on the picture. */
+let left = null;
+const backTo = () => view.projects.find((one) => one.id === left?.id && !one.missing);
+const goBack = () => { if (backTo()) void act('open', left.id); };
 creator.onView((next) => {
+  if (view?.project && !next.project) left = { id: view.project.id, shown, together };
   view = next;
   // Another project: nothing of the last one stays.
   const other = project !== view.project?.id;
-  if (other) { project = view.project?.id; shown = null; together = false; selected = null; points = []; about = null; seen = null; }
+  if (other) {
+    project = view.project?.id;
+    ({ shown, together } = project && project === left?.id ? left : { shown: null, together: false });
+    selected = null;
+    points = [];
+    about = null;
+    seen = null;
+  }
   draw();
   if (other) begin();
 });
@@ -564,11 +585,14 @@ by('redo').addEventListener('click', () => act('redo'));
 // The list of projects says what each agent needs.
 by('nobody').addEventListener('click', () => act('close'));
 by('home').addEventListener('click', () => act('close'));
+by('goback').addEventListener('click', goBack);
 by('folder').addEventListener('click', () => act('folder'));
 by('new').addEventListener('submit', (event) => { event.preventDefault(); const name = by('name').value; by('name').value = ''; void act('create', name); });
 /** Studio's keys. The space bar plays, and takes off what is on air. */
 const KEYS = { ' ': 'Play', r: 'Play', u: 'Update', n: 'Next', 0: 'Stop' };
 window.addEventListener('keydown', (event) => {
+  // An open list or window closes first.
+  if (event.key === 'Escape' && !view.project && !event.isComposing && !document.querySelector(':popover-open, dialog[open]')) return goBack();
   const name = KEYS[event.key.toLowerCase()];
   const typing = event.target.closest?.('input, textarea, select, button, summary, [popover]');
   if (name && shown && view.project && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {

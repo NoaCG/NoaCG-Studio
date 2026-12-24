@@ -359,3 +359,17 @@ test('a default model that the agent no longer offers is not asked for', async (
   await bench.open(id);
   assert.equal((await bench.view()).model, null);
 });
+
+test('who is signed in is told by the program, by an answer, or not at all', async () => {
+  const told = { value: null };
+  await open({ signedIn: async () => told.value, signIn: async () => { told.value = true; } });
+  const known = async () => (await bench.view()).agents[0].signedIn;
+  assert.equal(await known(), null);
+  await bench.send('Hello');
+  assert.equal(await known(), true);
+  told.value = false;
+  await bench.findAgents();
+  await until(async () => await known() === false);
+  await bench.signInTo('stand-in');
+  assert.equal(await known(), true);
+});

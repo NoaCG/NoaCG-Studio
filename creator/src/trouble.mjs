@@ -35,8 +35,11 @@ export function plainly(name, error) {
 }
 
 /** A warning of the agent's program. Words for programmers stay one click away.
- *  @returns {{ text: string, details?: string }} */
+ *  @returns {{ text: string, details?: string, note?: true }} `note`: nothing went wrong, so it is said once */
 export function warning(name, said) {
+  // Codex says so at every start when its own settings file holds a name that it does not know.
+  const [, many] = /ignoring (\d+) unrecognized configuration settings?/i.exec(said) ?? [];
+  if (many) return { note: true, text: `${name} skipped ${many === '1' ? 'a setting' : `${many} settings`} that it does not know in its own settings file. That is not an error, and nothing here is affected.`, details: said };
   const { kind, text } = plainly(name, { message: said });
   if (kind) return { text, details: said };
   return said.length > 160 || /[\\/{}_=<>`]|\w\.\w|\n/.test(said) ? { text: `${name} sent a warning`, details: said } : { text: said };

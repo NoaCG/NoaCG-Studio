@@ -369,10 +369,13 @@ export class AgentSession {
     }
   }
 
-  /** Asks the agent to stop its turn. Open questions end without a yes. */
+  /** Asks the agent to stop its turn. Open questions end without a yes. One that does not listen is
+   *  ended, so that the person can go on. */
   async cancel() {
     await this.#agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
     this.#endWaiting();
+    const turn = this.#turns;
+    if (this.#inTurn) setTimeout(() => { if (this.#inTurn && this.#turns === turn) void this.kill(); }, this.stopLimit).unref();
   }
 
   /** Ends the program the friendly way first, then for certain. */

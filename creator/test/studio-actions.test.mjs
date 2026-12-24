@@ -34,6 +34,11 @@ test('nothing is added before its plan was seen, and then exactly that', async (
   assert.equal(actions.production(), 'News', 'offered the next time');
   actions.openstudio();
   assert.equal(opened.length, 1);
+  // Also when the list is opened again later, or in another session.
+  const later = studioActions({ ...rest, studio, open: (url) => opened.push(url) });
+  assert.deepEqual(later.also().inStudio, { production: 'News' });
+  later.actions.openstudio();
+  assert.equal(opened.length, 2);
 });
 
 test('the order is kept with the project, from the graphics when nobody arranged them', async () => {
@@ -44,12 +49,12 @@ test('the order is kept with the project, from the graphics when nobody arranged
 
 test('the button is there only when the command can plan, and the exports go where the person says', async () => {
   const run = [];
-  const parts = (output) => ({ ...rest, studio: {}, where: async (name) => path.join(root, name), command: async (args) => { run.push(args); return { ok: true, output }; } });
+  const parts = (output) => ({ ...rest, bench: { ...bench, project: { id: 'one', name: 'Evening', folder: root } }, studio: {}, where: async (name) => path.join(root, name), command: async (args) => { run.push(args); return { ok: true, output }; } });
   let told = 0;
   const old = studioActions({ ...parts('noacg save'), onChange: () => { told += 1; } });
   const now = studioActions({ ...parts('noacg save --plan'), onChange: () => { told += 1; } });
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual([old.also(), now.also(), told], [{ studio: false }, { studio: true }, 1]);
+  assert.deepEqual([old.also(), now.also(), told], [{ studio: false, inStudio: null }, { studio: true, inStudio: null }, 1]);
   await now.actions.ograf('strap');
   await now.actions.pack();
   assert.deepEqual(run.slice(2), [
@@ -72,5 +77,5 @@ test('a graphic that is the project itself or lies deeper in it is found, and it
   own.project = { id: 'two', name: 'Sports', folder: root };
   done();
   await adding;
-  assert.deepEqual([kept, own.project.production], [[['one', { production: 'News' }]], undefined]);
+  assert.deepEqual([kept, own.project.production], [[['one', { production: 'News', page: 'https://noacg.studio' }]], undefined]);
 });

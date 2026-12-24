@@ -26,6 +26,7 @@ export const AGENTS = {
     update: 'claude update',
     signIn: 'Open a terminal, run "claude" and sign in with your subscription.',
     signInArgs: ['auth', 'login', '--claudeai'],
+    signedIn: { args: ['auth', 'status', '--json'], yes: /"authMethod":\s*"(claude\.ai|oauth_token)"/, no: /"loggedIn":\s*false/ },
     asks: 'edits this project freely. It asks before it uses the web and before most commands on this computer. One that you allow can do anything your account can.',
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
@@ -45,6 +46,7 @@ export const AGENTS = {
     update: 'codex update',
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
     signInArgs: ['login'],
+    signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
     asks: 'edits this project freely, searches the web and runs commands on this computer in its own sandbox. It asks before one leaves it, and that one can do anything your account can.',
@@ -122,6 +124,20 @@ export function readVersion(file, env, timeout = 30_000) {
   return new Promise((resolve) => {
     execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (_error, stdout) => {
       resolve(parseVersion(String(stdout))?.join('.') ?? null);
+    });
+  });
+}
+
+/** Whether the person's subscription is signed in, as the official program tells. It can also name the
+ *  account, so nothing of its answer goes on but yes, no, or null when that is not known. */
+export function readSignedIn(agent, file, env = agentEnv().env, timeout = 30_000) {
+  if (!agent.signedIn || !file) return Promise.resolve(null);
+  const { args, yes, no } = agent.signedIn;
+  const start = startable(file, args);
+  return new Promise((resolve) => {
+    execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (_error, stdout, stderr) => {
+      const said = `${stdout}${stderr}`;
+      resolve(no.test(said) ? false : yes.test(said) ? true : null);
     });
   });
 }
