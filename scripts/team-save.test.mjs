@@ -1809,7 +1809,6 @@ test('a save teammates keep overtaking goes again soon, eases off to a low ceili
 
 test('a refused save in parts reads the stored map beside the changes, not after them (#4087)', async () => {
   let mapReads = 0;
-  const changed = deferred();
   const map = { f: 1, rev: 9, m: {} };
   const from = () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => {
     mapReads += 1;
@@ -1820,15 +1819,13 @@ test('a refused save in parts reads the stored map beside the changes, not after
   const stored = storedOf(h.local());
   h.edit('Typed here');
   h.disk.resolve(null);
-  h.answers.push(refusal('2026-01-01T00:00:01.000Z'), changed.promise,
+  // Notes how many maps had been asked for at the moment the changes are answered.
+  let readsByThen = 0;
+  const changed = { then(resolve) { readsByThen = mapReads; resolve(changes('2026-01-01T00:00:01.000Z', everyMember(stored))); } };
+  h.answers.push(refusal('2026-01-01T00:00:01.000Z'), changed,
     { data: { saved: true, updated_at: '2026-01-01T00:00:02.000Z', rev: 10, units: true }, error: null });
-  const saving = h.controller.pushForTest('show');
-  // The content hashes are made off this thread, so wait for the request itself.
-  for (let i = 0; i < 2_000 && h.names.at(-1) !== 'team_production_changes'; i++) await new Promise(resolve => setImmediate(resolve));
-  assert.equal(h.names.at(-1), 'team_production_changes', 'the changes are asked for');
-  assert.equal(mapReads, 2, 'and so is the map, while they are still on their way');
-  changed.resolve(changes('2026-01-01T00:00:01.000Z', everyMember(stored)));
-  await saving;
+  await h.controller.pushForTest('show');
+  assert.equal(readsByThen, 2, 'the map is asked for before the changes are answered');
   assert.equal(h.controller.getTeamState().saving.show, undefined, 'saved');
   assert.deepEqual(h.names.slice(-2), ['team_production_changes', 'team_production_patch_v2'], 'the retry goes in parts');
   assert.equal(mapReads, 2, 'and the map is not read again for it');
