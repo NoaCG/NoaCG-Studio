@@ -576,6 +576,17 @@ test('a next cue whose connected field would air the graphic\'s sample is not ta
   r.engine.stop();
 });
 
+test('a next cue with missing data is not pressed either, though the outputs may not have its graphic (#4119, #4120)', async () => {
+  const r = rig({ published: true, cues: [timed('a', 2, 'out-next'), manual('b')] });
+  r.page.offOutputs = () => true;
+  r.page.press = async () => assert.fail('pressed');
+  r.page.notReady = () => 'Not ready: “Headline” has nothing from headlines.csv yet.';
+  await r.engine.fire('A', { cue: 'a', then: 'out-next', takenAt: 0, next: 'b', phase: 'counting' });
+  assert.deepEqual(r.sent.map((s) => s.batches.flat().map((i) => `${i.graphic}:${i.msg.t}`)), [['A:stop', 'A:cue']], 'the Out goes alone');
+  assert.deepEqual(r.notes, ['b: Not ready: “Headline” has nothing from headlines.csv yet.']);
+  r.engine.stop();
+});
+
 test('a next cue that shows a live candidate is never taken by a timed end, whatever an older arm named (E7.1)', async () => {
   const r = rig({ cues: [timed('a', 2, 'next'), manual('b')] });
   r.engine.onMarker(take('a'));
