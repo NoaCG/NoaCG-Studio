@@ -82,34 +82,41 @@ function sharedFrom(raw: { data?: unknown; bindings?: unknown }, source: string)
   };
 }
 
-/** The devices the OSC rows send to, as the file gives them: the deployment checks each (./showRows.ts). */
-function devicesFrom(raw: unknown, source: string): { devices?: Array<Record<string, unknown>> } {
-  if (raw === undefined) return {};
-  if (!Array.isArray(raw) || raw.some((d) => typeof d !== 'object' || d === null || Array.isArray(d))) throw new UsageError(`${source}: "devices" must be a list of { name, host?, port? }.`);
-  return raw.length ? { devices: raw as Array<Record<string, unknown>> } : {};
+/** The devices the OSC rows send to and the Google Sheets the bindings follow, as the file gives them: the
+ *  deployment checks each (./showRows.ts). */
+function listsFrom(raw: { devices?: unknown; sheets?: unknown }, source: string): Pick<RundownInput, 'devices' | 'sheets'> {
+  const out: Pick<RundownInput, 'devices' | 'sheets'> = {};
+  for (const [key, shape] of [['devices', '{ name, host?, port? }'], ['sheets', '{ name, link, shape }']] as const) {
+    const list = raw[key];
+    if (list === undefined) continue;
+    if (!Array.isArray(list) || list.some((d) => typeof d !== 'object' || d === null || Array.isArray(d))) throw new UsageError(`${source}: "${key}" must be a list of ${shape}.`);
+    if (list.length) out[key] = list as Array<Record<string, unknown>>;
+  }
+  return out;
 }
 
 /** A package waits on Home as graphics with their cues, folders and pins: shared data, device cues and
  *  clips have no place in it. */
-export function refuseSaveOnly(rundown: SharedData & { devices?: unknown } | undefined, cues: readonly RundownCue[] | undefined, source: string): void {
+export function refuseSaveOnly(rundown: SharedData & { devices?: unknown; sheets?: unknown } | undefined, cues: readonly RundownCue[] | undefined, source: string): void {
   if (rundown?.devices || cues?.some((c) => c.graphic === undefined)) throw new UsageError(`${source}: device cues, clips and "devices" come with a production made by save, and a package cannot carry them.`);
-  if (rundown?.data || rundown?.bindings) throw new UsageError(`${source}: "data" and "bindings" come with a production made by save, and a package cannot carry them.`);
+  if (rundown?.data || rundown?.bindings || rundown?.sheets) throw new UsageError(`${source}: "data", "bindings" and "sheets" come with a production made by save, and a package cannot carry them.`);
 }
 
 /** A rundown's cues, with the folders, pins and shared data it hands over when it is the object form. */
 export interface RundownInput extends Handover, SharedData {
   cues: RundownCue[];
   devices?: Array<Record<string, unknown>>;
+  sheets?: Array<Record<string, unknown>>;
 }
 
-/** Check a rundown as given: a list of cues, or `{ cues, folders?, pins?, data?, bindings?, devices? }` to hand
+/** Check a rundown as given: a list of cues, or `{ cues, folders?, pins?, data?, bindings?, devices?, sheets? }` to hand
  *  those over with them (show-control-surfaces AC-6). `source` names where it came from in the
  *  refusal (`--rundown`, or the MCP argument). */
 export function rundownInput(raw: unknown, source: string): RundownInput {
   if (Array.isArray(raw)) return { cues: rundownFrom(raw, source) };
-  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...], "data"?: {...}, "bindings"?: {...}, "devices"?: [...] }.`);
-  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown; data?: unknown; bindings?: unknown; devices?: unknown };
-  return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source), ...sharedFrom(object, source), ...devicesFrom(object.devices, source) };
+  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...], "data"?: {...}, "bindings"?: {...}, "devices"?: [...], "sheets"?: [...] }.`);
+  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown; data?: unknown; bindings?: unknown; devices?: unknown; sheets?: unknown };
+  return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source), ...sharedFrom(object, source), ...listsFrom(object, source) };
 }
 
 /** A rundown given as a spreadsheet, unread: its columns mean nothing without the graphic. */
@@ -171,6 +178,7 @@ export function describeRundown(rundown: RundownInput): string {
   const lines = [`Rundown (${rundown.cues.length})`];
   rundown.cues.forEach((c, i) => lines.push(`  ${i + 1}. ${c.label}  (${c.graphic ?? `${SHOW_ROW_KINDS.find((k) => c[k])}${c.clip ? ', file to choose' : ', locked'}`})${c.duration === undefined ? '' : `, out after ${c.duration} s`}`));
   if (rundown.devices) lines.push('', `Devices (${rundown.devices.length})`, ...rundown.devices.map((d) => `  ${String(d.name)}: ${d.host ? `${String(d.host)}${d.port === undefined ? '' : `:${String(d.port)}`}` : 'address to fill in'}`));
+  if (rundown.sheets) lines.push('', `Google Sheets (${rundown.sheets.length})`, ...rundown.sheets.map((s) => `  ${String(s.name)}, read as ${String(s.shape)}`));
   const folders = rundown.folders ?? [];
   lines.push('', `Folders (${folders.length})`);
   if (!folders.length) lines.push('  (none)');

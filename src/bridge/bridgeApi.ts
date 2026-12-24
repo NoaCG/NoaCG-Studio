@@ -683,7 +683,7 @@ export function timesCues(): true {
 
 /** What a delivered rundown may hold here beside graphics (model/deliveredCues.ts). A deployment from
  *  before one of these would drop it without a word, so the CLI asks first. */
-export const rundownTakes = (): string[] => [...SHOW_ROW_KINDS, 'devices'];
+export const rundownTakes = (): string[] => [...SHOW_ROW_KINDS, 'devices', 'sheets'];
 
 // ── Community packs (docs/work-specs/community-packs/spec.md AC-12) ──────────
 

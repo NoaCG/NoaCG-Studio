@@ -18,6 +18,7 @@ import type { GraphicOrigin } from '../../../src/model/graphicDoc.js';
 import type { ProductionRequest } from '../../../src/model/productionDelivery.js';
 import { deliveredDataProblem, readDeliveredData, type BindableGraphic } from '../../../src/model/deliveredData.js';
 import { readDevices, readShowRow, rowKinds, SHOW_ROW_KINDS, STUDIO_KEYS } from '../../../src/model/deliveredCues.js';
+import { readDeliveredSheets } from '../../../src/control/deliveredSheets.js';
 import { handoverProblem, readHandover, type Handover } from '../../../src/model/productionHandover.js';
 
 /** Caps a whole package adds on top of the per-graphic ones in SHAPE_LIMITS. The body itself is
@@ -140,6 +141,8 @@ export function shapeCue(raw: unknown, where: string, withGraphic: boolean): Sha
 export function packageSaveShape(body: unknown): PackageShapeResult {
   if (!isRecord(body) || body.format !== 'noacg-pack') return { ok: false, reason: 'The body must be a NoaCG graphics pack (`format: "noacg-pack"`).' };
   if (body.version !== 1) return { ok: false, reason: 'Only version 1 graphics packs are accepted.' };
+  const saveOnly = ['devices', 'sheets'].find((k) => body[k] !== undefined);
+  if (saveOnly) return { ok: false, reason: `A package carries graphics only, so \`${saveOnly}\` comes with a production made by a save.` };
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name || name.length > SHAPE_LIMITS.name) return { ok: false, reason: `\`name\` must be 1-${SHAPE_LIMITS.name} characters.` };
   const description = typeof body.description === 'string' ? body.description.trim() : '';
@@ -410,7 +413,10 @@ export function productionRequestShape(raw: unknown, graphics: readonly Bindable
   if (raw.first !== undefined && typeof raw.first !== 'boolean') return { ok: false, reason: '`production.first` must be true or false.' };
   const handover = shapeHandover(raw, cues, names, 'production');
   if (typeof handover === 'string') return { ok: false, reason: handover };
-  const shared = readDeliveredData(raw);
+  const sheets = readDeliveredSheets(raw.sheets);
+  if (typeof sheets === 'string') return { ok: false, reason: `\`production\`: ${sheets}` };
+  const read = readDeliveredData(raw);
+  const shared = typeof read === 'string' ? read : { ...read, ...(sheets.length ? { sheets } : {}) };
   const unbound = typeof shared === 'string' ? shared : deliveredDataProblem(shared, graphics);
   if (typeof shared === 'string' || unbound) return { ok: false, reason: `\`production\`: ${unbound}` };
   // Only when true, and the handover and shared data only when given: a request without them hashes exactly as

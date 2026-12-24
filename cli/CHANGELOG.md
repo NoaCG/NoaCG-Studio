@@ -16,7 +16,8 @@ internal names.
   `--rundown` file can be an OSC, HTTP or MIDI message, a Bitfocus Companion button, or a place for
   a clip or sound, and `devices` lists the desks the OSC cues send to. Every message arrives locked:
   nothing reaches a light, a sound desk or a mixer until you test it or allow it in the production.
-  For a clip, you choose the file yourself. These cues come with a new production. If your NoaCG
+  For a clip, you choose the file yourself. `sheets` connects a Google Sheet tab, so a field of a
+  graphic follows a cell of it. All of these come with a new production. If your NoaCG
   cannot keep them yet, the command says so and saves nothing.
 
 - `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,

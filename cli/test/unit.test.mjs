@@ -1757,6 +1757,7 @@ test('a rundown file carries device cues, clips and devices to save, says what i
   const inputs = await productionWorld(t, d.origin);
   const file = {
     devices: [{ name: 'Desk' }],
+    sheets: [{ name: 'results', link: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMn/edit#gid=0', shape: 'values' }],
     cues: [{ label: 'Lights', osc: { device: 'Desk', address: '/cue/go' }, note: 'on the word' }, { graphic: 'N0', label: 'Anna' }, { label: 'Film', clip: { name: 'Film' } }],
     folders: [{ name: 'Opening', cues: ['Lights', 'Anna'] }],
   };
@@ -1766,11 +1767,11 @@ test('a rundown file carries device cues, clips and devices to save, says what i
   assert.match(describeRundown(rundown), /1\. Lights  \(osc, locked\)\n.*\n  3\. Film  \(clip, file to choose\)\n\nDevices \(1\)\n  Desk: address to fill in/);
   const opts = { bench: false, production: { name: 'Gala', ...rundown } };
   const old = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['clip'] }, () => undefined);
-  assert.match(old.error, /"osc", "devices", which this NoaCG cannot keep yet/);
+  assert.match(old.error, /"osc", "devices", "sheets", which this NoaCG cannot keep yet/);
   assert.equal(d.seen.bodies.length, 0);
-  const saved = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['osc', 'clip', 'devices'] }, () => undefined);
+  const saved = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['osc', 'clip', 'devices', 'sheets'] }, () => undefined);
   assert.deepEqual(d.seen.bodies[0].production, { name: 'Gala', ...file });
-  assert.match(describeSave(saved).join('\n'), /1 cue is locked: .*\n1 cue waits for the user to choose its file .*\nThe user fills in the address of "Desk"/);
+  assert.match(describeSave(saved).join('\n'), /1 cue is locked: .*\n1 cue waits for the user to choose its file .*\nThe user fills in the address of "Desk".*\nThe production reads "results" once it is open/);
   assert.throws(() => refuseSaveOnly(rundown, rundown.cues, 'rundown'), /device cues, clips and "devices" come with a production made by save/);
   for (const [cue, why] of [[{ label: 'a', clip: {}, graphic: 'N0' }, /"graphic" and "clip"/], [{ label: 'a', control: {} }, /written by the studio only/], [{ label: 'a', osc: 'x' }, /must be an object/], [{ label: 'a', clip: {}, duration: 3 }, /belongs to a graphic/], [{ clip: {} }, /cue 1: needs "label"/]]) {
     assert.throws(() => rundownInput([cue], 'rundown'), why);

@@ -15,6 +15,7 @@ export type ShowRow = { [K in ShowRowKind]?: Record<string, unknown> };
 export interface ShowRows {
   cues?: ReadonlyArray<ShowRow & { graphic?: string; label: string }>;
   devices?: Array<Record<string, unknown>>;
+  sheets?: Array<Record<string, unknown>>;
 }
 
 const kindOf = (row: ShowRow): ShowRowKind | undefined => SHOW_ROW_KINDS.find((k) => row[k] !== undefined);
@@ -36,11 +37,11 @@ export function readShowRow(raw: Record<string, unknown>): ShowRow | null | stri
 
 /** Why these rows cannot go to this deployment, or null: an older one would refuse or drop them. */
 export async function showRowsProblem(rows: ShowRows, bridge: BridgeClient): Promise<string | null> {
-  const used = [...new Set([...(rows.cues ?? []).flatMap((c) => kindOf(c) ?? []), ...(rows.devices?.length ? ['devices'] : [])])];
+  const used = [...new Set([...(rows.cues ?? []).flatMap((c) => kindOf(c) ?? []), ...(rows.devices?.length ? ['devices'] : []), ...(rows.sheets?.length ? ['sheets'] : [])])];
   if (!used.length) return null;
   const takes = await bridge.rundownTakes();
   const missing = used.filter((k) => !takes.includes(k));
-  return missing.length ? `the rundown holds ${missing.map((k) => `"${k}"`).join(', ')}, which this NoaCG cannot keep yet. Leave ${missing.length === 1 ? 'it' : 'them'} out, and make those cues in the studio.` : null;
+  return missing.length ? `the rundown holds ${missing.map((k) => `"${k}"`).join(', ')}, which this NoaCG cannot keep yet. Leave ${missing.length === 1 ? 'it' : 'them'} out, and make those in the studio.` : null;
 }
 
 /** What a person still does in the studio before these rows work, a line each. */
@@ -54,5 +55,6 @@ export function leftToDo(rows: ShowRows): string[] {
     ...(locked ? [`${one(locked, 'cue is', 'cues are')} locked: nothing reaches a device until the user tests ${locked === 1 ? 'it' : 'each'} or allows ${locked === 1 ? 'it' : 'them'} in the production.`] : []),
     ...(files ? [`${one(files, 'cue waits', 'cues wait')} for the user to choose ${files === 1 ? 'its file' : 'their files'} in the production.`] : []),
     ...(nowhere.length ? [`The user fills in the address of ${nowhere.join(', ')} in the production.`] : []),
+    ...(rows.sheets?.length ? [`The production reads ${rows.sheets.map((s) => `"${String(s.name)}"`).join(', ')} once it is open. Each Google Sheet must be shared with "Anyone with the link".`] : []),
   ];
 }

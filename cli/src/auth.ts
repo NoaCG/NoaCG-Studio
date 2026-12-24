@@ -266,6 +266,8 @@ export interface ProductionRequest {
   cues?: Array<ShowRow & { graphic?: string; label: string; values?: Record<string, string>; note?: string; duration?: number }>;
   /** What the OSC rows send to, only for a new production and only when given. */
   devices?: Array<Record<string, unknown>>;
+  /** The Google Sheet tabs some bindings follow, for the same. */
+  sheets?: Array<Record<string, unknown>>;
   /** Folders and pins over those cues by label (cli/src/handover.ts), only for a new production and
    *  only when given, so every request journaled before them keeps its fingerprint. */
   folders?: Array<{ name: string; cues: string[]; mode?: 'manual' | 'together' }>;
