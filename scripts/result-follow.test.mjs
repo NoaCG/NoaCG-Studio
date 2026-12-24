@@ -47,13 +47,13 @@ function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airs = tru
       return state.counts;
     },
     show: () => state.record,
-    onAir: (cueId) => (state.onAir === cueId ? 'House Vote' : null),
+    onAir: (cueId) => ([state.onAir].flat().includes(cueId) ? 'House Vote' : null),
     airs: () => state.airs,
     air: async (cueId, values, mark) => {
       state.sent.push({ cueId, values });
       state.marks.push(mark);
       state.order.push('air');
-      return state.landed;
+      return typeof state.landed === 'function' ? state.landed(cueId) : state.landed;
     },
     read: () => state.order.push('read'),
     setTimeout: (run, ms) => {
@@ -129,11 +129,11 @@ test('a quiz on a catalog answer board follows with its audience shares, and not
   assert.equal(followValues(quiz, { counts: [1, 6, 3], total: 10 }, answerBoard.slice(0, 6)), null);
   const s = show();
   s.graphics[0].template.fields = answerBoard;
-  assert.equal(followTarget(s, [open({ question: quiz.question, options: quiz.options })]).cueId, 'c1');
+  assert.equal(followTarget(s, [open({ question: quiz.question, options: quiz.options })]).cues[0].cueId, 'c1');
 });
 
 test('only an open vote with a result cue on a result graphic follows', () => {
-  assert.equal(followTarget(show(), [open()]).cueId, 'c1');
+  assert.deepEqual(followTarget(show(), [open()]).cues.map((c) => c.cueId), ['c1']);
   assert.equal(followTarget(show(), [open({ closedAt: '2026-01-01T00:00:00Z' })]), null);
   assert.equal(followTarget(show(), [open({ kind: 'word' })]), null);
   assert.equal(followTarget(show(), [open({ questionId: 'q2' })]), null);
@@ -189,6 +189,49 @@ test('on air each changed reading goes out once; a send that did not land goes a
   state.counts = tally(2, 1);
   await tick();
   assert.equal(state.sent.length, 5);
+  follow.dispose();
+});
+
+test('a vote on a lower third and a full screen follows on both, each on air by its own send (#4093)', async () => {
+  const record = show();
+  record.graphics.push({ ...record.graphics[0], id: 'g2', name: 'Sport Vote', template: { name: 'Sport Vote', fields: [f('f0', 'Question'), f('f7', 'Options')] } });
+  record.cues.push({ id: 'c2', sourceId: 'g2', label: 'Vote — Who wins?', values: { f0: 'Who wins?', f7: 'Home | 0\nAway | 0' } });
+  record.resultCues = { q1: 'c2' };
+  record.voteCues = { 'q1#c2': 'c2', 'q1#c1': 'c1', 'q1#gone': 'gone', 'q10#c9': 'c9' };
+  const { follow, state, settle, tick } = rig({ record, onAir: ['c1', 'c2'], counts: tally(1, 0) });
+  await settle();
+  assert.deepEqual(state.sent, [
+    { cueId: 'c2', values: { f7: 'Home | 1\nAway | 0' } },
+    { cueId: 'c1', values: { f1: 'Home | 1\nAway | 0', f2: '1 vote · voting open' } },
+  ]);
+  assert.deepEqual(Object.keys(follow.figures.get()).sort(), ['c1', 'c2']);
+  // One that did not land goes again alone.
+  state.counts = tally(2, 0);
+  state.landed = (cueId) => cueId === 'c2';
+  await tick();
+  assert.equal(state.sent.length, 4);
+  state.landed = true;
+  await tick();
+  assert.deepEqual(state.sent.slice(4).map((s) => s.cueId), ['c1']);
+  // One layer's send that is slow to answer keeps only that layer's next counts waiting.
+  state.counts = tally(3, 0);
+  let answer;
+  state.landed = (cueId) => (cueId === 'c1' ? new Promise((resolve) => (answer = resolve)) : true);
+  await tick();
+  state.counts = tally(4, 0);
+  await tick();
+  assert.deepEqual(state.sent.slice(5).map((s) => s.cueId), ['c2', 'c1', 'c2']);
+  answer(true);
+  state.landed = true;
+  await tick();
+  assert.deepEqual(state.sent.slice(8), [{ cueId: 'c1', values: { f1: 'Home | 4\nAway | 0', f2: '4 votes · voting open' } }]);
+  // Closed: the final counts stay over each cue until that cue holds them.
+  state.rounds = [open({ closedAt: '2026-01-01T00:00:00Z' })];
+  await tick();
+  assert.equal(follow.figures.get().c1.f2, '4 votes · voting closed');
+  record.cues[0].values = { ...record.cues[0].values, f1: 'Home | 4\nAway | 0', f2: '4 votes · voting closed' };
+  await tick();
+  assert.equal(follow.figures.get().c1, undefined);
   follow.dispose();
 });
 
