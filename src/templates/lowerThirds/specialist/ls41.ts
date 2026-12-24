@@ -172,6 +172,11 @@ ${slot(o, 2, 'lower-third-extra', '      ')}
   color: var(--text-dim);          /* the quieter voice */
 }
 
+/* The chip leaves its mask for the panel's top band, and a clip-path would cut it there. */
+.lower-third-box > .lower-third-mask {
+  clip-path: none;
+}
+
 /* The status chip (f2) - a small capsule in the band above the words, where a stream overlay
    puts it. It is a FIELD, never a state: the machine says nothing about what a creator calls
    being live, and "STREAMING NOW", "REPLAY" and "BE RIGHT BACK" are all the same chip. */

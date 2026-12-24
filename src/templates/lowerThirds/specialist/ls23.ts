@@ -11,6 +11,7 @@
 // follows. The credential line matters here too: an analyst's authority is the reason they
 // are on, so it is given its own line rather than being folded into the name's subtitle.
 
+import { MASKED_ONE_LINE_TRIM_CSS } from '../../shared/revealMask';
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { defineVariant } from '../shared';
 import { hasLine, slot } from './shared';
@@ -114,7 +115,7 @@ ${slot(o, 3, 'lower-third-subject', '        ')}
   text-transform: uppercase;        /* ANALYSIS, whatever the operator types */
   color: var(--accent-ink);         /* the family's ink for text ON accent */
   white-space: nowrap;              /* the mark never wraps… */
-  overflow: hidden;                 /* …and a too-long one is clipped… */
+${MASKED_ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;          /* …with an honest ellipsis */
 }
 

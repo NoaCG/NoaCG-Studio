@@ -1,0 +1,274 @@
+// `noacg operate` - an agent plays a REHEARSAL of a production the user has open in NoaCG Studio.
+//
+//   ask "<name>"   the user presses Allow on the production page; then the presses below work
+//   (nothing)      how it stands: the cues, what is on, and the controls of what is on
+//   take | retake | update | next | out <cue>, action <graphic> <control> [value], all-out, stop
+//
+// It talks to `/api/me/operate`, which only asks, presses and stops: nothing here can allow. A press
+// says which revision of the cue or control was read, kept beside the login from the last time this
+// machine showed how it stands, so an edit the agent has not seen is refused rather than aired.
+//
+// A PRESS IS NEVER SENT AGAIN BY THIS COMMAND. An answer that did not come may still be a press that
+// ran, so it is reported as not known, with what to do about it.
+
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { credentialsDir, noacgUrl } from '../config.js';
+import { ApiError, explainFailure, getAsAgent, postAsAgent, resolveKey } from '../auth.js';
+import { EXIT_FINDINGS, EXIT_OK, flagBool, flagString, UsageError, type Out, type ParsedArgs } from '../output.js';
+
+export interface OperateCue {
+  id: string;
+  label: string;
+  graphic?: string;
+  /** Set for a cue an agent cannot play: a server item or a device cue. */
+  kind?: string;
+  on?: boolean;
+  rev?: string;
+  timed?: boolean;
+}
+
+export interface OperateControl {
+  graphic: string;
+  id: string;
+  label: string;
+  cue: string;
+  rev: string;
+  options?: string[];
+  args?: 'step' | 'json';
+  blocked?: string;
+}
+
+export interface OperateState {
+  cues: OperateCue[];
+  onAir: Array<{ graphic: string; cue: string }>;
+  controls: OperateControl[];
+}
+
+interface Standing {
+  status: 'none' | 'asked' | 'allowed' | 'ended';
+  reason?: string;
+  /** Whether a production page answered in the last seconds. */
+  page?: boolean;
+  state?: OperateState;
+  press?: { n: number; outcome: string | null; note: string; label: string } | null;
+}
+
+interface Remembered {
+  id: string;
+  name: string;
+  state?: OperateState;
+}
+
+const VERBS = ['take', 'retake', 'update', 'next', 'out'];
+const ALLOW_WAIT_MS = 120_000;
+const PRESS_WAIT_MS = 12_000;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const ENDED: Record<string, string> = {
+  stopped: 'The user pressed Stop. Do not ask again unless they want you to.',
+  refused: 'The user did not allow it.',
+  agent: 'You stopped.',
+  published: 'The production was published, and an agent operates only one that is not.',
+  key: 'The key you asked with no longer works.',
+  access: 'You or the person who allowed it can no longer open the production.',
+  lapsed: 'Nobody pressed Allow within 10 minutes.',
+  idle: 'There was no press for a day.',
+  'page-gone': 'The production was not open on any page for 15 minutes.',
+};
+const askAgain = (name: string) => `Ask with \`noacg operate ask "${name}"\`.`;
+
+// ── What this machine last showed ───────────────────────────────────────────────────────────
+
+const file = () => path.join(credentialsDir(), 'operate.json');
+async function readAll(): Promise<Record<string, Remembered>> {
+  try {
+    const raw: unknown = JSON.parse(await fs.readFile(file(), 'utf8'));
+    return raw && typeof raw === 'object' ? (raw as Record<string, Remembered>) : {};
+  } catch {
+    return {};
+  }
+}
+async function remember(origin: string, value: Remembered): Promise<void> {
+  const all = { ...(await readAll()), [origin]: value };
+  await fs.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 });
+  await fs.writeFile(file(), JSON.stringify(all), { mode: 0o600 });
+}
+
+// ── Words ───────────────────────────────────────────────────────────────────────────────────
+
+/** How it stands, as text. Pure. */
+export function standingText(name: string, s: Standing): string {
+  if (s.status === 'none') return `You have not asked to operate "${name}". ${askAgain(name)}`;
+  if (s.status === 'ended') return `You no longer operate "${name}". ${ENDED[s.reason ?? ''] ?? ''}`.trim();
+  if (s.status === 'asked') return `Waiting: the user has to press Allow on the open production page of "${name}".`;
+  const lines = [`You operate "${name}", as a rehearsal: nothing goes on air.`];
+  if (!s.page) lines.push('No open production page answers now. Ask the user to open the production.');
+  if (!s.state) return lines.join('\n');
+  const { cues, onAir, controls } = s.state;
+  const labelOf = new Map(cues.map((c) => [c.id, c.label]));
+  lines.push(onAir.length ? `On: ${onAir.map((g) => `${g.graphic} with "${labelOf.get(g.cue) ?? 'a cue that is gone'}"`).join(', ')}` : 'No graphic is on.');
+  lines.push(cues.length ? 'Cues:' : 'Cues: none');
+  cues.forEach((c, i) => {
+    const what = c.kind ? `${c.kind}, not for an agent` : (c.graphic ?? 'a graphic that is no longer in the production');
+    lines.push(`${i + 1}. ${c.label || '(no label)'} [${c.id}], ${what}${c.on ? ', on' : ''}${c.timed ? ', goes off by itself' : ''}`);
+  });
+  if (controls.length) lines.push('Controls of what is on:');
+  for (const c of controls) {
+    const value = c.options ? ` <${c.options.join(' | ')}>` : c.args === 'step' ? ' <1 | -1>' : c.args === 'json' ? ' (its cue’s arguments, or --args <json>)' : '';
+    lines.push(`- "${c.graphic}" ${c.id}${value}: ${c.label}${c.blocked ? `, not now: ${c.blocked}` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The one cue a word names: its id, else its label when no other cue has it. Pure. */
+export function pickCue(cues: OperateCue[], wanted: string): OperateCue | string {
+  const byId = cues.find((c) => c.id === wanted);
+  if (byId) return byId;
+  const named = cues.filter((c) => same(c.label, wanted));
+  if (named.length === 1) return named[0];
+  return named.length ? `Several cues are named "${wanted}". Name one by id: ${named.map((c) => c.id).join(', ')}.` : `No cue "${wanted}" in what you last read. \`noacg operate\` lists them.`;
+}
+
+/** The control a graphic and a word name, with the arguments a value stands for. Pure. */
+export function pickControl(controls: OperateControl[], graphic: string, wanted: string, value: string | undefined, json: string | undefined): { control: OperateControl; args: Record<string, unknown> } | string {
+  const of = controls.filter((c) => same(c.graphic, graphic));
+  if (!of.length) return `"${graphic}" was not on, or has no controls, in what you last read. \`noacg operate\` lists them.`;
+  const named = of.filter((c) => c.id === wanted);
+  const found = named.length ? named : of.filter((c) => same(c.label, wanted));
+  if (found.length !== 1) return found.length ? `Several controls of "${graphic}" are named "${wanted}". Name one by id: ${found.map((c) => c.id).join(', ')}.` : `No control "${wanted}" on "${graphic}". \`noacg operate\` lists them.`;
+  const control = found[0];
+  if (json !== undefined) {
+    if (control.args !== 'json') return `"${control.label}" takes no --args.`;
+    try {
+      const args: unknown = JSON.parse(json);
+      if (args && typeof args === 'object' && !Array.isArray(args)) return { control, args: args as Record<string, unknown> };
+    } catch {
+      /* said below */
+    }
+    return '--args is not a JSON object.';
+  }
+  if (control.options) return value !== undefined && control.options.includes(value) ? { control, args: { option: value } } : `"${control.label}" needs one of: ${control.options.join(', ')}.`;
+  if (control.args === 'step') return value === '1' || value === '+1' || value === '-1' ? { control, args: { delta: Number(value) } } : `"${control.label}" needs 1 or -1.`;
+  return value === undefined ? { control, args: {} } : `"${control.label}" takes no value.`;
+}
+
+function failure(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.failure.status === 404 && e.failure.message === 'Not found') return 'This NoaCG cannot let an agent operate a production yet.';
+    return e.failure.status === 401 || e.failure.status === 429 ? explainFailure(e.failure) : e.failure.message;
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+
+// ── The command ─────────────────────────────────────────────────────────────────────────────
+
+export async function runOperate(args: ParsedArgs, out: Out): Promise<number> {
+  const verb = args._[1] ?? 'show';
+  const words = args._.slice(2);
+  if (![...VERBS, 'show', 'ask', 'action', 'all-out', 'stop'].includes(verb)) throw new UsageError(`noacg operate has no "${verb}". Use ask, take, retake, update, next, out, action, all-out or stop.`);
+  if (verb === 'ask' && !words.length) throw new UsageError('Name the production: noacg operate ask "<name or id>".');
+  if (VERBS.includes(verb) && !words.length) throw new UsageError(`Name the cue: noacg operate ${verb} "<label or id>".`);
+  if (verb === 'action' && (words.length < 2 || words.length > 3)) throw new UsageError('Name the graphic and the control: noacg operate action "<graphic>" "<control>" [value].');
+
+  const origin = noacgUrl();
+  const found = await resolveKey(origin);
+  if (!found) {
+    out.result({ ok: false, url: origin, loggedIn: false });
+    out.say(`Not logged in to ${origin} - run \`noacg login\` (or set NOACG_AGENT_KEY).`);
+    return EXIT_FINDINGS;
+  }
+  const { key } = found;
+  const say = (ok: boolean, message: string, extra: Record<string, unknown> = {}): number => {
+    out.result({ ok, url: origin, ...extra, message });
+    out.say(message);
+    return ok ? EXIT_OK : EXIT_FINDINGS;
+  };
+  const post = (body: Record<string, unknown>) => postAsAgent<Record<string, unknown> & { refused?: string; message?: string }>(origin, key, 'operate', body);
+  const read = (id: string, press?: number) => getAsAgent<Standing>(origin, key, `operate?production=${encodeURIComponent(id)}${press === undefined ? '' : `&press=${press}`}`);
+  const show = async (held: Remembered, s: Standing): Promise<number> => {
+    if (s.state) await remember(origin, { ...held, state: s.state });
+    return say(s.status === 'allowed', standingText(held.name, s), { production: { id: held.id, name: held.name }, ...s });
+  };
+
+  try {
+    if (verb === 'ask') {
+      const asked = await post({ do: 'ask', production: words.join(' ') });
+      const production = asked.production as { id: string; name: string };
+      if (asked.refused) return say(false, String(asked.message), { refused: asked.refused, production });
+      await remember(origin, production);
+      let s = await read(production.id);
+      const until = Date.now() + (flagBool(args, 'wait', true) ? ALLOW_WAIT_MS : 0);
+      if (s.status === 'asked' && Date.now() < until) out.log(`Asked. The user has to press Allow on the open production page of "${production.name}".`);
+      // Allowed, and the page has told what it shows.
+      while ((s.status === 'asked' || (s.status === 'allowed' && !s.state)) && Date.now() < until) {
+        await sleep(1_500);
+        s = await read(production.id);
+      }
+      if (s.status === 'asked') return say(false, `${standingText(production.name, s)} Run the same command again to keep waiting.`, { production, ...s });
+      return await show(production, s);
+    }
+
+    const held = (await readAll())[origin];
+    if (!held) return say(false, 'You have not asked to operate a production. Ask with `noacg operate ask "<name>"`; `noacg productions` lists them.');
+    if (verb === 'show') return await show(held, await read(held.id));
+    if (verb === 'stop') {
+      const { stopped } = await post({ do: 'stop', production: held.id });
+      return say(true, stopped ? `You no longer operate "${held.name}". What is on stays on.` : `You were not operating "${held.name}".`);
+    }
+
+    let target = '';
+    let press: Record<string, unknown> | undefined;
+    if (VERBS.includes(verb)) {
+      const cue = pickCue(held.state?.cues ?? [], words.join(' '));
+      if (typeof cue === 'string') return say(false, cue);
+      [target, press] = [cue.id, { rev: cue.rev }];
+    } else if (verb === 'action') {
+      const picked = pickControl(held.state?.controls ?? [], words[0], words[1], words[2], flagString(args, 'args'));
+      if (typeof picked === 'string') return say(false, picked);
+      const { control } = picked;
+      [target, press] = [control.graphic, { control: control.id, cue: control.cue, rev: control.rev, args: picked.args }];
+    }
+    return await send(held, verb, target, press);
+  } catch (e) {
+    return say(false, failure(e));
+  }
+
+  async function send(held: Remembered, sent: string, target: string, press: Record<string, unknown> | undefined): Promise<number> {
+    const unknown = 'It is not known whether it ran. Look with `noacg operate` before you press again.';
+    let n: number;
+    try {
+      const body = { do: 'press', production: held.id, verb: sent, target, ...(press ? { press } : {}) };
+      let taken = await post(body);
+      // Not taken, only paced: a run of commands waits its turn rather than failing.
+      for (let left = 5; taken.refused === 'slow-down' && left; left -= 1) {
+        await sleep(2_000);
+        taken = await post(body);
+      }
+      if (taken.refused) return say(false, String(taken.message), { outcome: 'refused', refused: taken.refused });
+      n = Number(taken.n);
+    } catch (e) {
+      // Refused before it was taken, or no answer: only the first is certain.
+      if (e instanceof ApiError && e.failure.status < 500) return say(false, failure(e), { outcome: 'refused' });
+      return say(false, unknown, { outcome: 'unknown' });
+    }
+    const until = Date.now() + PRESS_WAIT_MS;
+    for (let wait = 400; Date.now() < until; wait = 700) {
+      await sleep(wait);
+      let s: Standing;
+      try {
+        s = await read(held.id, n);
+      } catch {
+        continue;
+      }
+      const p = s.press;
+      if (!p?.outcome) continue;
+      const what = p.label ? `${sent} ${p.label}` : sent;
+      const words = p.outcome === 'ran' ? `${what}: done.${p.note ? ` ${p.note}` : ''}` : p.outcome === 'unknown' ? `${what}: ${unknown}` : `${what}: ${p.outcome}. ${p.note}`;
+      return say(p.outcome === 'ran', s.status === 'ended' ? `${words} ${standingText(held.name, s)}` : words, { outcome: p.outcome, note: p.note, status: s.status });
+    }
+    return say(false, unknown, { outcome: 'unknown' });
+  }
+}

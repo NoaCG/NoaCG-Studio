@@ -125,6 +125,8 @@ export function importAnimData(template: SpxTemplate): AnimData | null {
   const speed = model.animSpeed || 1;
   const parts = getTemplateParts(template.html, template.fields);
   const channelOf = new Map(parts.map((p) => [p.selector, p.channel]));
+  // How far the graphic itself moves a pending line behind its mask (MASK_PARK when it was made).
+  const park = Number(/stepReveals\[sel\] === 'rise' \? \{ opacity: 0, y: 14 \} : \{ yPercent: (\d+) \}/.exec(template.js)?.[1] ?? 110);
 
   const inPhase = model.phases.find((p) => p.id === 'in') ?? model.phases[0];
   const outPhase = model.phases.find((p) => p.id === 'out') ?? model.phases[model.phases.length - 1];
@@ -168,7 +170,7 @@ export function importAnimData(template: SpxTemplate): AnimData | null {
       const at = round(m * s.stagger * speed);
       const end = round((m * s.stagger + s.duration) * speed);
       if (channelOf.get(selector) === 'mask') {
-        addKf(step, selector, 'yPercent', { time: at, value: 110 });
+        addKf(step, selector, 'yPercent', { time: at, value: park });
         addKf(step, selector, 'yPercent', { time: end, value: 0 });
       } else {
         addKf(step, selector, 'opacity', { time: at, value: 0 });

@@ -253,7 +253,10 @@ await page.evaluate(
             // Self-clip: content is wider/taller than the box and overflow hides it. Report both
             // axes; ~200 variants trip this by design (reveal masks), which is why this is diffed.
             const clipX = el.scrollWidth - el.clientWidth > CLIP_TOLERANCE;
-            const clipY = el.scrollHeight - el.clientHeight > CLIP_TOLERANCE;
+            // A clipped line cuts at its clip margin, not at its box: the room its letters are
+            // given (src/templates/shared/revealMask.ts). Sideways the ellipsis cuts first.
+            const room = cs.overflowY === 'clip' ? parseFloat(cs.getPropertyValue('overflow-clip-margin')) || 0 : 0;
+            const clipY = el.scrollHeight - el.clientHeight - room > CLIP_TOLERANCE;
             const hidesX = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
             const hidesY = cs.overflowY === 'hidden' || cs.overflowY === 'clip';
             if ((clipX && hidesX) || (clipY && hidesY)) {
