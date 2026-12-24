@@ -7130,7 +7130,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         </PanelBoundary>
         {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
-        <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} onSave={hostedSlug && backendConfigured ? () => saveAsRun(show, asRunNames) : undefined} /></PanelBoundary>
+        <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} onSave={user && hostedSlug && backendConfigured ? () => saveAsRun(show, asRunNames) : undefined} /></PanelBoundary>
         </div>
       </section>
 

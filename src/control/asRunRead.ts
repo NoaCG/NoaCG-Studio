@@ -2,7 +2,7 @@
 // still holds, up to its newest as the read begins. The rows are read straight from the table, whose
 // read policy admits the owner and the team (migration 0066), so an operator link gets none.
 
-import { getSupabase } from '../backend/supabase';
+import { getSupabase, hasSession, NO_SESSION } from '../backend/supabase';
 import { AS_RUN_SKIPS } from './asRun';
 import type { ControlEventRow, SeqLogRow } from './hostedControl';
 
@@ -13,6 +13,8 @@ const PAGE = 1000;
 export async function readAsRunRows(showId: string): Promise<ControlEventRow[]> {
   const sb = await getSupabase();
   if (!sb) throw new Error('no backend client');
+  // Signed out, the read policy answers no rows, which would read as a show that sent nothing.
+  if (!(await hasSession(sb))) throw new Error(NO_SESSION);
   const newest = await sb.from('control_events').select('seq').eq('show_id', showId).not('seq', 'is', null).order('seq', { ascending: false }).limit(1);
   if (newest.error) throw new Error(newest.error.message);
   const head = (newest.data[0] as { seq: number } | undefined)?.seq;

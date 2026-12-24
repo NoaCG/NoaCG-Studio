@@ -286,6 +286,20 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
   return { sendsSeq: () => seq, sendsById: () => byId, numbered };
 }
 
+const OWNER = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', email: 'fixture@example.test', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
+
+/** Open every page signed in, as this browser's own account: what only an account may read is not
+ *  asked signed out (#2800). */
+async function signedIn(page: Page): Promise<void> {
+  const expires = Math.floor(Date.now() / 1000) + 36_000;
+  const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: OWNER.id, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
+  await page.addInitScript(({ user, token, expires }) => {
+    if (window.top !== window) return;
+    localStorage.setItem('spx-gfx-account', user.id);
+    localStorage.setItem('sb-status-auth-token', JSON.stringify({ access_token: token, refresh_token: 'test-refresh', expires_in: 36_000, expires_at: expires, token_type: 'bearer', user }));
+  }, { user: OWNER, token, expires });
+}
+
 /** An answer the test holds back until it calls `release`. */
 function held(): { until: Promise<void>; release: () => void } {
   let release!: () => void;
@@ -516,8 +530,10 @@ test('a data feed that goes quiet warns in the header, an operator edit does not
   const clock = () => page.evaluate(() => Date.now());
   let serverNow = 0;
   let reads = 0;
+  await signedIn(page);
   const { numbered } = await publishedPage(page, (rpc) => {
     if (rpc === 'control_cue_arms_for') return { status: 200, body: { arms: {}, rev: 0, epoch: null, at: serverNow } };
+    if (rpc === 'user') return { status: 200, body: OWNER };
     if (rpc !== 'control_shows') return null;
     reads += 1;
     return down ? { status: 503, body: { message: 'down' } } : { status: 200, body: [{ data_paused: false, data_received_at: receivedAt }] };
@@ -578,7 +594,8 @@ test('the list of what went to air is saved as a table, in the order the log num
   const log = [row(1, { t: 'update', data: { f0: '=Änna' }, snd: press }), row(2, { t: 'play', snd: press }), row(3, { t: 'cue', cue: 'gone', snd: press }), row(4, { t: 'stop' }), row(5, { t: 'cue', cue: null })];
   let down = true;
   const asked: string[] = [];
-  const { numbered } = await publishedPage(page, (rpc) => (rpc === 'control_events' && down ? { status: 400, body: { message: 'down' } } : null));
+  await signedIn(page);
+  const { numbered } = await publishedPage(page, (rpc) => (rpc === 'user' ? { status: 200, body: OWNER } : rpc === 'control_events' && down ? { status: 400, body: { message: 'down' } } : null));
   await page.route('**/rest/v1/control_events?**', (route) => {
     const url = new URL(route.request().url());
     asked.push(url.search);
