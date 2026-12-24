@@ -136,7 +136,7 @@ export default function MidiCueEditor({ show, cue, cueNo, takeBlocked, rehearsin
       <div className="pd-band-fields" data-testid="midi-fields">
         <label className="pd-field">
           <span>Output</span>
-          <span className="pd-osc-arg">
+          <span className="pd-midi-port">
             <select value={control.port} data-testid="midi-port" onChange={(e) => {
               const port = e.target.value;
               writeControl((c) => ({ ...c, port }));

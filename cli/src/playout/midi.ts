@@ -57,7 +57,12 @@ export class MidiProcess {
 
   private launch(): Promise<void> {
     if (this.ready) return this.ready;
-    const child = this.start();
+    let child: ChildProcess;
+    try {
+      child = this.start();
+    } catch (e) {
+      return Promise.reject(new MidiError(`MIDI is not available on this computer: ${e instanceof Error ? e.message : String(e)}`, 'refused'));
+    }
     this.child = child;
     const ready = new Promise<void>((resolve, reject) => {
       const failed = (why: string) => reject(new MidiError(`MIDI is not available on this computer: ${why}`, 'refused'));
