@@ -93,11 +93,16 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them.
 2. **Design and build.** Before you touch the CSS, settle whose graphic this is. A short brief
    leaves the show unsaid: pick the one it most plausibly belongs to (what programme, over what
-   pictures, for whom), do not ask, and name it in one line of your report. Take colour, typeface,
-   surface and scale from that show and from the graphic's job, as the show's own designer would.
-   The brief and a brand the user gave win over all of it. It shapes the look only: an invented
-   show's name never goes on air. A scaffold is a wireframe, and its grey panel, typeface and
-   accent are placeholders to replace; `noacg fonts` lists the faces.
+   pictures, for whom); do not ask. Take colour, typeface, surface and scale from that show and
+   from the graphic's job, as the show's own designer would. The brief and a brand the user gave
+   win over all of it. An invented show's name never goes on air.
+   Two looks come to mind by themselves and belong to no show: a dark plate with white sans and an
+   amber edge, and a cream card with a serif and a rust-red rule. Note three one-line directions
+   that are neither and differ in surface, type and colour, then build the one that serves this
+   graphic's job and this show best: television, not a web card. Keep a convention viewers rely on,
+   such as red for breaking news.
+   A scaffold is a wireframe, and its grey panel, typeface and accent are placeholders to replace;
+   `noacg fonts` lists the faces.
    Map the operator's actions to In, Hold and Out (see "Motion follows the show"). Edit the sources with your ordinary tools. Keep the contract
    (`references/contract.md`): the SPX definition with its DataFields, one element `id="fN"` per
    field, the `play/stop/update/next` globals, ES5, GSAP only, relative references; the structure
