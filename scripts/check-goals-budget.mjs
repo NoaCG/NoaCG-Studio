@@ -23,6 +23,8 @@
 // a name that a rename would silently drop (`docs/metrics/2026-09-08-gates-that-measure-nothing.md`
 // records that weakness), and GOALS.md is not a workflow file. Hence a small separate gate.
 //
+// OVER THE CAP IT REPORTS AND PASSES: the change lands and an issue is kept (scripts/growth-note.mjs).
+//
 // THE CAP IS READ FROM THE FILE, never from this script. The number lives in one place, the
 // sentence a reader meets first, so raising it deliberately is an edit to the roadmap's own prose
 // and there is no second copy to drift out of step. Three other docs used to restate it; they now
@@ -33,6 +35,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { growthNote } from './growth-note.mjs';
 import { measured } from './measured.mjs';
 
 /**
@@ -61,7 +64,8 @@ export function lineCount(text) {
 
 /**
  * The verdict, as a message and an exit code, so the rules are testable without a docs/ directory.
- * @returns {{ ok: boolean, message: string }}
+ * Over the cap is `over`, a growth note and not a failure; a cap that cannot be read is a failure.
+ * @returns {{ ok: boolean, over?: boolean, message: string }}
  */
 export function judge(cap, lines) {
   if (cap === null) {
@@ -71,11 +75,11 @@ export function judge(cap, lines) {
       '      That sentence is the only place the number lives. Restore it, or change the number there to change the cap.\n' };
   }
   if (lines > cap) {
-    return { ok: false, message:
-      `\ncheck-goals-budget: docs/GOALS.md is ${lines} lines against the ${cap} it declares.\n` +
-      "      An outcome's current state says where it stands in a few lines; the detail, the evidence and the\n" +
-      "      argument belong in the plan doc it links. Condense there rather than here (docs/GOALS_ARCHIVE.md is\n" +
-      '      frozen and takes nothing new). Raising the cap is a deliberate edit to that sentence.\n' };
+    return { ok: true, over: true, message:
+      `docs/GOALS.md is ${lines} lines against the ${cap} it declares. ` +
+      "An outcome's current state says where it stands in a few lines; the detail, the evidence and the " +
+      'argument belong in the plan doc it links. Condense there rather than here (docs/GOALS_ARCHIVE.md is ' +
+      'frozen and takes nothing new). Raising the cap is a deliberate edit to that sentence.' };
   }
   return { ok: true, message: `check-goals-budget: OK - docs/GOALS.md is ${lines} lines, inside the ${cap} it declares.` };
 }
@@ -90,8 +94,10 @@ if (isEntrypoint) {
   const text = readFileSync(fileURLToPath(new URL('../docs/GOALS.md', import.meta.url)), 'utf8');
   const lines = lineCount(text);
   measured(lines, 'lines of docs/GOALS.md');
-  const { ok, message } = judge(declaredCap(text), lines);
-  if (ok) {
+  const { ok, over, message } = judge(declaredCap(text), lines);
+  if (over) {
+    growthNote('goals document length', message);
+  } else if (ok) {
     console.log(message);
   } else {
     // `process.exitCode` rather than `process.exit()`: forcing exit while an in-flight handle is

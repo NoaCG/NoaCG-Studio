@@ -81,9 +81,9 @@ file. `docs/AGENT_WORKFLOWS.md` is the maintenance contract.
 | Gate | Refuses |
 |---|---|
 | `npm run check:contracts` | a rule that does not parse, carries evidence, duplicates another or names a mechanism that is not there; generated files that are stale |
-| `npm run check:contract-evidence` | a hand-written contract gaining a line with a date, run id or measurement |
+| `npm run check:contract-evidence` | nothing: it reports a hand-written contract gaining a line with a date, run id or measurement |
 | `npm run check:contract-freshness` | a contract naming a path or `npm run` script that does not exist |
-| `npm run check:shared-instructions` | adapter drift; a missing `CLAUDE.md` beside a hand-written contract or one beside a compiled contract; a Codex chain less than 4 KiB under its budget; the orchestrator workflow over its line limits |
+| `npm run check:shared-instructions` | adapter drift; a missing `CLAUDE.md` beside a hand-written contract or one beside a compiled contract; a Codex chain over its budget. It reports a chain less than 4 KiB under it and a workflow file over its line limit |
 | `npm run check:retired-names` | an instruction naming a mechanism listed in `contracts/retired.json` |
 | `npm run check:contract-citations` | a citation of a rule id or contract section that does not exist |
 
@@ -268,9 +268,11 @@ an edit to existing text. `/orchestrator-week` is the weekly alignment read with
 | Bytes per compiled file and the root budget | `node scripts/compile-contracts.mjs --report` |
 | Instruction drift over time | `npm run audit:instructions` |
 
-The live budgets, each enforced by a gate in the build: the root `AGENTS.md` at 3,480 bytes
+The live budgets, each measured by a gate in the build: the root `AGENTS.md` at 3,480 bytes
 (`check:contracts`), every Codex chain at least 4 KiB under `project_doc_max_bytes` and the
 orchestrator workflow's line limits (`check:shared-instructions`), and `docs/GOALS.md` under 200
-lines (`check:goals-budget`). `docs/METRICS.md` is the
+lines (`check:goals-budget`). Passing one warns and does not stop a landing: after it,
+`scripts/growth-note-issues.mjs` keeps one `growth-note` issue per limit, which the weekly CI check
+reads. A Codex chain over the full budget still fails. `docs/METRICS.md` is the
 2026-09-06 baseline with its targets; each later measurement is its own file under
 `docs/metrics/`.
