@@ -215,6 +215,12 @@ exists for:
     wire format is the contract between them. Each page keeps its own few lines of the
     DECISION (which verb stamps what, before or after the event), since where a page holds its
     field values differs; the pure arithmetic is shared.
+  - **Interval and Full time hold the wire's clock too (#4114).** They stop the clock in the
+    graphic, so the wire banks the time at that press as it does for Stop. Which events do this is
+    read off the graphic's own machine and code (`matchClockWire.ts` `holdingEvents`), so boards
+    saved earlier are covered and a graphic whose clock runs through its interval is not touched.
+    The graphic's own Stop goes with it, because a board saved before #3196 drops a second Interval
+    pressed without a Resume and would otherwise run on beside a wire that holds it.
   - Pinned by `e2e/production-controls.spec.ts` — a real exported package whose renderer is
     reloaded mid-match, asserted against REAL ELAPSED TIME, plus the controller's wire order.
 

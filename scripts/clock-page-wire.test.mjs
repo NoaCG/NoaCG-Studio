@@ -18,6 +18,8 @@ const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, cl
 const IMPORTED = { start: 'clock_start', stop: 'clock_pause', reset: 'clock_reset' };
 const CLOCKS = {
   native: { field: 'f5', countsDown: false, seed: '0:00', resetTo: '0:00' },
+  // A scorebug whose Interval and Full time stop the clock too (#4114).
+  nativeHolds: { field: 'f5', countsDown: false, seed: '0:00', resetTo: '0:00', holds: ['final', 'interval'] },
   nativeDown: { field: 'f5', countsDown: true, seed: '45:00', resetTo: '45:00' },
   importedUp: { field: 'f2', countsDown: false, seed: '0:00', resetTo: '0:00', events: IMPORTED, startsOnTake: false },
   duration: { field: 'f2', countsDown: true, seed: '0:30', resetTo: '0:30', events: IMPORTED, startsOnTake: true },
@@ -31,7 +33,7 @@ const HELD = [
 ];
 const ROWS = [
   { t: 'play' }, { t: 'stop' }, { t: 'next' },
-  ...['clockStart', 'clockStop', 'clockReset', 'clock_start', 'clock_pause', 'clock_reset', 'goal'].map((event) => ({ t: 'event', event })),
+  ...['clockStart', 'clockStop', 'clockReset', 'clock_start', 'clock_pause', 'clock_reset', 'goal', 'interval', 'final'].map((event) => ({ t: 'event', event })),
 ];
 const INCOMING = ['0:30', '0:25', '0:18', '1:10', '0:30@1800000005000', '0:20@/0:30/0:20'];
 
@@ -80,6 +82,20 @@ test('the exported pages read every row as the same clock move as the wire', () 
   }
   // The table reaches the moves, not only the nulls: every clock kind moves somewhere.
   assert.ok(moved > 100, `only ${moved} rows moved a clock`);
+});
+
+test('Interval and Full time hold a running clock that they stop, and move no other (#4114)', () => {
+  const running = `0:00@${T - 60_000}/0:00/0:00`;
+  const step = (clock, event, held) => {
+    const want = clockRowEffect({ msg: { t: 'event', event } }, clock, held, T);
+    assert.deepEqual(page.clockRowStep(clock, { t: 'event', event }, held, T), want);
+    return want;
+  };
+  for (const event of ['interval', 'final']) {
+    assert.deepEqual(step(CLOCKS.nativeHolds, event, running), { value: '1:00@/0:00/0:00', when: 'after', stop: 'clockStop' });
+    assert.equal(step(CLOCKS.nativeHolds, event, '1:00@/0:00/0:00'), null, 'already held');
+    assert.equal(step(CLOCKS.native, event, running), null, 'a graphic whose clock runs through it');
+  }
 });
 
 test('the exported pages read a duration never taken as the wire does (#2117)', () => {

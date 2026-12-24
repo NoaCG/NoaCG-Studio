@@ -1821,7 +1821,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    * it once and must still see a pool the operator has changed since.
    */
   const clockSpecs = useMemo(
-    () => clockSpecsFrom((show?.graphics ?? []).map((g) => ({ key: g.name, html: templateForSavedGraphic(g, library).html }))),
+    () => clockSpecsFrom((show?.graphics ?? []).map((g) => {
+      const { html, js } = templateForSavedGraphic(g, library);
+      return { key: g.name, html, js };
+    })),
     [show, library],
   );
   const clockSpecsRef = useRef(clockSpecs);
