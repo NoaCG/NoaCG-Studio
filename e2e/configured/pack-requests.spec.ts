@@ -8,7 +8,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { mintAccount, signInOnHome, haveServiceKey, serviceRoleKey, SUPABASE_URL } from './_helpers';
+import { mintAccount, signInOnHome, haveServiceKey, ownBackendUrl, serviceRoleKey, SUPABASE_URL } from './_helpers';
 
 const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 const canRun = Boolean(haveServiceKey && SUPABASE_URL);
@@ -73,7 +73,7 @@ test.describe('request graphics (configured)', () => {
   });
 
   test('a user asks, takes it back, asks again, and the admin answers with a pack', async ({ page, browser }) => {
-    const user = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
+    const user = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false } });
     await user.auth.signInWithPassword({ email: USER_EMAIL, password: PASSWORD });
     const ask = { p_show: 'A show', p_kinds: ['quiz'], p_content: 'Names', p_look: 'Blue' };
 

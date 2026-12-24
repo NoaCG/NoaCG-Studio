@@ -122,6 +122,10 @@ begin
   if v_uid is null then
     raise exception 'Sign in to request graphics.';
   end if;
+  -- A suspended account, or one that may not publish, admin or not.
+  if public.feature_denied('community.publish') then
+    raise exception 'Requests are closed right now.';
+  end if;
   if char_length(v_show) not between 1 and 400 or char_length(v_content) not between 1 and 800
      or char_length(v_look) not between 1 and 400 then
     raise exception 'Answer all four questions, each in a few sentences.';
