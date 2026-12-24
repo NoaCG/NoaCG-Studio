@@ -1359,10 +1359,23 @@ test('a press overtaken by a snap in the same moment does not land after it, or 
     const ticker = await boot('tk07');
     ticker.win.play();
     await settle();
+    const first = at(ticker.win).main;
     const items = counted(ticker.win, 'tickerShowNext');
     ticker.win.noacgDispatch('skip');
     ticker.win.noacgSnap(at(ticker.win));
     await settle();
+    const skipped = items.times;
+    // Back halfway through a change: the change is finished, and the next one is a single change.
+    ticker.win.noacgSnap({ main: first });
+    items.times = 0;
+    ticker.win.noacgDispatch('skip');
+    await new Promise((r) => setTimeout(r, 120));
+    const halfway = items.times;
+    ticker.win.noacgSnap({ main: first });
+    const finished = items.times;
+    ticker.win.noacgDispatch('skip');
+    await settle();
+    const change = { halfway, finished, next: items.times };
 
     // A press in a group of its own, whose state the snap leaves alone, still counts.
     const clock = await boot('gt01');
@@ -1372,12 +1385,29 @@ test('a press overtaken by a snap in the same moment does not land after it, or 
     clock.win.noacgDispatch('addMinute');
     clock.win.noacgSnap(at(clock.win));
     await settle();
-    return { back, items: items.times, minutes: minutes.times };
+
+    // An exit the author drew as a styled arrow still stops the clock when it is skipped.
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { parseAnimData, spliceAnimData } = await __noacgImport('/src/blocks/animData.ts');
+    const drawn = variantById('gt01').create({});
+    const data = parseAnimData(drawn.js);
+    const main = data.machine.groups[0];
+    main.transitions.push({ from: main.defaultPath[0], to: main.defaultPath[main.defaultPath.length - 1], trigger: 'operator', event: 'clear', style: 'fade' });
+    const exit = await mount({ ...drawn, js: spliceAnimData(drawn.js, data) });
+    exit.win.play();
+    await settle();
+    const stops = counted(exit.win, 'stopClock');
+    exit.win.noacgDispatch('clear');
+    exit.win.noacgSnap(at(exit.win));
+    await settle();
+    return { back, items: skipped, change, minutes: minutes.times, stops: stops.times };
   })()`) as Record<string, unknown>;
 
   expect(run.back, 'Back shows the result without the celebration').toEqual({ same: true, result: true, celebrating: false });
   expect(run.items, 'a skipped Skip moves the ticker one item').toBe(1);
+  expect(run.change, 'Back halfway finishes the change, and the next Skip makes one').toEqual({ halfway: 0, finished: 1, next: 2 });
   expect(run.minutes, 'the added minute is kept').toBe(1);
+  expect(run.stops, 'a skipped styled exit stops the clock').toBe(1);
 });
 
 test('a board with no data, and an image field with no file, degrade quietly', async ({ page }) => {

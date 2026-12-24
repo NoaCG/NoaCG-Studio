@@ -655,8 +655,10 @@ function svgLinesInside(rule, el) {
     var box = level;
     // On the panel's own slope both are read in the line's frame: the screen box of a long value on
     // a tilted panel is mostly slope, and the panel lost the very line that had to grow it.
-    if (svgTilted(nodes[i]) && svgSameSlope(el, nodes[i])) {
-      r = svgTurnedLocal(nodes[i], nodes[i]) || r;
+    // A line with no box of its own (cleared) has none to read there.
+    var own = svgTilted(nodes[i]) && svgSameSlope(el, nodes[i]) ? svgTurnedLocal(nodes[i], nodes[i]) : null;
+    if (own) {
+      r = own;
       box = svgLocalBox(el, nodes[i]);
     }
     // ON the panel's rows the way the fit's sitting-on test reads it (svgSitsOnOf): at least half
