@@ -249,10 +249,11 @@ try {
   assert.equal(await window.evaluate(() => document.activeElement.id), 'message');
 
   // How strong it should look goes to the agent with the message, and stays with the project.
+  // A small screen shows the look and motion as an icon, so its name is read.
   await window.click('#style');
   await window.click('#styles label:has-text("Bold")');
   await window.click('#styles label:has-text("Alive")');
-  await until(() => window.innerText('#style'), 'Bold · Alive');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
   await see('1b style');
   await window.keyboard.press('Escape');
 
@@ -347,7 +348,7 @@ try {
   await open();
   await window.click('#list button:has-text("Evening news")');
   await window.waitForSelector('text=Not allowed');
-  await until(() => window.innerText('#style'), 'Bold · Alive');
+  await until(() => window.getAttribute('#style', 'aria-label'), 'Look and motion: Bold · Alive');
   for (let left = 5; left; left -= 1) {
     await until(() => window.isEnabled('#redo'), true);
     const { redo } = await view();
