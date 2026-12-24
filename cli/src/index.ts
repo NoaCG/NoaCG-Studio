@@ -120,6 +120,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
   docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|design-notes]
+  docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.

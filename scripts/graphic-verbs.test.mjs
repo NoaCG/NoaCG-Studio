@@ -768,24 +768,135 @@ test('two Takes on one layer answered out of order: the later press stands', asy
   assert.deepEqual(r.liveCue(), { Strap: 'c2' });
 });
 
-test('a Take of a graphic the outputs do not have yet says so on the page, once; one they have says nothing (live-production-reliability P2, AC-4)', async () => {
-  const r = rig();
-  r.sender.offOutputs = (graphic) => (graphic === 'Score' ? 'It is being added to the outputs now.' : null);
+test('a Take of a graphic the outputs do not have yet is not sent, marks nothing and says so (#4120)', async () => {
+  const r = rig({ fast: true });
+  const reads = [];
+  r.sender.offOutputs = (graphic) => {
+    if (graphic !== 'Score') return null;
+    reads.push(held());
+    return reads.at(-1).promise;
+  };
   const taking = r.verbs.take(graphicCue('j1', 'Score'));
   await settle();
-  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal(r.sends.length, 0, 'nothing leaves before the outputs are asked about');
+  reads[0].resolve('It is being added now.');
   await taking;
-  assert.deepEqual(r.notes, ['J1 is not on the outputs yet. It is being added to the outputs now.']);
-  const other = r.verbs.take(graphicCue('s1', 'Strap'));
+  assert.equal(r.sends.length, 0);
+  assert.deepEqual(r.liveCue(), {}, 'it never reads as on air');
+  assert.equal(r.log.filter(([k]) => k === 'clearMisses' || k === 'noteStep' || k === 'aired').length, 0);
+  assert.deepEqual(r.notes, ['J1 was not taken: it is not on the outputs yet. It is being added now.']);
+
+  // The page was behind: the server says the outputs have it, so the press goes.
+  const again = r.verbs.take(graphicCue('j1', 'Score'));
   await settle();
-  r.sends.at(-1).answer.resolve({ ...noneLeft });
-  await other;
+  reads[1].resolve(null);
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await again;
+  assert.deepEqual(r.liveCue(), { Score: 'j1' });
+
+  // A graphic they have never waits.
+  void r.verbs.take(graphicCue('s1', 'Strap'));
+  await settle();
+  assert.equal(r.sends.length, 2);
   assert.equal(r.notes.length, 1);
-  // Unpublished, PROGRAM is the only air: nothing to say.
+
+  // Unpublished, PROGRAM is the only air: nothing is asked.
   const local = rig({ published: null });
-  local.sender.offOutputs = () => 'Publish changes to play it.';
+  local.sender.offOutputs = () => Promise.resolve('Publish changes to play it.');
   await local.verbs.take(graphicCue('j1', 'Score'));
   assert.deepEqual(local.notes, []);
+  assert.deepEqual(local.liveCue(), { Score: 'j1' });
+});
+
+test('an Out pressed while a Take asks what the outputs have stands: the Take does not follow it', async () => {
+  const r = rig({ liveCue: { Score: 'old' } });
+  const read = held();
+  r.sender.offOutputs = () => read.promise;
+  const taking = r.verbs.take(graphicCue('j1', 'Score'));
+  await settle();
+  void r.verbs.outGraphic('Score');
+  await settle();
+  read.resolve(null);
+  await taking;
+  assert.deepEqual(r.sends.map((s) => s.batches.flat().map((i) => i.msg.t).join('+')), ['stop+cue']);
+});
+
+test('a Take that asked what the outputs have never follows a later one of its graphic or its layer', async () => {
+  for (const later of ['Score', 'Strap']) {
+    const r = rig();
+    r.page.layerPeers = (graphic) => ['Score', 'Strap'].filter((g) => g !== graphic);
+    const read = held();
+    let asked = 0;
+    r.sender.offOutputs = (graphic) => (graphic === 'Score' && (asked += 1) === 1 ? read.promise : null);
+    const first = r.verbs.take(graphicCue('j1', 'Score'));
+    await settle();
+    void r.verbs.take(graphicCue('j2', later));
+    await settle();
+    read.resolve(null);
+    await first;
+    assert.deepEqual(r.sends.map((s) => s.batches.flat().filter((i) => i.msg.t === 'cue' && i.msg.cue).map((i) => i.msg.cue).join()), ['j2'], later);
+    assert.deepEqual(r.notes, []);
+  }
+});
+
+test('a later Take the outputs could not play does not cancel the one still asking', async () => {
+  for (const order of [['Strap', 'Score'], ['Score', 'Strap']]) {
+    const r = rig();
+    r.page.layerPeers = (graphic) => ['Score', 'Strap'].filter((g) => g !== graphic);
+    const reads = { Score: held(), Strap: held() };
+    r.sender.offOutputs = (graphic) => reads[graphic].promise;
+    void r.verbs.take(graphicCue('j1', 'Score'));
+    await settle();
+    void r.verbs.take(graphicCue('j2', 'Strap'));
+    await settle();
+    for (const g of order) {
+      reads[g].resolve(g === 'Score' ? null : 'It is being added now.');
+      await settle();
+    }
+    await settle();
+    assert.deepEqual(r.sends.map((s) => s.batches.flat().filter((i) => i.msg.t === 'cue' && i.msg.cue).map((i) => i.msg.cue).join()), ['j1'], order.join());
+  }
+});
+
+test('a later Take refused by its own checks does not cancel the one still asking', async () => {
+  const r = rig({ selections: { j2: { status: 'refused', reason: 'no such entry' } } });
+  r.page.layerPeers = (graphic) => ['Score', 'Strap'].filter((g) => g !== graphic);
+  const read = held();
+  r.sender.offOutputs = (graphic) => (graphic === 'Score' ? read.promise : null);
+  void r.verbs.take(graphicCue('j1', 'Score'));
+  await settle();
+  await r.verbs.take(graphicCue('j2', 'Strap'));
+  read.resolve(null);
+  await settle();
+  assert.deepEqual(r.sends.map((s) => s.batches.flat().filter((i) => i.msg.t === 'cue' && i.msg.cue).map((i) => i.msg.cue).join()), ['j1']);
+});
+
+test('a Take pressed to follow an Out carries its own press: All out, or a later Take on its layer, stands over it', async () => {
+  let generation = 1;
+  for (const [between, sent] of [
+    [() => {}, ['j1:1']],
+    // The real sender refuses what was made before an All out (`madeIn`).
+    [() => (generation = 2), ['j1:1']],
+    [(r) => void r.verbs.take(graphicCue('j2', 'Strap')), ['j2:1']],
+  ]) {
+    generation = 1;
+    const r = rig({ ioWith: { stopGeneration: () => generation } });
+    r.page.layerPeers = (graphic) => ['Score', 'Strap'].filter((g) => g !== graphic);
+    const out = held();
+    void r.verbs.takeGraphic(graphicCue('j1', 'Score'), 'Auto Next cue', false, out.promise);
+    await settle();
+    assert.deepEqual(r.sends, [], 'nothing before the Out has landed');
+    between(r);
+    await settle();
+    out.resolve(true);
+    await settle();
+    assert.deepEqual(r.sends.map((s) => `${s.batches.flat().find((i) => i.msg.t === 'cue' && i.msg.cue).msg.cue}:${s.madeIn}`), sent);
+  }
+  const failed = rig();
+  const taken = await failed.verbs.takeGraphic(graphicCue('j1', 'Score'), 'Auto Next cue', false, Promise.resolve(false));
+  assert.deepEqual([taken.ok, taken.replaced], [false, true], 'the failed Out has already said why');
+  assert.deepEqual(failed.sends, []);
 });
 
 test('a failed Take marks nothing, forgets no misses, notes no step and says why once', async () => {
@@ -4630,6 +4741,129 @@ test('a Re-take of older text on another page is not a correction: Update puts t
   assert.deepEqual(r.notes, []);
 });
 
+test('a live button\'s figure from another page is kept, back to an earlier one too; what its event only read is not (#4168)', async () => {
+  const goal = correctedRig();
+  goal.page.eventMoves = (graphic, event) => (graphic === 'Strap' && event === 'goalA' ? ['f1'] : []);
+  const air = (values) => goal.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { ...parts.air.aired.Strap, ...values } } } }));
+  // Another page scores, takes the goal back, and both of its saves arrive here.
+  goal.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '1' } } }]);
+  goal.cue.values = { f0: 'Older', f1: '1' };
+  goal.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '0' } } }]);
+  goal.cue.values = { f0: 'Older', f1: '0' };
+  // Scored again, with a field its event only reads: that page's older copy of this cue's text.
+  goal.draft.c1 = { f0: 'Mine' };
+  let updating = goal.update();
+  await settle();
+  goal.sends[0].answer.resolve({ ...noneLeft });
+  await updating;
+  goal.cue.values = { f0: 'Mine', f1: '0' };
+  air({ f0: 'Mine' });
+  goal.hear([{ graphic: 'Strap', msg: { t: 'event', event: 'goalA', payload: { f1: '1', f0: 'Older' } } }]);
+  air({ f0: 'Older', f1: '1' });
+  updating = goal.update();
+  await settle();
+  assert.deepEqual(figuresSent(goal)[1], { f0: 'Mine', f1: '1' });
+  goal.sends[1].answer.resolve({ ...noneLeft });
+  await updating;
+});
+
+test('a Reset on another page is kept over an earlier figure; a vote\'s own figure, an unknown event and a field typed here are not (#4168)', async () => {
+  const pressed = async ({ typed, event = 'reset', votes = [] } = {}) => {
+    const r = correctedRig({ aired: { Strap: { f0: 'Older', f1: '0' } }, voteFigures: { Strap: votes } });
+    r.page.eventMoves = (_graphic, name) => (name === 'reset' ? ['f1'] : []);
+    r.cue.values = { f0: 'Older', f1: '0' };
+    r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '3' } } }]);
+    r.cue.values = { f0: 'Older', f1: '3' };
+    if (typed) {
+      r.page.savedValues = () => r.cue.values;
+      r.draft.c1 = { f1: typed };
+      r.session.apply((parts) => ({ ...parts, draft: { cueId: 'c1', label: 'C1', note: '', values: { f0: 'Older', f1: typed } } }));
+    }
+    r.verbs.heard([{ graphic: 'Strap', msg: { t: 'event', event, payload: { f1: '0' } } }]);
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { f0: 'Older', f1: '0' } } } }));
+    const updating = r.update();
+    await settle();
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await updating;
+    return figuresSent(r)[0].f1;
+  };
+  assert.equal(await pressed(), '0');
+  assert.equal(await pressed({ votes: ['f1'] }), '3');
+  assert.equal(await pressed({ event: 'elsewhere' }), '3');
+  assert.equal(await pressed({ typed: '7' }), '7');
+});
+
+test('two goals for one team: the merge keeps the later one, and no other field of the cue answers from air (#4187)', async () => {
+  const { answerFromAir, mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+  const scored = ({ bound = {}, votes = [] } = {}) => {
+    const r = correctedRig({ aired: { Strap: { f0: 'Guest', f1: '6' } }, voteFigures: { Strap: votes }, bound });
+    r.page.eventMoves = (_graphic, name) => (name === 'goal' ? ['f1'] : []);
+    r.cue.values = { f0: 'Guest', f1: '6' };
+    const air = (values) => r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { ...parts.air.aired.Strap, ...values } } } }));
+    for (const f1 of ['7', '8']) {
+      r.verbs.heard([{ graphic: 'Strap', msg: { t: 'event', event: 'goal', payload: { f1 } } }]);
+      air({ f1 });
+    }
+    return { r, air };
+  };
+  const rundown = (values) => ({ id: 'show', name: 'Show', graphics: [], cues: [{ id: 'c1', sourceId: 'g1', label: 'C1', values }] });
+  const base = rundown({ f0: 'Guest', f1: '6' });
+  const merged = (r, ours, theirs) => {
+    const stop = answerFromAir('show', r.verbs.airedFirst);
+    try {
+      const { doc, lost } = mergeTeamShow(base, rundown(ours), rundown(theirs), '2026-12-24T00:00:00.000Z');
+      return [doc.cues[0].values, lost.length];
+    } finally {
+      stop();
+    }
+  };
+  const { r, air } = scored();
+  const [seven, eight] = [{ f0: 'Guest', f1: '7' }, { f0: 'Guest', f1: '8' }];
+  assert.deepEqual(merged(r, eight, seven), [eight, 0]);
+  assert.deepEqual(merged(r, seven, eight), [eight, 0]);
+  // A vote's figures and the live tree's are not the cue's to settle: theirs stands, and is named.
+  assert.deepEqual(merged(scored({ votes: ['f1'] }).r, eight, seven), [seven, 1]);
+  assert.deepEqual(merged(scored({ bound: { Strap: { f1: 'match.home' } } }).r, eight, seven), [seven, 1]);
+  // Two guests aired by Updates: one person's whole text stands, never a name over another's title.
+  for (const f0 of ['Ann', 'Bob']) {
+    r.verbs.heard([{ graphic: 'Strap', msg: { t: 'update', data: { f0, f1: '8' } } }]);
+    air({ f0 });
+  }
+  assert.deepEqual(merged(r, { f0: 'Bob', f1: '6' }, { f0: 'Ann', f1: '9' }), [{ f0: 'Ann', f1: '9' }, 1]);
+});
+
+test('this page\'s own ± press and Goal count beside the other page\'s, in either order (#4187)', async () => {
+  const base = { f0: 'Guest', f1: '6' };
+  for (const own of ['bump', 'goal']) for (const first of ['own', 'other']) {
+    const r = correctedRig({ aired: { Strap: { ...base } } });
+    r.page.eventMoves = (_graphic, name) => (name === 'goal' ? ['f1'] : []);
+    r.cue.values = { ...base };
+    const air = (f1) => r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { ...base, f1 } } } }));
+    const mine = async (f1) => {
+      const pressing = own === 'bump'
+        ? r.verbs.bump(sel({ editingCue: r.cue, selectedGraphic: 'Strap', editingIsLive: true }), 'f1', 1)
+        : r.verbs.event(sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue: r.cue }), { event: 'goal', adjust: { f1: 1 } });
+      await settle();
+      air(f1);
+      r.sends[0].answer.resolve({ ...noneLeft });
+      await pressing;
+    };
+    const other = (f1) => {
+      r.verbs.heard([{ graphic: 'Strap', msg: { t: 'update', data: { f1 } } }]);
+      air(f1);
+    };
+    if (first === 'own') {
+      await mine('7');
+      other('8');
+    } else {
+      other('7');
+      await mine('8');
+    }
+    assert.equal(r.verbs.airedFirst('c1', 'f1', '6', '8', '7'), 'ours', `${own}, ${first} first`);
+    assert.equal(r.verbs.airedFirst('c1', 'f1', '6', '7', '8'), 'theirs', `${own}, ${first} first`);
+  }
+});
+
 test('typing goes through the draft: a refused Update keeps its claim on what was typed, over a correction heard since (#3990)', async () => {
   const r = correctedRig();
   r.page.savedValues = () => ({ f0: 'Older', f1: 'Host' });
@@ -5059,4 +5293,21 @@ test("a board moved or taken on another screen stops or restarts a vote's counts
   assert.equal(r.sends.length, 1);
   r.sends[0].answer.resolve({ ...noneLeft });
   assert.equal(await going, true);
+});
+
+test('unpublished, a card taken again after it cleared itself, or after an Out, stands until PROGRAM says otherwise (#4163)', async () => {
+  const { monitorSaid, outputsPresent } = await import('../src/control/selfClear.ts');
+  const r = rig({ published: null });
+  const specs = new Map([['Strap', { group: 'main', off: 'off' }]]);
+  const says = (main) => r.session.apply((parts) => ({ ...parts, air: monitorSaid(parts.air, 'Strap', { groups: { main } }, specs) }));
+  r.session.apply((parts) => ({ ...parts, air: outputsPresent(parts.air, []) }));
+  await r.verbs.take(graphicCue('c1', 'Strap'));
+  says('enter');
+  says('off');
+  assert.deepEqual(r.liveCue(), {});
+  await r.verbs.take(graphicCue('c1', 'Strap'));
+  assert.deepEqual(r.liveCue(), { Strap: 'c1' });
+  says('enter');
+  says('off');
+  assert.deepEqual(r.liveCue(), {});
 });

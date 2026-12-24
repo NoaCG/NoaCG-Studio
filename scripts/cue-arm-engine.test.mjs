@@ -370,6 +370,48 @@ test('an Out whose layer no longer holds the cue sends nothing and says so', asy
   assert.deepEqual(r.logs, ['A: Auto Out: nothing to send']);
 });
 
+test('a timed end hands a cue the outputs may not have to a press\'s own Take, and its Out never waits for it (#4120)', async () => {
+  for (const [taken, took, notes] of [
+    [{ ok: false, note: 'b was not taken.' }, [], ['b was not taken.']],
+    [{ ok: true, note: '' }, ['b'], []],
+  ]) {
+    const r = rig({ published: true, cues: [timed('a', 2, 'out-next'), manual('b')] });
+    let answer;
+    const pressed = [];
+    r.page.offOutputs = (graphic) => graphic === 'B';
+    r.page.press = (cue) => {
+      pressed.push(cue.id);
+      return new Promise((resolve) => (answer = resolve));
+    };
+    await r.engine.fire('A', { cue: 'a', then: 'out-next', takenAt: 0, next: 'b', phase: 'counting' });
+    assert.deepEqual(r.sent.map((s) => s.batches.flat().map((i) => `${i.graphic}:${i.msg.t}`)), [['A:stop', 'A:cue']], 'the Out has gone, alone');
+    assert.deepEqual(pressed, ['b']);
+    answer(taken);
+    await settle();
+    assert.deepEqual(r.took, took);
+    assert.deepEqual(r.notes, notes);
+    r.engine.stop();
+  }
+});
+
+test('a timed end presses the next cue as it fires, to go only behind an Out that landed (#4120)', async () => {
+  for (const ok of [true, false]) {
+    const r = rig({ published: true, cues: [timed('a', 2, 'out-next'), manual('b')] });
+    let answer;
+    let after;
+    r.page.offOutputs = () => true;
+    r.page.press = async (_cue, _label, wait) => ((after = wait), { ok: false, note: '', replaced: true });
+    r.page.send = () => new Promise((resolve) => (answer = resolve));
+    const done = r.engine.fire('A', { cue: 'a', then: 'out-next', takenAt: 0, next: 'b', phase: 'counting' });
+    assert.ok(after, 'pressed while the Out is still out');
+    answer(ok ? { ok, skipped: [], superseded: [], pressedAgain: [] } : { ok, note: 'Not sent: offline.' });
+    assert.equal(await after, ok);
+    await done;
+    assert.deepEqual(r.notes, ok ? [] : ['Not sent: offline.']);
+    r.engine.stop();
+  }
+});
+
 test('a next cue that is gone takes nothing, and a send left alone is not written over', async () => {
   const gone = rig({ cues: [timed('a', 2, 'next'), manual('b')] });
   gone.engine.onMarker(take('a'));
@@ -531,6 +573,17 @@ test('a next cue whose connected field would air the graphic\'s sample is not ta
   assert.equal(r.engine.unready({ next: 'b' }), true);
   assert.equal(r.engine.unready({ next: 'a' }), false, 'a next cue with nothing missing');
   assert.equal(r.engine.unready({}), false, 'an Out alone needs no values');
+  r.engine.stop();
+});
+
+test('a next cue with missing data is not pressed either, though the outputs may not have its graphic (#4119, #4120)', async () => {
+  const r = rig({ published: true, cues: [timed('a', 2, 'out-next'), manual('b')] });
+  r.page.offOutputs = () => true;
+  r.page.press = async () => assert.fail('pressed');
+  r.page.notReady = () => 'Not ready: “Headline” has nothing from headlines.csv yet.';
+  await r.engine.fire('A', { cue: 'a', then: 'out-next', takenAt: 0, next: 'b', phase: 'counting' });
+  assert.deepEqual(r.sent.map((s) => s.batches.flat().map((i) => `${i.graphic}:${i.msg.t}`)), [['A:stop', 'A:cue']], 'the Out goes alone');
+  assert.deepEqual(r.notes, ['b: Not ready: “Headline” has nothing from headlines.csv yet.']);
   r.engine.stop();
 });
 
