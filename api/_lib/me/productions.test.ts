@@ -52,6 +52,7 @@ const news: ProductionDetailRow = {
     { id: 'c2', sourceId: 'g2', label: 'Board', values: { f1: '2' }, selection: { v: 1 } },
     { id: 'c3', sourceId: 'item', source: 'playout', label: 'Intro clip', values: {} },
     { id: 'c4', sourceId: '', source: 'control', label: 'Lights', values: {}, control: { v: 1, kind: 'http', method: 'POST', url: `http://desk.local/?token=${SECRET}` } },
+    { id: 'c5', sourceId: '', source: 'control', label: 'Opening', values: {}, control: { v: 1, kind: 'wanted', file: 'clip', name: 'The opening' } },
   ],
 };
 
@@ -175,6 +176,7 @@ test('one production answers its graphics, its rundown in order and what is on a
     { id: 'c2', label: 'Board', kind: 'graphic', graphic: 'Score', values: { f1: '2' }, followsData: true },
     { id: 'c3', label: 'Intro clip', kind: 'server item' },
     { id: 'c4', label: 'Lights', kind: 'device cue' },
+    { id: 'c5', label: 'Opening', kind: 'clip with no file yet' },
   ]);
   assert.deepEqual(body.production.onAir, [{ graphic: 'Name', cue: { id: 'c1', label: 'Anna' }, showing: { f0: 'Anna Andersson' }, reportedAt: AT }]);
   assert.match(body.production.onAirNote, /NoaCG Bridge/);
