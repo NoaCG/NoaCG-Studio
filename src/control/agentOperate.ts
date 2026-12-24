@@ -16,6 +16,7 @@ import type { GraphicVerbs } from './graphicVerbs';
 import type { LiveCueMap } from './liveCue';
 import type { PanelCapability, PanelGraphic, PanelOffer } from './panelActions';
 import { cueKind, isGraphicCue } from '../model/controlCue.ts';
+import { playsOut, readAuto } from '../model/cueEnd.ts';
 import type { JsonValue } from '../model/productionData';
 import { canonicalJson } from '../model/ografTyped.ts';
 import { contentHash } from '../model/contentHash.ts';
@@ -83,13 +84,14 @@ export function agentState(page: AgentPage): AgentState {
     cues: page.cues.map((cue) => {
       if (!isGraphicCue(cue)) return { id: cue.id, label: cue.label, kind: KIND_WORDS[cueKind(cue)] };
       const graphic = page.graphicOf(cue);
+      const ends = readAuto(cue);
       return {
         id: cue.id,
         label: cue.label,
         ...(graphic ? { graphic } : {}),
         ...(graphic && page.liveCue[graphic] === cue.id ? { on: true as const } : {}),
         rev: cueRevision(cue),
-        ...(cue.auto ? { timed: true as const } : {}),
+        ...(ends && playsOut(ends.then) ? { timed: true as const } : {}),
       };
     }),
     onAir: Object.entries(page.liveCue).flatMap(([graphic, cue]) => (cue ? [{ graphic, cue }] : [])),

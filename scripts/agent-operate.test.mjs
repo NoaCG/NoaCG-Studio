@@ -14,7 +14,7 @@ const { createAgentSession, LATE_MS, LOOK_MS } = await import('../src/control/ag
 // ── The judgement ───────────────────────────────────────────────────────────────────────────────
 
 const anna = { id: 'c1', sourceId: 'g1', label: 'Anna', values: { f0: 'Anna' } };
-const ben = { id: 'c2', sourceId: 'g1', label: 'Ben', values: { f0: 'Ben' }, auto: { after: 5, then: 'next' } };
+const ben = { id: 'c2', sourceId: 'g1', label: 'Ben', values: { f0: 'Ben' }, auto: { after: 5, then: 'out-next' } };
 const clip = { id: 'c3', sourceId: 'i1', source: 'playout', label: 'Intro', values: {} };
 const place = { id: 'c4', sourceId: 'i2', source: 'ograf', label: 'Place', values: {} };
 const device = { id: 'c5', sourceId: '', source: 'control', label: 'Lights', values: {}, control: { v: 1, kind: 'osc' } };
@@ -313,4 +313,9 @@ test('Allow waits for a look on its way, and Don’t allow during it wins', asyn
   slow.open();
   await going;
   assert.equal(x.session.view().at, 'none');
+});
+
+test('a cue whose timer only takes the next one is not said to go off by itself', () => {
+  const { page } = rig({ cues: [{ ...ben, auto: { after: 5, then: 'next' } }] });
+  assert.equal(agentState(page).cues[0].timed, undefined);
 });
