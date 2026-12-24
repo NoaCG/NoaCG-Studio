@@ -10,8 +10,8 @@ description: >-
 # Make a NoaCG graphic
 
 You are building a real broadcast graphic: HTML + CSS + JS that a playout system loads, an
-operator drives from a control panel, and NoaCG saves, edits and plays out. Design it the way you
-normally design - this skill tells you the CONTRACT the graphic must satisfy, how its FIELDS AND
+operator drives from a control panel, and NoaCG saves, edits and plays out. The design is
+yours - this skill tells you the CONTRACT the graphic must satisfy, how its FIELDS AND
 BEHAVIOUR should work for the operator, the TOOLS that check it, and how it reaches the user's
 library. It sets no house look: the look is yours, within the basics in "Made for the viewer",
 unless the user switches on one of the opt-in tools at the end of this file. If you were not told
@@ -92,8 +92,20 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
    `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them.
-2. **Design and build.** Map the operator's actions to In, Hold and Out first
-   (see "Motion follows the show"). Edit the sources with your ordinary tools. Keep the contract
+2. **Design and build.** Before you touch the CSS, settle whose graphic this is. A short brief
+   leaves the show unsaid: pick the one it most plausibly belongs to (what programme, over what
+   pictures, for whom); do not ask. Take colour, typeface, surface and scale from that show and
+   from the graphic's job, as the show's own designer would. The brief and a brand the user gave
+   win over all of it. An invented show's name never goes on air.
+   Two looks come to mind by themselves and belong to no show: a dark plate with white sans and a
+   yellow-orange edge, and a cream card with a serif and a rust-red rule. Note three one-line directions
+   that are neither and differ in surface, type and colour, then build the one that serves this
+   graphic's job and this show best: television, not a web card. Keep a convention viewers rely on,
+   such as red for breaking news.
+   A scaffold is a wireframe, and its grey panel, typeface and accent are placeholders to replace;
+   `noacg fonts` lists the faces.
+   Map the operator's actions to In, Hold and Out (see "Motion follows the show"). Edit the sources
+   with your ordinary tools. Keep the contract
    (`references/contract.md`): the SPX definition with its DataFields, one element `id="fN"` per
    field, the `play/stop/update/next` globals, ES5, GSAP only, relative references; the structure
    spine and `:root` variables that make it editable in NoaCG; the marked ANIMATION region's
@@ -390,12 +402,12 @@ NoaCG sets no look, but every graphic gets these basics right before you hand it
   supplied none and the hand-in's first line says so. A clean validate never overrides this.
 - **Reading distance.** From the brief, decide what the viewer reads first, where it sits, how much
   picture it may cover and how far away it is read (a phone, a hall screen, a corner bug). Size the
-  primary type for that distance, not for the validator's floor, and back text with a surface
-  opaque enough to hold over bright, busy footage. Then judge the whole frame at reduced size, as
-  the viewer sees it: logos recognisable, figures readable, the main message easy. A ticker's
-  longest story stays on screen long enough to read.
+  primary type for that distance, not for the validator's floor, and make it hold over bright and
+  dark footage alike; how is yours to design. Then judge the whole frame at reduced size, as the
+  viewer sees it: logos recognisable, figures readable, the main message easy. A ticker's longest
+  story stays on screen long enough to read.
 - **Shape by job.** A quote, a poll, a scoreboard, a ticker and a holding screen each get the layout
-  their job needs. Do not reuse one compact dark box with a small spaced label for every kind.
+  their job needs.
 - **Fixed slots.** Scores, clocks, times and percentages sit in fixed-width slots with tabular
   figures, so no name length can move or duplicate them.
 - **Fixed wording is not operator content.** Labels, headings and column headers (QUICK POLL,
