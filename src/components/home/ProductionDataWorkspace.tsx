@@ -12,6 +12,7 @@ import {
   renameShowDataset,
   importShowDataset,
   loadShows,
+  setFeedQuiet,
   updateDatasetRow,
   type Show,
   type ShowDataset,
@@ -24,12 +25,14 @@ import ProductionDataPanel from './ProductionDataPanel';
 import { datasetMatches } from '../../control/cueData';
 import { fieldDescriptors } from '../../control/controlModel';
 import type { SourceStatusStore } from '../../control/sheetSource';
-import { apiDestinations, exampleCurl, examplePatch, receivedWords, senderExample } from '../../control/anotherSystem';
+import { apiDestinations, exampleCurl, examplePatch, senderExample } from '../../control/anotherSystem';
 import {
   readAnotherSystem, readAnotherSystemRestoreChoices, restoreAnotherSystemBranch, setAnotherSystemPaused,
   type AnotherSystemState, type RestoreBranchChoice,
 } from '../../control/productionDataApi';
+import { FEED_CHECK_MS, feedReading, feedTone, feedWords, QUIET_CHOICES, quietLimit, quietWords, sharesFeedTime } from '../../control/feedQuiet';
 import { copyLink } from './copyLink';
+import { serverOffset } from './useFeedReading';
 import { useDeferredEdits } from './useDeferredEdits';
 
 /** A file name a spreadsheet will not argue with, from the table type's own name. */
@@ -222,7 +225,7 @@ export default function ProductionDataWorkspace({
         resolved={resolved}
         sourceStatus={sourceStatus}
       />
-      <AnotherSystemCard key={show.id} show={show} dataKey={dataKey} publish={publish} />
+      <AnotherSystemCard key={show.id} show={show} setShows={setShows} dataKey={dataKey} publish={publish} />
       <div className="pd-data-head">
         <h2>Tables</h2>
         <p className="hint">
@@ -281,7 +284,7 @@ function cueSamples(show: Show, graphic: Show['graphics'][number]): Record<strin
  * `/update` is kept per graphic, nothing airs, operator presses still do, and Resume sends exactly
  * the final values once.
  */
-function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: string | null; publish: { run: () => void; unavailable: string | null } | null }) {
+function AnotherSystemCard({ show, setShows, dataKey, publish }: { show: Show; setShows: (shows: Show[]) => void; dataKey?: string | null; publish: { run: () => void; unavailable: string | null } | null }) {
   const slug = show.hostedSlug ?? null;
   const [keyShown, setKeyShown] = useState(false);
   const [state, setState] = useState<AnotherSystemState | null>(null);
@@ -292,6 +295,25 @@ function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: s
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; ok: boolean; restoredPath?: string } | null>(null);
   const live = Boolean(slug && dataKey);
+  /** The server's clock less this computer's, once it has answered. */
+  const [offset, setOffset] = useState<number | null>(null);
+  /** When the row shown was asked for, on this computer's clock. */
+  const [askedAt, setAskedAt] = useState(0);
+  useEffect(() => {
+    if (!live || !slug) return;
+    let gone = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => void serverOffset(slug).then((ms) => {
+      if (gone) return;
+      setOffset(ms);
+      if (ms === null) again = setTimeout(ask, FEED_CHECK_MS);
+    });
+    ask();
+    return () => {
+      gone = true;
+      clearTimeout(again);
+    };
+  }, [live, slug]);
 
   // The receipt and the Pause are the row's: read every 2 s while the card is open, so a push
   // shows within the 5 s AC-7 names, and a Pause pressed on another device shows here too.
@@ -305,9 +327,11 @@ function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: s
       reading = true;
       const version = stateVersion.current;
       try {
+        const asked = Date.now();
         const next = await readAnotherSystem(show.id);
         if (gone || version !== stateVersion.current) return;
         setState(next);
+        setAskedAt(asked);
         if (!next?.paused) {
           stateVersion.current += 1;
           setRestoreChoices([]);
@@ -341,6 +365,9 @@ function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: s
     };
   }, [live, show.id]);
 
+  // Judged as the header's line is: on the server's clock, up to the read shown, or not at all.
+  const limit = offset === null ? null : quietLimit(show);
+  const reading = state && feedReading(state, offset ?? 0, askedAt);
   const address = `${window.location.origin}/api/data/patch`;
   const pool = new Set(show.graphics.map((g) => g.name));
   const destinations = apiDestinations(
@@ -401,10 +428,24 @@ function AnotherSystemCard({ show, dataKey, publish }: { show: Show; dataKey?: s
         </p>
         {live && state && (
           <div className="pd-live-actions">
-            <span className={state.paused ? 'status-warn' : 'hint'} data-testid="data-api-received">
-              {state.paused ? 'Paused · ' : ''}
-              {receivedWords(state.receivedAt, now)}
+            <span className={reading && feedTone(reading, limit) !== 'ok' ? 'status-warn' : 'hint'} data-testid="data-api-received">
+              {reading && feedWords(reading, limit, now)}
             </span>
+            {!sharesFeedTime(show) && (
+              <label className="hint">
+                Warn when quiet for{' '}
+                <select
+                  value={show.feedQuietMs ?? ''}
+                  onChange={(e) => setShows(setFeedQuiet(show.id, e.target.value === '' ? null : Number(e.target.value)).shows)}
+                  data-testid="data-api-quiet"
+                >
+                  <option value="">Off</option>
+                  {QUIET_CHOICES.map((ms) => (
+                    <option key={ms} value={ms}>{quietWords(ms)}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button type="button" disabled={busy} onClick={() => void togglePause()} data-testid="data-api-pause">
               {state.paused ? 'Resume' : 'Pause'}
             </button>

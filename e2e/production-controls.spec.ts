@@ -507,6 +507,70 @@ test('published again, a scene card is rebuilt once, from the new answer, never 
   await expect(stage).toHaveAttribute('data-plays', '1');
 });
 
+test('a data feed that goes quiet warns in the header, an operator edit does not clear it, and the next write does (#974)', async ({ page }) => {
+  test.setTimeout(90_000);
+  // The server's clock is an hour off this computer's.
+  const HOUR = 3_600_000;
+  let receivedAt: string | null = null;
+  let down = false;
+  const clock = () => page.evaluate(() => Date.now());
+  let serverNow = 0;
+  let reads = 0;
+  const { numbered } = await publishedPage(page, (rpc) => {
+    if (rpc === 'control_cue_arms_for') return { status: 200, body: { arms: {}, rev: 0, epoch: null, at: serverNow } };
+    if (rpc !== 'control_shows') return null;
+    reads += 1;
+    return down ? { status: 503, body: { message: 'down' } } : { status: 200, body: [{ data_paused: false, data_received_at: receivedAt }] };
+  });
+  const indicator = page.getByTestId('data-indicator');
+  await expect(indicator, 'a production no feed writes to says nothing').toHaveCount(0);
+
+  const write = async () => {
+    serverNow = (await clock()) + HOUR;
+    receivedAt = new Date(serverNow).toISOString();
+  };
+  await write();
+  await page.evaluate(async () => {
+    const { loadShows, setFeedQuiet } = await __noacgImport('/src/model/shows.ts');
+    setFeedQuiet(loadShows()[0].id, 60_000);
+  });
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+  await indicator.click();
+  const line = page.getByTestId('feed-line');
+  await expect(line).toHaveText(/^Another system · Received \d+ s ago$/);
+
+  // Quiet for longer than the choice.
+  await page.clock.fastForward(75_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'warn');
+  await expect(line).toHaveText(/^Another system · No data for 1 min$/);
+  // The operator's own press is not the feed, and the warning sent nothing.
+  expect(numbered).toEqual([]);
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => numbered.length).toBeGreaterThan(0);
+  const before = reads;
+  await page.clock.fastForward(11_000);
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(indicator).toHaveAttribute('data-tone', 'warn');
+
+  // The feed writes again.
+  await write();
+  await page.clock.fastForward(11_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+
+  // A page that cannot read says so and does not call the feed quiet.
+  down = true;
+  for (let i = 0; i < 3; i += 1) {
+    const at = reads;
+    await page.clock.fastForward(30_000);
+    await expect.poll(() => reads).toBeGreaterThan(at);
+  }
+  // The press on the rundown closed the panel.
+  await indicator.click();
+  await expect(line).toHaveText(/^Another system · Not checked · Received/);
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+});
+
 test('a press made before the resolve answers is not sent by row id (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
   const outage = { status: 503, body: { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.', details: null, hint: null } };
