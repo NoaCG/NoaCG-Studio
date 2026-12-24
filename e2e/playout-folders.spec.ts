@@ -1905,6 +1905,7 @@ test('Loop the folder is offered only by a Bridge that can loop a sequence, and 
 
   fake.features = ['state', 'playback', 'sequence', 'sequence-loop'];
   fake.version = '0.6.0';
+  await settleDurableWrites(page);
   await page.reload();
   await folder(page, 'Folder 1').getByTestId('select-folder').click();
   await expect(page.getByTestId('folder-end-loop')).toBeEnabled({ timeout: 10_000 });

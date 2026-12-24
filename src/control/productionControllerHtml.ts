@@ -197,7 +197,10 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
     /* STRETCH, not \`end\`: the monitors set the row height and the verb column takes exactly it,
        so the buttons share that height instead of each claiming 44px and making the stage head
        taller than the monitors it exists to hold. */
-    .stagehead { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:stretch; gap:14px; }
+    /* THE VERBS HAVE A FLOOR AND THE MONITORS GIVE WAY TO IT, as on the production page
+       (playout-dashboard.css): the monitors grow with the window's height, and in a tall one they
+       left the buttons a sliver (#4159). 221px is what a 1366x768 window gives them. */
+    .stagehead { display:grid; grid-template-columns:minmax(0,auto) minmax(221px,1fr); align-items:stretch; gap:14px; }
     /* TWO ACROSS, not a single stack: six verbs in one column are taller than the monitors at
        1536x814, and the stack would then set the stage head's height instead of the picture. */
     .stagehead .verbs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
