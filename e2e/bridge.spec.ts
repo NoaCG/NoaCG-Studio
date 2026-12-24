@@ -101,7 +101,7 @@ test('a spreadsheet\'s Duration comes back with its cue, and is refused to a cal
   });
   expect(read.can).toBe(true);
   // What `noacg save` asks before it sends a rundown that holds more than graphics.
-  expect(read.takes).toEqual(['osc', 'http', 'midi', 'companion', 'clip', 'devices']);
+  expect(read.takes).toEqual(['osc', 'http', 'midi', 'companion', 'clip', 'devices', 'sheets']);
   expect(read.timed.error).toBeUndefined();
   expect(read.timed.cues?.map((c) => [c.label, c.duration ?? null])).toEqual([['Anna', 8], ['Bo', null]]);
   expect(read.old.error).toContain('cannot set Duration');

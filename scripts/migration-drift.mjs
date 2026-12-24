@@ -95,6 +95,16 @@ async function remoteVersions(ref, token) {
   }
 }
 
+/** How far back production may be rolled once a cleanup has applied (db-push's rollbackLine), or null.
+ *  Loaded only here and never thrown from: this report fails nobody. */
+async function rollback(versions) {
+  try {
+    return (await import('./db-push.mjs')).rollbackLine(versions);
+  } catch {
+    return null;
+  }
+}
+
 /** Decide about ONE project, without printing or exiting - so the shape is testable. */
 async function driftFor(ref, token, local) {
   if (!ref || !token) {
@@ -108,8 +118,8 @@ async function driftFor(ref, token, local) {
     const have = new Set(remote);
     const missing = local.filter((v) => !have.has(v));
     return missing.length
-      ? { status: 'drift', missing, local: local.length, remote: remote.length, ref }
-      : { status: 'ok', local: local.length, remote: remote.length, ref };
+      ? { status: 'drift', missing, local: local.length, remote: remote.length, ref, rollback: await rollback(remote) }
+      : { status: 'ok', local: local.length, remote: remote.length, ref, rollback: await rollback(remote) };
   } catch (error) {
     // Offline, throttled, token expired: say so and stand down. Reporting "unknown" is honest;
     // reporting "fine" would be the failure this script is named after.
@@ -170,6 +180,7 @@ if (process.argv.includes('--json')) {
   const { staging, ...production } = result;
   const write = (r, text) => (r.status === 'drift' ? console.error(text) : console.log(text));
   write(production, line('Production', production));
+  if (production.rollback) console.log(production.rollback);
   write(staging, line('Staging', staging));
   if (production.status === 'drift' || staging.status === 'drift') {
     console.error('\nApply them from any checkout: npm run db:push (it classifies each statement and');
