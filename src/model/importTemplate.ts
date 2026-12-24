@@ -7,6 +7,7 @@
 // import is just the normal Export tab.
 
 import JSZip from 'jszip';
+import { titleText } from './htmlText';
 import { scriptKind } from './scriptKind';
 import { ensureExternalRefs } from './externalRefs';
 import { parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
@@ -203,7 +204,7 @@ export function importHtmlTemplate(
   // which was just dropped: the overlay export writes both again, and no other target may carry it.
   html = html.replace(/[ \t]*<meta\b(?=[^>]*\bname=["']noacg-graphic["'])[^>]*>\n?/gi, '');
 
-  const name = (raw.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1]?.trim() || baseName(fileName);
+  const name = titleText((raw.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1] ?? '') || baseName(fileName);
   const parsed = parseDefinition(html);
   const detection = detectAuthoredFormat(raw, [extra?.css, ...styles].filter(Boolean).join('\n\n'), [extra?.js, ...scripts].filter(Boolean).join('\n\n'));
   const fallback = resolutionForSelection(DEFAULT_GRAPHICS_FORMAT);

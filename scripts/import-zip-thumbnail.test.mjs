@@ -89,3 +89,19 @@ test('a manifest without thumbnails leaves every asset in', async () => {
   }));
   assert.deepEqual(assetPaths(template), ['images/logo.png', 'thumbnail.png']);
 });
+
+test('the name is what the page title says, on one line, decoded once', async () => {
+  const named = async (title) => {
+    const zip = new JSZip();
+    zip.file('lower/lower.html', `<html><head><title>${title}</title></head><body></body></html>`);
+    return (await importZipTemplate('lower.zip', await zip.generateAsync({ type: 'arraybuffer' }))).template;
+  };
+  const tea = await named('Tea &amp; cake');
+  assert.equal(tea.name, 'Tea & cake');
+  assert.equal(tea.settings.description, 'Tea & cake');
+  assert.equal((await named('&lt;Q&#38;A&gt; &quot;live&quot; &#x2764;')).name, '<Q&A> "live" \u2764');
+  assert.equal((await named('Write &amp;lt; for less')).name, 'Write &lt; for less');
+  assert.equal((await named('AT&T; &unknown; &#0;')).name, 'AT&T; &unknown; &#0;');
+  assert.equal((await named(' Two\n  lines&#10;alert(1)')).name, 'Two lines alert(1)', 'an export writes the name into a // comment');
+  assert.equal((await named('&nbsp;')).name, 'lower', 'an empty title falls back to the file name');
+});

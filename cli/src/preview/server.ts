@@ -17,6 +17,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { cliVersion, configDir } from '../config.js';
+import { titleText } from '../htmlText.js';
 import { UsageError } from '../output.js';
 import { isLoopbackHostHeader } from '../playout/loopback.js';
 import { secretMatches } from '../playout/token.js';
@@ -101,7 +102,7 @@ export async function readPreviewPackage(dir: string): Promise<PreviewPackage> {
     );
   }
   const html = await fs.readFile(path.join(root, entry), 'utf8');
-  const title = /<title>([^<]*)<\/title>/i.exec(html)?.[1].trim();
+  const title = titleText(/<title>([^<]*)<\/title>/i.exec(html)?.[1] ?? '');
   const format = /name=["']noacg-project-format["'][^>]*content=["'][^"']*?width=(\d+);\s*height=(\d+)/i.exec(html);
   return {
     root,

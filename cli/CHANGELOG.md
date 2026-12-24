@@ -49,6 +49,11 @@ internal names.
 - `noacg scaffold --help` lists `--font`, and `noacg coverage --help` says how to give a stand-in
   picture with `--stress`, and that the Take and each button are also shot at 10 seconds.
 
+- A graphic whose page title holds a character that HTML spells out, such as `&`, gets the right name.
+  `noacg validate` made `tea_amp_cake.html` from the title `Tea &amp; cake`, and the control panel and
+  the preview showed `&amp;`. Now they say "Tea & cake" and the files are `tea_cake.html` and
+  `tea_cake.ograf.json`. The next validate renames a package that has the old names.
+
 - `noacg validate` given the folder above a graphic, such as `.` in a folder that holds one, now
   refuses and names the graphic's own folder. Before, it wrote a second copy of the whole graphic
   into the folder it was given.
