@@ -1402,6 +1402,23 @@ test('#4200: a hide whose own save is read back before the reload keeps the text
   assert.deepEqual(next.writes.map((write) => write.fields.values.f0), ['Typed']);
 });
 
+test('#4200: a teammate putting back a text typed here earlier is their change, carried into every text of the typing', () => {
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  const h = harness();
+  h.retainOk = false;
+  h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f1: 'X' } });
+  void h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: 'One', f1: OPENER.values.f1 } });
+  void h.draft.flush();
+  assert.equal(h.draft.carried('c1', held({}), held({ f1: 'X' })), true);
+  h.draft.edit(OPENER, { values: { f0: 'Two' } });
+  for (const run of h.listeners.hide) run(true);
+  assert.deepEqual(h.owed.fields.values, held({ f0: 'Two', f1: 'X' }).values);
+  assert.ok(h.owed.bases.some(({ values }) => values.f0 === 'One' && values.f1 === 'X'), 'the queued save once it lands beside their change');
+  assert.ok(h.owed.bases.every(({ values }) => values.f1 === 'X'), 'never over the text from before their change');
+});
+
 test('#4200: a teammate\'s change carried into the typing and then taken back by them is never written again after a reload', async () => {
   const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
   const h = harness();

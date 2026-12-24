@@ -634,11 +634,12 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       const sent = [...unanswered].filter(sending => sending.draft === d);
       for (const sending of sent) sending.draft = next;
       if (startedFrom?.cueId === cueId) {
-        // Each text the store may hold under the typing holds their change too from here on. A text
-        // already listed is this page's own save read back (a hide's, #4200): it changes none of them,
-        // since a reload drops a save still committing and the store then holds the text before it.
-        const listed = cueFieldsKey(to);
-        if (!startedFrom.texts.some(entry => cueFieldsKey(entry.text) === listed)) {
+        // Each text the store may hold under the typing holds their change too from here on. The
+        // newest one listed is this page's own save read back (a hide's, #4200): it changes none of
+        // them, since a reload drops a save still committing and the store then holds the text before
+        // it. An older one is a teammate putting back what was typed here earlier.
+        const newest = startedFrom.texts[startedFrom.texts.length - 1];
+        if (!newest || cueFieldsKey(newest.text) !== cueFieldsKey(to)) {
           for (const entry of startedFrom.texts) entry.text = carriedCueText(from, entry.text, to) ?? entry.text;
           startedFrom.original = carriedCueText(from, startedFrom.original, to) ?? to;
         }
