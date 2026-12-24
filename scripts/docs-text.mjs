@@ -84,7 +84,7 @@ function block(node, link) {
     }
     case 'table': {
       const rows = [...walk(node)].filter((n) => n.nodeName === 'tr').map((tr) =>
-        kids(tr).filter((c) => c.nodeName === 'td' || c.nodeName === 'th').map((c) => blocks(c, link).join(' ').replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')));
+        kids(tr).filter((c) => c.nodeName === 'td' || c.nodeName === 'th').map((c) => blocks(c, link).join(' ').replace(/\s*\n\s*/g, ' ').replace(/[\\|]/g, '\\$&')));
       const line = (cells) => `| ${cells.join(' | ')} |`;
       return [[line(rows[0]), line(rows[0].map(() => '---')), ...rows.slice(1).map(line)].join('\n')];
     }
