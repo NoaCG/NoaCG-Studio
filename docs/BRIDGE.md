@@ -1178,14 +1178,16 @@ Not scheduled. Looked into on 2026-12-24 so a decision has the facts. Until then
   Node 24's documentation says it does not support single-file programs on macOS x64.
 - **macOS signing.** A download that opens normally needs a Developer ID signature and Apple's
   notarization, which need a paid Apple Developer Program membership, about 99 US dollars a year.
-  The signing certificate becomes a release secret. Without it macOS blocks the file until the user
+  The signing certificate becomes a release secret. Notarization also asks for the hardened runtime,
+  so Node will probably need permission for its compiler, and the MIDI driver and audio reader the
+  Bridge unpacks need signing too. None of this was tried. Without it macOS blocks the file until the user
   allows it by hand.
 - **What each system gets.** CasparCG, OGraf servers, OSC, HTTP, Companion and OBS use code that is
   the same everywhere. vMix runs only on Windows. Linking a local file needs a file window, which
   the Bridge only has for Windows.
 - **Testing.** Per system: start, pair in Chrome and Firefox, connect a CasparCG server and an OBS,
   link a file, send MIDI, and update over an older version. A real Mac and a real Linux desktop are
-  needed once each. Safari cannot reach the Bridge (§1b), so a Mac operator uses Chrome or Firefox.
+  needed once each. Safari cannot reach the Bridge (§1b), so a Mac operator uses Chrome or Edge, or Firefox.
 - **The Tools page** resolves one file per release now. It would offer the file for the visitor's
   system, with the others beside it.
 

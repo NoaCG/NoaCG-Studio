@@ -358,7 +358,7 @@ export function bridgeChecks(f: BridgeFacts): CheckLine[] {
         key: 'bridge-layer',
         tone: 'bad',
         label: `Layer ${where} holds another production's output`,
-        advice: 'Put this production on air in Playout settings, or check which production this layer should show.',
+        advice: 'Press Load in Playout settings to show this production, or check which production this layer should show.',
       });
     } else {
       lines.push({

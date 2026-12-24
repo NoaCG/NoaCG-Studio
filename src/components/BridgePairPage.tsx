@@ -230,7 +230,8 @@ function ConnectStep() {
             was changed). Connecting only checks that CasparCG answers: nothing goes on air. NoaCG
             Bridge remembers the server and its channels, so the next browser you pair connects by
             itself and opens with the same setup. To put a production on air, open its Playout
-            panel, switch on <strong>CasparCG via Bridge</strong> and press <strong>Load</strong>.
+            panel, switch on <strong>CasparCG via Bridge</strong> and press <strong>Publish</strong>, or{' '}
+            <strong>Load</strong> if it is already published.
           </p>
         }
       >
