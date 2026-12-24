@@ -271,9 +271,9 @@ show." So:
   - An output page is not written again: 0140's `control_output_checkin` is the new heartbeat, and
     `control_output_sessions` already keeps each output's build. It keeps no protocol; the build
     names what the page calls.
-    It still sends the old heartbeat when the check-in fails twice in a row, and then reads as an
-    output of unknown build, which can only hold a cleanup. One failure sends nothing: a machine
-    back from sleep fails its first call, and that alone marked half of a day's productions.
+    It still sends the old heartbeat when a check-in and its immediate repeat both fail, and then
+    reads as an output of unknown build, which can only hold a cleanup. The repeat is there because
+    one failed call did that on 3 of the 6 productions of the record's first day.
   - `panel_hello` and `panel_press` are unchanged. Since 0128 a Companion module reports its version
     itself (`panel_seen`), and `last_used_at` already marks an older one, which reads as unknown.
     Blind, and named: two modules sharing one key (a copied configuration) read as the one that
