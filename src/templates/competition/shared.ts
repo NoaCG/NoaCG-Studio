@@ -211,6 +211,7 @@ function play() {
   if (typeof compClearMarks === 'function') compClearMarks();
   if (typeof compRebuild === 'function') compRebuild();
   if (typeof compRepaint === 'function') compRepaint();
+  if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them
   activeTl = buildInTimeline();
   return activeTl;
 }

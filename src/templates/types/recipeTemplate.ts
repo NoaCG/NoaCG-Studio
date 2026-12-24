@@ -45,10 +45,11 @@ export function designValueOptions(type: GraphicType, values: Record<string, str
 export function nameTemplate(template: SpxTemplate, name: string): SpxTemplate {
   const settings = { ...template.settings, description: name };
   const titleText = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Functions below, since the `$1` of "Win $100" means something in a replacement string.
   let html = replaceDefinitionInHtml(template.html, settings, template.fields);
   html = /<title[^>]*>[^<]*<\/title>/i.test(html)
-    ? html.replace(/(<title[^>]*>)[^<]*(<\/title>)/i, `$1${titleText}$2`)
-    : html.replace(/<head([^>]*)>/i, `<head$1>\n  <title>${titleText}</title>`);
+    ? html.replace(/(<title[^>]*>)[^<]*(<\/title>)/i, (_, open: string, close: string) => `${open}${titleText}${close}`)
+    : html.replace(/<head([^>]*)>/i, (head) => `${head}\n  <title>${titleText}</title>`);
   const renamed = renameCommentHeads(template.name, name);
   return { ...template, name, settings, html: renamed(html), css: renamed(template.css), js: renamed(template.js) };
 }

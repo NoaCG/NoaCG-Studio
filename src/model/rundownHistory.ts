@@ -7,7 +7,7 @@ import { foldersContiguous, throughRefusal } from './showFolders.ts';
 import { selectionFrozen, selectionKeep, selectionReadOnly } from './productionData.ts';
 import { typedFrozen, typedKeep, typedValuesOf } from './ografTyped.ts';
 import { scrubAudienceCues } from './quizCues.ts';
-import { controlFrozen, controlKeep, isControlCue, isServerCue } from './controlCue.ts';
+import { controlFrozen, controlKeep, isControlCue, isServerCue, readLocked } from './controlCue.ts';
 
 /** Only prepared rundown data. Air, publication, datasets and production metadata stay outside. */
 export interface RundownSlice {
@@ -143,12 +143,17 @@ export const typedCueUnchanged = (cueId: string, now: RundownSlice, expected: Ru
   return was !== null && cueTextKey(now, cueId) === was;
 };
 
-export interface RundownLiveState { cues: ReadonlySet<string>; sources: ReadonlySet<string>; folders: ReadonlySet<string>; unidentifiedServer: boolean }
+export interface RundownLiveState { cues: ReadonlySet<string>; sources: ReadonlySet<string>; folders: ReadonlySet<string>; owesOut?: ReadonlySet<string>; unidentifiedServer: boolean }
 /** An inverse changes preparation only. Refuse data that current air or a running folder uses. */
 export function liveRundownRefusal(expected: RundownSlice, replacement: RundownSlice, live: RundownLiveState): string | null {
   for (const id of live.cues) {
     const before = expected.cues.find(c => c.id === id), after = replacement.cues.find(c => c.id === id);
     if (before && (!after || after.sourceId !== before.sourceId || after.source !== before.source)) return 'Take the affected cue off air before undoing this edit.';
+  }
+  // Locked again, a cue could not send the On Out its Take still owes (agent-whole-show L6).
+  for (const id of live.owesOut ?? []) {
+    const locked = (slice: RundownSlice) => !!readLocked(slice.cues.find(c => c.id === id)?.control);
+    if (locked(replacement) && !locked(expected)) return 'Send the affected cue’s On Out before undoing its test.';
   }
   for (const id of live.sources) {
     const before = [...expected.graphics, ...expected.playoutItems].find(s => s.id === id);

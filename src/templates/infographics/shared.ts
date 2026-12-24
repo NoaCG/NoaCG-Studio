@@ -147,6 +147,7 @@ var activeTl = null;
 function play() {
   if (activeTl) activeTl.kill();   // stop everything the previous timeline started
   if (typeof rebuildInfographic === 'function') rebuildInfographic();
+  if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them
   activeTl = buildInTimeline();
 }
 

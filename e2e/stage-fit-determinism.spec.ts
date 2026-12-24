@@ -252,6 +252,158 @@ test('a reserve does not depend on when the webfonts arrive', async ({ browser }
   ).toEqual([]);
 });
 
+// AN UPDATE THAT CHANGES NOTHING LEAVES THE GRAPHIC AS THE TAKE SHOWED IT (#4190). A design that builds
+// its rows from a list builds them again on Take and on every Update, and only the Update fitted
+// them: 54 designs changed size on air at the first one. `long` puts a name far past its room in the
+// first row, which must be fitted at the Take already.
+const LONG_ROW = 'Deportivo Alavés Sociedad Anónima Deportiva Fundación';
+test('an update that changes nothing leaves every list as the take showed it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const { checked, moved, small } = await page.evaluate(`(async (longRow) => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const lists = Object.values(CATALOG).flat().map((v) => ({ id: v.id, template: v.create({}) }))
+      .filter(({ template }) => template.js.includes('function fitStagedText') && template.fields.some((f) => f.ftype === 'textarea'));
+    const checked = [], moved = [], small = {};
+    const one = async ({ id, template }) => {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1920px;height:1080px';
+      await new Promise((res) => { frame.onload = res; frame.srcdoc = composeDocument(template); document.body.appendChild(frame); });
+      const win = frame.contentWindow, doc = frame.contentDocument;
+      const own = Object.fromEntries(template.fields.map((f) => [f.field, f.value]));
+      const long = Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'textarea' ? f.value.replace(/^[^|·,\\n]+/, longRow) : f.value]));
+      const sizes = () => [...doc.body.querySelectorAll('*')].filter((el) => el.offsetParent).map((el) =>
+        [el.tagName + '.' + (el.getAttribute('class') || ''), el.offsetWidth, el.offsetHeight, el.children.length ? 0 : Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 10) / 10]);
+      try {
+        await doc.fonts.ready;
+        for (const [words, values] of [['own', own], ['long', long]]) {
+          const data = JSON.stringify(values);
+          win.update(data);
+          await doc.fonts.ready;            // a value can ask for a face the design did not
+          win.play();
+          // To the end of the entrance: a bar that grows into place is still growing before it.
+          win.gsap.globalTimeline.getChildren(false).forEach((tl) => tl.progress(1));
+          const taken = sizes();
+          win.update(data);
+          const updated = sizes();
+          const at = taken.findIndex((row, i) => !updated[i] || row.slice(1).some((n, k) => Math.abs(n - updated[i][k + 1]) > 1));
+          if (at >= 0) moved.push([id, words, taken[at].join(' '), 'became', String(updated[at]?.slice(1).join(' '))].join(' '));
+          if (id === 'st01') small[words] = Math.min(...[...doc.querySelectorAll('.results-board-row-name')].map((el) => parseFloat(win.getComputedStyle(el).fontSize)));
+        }
+        checked.push(id);
+      } finally { frame.remove(); }
+    };
+    await Promise.all([0, 1, 2, 3].map(async () => { while (lists.length) await one(lists.shift()); }));
+    return { checked, moved, small };
+  })(${JSON.stringify(LONG_ROW)})`) as { checked: string[]; moved: string[]; small: Record<string, number> };
+  expect(checked.length, 'the staged designs with a list field').toBeGreaterThan(90);
+  expect(moved, 'Changed size on air at an Update that changed nothing (width, height, type size). Rows ' +
+    'rebuilt by play() have to be fitted there as update() fits them, and a row that fits is never held.').toEqual([]);
+  expect(small.long, 'a name that is really too long still shrinks').toBeLessThan(small.own);
+});
+
+// A FITTED SIZE HOLDS THROUGH WHAT AN OPERATOR DOES NEXT. A snap (Back, Reset, a recovery) clears every
+// inline style, the fitted size among them (#4199), and an update during an entrance read the widths
+// through its motion and shrank a text that fits (#4198). One design per category, and those the
+// second fault was measured on.
+test('a long name keeps its size through a snap, and an update mid-entrance shrinks nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const runs = await page.evaluate(`(async () => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const all = Object.values(CATALOG).flat(), out = [];
+    for (const id of ['al01', 'al04', 'card02', 'card73', 'sb01', 'sb06', 'sb18', 'sb21', 'ss20', 'gt02', 'qz01', 'pl02', 'aq01']) {
+      const template = all.find((v) => v.id === id).create({});
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1920px;height:1080px';
+      await new Promise((res) => { frame.onload = res; frame.srcdoc = composeDocument(template); document.body.appendChild(frame); });
+      const win = frame.contentWindow, doc = frame.contentDocument;
+      await doc.fonts.ready;
+      const values = (more) => JSON.stringify(Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? f.value + more : f.value])));
+      const sizes = () => Object.fromEntries([...doc.querySelectorAll('[id]')].filter((el) => /^f\\d+$/.test(el.id) && el.offsetParent && el.textContent.trim())
+        .map((el) => [el.id, Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 10) / 10]));
+      const seek = (at) => win.gsap.globalTimeline.getChildren(false).forEach((tl) => tl.progress(at));
+      const run = { id, during: [] };
+      win.update(values(''));
+      win.play(); seek(1);
+      win.update(values(''));
+      run.own = sizes();
+      for (const at of [0, 0.05, 0.15, 0.3]) { win.play(); seek(at); win.update(values('')); run.during.push(sizes()); }
+      const long = values(' Maximilian Oberhausen-Westerholt of Mönchengladbach');
+      win.update(long); win.play(); seek(1); win.update(long);
+      run.long = sizes();
+      win.noacgSnap(win.noacgMachineState().groups);
+      run.snapped = sizes();
+      if (id === 'sb21') {
+        // Every transform from the name to the top, as one: no lean may be left in it.
+        let turn = new DOMMatrix();
+        for (let el = doc.getElementById('f1'); el; el = el.parentElement) {
+          const own = win.getComputedStyle(el).transform;
+          if (own !== 'none') turn = new DOMMatrix(own).multiply(turn);
+        }
+        run.upright = Math.abs(turn.c) < 0.001 && win.getComputedStyle(doc.querySelector('.scoreboard-box'), '::before').transform !== 'none';
+      }
+      out.push(run);
+      frame.remove();
+    }
+    return out;
+  })()`) as { id: string; own: Record<string, number>; during: Record<string, number>[]; long: Record<string, number>; snapped: Record<string, number>; upright?: boolean }[];
+  for (const { id, own, during, long, snapped } of runs) {
+    during.forEach((sizes, i) => expect(sizes, `${id}: updated during the entrance (${i})`).toEqual(own));
+    expect(snapped, `${id}: after a snap`).toEqual(long);
+  }
+  expect(runs.filter(({ own, long }) => Object.keys(own).some((f) => long[f] < own[f])).length, 'the long name shrinks on most of them').toBeGreaterThan(6);
+  expect(runs.find(({ id }) => id === 'sb21')?.upright, 'Sport Podiums: a leaning slab with upright type').toBe(true);
+});
+
+// A PLACE AND SIZE SET ON AN EXPORTED GRAPHIC IS A PICTURE OF IT, never a new fit: the same words come
+// out at the same size at any scale (control/appearanceRuntime.ts maps the rects back, and the fit
+// must not take the scale out a second time).
+test('a graphic scaled by its place and size keeps the type size it had', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const sizes = await page.evaluate(`(async () => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const { APPEARANCE_RUNTIME_JS } = await __noacgImport('/src/control/appearanceRuntime.ts');
+    const all = Object.values(CATALOG).flat(), out = [];
+    for (const id of ['al01', 'al03', 'card75', 'sb01', 'sb18']) {
+      const template = all.find((v) => v.id === id).create({});
+      const data = (more) => JSON.stringify(Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? f.value + more : f.value])));
+      for (const more of ['', ' WISNIEWSKA', ' Maximilian Oberhausen-Westerholt']) {
+        const read = [];
+        for (const s of [1, 0.85, 1.2]) {
+          const frame = document.createElement('iframe');
+          frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1920px;height:1080px';
+          await new Promise((res) => { frame.onload = res; frame.srcdoc = composeDocument(template); document.body.appendChild(frame); });
+          const win = frame.contentWindow, doc = frame.contentDocument;
+          await doc.fonts.ready;
+          const script = doc.createElement('script');
+          script.textContent = APPEARANCE_RUNTIME_JS;
+          doc.head.appendChild(script);
+          if (s !== 1) win.noacgApplyAppearance({ v: 1, frame: { dx: 0, dy: 0, s, ox: 960, oy: 540 } });
+          win.update(data(more));
+          read.push([...doc.querySelectorAll('[id^="f"]')].filter((el) => el.offsetParent && el.textContent.trim())
+            .map((el) => el.id + ' ' + (Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 2) / 2)).join(', '));
+          frame.remove();
+        }
+        out.push({ id: id + more, read });
+      }
+    }
+    return out;
+  })()`) as { id: string; read: string[] }[];
+  for (const { id, read: [own, small, large] } of sizes) {
+    expect(small, `${id} at 85 %`).toBe(own);
+    expect(large, `${id} at 120 %`).toBe(own);
+  }
+});
+
 // A face that lands after the page settled (#3020): a value that needs a face nothing used at
 // load is measured in the fallback, so the stage fit refits once that face is in. The size a
 // value ends at is the size it gets when its face was there from the start.
