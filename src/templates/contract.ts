@@ -216,6 +216,8 @@ export interface ResolvedOptions {
   typeScale: number;
   zone: Zone9;
   nudge: { x: number; y: number };
+  /** How far a bottom zone sits above the frame's edge, as a fraction of its height. */
+  bottomInset: number;
   animation: AnimationChoice;
   importedImages: AssetFile[];
   logoAssetPath: string | null;
@@ -475,6 +477,8 @@ export interface TemplateVariant {
   defaultPalette: Palette;
   defaultFontId: string;
   defaultZone: Zone9;
+  /** Where the design's bottom zones rest, when neither its family nor `BOTTOM_INSET` fits. */
+  bottomInset?: number;
   /** Build the complete template. Every option is optional — defaults come from the variant. */
   create(options?: WizardOptions): SpxTemplate;
 }
@@ -542,6 +546,23 @@ export function resolveStyleChoices(
   return resolved;
 }
 
+/** Where a bottom zone rests unless the family below says otherwise. */
+export const BOTTOM_INSET = 0.11;
+
+/**
+ * The house family stacks: a name over a ticker is the usual news layout, so its tickers rest on
+ * the 5% safe inset and its lower thirds start above a one-line strip, at every size step. A
+ * double-decker (tk20) is taller than that room, and PREVIEW warns of it.
+ */
+const HOUSE_BOTTOM_INSET: Partial<Record<TemplateVariant['category'], number>> = {
+  ticker: 0.05,
+  'lower-third': 0.165,
+};
+
+function bottomInsetOf(variant: TemplateVariant): number {
+  return variant.bottomInset ?? (variant.styleTag === 'noacg' ? HOUSE_BOTTOM_INSET[variant.category] : undefined) ?? BOTTOM_INSET;
+}
+
 export function resolveOptions(variant: TemplateVariant, options: WizardOptions = {}): ResolvedOptions {
   // An EXPLICIT lines array is honoured as given — including an empty one (an imported
   // design creates bare: its fields are added in the editor's Data tab). Only an absent
@@ -560,6 +581,7 @@ export function resolveOptions(variant: TemplateVariant, options: WizardOptions 
     typeScale: options.typeScale ?? 1,
     zone: options.zone ?? variant.defaultZone,
     nudge: options.nudge ?? { x: 0, y: 0 },
+    bottomInset: bottomInsetOf(variant),
     animation: {
       presetId: options.animation?.presetId ?? variant.animationPresets[0],
       speed: options.animation?.speed ?? 1,

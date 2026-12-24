@@ -282,6 +282,10 @@ Nine anchor zones snapped to safe areas (5 % inset at 1080p ≈ 96 px sides / 54
 use the tighter classic 120 px left inset for lower-left thirds). Zone sets the anchoring edges
 (`left/right/top/bottom` + transforms for centered zones); a nudge offset adds to them.
 
+In the house family a name and a ticker share the bottom of the frame: its tickers rest lower than
+the other families' and its lower thirds a little higher (`HOUSE_BOTTOM_INSET`,
+`src/templates/contract.ts`), so a one-line strip fits under any house strap.
+
 **THE SAFE AREA BINDS INFORMATION, NOT DECORATION** (owner-ratified 2026-08-23):
 
 > Decorative bars and backgrounds may extend beyond the safe area or bleed to the frame edge.
