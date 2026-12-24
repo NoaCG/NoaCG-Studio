@@ -48,11 +48,11 @@ test('the overlay guide carries the OBS section with a payload the graphic accep
 
 test('a production guide lists each graphic at the address that waits for the controller', () => {
   const sources = [
-    { name: 'Anchor | Strap', file: 'anchor_strap/anchor_strap.html', layer: 20, source: 'anchor_strap/anchor_strap.html?stream=program' },
+    { name: 'Anchor \\| Strap', file: 'anchor_strap/anchor_strap.html', layer: 20, source: 'anchor_strap/anchor_strap.html?stream=program' },
     { name: 'Clock', file: 'clock/clock.html', layer: 21, source: 'clock/clock.html?stream=program' },
   ];
   const guide = onAirGuideMd({ localController: true, controlPanel: 'show_controlpanel.html', sources });
-  assert.ok(guide.includes('| Anchor \\| Strap | 20 | `http://localhost:8787/anchor_strap/anchor_strap.html?stream=program` |'));
+  assert.ok(guide.includes('| Anchor \\\\\\| Strap | 20 | `http://localhost:8787/anchor_strap/anchor_strap.html?stream=program` |'));
   assert.ok(guide.includes('| Clock | 21 | `http://localhost:8787/clock/clock.html?stream=program` |'));
   // No address in it, exact or as a pattern, airs a graphic by itself.
   for (const [url] of guide.matchAll(/http:\/\/localhost\S*\.html[^\s`]*/g)) assert.match(url, /\?stream=program$/);
