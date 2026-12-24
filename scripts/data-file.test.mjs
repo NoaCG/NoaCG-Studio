@@ -29,13 +29,17 @@ function page(disk, { protocol = 'file:', files = [{ file: 'results.csv', rows: 
     noacgDispatch(_event, payload) { Object.assign(shown, payload); },
   };
   class XMLHttpRequest {
-    open(_method, url) { urls.push(url); }
+    open(_method, url, async = true) { urls.push(url); this.async = async; }
+    overrideMimeType(type) { assert.match(type, /x-user-defined/); }
     send() {
       const bytes = disk.reads?.length ? disk.reads.shift() : disk.bytes;
-      if (!bytes) { this.status = 0; this.onerror(); return; }
+      this.status = 0;
+      // As a browser does: a read that is not waited for ends later.
+      if (!bytes) { if (!this.async) throw Error('no file'); timers.push(() => this.onerror()); return; }
       this.status = protocol === 'file:' ? 0 : 200;
+      if (!this.async) { this.responseText = Array.from(bytes, (b) => String.fromCharCode(b < 128 ? b : 0xf700 + b)).join(''); return; }
       this.response = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      this.onload();
+      timers.push(() => this.onload());
     }
   }
   vm.runInNewContext(dataFileJs(files), { window, XMLHttpRequest, TextDecoder, Uint8Array, console: { error() {} }, location: { protocol }, setTimeout: (fn) => timers.push(fn) });
@@ -83,6 +87,7 @@ test('a missing file leaves the field as it is, and a lost one the last good row
 
   disk.bytes = utf8('Name,Points\nAnna,10\n');
   window.play();
+  wait();
   disk.bytes = null;
   window.update({ f3: 'Typed | 5' });
   wait();

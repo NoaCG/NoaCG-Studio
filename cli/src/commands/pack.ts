@@ -32,7 +32,7 @@ import { BridgeClient, type BridgeValidation, type SpxTemplate } from '../bridge
 import { durationProblem } from '../cueDuration.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { isEmptyDir, readPackageInput, unzipTo } from '../workspace.js';
+import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from '../workspace.js';
 import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
@@ -207,7 +207,10 @@ async function placeDataFiles(folder: string, html: string, input?: string): Pro
     if (!name) continue;
     const target = path.join(folder, path.dirname(html), name);
     const there = () => fs.access(target).then(() => true, () => false);
-    if (input && !(await there())) await fs.copyFile(path.join(path.resolve(input), name), target).catch(() => {});
+    if (input && !(await there())) {
+      const own = (await packageEntries((await readPackageInput(input)).bytes)).get(name);
+      if (own) await fs.writeFile(target, own);
+    }
     lines.push((await there())
       ? `The graphic follows ${target}: save it, then press Update.`
       : `The graphic follows ${target}, which is not there yet: until it is, it shows its own text.`);

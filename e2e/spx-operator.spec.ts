@@ -313,9 +313,10 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   // values are still decoded around it (#4324).
   let csv = 'Name,Title\r\nAnna,"Host &amp; <b>co</b>"\r\n';
   await air.route('http://spx-text.local/hairline/results.csv*', (route) => route.fulfill({ contentType: 'text/csv', body: csv }));
-  await air.route('http://spx-text.local/hairline/followed.html', (route) => route.fulfill({ contentType: 'text/html', body: files['hairline/followed.html'] }));
+  await air.route('http://spx-text.local/hairline/followed.html', (route) => route.fulfill({ contentType: 'text/html', body: files['hairline/followed.html'].replace('</body>', '<script>firstText = document.getElementById("f1").textContent;</script></body>') }));
   await air.goto('http://spx-text.local/hairline/followed.html', { waitUntil: 'load' });
-  await expect(air.locator('#f1')).toHaveText('Anna | Host &amp; <b>co</b>');
+  // There before anything can play: a client that updates and plays at load airs the file's rows.
+  expect(await air.evaluate(() => (window as unknown as { firstText: string }).firstText)).toBe('Anna | Host &amp; <b>co</b>');
   expect(files.fields).toContain('`f1` follows the file `results.csv`');
   csv = 'Name,Title\r\nBen,Editor\r\n';
   await spxUpdate({ f0: 'Q&amp;A', f1: 'typed' });

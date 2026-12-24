@@ -100,16 +100,34 @@ export function dataFileJs(files: DataFile[]): string {
     return out;
   }
 
+  function address(source) {
+    return encodeURIComponent(source.file) + (/^http/.test(location.protocol) ? '?t=' + Date.now() : '');
+  }
+
+  // The first read ends before this script does, so an update and a play that come as the page loads
+  // already have the rows. It takes the file's bytes as text, all a browser gives a read it waits for.
+  function firstText(source) {
+    var request = new XMLHttpRequest();
+    try {
+      request.open('GET', address(source), false);
+      request.overrideMimeType('text/plain; charset=x-user-defined');
+      request.send();
+      var raw = request.responseText || '', bytes = new Uint8Array(raw.length);
+      if (request.status !== 200 && request.status !== 0) return null;
+      for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i) & 255;
+      return bytes.length ? decode(bytes) : null;
+    } catch (e) { return null; }
+  }
+
   function load(source, done) {
     var request = new XMLHttpRequest();
-    var url = encodeURIComponent(source.file) + (/^http/.test(location.protocol) ? '?t=' + Date.now() : '');
     request.onload = function () {
       var bytes = request.response && (request.status === 200 || request.status === 0) ? new Uint8Array(request.response) : null;
       done(bytes && bytes.length ? decode(bytes) : null);
     };
     request.onerror = request.ontimeout = function () { done(null); };
     try {
-      request.open('GET', url);
+      request.open('GET', address(source));
       request.responseType = 'arraybuffer';
       request.timeout = 5000;
       request.send();
@@ -117,22 +135,20 @@ export function dataFileJs(files: DataFile[]): string {
   }
 
   // A changed file counts once two readings in a row agree, so one still being written is never
-  // shown. Only the first, before anything of it was shown, goes in at once when its last line is
-  // whole: a graphic played as it loads (SPX, at every take) starts with the file. One read at a time per file; asked
-  // again meanwhile, it reads once more after this one.
+  // shown. Only the first goes in at once when its last line is whole: a graphic played as it loads
+  // (SPX, at every take) starts with the file. One read at a time per file; asked again meanwhile,
+  // it reads once more after this one.
   function follow(source) {
-    var busy = false, again = false, agreed = null, began = false;
+    var busy = false, again = false, agreed = null;
     function show(text) {
       var found = values(source, text), changed = {}, any = false;
       for (var id in found) if (found[id] !== held[id]) { held[id] = changed[id] = found[id]; any = true; }
-      if (found) began = true;
       // What the template throws must not end the reading.
       if (any) try { update(JSON.stringify(changed)); } catch (e) { console.error(e); }
     }
     function read(tries, last) {
       load(source, function (text) {
         if (text !== null && text === last) { agreed = text; show(text); }
-        else if (!began && text !== null && wholeRows(text)) show(text);
         if (text === null || text !== agreed) {
           if (tries > 1) return setTimeout(function () { read(tries - 1, text); }, 250);
         }
@@ -145,6 +161,8 @@ export function dataFileJs(files: DataFile[]): string {
       busy = true;
       read(8, null);
     }
+    var first = firstText(source);
+    if (first !== null && wholeRows(first)) show(first);
     return start;
   }
 
