@@ -591,16 +591,17 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     };
   };
   /** The figures another page moved by themselves: those a live button's event moves (a Goal, #4168),
-   *  or a ± press, an update with only part of the cue's own values, none of them a vote's, which a
-   *  board press sends as that page holds them, and no look or typed data. */
+   *  or a ± press, an update with only part of the cue's own values, and no look or typed data.
+   *  Never a vote's, which a board press sends as that page holds them. */
   const movedAlone = (graphic: string, cueId: string, msg: { t: string }, figures: Record<string, string>): readonly string[] => {
     const keys = Object.keys(figures);
+    const votes = page().voteFigures?.(graphic) ?? [];
     if (msg.t === 'event') {
       const moves = page().eventMoves?.(graphic, (msg as { event?: string }).event ?? '') ?? [];
-      return keys.filter((key) => moves.includes(key));
+      return keys.filter((key) => moves.includes(key) && !votes.includes(key));
     }
     const cue = page().cueById?.(cueId);
-    if (msg.t !== 'update' || !cue || keys.some((key) => key.startsWith('#') || page().voteFigures?.(graphic).includes(key))) return [];
+    if (msg.t !== 'update' || !cue || keys.some((key) => key.startsWith('#') || votes.includes(key))) return [];
     return Object.keys(cuesOwn(graphic, cueId, page().cueView(cue).values)).some((key) => !keys.includes(key)) ? keys : [];
   };
   // `behind` marks this page's own Takes, Updates and Outs of a graphic as still out, all of which

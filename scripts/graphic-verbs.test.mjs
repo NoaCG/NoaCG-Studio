@@ -4632,6 +4632,32 @@ test('a live button\'s figure from another page is kept, back to an earlier one 
   await updating;
 });
 
+test('a Reset on another page is kept over an earlier figure; a vote\'s own figure, an unknown event and a field typed here are not (#4168)', async () => {
+  const pressed = async ({ typed, event = 'reset', votes = [] } = {}) => {
+    const r = correctedRig({ aired: { Strap: { f0: 'Older', f1: '0' } }, voteFigures: { Strap: votes } });
+    r.page.eventMoves = (_graphic, name) => (name === 'reset' ? ['f1'] : []);
+    r.cue.values = { f0: 'Older', f1: '0' };
+    r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '3' } } }]);
+    r.cue.values = { f0: 'Older', f1: '3' };
+    if (typed) {
+      r.page.savedValues = () => r.cue.values;
+      r.draft.c1 = { f1: typed };
+      r.session.apply((parts) => ({ ...parts, draft: { cueId: 'c1', label: 'C1', note: '', values: { f0: 'Older', f1: typed } } }));
+    }
+    r.verbs.heard([{ graphic: 'Strap', msg: { t: 'event', event, payload: { f1: '0' } } }]);
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { f0: 'Older', f1: '0' } } } }));
+    const updating = r.update();
+    await settle();
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await updating;
+    return figuresSent(r)[0].f1;
+  };
+  assert.equal(await pressed(), '0');
+  assert.equal(await pressed({ votes: ['f1'] }), '3');
+  assert.equal(await pressed({ event: 'elsewhere' }), '3');
+  assert.equal(await pressed({ typed: '7' }), '7');
+});
+
 test('typing goes through the draft: a refused Update keeps its claim on what was typed, over a correction heard since (#3990)', async () => {
   const r = correctedRig();
   r.page.savedValues = () => ({ f0: 'Older', f1: 'Host' });
