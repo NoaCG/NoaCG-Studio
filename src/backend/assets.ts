@@ -53,8 +53,9 @@ function collectAssetNodes(value: unknown, out: AssetNode[]): void {
 
 /** How long a page trusts that a file it sent or read is still in Storage. Files nothing names are
  *  deleted after 30 days (migration 0181), and a page can stay open for longer than that: a picture
- *  put back must then be sent again. */
-export const STORED_TRUST_MS = 12 * 3_600_000;
+ *  put back must then be sent again. Short, because finding a file in Storage does not restart its
+ *  30 days: used and dropped again before the nightly check, it can go that same night. */
+export const STORED_TRUST_MS = 3_600_000;
 
 /** The keys this page knows Storage holds, each for `STORED_TRUST_MS`. */
 export class StoredKeys {
@@ -66,6 +67,11 @@ export class StoredKeys {
   has(key: string): boolean {
     const at = this.at.get(key);
     return at !== undefined && this.now() - at < STORED_TRUST_MS;
+  }
+  /** Held once, however long ago: ask Storage before sending it again, since a full account refuses
+   *  even a file it already holds. */
+  seen(key: string): boolean {
+    return this.at.has(key);
   }
 }
 

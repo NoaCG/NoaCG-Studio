@@ -13,8 +13,9 @@ set statement_timeout = '30s';
 --                              snapshot
 -- public.unused_files_scan()   the nightly check, by pg_cron. It deletes no file
 -- public.unused_files_due()    names unused for 30 days, checked again against rows written since the
---                              nightly check, and stored more than 30 days ago. The nightly server job (api/render/cleanup.ts) deletes
---                              them through the Storage API, which is the only way to remove the bytes
+--                              nightly check, and stored more than 30 days ago. The nightly server
+--                              job (api/render/cleanup.ts) deletes them through the Storage API,
+--                              which is the only way to remove the bytes
 --
 -- DOUBT COUNTS AS USE, because a deleted file cannot be brought back:
 --   * every table in `public` is searched, whole rows as text, so a table added later counts without

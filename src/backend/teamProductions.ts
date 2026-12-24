@@ -209,7 +209,7 @@ function withoutAssets(sb: Backend, doc: unknown, teamId: string, strongKeys = f
     if (refusedAssets.has(key)) return false;
     try {
       // EACH IMAGE ONCE (live-publishing G4 section 3, R7): bytes Storage holds are not sent again.
-      if (key.includes('/s256-')) {
+      if (key.includes('/s256-') || storedAssets.seen(key)) {
         const held = await sb.storage.from(ASSET_BUCKET).exists(key).catch(() => ({ data: false }));
         if (held.data === true) {
           knownAssets.set(key, dataUrl);

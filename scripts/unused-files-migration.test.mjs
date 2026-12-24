@@ -1,4 +1,4 @@
-// guards: supabase/migrations/0181_unused_files.sql, src/backend/assets.ts
+// guards: supabase/migrations/0181_unused_files.sql, src/backend/assets.ts, src/backend/supabaseProvider.ts
 //
 // 0181 decides which stored files are deleted for good, so a stored name it does not recognise costs
 // a user their picture (#4047). Offline: the names the app really writes, against the pattern the
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { rolldown } from 'rolldown';
+import ts from 'typescript';
 
 const sql = (await readFile(new URL('../supabase/migrations/0181_unused_files.sql', import.meta.url), 'utf8')).replace(/--[^\n]*/g, '');
 const body = (name) => sql.match(new RegExp(`create function public\\.${name}\\([\\s\\S]*?\\n\\$\\$;`))[0];
@@ -16,6 +17,15 @@ const bundle = await rolldown({ input: 'src/backend/assets.ts', platform: 'neutr
 const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
 await bundle.close();
 const assets = await import(`data:text/javascript;base64,${Buffer.from(output[0].code).toString('base64')}`);
+
+/** The real provider over the real asset code; nothing else of it is reached here. */
+async function providerClass() {
+  const source = await readFile(new URL('../src/backend/supabaseProvider.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exports = {};
+  new Function('exports', 'require', compiled)(exports, (name) => (name === './assets' ? assets : {}));
+  return exports.SupabaseProvider;
+}
 
 test('every name the app stores a file under is found in the record that names it', async () => {
   const pattern = new RegExp(body('stored_file_names').match(/regexp_matches\(r\.body,\s*'([^']+)', 'g'\)/)[1], 'g');
@@ -62,13 +72,28 @@ test('no migration writes or deletes a stored file itself, and only the server j
   assert.equal(sql.match(/grant execute[^;]*;/g).length, 1);
 });
 
-test('a page that stays open sends a file again rather than trust a month-old upload', () => {
+test('a page that stays open asks for a file again rather than trust an old upload', async () => {
   let now = 0;
-  const keys = new assets.StoredKeys(() => now);
-  keys.add('u/1');
-  now = assets.STORED_TRUST_MS - 1;
-  assert.equal(keys.has('u/1'), true);
-  now = assets.STORED_TRUST_MS;
-  assert.equal(keys.has('u/1'), false);
-  assert.ok(assets.STORED_TRUST_MS <= 24 * 3_600_000);
+  const provider = new (await providerClass())();
+  provider.uploaded = new assets.StoredKeys(() => now);
+  let held = false;
+  const calls = [];
+  const bucket = {
+    exists: async () => { calls.push('exists'); return { data: held }; },
+    upload: async () => { calls.push('upload'); return { error: held ? { statusCode: '403', message: 'row-level security' } : null }; },
+  };
+  const send = async () => {
+    calls.length = 0;
+    await provider.upload({ storage: { from: () => bucket } }, 'u/0a1b2c3d', 'data:image/png;base64,AAAA');
+    return calls.join();
+  };
+  assert.equal(await send(), 'upload');
+  assert.equal(await send(), '', 'trusted while it is recent');
+  now += assets.STORED_TRUST_MS;
+  held = true;
+  assert.equal(await send(), 'exists', 'a full account refuses the upload, so a held file is not sent');
+  now += assets.STORED_TRUST_MS;
+  held = false;
+  assert.equal(await send(), 'exists,upload', 'a deleted file is sent again');
+  assert.ok(assets.STORED_TRUST_MS <= 3_600_000);
 });

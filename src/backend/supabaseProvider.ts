@@ -404,7 +404,7 @@ export class SupabaseProvider implements StorageProvider {
     if (known) throw new Error(`${known} - it stays on this device`);
     // EACH IMAGE ONCE (live-publishing G4 section 3, R7): the key names the content, so an object
     // Storage already holds is never sent again, whichever page load stored it.
-    if (key.includes('/s256-')) {
+    if (key.includes('/s256-') || this.uploaded.seen(key)) {
       const held = await sb.storage.from(BUCKET).exists(key).catch(() => ({ data: false }));
       if (held.data === true) {
         this.uploaded.add(key);
