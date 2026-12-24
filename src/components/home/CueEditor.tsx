@@ -895,7 +895,7 @@ function CueConnectReview({
       )}
       {autoHeld && reviewing && !api && (
         <p className="hint" data-testid="cue-connect-held">
-          Check the matches below, then Connect.
+          {sheets && sheets.workbook.sheets.length > 1 ? 'Choose the sheet and check the matches, then Connect.' : 'Check the matches below, then Connect.'}
         </p>
       )}
       {api && (

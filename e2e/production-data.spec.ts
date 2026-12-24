@@ -2073,17 +2073,17 @@ test('a workbook with several sheets asks which one, and a text file fills the f
   // A text file named after a field is offered for that field alone, and connects it at once.
   await line.getByTestId('cue-connected-disconnect').click();
   await expect(line).toHaveCount(0);
-  await stubFilePicker(page, 'role.txt');
+  await stubFilePicker(page, 'name.txt');
   await settleDurableWrites(page);
   await page.reload();
-  await saveLocalFile(page, 'Producer\r\n');
+  await saveLocalFile(page, 'Eva Holm\r\n');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await page.getByTestId('cue-connect').click();
   await review.getByTestId('cue-connect-file-pick').click();
   await expect(review).toBeHidden();
   const text = await storedBindings(page, showId);
-  expect(text.sources).toEqual([expect.objectContaining({ kind: 'file', config: { name: 'role.txt', format: 'text', shape: 'values' } })]);
-  expect(text.bindings.Hairline).toEqual({ f1: `file.${text.sources[0].id}.values.role` });
+  expect(text.sources).toEqual([expect.objectContaining({ kind: 'file', config: { name: 'name.txt', format: 'text', shape: 'values' } })]);
+  expect(text.bindings.Hairline).toEqual({ f0: `file.${text.sources[0].id}.values.name` });
 });
 
 test('one Sheet score on two boards updates both; a ± press moves the shared value until its cell changes', async ({ page }) => {
