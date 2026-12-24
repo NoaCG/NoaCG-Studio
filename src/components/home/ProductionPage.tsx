@@ -1432,7 +1432,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  edited in the library, which never touches the record) - usePublishDrift. */
   const authoringAllowed = useAccountAuthoring();
   // "SIGN IN AND BRING THIS PRODUCTION" (home/bringOnSignIn.ts, #2948): after the sign-in's reload the
-  // noted production's package is installed in the account and opened; a Publish press that asked
+  // noted production is saved in the account and opened; a Publish press that asked
   // for the bring then publishes it, once, as soon as the account may write.
   const brought = useBroughtProduction({ routeId: id, found: !!show, authoring: authoringAllowed, open: openCarried });
   const showIdNow = show?.id;
@@ -3927,7 +3927,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const casparAllowed = () => !currentProductionPlayout(show.id, legacyCasparActivity, accountCaspar ?? null, 'vmix');
   const canSendCaspar = () => pageCanDispatch() && casparAllowed();
   // The bring is offered while signed out over a production that holds work; it saves the page's
-  // pending edits and writes the package before the sign-in dialog opens (useSignInBring.ts).
+  // pending edits and writes the production down before the sign-in dialog opens (useSignInBring.ts).
   const bring = offersBring({ show, backendConfigured, authStatus, library: libraryInUse() })
     ? async (andPublish: boolean) => {
       // One preparation at a time: the chip and Publish write the same note.
