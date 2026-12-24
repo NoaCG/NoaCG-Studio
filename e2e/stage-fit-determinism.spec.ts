@@ -317,8 +317,9 @@ test('a long name keeps its size through a snap, and an update mid-entrance shri
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const all = Object.values(CATALOG).flat(), out = [];
-    for (const id of ['al01', 'al04', 'card02', 'card73', 'sb01', 'sb06', 'sb18', 'sb21', 'ss20', 'gt02', 'qz01', 'pl02', 'aq01']) {
-      const template = all.find((v) => v.id === id).create({});
+    for (const id of ['al01', 'al04', 'card02', 'card73', 'sb01', 'sb06', 'sb18', 'sb21', 'ss20', 'gt02', 'qz01', 'pl02', 'aq01', 'card75 flip-3d']) {
+      const [design, preset] = id.split(' ');
+      const template = all.find((v) => v.id === design).create(preset ? { animation: { presetId: preset } } : {});
       const frame = document.createElement('iframe');
       frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1920px;height:1080px';
       await new Promise((res) => { frame.onload = res; frame.srcdoc = composeDocument(template); document.body.appendChild(frame); });
@@ -333,7 +334,7 @@ test('a long name keeps its size through a snap, and an update mid-entrance shri
       win.play(); seek(1);
       win.update(values(''));
       run.own = sizes();
-      for (const at of [0, 0.15, 0.3]) { win.play(); seek(at); win.update(values('')); run.during.push(sizes()); }
+      for (const at of [0, 0.05, 0.15, 0.3]) { win.play(); seek(at); win.update(values('')); run.during.push(sizes()); }
       const long = values(' Maximilian Oberhausen-Westerholt of Mönchengladbach');
       win.update(long); win.play(); seek(1); win.update(long);
       run.long = sizes();

@@ -297,7 +297,10 @@ function stageTurn(el) {
     var m = /^matrix(3d)?\\(([^)]+)\\)$/.exec(window.getComputedStyle(p).transform || '');
     if (!m) continue;
     var n = m[2].split(',').map(parseFloat);
-    if (m[1]) n = [n[0], n[1], n[4], n[5]];
+    if (m[1]) {
+      if (n[3] || n[7] || n[11]) return [0, 0, 0, 0];   // perspective: a rect has no way back
+      n = [n[0], n[1], n[4], n[5]];
+    }
     var a2 = n[0] * a + n[2] * b;
     var c2 = n[0] * c + n[2] * d;
     b = n[1] * a + n[3] * b;
@@ -309,11 +312,12 @@ function stageTurn(el) {
   return [Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d)];
 }
 
-// The width a rect had before that turn; 0 when the turn leaves nothing to read it from.
+// The width a rect had before that turn; 0 when the turn leaves nothing to read it from, and the
+// callers then read the layout box, which knows no turn but rounds to whole pixels.
 function stageRectWidth(rect, turn) {
   if (!turn) return rect.width;
   var det = turn[0] * turn[3] - turn[1] * turn[2];
-  return det > 0.01 ? (rect.width * turn[3] - rect.height * turn[2]) / det : 0;
+  return Math.abs(det) > 0.01 ? (rect.width * turn[3] - rect.height * turn[2]) / det : 0;
 }
 
 function stageTextWidth(el, turn) {
@@ -323,7 +327,9 @@ function stageTextWidth(el, turn) {
   var rects = range.getClientRects();
   var widest = 0;
   for (var i = 0; i < rects.length; i++) widest = Math.max(widest, stageRectWidth(rects[i], turn));
-  return widest || el.scrollWidth;
+  if (widest || !turn) return widest || el.scrollWidth;
+  var cs = window.getComputedStyle(el);
+  return el.scrollWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
 }
 
 // The room across, on the same terms: the CONTENT box, since that is the box the text sits in.

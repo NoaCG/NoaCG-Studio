@@ -717,7 +717,7 @@ test('a line-up with its substitutes stays in the picture, and an eleven is draw
 });
 
 test('a table or a timing tower of twenty stays in the picture with its columns in line (#4197)', async ({ page }) => {
-  type Read = { rows: number; top: number; bottom: number; size: number; smallest: number; columns: number[] };
+  type Read = { rows: number; top: number; bottom: number; size: number; smallest: number; columns: number[]; off: number };
   await toApp(page);
   const run = await page.evaluate(`(async () => {
     ${HARNESS}
@@ -726,7 +726,7 @@ test('a table or a timing tower of twenty stays in the picture with its columns 
       const { win, doc, frame } = await boot(id);
       frame.style.cssText += 'width:1920px;height:1080px;border:0;';
       await doc.fonts.ready;
-      const line = (i) => 'Competitor ' + (i + 1) + (id < 'tt' ? ' | 12 | 4 | +14 | 40' : ' | +1.204 | PIT');
+      const line = (i) => 'Competitor ' + (i + 1) + (id < 'tt' ? ' | 12 | 4 | 1:24.803 | 40' : ' | +1.204 | PIT');
       const read = (n) => {
         win.update(JSON.stringify({ f2: Array.from({ length: n }, (_, i) => line(i)).join('\\n') }));
         const box = doc.querySelector('.results-board-box').getBoundingClientRect();
@@ -737,6 +737,9 @@ test('a table or a timing tower of twenty stays in the picture with its columns 
           rows: rows.length, top: Math.round(box.top), bottom: Math.round(box.bottom),
           size: type(rows[0].querySelector('.results-board-row-name')), smallest: Math.min(...words.map(type)),
           columns: [...rows[0].querySelectorAll('.results-board-row-name, .results-board-cell, .results-board-row-tag')].map((el) => Math.round(el.getBoundingClientRect().left)),
+          // How far a figure stands from its heading, the most over every row.
+          off: Math.max(0, ...rows.flatMap((row) => [...row.querySelectorAll('.results-board-cell')].map((cell, i) =>
+            Math.round(Math.abs(cell.getBoundingClientRect().right - doc.querySelectorAll('.results-board-col')[i].getBoundingClientRect().right))))),
         };
       };
       out.push({ id, five: read(5), ten: read(10), twenty: read(20), back: read(10) });
@@ -745,7 +748,7 @@ test('a table or a timing tower of twenty stays in the picture with its columns 
   })()`) as ({ id: string } & Record<'five' | 'ten' | 'twenty' | 'back', Read>)[];
   for (const { id, five, ten, twenty, back } of run) {
     expect(ten, `${id}: ten rows keep the drawn size`).toMatchObject({ rows: 10, size: five.size, columns: five.columns });
-    expect(twenty, `${id}: columns stay where they were`).toMatchObject({ rows: 20, columns: five.columns });
+    expect(twenty, `${id}: columns stay where they were`).toMatchObject({ rows: 20, columns: five.columns, off: five.off });
     expect(twenty.top, `${id}: inside the picture's top`).toBeGreaterThanOrEqual(1080 * 0.03);
     expect(twenty.bottom, `${id}: inside the picture's bottom`).toBeLessThanOrEqual(1080 * 0.97);
     expect(twenty.smallest, `${id}: never under the type floor`).toBeGreaterThanOrEqual(20 - 0.01);
