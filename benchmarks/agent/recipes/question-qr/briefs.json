@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "notes": "The question with QR recipe's bench round (docs/work-specs/agent-graphic-recipes/spec.md, D6 and AC-4): five short prompts typed the way they arrive during a show. None names what the checklist (benchmarks/agent/recipes/checklist.mjs) looks for, so it comes only from what the agent knows about this kind of graphic. Each runs with and without the recipe (scripts/short-bench.mjs --set recipe-question-qr). Ids are stable.",
+  "briefs": [
+    {"id": "question-qr-ask", "kind": "noacg", "type": null, "chassis": null, "prompt": "ask us a question, with a qr code", "stress": {}, "expect": {"actions": []}, "judge": "a call for questions a viewer can scan or type"},
+    {"id": "question-qr-send", "kind": "noacg", "type": null, "chassis": null, "prompt": "scan to send your question", "stress": {}, "expect": {"actions": []}, "judge": "a call for questions a viewer can scan or type"},
+    {"id": "question-qr-feedback", "kind": "noacg", "type": null, "chassis": null, "prompt": "qr code for audience feedback", "stress": {}, "expect": {"actions": []}, "judge": "a feedback call a viewer can scan or type"},
+    {"id": "question-qr-panel", "kind": "noacg", "type": null, "chassis": null, "prompt": "questions for the panel, qr on screen", "stress": {}, "expect": {"actions": []}, "judge": "a call for questions that can stay up during the panel"},
+    {"id": "question-qr-join", "kind": "noacg", "type": null, "chassis": null, "prompt": "qr so people can join the q&a", "stress": {}, "expect": {"actions": []}, "judge": "a join call a viewer can scan or type"}
+  ]
+}
