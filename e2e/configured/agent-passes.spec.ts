@@ -9,7 +9,7 @@
 import { test, expect } from '@playwright/test';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { deleteAccountByEmail, haveCreds, haveServiceKey, mintAccount, serviceRoleKey, SUPABASE_URL } from './_helpers';
+import { deleteAccountByEmail, haveCreds, haveServiceKey, mintAccount, ownBackendUrl, serviceRoleKey, SUPABASE_URL } from './_helpers';
 
 test.skip(!haveCreds || !haveServiceKey, 'needs the local stack and the service key');
 
@@ -21,7 +21,7 @@ test('only the holder lets an agent in, a press is handed out once, and a publis
   const emails = { holder: `pass-holder-${tag}@example.test`, stranger: `pass-stranger-${tag}@example.test` };
   const account = async (email: string) => {
     const id = await mintAccount(admin, email, password);
-    const as = createClient(SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+    const as = createClient(ownBackendUrl(), process.env.VITE_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
     expect((await as.auth.signInWithPassword({ email, password })).error).toBeNull();
     const keyId = randomUUID();
     const { error } = await admin.from('agent_keys').insert({ id: keyId, user_id: id, name: `Agent ${email}`, key_hash: createHash('sha256').update(keyId).digest('hex'), prefix: 'noacg_ak_e2e…', scopes: ['productions:read'] });
