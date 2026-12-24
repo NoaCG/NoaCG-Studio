@@ -12,6 +12,8 @@ internal names.
 
 ## Unreleased
 
+- The `noacg coverage` frame with the values taken out names the one text it keeps.
+
 - A CSS fade or slide that a press starts is now shown as it runs. In the frames of `noacg coverage`
   and `noacg screenshot --event` it stood still near its start, also in the frame called settled, so
   a working animation looked broken. Those graphics get new pictures to look at once.
