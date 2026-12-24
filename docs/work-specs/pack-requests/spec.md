@@ -1,0 +1,71 @@
+# Request graphics
+
+A signed-in user tells NoaCG what their show needs. If it can be made, NoaCG makes it for free and
+publishes it in Community packs, where the user and everyone else can install it.
+
+## Owner decisions (2026-12-24)
+
+- A small row on the wizard's first page opens the form.
+- Everything made this way goes to Community packs when it is good enough. That is the deal for
+  getting it free. Graphics made only for one person are agreed by email instead.
+- A person at NoaCG looks at the result before it is published.
+- Limits, so that nobody can fill the list.
+- The form is four short questions.
+- It is built switched off. It opens to users only after the owner has clicked through it and seen
+  the new Privacy Policy text.
+
+## Derived choices
+
+- Name in code: `pack_request`. A `graphic_` name would count as live path, because the
+  Companion module builds ids that start with it (`scripts/live-surface.mjs`).
+- The switch is a row in the database that an admin flips from the Requests list. While it is off,
+  admins still see the row and the form, so they can click through it.
+- The first trial ends when ten requests have been started. A request sent by an admin is a
+  rehearsal and is not counted.
+- The answers never go anywhere by themselves: an admin starts a request, copies a brief without
+  the sender's name or address, and marks it ready with a pack that is already on the shelf.
+- The answer is emailed by hand, from a prepared draft.
+
+## Acceptance criteria
+
+### AC-1: While it is off, no user sees it and the server takes no request
+
+The Entry step shows no row, offline or signed in, and `pack_request_send` refuses. An admin sees
+the row and the form. Layer: configured suite, `e2e/configured/pack-requests.spec.ts`; the
+migration's self-check.
+
+### AC-2: A user sends one request and can take it back
+
+Four answers, up to three graphics, no links, and a tick that the result is public. Signed out, the
+row asks for an account. The Entry step still fits 1366x768. A waiting request can be cancelled, and
+its answers are deleted at once. Layer: configured suite.
+
+### AC-3: The limits hold on the server
+
+One open request per account, two sent in seven days (a cancelled one counts), ten waiting in all,
+and no more requests than the trial can still start. An account that may not submit packs may not
+send one. Layer: the self-check, the configured suite.
+
+### AC-4: An admin takes a request from waiting to its answer
+
+Requests stand above Waiting for review on the Community packs shelf: Start, Copy brief, Decline
+with one of five reasons, Mark ready with a live pack. The user's row says what happened, and
+opens the pack. Layer: configured suite.
+
+### AC-5: Requests are deleted
+
+90 days after the answer, or 90 days after sending when there was none; with the account at once.
+What is left of a cancelled request, its date, goes after seven days. Layer: the self-check.
+
+### AC-6: The Privacy Policy and the Terms say it before it opens
+
+Owner-approved text, landed before the switch is turned on. Layer: `e2e/legal.spec.ts`.
+
+## Not in this work
+
+Uploads and links in the form, automatic making, automatic email, a public list of requests.
+
+## Phase notes
+
+- Phase 1 lands AC-1 to AC-5 switched off. AC-6 waits for the owner's reading and is a separate
+  change. Production needs a row in `moderators` before anyone can use the Requests list.

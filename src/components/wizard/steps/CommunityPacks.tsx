@@ -24,6 +24,7 @@ import { candidateOf, checkPack, checkPackRequests, type PackFinding } from '../
 import { sharedPackId } from '../../../community/packStamp';
 import MiniPreview from '../MiniPreview';
 import WizardConfirm from '../WizardConfirm';
+import RequestList from './RequestList';
 import SubmitPackSheet, { PackFindings } from '../../community/SubmitPackSheet';
 
 /**
@@ -420,6 +421,8 @@ export default function CommunityPacks({ query, onClearQuery, onInstalled }: Pro
           </ul>
         </section>
       )}
+
+      {moderator && <RequestList packs={shared} />}
 
       {moderator && waiting.length > 0 && (
         <section className="wz-community-section" aria-label="Waiting for review" data-testid="waiting-packs">

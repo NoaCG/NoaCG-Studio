@@ -40,6 +40,7 @@ import { IMPORTED_VARIANTS } from '../../templates/importedDesign/variants';
 import StyleStep from './steps/StyleStep';
 import AnimationStep from './steps/AnimationStep';
 import VideoStep from './steps/VideoStep';
+import RequestStep from './steps/RequestStep';
 import FinishStep, {
   aiSummaryRows,
   catalogSummaryRows,
@@ -700,6 +701,8 @@ export default function CreationWizard() {
   // the step's own read-back says what was built, so the actions win the room here.
   const showPreview =
     previewOn(walkSpec, step, walk) && !!previewGraphic && !(isMobile && step === finishStep) && !onShelf;
+  /** The Request graphics form is one question to NoaCG, not a walk: no rail, count or Next. */
+  const requesting = mode === 'request';
   const railPos = railIndex(walkSpec, step);
   /* Finish's read-back rows are clickable: each goes back to the step it was decided on, by the
      decision it names (the walk table's `summary`), never by a step number. */
@@ -794,7 +797,7 @@ export default function CreationWizard() {
           Next →
         </button>
       )}
-      {mode !== 'ai' && mode !== 'video' && step > 0 && step < finishStep && !onShelf && (
+      {mode !== 'ai' && mode !== 'video' && !requesting && step > 0 && step < finishStep && !onShelf && (
         <button className="primary wz-next" disabled={nextDisabled} onClick={() => kitOps.stepBy(1)}>
           {/* A kit's buttons say where they go: the Kit step builds the set, and the last
               editing step is done with this graphic and returns to all of them. */}
@@ -864,6 +867,7 @@ export default function CreationWizard() {
               <span className="wz-title-step">
                 {mode === 'ai' ? 'Create with AI'
                   : mode === 'video' ? 'Video with AI'
+                  : requesting ? 'Request graphics'
                   : mode === 'design' || mode === 'svg' || mode === 'file' ? 'Import graphics'
                   : kit ? `${kit.pack.name} kit`
                   : 'Start from a template'}
@@ -879,7 +883,7 @@ export default function CreationWizard() {
               whole question is "which of these four" states a walk the reader has not picked.
               The count comes from the ACTIVE MODE's own step list, which is what makes it
               true once it does appear. */}
-          {step > 0 && (
+          {step > 0 && !requesting && (
             <span className="wz-stepcount" data-testid="wz-stepcount">
               Step <b>{railPos + 1}</b> / {walkSpec.steps.length}
             </span>
@@ -923,7 +927,7 @@ export default function CreationWizard() {
               a card is chosen there is no truthful step list or denominator, so the complete
               rail stands down and its 216px returns to the menu. It appears immediately on
               every chosen path, including the phone's horizontal form of the same rail. */}
-          {step > 0 && <nav className="wz-rail" aria-label="Creation steps">
+          {step > 0 && !requesting && <nav className="wz-rail" aria-label="Creation steps">
             <div className="wz-dots">
               {walkSpec.steps.map(({ title: t, sub }, s) => {
                 const done = s < step;
@@ -991,6 +995,12 @@ export default function CreationWizard() {
                   leaveGallery();
                   useRouter.getState().navigate({ view: 'home', section });
                 }}
+                onRequest={() => dispatch({ type: 'walk', mode: 'request', step: 1 })}
+                onShowPack={(name) => {
+                  dispatch({ type: 'buildMode', buildMode: 'community' });
+                  dispatch({ type: 'filters', update: (f) => ({ ...f, query: name }) });
+                  dispatch({ type: 'walk', mode: 'template', step: 1 });
+                }}
                 onOpenPlayout={(productionId) => {
                   // EntryStep picks the production (the one it names on the card), so the
                   // press opens exactly what the card said it would.
@@ -1023,6 +1033,7 @@ export default function CreationWizard() {
                 }}
               />
             )}
+            {stepId === 'request' && <RequestStep onSent={() => go(0)} />}
             {stepId === 'video' && (
               <VideoStep
                 format={draftFormatSelection(draft)}

@@ -153,6 +153,26 @@
   color: var(--text);
 }
 
+/* ── REQUEST GRAPHICS: a row with nothing to press yet is text, not a card that lights up. ── */
+.wz-request-status, .wz-request-status:hover { cursor: default; }
+.wz-continue-row:has(> .wz-request-status:hover) { border-color: var(--border); background: var(--bg-panel); }
+/* Its form: one 760px column on the step's own ground. */
+.wz-request { max-width: 760px; margin: 0 auto; padding: 4px 0 16px; display: flex; flex-direction: column; gap: 14px; }
+.wz-request h2 { margin: 0 0 8px; font-size: 24px; font-weight: 600; }
+.wz-request p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-dim); }
+.wz-request-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.wz-request-field > span, .wz-request-field > legend { padding: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.wz-request-field small { font-size: 12px; font-weight: 400; color: var(--text-dim); }
+.wz-request textarea { width: 100%; box-sizing: border-box; padding: 9px 11px; font: inherit; font-size: 14px; line-height: 1.45; resize: vertical; }
+.wz-request-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.wz-request-kinds button { padding: 6px 11px; font-size: 13px; border-radius: 5px; background: none; }
+.wz-request-kinds button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.wz-request-deal { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; }
+.wz-request-deal p { font-size: 13px; }
+.wz-request-deal b { font-weight: 600; color: var(--text); }
+.wz-request-agree { display: flex; align-items: center; gap: 9px; font-size: 13.5px; color: var(--text); }
+.wz-request-send { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+
 @media (max-width: 768px) {
   /* THE HERO IS DESKTOP-SIZED (42/18, `.wz-wizard` above) and a phone cannot afford it: at
      390px that title runs three lines and the subtitle seven, so the first card starts below
