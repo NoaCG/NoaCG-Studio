@@ -107,7 +107,7 @@ ${slot(o, 3, 'lower-third-extra', '          ')}
   color: var(--accent-ink);         /* the family's ink for text ON accent */
 }
 .lower-third-mask > .lower-third-number {
-  white-space: nowrap;              /* one line only — named through the mask to outrank its text-wrap */
+  white-space: nowrap;              /* one line only; named through the mask to outrank its text-wrap */
 }
 
 /* The text stack, centred against the block. */
