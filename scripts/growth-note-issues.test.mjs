@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { annotatedNotes, currentNotes, issueBody, notesIn, planIssues, raisedLimits } from './growth-note-issues.mjs';
+import { annotatedNotes, currentNotes, issueBody, labelledIssues, notesIn, planIssues, raisedLimits } from './growth-note-issues.mjs';
 import { noteLine, SUBJECTS, titleFor } from './growth-note.mjs';
 
 const WIZARD = 'wizard file length';
@@ -62,4 +62,12 @@ test('the tool description is read from the annotations, and no annotation never
 
 test('every file check runs and passes on this checkout, and answers for its subjects', { timeout: 120_000 }, () => {
   assert.deepEqual([...currentNotes().keys()], Object.keys(SUBJECTS).filter((s) => SUBJECTS[s].check));
+});
+
+test('the issues are read page by page, and a page that cannot be read writes nothing', () => {
+  const pages = [Array.from({ length: 100 }, (_, i) => ({ number: i })), [{ number: 100 }]];
+  const get = (route) => pages[Number(/&page=(\d+)$/.exec(route)[1]) - 1] ?? null;
+  assert.equal(labelledIssues({ get }, 'r').length, 101);
+  pages.pop();
+  assert.throws(() => labelledIssues({ get }, 'r'), /could not all be read/);
 });

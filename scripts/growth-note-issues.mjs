@@ -28,7 +28,7 @@ import { SUBJECTS, titleFor } from './growth-note.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = process.env.GH_REPO || process.env.GITHUB_REPOSITORY || 'NoaCG/NoaCG-Studio';
 export const LABEL = 'growth-note';
-/** GitHub reads per run: one issue listing, one check listing, and the annotations of a few checks. */
+/** GitHub reads per run: the issue listing, one check listing, and the annotations of a few checks. */
 export const CALLS = 20;
 const RECORDED = /<!-- growth-note: #(\d+) -->/g;
 
@@ -85,6 +85,17 @@ export function planIssues({ current, landings = [], issues }) {
   return actions;
 }
 
+/** Every labelled issue, open or closed. Throws when a page cannot be read: a partial list would open a duplicate. */
+export function labelledIssues(reader, repo = REPO) {
+  const all = [];
+  for (let page = 1; ; page += 1) {
+    const batch = reader.get(`repos/${repo}/issues?labels=${LABEL}&state=all&per_page=100&page=${page}`);
+    if (!Array.isArray(batch)) throw new Error('the growth-note issues could not all be read: nothing is written rather than a duplicate opened');
+    all.push(...batch);
+    if (batch.length < 100) return all;
+  }
+}
+
 /** What each file check says about the checkout; a check that fails to run or fails is left out. */
 export function currentNotes(run = (args) => spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' }, windowsHide: true })) {
   const current = new Map();
@@ -128,8 +139,7 @@ export function raisedLimits(git) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
   const reader = makeReader(CALLS);
-  const issues = reader.get(`repos/${REPO}/issues?labels=${LABEL}&state=all&per_page=100`);
-  if (!Array.isArray(issues)) throw new Error('the growth-note issues could not be read: nothing is written rather than a duplicate opened');
+  const issues = labelledIssues(reader);
   const current = new Map([...currentNotes(), ...annotatedNotes(reader, git('rev-parse', 'HEAD').trim())]);
   const actions = planIssues({ current, landings: raisedLimits(git), issues: issues.filter((i) => !i.pull_request && trustedAuthor(i)) });
   if (!actions.length) console.log('no growth note to write');
