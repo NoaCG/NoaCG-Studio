@@ -11,8 +11,13 @@
 //   - nothing this file plans may pass through a shell, because Git Bash is $SHELL on this
 //     machine and MSYS rewrites every argument that starts with a slash.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   imageNamePlan,
@@ -507,6 +512,108 @@ test('the desktop Codex app is refused here too, record or no record', async () 
   // in defect 4 is absolute rather than true-for-now, so the check is made anyway.
   const underApp = [{ ...brokerProcess, pid: 31000, ppid: 20136 }, ...desktopApp];
   assert.deepEqual(adoptableBrokers(underApp, [session({ brokerPid: 31000 })]), []);
+});
+
+// ── One worktree's launch and another worktree's broker (#3958) ─────────────────────────────────
+
+/**
+ * A machine whose job stores are all in a folder of the test's own, with a stand-in for the plugin
+ * whose `task` never answers, so a launch stays under way until it is stopped.
+ */
+function machine(t) {
+  const root = mkdtempSync(path.join(tmpdir(), 'codex-reap-'));
+  const plugin = path.join(root, '.claude', 'plugins', 'cache', 'openai-codex', 'codex', '1.0.0', 'scripts');
+  mkdirSync(path.join(plugin, 'lib'), { recursive: true });
+  writeFileSync(path.join(plugin, 'lib', 'state.mjs'), `import path from 'node:path';
+export const resolveStateDir = (cwd) => path.join(process.env.CLAUDE_PLUGIN_DATA, 'state', path.basename(cwd));\n`);
+  writeFileSync(path.join(plugin, 'codex-companion.mjs'), '');
+  const env = { USERPROFILE: root, HOME: root, CLAUDE_PLUGIN_DATA: path.join(root, 'data'), TMPDIR: root, TEMP: root, TMP: root };
+  const saved = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  return { root, env };
+}
+
+/** A worktree whose one delegation is over and whose broker is still up: `asked` counts the shutdowns it was sent. */
+async function finishedWorktree(t, { root, env }, name, pid, { recorded }) {
+  const dir = path.join(env.CLAUDE_PLUGIN_DATA, 'state', name);
+  const cwd = path.join(root, name);
+  for (const made of [dir, cwd]) mkdirSync(made, { recursive: true });
+  const socket = process.platform === 'win32' ? `\\\\.\\pipe\\${path.basename(root)}-${name}` : path.join(root, `${name}.sock`);
+  const broker = { cwd, dir, asked: 0 };
+  const server = net.createServer((client) => {
+    client.on('error', () => undefined);
+    client.once('data', () => { broker.asked += 1; client.end('{}\\n'); });
+  });
+  await new Promise((resolve) => { server.listen(socket, resolve); });
+  t.after(() => server.close());
+  const endpoint = `${process.platform === 'win32' ? 'pipe' : 'unix'}:${socket}`;
+  writeFileSync(path.join(dir, 'broker.json'), JSON.stringify({ endpoint, pid }));
+  broker.jobs = (jobs) => writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ version: 1, jobs }));
+  broker.jobs([{ id: 'done', status: 'completed', workspaceRoot: cwd }]);
+  broker.process = { pid, ppid: 1, name: 'node.exe', command: `node app-server-broker.mjs serve --cwd ${cwd}`, createdMs: 1000 };
+  if (recorded) {
+    writeFileSync(path.join(dir, 'owned-tree.json'), JSON.stringify({
+      version: 1, workspace: cwd, stateDir: dir, endpoint, launcher: null, jobs: ['done'], owned: [{ pid, createdMs: 1000, what: 'broker' }],
+    }));
+  }
+  return broker;
+}
+
+/** Pids no machine hands out, so nothing real is ever looked at or signalled. */
+const NO_PID = 2 ** 30;
+
+/** Sweeps as another worktree's launch does. The families are gone from the table once a broker was asked. */
+async function sweep(brokers) {
+  const { reapTrees } = await import('./codex-rescue.mjs');
+  await reapTrees({ log: () => undefined, processes: () => brokers.filter((b) => b.asked === 0).map((b) => b.process) });
+  return brokers.map((b) => b.asked);
+}
+
+for (const recorded of [true, false]) {
+  test(`a sweep leaves the broker of a worktree that is launching or running a job, ${recorded ? 'with' : 'without'} an ownership record`, async (t) => {
+    const here = machine(t);
+    const launching = await finishedWorktree(t, here, 'launching', NO_PID + 1, { recorded });
+    const running = await finishedWorktree(t, here, 'running', NO_PID + 2, { recorded });
+    const over = await finishedWorktree(t, here, 'over', NO_PID + 3, { recorded });
+    running.jobs([{ id: 'done', status: 'completed' }, { id: 'next', status: 'running', pid: process.pid }]);
+
+    // A real launch, held where the new job is not in the job store yet.
+    const script = fileURLToPath(new URL('./codex-rescue.mjs', import.meta.url));
+    const launch = spawn(process.execPath, [script, 'launch', 'review this'], { cwd: launching.cwd, env: process.env, stdio: 'ignore', windowsHide: true });
+    t.after(() => launch.kill());
+    const ended = new Promise((resolve) => { launch.once('exit', resolve); });
+    const marker = path.join(launching.dir, 'launching.json');
+    for (let i = 0; i < 200 && !existsSync(marker); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.ok(existsSync(marker), 'the launch says so before it does anything else');
+    // On Windows the launch's own sweep reads the real process table, which has none of these brokers.
+    assert.deepEqual(await sweep([launching, running, over]), [0, 0, 1], 'only the leftover is collected');
+
+    // A launch that died protects nothing, and neither does a job once it is over.
+    launch.kill();
+    await ended;
+    running.jobs([{ id: 'done', status: 'completed' }, { id: 'next', status: 'completed' }]);
+    assert.deepEqual(await sweep([launching, running, over]), [1, 1, 1]);
+  });
+}
+
+test('a launch may still collect what its own workspace left, and takes its marker away when it is done', async (t) => {
+  const { markLaunch } = await import('./codex-rescue.mjs');
+  const own = await finishedWorktree(t, machine(t), 'own', NO_PID + 1, { recorded: true });
+  const marker = path.join(own.dir, 'launching.json');
+  const launched = markLaunch(own.dir);
+  assert.deepEqual(await sweep([own]), [1]);
+  assert.ok(existsSync(marker));
+  launched();
+  assert.ok(!existsSync(marker));
+  // A second launch in the same workspace wrote its own meanwhile: that one stays.
+  markLaunch(own.dir);
+  writeFileSync(marker, JSON.stringify({ pid: process.ppid, at: Date.now() }));
+  launched();
+  assert.ok(existsSync(marker));
 });
 
 test('a scoped reap will not take a flag for a path', async () => {
