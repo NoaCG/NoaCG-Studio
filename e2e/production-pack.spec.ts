@@ -273,8 +273,13 @@ test('a cue\'s ending, folder delay, shortcut and typed data install, and the pr
   const fight = JSON.parse(readFileSync(FIGHT_NIGHT, 'utf8'));
   const [slate, card] = fight.graphics;
   await page.goto('/app#/home/productions');
-  const standard = await page.evaluate(async () => (await __noacgImport('/src/model/ografTyped.ts')).OGRAF_STANDARD.commit);
-  const typed = { v: 1, kind: 'values', standard, schema: 'abc', values: { score: 3 } };
+  const manifest = { id: 'card', name: 'Card', main: 'card.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', properties: { score: { type: 'number' } } } };
+  card.ograf = { v: 1, manifest };
+  const made = await page.evaluate(async (m) => {
+    const T = await __noacgImport('/src/model/ografTyped.ts');
+    return { standard: T.OGRAF_STANDARD.commit as string, schema: T.describeOgraf(m).schema as string };
+  }, manifest);
+  const typed = { v: 1, kind: 'values', ...made, values: { score: 3 } };
   const cues = [
     { graphic: slate.name, label: 'One', ends: { after: 8, then: 'next' } },
     { graphic: card.name, label: 'Two', ends: { after: 90, then: 'out-next' }, delayMs: 300 },

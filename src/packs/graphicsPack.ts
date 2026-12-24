@@ -71,7 +71,7 @@ import { AFTER_MAX_S, AFTER_MIN_S, deliveredDuration, DURATION_RULE, outAfter } 
 import { isGraphicCue } from '../model/controlCue';
 import { nextGraphicCue, playsOut, readAuto, takesNext } from '../model/cueEnd';
 import { shortcutRefusal } from '../model/cueShortcuts';
-import { readTypedArgs, typedReadOnly, typedValuesOf, type TypedArgs, type TypedValues } from '../model/ografTyped';
+import { readOgrafDeclared, readTypedArgs, typedValuesOf, type TypedArgs, type TypedValues } from '../model/ografTyped';
 import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
 import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
 import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
@@ -343,12 +343,12 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       return { pack: null, error: `“${graphicName}” has an unknown graphic type.` };
     }
     const resolution = packResolution(entry.resolution);
+    const ograf = isRecord(entry.ograf) ? (entry.ograf as SpxTemplate['ograf']) : undefined;
     if (entry.foreign !== undefined) {
       // A stranger's package travels as its record and files; its bytes are verified again
       // wherever they are used (model/foreignPackage.ts `verifyForeignPackage`).
       const read = readForeignPackage({ foreign: entry.foreign as SpxTemplate['foreign'] });
       if (read.status !== 'ok') return { pack: null, error: foreignRefusal(`“${graphicName}”`, read.status === 'read-only' ? read.reason : 'is not an OGraf package') };
-      const ograf = isRecord(entry.ograf) ? (entry.ograf as SpxTemplate['ograf']) : undefined;
       const template: SpxTemplate = {
         name: graphicName, type: entry.type, resolution, fps: Number(entry.fps) || DEFAULT_GRAPHICS_FORMAT.fps,
         html: '', css: '', js: '', fields: [], settings: { ...DEFAULT_SETTINGS, description: graphicName },
@@ -386,6 +386,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       settings: parsed.settings ?? { ...DEFAULT_SETTINGS },
       assets: packAssets(entry.assets),
       layers: [],
+      ...(ograf ? { ograf } : {}),
     };
 
     const stamp = readPackStamp(entry.fromPack);
@@ -424,6 +425,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       }
       const cueLabel = asString(entry.label).trim();
       if (!cueLabel) return { pack: null, error: `Cue ${i + 1} has no label.` };
+      if (entry.typed !== undefined && !takesTyped(graphics.find((g) => g.template.name === graphic)?.template)) return { pack: null, error: `The cue “${cueLabel}”: “${graphic}” takes no typed data.` };
       if (entry.selection !== undefined && raw.version !== 3) return { pack: null, error: `Cue ${i + 1} has a live candidate, which needs a version 3 pack.` };
       rundown.push({
         graphic,
@@ -543,6 +545,12 @@ export function installOverlap(
 function cueDuration(cue: Record<string, unknown>): Pick<PackCue, 'duration'> {
   const duration = deliveredDuration(cue.duration);
   return duration === null ? {} : { duration };
+}
+
+/** Whether a graphic declares the data a cue's typed values are made for: without it, Take refuses them. */
+function takesTyped(template: Pick<SpxTemplate, 'ograf'> | undefined): boolean {
+  const declared = readOgrafDeclared(template?.ograf);
+  return declared.status === 'ok' && !!declared.fields;
 }
 
 const endsOf = (cue: Record<string, unknown>): CueAuto | null => readAuto({ auto: cue.ends as CueAuto | undefined });
@@ -951,7 +959,9 @@ export async function packGraphicEntry(
     resolution: { width: template.resolution.width, height: template.resolution.height },
     fps: template.fps,
     ...(opts.cues?.length ? { cues: opts.cues } : {}),
-    ...(template.foreign !== undefined ? { foreign: template.foreign, ...(template.ograf ? { ograf: template.ograf } : {}) } : {}),
+    ...(template.foreign !== undefined ? { foreign: template.foreign } : {}),
+    // Its OGraf declaration, on an HTML graphic too: a cue's typed data is made for it.
+    ...(template.ograf ? { ograf: template.ograf } : {}),
   };
 }
 
@@ -1103,9 +1113,9 @@ export async function buildPack(
   // What this build cannot read, or the import would refuse, is named instead of written.
   const unkept: string[] = [];
   const kept = exported.map((cue): Pick<RundownCue, 'hotkey' | 'typed' | 'typedArgs'> => {
-    const typed = typedValuesOf(cue.typed);
+    const typed = takesTyped(show.graphics.find((g) => g.id === cue.sourceId)?.template) ? typedValuesOf(cue.typed) : null;
     const args = readTypedArgs(cue.typedArgs);
-    if (typedReadOnly(cue) || args.status === 'read-only') unkept.push(`typed data of “${cue.label}”`);
+    if ((cue.typed !== undefined && !typed) || args.status === 'read-only') unkept.push(`typed data of “${cue.label}”`);
     const key = cue.hotkey && !shortcutRefusal(cue.hotkey) ? cue.hotkey : null;
     if (cue.hotkey && !key) unkept.push(`shortcut of “${cue.label}”`);
     return {

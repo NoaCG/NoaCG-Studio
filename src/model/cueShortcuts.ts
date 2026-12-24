@@ -145,7 +145,10 @@ export function shortcutRefusal(stored: unknown): string | null {
     ? { code: m[2], key: m[3], ctrl: m[1].includes('ctrl'), alt: m[1].includes('alt'), shift: m[1].includes('shift') }
     : { code: /\d/.test(char) ? `Digit${char}` : `Key${char.toUpperCase()}`, key: char, ctrl: false, alt: false, shift: value.startsWith('shift+') };
   const answer = shortcutFromPress(press);
-  return !answer ? unusable : 'refused' in answer ? answer.refused : null;
+  if (!answer) return unusable;
+  if ('refused' in answer) return answer.refused;
+  // A label that is not its key's own would show the operator one key and fire on another.
+  return m && answer.value !== value ? unusable : null;
 }
 
 /** Where an operator key sits, so another layout cannot reach it by position: `r` is KeyR, `0`

@@ -17,7 +17,7 @@ const { gatheredOrder, handoverProblem, handoverRows, readHandover, resolveHando
 const { foldSelection } = await import('../src/model/showFolders.ts');
 const { addedToProduction, deliveredProduction } = await import('../src/model/productionDelivery.ts');
 const cli = await import('../cli/src/handover.ts');
-const { OGRAF_STANDARD } = await import('../src/model/ografTyped.ts');
+const { OGRAF_STANDARD, describeOgraf, readOgrafDeclared, typedForSend } = await import('../src/model/ografTyped.ts');
 
 const RUNDOWN = [
   { graphic: 'Strap', label: 'Host' },
@@ -351,7 +351,8 @@ test('an ending never takes a cue after the import that it would not take before
   const typed = production(store, 'Typed', ['A', 'B', 'C']);
   typed.cues[0].auto = { after: 5, then: 'out-next' };
   typed.cues[1].auto = { after: 6, then: 'next' };
-  typed.cues[1].typed = typedValues({ f0: 'x' });
+  declare(typed);
+  typed.cues[1].typed = typedValues({ score: 1 });
   assert.deepEqual(await build(typed), { timing: [5, 'next', null], left: ['Next cue after “A”'] });
   // The import adds a row for a graphic with no cue, after a last cue that took nothing.
   const uncued = production(store, 'Uncued', ['A']);
@@ -378,12 +379,18 @@ test('the export names what a pack never carries: cues that are not graphics', a
   assert.equal(file.cues.length, 2);
 });
 
-const typedValues = (values) => ({ v: 1, kind: 'values', standard: OGRAF_STANDARD.commit, schema: 'abc', values });
+const MANIFEST = { id: 'g', name: 'G', main: 'g.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', properties: {
+  score: { type: 'number' }, live: { type: 'boolean' }, teams: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, score: { type: 'number' } } } },
+} } };
+const typedValues = (values) => ({ v: 1, kind: 'values', standard: OGRAF_STANDARD.commit, schema: describeOgraf(MANIFEST).schema, values });
+/** What an imported HTML graphic keeps of its OGraf package. */
+const declare = (show) => { for (const g of show.graphics) g.template.ograf = { v: 1, manifest: MANIFEST }; };
 const typedArgs = { v: 1, actions: { reveal: { schema: 'def', args: { fast: true } } } };
 
 test('a cue keeps its shortcut and its typed OGraf data through export and import (#4116)', async () => {
   const store = await packStore();
   const show = production(store, 'Typed trip', ['Open', 'Host', 'Close', 'Plain']);
+  declare(show);
   const want = [
     { hotkey: 'shift+f', typed: typedValues({ teams: [{ name: 'A', score: 3 }], live: true }), typedArgs },
     { hotkey: 'ctrl+@KeyL:L' },
@@ -399,6 +406,11 @@ test('a cue keeps its shortcut and its typed OGraf data through export and impor
   const { pack, error } = store.parsePack(JSON.stringify(file));
   assert.equal(error, null);
   assert.deepEqual(pack.rundown.map(extras), want);
+  // What Take sends is what the original's Take sent: the declaration travels with the graphic.
+  const sent = (cue, template) => typedForSend(cue, readOgrafDeclared(template.ograf), new Map());
+  const original = sent(show.cues[0], show.graphics[0].template);
+  assert.equal(original.status, 'ok');
+  assert.deepEqual(sent(pack.rundown[0], pack.graphics[0].template), original);
   // Installed through the same one write, past the gate that keeps typed data its writer's.
   const made = store.createShowNamed('Installed');
   store.addGraphicToShow(made.id, storeTemplate('Strap'));
@@ -410,6 +422,7 @@ test('a cue keeps its shortcut and its typed OGraf data through export and impor
 test('a shortcut the dialog refuses, or typed data this build cannot read, is named on export and refused on import', async () => {
   const store = await packStore();
   const show = production(store, 'Refused', ['Open', 'Host', 'Close']);
+  declare(show);
   show.cues[0].hotkey = 'r';
   show.cues[1].typed = { ...typedValues({}), v: 2 };
   show.cues[2].typedArgs = { v: 2 };
@@ -418,12 +431,20 @@ test('a shortcut the dialog refuses, or typed data this build cannot read, is na
   assert.deepEqual(left, ['shortcut of “Open”', 'typed data of “Host”', 'typed data of “Close”']);
   assert.equal(store.parsePack(JSON.stringify(file)).error, null);
   const refusal = (extra) => store.parsePack(JSON.stringify({ ...file, cues: [{ ...file.cues[0], ...extra }] })).error;
-  for (const key of ['r', 'shift+r', '0', '@KeyR:Q', '@Space:Space', '@Escape:Escape', '@Tab:Tab', '@Enter:Enter', '@Delete:Delete', '@F5:F5', 'ctrl+@KeyC:C', 'ctrl+alt+@KeyB:B', '@Numpad0:Num0', '@Slash:/', 'nonsense', 5]) {
+  for (const key of ['r', 'shift+r', '0', '@KeyR:Q', '@Space:Space', '@Escape:Escape', '@Tab:Tab', '@Enter:Enter', '@Delete:Delete', '@F5:F5', 'ctrl+@KeyC:C', 'ctrl+alt+@KeyB:B', '@Numpad0:Num0', '@Slash:/', '@Digit5:9', '@F2:V', '@Numpad5:Space', 'nonsense', 5]) {
     assert.match(refusal({ hotkey: key }) ?? `${key} was taken`, /^The cue “Open”: /);
   }
   for (const key of ['v', 'shift+f', '1', '@BracketLeft:Å', '@F2:F2', 'ctrl+shift+@KeyK:K']) assert.equal(refusal({ hotkey: key }), null, key);
   assert.match(refusal({ typed: { v: 1 } }), /“Open”: its typed data cannot be read/);
   assert.match(refusal({ typedArgs: { v: 2 } }), /“Open”: its typed data cannot be read/);
+  // Typed values on a graphic that declares no data could never be taken.
+  delete show.graphics[1].template.ograf;
+  show.cues[1].typed = typedValues({ score: 1 });
+  left.length = 0;
+  await store.buildPack(show, (lines) => left.push(...lines));
+  assert.deepEqual(left, ['shortcut of “Open”', 'typed data of “Host”', 'typed data of “Close”']);
+  const bare = file.graphics.map((g) => ({ ...g, ograf: undefined }));
+  assert.match(store.parsePack(JSON.stringify({ ...file, graphics: bare, cues: [{ ...file.cues[0], typed: typedValues({}) }] })).error, /“Open”: “Strap” takes no typed data/);
   const own = store.parsePack(JSON.stringify({ ...file, cues: undefined, graphics: [{ ...file.graphics[0], cues: [{ label: 'Own', hotkey: 'v' }] }] })).error;
   assert.match(own, /“Own”: `hotkey`, `typed` and `typedArgs` need the top-level rundown/);
 });
