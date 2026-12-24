@@ -74,6 +74,7 @@ import {
   type PlayoutRenderer,
   type RememberedServer,
   type ServerChannel,
+  type DataFileStamp,
   type SlotState,
   type StudioSetup,
   type StateReply,
@@ -557,6 +558,9 @@ interface BridgeReply {
   problem?: { code: string; detail: string };
   copied?: string;
   listed?: boolean;
+  /** `/data-file/choose` and `/read`: the chosen file, and its bytes in base64 when they changed. */
+  file?: DataFileStamp;
+  bytes?: string;
 }
 
 // A field added to a Bridge route must be classified here. Unknown additions stay compatible.
@@ -567,7 +571,7 @@ const bridgePayloadFields = {
   png: true, ports: true, raw: true, renderers: true, repeat: true, sent: true, servers: true, session: true, slots: true, status: true,
   token: true, version: true, vmix: true, warning: true,
   check: true, id: true, state: true, progress: true, fileKey: true, measure: true, waveform: true, problem: true,
-  copied: true, listed: true,
+  copied: true, listed: true, file: true, bytes: true,
   obs: true, scene: true, onProgram: true, onPreview: true,
   manifest: true, places: true, step: true, ended: true,
   look: true, companionPage: true,
