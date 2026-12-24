@@ -158,11 +158,12 @@ export async function paintBackground(page: Page, background: string | null | un
 
 /** Open `html` in `page` at the app origin. The page first loads a blank document the CLI serves
  *  itself (not the app's bridge, whose bundle would cost every frame a full app load). */
-async function openDocument(page: Page, appOrigin: string, html: string, opts: ShotOptions): Promise<void> {
+async function openDocument(page: Page, appOrigin: string, html: string, opts: ShotOptions, beforeContent?: () => Promise<void>): Promise<void> {
   const blank = `${appOrigin}/__noacg-frame.html`;
   await page.route(blank, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>frame</title>' }));
   await page.setViewportSize({ width: opts.width ?? 1920, height: opts.height ?? 1080 });
   await page.goto(blank, { waitUntil: 'domcontentloaded' });
+  await beforeContent?.();
   await page.setContent(html, { waitUntil: 'load' });
   await paintBackground(page, opts.background, opts.backgroundArg);
 }
@@ -501,9 +502,17 @@ async function openPaused(own: BenchContext, appOrigin: string, html: string, op
   const page = await own.newPage();
   // The clock goes in, paused, before the document, so its timers, Date and frames are the
   // clock's and time moves only when the run moves it.
-  await page.clock.install();
-  await page.clock.pauseAt(Date.now() + 1000);
-  await openDocument(page, appOrigin, html, opts);
+  const start = Math.ceil(Date.now() / 1000 + 1) * 1000;
+  await page.clock.pauseAt(start);
+  await openDocument(page, appOrigin, html, opts, async () => {
+    // The clock can count some real time on the empty page before it holds, and it draws a frame
+    // at every 16 ms of its own count. The graphic starts on such a mark, and on a whole second:
+    // started between two, every moving frame fell a few milliseconds off, another few on each
+    // run, and a graphic nobody had changed gave new pictures to look at (#4053).
+    const past = (await page.evaluate(() => performance.now())) % 16;
+    if (past) await page.clock.runFor(16 - past);
+    await page.clock.setSystemTime(start);
+  });
   // Fonts load in real time, which the paused clock cannot cap, so the cap is real time too.
   await Promise.race([
     page.evaluate(() => document.fonts.ready.then(() => undefined, () => undefined)),

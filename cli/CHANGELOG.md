@@ -17,6 +17,10 @@ internal names.
   many buttons had the same picture to open again and again, and `noacg record --review` asked for a
   verdict on each copy. One verdict now closes them all.
 
+- `noacg coverage` draws the same motion at the same moments on every run. Before, a run could start
+  its clock a few milliseconds off, so a graphic you had not changed came back with new pictures of
+  its animations, and the verdicts you had given them were lost.
+
 - `noacg coverage` tries a real picture in every image field, once at 16:9 and once tall, after the
   Take, at the last step and after each button. It names a text the picture covers or pushes out of
   the frame. Before, an empty image field passed every check, and the first photo loaded could

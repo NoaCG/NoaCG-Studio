@@ -8,6 +8,7 @@
 // checks compare two renders that must show the SAME countdown digit by different roads, so they
 // prove the offset without reading any text off the frame.
 
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
@@ -442,6 +443,34 @@ test('sponsor strip coverage checks the painted strip with zero, one and three l
   assert.match(await check(three, '', true), /same image/);
   assert.match(await check(three, '#f3 { opacity:0 }'), /slot f3/);
   assert.match(await check({ ...one, f2: 'data:image/png;base64,AAAA' }), /slot f2/);
+});
+
+test('the same motion gives the same pictures on every run, on a busy machine too (#4053)', async (t) => {
+  const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
+  const { shootSequence, GROUND_PLATES } = await import('../dist/screenshot.js');
+  try {
+    await launchBrowser();
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return t.skip('no browser to shoot with');
+  }
+  t.after(closeBrowser);
+  // A bar that grows by the frame's own time, and the wall clock's milliseconds since the whole second.
+  const html = `<!doctype html><style>body { margin:0; font:20px monospace } i { display:block; height:40px; background:#c33 }</style><i></i><b></b>
+    <script>function play() {
+      const bar = document.querySelector('i'), from = Date.now();
+      const step = () => { bar.style.width = (Date.now() - from) / 2 + 'px'; document.querySelector('b').textContent = Date.now() % 1000; requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    }</script>`;
+  const run = async () => {
+    const shot = await shootSequence('https://example.test', html, undefined, {
+      width: 400, height: 100, data: {}, ops: [], buttons: [], offsets: [20, 120, 300, 600], compact: true, background: GROUND_PLATES.video,
+    });
+    return shot.strip.map((f) => createHash('sha256').update(f.image).digest('hex'));
+  };
+  const [first, ...others] = await Promise.all(Array.from({ length: 6 }, run));
+  assert.equal(new Set(first).size, 4, 'the bar moved between the moments');
+  for (const other of others) assert.deepEqual(other, first);
 });
 
 test('the picture check sees a real picture over the text, and leaves a well placed one alone (#4054)', async (t) => {
