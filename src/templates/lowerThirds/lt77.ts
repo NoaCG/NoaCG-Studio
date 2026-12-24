@@ -55,7 +55,7 @@ function splitSteps() {
   box.setAttribute('data-steps', words.length);  // the role stands on the next step
   while (name.firstChild) name.removeChild(name.firstChild);
   words.forEach(function (word, i) {
-    if (i) name.appendChild(document.createTextNode(' '));
+    if (i) name.insertAdjacentText('beforeend', ' ');
     var step = document.createElement('span');
     step.className = 'lower-third-step';
     step.textContent = word;
