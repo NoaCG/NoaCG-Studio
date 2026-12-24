@@ -51,7 +51,7 @@ async function rig(reply: Record<string, unknown> | Error = {}) {
       headers: key ? { authorization: `Bearer ${key}` } : {},
       ...(method === 'GET' ? {} : { body: JSON.stringify(input) }),
     }));
-    return { status: res.status, body: (await res.json()) as Record<string, any> };
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> & { error: { code: string; message: string } } };
   };
   return { calls, send, keyId };
 }
