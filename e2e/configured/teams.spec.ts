@@ -1607,7 +1607,7 @@ test.describe('the stored designs of a team production', () => {
     const { data: team, error: teamError } = await sb.from('teams').insert({ name: `E2E team 2648 ${Date.now()}` }).select('id, join_code').single();
     expect(teamError).toBeNull();
     const id = crypto.randomUUID();
-    type Row = { name: string; body: unknown; bytes: number; unnamed_at: string | null };
+    type Row = { name: string; body: unknown; bytes: number; unnamed_at: string | null; created_at?: string };
     const rows = async (): Promise<Row[]> => (await admin.from('team_production_designs').select('name, body, bytes, unnamed_at').eq('production_id', id)).data as Row[];
     const names = async () => (await rows()).map((r) => r.name).sort();
     const put = (html: string) => sb.rpc('team_designs_put', { p_id: id, p_bodies: [{ html }] });
@@ -1651,12 +1651,18 @@ test.describe('the stored designs of a team production', () => {
 
       // However large, what nothing names never refuses a put: it is dated, then removed.
       const e = await stored('e');
-      await rewrite(e, { bytes: 450_000_000 });
+      await rewrite(e, { bytes: 450_000_000, created_at: old });
       expect(await stored('d')).toBe(d);
       expect((await rows()).find((r) => r.name === e)?.unnamed_at).not.toBeNull();
-      await rewrite(e, { bytes: 450_000_000, unnamed_at: old });
+      await rewrite(e, { bytes: 450_000_000, unnamed_at: old, created_at: old });
       expect(await stored('d')).toBe(d);
       expect(await names()).toEqual([a, d].sort());
+
+      // A save sent as several puts counts as one: what the earlier ones stored is in the sum.
+      const g = await stored('g');
+      await rewrite(g, { bytes: 400_000_000 });
+      expect((await put('f')).error?.message).toContain('too large to save together');
+      await admin.from('team_production_designs').delete().eq('production_id', id).eq('name', g);
 
       // Named designs above 400 MB: the put is refused in words, and they stay.
       await rewrite(a, { bytes: 400_000_000 });

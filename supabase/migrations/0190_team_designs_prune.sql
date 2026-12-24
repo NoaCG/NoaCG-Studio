@@ -11,8 +11,9 @@
 --     at the first put a day later. A design the record names is never removed;
 --   * above 200 MB in one production that day is ten minutes, still long enough for a save sent as
 --     several puts to name what the first of them stored;
---   * when the designs the record names and the ones being put are above 400 MB together, the put is
---     refused. Both count, so a production up to half of that can replace every design it has. 60
+--   * when the designs the record names, the ones being put and those first stored in the last ten
+--     minutes (earlier puts of the same save) are above 400 MB together, the put is refused.
+--     Old and new count, so a production up to half of that can replace every design it has. 60
 --     graphics are about 9 MB: none in use comes near it;
 --   * one put removes at most 200 designs, and about 20 MB plus the design that crosses that, so a
 --     large backlog goes over several and no save nears its 8 s for it.
@@ -102,9 +103,10 @@ begin
                                where o.earlier < c_prune order by o.unnamed_at, o.name limit 200)
                for update skip locked) gone
      where d.production_id = p_id and d.name = gone.name;
-    -- Only what is wanted counts: a refusal undoes the cleaning above, so counting a backlog would
-    -- refuse every put after it too.
-    if (select coalesce(sum(d.bytes), 0) from public.team_production_designs d where d.production_id = p_id and d.name = any (v_kept)) > c_total then
+    -- Only what is wanted, or new enough to be part of this save, counts: a refusal undoes the
+    -- cleaning above, so counting a backlog would refuse every put after it too.
+    if (select coalesce(sum(d.bytes), 0) from public.team_production_designs d where d.production_id = p_id
+          and (d.name = any (v_kept) or d.created_at > now() - interval '10 minutes')) > c_total then
       raise exception 'the graphics of this production are too large to save together (400 MB at most)' using errcode = 'check_violation';
     end if;
   end if;
