@@ -1,0 +1,168 @@
+// `noacg operate`: it waits for the user's Allow, sends a press with the revision this machine last
+// showed, reports one outcome in words, and never sends a press a second time, whatever comes back.
+// No network beyond a local fake deployment. Run `npm run build` first.
+
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { test } from 'node:test';
+
+import { pickControl, pickCue, standingText } from '../dist/commands/operate.js';
+
+const exec = promisify(execFile);
+const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
+const KEY = `noacg_ak_${'ab'.repeat(32)}`;
+const NEWS = { id: 'aaaaaaaa-1111-4111-8111-111111111111', name: 'Evening news' };
+const STATE = {
+  cues: [
+    { id: 'c1', label: 'Anna', graphic: 'Name', rev: 'r1', on: true },
+    { id: 'c2', label: 'Ben', graphic: 'Name', rev: 'r2', timed: true },
+    { id: 'c3', label: 'Intro', kind: 'server item' },
+    { id: 'c4', label: 'ben', graphic: 'Name', rev: 'r4' },
+  ],
+  onAir: [{ graphic: 'Name', cue: 'c1' }],
+  controls: [
+    { graphic: 'Score', id: 'event:goal', label: 'Goal', cue: 'c9', rev: 'k1' },
+    { graphic: 'Score', id: 'event:pick', label: 'Pick', cue: 'c9', rev: 'k2', options: ['a', 'b'] },
+    { graphic: 'Score', id: 'step:f1', label: 'Home', cue: 'c9', rev: 'k3', args: 'step', blocked: 'not yet' },
+  ],
+};
+
+/** A fake deployment: `answer(method, body, query)` gives [status, body]. One login folder a run. */
+async function world(answer) {
+  const seen = [];
+  const server = http.createServer(async (req, res) => {
+    let text = '';
+    for await (const chunk of req) text += chunk;
+    const url = new URL(req.url, 'http://x');
+    const body = text ? JSON.parse(text) : null;
+    seen.push(body ?? Object.fromEntries(url.searchParams));
+    const [status, reply] = answer(req.method, body, url.searchParams);
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(reply));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'noacg-operate-'));
+  const run = async (...args) => {
+    try {
+      const { stdout } = await exec(process.execPath, [cli, 'operate', ...args], { env: { ...process.env, NOACG_URL: `http://127.0.0.1:${server.address().port}`, NOACG_AGENT_KEY: KEY, NOACG_CREDENTIALS_DIR: dir } });
+      return { code: 0, stdout: stdout.trim() };
+    } catch (e) {
+      return { code: e.code ?? 1, stdout: (e.stdout ?? '').trim() };
+    }
+  };
+  return { seen, run, close: async () => { await new Promise((r) => server.close(r)); await rm(dir, { recursive: true, force: true }); } };
+}
+const allowed = (over = {}) => ({ status: 'allowed', page: true, state: STATE, ...over });
+
+test('ask waits for Allow, then shows the cues; a press carries what was read and says its outcome', async () => {
+  let looks = 0;
+  const w = await world((method, body, query) => {
+    if (body?.do === 'ask') return [200, { production: NEWS, status: 'asked' }];
+    if (body?.do === 'press') return [200, { n: 1 }];
+    if (query.has('press')) return [200, { status: 'allowed', page: true, press: { n: 1, outcome: 'ran', note: '', label: 'Anna' } }];
+    looks += 1;
+    return [200, looks === 1 ? { status: 'asked' } : allowed()];
+  });
+  try {
+    const asked = await w.run('ask', 'Evening', 'news');
+    assert.equal(asked.code, 0);
+    assert.match(asked.stdout, /nothing goes on air/);
+    assert.match(asked.stdout, /1\. Anna \[c1\], Name, on/);
+    const pressed = await w.run('retake', 'anna');
+    assert.deepEqual(pressed, { code: 0, stdout: 'retake Anna: done.' });
+    const action = await w.run('action', 'Score', 'Pick', 'b');
+    assert.equal(action.code, 0);
+    assert.deepEqual(w.seen.filter((s) => s.do), [
+      { do: 'ask', production: 'Evening news' },
+      { do: 'press', production: NEWS.id, verb: 'retake', target: 'c1', press: { rev: 'r1' } },
+      { do: 'press', production: NEWS.id, verb: 'action', target: 'Score', press: { control: 'event:pick', cue: 'c9', rev: 'k2', args: { option: 'b' } } },
+    ]);
+  } finally {
+    await w.close();
+  }
+});
+
+test('Stop, a refusal and a missing answer are told apart, and a press goes out once', async () => {
+  let mode = 'stop';
+  const w = await world((method, body, query) => {
+    if (body?.do === 'ask') return [200, { production: NEWS, status: 'allowed' }];
+    if (body?.do === 'press') return mode === 'busy' ? [200, { refused: 'busy', message: 'Still running.' }] : mode === 'lost' ? [502, {}] : [200, { n: 1 }];
+    if (query.has('press')) return [200, { status: 'ended', reason: 'stopped', press: { n: 1, outcome: 'refused', note: 'the pass ended', label: '' } }];
+    return [200, allowed()];
+  });
+  try {
+    await w.run('ask', NEWS.id);
+    const stopped = await w.run('take', 'c2');
+    assert.equal(stopped.code, 1);
+    assert.match(stopped.stdout, /refused\. the pass ended .*pressed Stop\. Do not ask again/);
+    mode = 'busy';
+    const busy = await w.run('all-out', '--json');
+    assert.deepEqual([busy.code, JSON.parse(busy.stdout).refused], [1, 'busy']);
+    mode = 'lost';
+    const before = w.seen.length;
+    const lost = await w.run('all-out');
+    assert.match(lost.stdout, /not known whether it ran/);
+    assert.equal(w.seen.length, before + 1);
+  } finally {
+    await w.close();
+  }
+});
+
+test('nothing is pressed before an ask, for a cue that was not read, or without its words', async () => {
+  const w = await world((method, body) => (body?.do === 'ask' ? [200, { refused: 'published', message: 'It is published.', production: NEWS }] : [404, { error: { code: 'not_found', message: 'Not found' } }]));
+  try {
+    assert.match((await w.run('take', 'Anna')).stdout, /have not asked/);
+    assert.equal((await w.run('take')).code, 2);
+    assert.equal((await w.run('action', 'Score')).code, 2);
+    assert.deepEqual(w.seen, []);
+    assert.deepEqual(await w.run('ask', 'Evening news'), { code: 1, stdout: 'It is published.' });
+    assert.match((await w.run('take', 'Anna')).stdout, /have not asked/, 'a refused ask is not remembered');
+  } finally {
+    await w.close();
+  }
+});
+
+test('a cue and a control are found by id or by a name only one has', () => {
+  assert.equal(pickCue(STATE.cues, 'c2').label, 'Ben');
+  assert.match(pickCue(STATE.cues, 'Ben'), /Several cues.*c2, c4/);
+  assert.match(pickCue(STATE.cues, 'Zed'), /No cue/);
+  const pick = (...a) => pickControl(STATE.controls, 'score', ...a);
+  assert.deepEqual(pick('goal').args, {});
+  assert.deepEqual(pick('step:f1', '-1').args, { delta: -1 });
+  assert.match(pick('Pick', 'z'), /one of: a, b/);
+  assert.match(pick('Goal', 'x'), /takes no value/);
+  assert.match(pick('Home'), /1 or -1/);
+  assert.match(pick('Goal', undefined, '{}'), /takes no --args/);
+  assert.match(pickControl(STATE.controls, 'Name', 'Goal'), /was not on/);
+});
+
+test('how it stands says who has to act', () => {
+  assert.match(standingText('News', { status: 'asked' }), /user has to press Allow/);
+  assert.match(standingText('News', { status: 'allowed', page: false }), /Ask the user to open/);
+  const text = standingText('News', allowed());
+  assert.match(text, /3\. Intro \[c3\], server item, not for an agent/);
+  assert.match(text, /2\. Ben \[c2\], Name, goes off by itself/);
+  assert.match(text, /"Score" step:f1 <1 \| -1>: Home, not now: not yet/);
+});
+
+test('a press that is only paced waits its turn and runs once', { timeout: 30_000 }, async () => {
+  let presses = 0;
+  const w = await world((method, body, query) => {
+    if (body?.do === 'ask') return [200, { status: 'asked', production: NEWS }];
+    if (body) return ++presses === 1 ? [200, { refused: 'slow-down', message: 'Wait.' }] : [200, { n: 7 }];
+    return [200, query.get('press') ? { status: 'allowed', page: true, press: { n: 7, outcome: 'ran', label: 'Anna' } } : { status: 'allowed', page: true, state: STATE }];
+  });
+  try {
+    await w.run('ask', 'Evening news');
+    assert.deepEqual(await w.run('out', 'Anna'), { code: 0, stdout: 'out Anna: done.' });
+    assert.equal(presses, 2);
+  } finally {
+    await w.close();
+  }
+});

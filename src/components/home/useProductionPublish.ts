@@ -175,6 +175,8 @@ interface PublishActionsIo {
   liveCueRef: { readonly current: LiveCueMap };
   /** The first publish found graphics taken in rehearsal: the page takes them out of PROGRAM. */
   onFirstPublish: (rehearsed: string[]) => void;
+  /** Before anything is sent: an agent's rehearsal ends here (home/AgentBar.tsx). */
+  beforePublish: () => Promise<void>;
   /** The first publish started the server's shared data: the page's data session starts from it. */
   onDataStarted: ProductionDataSession['startedWith'];
   /** The shared data the page shows now, which a first publish starts the server from; undefined
@@ -437,6 +439,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
       if (needsSignIn) publishAfterSignIn.current = true;
       return null;
     }
+    await io.beforePublish();
     await flushDraft(); await history.closeGroup();
     setBusy(true);
     setPublishing(true);

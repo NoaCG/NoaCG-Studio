@@ -28,6 +28,11 @@ internal names.
   run `noacg login` once more and allow reading your productions. What is on air is known for
   published productions, and not for clips played through NoaCG Bridge.
 
+- `noacg operate` lets your agent play a rehearsal of a production you have open and have not
+  published. It asks, you press Allow once on the production page, and it can then take, update and
+  remove graphics and press their buttons until you press Stop agent. Nothing it does goes on air.
+  Every press is listed on the page, under Setup, Agents.
+
 - `noacg screenshot <package> --panel --out panel.png` shows the control panel the operator will
   use, after the Take and any `--event` you give. You see how the buttons are grouped, which ones are
   greyed out at that moment, and the numbers a press moved. `--state off` shows it before the Take.

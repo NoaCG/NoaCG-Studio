@@ -171,6 +171,7 @@ const TERMINAL_ONLY = {
   // once-per-brand step the skill runs in a terminal.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
   productions: 'reads the logged-in account for an agent with a terminal, as profile does; the schema is at its ceiling',
+  operate: 'needs a person at the open production page to allow it, and remembers what was read between presses; the schema is at its ceiling',
   profile: "reads the logged-in key's account once per session, in the terminal beside whoami; the schema is at its ceiling",
 };
 
