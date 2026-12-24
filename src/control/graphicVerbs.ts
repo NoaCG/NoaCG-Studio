@@ -228,6 +228,9 @@ export interface GraphicPage {
   /** A vote board's figures (control/resultStaging.ts `pollFieldMap`): the options, count line and
    *  status a board press re-sends from the on-air cue (#2725). Absent or empty: none ride. */
   voteFigures?: (graphic: string) => readonly string[];
+  /** The fields a graphic's event moves, as its declared buttons say (a one-press pick's field
+   *  included), not the ones its payload only reads from the presser's cue. Absent: none known. */
+  eventMoves?: (graphic: string, event: string) => readonly string[];
   /** What a Take or an Update of this cue may send for its live candidate, from the newest tree
    *  (control/selectionAir.ts `selectionTake`). */
   selectionFor: (cue: ShowCue, graphic: string) => SelectionTake;
@@ -595,14 +598,19 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         (native ? Object.keys(values).length : typed.length) > 0 || looked ? correctionKeptNote(graphic) : held.lapsed ? correctionReplacedNote(graphic) : null,
     };
   };
-  /** A figure another page moved by itself (a ± press): an update with only part of the cue's own
-   *  values, none of them a vote's, which a board press sends as that page holds them, and no look
-   *  or typed data. */
-  const movedAlone = (graphic: string, cueId: string, msg: { t: string }, figures: Record<string, string>) => {
-    const cue = page().cueById?.(cueId);
+  /** The figures another page moved by themselves: those a live button's event moves (a Goal, #4168),
+   *  or a ± press, an update with only part of the cue's own values, and no look or typed data.
+   *  Never a vote's, which a board press sends as that page holds them. */
+  const movedAlone = (graphic: string, cueId: string, msg: { t: string }, figures: Record<string, string>): readonly string[] => {
     const keys = Object.keys(figures);
-    if (msg.t !== 'update' || !cue || keys.some((key) => key.startsWith('#') || page().voteFigures?.(graphic).includes(key))) return false;
-    return Object.keys(cuesOwn(graphic, cueId, page().cueView(cue).values)).some((key) => !keys.includes(key));
+    const votes = page().voteFigures?.(graphic) ?? [];
+    if (msg.t === 'event') {
+      const moves = page().eventMoves?.(graphic, (msg as { event?: string }).event ?? '') ?? [];
+      return keys.filter((key) => moves.includes(key) && !votes.includes(key));
+    }
+    const cue = page().cueById?.(cueId);
+    if (msg.t !== 'update' || !cue || keys.some((key) => key.startsWith('#') || votes.includes(key))) return [];
+    return Object.keys(cuesOwn(graphic, cueId, page().cueView(cue).values)).some((key) => !keys.includes(key)) ? keys : [];
   };
   // `behind` marks this page's own Takes, Updates and Outs of a graphic as still out, all of which
   // the next live press there waits for too (`afterPress`): a press never overlaps one unless its own
