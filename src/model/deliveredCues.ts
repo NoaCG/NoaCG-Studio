@@ -127,13 +127,16 @@ const readers: { [K in ShowRowKind]: (raw: Raw, devices: readonly DeliveredDevic
       const show: MidiShow = { ...emptyMidiShow(), command: command as MidiShow['command'], format: format as MidiShow['format'] };
       for (const key of ['cue', 'list', 'device'] as const) {
         if (raw.show[key] === undefined) continue;
+        // 12.10 is another cue than 12.1, and a JSON number cannot tell them apart.
+        if (typeof raw.show[key] === 'number' && !Number.isInteger(raw.show[key])) return `\`show.${key}\` with a point is written as a text, "12.10", exactly as the desk shows it.`;
         const value = typed(raw.show[key]);
         if (value === null) return `\`show.${key}\` is a number or a text.`;
         show[key] = value;
       }
       midi.show = show;
     } else {
-      // Nothing is guessed about what plays: the note, controller or program is always the asker's own.
+      // Nothing is guessed about what plays: where it goes and what it is are always the asker's own.
+      if (raw.channel === undefined) return 'needs its `channel`, 1 to 16.';
       if (raw.data1 === undefined) return 'needs `data1`: the note, controller or program.';
       if (type === 'control' && raw.data2 === undefined) return 'needs `data2`: the controller\'s value.';
       if (type === 'program' && raw.data2 !== undefined) return 'a program change has no `data2`.';
