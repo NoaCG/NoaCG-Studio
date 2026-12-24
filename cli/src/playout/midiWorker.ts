@@ -7,14 +7,14 @@
 // process the Bridge starts at the first MIDI request (./midi.ts). A Bridge nobody sends MIDI
 // through never starts it and never loads the driver.
 //
-// The exe starts itself again with `--midi-worker`; the npm CLI runs this file. One JSON line in,
+// The exe starts itself again with `--midi-worker`; the npm CLI runs
+// ./midiWorkerEntry.ts. One JSON line in,
 // one JSON line out. It ends when the Bridge does: its input closes.
 
-import { promises as fs, existsSync, realpathSync } from 'node:fs';
+import { promises as fs, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
 import { ensureFile, seaModule, sha256, toolsHome, type SeaModule } from './audio/tools.js';
 
 /** The driver and its licence inside the exe (cli/scripts/build-bridge-exe.mjs). */
@@ -30,7 +30,8 @@ interface NativeOutput {
   getPortCount(): number;
   getPortName(index: number): string;
   openPort(index: number): void;
-  closePort(): void;
+  /** Closes the port and lets go of the system's MIDI client; closing alone keeps the client. */
+  destroy(): void;
   sendMessage(bytes: Buffer): void;
 }
 export interface MidiDriver {
@@ -83,18 +84,15 @@ async function unpackDriver(sea: SeaModule): Promise<string> {
 }
 
 /**
- * The outputs by the name an operator knows. On Windows the driver adds the port's place in the
- * list ("loopMIDI Port 2") and on Linux the client's number ("Desk 20:0"); both move when a device
- * is plugged in, so a cue saved with them would lose its port. Two ports of one name are told apart
- * by order: the second is "Name (2)".
+ * The outputs by the name an operator knows. On Linux the driver adds the client's number ("Desk
+ * 20:0"), which moves when a device is plugged in, so a cue saved with it would lose its port; on
+ * Windows and macOS it gives the system's own name (RTMIDI_DO_NOT_ENSURE_UNIQUE_PORTNAMES in the
+ * library's binding.gyp). Two ports of one name are told apart by order: the second is "Name (2)".
  */
 export function portNames(raw: readonly string[], platform: string = process.platform): string[] {
   const seen = new Map<string, number>();
   return raw.map((name, index) => {
-    let plain = name;
-    if (platform === 'win32' && name.endsWith(` ${index}`)) plain = name.slice(0, -` ${index}`.length);
-    else if (platform === 'linux') plain = name.replace(/ \d+:\d+$/, '');
-    plain = plain.trim() || `MIDI output ${index + 1}`;
+    const plain = (platform === 'linux' ? name.replace(/ \d+:\d+$/, '') : name).trim() || `MIDI output ${index + 1}`;
     const n = (seen.get(plain) ?? 0) + 1;
     seen.set(plain, n);
     return n === 1 ? plain : `${plain} (${n})`;
@@ -105,7 +103,7 @@ export function portNames(raw: readonly string[], platform: string = process.pla
  *  in, or out, since the last one counts. */
 export class MidiPorts {
   private readonly list: NativeOutput;
-  private open: { raw: string; output: NativeOutput } | null = null;
+  private open: { index: number; list: string; output: NativeOutput } | null = null;
   private idle: NodeJS.Timeout | null = null;
 
   constructor(private readonly driver: MidiDriver, private readonly platform: string = process.platform) {
@@ -129,15 +127,18 @@ export class MidiPorts {
       this.close();
       return { sent: false, error: `This computer has no MIDI output named ${port}. ${names.length ? `It has: ${names.join(', ')}.` : 'It has none now.'}` };
     }
-    if (this.open?.raw !== raw[index]) {
+    // The same place in the same list, never the same name alone: two devices of one model share it.
+    const list = JSON.stringify(raw);
+    if (this.open?.index !== index || this.open.list !== list) {
       this.close();
       const output = new this.driver.Output();
       try {
         output.openPort(index);
       } catch {
+        output.destroy();
         return { sent: false, error: `${port} could not be opened. Another program may be using it.` };
       }
-      this.open = { raw: raw[index], output };
+      this.open = { index, list, output };
     }
     try {
       this.open.output.sendMessage(Buffer.from(bytes));
@@ -158,7 +159,7 @@ export class MidiPorts {
     if (this.idle) clearTimeout(this.idle);
     this.idle = null;
     try {
-      this.open?.output.closePort();
+      this.open?.output.destroy();
     } catch {
       // A device already gone has nothing to close.
     }
@@ -169,7 +170,7 @@ export class MidiPorts {
 /** Serve requests until the Bridge closes our input. `load` is a test's own driver. */
 export async function runMidiWorker(load: () => Promise<MidiDriver> = loadDriver): Promise<void> {
   const say = (reply: WorkerReply) => process.stdout.write(`${JSON.stringify(reply)}\n`);
-  // Ctrl+C in the Bridge's window reaches this process too; the Bridge decides when it ends.
+  // Ctrl+C in a terminal can reach this process too; the Bridge decides when it ends.
   process.on('SIGINT', () => undefined);
   let ports: MidiPorts;
   try {
@@ -191,7 +192,3 @@ export async function runMidiWorker(load: () => Promise<MidiDriver> = loadDriver
   }
   ports.close();
 }
-
-// Run as its own program by the npm CLI. In the exe's bundle import.meta.url is empty, and
-// playoutEntry.ts starts it instead.
-if (import.meta.url && process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) void runMidiWorker();

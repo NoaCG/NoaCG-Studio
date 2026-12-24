@@ -3818,8 +3818,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (recordGone && dockLost) dockLost(id);
   }, [recordGone, dockLost, id]);
 
-  // A rundown with MIDI cues has the Bridge start its MIDI process now, so the first Take does not
-  // wait for it (control/playoutLink.ts `readMidiPorts`). A rundown without one asks nothing.
+  // A rundown with MIDI cues has the Bridge start its MIDI process now, so the first Take rarely
+  // waits for it (control/playoutLink.ts `readMidiPorts`). A rundown without one asks nothing.
   const hasMidiCue = cues.some((c) => !!midiControlOf(c));
   useEffect(() => {
     if (hasMidiCue) void readMidiPorts(loadPlayoutSettings());

@@ -1180,14 +1180,21 @@ CLI as before and its Bridge does not list `midi`.
 
 **It never runs in the Bridge's own process.** A fault in native code, or in a device's driver under
 it, would stop the Bridge and with it a show's clips. The first MIDI request starts a second process
-(the exe again, with `--midi-worker`), the only one that loads the driver. A process that takes a
-message and does not answer within a second is stopped, and the next press starts another. A Bridge
+(the exe again, with `--midi-worker`), the only one that loads the driver. A press waits at
+most a second for it to start, then sends nothing and says so. A process that takes a message and does
+not answer within a second is stopped, as is one stuck at its start, and a later press starts another. A Bridge
 nobody sends MIDI through never starts it. A port is closed two seconds after its last message,
 because most Windows MIDI drivers let one program in at a time.
 
+**Outputs are found by name.** Two of the same name are told apart by their order (`UM-ONE`,
+`UM-ONE (2)`), so unplugging the first gives its name to the second.
+
+**`sent` says less on macOS and Linux.** There the driver only prints a failed send to its error output,
+so a message the system refused can still read as sent. On Windows the driver reports it.
+
 Checked: the bytes of every message against a fake driver, and the real driver loading in the Windows
 exe on a build machine. Not checked: a real MIDI device or a virtual port such as loopMIDI, a desk's
-answer to Show Control, and macOS.
+answer to Show Control, two real devices of the same name, and macOS.
 
 ### The server's media folder and the audio jobs
 

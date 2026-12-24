@@ -24,14 +24,14 @@ const workerFile = fileURLToPath(new URL('./_fakeMidiWorker.mjs', import.meta.ur
 
 let logs = 0;
 /** A Bridge MIDI process over the fake driver, what it was started with, and what it sent. */
-function fakeProcess(fake = {}, startMs, answerMs = 5000) {
+function fakeProcess(fake = {}, limits = {}) {
   const log = path.join(tmp, `${++logs}.log`);
   const children = [];
   const process_ = new MidiProcess(() => {
     const child = spawn(process.execPath, [workerFile], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, FAKE_MIDI: JSON.stringify({ outputs: ['Desk'], log, ...fake }) } });
     children.push(child);
     return child;
-  }, startMs ?? 10_000, answerMs);
+  }, { press: 10_000, ports: 10_000, stuck: 20_000, answer: 5000, ...limits });
   return { process: process_, children, sent: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []) };
 }
 
@@ -89,21 +89,21 @@ test('the encoder refuses a bad message with a sentence', () => {
 });
 
 test('an output keeps its name when another is plugged in, and two of one name are told apart', () => {
-  assert.deepEqual(portNames(['Microsoft GS Wavetable Synth 0', 'loopMIDI Port 1'], 'win32'), ['Microsoft GS Wavetable Synth', 'loopMIDI Port']);
-  assert.deepEqual(portNames(['UM-ONE 0', 'UM-ONE 1', 'Port 2 2'], 'win32'), ['UM-ONE', 'UM-ONE (2)', 'Port 2']);
+  assert.deepEqual(portNames(['Microsoft GS Wavetable Synth', 'loopMIDI Port 1'], 'win32'), ['Microsoft GS Wavetable Synth', 'loopMIDI Port 1'], 'a number that is part of the name stays');
+  assert.deepEqual(portNames(['UM-ONE', 'UM-ONE'], 'win32'), ['UM-ONE', 'UM-ONE (2)']);
   assert.deepEqual(portNames(['Midi Through:Midi Through Port-0 14:0'], 'linux'), ['Midi Through:Midi Through Port-0']);
   assert.deepEqual(portNames(['IAC Driver Bus 1', ''], 'darwin'), ['IAC Driver Bus 1', 'MIDI output 2']);
 });
 
 test('sends share one opening; a device unplugged, refused or failing is said, and opened afresh', () => {
   const calls = [];
-  let outputs = ['Synth 0', 'Desk 1'];
+  let outputs = ['Synth', 'Desk'];
   let broken = null;
   class Output {
     getPortCount() { return outputs.length; }
     getPortName(i) { return outputs[i]; }
     openPort(i) { if (broken === 'open') throw new Error('Internal RtMidi error'); this.i = i; calls.push(`open ${i}`); }
-    closePort() { calls.push('close'); }
+    destroy() { calls.push('close'); }
     sendMessage(bytes) { if (broken === 'send') throw new Error('Internal RtMidi error'); calls.push(`${this.i}: ${[...bytes].join(' ')}`); }
   }
   const ports = new MidiPorts({ Output }, 'win32');
@@ -111,21 +111,27 @@ test('sends share one opening; a device unplugged, refused or failing is said, a
   assert.deepEqual(ports.send('Desk', [2]), { sent: true });
   assert.deepEqual(calls.splice(0), ['open 1', '1: 1', '1: 2']);
   // Another device took its place in the list: the desk is found again by name.
-  outputs = ['Desk 0'];
+  outputs = ['Desk'];
   assert.deepEqual(ports.send('Desk', [3]), { sent: true });
   assert.deepEqual(calls.splice(0), ['close', 'open 0', '0: 3']);
-  outputs = ['Synth 0'];
+  outputs = ['Synth'];
   assert.deepEqual(ports.send('Desk', [4]), { sent: false, error: 'This computer has no MIDI output named Desk. It has: Synth.' });
   assert.deepEqual(calls.splice(0), ['close']);
   broken = 'open';
   assert.match(ports.send('Synth', [5]).error, /could not be opened/);
+  assert.deepEqual(calls.splice(0), ['close'], 'a failed opening lets go of its client');
   broken = 'send';
   assert.deepEqual(ports.send('Synth', [6]), { sent: false, error: 'Synth did not take the message.' });
   assert.equal(ports.send('Synth', [0xf0, 0xf7]).sent, 'maybe', 'a SysEx can fail after the driver took it');
   broken = null;
   calls.length = 0;
   assert.deepEqual(ports.send('Synth', [7]), { sent: true });
-  assert.deepEqual(calls, ['open 0', '0: 7'], 'nothing refused was sent again');
+  assert.deepEqual(calls.splice(0), ['open 0', '0: 7'], 'nothing refused was sent again');
+  // Two devices of one model, sent to back to back: each message goes to its own.
+  outputs = ['UM-ONE', 'UM-ONE'];
+  ports.send('UM-ONE', [8]);
+  ports.send('UM-ONE (2)', [9]);
+  assert.deepEqual(calls.splice(0), ['close', 'open 0', '0: 8', 'close', 'open 1', '1: 9']);
   ports.close();
 });
 
@@ -168,7 +174,7 @@ test('a Bridge without a MIDI driver offers none and behaves as before', async (
   });
 });
 
-test('OSC, HTTP and MIDI cues share one flood limit, and a flooded press sends nothing', async () => {
+test('a flooded press sends nothing', async () => {
   const sent = [];
   const sender = new MidiSender({ ports: async () => [], send: async (_port, bytes) => (sent.push(bytes), { sent: true }), close() {} });
   const all = await Promise.all(Array.from({ length: OSC_BURST + 5 }, (_, i) => sender.send({ sendId: `f${i}`, port: 'Desk', message: note })));
@@ -186,16 +192,20 @@ test('a driver that cannot start is said, and the next request tries again', asy
   assert.equal(fake.children.length, 2);
 });
 
-test('a process still starting at the deadline is sent nothing', async () => {
-  const fake = fakeProcess({ mode: 'never-ready' }, 150);
+test('a process still starting at the deadline is sent nothing, and a stuck one is replaced', async () => {
+  const fake = fakeProcess({ mode: 'never-ready' }, { press: 150, stuck: 400 });
   const r = await new MidiSender(fake.process).send({ sendId: '1', port: 'Desk', message: note });
   assert.deepEqual([r.error.code, r.error.message], ['unreachable', 'MIDI was still starting, so nothing was sent. Press again.']);
+  assert.equal(fake.children.length, 1);
+  await new Promise((r) => fake.children[0].once('exit', r));
+  await new MidiSender(fake.process).send({ sendId: '2', port: 'Desk', message: note });
+  assert.equal(fake.children.length, 2, 'a later press starts another');
   fake.process.close();
 });
 
 test('a driver that hangs or dies mid-send is uncertain, is stopped, and the next press starts afresh', async () => {
   for (const mode of ['hang', 'crash']) {
-    const fake = fakeProcess({ mode }, undefined, mode === 'hang' ? 300 : 5000);
+    const fake = fakeProcess({ mode }, { answer: mode === 'hang' ? 300 : 5000 });
     const send = (sendId) => new MidiSender(fake.process).send({ sendId, port: 'Desk', message: note });
     const r = await send('1');
     assert.deepEqual([mode, r.ok, r.error?.code], [mode, false, 'uncertain']);

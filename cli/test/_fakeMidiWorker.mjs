@@ -19,7 +19,7 @@ class Output {
   openPort(index) {
     this.name = fake.outputs[index];
   }
-  closePort() {}
+  destroy() {}
   sendMessage(bytes) {
     if (fake.mode === 'crash') process.abort();
     if (fake.mode === 'hang') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
