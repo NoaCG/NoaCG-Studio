@@ -529,7 +529,11 @@ export const matchStatusType: GraphicType = {
               calls: [{ time: 0, call: 'markLive' }],
               layers: { pip: { opacity: [{ time: 0, value: 0.4 }, { time: 0.25, value: 1 }] } },
             },
-            edges: [{ from: 'interval', to: 'live', trigger: 'operator', event: 'resumePlay' }],
+            // From Full time too: a match goes to extra time, or the press was a mistake.
+            edges: [
+              { from: 'interval', to: 'live', trigger: 'operator', event: 'resumePlay' },
+              { from: 'final', to: 'live', trigger: 'operator', event: 'resumePlay' },
+            ],
           },
           {
             id: 'interval',
