@@ -15,7 +15,7 @@
 # Rows persist to relay-log.jsonl beside this script, so a relay restart keeps the history. A relay
 # that was off for $newShowHours or longer starts a new show: the old log is moved aside to
 # relay-log.previous.jsonl and the graphics start clean. The log file's modified time says when a
-# relay last ran: a running relay renews it every minute.
+# relay last ran: a running relay renews it at least every minute.
 # relay-port.txt holds the port, so a second start opens the relay that is already running.
 
 param([int]$Port = 8787)
@@ -36,20 +36,43 @@ function Open-Panel($at) {
   if (Test-Path (Join-Path $root $panel)) { Start-Process "http://localhost:$at/$panel" }
 }
 
-# Whether this same folder's relay already answers on the port.
+function Get-LastPort {
+  $at = 0
+  try { $at = [int][IO.File]::ReadAllText($portFile) } catch { }
+  if ($at -lt 1 -or $at -gt 65535) { return 0 }
+  return $at
+}
+
+function New-Listener($at) {
+  $l = New-Object System.Net.HttpListener
+  $l.Prefixes.Add("http://localhost:$at/")
+  $l.Start()
+  return $l
+}
+
+# Whether the port, which something holds, is this same folder's relay. One that has just started
+# may still be reading a long log: while the port file names the port, a late answer is waited for.
 function Test-ThisPackage($at) {
-  try {
-    $request = [Net.WebRequest]::Create("http://localhost:$at/relay/ping")
-    $request.Proxy = $null
-    $request.Timeout = 2000
-    $request.ReadWriteTimeout = 2000
-    $response = $request.GetResponse()
-    # A relay's answer is short and says so; another program's may never end.
-    if ($response.ContentLength -lt 1 -or $response.ContentLength -ge 1000) { $response.Close(); return $false }
-    try { $answer = (New-Object IO.StreamReader($response.GetResponseStream())).ReadToEnd() | ConvertFrom-Json }
-    finally { $response.Close() }
-    return $answer.folder -eq $folder
-  } catch { return $false }
+  $until = [DateTime]::UtcNow.AddSeconds(30)
+  do {
+    try {
+      $request = [Net.WebRequest]::Create("http://localhost:$at/relay/ping")
+      $request.Proxy = $null
+      $request.Timeout = 2000
+      $request.ReadWriteTimeout = 2000
+      $response = $request.GetResponse()
+      # A relay's answer is short and says so; another program's may never end.
+      if ($response.ContentLength -lt 1 -or $response.ContentLength -ge 1000) { $response.Close(); return $false }
+      try { $answer = (New-Object IO.StreamReader($response.GetResponseStream())).ReadToEnd() | ConvertFrom-Json }
+      finally { $response.Close() }
+      return $answer.folder -eq $folder
+    } catch {
+      $e = $_.Exception
+      while ($e -and $e -isnot [Net.WebException]) { $e = $e.InnerException }
+      if (-not $e -or $e.Status -ne [Net.WebExceptionStatus]::Timeout) { return $false }
+    }
+  } while ((Get-LastPort) -eq $at -and [DateTime]::UtcNow -lt $until)
+  return $false
 }
 
 # A second relay would have its own controller, which reaches none of the sources in OBS or vMix:
@@ -61,18 +84,15 @@ function Exit-AlreadyRunning($at) {
   exit 0
 }
 $first = $Port
-$last = 0
-try { $last = [int][IO.File]::ReadAllText($portFile) } catch { }
-if ($last -lt 1 -or $last -gt 65535) { $last = 0 }
-if ($last -gt 0 -and (Test-ThisPackage $last)) { Exit-AlreadyRunning $last }
+$last = Get-LastPort
+if ($last -gt 0) {
+  try { (New-Listener $last).Close() } catch { if (Test-ThisPackage $last) { Exit-AlreadyRunning $last } }
+}
 
 $listener = $null
 for ($p = $first; $p -lt ($first + 40); $p++) {
   try {
-    $l = New-Object System.Net.HttpListener
-    $l.Prefixes.Add("http://localhost:$p/")
-    $l.Start()
-    $listener = $l
+    $listener = New-Listener $p
     $Port = $p
     break
   } catch {

@@ -17,7 +17,7 @@
 # Rows persist to relay-log.jsonl beside this script, so a relay restart keeps the history. A relay
 # that was off for NEW_SHOW_HOURS or longer starts a new show: the old log is moved aside to
 # relay-log.previous.jsonl and the graphics start clean. The log file's modified time says when a
-# relay last ran: a running relay renews it every minute.
+# relay last ran: a running relay renews it at least every minute.
 # relay-port.txt holds the port, so a second start opens the relay that is already running.
 
 import hashlib
@@ -106,8 +106,8 @@ def keep_log_fresh():
         try:
             os.utime(LOG_FILE)
         except OSError:
-            pass  # nothing sent yet, or the file is held: the next minute tries again
-        time.sleep(60)
+            pass  # nothing sent yet, or the file is held: the next round tries again
+        time.sleep(5)  # short, as this stops counting while the computer sleeps
 
 
 def append_row(item):

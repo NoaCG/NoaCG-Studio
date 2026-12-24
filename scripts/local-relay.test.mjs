@@ -395,6 +395,30 @@ test('relay.ps1 lists the addresses, and a second start opens the relay already 
 
 test('relay.py lists the addresses, and a second start opens the relay already running', { skip: !python && 'no python on PATH' }, () => runStarts('py', 18917));
 
+// Hours of presses take PowerShell seconds to read, and it answers nothing meanwhile.
+for (const [kind, runs, port] of [['ps1', powershell, 18837], ['py', python, 18937]]) {
+  test(`relay.${kind} is found by a second start while it still reads a long log`, { skip: !runs && `nothing here runs relay.${kind}` }, async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), `noacg-relay-long-log-${kind}-`));
+    copyFileSync(path.join(relayDir, `relay.${kind}`), path.join(dir, `relay.${kind}`));
+    writeFileSync(path.join(dir, 'relay-log.jsonl'), upTo(60000).map((id) => `{"id":${id},"at":${id},"graphic":"g","stream":"program","msg":{"t":"play"}}\n`).join(''));
+    const first = startRelay(kind, dir, port, 'ignore');
+    let again;
+    try {
+      const until = Date.now() + 20000;
+      while (Date.now() < until && !existsSync(path.join(dir, 'relay-port.txt'))) await new Promise((r) => setTimeout(r, 20));
+      again = startRelay(kind, dir, port, 'ignore');
+      assert.equal(await Promise.race([new Promise((resolve) => again.on('exit', resolve)), new Promise((r) => setTimeout(r, 40000, 'a second relay'))]), 0);
+      assert.equal((await fetchJson(`http://localhost:${port}/relay/ping`)).body.head, 60000);
+      assert.equal(readFileSync(path.join(dir, 'relay-port.txt'), 'utf8'), String(port));
+    } finally {
+      first.kill();
+      again?.kill();
+      await new Promise((r) => setTimeout(r, 400));
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+}
+
 test('relay.py answers a second start while the browser is still opening', { skip: (!python || process.platform === 'win32') && 'needs python and a POSIX shell' }, async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'noacg-relay-slow-browser-'));
   copyFileSync(path.join(relayDir, 'relay.py'), path.join(dir, 'relay.py'));
