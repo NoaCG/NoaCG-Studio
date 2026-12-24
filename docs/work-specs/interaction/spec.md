@@ -150,7 +150,7 @@ live: the waiting text.
   new question. A small allowance for clock difference is measured in the fixtures, not guessed.
 - **Intake**: a new operator function `audience_operator_votes(slug, round, items)`, at most 500
   items a call, with its own limits, separate from the message throttle (20 per 10 seconds per
-  production in 0035) and from viewer votes. Vote rows gain `source` (`phone` or `chat`) so the
+  production in 0035, 100 since 0179) and from viewer votes. Vote rows gain `source` (`phone` or `chat`) so the
   panel shows both counts. Read in the operator's browser like chat today, so it counts only
   while a production page is open; the panel says so.
 
@@ -1112,6 +1112,6 @@ never holds words.
 
 - PostgREST caps a set-returning RPC at `max_rows` (1000 in `supabase/config.toml`, the same
   hosted), with no error: anything that must count every row of a big room counts on the server
-  and returns one value, as `audience_word_counts` does. The message list itself has this cap.
+  and returns one value, as `audience_word_counts` does. The message list is read in pages (`src/audience/inboxPages.ts`).
 
 **Walk** (AC-15, phase 6): `evidence/phase-6.md`.

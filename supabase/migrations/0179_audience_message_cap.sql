@@ -9,9 +9,8 @@
 --
 --   * audience_guard: 0159's, with the production's cap at 100 messages in 10 seconds instead of 20.
 --     The refusals now differ: 'too many messages at once' for the caps a whole room shares (the
---     production's, and the 300 of a Word round or of nicknames), 'too many messages from this
---     phone' for a phone's own cap, which stays 3 in 30 seconds. The caps on words, nicknames, votes
---     and upvotes are unchanged.
+--     production's, and a Word round's 300), 'too many messages from this phone' for a phone's own cap,
+--     still 3 in 30 seconds. Every other cap is unchanged; audience_nickname still hides its own.
 --   * audience_submit: 0114's, and it passes those two refusals on, as audience_vote does with its
 --     own (0127). Every other failure keeps the generic words.
 --
