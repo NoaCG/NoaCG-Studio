@@ -33,44 +33,53 @@ Everything below is a derived choice.
 ### The lock
 
 - **L1, a locked cue is a record no build can send.** A delivered device cue holds
-  `control: { v: 1, kind: 'held', message, sent? }`, where `message` is an ordinary OSC, HTTP or MIDI
-  record. `readControl` does not read `held`, so every place that sends (`oscRequest`, `httpRequest`,
-  `midiTake`) finds nothing to send. The lock is the absence of a readable message, not a flag a sender
-  must remember to check. A page opened before this shipped reads it as a cue from a newer version: it
-  refuses the Take and keeps the record byte for byte.
-- **L2, only a person's test unlocks it.** The cue's editor shows the message and one button, Send test.
-  It sends the message once through the paired Bridge, the way the button does today. When the Bridge
-  answers that it was sent, the message is recorded in `sent`. When every message the cue has (Take, and
-  On Out if it has one) has been sent, `held` is replaced by `message` and the cue is an ordinary one.
-  Refused, failed or uncertain leaves it locked.
-- **L3, what was tested is what is unlocked.** The write that unlocks compares the stored message with the
-  one that was sent. If it was changed in between, here or by a teammate, the cue stays locked and says
-  so. Editing a locked cue's message keeps it locked and empties `sent`. A change of the destination's
-  address does the same for its locked cues, since the test went to the old address.
-- **L4, every other way to air refuses it by name.** Take, a direct shortcut, a folder, Companion, the
+  `control: { v: 1, kind: 'held', message, sent? }`, where `message` is an ordinary OSC, HTTP, MIDI or
+  Companion record. `readControl` does not read `held`, so every place that sends (`oscRequest`,
+  `httpRequest`, `midiTake`, `companionTake`) finds nothing to send. The lock is the absence of a readable
+  message, not a flag a sender must remember to check. A page opened before this shipped reads it as a cue
+  from a newer version: it refuses the Take, and refuses to change, copy or remove the cue.
+- **L2, only a person's test unlocks it.** The cue's editor shows the message and Send test. It saves what
+  is typed, then sends exactly the stored message once through the paired Bridge. It has a blocker of its
+  own: everything that would block the unlocked cue, but not the lock. When the Bridge answers that the
+  message was sent, `sent` records it for `take` or `out`: the message and the address it went to. When
+  every message the cue has is in `sent` and each still equals the stored message and the present address,
+  `held` is replaced by `message` and the cue is an ordinary one. Refused, failed or uncertain leaves it
+  locked. An HTTP device that answers with an error counts as failed, so its cue stays locked.
+- **L3, what was tested is what is unlocked.** The unlocking write compares, on the record as stored, so an
+  edit or a teammate's change of the message or address between the press and the answer leaves it locked.
+  After the unlock the cue belongs to the people of the show. An edit or an address they
+  change later is theirs and needs no second test, as for a cue they made: locking forty cues because the
+  desk got a new address in the middle of a show would be the greater harm. A teammate's address that
+  arrives by a merge at the same moment is the same case.
+- **L4, every other way to send refuses it by name.** Take, a direct shortcut, a folder, Companion, the
   local relay and an agent's own press (agent-operation R6) answer: "<label> has not been tested. Open it
   and press Send test." An All together folder with a locked cue refuses the whole Take before anything is
   sent, and One by one stops before it, as both do today for a cue without a destination.
 - **L5, a locked cue is otherwise an ordinary row.** It can be renamed, moved, put in a folder, duplicated,
-  copied, undone and deleted. A copy is locked. Undo of an unlock locks it again. The write gate
-  (`controlFrozen`) treats its message as it treats any other, and no write but L2's turns `held` into its
-  message, apart from an undo or redo that puts back what this record held.
-- **L6, a delivery cannot ask for an unlocked one.** The server builds the record and always writes `held`.
+  copied, edited and deleted. A copy is locked. A separate reader, `readHeld`, gives the message to the write
+  gate, the editor, the row's summary and the test, and to nothing else. The gate (`controlFrozen`) lets
+  one writer turn a locked cue into an ordinary one, the unlock of L2.
+- **L6, a test is not an edit.** Undo and redo never lock or unlock a cue that is in the show: a cue whose
+  message is the same before and after keeps the lock it has now. An undo that brings back an earlier message
+  brings back the lock it had then.
+- **L7, a delivery cannot ask for an unlocked one.** The server builds the record and always writes `held`.
   A request that carries a `held`, `sent` or `control` key is refused.
 
 What the lock does not claim. "Sent" means the Bridge handed the message over (osc-control-cues D9); the
 person looks at the desk. An agent that clicks in the person's own browser is that signed-in person and
-cannot be told apart. A person who copies the message into a cue they made themselves has made a cue.
+cannot be told apart. A person who copies the message into a cue they made themselves has made a cue. A
+graphic is code: the lock covers cues, and whether a graphic's own script may reach the network is a rule of
+the output page, unchanged here. A file a person chose for a clip plays at its Take without a test.
 
 ### Clips and sound files
 
 - **C1, a clip arrives as a place to fill.** An agent cannot know the files on the studio's server, or which
   of CasparCG, vMix and OBS plays them. A delivered clip is
-  `control: { v: 1, kind: 'held', want: 'clip' | 'sound' | 'still', name, note? }`: a row that says which
-  file is wanted. It sends nothing and cannot be taken: "<label> has no file yet. Choose one."
+  `control: { v: 1, kind: 'wanted', file: 'clip' | 'sound' | 'still', name }`: a row that says which file is
+  wanted. It sends nothing and cannot be taken: "<label> has no file yet. Choose one."
 - **C2, choosing the file makes the cue.** The row's editor opens the picker that adds a server file today.
   The chosen file turns that row into an ordinary server cue in the same place, with its label, note and
-  folder kept. A folder the new cue may not be in refuses the choice with the folder's own sentence.
+  folder kept, in one undoable write of its own. A folder the new cue may not be in refuses the choice with the folder's own sentence.
 - **C3, no file travels.** A delivery never carries a clip and NoaCG copies none to a server.
 
 ### Data
@@ -79,18 +88,21 @@ cannot be told apart. A person who copies the message into a cue they made thems
   read (`lines`, `schedule`, `standings`, `credits` or `values`). It becomes an ordinary sheet source of
   the production (`SheetShowSource`), read by the page as one made in the studio. A link without a tab is
   refused, since only a person can confirm "the first tab".
-- **D2, bindings name the sheet.** A binding path `sheet.<name>.<leaf>` becomes `sheet.<id>.<leaf>`. The
-  server does not fetch the sheet. It checks the leaf against the shape where the shape fixes it, and a
-  keyed value is listed as open until the page has read it.
+- **D2, bindings name the sheet.** A binding path `sheet.<name>.<leaf>` becomes `sheet.<id>.<leaf>`, the leaf
+  being the one the reader writes for that shape, such as `values.<key>`. A sheet's name is letters, digits,
+  `-` and `_`. The server does not fetch the sheet. It checks the leaf against the shape where the shape
+  fixes it, and a keyed value is listed as open until the page has read it. A sheet no field follows is
+  refused, since the next edit of the sources would drop it.
 - **D3, no other source.** A news feed, a local file and a connector are not delivered in this phase, and no
   delivery carries a key. A person adds them in the studio.
 
 ### Devices and secrets
 
 - **E1, a device may have no address.** `devices` names what OSC cues send to: `{ name, host?, port? }`. A
-  device without an address is saved with an empty one, its cues say "<device> has no address yet", and
-  filling it once completes every cue that sends to it.
-- **E2, an address is checked twice.** A delivered address follows `destinationProblem`, an HTTP cue
+  device without an address is saved with `host: ''` and the port given, or 8000. Its cues say "<device> has
+  no address yet", a reason every OSC cue then has, locked or not, and filling it once completes every cue
+  that sends to it.
+- **E2, an address is checked twice.** An address that is given follows `destinationProblem`, an HTTP cue
   `httpControlProblem`, a MIDI cue `midiMessage`. The Bridge's own rules on reachable addresses
   (osc-control-cues D6) apply at the test as to every send.
 - **E3, no secrets.** A URL with a user name or password is refused, as in the studio.
@@ -119,7 +131,7 @@ cannot be told apart. A person who copies the message into a cue they made thems
   sends them, as `timesCues` does, so an older deployment never drops them silently. A request without them
   hashes as before.
 - **P5, a package carries none of it.** `noacg pack` refuses the new rows and keys and says to use `save`.
-- **P6, limits.** At most 500 rows, 50 devices and 20 sheets in one delivery.
+- **P6, limits.** At most 400 rows as today, 50 devices and 20 sheets in one delivery.
 
 ### The rundown file
 
@@ -136,23 +148,21 @@ cannot be told apart. A person who copies the message into a cue they made thems
   "folders": [{ "name": "Winner moment", "mode": "together", "cues": ["Winner", "Winner lights", "Applause"] }],
   "devices": [{ "name": "Lighting desk" }],
   "sheets": [{ "name": "Results", "link": "https://docs.google.com/spreadsheets/d/.../edit#gid=0", "shape": "values" }],
-  "bindings": { "Winner": { "f1": "sheet.Results.score" } }
+  "bindings": { "Winner": { "f1": "sheet.Results.values.score" } }
 }
 ```
 
-A row has exactly one of `graphic`, `osc`, `http`, `midi` and `clip`. An OSC argument that is a string is
+A row has exactly one of `graphic`, `osc`, `http`, `midi`, `companion` and `clip`. A `companion` row names a
+button as `noacg companion` lists it (docs/work-specs/companion-cues/spec.md D9). An OSC argument that is a string is
 sent as a string, a whole number as int32 and `{ "f": 0.5 }` as float32. Folders and pins name any row by
 its label, by the rules they have. `duration` stays a graphic's.
 
-A press of a Companion button becomes one more kind of row when that cue is on main (issue #4218), locked by
-the same rule.
-
 ## Steps
 
-Each is a pull request of its own, in this order. No later step lands before the lock is on main and live.
+Each is a pull request of its own, in this order, on top of the Companion cue (issue #4218). No later step lands before the lock is on main and live.
 
-1. The lock: the `held` record, its reader, the write gate, the refusals, the editor's test and unlock.
-   Nothing can create a locked cue yet.
+1. The lock: the `held` record, its reader, the write gate, the refusals, the blocker for a device without an
+   address, the editor's test and unlock. Nothing can create a locked cue yet.
 2. Clips as places to fill, on the page.
 3. The door and the command line for device cues, devices and clips.
 4. Sheets, in the door and the command line.
@@ -178,8 +188,8 @@ pretend equipment for users (phase 2 builds it for them; here it is used in test
 ### AC-1: A locked cue is never sent by any path
 
 Take, direct shortcut, each folder mode, step, Companion and the relay each refuse with the sentence of L4,
-and a real UDP listener receives nothing. A test fails when a sender reads a control record in any other way
-than `readControl`. Layer: Node tests beside `scripts/control-cue.test.mjs` and `scripts/osc-send.test.mjs`;
+and a real UDP listener receives nothing. A test fails when a sending module
+reads a control record in any other way than `readControl`, or names `readHeld`. Layer: Node tests beside `scripts/control-cue.test.mjs` and `scripts/osc-send.test.mjs`;
 the listener count in the production page's existing OSC journey.
 
 ### AC-2: A person's test sends once and unlocks
@@ -190,16 +200,18 @@ decision; the same journey.
 
 ### AC-3: Only what was tested is unlocked
 
-A message or an address changed during the test, or by a teammate's save, stays locked. An edit empties
-`sent`. Copy, paste, duplicate, undo, redo, team merge, a split record, export and import of a production
-keep a locked cue locked. Layer: Node tests over `shows.ts`, `cueClipboard.ts`, `rundownHistory.ts`,
+A message or an address changed between the press and the answer leaves the cue locked. A Take tested at an old
+address and an On Out tested at a new one do not add up, also when an older page changed the address. Copy,
+paste, duplicate, a copied production, undo, redo, a team merge in which one side unlocks and the other edits
+the message, and a split record never unlock a message nobody tested. A package leaves device cues out, as
+today. Layer: Node tests over `shows.ts`, `cueClipboard.ts`, `rundownHistory.ts`,
 `teamShowMerge.ts`.
 
 ### AC-4: An older page is safe
 
-The build on main before step 1 refuses the Take of a locked cue and keeps it byte for byte through a save,
-a copy and an undo. Layer: a Node test that runs the current `readControl` contract (`kind: 'held'` reads as
-null) and, once before landing, the previous build's page against a production with a locked cue.
+The build before step 1 refuses the Take of a locked cue, refuses to change, copy or remove it, and keeps it
+byte for byte through every other save. Layer: a Node test that pins `readControl` of `kind: 'held'` as null
+and runs the gate as that build applied it, on a stored fixture.
 
 ### AC-5: A clip row becomes the clip
 
@@ -249,4 +261,8 @@ The desktop app's part of phase 1 lands separately, after the owner's own yes.
 
 ## Phase notes
 
-None yet.
+Second opinion on these rules before building, 24 December 2026: agree with corrections. Taken in: `sent`
+holds what was sent and where (L2), one unlocking writer and a reader of its own (L5), a test outside undo
+(L6), a kind of its own for a wanted file (C1), the sheet paths and the unused sheet (D2), the device without
+an address (E1), the row limit (P6), what an older page does (AC-4). Answered another way: an address changed
+by a person at the same moment as an unlock does not lock the cue again (L3).
