@@ -543,6 +543,7 @@ function badTiming(cues: unknown, inRundown: boolean): string | null {
     const why =
       c.duration !== undefined && deliveredDuration(c.duration) === null ? DURATION_RULE
       : c.ends !== undefined && !inRundown ? '`ends` needs the top-level rundown (`cues`), where the next cue is the one listed after it.'
+      : delay !== undefined && !inRundown ? '`delayMs` needs the top-level rundown (`cues`), as the folder it counts from does.'
       : c.ends !== undefined && !endsOf(c) ? `\`ends\` must be { "after": seconds from ${AFTER_MIN_S} to ${AFTER_MAX_S}, "then": "out", "next" or "out-next" }.`
       : c.ends !== undefined && c.duration !== undefined ? 'it has both `duration` and `ends` - use one.'
       : delay !== undefined && !(typeof delay === 'number' && delay >= 0 && delay <= MAX_TOGETHER_DELAY_MS) ? `\`delayMs\` must be from 0 to ${MAX_TOGETHER_DELAY_MS}.`

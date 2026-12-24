@@ -334,8 +334,9 @@ test('a pack cue whose timing cannot be read refuses the file, naming the cue', 
   const close = { ...open, label: 'Close' };
   assert.match(foldered([{ ...open, ends: next }, close], [{ name: 'F', cues: ['Open', 'Bug'] }]), /lists “Close” after it, but installed it would be “Bug”/);
   assert.equal(foldered([{ ...open, ends: next }, close], [{ name: 'F', cues: ['Open', 'Close'] }]), null);
-  const own = { ...file, cues: undefined, graphics: [{ ...file.graphics[0], cues: [{ label: 'Own', ends: next }] }] };
-  assert.match(store.parsePack(JSON.stringify(own)).error, /“Own”: `ends` needs the top-level rundown/);
+  const own = (cue) => store.parsePack(JSON.stringify({ ...file, cues: undefined, graphics: [{ ...file.graphics[0], cues: [{ label: 'Own', ...cue }] }] })).error;
+  assert.match(own({ ends: next }), /“Own”: `ends` needs the top-level rundown/);
+  assert.match(own({ delayMs: 300 }), /“Own”: `delayMs` needs the top-level rundown/);
 });
 
 test('an ending never takes a cue after the import that it would not take before it', async () => {
