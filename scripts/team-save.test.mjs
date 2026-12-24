@@ -1893,3 +1893,24 @@ for (const cause of ['four refusals', 'an error']) {
     assert.match(note(), /was replaced by theirs/);
   });
 }
+
+test('lines two merges wrote around failed saves are all read once a save lands (#4097)', async () => {
+  const cue = (id, label) => ({ id, sourceId: 'g', label, values: {} });
+  const h = harness(false, [], undefined, undefined, undefined, [cue('a', 'A'), cue('b', 'B')]);
+  const refused = (at, name, labels) => ({ data: { saved: false, updated_at: at, updated_by: 'other', doc: { ...h.local(), name, cues: [cue('a', labels[0]), cue('b', labels[1])] } }, error: null });
+  const offline = { data: null, error: { message: 'offline' } };
+  const push = (...answers) => { h.answers.push(...answers); return h.controller.pushForTest('show'); };
+  const note = () => h.controller.teamNoteText(h.controller.getTeamState().notes.show);
+  const replaced = () => note().match(/was replaced by theirs/g)?.length ?? 0;
+  h.edit('Mine');
+  h.disk.resolve(null);
+  await push(refused('t1', 'Theirs', ['A', 'B']), offline);
+  h.typeCue('b', 'My B');
+  await push(refused('t2', 'Theirs', ['A', 'Their B']), offline);
+  assert.equal(note(), 'offline');
+  h.typeCue('a', 'My A');
+  await push(refused('t3', 'Theirs', ['Their A', 'Their B']), { data: { saved: true, updated_at: 'landed' }, error: null });
+  assert.equal(replaced(), 3, note());
+  h.controller.dismissTeamNote('show');
+  assert.equal(note(), undefined);
+});
