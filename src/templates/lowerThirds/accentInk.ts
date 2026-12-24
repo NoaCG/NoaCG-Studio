@@ -3,7 +3,8 @@
 // The family token (`--accent-ink`) is usually the panel's colour, which is what makes a two-colour
 // design read as one print. It fails with a see-through panel (no ink left at all) and with a palette
 // whose panel sits close to its accent. A design that carries real content on its accent takes the
-// token only where it reads, and otherwise the palette's text colour or a plain dark or light ink.
+// token only where it reads, and otherwise the palette's text colour or plain
+// black or white, one of which always does.
 
 import type { Palette } from '../contract';
 import { contrastRatio, parseCssColor } from '../../model/cssVars';
@@ -21,7 +22,7 @@ export function accentInkFor(palette: Palette, usual: 'panel' | 'text', floor = 
     ['var(--text-color)', palette.text],
     ['var(--panel-bg)', palette.panel],
   ];
-  inks.push(['#0e1116', '#0e1116'], ['#ffffff', '#ffffff']);
+  inks.push(['#000000', '#000000'], ['#ffffff', '#ffffff']);
   if (!accent) return inks[0][0];
   const ratios = inks.map(([, value]) => {
     const ink = parseCssColor(value);
