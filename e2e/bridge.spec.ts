@@ -685,6 +685,20 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
   await call('noacgDispatch', 'clockReset');
   await expect(clock).toHaveText('0:00');
   await expect.poll(async () => (await groups()).clock).toBe('held');
+  // Part seconds add up over many short runs: only the paint rounds (#4111).
+  const ran = await page.evaluate(async () => {
+    const w = (document.getElementById('contract-5e') as HTMLIFrameElement).contentWindow as unknown as Record<string, () => void>;
+    let total = 0;
+    for (let i = 0; i < 8; i++) {
+      const from = Date.now();
+      w.startClock();
+      await new Promise((r) => setTimeout(r, 400));
+      w.holdClock();
+      total += (Date.now() - from) / 1000;
+    }
+    return total;
+  });
+  expect(Math.abs((await shown()) - ran)).toBeLessThanOrEqual(1.05);
   // A time typed while it is held stays, and Start counts on from it.
   await update({ f5: '1:05' });
   await expect(clock).toHaveText('1:05');
