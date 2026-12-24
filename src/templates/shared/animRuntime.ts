@@ -973,15 +973,7 @@ function noacgDispatch(event, payload) {
 // materialised play edge (cut/fade/push/wipe) plays the styled change instead of the
 // entrance timeline, landing on the same settled pose (the swap composes the pointers'
 // pose, set below before the timeline runs).
-function noacgMachinePlay() {
-  // A styled exit still leaving is finished first. Its swap would land on the Take, and what its
-  // tweens wrote would hold the graphic off frame.
-  var leaving = noacgGroupTl[noacgMachine.groups[0].id];
-  if (leaving && leaving.__noacgSwap && noacgCurrent[noacgMachine.groups[0].id] === noacgMachine.groups[0].initial && leaving.progress() < 1) {
-    leaving.__noacgSwap();
-    leaving.kill();
-    noacgResetGraphic();
-  }${loopCode(`
+function noacgMachinePlay() {${loopCode(`
   noacgRetireGroupLoops();`)}
   noacgCancelAllTimers();
   noacgQueue.length = 0;
@@ -1025,7 +1017,7 @@ function noacgMachineStop() {
   var before = noacgGroupTl[noacgMachine.groups[0].id];
   if (styled && before && before.__noacgSwap && before !== styled) before.kill(); // this one swaps for it
   noacgGroupTl = {};
-  if (styled) noacgGroupTl[noacgMachine.groups[0].id] = styled; // a snap, a press or a Take finishes it
+  if (styled) noacgGroupTl[noacgMachine.groups[0].id] = styled; // a snap or a press finishes its swap
   noacgResetPointers();
   return tl;
 }
