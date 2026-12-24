@@ -66,6 +66,7 @@ export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings,
   // The settings as they were asked: they are read again on every render of the page.
   const pairing = JSON.stringify([settings.agentUrl, settings.agentToken, server]);
   useEffect(() => {
+    setRenderers(undefined);
     if (!server) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -73,7 +74,9 @@ export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings,
     const ask = async () => {
       const { result, library } = await listOgraf(settings);
       if (!current) return;
-      setRenderers(library?.renderers);
+      // Asked again for one renderer, the others keep what they said: a place may be half filled in.
+      const listed = library?.renderers;
+      setRenderers((before) => (listed ? listed.map((r) => (r.answered === false && before?.find((b) => b.id === r.id && b.answered !== false)) || r) : before));
       setAway(library ? null : result.detail);
       if (!library?.renderers?.length || library.renderers.some((r) => r.answered === false)) timer = setTimeout(() => void ask(), ASK_AGAIN_MS);
     };
