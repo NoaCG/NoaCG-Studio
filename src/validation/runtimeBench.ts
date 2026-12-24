@@ -23,7 +23,7 @@ import { designRulesWarnings } from './designRulesWarnings';
 import { clipBoxFor } from './clipBox';
 import { measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
 import { paintsSurface } from './surface';
-import { benchValues } from './stressValues';
+import { benchValues, leadStressData } from './stressValues';
 import type { ProjectLegibility } from '../model/designRules';
 
 export interface RuntimeBenchOptions {
@@ -146,6 +146,13 @@ const OFF_AIR_BUDGET_MS = 2_000;
  * machines grow.
  */
 export const MAX_BENCH_ARROWS = 24;
+/** How long a finding on the long values may take to fit itself away. */
+const LATE_FIT_MS = 600;
+/** The start of a finding that says a box cuts its text: what is cut, and by what. */
+const CUT = /^.+? is (?:cut off by its mask|clipped by) \S+/;
+/** What a layout finding is about, without the state it was found in or its measurements. */
+const subject = (message: string) => message.split(/ (?:once|at) /)[0].replace(/\d+%/g, '');
+const ON_AIR_ONLY = ' It happens when the values change while the graphic is on air: a Take with the same values shows the text whole, as the stress picture does. Measure the box again in update().';
 /** Title-safe margin (fraction of the canvas each side) - escaping it is a warning. */
 const TITLE_SAFE = 0.035;
 /** Overlap thresholds: intersection as a fraction of the SMALLER element's rect. */
@@ -341,6 +348,42 @@ function goneSince(before: { el: Element; sig: string }[], now: { el: Element; s
   const els = new Set(now.map((l) => l.el));
   const sigs = new Set(now.map((l) => l.sig));
   return [...new Set(before.filter((l) => !els.has(l.el) && !sigs.has(l.sig)).map((l) => l.sig))];
+}
+
+/** What is on screen, whatever its layout: the same words mean the same moment of the graphic.
+ *  Digits do not count, or a running clock would never show the same words twice. */
+const wordsOnScreen = (leaves: Element[]) => leaves.map((el) => el.textContent ?? '').join('\n').replace(/\d/g, '0');
+
+/** End the CSS transitions an update started. The bench speeds up GSAP only, so a slow one is
+ *  still half way when the frame is measured. Only what the update started: an animation in
+ *  `waiting` can be the graphic's own way off air. */
+function finishStarted(win: Window, waiting: Set<Animation>): void {
+  for (const a of win.document.getAnimations()) {
+    if (!waiting.has(a) && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+  }
+}
+
+/** A figure without spaces ("188", "1,250", "10:45") that the layout broke onto several lines: its
+ *  box is wide enough for some of the digits, so nothing is cut and no other check sees it. */
+function brokenFigureIssues(leaves: Element[], exempt: Element[], phase: string): FrameIssues {
+  const warnings: ValidationIssue[] = [];
+  for (const el of leaves) {
+    if (isExempt(el, exempt)) continue;
+    for (const node of el.childNodes) {
+      const figure = node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').trim() : '';
+      if (!/^[+-]?\d[\d.,:]*%?$/.test(figure) || figure.length < 2) continue;
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+      if (lines.length < 2) continue;
+      warnings.push(issue(
+        'bench-overflow',
+        `${labelFor(el)} breaks the figure "${figure}" onto ${lines.length} lines ${phase}. ` +
+          'Keep it on one line (white-space: nowrap) and give its box the room, or a smaller type size.',
+      ));
+    }
+  }
+  return { errors: [], warnings };
 }
 
 /** An element that owns text (a non-empty direct text node) or is a content image. */
@@ -981,6 +1024,7 @@ export async function benchTemplateRuntime(
   // channel (see BENCH_ERROR_TYPE) and filters by source so nothing cross-talks.
   const asyncErrors: string[] = [];
   let phase = 'load';
+  const startedAt = Date.now();
   const onMessage = (ev: MessageEvent) => {
     if (ev.source === iframe.contentWindow && ev.data && ev.data.type === BENCH_ERROR_TYPE) {
       asyncErrors.push(`${phase}: ${String(ev.data.message)}`);
@@ -1212,6 +1256,7 @@ export async function benchTemplateRuntime(
     const atRest = 'with the default field values';
     recordLayout(overlapIssues(leaves, exempt, atRest), atRest);
     recordLayout(overflowIssues(leaves, exempt, win, { width, height }, atRest), atRest);
+    recordLayout(brokenFigureIssues(leaves, exempt, atRest), atRest);
     recordLayout(occlusionIssues(win, leaves, exempt, atRest), atRest);
 
     // ── The design rules, as plain-language warnings (R4: warn-first, never blocking) ──
@@ -1337,6 +1382,7 @@ export async function benchTemplateRuntime(
         const where = `after the "${arrow.event}" event from ${at}`;
         recordLayout(overlapIssues(branchLeaves, exempt, where), where);
         recordLayout(overflowIssues(branchLeaves, exempt, win, { width, height }, where), where);
+        recordLayout(brokenFigureIssues(branchLeaves, exempt, where), where);
       }
       if (unpressed.length > 0) {
         warnings.push(
@@ -1411,6 +1457,7 @@ export async function benchTemplateRuntime(
 
     // ── Stress: double-length text must survive (the #1 rejection reason, mechanical) ──
     phase = 'stress';
+    const waitingBefore = new Set(win.document.getAnimations());
     call('update', JSON.stringify(benchValues(template, 'stress')));
     await wait(120);
     for (let i = 0; i < presses; i++) {
@@ -1418,14 +1465,36 @@ export async function benchTemplateRuntime(
       await wait(80);
     }
     await wait(80);
-    const stressLeaves = collectLeaves(win);
+    finishStarted(win, waitingBefore);
     const doubled = 'once every text value is doubled in length';
-    recordLayout(overlapIssues(stressLeaves, exempt, doubled), doubled, 'bench-stress');
-    recordLayout(overflowIssues(stressLeaves, exempt, win, { width, height }, doubled), doubled, 'bench-stress');
     // A panel grown by long text is the likeliest way a graphic comes to cover its own line, so
-    // this belongs in the stress pass as much as in the settled one - remapped to `bench-stress`
-    // like its two neighbours, because what failed is the doubled value, not the design at rest.
-    recordLayout(occlusionIssues(win, stressLeaves, exempt, doubled), doubled, 'bench-stress');
+    // the occlusion check belongs here as much as in the settled frame. All of them are remapped
+    // to `bench-stress`, because what failed is the doubled value, not the design at rest.
+    const judge = (phrase: string) => {
+      const leaves = collectLeaves(win);
+      return {
+        words: wordsOnScreen(leaves),
+        found: [
+          overlapIssues(leaves, exempt, phrase),
+          overflowIssues(leaves, exempt, win, { width, height }, phrase),
+          occlusionIssues(win, leaves, exempt, phrase),
+          brokenFigureIssues(leaves, exempt, phrase),
+        ],
+      };
+    };
+    const messages = (found: FrameIssues[]) => found.flatMap((f) => [...f.errors, ...f.warnings].map((i) => i.message));
+    let stressed = judge(doubled);
+    // A graphic that fits its text a moment after the update (a timer, an observer, a font) is read
+    // again before it is blamed (#1244). Only while the same words are up: a list that has turned
+    // to its next line says nothing about the line that was found.
+    if (messages(stressed.found).length) {
+      await waitFor(() => {
+        const later = judge(doubled);
+        if (later.words === stressed.words) stressed = later;
+        return !messages(stressed.found).length || later.words !== stressed.words;
+      }, LATE_FIT_MS, 100);
+    }
+    for (const found of stressed.found) recordLayout(found, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the
     // list, and the pass above then judged a frame with no rows. The doubled text is judged with
@@ -1437,17 +1506,52 @@ export async function benchTemplateRuntime(
       const waiting = new Set(win.document.getAnimations());
       call('update', JSON.stringify(text));
       await wait(160);
-      // The bench speeds up GSAP only, and a CSS fade between the two frames would show both at
-      // once. Only what this update started: an animation already waiting can be the graphic's own
-      // way off air.
-      for (const a of win.document.getAnimations()) {
-        if (!waiting.has(a) && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
-      }
-      const leaves = collectLeaves(win);
+      finishStarted(win, waiting);
       const sampled = `${doubled}, with every number at its sample`;
-      recordLayout(overlapIssues(leaves, exempt, sampled), sampled, 'bench-stress');
-      recordLayout(overflowIssues(leaves, exempt, win, { width, height }, sampled), sampled, 'bench-stress');
-      recordLayout(occlusionIssues(win, leaves, exempt, sampled), sampled, 'bench-stress');
+      for (const found of judge(sampled).found) recordLayout(found, sampled, 'bench-stress');
+    }
+
+    // A list line's last part was lengthened above; the parts before it now are (#769). A warning
+    // only: what stands there can be a value the graphic reads, where a long one never occurs.
+    const lead = leadStressData(template);
+    if (lead) {
+      const waiting = new Set(win.document.getAnimations());
+      call('update', JSON.stringify(lead));
+      await wait(160);
+      finishStarted(win, waiting);
+      const phrase = 'once the earlier parts of each list line are doubled too';
+      const known = new Set([...errors, ...warnings].flatMap((i) => (i.rule === 'bench-stress' ? [subject(i.message)] : [])));
+      const grown = judge(phrase).found.flatMap((f) => [...f.errors, ...f.warnings]).filter((i) => !known.has(subject(i.message)));
+      recordLayout({ errors: [], warnings: grown }, phrase, 'bench-stress');
+    }
+
+    // The stress picture is a Take with the long values already in place; the pass above changed
+    // them on air. A box sized by its entrance cuts the text only on air, so the finding says so:
+    // read beside a picture that shows the text whole, it looked untrue (#1244).
+    const cuts = messages(stressed.found).filter((m) => CUT.test(m));
+    if (cuts.length && Date.now() - startedAt < (opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 2) {
+      phase = 'stress (a new Take)';
+      call('stop');
+      await waitFor(() => !onAir(), OFF_AIR_BUDGET_MS);
+      call('update', JSON.stringify(benchValues(template, 'stress')));
+      call('play');
+      if (await waitFor(onAir, ON_AIR_BUDGET_MS)) {
+        await wait(SETTLE_MS);
+        for (let i = 0; i < presses; i++) {
+          call('next');
+          await wait(80);
+        }
+        await wait(80);
+        const taken = judge(doubled);
+        const stillCut = new Set(messages(taken.found).map((m) => CUT.exec(m)?.[0]));
+        if (taken.words === stressed.words) {
+          for (const m of cuts.filter((one) => !stillCut.has(CUT.exec(one)?.[0]))) {
+            for (const list of [errors, warnings]) {
+              for (const one of list) if (one.rule === 'bench-stress' && one.message.startsWith(CUT.exec(m)![0])) one.message += ON_AIR_ONLY;
+            }
+          }
+        }
+      }
     }
 
     // Let any trailing async errors arrive before we detach.

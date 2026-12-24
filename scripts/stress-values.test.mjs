@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { benchValues, defaultData, stressData } from '../src/validation/stressValues.ts';
+import { benchValues, defaultData, leadStressData, stressData } from '../src/validation/stressValues.ts';
 
 const template = (fields) => ({ fields });
 const scorebug = template([
@@ -120,4 +120,13 @@ test('a long run of tabs or markup stresses in linear time', () => {
   }
   assert.equal(linesOf('a\t\t\tx'), 'a\t\t\tx x');
   assert.equal(linesOf('a | | 5'), 'a | | 18');
+});
+
+test('the parts before a list line\'s last one are grown on their own, but never a value the graphic reads (#769)', () => {
+  const list = (value) => leadStressData(template([{ field: 'f0', ftype: 'textarea', title: 'Rows', value }]))?.f0 ?? null;
+  assert.equal(list('Maya Okonkwo | 42\nLucas Berg | 17'), 'Maya Okonkwo Maya Okonkwo | 42\nLucas Berg Lucas Berg | 17');
+  assert.equal(list('10:30 | Opening words | A2'), '10:30 | Opening words Opening words | A2');
+  // A time, a code, a lower-case key and a word two lines share stay as they are.
+  assert.equal(list('10:30 | A2\nFIN | 3\nyellow | Berg\nHome team | 1\nHome team | 2'), null);
+  assert.equal(list('Only words\n# Heading'), null);
 });

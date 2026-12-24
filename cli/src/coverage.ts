@@ -80,6 +80,8 @@ export interface CoveragePlan {
   headingProblem?: string;
   /** The data each value set airs, by name. */
   valueSets: Record<string, Record<string, string>>;
+  /** The value set the presses, steps, updates and Out are shot with. */
+  worked: string;
   grounds: Ground[];
   renders: CoverageRender[];
   /** What the plan had to decide that a reader should know (an unmapped stress key, a picture). */
@@ -110,6 +112,9 @@ export interface CoverageInput {
   stepCount: number;
   /** A brief's stress values: field ids, or `f0`, `f1`... in field order; `logo`, `background`. */
   stress?: Record<string, string>;
+  /** Values the graphic holds while it is worked (`--data`), over the sample: a winner left empty
+   *  in the sample on purpose is there when Reveal is pressed (#769). */
+  pressed?: Record<string, string>;
 }
 
 const TEXT = new Set(['textfield', 'textarea']);
@@ -170,6 +175,10 @@ function holdsPictures(extension: string | undefined): boolean {
     .every((ext) => PICTURE_EXTENSIONS.has(ext.replace(/^\./, '')));
 }
 
+const LETTER = /\p{L}/u;
+/** At least two words, so a name or a title and not a code. */
+const isWords = (cell: string) => cell.split(/\s+/).filter((word) => LETTER.test(word)).length > 1;
+
 /** `value` grown to `factor` times its length, and to at least `min` characters, by repeating its
  *  words and closing on its own last word. A value that just stopped ("...a question for the") read
  *  as cut off in a frame that showed all of it, so reviewers failed graphics that held every word. */
@@ -177,9 +186,17 @@ export function longer(value: string, factor = LONG_FACTOR, min = 0): string {
   if (value.includes('\n')) return value.split('\n').map((line) => longer(line, factor)).join('\n');
   // A `Label | value` line grows its label, to at least a label an operator might really type: a
   // runtime reads the cells after the first as numbers or codes, a long number column shows no
-  // long label, and a one-word sample (`Yes`) grown 1.7 times still fits any row (#1246).
-  const cell = value.indexOf('|');
-  if (cell > 0 && value.slice(0, cell).trim()) return `${longer(value.slice(0, cell), factor, LONG_LABEL_MIN)} ${value.slice(cell).trim()}`;
+  // long label, and a one-word sample (`Yes`) grown 1.7 times still fits any row (#1246). A later
+  // cell of several words is a title or a name and grows too; a line that opens with a time or a
+  // number keeps it and grows what it stands before (#769).
+  const cells = value.split('|');
+  if (cells.length > 1 && cells[0].trim()) {
+    const label = [LETTER.test(cells[0]) ? 0 : -1, cells.findIndex(isWords), cells.findIndex((c) => LETTER.test(c)), 0].find((i) => i >= 0);
+    return cells
+      .map((c, i) => (i === label ? longer(c, factor, LONG_LABEL_MIN) : i > 0 && isWords(c) ? longer(c, factor) : c.trim()))
+      .join(' | ')
+      .trimEnd();
+  }
   const text = value.trim();
   if (!text) return 'A long value that fills the line';
   const target = Math.max(Math.ceil(text.length * factor), min);
@@ -447,12 +464,15 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
     }
   }
   renders.push({ name: 'take', values: 'sample', ground: 'video', state: 'the Take', ops: [], offsets: [...strip, LATER_MS] });
+  // After the Take the graphic is worked with the values an operator would have filled in.
+  if (input.pressed) valueSets.pressed = { ...sample, ...input.pressed };
+  const worked = input.pressed ? 'pressed' : 'sample';
   for (const button of input.buttons) {
-    renders.push({ name: `event-${safe(button.event, 'x')}`, values: 'sample', ground: 'video', state: `${button.label || button.event} after the Take`, ops: [{ kind: 'event', event: button.event }], offsets: [...strip, LATER_MS] });
+    renders.push({ name: `event-${safe(button.event, 'x')}`, values: worked, ground: 'video', state: `${button.label || button.event} after the Take`, ops: [{ kind: 'event', event: button.event }], offsets: [...strip, LATER_MS] });
   }
   const steps = input.stepCount === -1 ? 3 : Math.min(Math.max(input.stepCount, 1), MAX_NEXT_STEPS + 1);
   for (let k = 1; k < steps; k++) {
-    renders.push({ name: `next-${k + 1}`, values: 'sample', ground: 'video', state: `step ${k + 1} through Next`, ops: Array.from({ length: k }, () => ({ kind: 'next' }) as FrameOp), offsets: strip });
+    renders.push({ name: `next-${k + 1}`, values: worked, ground: 'video', state: `step ${k + 1} through Next`, ops: Array.from({ length: k }, () => ({ kind: 'next' }) as FrameOp), offsets: strip });
   }
   // The end of the default path: a reveal graphic shows its values only there, so the long and
   // the empty values are shot there too, and Out and a second Take start from it (#3213).
@@ -467,25 +487,25 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
       }
     }
   }
-  if (first) renders.push({ name: 'update', values: 'sample', ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
+  if (first) renders.push({ name: 'update', values: worked, ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
   // The values that change on air in a poll, a score or a ticker: each list and number, updated
   // at the end of the path, where a reveal graphic shows them (#3582).
   // A first text that is a list of numbers (a poll result's options) is in it too: its update
   // above only grows the labels.
   const live = dataKeys
-    .filter((k) => byKey.get(k)?.ftype === NUMBER || (byKey.get(k)?.ftype === 'textarea' && (sample[k] ?? '').trim().includes('\n')))
-    .map((key) => ({ key, title: byKey.get(key)?.title || key, value: updated(sample[key] ?? '', byKey.get(key)?.ftype ?? '', long[key] ?? '') }))
+    .filter((k) => byKey.get(k)?.ftype === NUMBER || (byKey.get(k)?.ftype === 'textarea' && (valueSets[worked][k] ?? '').trim().includes('\n')))
+    .map((key) => ({ key, title: byKey.get(key)?.title || key, value: updated(valueSets[worked][key] ?? '', byKey.get(key)?.ftype ?? '', long[key] ?? '') }))
     .filter(({ key, value }) => key !== first || value !== long[key]);
   const room = MAX_UPDATES - (first ? 1 : 0);
   for (const { key, value, title } of live.slice(0, room)) {
-    renders.push({ name: `update-${safe(key, 'x')}`, values: 'sample', ground: 'video', state: `an Update of ${title}${steps > 1 ? ` at ${end}` : ''}`, ops: [...path, { kind: 'set', key, value }], offsets: strip });
+    renders.push({ name: `update-${safe(key, 'x')}`, values: worked, ground: 'video', state: `an Update of ${title}${steps > 1 ? ` at ${end}` : ''}`, ops: [...path, { kind: 'set', key, value }], offsets: strip });
   }
   if (live.length > room) notes.push(`no update shot of ${live.slice(room).map((u) => u.title).join(', ')}: coverage updates at most ${MAX_UPDATES} fields`);
-  renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
-  if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
-  renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
+  renders.push({ name: 'out', values: worked, ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
+  if (steps > 1) renders.push({ name: 'out-end', values: worked, ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
+  renders.push({ name: 'take-2', values: worked, ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
   const pictureKeys = sponsorStrip ? [] : imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension));
-  return { valueSets, grounds, renders, notes, placement, pictureKeys, ...(headingProblem ? { headingProblem } : {}) };
+  return { valueSets, worked, grounds, renders, notes, placement, pictureKeys, ...(headingProblem ? { headingProblem } : {}) };
 }
 
 /** Whether a render settles in a state no other frame shows: after an action, a step, the

@@ -178,6 +178,41 @@ export function stressData(template: SpxTemplate): Record<string, string> {
   return out;
 }
 
+const cellsOf = (line: string) => line.split(/([|\t])/);
+const letters = (cell: string) => (cell.match(/\p{L}/gu) ?? []).length;
+
+/**
+ * The lists again with the cells BEFORE each line's last one grown, or null when there is none to
+ * grow (#769). `stressLines` keeps them once, so a long name in front of a number was never tried.
+ * The bench judges this beside the stress data; the stress picture stays as it is.
+ *
+ * Only a cell an operator writes: a word of four letters or more, that no other line repeats and
+ * that is not a lower-case word alone. The others are what a runtime reads ("win", "12:30", "FIN"),
+ * and doubled they are values that cannot occur.
+ */
+export function leadStressData(template: SpxTemplate): Record<string, string> | null {
+  const out = stressData(template);
+  let grown = false;
+  for (const f of template.fields) {
+    if (f.ftype !== 'textarea' || !f.value) continue;
+    const lines = String(f.value).replace(/\r\n?/g, '\n').split('\n');
+    const seen = new Map<string, number>();
+    for (const line of lines) for (const c of new Set(cellsOf(line).map((x) => x.trim()))) seen.set(c, (seen.get(c) ?? 0) + 1);
+    const long = lines.map((line) => {
+      if (line.startsWith('#')) return line;
+      const cells = cellsOf(line);
+      return cells.map((cell, i) => {
+        const word = cell.trim();
+        if (i === cells.length - 1 || letters(word) < 4 || seen.get(word) !== 1 || /^\p{Ll}\S*$/u.test(word)) return cell;
+        grown = true;
+        return cell.replace(word, () => stressText(word));
+      }).join('');
+    });
+    out[f.field] = long.join('\n');
+  }
+  return grown ? out : null;
+}
+
 /** The bench's update() payload for one of its passes: `marker` (a value the bench can find on
  *  screen), `default` (the definition's values) or `stress` (exactly the stress frame's data). */
 export function benchValues(template: SpxTemplate, mode: 'marker' | 'default' | 'stress'): Record<string, string> {
