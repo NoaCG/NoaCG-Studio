@@ -169,7 +169,10 @@ function paintMatchClock() {
 function tickMatchClock() {
   armMatchClock();
   paintMatchClock();
-  if (matchClockDown() && matchClockValue() === 0) stopMatchClock();
+  if (matchClockDown() && matchClockValue() === 0) {
+    stopMatchClock();
+    matchClockShowState('stopMatchClock');          // a clock that has run out is a stopped one (#4175)
+  }
 }
 
 // armMatchClock(): the next repaint, as the shown second changes. A clock started again part-way
@@ -191,7 +194,11 @@ function startMatchClock() {
   var el = matchClockEl();
   if (!el) return;                                  // no clock on this design: never start a timer for it
   if (matchClockAt === null) {                      // held: anchor the value to this instant
-    if (matchClockDown() && matchClockBase === 0) return;   // nothing left to run
+    if (matchClockDown() && matchClockBase === 0) {         // nothing left to run: say stopped again
+      clearTimeout(matchClockTimer);
+      matchClockTimer = setTimeout(tickMatchClock, 0);
+      return;
+    }
     matchClockAt = Date.now() - matchClockPart;     // the second it was held in runs on, not over
   }
   if (matchClockTimer) return;                      // already repainting: starting twice is a no-op
@@ -326,6 +333,8 @@ function markBreak() {
   stopMatchClock();
   var root = document.querySelector('.${prefix}');
   if (root) { root.classList.add('${prefix}-break'); root.classList.remove('${prefix}-final'); }
+  // Pressed after Full time, the match is still over: every output shows what the machine says.
+  if (typeof paintMatchState === 'function') paintMatchState();
 }
 
 // markFinal(): the match is over. The clock stops for good and the design's own full-time
@@ -334,6 +343,69 @@ function markFinal() {
   stopMatchClock();
   var root = document.querySelector('.${prefix}');
   if (root) { root.classList.add('${prefix}-final'); root.classList.remove('${prefix}-break'); }
+}
+
+// matchClockCalls(): does a step's list of calls name this one?
+function matchClockCalls(list, name) {
+  return (list || []).some(function (c) { return c.call === name; });
+}
+
+// A TAKE DOES NOT STOP OR RESET THE CLOCK (#4164). It runs on through an Out and a second Take, but
+// play() rests every machine group at its initial state: the buttons then said "at period start"
+// over a running clock, with Stop and Reset refused. So the clock's group goes straight to the state
+// that is true: running, or stopped when it is held anywhere but at its start. The state's own look
+// plays, its sound does not. A clock the entrance itself starts is left to it.
+function matchClockAfterTake() {
+  initMatchClock();
+  var el = matchClockEl();
+  var entrance = (NOACG_ANIM.steps[0] && NOACG_ANIM.steps[0].calls) || [];
+  if (!el || matchClockCalls(entrance, 'startMatchClock') || matchClockCalls(entrance, 'resetMatchClock')) return;
+  var atStart = matchClockBase === parseMatchClock(el.getAttribute('data-start') || '0') && matchClockPart === 0;
+  var runs = matchClockAt !== null && !(matchClockDown() && matchClockValue() === 0);
+  if (!runs && atStart) return;
+  matchClockShowState(runs ? 'startMatchClock' : 'stopMatchClock');
+}
+
+// matchClockShowState(call): put the clock's group in the state that makes this call, as its press
+// would have. Off air every group rests at its start, and stays there.
+function matchClockShowState(call) {
+  if (typeof noacgMachinePlay !== 'function') return;   // no machine: nothing to agree with
+  var main = noacgMachine.groups[0];
+  if (noacgCurrent[main.id] === main.initial) return;
+  noacgMachine.groups.slice(1).forEach(function (group) {
+    var state = group.states.filter(function (s) { return s.timeline && matchClockCalls(s.timeline.calls, call); })[0];
+    if (!state || noacgCurrent[group.id] === state.id) return;
+    noacgCurrent[group.id] = state.id;
+    var tl = noacgEnterTimeline(group, state.id);
+    if (tl) noacgGroupTl[group.id] = tl;
+    if (typeof noacgAdoptCueTracks === 'function') noacgAdoptCueTracks(tl);
+    noacgArmTimer(group, state.id, tl);
+  });
+}
+// matchClockSettlePress(): a press acts on the clock a frame after it lands. An output catching up
+// gets Stop, Out and Take in one go, and the Take would read a clock that Stop has yet to hold. So
+// what the groups have started and not yet run is run first, before an Out or a Take drops it.
+function matchClockSettlePress() {
+  noacgMachine.groups.slice(1).forEach(function (group) {
+    var tl = noacgGroupTl[group.id];
+    if (tl && tl.time() === 0) tl.progress(1);
+  });
+}
+if (typeof noacgMachinePlay === 'function') {
+  var matchClockMachineStop = noacgMachineStop;
+  noacgMachineStop = function () {
+    matchClockSettlePress();
+    return matchClockMachineStop();
+  };
+  var matchClockMachinePlay = noacgMachinePlay;
+  noacgMachinePlay = function () {
+    matchClockSettlePress();
+    var entrance = matchClockMachinePlay();
+    matchClockAfterTake();
+    // The board is live and in play again, so the interval and full-time looks go too.
+    if (typeof paintMatchState === 'function') paintMatchState();
+    return entrance;
+  };
 }
 
 // Seed the clock once the elements exist. This file loads in <head> in an exported package,

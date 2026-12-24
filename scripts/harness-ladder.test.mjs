@@ -250,6 +250,22 @@ test('the look line counts the reviewed frames a trace opened, from Managed Agen
   assert.deepEqual(transcriptReads(recovered, { back: true }), [['outputs/coverage/event-goal-1500ms.png']], 'a read before the first coverage is no look at its frames');
 });
 
+test('a call the transcript holds twice counts once', () => {
+  const call = (id, name, input) => ({ message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const calls = [
+    call('c1', 'Bash', { command: 'noacg coverage graphic --out /o/coverage' }),
+    call('r1', 'Read', { file_path: '/o/coverage/off.png' }),
+    call('c2', 'Bash', { command: 'noacg coverage graphic --out /o/coverage' }),
+    call('r2', 'Read', { file_path: '/o/coverage/final.png' }),
+  ];
+  const once = calls.map((entry) => JSON.stringify({ type: 'assistant', ...entry })).join('\n');
+  const twice = calls.flatMap((entry) => [JSON.stringify({ type: 'assistant', ...entry }), JSON.stringify({ type: 'api-request-blob', ...entry })]).join('\n');
+  assert.deepEqual(transcriptReads(twice), ['/o/coverage/final.png']);
+  assert.deepEqual(transcriptReads(twice, { back: true }), transcriptReads(once, { back: true }));
+  const review = { fixed: 0, verdicts: [{ file: 'off.png', verdict: 'ok', carried: true, sameSince: 1 }, { file: 'final.png', verdict: 'ok' }] };
+  assert.equal(framesOpened(review, transcriptReads(twice), transcriptReads(twice, { back: true })).opened, 2);
+});
+
 // ── the subscription arm (D2) ───────────────────────────────────────────────────────────────
 
 const DIGEST = `sha256:${'e'.repeat(64)}`;

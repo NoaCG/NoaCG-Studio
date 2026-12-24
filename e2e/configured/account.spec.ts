@@ -2,7 +2,7 @@
 // covers: supabase/migrations/0141_usernames.sql, src/backend/username.ts, src/backend/usernameRules.ts, src/components/auth/UsernameItem.tsx
 // covers: supabase/migrations/0157_improvement_consent.sql, src/backend/improvementConsent.ts
 // covers: supabase/migrations/0175_agent_review_outcomes.sql
-// covers: supabase/migrations/0176_agent_review_feedback.sql, supabase/migrations/0177_agent_review_sample.sql
+// covers: supabase/migrations/0176_agent_review_feedback.sql, supabase/migrations/0177_agent_review_sample.sql, supabase/migrations/0178_graphic_share.sql, src/backend/graphicShare.ts
 // covers: supabase/migrations/0155_profile_kind.sql, src/model/accountProfile.ts, src/components/profile/{ProfileSettings,useAccountProfile}.{ts,tsx}, src/components/home/GraphicRow.tsx
 
 import { test, expect, type Page } from '@playwright/test';
@@ -398,6 +398,53 @@ test.describe('improve-NoaCG setting', () => {
     } finally {
       await admin.from('admin_users').delete().eq('user_id', ids.a);
       await admin.from('improvement_consent').insert({ user_id: ids.b, allowed: false });
+    }
+  });
+
+  // AC-6: a share is its own consent. It works with the setting off, is a copy, stays when the setting
+  // is turned off, and leaves with its feedback when its owner stops sharing it.
+  test('one graphic shared on purpose reaches a reviewer and leaves when its owner says so', async () => {
+    const signedIn = async (who: 'a' | 'b') => {
+      const client = createClient(ownBackendUrl(), ANON_KEY, noSession);
+      expect((await client.auth.signInWithPassword({ email: emails[who], password })).error).toBeNull();
+      return client;
+    };
+    const [a, b] = [await signedIn('a'), await signedIn('b')];
+    const graphic = crypto.randomUUID();
+    const body = { id: graphic, name: 'Strap', type: 'lower-third', updatedAt: '2026-12-01T10:00:00.000Z' };
+    const version = body.updatedAt;
+    expect((await b.from('improvement_consent').insert({ allowed: false })).error).toBeNull();
+    expect((await b.rpc('review_share', { p_graphic: graphic, p_version: version, p_note: '' })).data, 'not in the cloud').toBeNull();
+    expect((await b.from('documents').insert({ id: graphic, kind: 'graphic', name: 'Strap', body })).error).toBeNull();
+    expect((await a.rpc('review_share', { p_graphic: graphic, p_version: version, p_note: '' })).data, 'not theirs').toBeNull();
+
+    expect((await b.rpc('review_share', { p_graphic: graphic, p_version: '2026-12-01T10:00:01.000Z', p_note: '' })).data, 'a version the cloud lacks').toBeNull();
+
+    const at = (await b.rpc('review_share', { p_graphic: graphic, p_version: version, p_note: 'the clock is hard to read' })).data;
+    expect(at).toBeTruthy();
+    expect((await a.rpc('review_share_state', { p_graphic: graphic })).data).toBeNull();
+    expect((await a.rpc('review_unshare', { p_graphic: graphic })).error).toBeNull();
+    const anon = createClient(ownBackendUrl(), ANON_KEY, noSession);
+    expect((await anon.rpc('review_share', { p_graphic: graphic, p_version: version, p_note: '' })).error?.code).toBe('42501');
+    // Turning the setting on and off leaves it, and so does a later edit of the user's own graphic.
+    for (const allowed of [true, false]) expect((await b.from('improvement_consent').insert({ allowed })).error).toBeNull();
+    expect((await b.from('documents').update({ body: { ...body, name: 'Edited' } }).eq('id', graphic)).error).toBeNull();
+    expect((await b.rpc('review_share_state', { p_graphic: graphic })).data).toBe(at);
+
+    await admin.from('admin_users').insert({ user_id: ids.a, role: 'support' });
+    try {
+      const item = (await admin.from('agent_review_items').select('id').eq('user_id', ids.b).eq('operation_id', graphic).single()).data!.id as string;
+      const read = async () => (await admin.rpc('agent_review_item', { p_reviewer: ids.a, p_item: item })).data;
+      expect(await read()).toMatchObject({ shared: true, owner: ids.b, brief: 'the clock is hard to read', graphics: [{ name: 'Strap', record: body }], feedback: [] });
+      const listed = (await admin.rpc('agent_review_list', { p_reviewer: ids.a, p_type: 'lower-third', p_limit: 200 })).data as Array<{ id: string }>;
+      expect(listed.find((row) => row.id === item)).toMatchObject({ shared: true, types: ['lower-third'], outcomes: {} });
+      expect((await admin.rpc('agent_review_judge', { p_reviewer: ids.a, p_item: item, p_look: 'good', p_use: 'good' })).data).toBeTruthy();
+      expect((await b.rpc('review_unshare', { p_graphic: graphic })).error).toBeNull();
+      expect(await read()).toBeNull();
+      expect((await b.rpc('review_share_state', { p_graphic: graphic })).data).toBeNull();
+      expect((await b.from('documents').select('id').eq('id', graphic)).data, 'their own graphic stays').toHaveLength(1);
+    } finally {
+      await admin.from('admin_users').delete().eq('user_id', ids.a);
     }
   });
 

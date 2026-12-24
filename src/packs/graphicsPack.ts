@@ -70,6 +70,8 @@ import { clearLiveData, saveLiveData } from '../model/productionState';
 import { AFTER_MAX_S, AFTER_MIN_S, deliveredDuration, DURATION_RULE, outAfter } from '../model/cueLength';
 import { isGraphicCue } from '../model/controlCue';
 import { nextGraphicCue, playsOut, readAuto, takesNext } from '../model/cueEnd';
+import { shortcutRefusal } from '../model/cueShortcuts';
+import { readOgrafDeclared, readTypedArgs, typedValuesOf, type TypedArgs, type TypedValues } from '../model/ografTyped';
 import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
 import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
 import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
@@ -178,6 +180,12 @@ export interface RundownCue extends PackCue {
   ends?: CueAuto;
   /** How long after an All together folder's Take it goes (`ShowCue.delayMs`). */
   delayMs?: number;
+  /** The cue's keyboard shortcut (`ShowCue.hotkey`), one the shortcut dialog would accept. */
+  hotkey?: string;
+  /** Its typed OGraf values and its actions' arguments (`ShowCue.typed`, `typedArgs`), whole. A build
+   *  from before them installs the cue with its plain `values`. */
+  typed?: TypedValues;
+  typedArgs?: TypedArgs;
 }
 
 /** A parsed, normalized pack — what `installPack` consumes. */
@@ -320,8 +328,8 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       ...(Number.isFinite(layerNum) && layerNum >= 1 && layerNum <= 100 ? { layer: Math.round(layerNum) } : {}),
       ...(color ? { accentColor: color } : {}),
     };
-    const untimed = badTiming(entry.cues, false);
-    if (untimed) return { pack: null, error: untimed };
+    const unreadable = badCue(entry.cues, false);
+    if (unreadable) return { pack: null, error: unreadable };
     const cues = packCues(entry.cues);
 
     if (entry.recipe !== undefined) {
@@ -335,12 +343,12 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       return { pack: null, error: `“${graphicName}” has an unknown graphic type.` };
     }
     const resolution = packResolution(entry.resolution);
+    const ograf = isRecord(entry.ograf) ? (entry.ograf as SpxTemplate['ograf']) : undefined;
     if (entry.foreign !== undefined) {
       // A stranger's package travels as its record and files; its bytes are verified again
       // wherever they are used (model/foreignPackage.ts `verifyForeignPackage`).
       const read = readForeignPackage({ foreign: entry.foreign as SpxTemplate['foreign'] });
       if (read.status !== 'ok') return { pack: null, error: foreignRefusal(`“${graphicName}”`, read.status === 'read-only' ? read.reason : 'is not an OGraf package') };
-      const ograf = isRecord(entry.ograf) ? (entry.ograf as SpxTemplate['ograf']) : undefined;
       const template: SpxTemplate = {
         name: graphicName, type: entry.type, resolution, fps: Number(entry.fps) || DEFAULT_GRAPHICS_FORMAT.fps,
         html: '', css: '', js: '', fields: [], settings: { ...DEFAULT_SETTINGS, description: graphicName },
@@ -378,6 +386,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       settings: parsed.settings ?? { ...DEFAULT_SETTINGS },
       assets: packAssets(entry.assets),
       layers: [],
+      ...(ograf ? { ograf } : {}),
     };
 
     const stamp = readPackStamp(entry.fromPack);
@@ -397,8 +406,8 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
   // carrying BOTH forms would leave one of them silently ignored, so it is refused instead.
   const rundown: RundownCue[] = [];
   if (Array.isArray(raw.cues) && raw.cues.length) {
-    const untimed = badTiming(raw.cues, true);
-    if (untimed) return { pack: null, error: untimed };
+    const unreadable = badCue(raw.cues, true);
+    if (unreadable) return { pack: null, error: unreadable };
     if (graphics.some((g) => g.cues.length)) {
       return {
         pack: null,
@@ -416,6 +425,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       }
       const cueLabel = asString(entry.label).trim();
       if (!cueLabel) return { pack: null, error: `Cue ${i + 1} has no label.` };
+      if (entry.typed !== undefined && !takesTyped(graphics.find((g) => g.template.name === graphic)?.template)) return { pack: null, error: `The cue “${cueLabel}”: “${graphic}” takes no typed data.` };
       if (entry.selection !== undefined && raw.version !== 3) return { pack: null, error: `Cue ${i + 1} has a live candidate, which needs a version 3 pack.` };
       rundown.push({
         graphic,
@@ -427,6 +437,10 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
         ...(entry.ends !== undefined ? { ends: endsOf(entry)! } : {}),
         ...(togetherDelayMs(entry) ? { delayMs: togetherDelayMs(entry) } : {}),
         ...(accentColor(entry.accentColor) ? { accentColor: accentColor(entry.accentColor) } : {}),
+        // Each read by `badCue`.
+        ...(entry.hotkey !== undefined ? { hotkey: entry.hotkey as string } : {}),
+        ...(entry.typed !== undefined ? { typed: entry.typed as TypedValues } : {}),
+        ...(entry.typedArgs !== undefined ? { typedArgs: entry.typedArgs as TypedArgs } : {}),
       });
     }
   }
@@ -527,16 +541,23 @@ export function installOverlap(
   return deliveryOverlap(pack.graphics.map((g) => ({ name: g.template.name, origin: g.origin, template: g.template })), library, shows);
 }
 
-/** A cue's length as the file carries it, for a file `badTiming` let through. */
+/** A cue's length as the file carries it, for a file `badCue` let through. */
 function cueDuration(cue: Record<string, unknown>): Pick<PackCue, 'duration'> {
   const duration = deliveredDuration(cue.duration);
   return duration === null ? {} : { duration };
 }
 
+/** Whether a graphic declares the data a cue's typed values are made for: without it, Take refuses them. */
+function takesTyped(template: Pick<SpxTemplate, 'ograf'> | undefined): boolean {
+  const declared = readOgrafDeclared(template?.ograf);
+  return declared.status === 'ok' && !!declared.fields;
+}
+
 const endsOf = (cue: Record<string, unknown>): CueAuto | null => readAuto({ auto: cue.ends as CueAuto | undefined });
 
-/** The refusal of a cue whose timing cannot be read, so none is installed untimed; null when all can. */
-function badTiming(cues: unknown, inRundown: boolean): string | null {
+/** The refusal of a cue whose timing, shortcut or typed data cannot be read, so none is installed
+ *  without it; null when all can. */
+function badCue(cues: unknown, inRundown: boolean): string | null {
   for (const c of Array.isArray(cues) ? cues : []) {
     if (!isRecord(c)) continue;
     const delay = c.delayMs;
@@ -547,8 +568,12 @@ function badTiming(cues: unknown, inRundown: boolean): string | null {
       : c.ends !== undefined && !endsOf(c) ? `\`ends\` must be { "after": seconds from ${AFTER_MIN_S} to ${AFTER_MAX_S}, "then": "out", "next" or "out-next" }.`
       : c.ends !== undefined && c.duration !== undefined ? 'it has both `duration` and `ends` - use one.'
       : delay !== undefined && !(typeof delay === 'number' && delay >= 0 && delay <= MAX_TOGETHER_DELAY_MS) ? `\`delayMs\` must be from 0 to ${MAX_TOGETHER_DELAY_MS}.`
+      : !inRundown && (c.hotkey !== undefined || c.typed !== undefined || c.typedArgs !== undefined) ? '`hotkey`, `typed` and `typedArgs` need the top-level rundown (`cues`).'
+      : c.hotkey !== undefined ? shortcutRefusal(c.hotkey)
       : null;
-    if (why) return `The cue “${asString(c.label).trim() || '?'}”: ${why}`;
+    const typed = (c.typed !== undefined && !typedValuesOf(c.typed)) || readTypedArgs(c.typedArgs).status === 'read-only';
+    const problem = why ?? (typed ? 'its typed data cannot be read by this version of NoaCG Studio.' : null);
+    if (problem) return `The cue “${asString(c.label).trim() || '?'}”: ${problem}`;
   }
   return null;
 }
@@ -764,6 +789,9 @@ export async function installPack(
         ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
         ...packCueAuto(cue),
         ...(cue.delayMs ? { delayMs: cue.delayMs } : {}),
+        ...(cue.hotkey ? { hotkey: cue.hotkey } : {}),
+        ...(cue.typed ? { typed: cue.typed } : {}),
+        ...(cue.typedArgs ? { typedArgs: cue.typedArgs } : {}),
       }));
       const covered = new Set(pack.rundown.map((c) => c.graphic));
       for (const p of installed.graphics) {
@@ -931,7 +959,9 @@ export async function packGraphicEntry(
     resolution: { width: template.resolution.width, height: template.resolution.height },
     fps: template.fps,
     ...(opts.cues?.length ? { cues: opts.cues } : {}),
-    ...(template.foreign !== undefined ? { foreign: template.foreign, ...(template.ograf ? { ograf: template.ograf } : {}) } : {}),
+    ...(template.foreign !== undefined ? { foreign: template.foreign } : {}),
+    // Its OGraf declaration, on an HTML graphic too: a cue's typed data is made for it.
+    ...(template.ograf ? { ograf: template.ograf } : {}),
   };
 }
 
@@ -1021,8 +1051,8 @@ export function packHandover(
 /**
  * Each exported cue's timed end as the pack writes it, and what had to be left out. The rule: an
  * imported cue never takes by itself a cue the original would not. The import could, where the row
- * after it is a typed cue (which a timed end never takes, and whose typed data stays behind) or the
- * default row of a graphic with no cue (which import adds last). Such an ending keeps its Out, if it
+ * after it is a typed cue (which a timed end never takes, but which a build from before typed data
+ * travelled imports as a plain one) or the default row of a graphic with no cue (which import adds last). Such an ending keeps its Out, if it
  * has one, and loses its Next, which took nothing here either.
  */
 function packTimings(show: Show, exported: readonly ShowCue[]): { timings: Pick<RundownCue, 'duration' | 'ends'>[]; leftOut: string[] } {
@@ -1080,6 +1110,20 @@ export async function buildPack(
   // An orphaned cue has nothing to import into.
   const exported = (show.cues ?? []).filter((cue) => byId.has(cue.sourceId));
   const { timings, leftOut: untimed } = packTimings(show, exported);
+  // What this build cannot read, or the import would refuse, is named instead of written.
+  const unkept: string[] = [];
+  const kept = exported.map((cue): Pick<RundownCue, 'hotkey' | 'typed' | 'typedArgs'> => {
+    const typed = takesTyped(show.graphics.find((g) => g.id === cue.sourceId)?.template) ? typedValuesOf(cue.typed) : null;
+    const args = readTypedArgs(cue.typedArgs);
+    if ((cue.typed !== undefined && !typed) || args.status === 'read-only') unkept.push(`typed data of “${cue.label}”`);
+    const key = cue.hotkey && !shortcutRefusal(cue.hotkey) ? cue.hotkey : null;
+    if (cue.hotkey && !key) unkept.push(`shortcut of “${cue.label}”`);
+    return {
+      ...(key ? { hotkey: key } : {}),
+      ...(typed ? { typed: structuredClone(typed) } : {}),
+      ...(args.status === 'ok' ? { typedArgs: structuredClone(args.args) } : {}),
+    };
+  });
   const cues = exported.map((cue, i) => {
     const delayMs = togetherDelayMs(cue);
     return {
@@ -1093,6 +1137,7 @@ export async function buildPack(
       ...timings[i],
       ...(delayMs ? { delayMs } : {}),
       ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
+      ...kept[i],
     };
   });
   // The production's data (v3): its seed, its bindings and its recipes, never a source, so the
@@ -1112,9 +1157,7 @@ export async function buildPack(
   const { handover, leftOut } = packHandover(show, cues, exported);
   // Never carried (docs/work-specs/playout-adjustments/spec.md, "Lifecycle").
   if (show.graphics.some((g) => g.adjust !== undefined) || show.cues?.some((c) => c.adjust !== undefined)) leftOut.unshift('the cues’ adjustments');
-  leftOut.push(...untimed);
-  if (exported.some((c) => c.typed !== undefined || c.typedArgs !== undefined)) leftOut.unshift('the cues’ typed data');
-  if (exported.some((c) => c.hotkey)) leftOut.push('the cues’ shortcuts');
+  leftOut.push(...untimed, ...unkept);
   const others = (show.cues ?? []).filter((c) => !isGraphicCue(c)).length;
   if (others) leftOut.unshift(others === 1 ? '1 cue that is not a graphic' : `${others} cues that are not graphics`);
   if (leftOut.length) onLeftOut?.(leftOut);

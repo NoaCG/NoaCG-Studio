@@ -46,6 +46,32 @@ test('the overlay guide carries the OBS section with a payload the graphic accep
   assert.ok(!/—/.test(section), 'no em dashes in the section');
 });
 
+test('a production guide lists each graphic at the address that waits for the controller', () => {
+  const sources = [
+    { name: 'Anchor \\| Strap', file: 'anchor_strap/anchor_strap.html', layer: 20, source: 'anchor_strap/anchor_strap.html?stream=program' },
+    { name: 'Clock', file: 'clock/clock.html', layer: 21, source: 'clock/clock.html?stream=program' },
+  ];
+  const guide = onAirGuideMd({ localController: true, controlPanel: 'show_controlpanel.html', sources });
+  assert.ok(guide.includes('| Anchor \\\\\\| Strap | 20 | `http://localhost:8787/anchor_strap/anchor_strap.html?stream=program` |'));
+  assert.ok(guide.includes('| Clock | 21 | `http://localhost:8787/clock/clock.html?stream=program` |'));
+  // No address in it, exact or as a pattern, airs a graphic by itself.
+  for (const [url] of guide.matchAll(/http:\/\/localhost\S*\.html[^\s`]*/g)) assert.match(url, /\?stream=program$/);
+  assert.ok(!guide.includes("point it at the graphic's .html"));
+  assert.ok(!guide.includes('OBS scene fallback'));
+  // A settled scene file is listed as it is, and the guide says why it differs.
+  const settled = onAirGuideMd({ localController: true, sources: [sources[0], { ...sources[1], source: 'clock/clock.html', fallback: true }] });
+  assert.ok(settled.indexOf('| Clock | 21 | `clock/clock.html` |') > settled.indexOf('OBS scene fallback files'));
+  // An outage fallback may not depend on the launcher being open.
+  assert.match(settled, /\*\*Local file\*\* ticked, so it shows even when the launcher is closed/);
+  assert.ok(settled.indexOf('anchor_strap.html?stream=program') < settled.indexOf('OBS scene fallback files'));
+});
+
+test('a single graphic keeps its plain address in the guide', () => {
+  const guide = onAirGuideMd({ localController: true, controlPanel: 'controlpanel.html' });
+  assert.ok(guide.includes('`http://localhost:<port>/<graphic>.html`'));
+  assert.ok(guide.includes('plays its entrance when its source'));
+});
+
 test('a package whose graphics carry no OBS event block does not describe it', () => {
   for (const opts of [undefined, { controlPanel: 'controlpanel.html' }, { controlPanel: 'show_controlpanel.shtml', spxNotes: 'x' }]) {
     const guide = onAirGuideMd(opts);

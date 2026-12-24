@@ -29,11 +29,11 @@
 // covers: supabase/migrations/**
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
-// covers: src/control/cueDraft.ts
+// covers: src/control/cueDraft.ts, src/control/selfClear.ts
 
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
-import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
+import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
 import { haveCreds, openSecondProductionPage, signIn, watchLogReads, wipeMyGraphics } from './_helpers';
 import { installDoor } from '../_door';
 
@@ -127,6 +127,8 @@ test('one press is one entrance on the sender, on another operator, and on air',
 
   const showName = `Both Roads ${Date.now()}`;
   const showId = await openProductionWithCurrent(page, showName);
+  // For the walk's last leg: a card that takes itself off after seven seconds (#4163).
+  await addCatalogGraphic(page, showId, 'House Event Card');
 
   await publishProduction(page);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
@@ -235,6 +237,24 @@ test('one press is one entrance on the sender, on another operator, and on air',
   // and take the layer off air.
   await expect(opProgram.locator('.prod-monitor-empty')).toHaveCount(0);
   await expect(page.getByTestId('live-cue-chip')).toContainText('on air');
+
+  // ── A CARD THAT TAKES ITSELF OFF (#4163). Nothing is pressed and nothing on the log says it went:
+  //    each page reads it from the output's report. Both desks show it up, then off, a reloaded one
+  //    opens on it off, and ONE Take brings the next one up. ─────────────────────────────────────
+  await page.getByTestId('verb-out').click();
+  await expect(op.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
+  await op.getByTestId('cue-list').locator('.pd-cue').nth(1).getByTestId('select-cue').click();
+  await op.getByTestId('verb-take').click();
+  await expect.poll(airPlays, { timeout: 30_000 }).toBe('4');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('on air:', { timeout: 30_000 });
+  for (const desk of [page, op]) await expect(desk.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air', { timeout: 30_000 });
+  await op.getByTestId('verb-take').click();
+  await expect.poll(airPlays, { timeout: 30_000 }).toBe('5');
+  await expect(op.getByTestId('live-cue-chip')).toContainText('on air:');
 
   await op.close();
   await air.close();

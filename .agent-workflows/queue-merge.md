@@ -19,6 +19,9 @@ declares the work finished, so only the session that owns the branch queues it.
   queueing copies it into the pull request, and GitHub closes the issue when the branch lands. A
   branch that only advances an issue says what it did in a comment on the issue. `add-merge`
   refuses unread relay mail (`node scripts/relay.mjs read --branch <branch>`).
+- For work by an outside contributor on the AGPL part, stop until the pull request's author has ticked
+  the contributor agreement box and every other commit author has accepted it in a comment
+  (`CONTRIBUTING.md`, "Licence and contributor agreement"). Never tick it for them.
 - Queueing pins the branch at its current commit and freezes its worktree until the landing ends.
   The next change goes on a new branch, or withdraw first with `node scripts/jobs.mjs cancel <id>`.
 

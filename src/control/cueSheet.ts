@@ -36,10 +36,12 @@ export type CueSheet =
   | { ok: true; cues: SheetCue[]; ignored: string[] }
   | { ok: false; error: string };
 
+export const cellError = (row: number, column: string, cell: string) => `Row ${row}: ${column} cannot be "${cell}".`;
+
 /** A cell as its field holds it, or null when it cannot. Undefined leaves the cue's own value: a
  *  colour, a choice and a switch have no empty form. An empty text, number or picture is empty, so
  *  a guest with no title never wears the title of the cue the file was imported from. */
-function cellValue(d: FieldDescriptor, cell: string, images: readonly string[]): string | null | undefined {
+export function cellValue(d: FieldDescriptor, cell: string, images: readonly string[]): string | null | undefined {
   if (cell === '') return d.kind === 'color' || d.kind === 'select' || d.kind === 'toggle' ? undefined : '';
   if (d.kind === 'text') return cell.replace(/\s*[\r\n]+\s*/g, ' ');
   // A choice may be written as the operator reads it.
@@ -95,7 +97,7 @@ export function readCueSheet(rows: readonly (readonly string[])[], fields: reado
       }
       for (const d of column.fields) {
         const value = cellValue(d, cell, images);
-        if (value === null) return { ok: false, error: `Row ${row}: ${column.name} cannot be "${cell}".` };
+        if (value === null) return { ok: false, error: cellError(row, column.name, cell) };
         if (value !== undefined) values[d.key] = value;
         first ||= cell;
         if (d.kind === 'text' || d.kind === 'lines') label ||= cell;

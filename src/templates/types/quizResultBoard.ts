@@ -10,6 +10,7 @@ import { paletteById } from '../../model/wizard';
 import { QUIZ_CORRECT_TITLE, QUIZ_RIGHT_TITLE } from '../../model/quizCues';
 import { QUIZ_BOARD_GRID, QUIZ_BOARD_SAMPLES, RATING_BOARD_GRID, RESULT_BOARD_GRID, RESULT_BOARDS_CATALOG } from '../poll/results';
 import type { GraphicType } from './graphicType';
+import { CLOSED_BADGE_FIELD } from './livePoll';
 import { resultBoardType } from './resultBoard';
 
 export const quizResultBoardType: GraphicType = {
@@ -18,10 +19,11 @@ export const quizResultBoardType: GraphicType = {
   description: 'A quiz’s result as bars, the correct option marked with its share right once revealed, as a lower third or full screen.',
   structure: resultBoardType.structure,
   fields: [
-    ...resultBoardType.fields.map((f) => (f.role === 'line' ? { ...f, value: QUIZ_BOARD_SAMPLES[f.key as 'question' | 'options' | 'footnote' | 'cue'] } : f)),
+    ...resultBoardType.fields.filter((f) => f !== CLOSED_BADGE_FIELD).map((f) => (f.role === 'line' ? { ...f, value: QUIZ_BOARD_SAMPLES[f.key as 'question' | 'options' | 'footnote' | 'cue'] } : f)),
     // Empty in every sample: no board shows an answer until staging writes one after the Reveal.
     { key: 'correctAnswer', label: QUIZ_CORRECT_TITLE, kind: 'text', value: '', role: 'data' },
     { key: 'correctShare', label: QUIZ_RIGHT_TITLE, kind: 'text', value: '', role: 'data' },
+    CLOSED_BADGE_FIELD,
   ],
   machine: resultBoardType.machine,
   controls: resultBoardType.controls,

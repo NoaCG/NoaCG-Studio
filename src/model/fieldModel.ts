@@ -63,6 +63,9 @@ export interface FieldDescriptor {
   min?: number;
   max?: number;
   step?: number;
+  /** `number` only: where a − press stops, from the graphic's own buttons (`machine.controls` min,
+   *  control/controlModel.ts `withPressMins`). Unlike `min` it bounds a press, never a typed value. */
+  pressMin?: number;
   /** A field a foreign OGraf manifest declares (E1.2a): a source's value reaches it as the JSON it
    *  is (control/sourceMapping.ts `projectSource`), never as text. Only the source route's
    *  descriptors carry it, read from the published panel (api/_lib/dataTick.ts `descriptorsOf`). */

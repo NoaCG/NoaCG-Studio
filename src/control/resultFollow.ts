@@ -69,6 +69,8 @@ export interface ResultFollowIo {
   show: () => Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues' | 'questions' | 'pollLiveFigures'> | null;
   /** The graphic whose layer this page holds the cue on, or null when it is not on air here. */
   onAir: (cueId: string) => string | null;
+  /** Whether this page has learned what is on air: until then `onAir` answering null says nothing. */
+  airKnown: () => boolean;
   /** Whether this page is the one in this browser that sends the counts to air. */
   airs: () => boolean;
   /** Send `values` to the cue on air as a fields-only update, with the round and its vote total;
@@ -282,8 +284,9 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     for (const id of [...aired.keys()]) if (!readings.some((r) => r.cueId === id)) aired.delete(id);
     newest = mark;
     // A Take airs its cue with this reading laid over it, so a Take before the next reading has
-    // already sent it.
-    for (const { cueId, values } of readings) if (!io.onAir(cueId)) aired.set(cueId, values);
+    // already sent it. A reloaded page still learning what is on air cannot tell off air from not
+    // known yet: taking the reading as sent there would hold it off air until the next vote.
+    if (io.airKnown()) for (const { cueId, values } of readings) if (!io.onAir(cueId)) aired.set(cueId, values);
     const due = readings.filter((r) => !out.has(r.cueId) && io.onAir(r.cueId) && !same(aired.get(r.cueId), r.values));
     if (due.length === 0 || !io.airs()) return true;
     // Each layer's send on its own. The reading ends with the first answer, so a slow layer keeps
