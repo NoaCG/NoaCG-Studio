@@ -483,11 +483,11 @@ test('a CSS fade that a press starts a frame later runs in the frames, and has e
     return t.skip('no browser to shoot with');
   }
   t.after(closeBrowser);
-  const page = (wait) => `<!doctype html><style>body { margin:0 } i { display:block; width:0; height:100px; background:#f00; transition:width 2s linear } .on i { width:400px }</style><i></i>
-    <script>function noacgDispatch() { const go = () => document.body.classList.add('on'); ${wait} ? setTimeout(go, ${wait}) : requestAnimationFrame(go); }</script>`;
+  const page = (wait, then) => `<!doctype html><style>body { margin:0 } i { display:block; width:0; height:100px; background:#f00; transition:width 2s linear } .on i { width:400px }</style><i></i>
+    <script>function noacgDispatch() { const go = () => { document.body.classList.add('on'); ${then} }; ${wait} ? setTimeout(go, ${wait}) : requestAnimationFrame(go); }</script>`;
   // How far the bar has come at each moment after the press, in pixels.
-  const widths = async (offsets, more = {}, wait = 0) => {
-    const shot = await shootSequence('https://example.test', page(wait), undefined, {
+  const widths = async (offsets, more = {}, wait = 0, then = '') => {
+    const shot = await shootSequence('https://example.test', page(wait, then), undefined, {
       width: 400, height: 100, data: {}, ops: [{ kind: 'event', event: 'go' }], buttons: [], offsets, compact: false, background: '#000000', ...more,
     });
     return shot.strip.map((f) => {
@@ -504,6 +504,9 @@ test('a CSS fade that a press starts a frame later runs in the frames, and has e
   // Started by a timer 600 ms after the press.
   const [late] = await widths([1620], {}, 600);
   assert.ok(late > 180 && late < 220, `half way a second after it started: ${late}`);
+  // The graphic resumes its own animation half way.
+  const [resumed] = await widths([520], {}, 0, "document.getAnimations()[0].currentTime = 1000");
+  assert.ok(resumed > 290 && resumed < 310, `half a second on from half way: ${resumed}`);
 });
 
 test('the picture check sees a real picture over the text, and leaves a well placed one alone (#4054)', async (t) => {

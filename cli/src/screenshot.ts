@@ -434,19 +434,23 @@ async function step(page: Page, ms: number): Promise<void> {
   // has run, every held animation moves by the step and any that started during it is held.
   const hold = (step: number) =>
     page.evaluate((step) => {
-      const w = window as unknown as { __noacgHeld?: WeakSet<Animation> };
+      // The document's own timeline: real time, which the paused clock does not hold.
+      const w = window as unknown as { __noacgHeld?: WeakSet<Animation>; __noacgHeldAt?: number };
+      const now = Number(document.timeline.currentTime ?? 0);
       const held = (w.__noacgHeld ??= new WeakSet<Animation>());
       const all = document.getAnimations?.() ?? [];
       for (const a of all) if (step && held.has(a) && a.playState === 'paused' && typeof a.currentTime === 'number') a.currentTime += step;
       for (const a of all) {
         if (a.playState === 'running') {
           a.pause();
-          // What real time a new one ran before this hold is no part of the run's own time.
+          // What real time a new one ran since the last hold is no part of the run's own time. One
+          // further along than that was put there by the graphic (a ring that resumes half way).
           const css = a instanceof CSSTransition || a instanceof CSSAnimation;
-          if (css && !held.has(a) && typeof a.currentTime === 'number') a.currentTime = 0;
+          if (css && !held.has(a) && typeof a.currentTime === 'number' && a.currentTime > 0 && a.currentTime <= now - (w.__noacgHeldAt ?? 0) + 1) a.currentTime = 0;
           held.add(a);
         }
       }
+      w.__noacgHeldAt = now;
     }, step);
   await hold(0);
   await page.clock.runFor(ms);
