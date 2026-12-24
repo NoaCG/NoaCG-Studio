@@ -1,4 +1,4 @@
-// A LOCAL FILE AS A SOURCE (issue #2184): a CSV, Excel (.xlsx) or text file on the operator's
+// A LOCAL FILE AS A SOURCE (issue #2184): a CSV, Excel (.xlsx), text or JSON file on the operator's
 // computer, chosen in Chrome's file picker and re-read while the production page is open.
 //
 // It is one more kind of source to the Sheet reader (./sheetSource.ts), the way a news feed is
@@ -22,7 +22,8 @@
 // The sheet is the one the operator chose, found by its name and by nothing else: a program that
 // writes the workbook anew can number its sheets differently (docs/work-specs/file-and-excel-sources,
 // D4). A source saved before there was a choice names no sheet and reads the first. A text file is
-// one list or one value (D2).
+// one list or one value (D2). A JSON file's payload goes through the evaluator a JSON address uses
+// (./jsonSource.ts `projectJson`, D3), with the lists and mapping its record holds.
 //
 // A file is another program's, so it can be met at a bad moment (issue #4059). A changed file is
 // used once its size and time have stopped moving, one written all the time is used between two
@@ -38,7 +39,8 @@ import type JSZipType from 'jszip';
 import { detectSeparator, parseDelimited } from '../model/csv.js';
 import { decodeText } from '../model/decodeText.js';
 import { pastedCells } from './contentFormats.js';
-import { createSheetReader, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions, type SheetShape } from './sheetSource.js';
+import { canonicalJson, type JsonValue } from './externalSource.js';
+import { createSheetReader, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions, type SheetShape, type SourceProject, type SourceRead } from './sheetSource.js';
 
 /** The largest file read, as the server reads at most this much of a Sheet tab (api/_lib/dataTick.ts READ_BYTES). */
 export const FILE_MAX_BYTES = 1_000_000;
@@ -53,16 +55,17 @@ export const FILE_SETTLE_MS = 500;
 /** How many times one read looks again at a file that keeps changing. */
 const SETTLE_LOOKS = 5;
 
-export type FileFormat = 'csv' | 'xlsx' | 'text';
+export type FileFormat = 'csv' | 'xlsx' | 'text' | 'json';
 
 /** The formats the picker offers, by extension. */
 export const FILE_PICKER_TYPES = [
   {
-    description: 'Excel, CSV or text',
+    description: 'Excel, CSV, text or JSON',
     accept: {
       'text/csv': ['.csv'],
       'text/tab-separated-values': ['.tsv'],
       'text/plain': ['.txt'],
+      'application/json': ['.json'],
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
     },
   },
@@ -71,7 +74,7 @@ export const FILE_PICKER_TYPES = [
 /** A file's format from its name, or null when it is none of them. */
 export function fileFormatOf(name: string): FileFormat | null {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
-  return ext === 'csv' || ext === 'tsv' ? 'csv' : ext === 'xlsx' ? 'xlsx' : ext === 'txt' ? 'text' : null;
+  return ext === 'csv' || ext === 'tsv' ? 'csv' : ext === 'xlsx' ? 'xlsx' : ext === 'txt' ? 'text' : ext === 'json' ? 'json' : null;
 }
 
 /** What a file source's record says about its file (model/shows.ts `FileShowSource`). */
@@ -86,8 +89,10 @@ export interface FileChoice {
  * The record of a chosen file. A production page opened before sheets could be chosen would read the
  * first sheet in place of the chosen one, so for a chosen sheet `name`, which that page compares with
  * the file it is given, holds what no Windows file can be called, and `file` the file's own name.
+ * A JSON file likewise, which an earlier page would read as a CSV.
  */
 export function fileChoice(file: string, format: FileFormat, sheet?: string): FileChoice {
+  if (format === 'json') return { name: `${file} > JSON`, file, format };
   return sheet === undefined ? { name: file, format } : { name: `${file} > ${sheet}`, file, format, sheet };
 }
 
@@ -95,9 +100,9 @@ export function fileChoice(file: string, format: FileFormat, sheet?: string): Fi
 export const fileNameOf = (c: Pick<FileChoice, 'name' | 'file'>): string => c.file ?? c.name;
 
 /** Where a source's handle is kept in this browser (./fileHandles.ts): one that an older page cannot
- *  read right, a chosen sheet or a text file, under a key that page does not look for. */
+ *  read right, a chosen sheet or a text file, or a JSON file, under a key that page does not look for. */
 export const fileHandleKey = (sourceId: string, c: Pick<FileChoice, 'format' | 'sheet'>): string =>
-  c.sheet !== undefined || c.format === 'text' ? `${sourceId}:2` : sourceId;
+  c.format === 'json' ? `${sourceId}:3` : c.sheet !== undefined || c.format === 'text' ? `${sourceId}:2` : sourceId;
 
 // ── The handle, as much of it as a read uses ──────────────────────────────────
 
@@ -189,6 +194,19 @@ function withoutErrors(all: string[][]): SheetRead & { ok: true } {
 }
 
 export const readCsvFile = (text: string, name?: string): SheetRead & { ok: true } => withoutErrors(parseCsvFile(text, name));
+
+/** A JSON file's payload, or why it has none: one half written never parses. */
+export function readJsonFile(text: string): SourceRead {
+  if (text.trim() === '') return { ok: false, error: 'the file is empty', fix: 'Reading carries on by itself.' };
+  try {
+    const payload = JSON.parse(text) as JsonValue;
+    // Nesting deep enough to exhaust the stack: JSON.parse takes it, the evaluator would not.
+    canonicalJson(payload);
+    return { ok: true, payload };
+  } catch {
+    return { ok: false, error: 'can’t read it as JSON', fix: 'Check the file in the program that writes it. Reading carries on by itself.' };
+  }
+}
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
@@ -432,13 +450,13 @@ const unmoved = (a: FileStamp, b: FileStamp): boolean => a.lastModified === b.la
  * `parses` counts the file's real reads, for the test.
  */
 export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; format: FileFormat; sheet?: string | null; shape?: SheetShape; name?: string; once?: boolean; wait?: (ms: number) => Promise<void> }): {
-  read: (signal: AbortSignal) => Promise<SheetRead>;
+  read: (signal: AbortSignal) => Promise<SourceRead>;
   /** Why this page cannot read the file at all (no handle here, no permission yet), or null. */
   canRead: (signal: AbortSignal) => Promise<{ error: string; fix: string } | null>;
   parses: () => number;
 } {
   const wait = o.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  let last: { stamp: FileStamp; read: SheetRead } | null = null;
+  let last: { stamp: FileStamp; read: SourceRead } | null = null;
   /** The file as the read before this one last saw it: unchanged since, it has already settled. So a
    *  slow network folder, where one read has no time for every look, still gets there. */
   let seen: FileStamp | null = null;
@@ -471,7 +489,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     return { file };
   };
   /** What a settled file's bytes hold. */
-  const parse = async (bytes: ArrayBuffer, wasEmpty: boolean): Promise<SheetRead> => {
+  const parse = async (bytes: ArrayBuffer, wasEmpty: boolean): Promise<SourceRead> => {
     parses += 1;
     if (o.format === 'xlsx') return parseXlsx(bytes, o.sheet);
     const text = decodeText(bytes);
@@ -479,9 +497,10 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     foundEmpty = doubted;
     if (text === null) return CUT_LETTER;
     if (doubted) return EMPTY_NOW;
+    if (o.format === 'json') return readJsonFile(text);
     return o.format === 'text' ? readTextFile(text, o.name ?? '', o.shape ?? 'values') : readCsvFile(text, o.name);
   };
-  const read = async (signal: AbortSignal): Promise<SheetRead> => {
+  const read = async (signal: AbortSignal): Promise<SourceRead> => {
     // Only a file that is empty and still for this whole read counts as empty for the second time.
     let wasEmpty = foundEmpty;
     foundEmpty = false;
@@ -566,9 +585,10 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
 
 /** A file source's reader: the Sheet reader, at the Sheet's cadence, with the file's read. A page
  *  that cannot read the file (another computer, or no permission yet) never holds the lease, so on
- *  a published production it cannot keep the computer that has the file from reading it. */
+ *  a published production it cannot keep the computer that has the file from reading it. A JSON
+ *  file's payload goes to `project`. */
 export function createFileReader(
-  o: Omit<SheetReaderOptions, 'link' | 'read'> & { handle: () => Promise<FileHandleLike | null>; file: FileChoice },
+  o: Omit<SheetReaderOptions, 'link' | 'read' | 'project'> & { project?: SourceProject } & { handle: () => Promise<FileHandleLike | null>; file: FileChoice },
 ): SheetReader & { parses: () => number } {
   const { handle, file: choice, ...rest } = o;
   const file = fileRead({ handle, format: choice.format, sheet: choice.sheet, shape: rest.shape, name: fileNameOf(choice), wait: (ms) => new Promise((resolve) => void o.io.setTimer(resolve, ms)) });

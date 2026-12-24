@@ -5,7 +5,7 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 ## Playout and Bridge
 
 - OGraf server cues: With NoaCG Bridge 0.16 or newer, run graphics on an OGraf server from the rundown.
-- Local files through the Bridge: With NoaCG Bridge 0.18 or newer on Windows, link an Excel, CSV or text file in any browser, Firefox included.
+- Local files through the Bridge: With NoaCG Bridge 0.18 or newer on Windows, link an Excel, CSV, text or JSON file in any browser, Firefox included.
 
 ## Graphics
 

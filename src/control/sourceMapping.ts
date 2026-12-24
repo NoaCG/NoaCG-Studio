@@ -505,6 +505,8 @@ export interface SourceProjection {
  */
 export function projectSource(o: {
   sourceId: string;
+  /** What the source is, which its paths start with: a connector unless it is a JSON file. */
+  kind?: 'external' | 'file';
   payload: unknown;
   bindings: Record<string, Record<string, string>> | undefined;
   fieldsOf: (graphic: string) => FieldDescriptor[] | null;
@@ -514,7 +516,7 @@ export function projectSource(o: {
   /** The production's published collection recipes (`Show.collections`, E7.2b), as stored. */
   collections?: unknown;
 }): SourceProjection {
-  const prefix = `${sourcePrefix(o.sourceId, 'external')}.`;
+  const prefix = `${sourcePrefix(o.sourceId, o.kind ?? 'external')}.`;
   const paths = [...new Set(sourcePaths(o.bindings, o.sourceId).map((p) => p.path).filter((p) => p.startsWith(prefix) && p.length > prefix.length))].sort();
   const writes: Record<string, string> = {};
   const typedWrites: Record<string, JsonValue> = {};
