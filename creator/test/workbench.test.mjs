@@ -235,6 +235,16 @@ test('a message written while the agent works goes out afterwards, unless it is 
   assert.deepEqual(said, ['Explain in about', 'Three', 'Two', 'Four']);
 });
 
+test('two messages sent one after the other stay in their order, however long the first takes to get ready', async () => {
+  await open();
+  const take = bench.own.take.bind(bench.own);
+  let times = 0;
+  bench.own.take = async (project) => { const slow = times++ === 0; const material = await take(project); if (slow) await wait(50); return material; };
+  await Promise.all([bench.send('First'), bench.send('Second')]);
+  await until(async () => (await bench.view()).state === 'idle' && !(await bench.view()).later.length);
+  assert.deepEqual((await bench.view()).entries.filter(({ type }) => type === 'person').map(({ text }) => text), ['First', 'Second']);
+});
+
 test('a message written after a stop goes out by itself, before what waited', async () => {
   await open();
   const first = bench.send('Explain in about');

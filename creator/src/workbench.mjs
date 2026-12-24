@@ -22,6 +22,7 @@ export class Workbench {
   #agent = null;
   #notice = null;
   #line = Promise.resolve();
+  #taken = Promise.resolve();
   #door = Promise.resolve();
   #check = null;
   #owed = new Set();
@@ -232,7 +233,11 @@ export class Workbench {
     if (!this.#usable(this.#agent)) throw new Error('No agent can be used yet.');
     if (!text.trim()) return;
     // What is beside the message goes with this one, also when it has to wait.
-    const message = { id: randomUUID(), text: text.trim(), points, material: await this.own.take(open.project) };
+    // That reads the disk, and two messages sent one after the other stay in their order.
+    const material = this.own.take(open.project);
+    this.#taken = Promise.allSettled([this.#taken, material]);
+    await this.#taken;
+    const message = { id: randomUUID(), text: text.trim(), points, material: await material };
     if (this.#gone(open)) return this.#keep(open, message);
     if (open.talk.state !== 'idle' || open.sending) {
       // Written after a stop, it is what the person wants instead, so it goes first.
