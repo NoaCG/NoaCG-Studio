@@ -359,12 +359,16 @@ function createdObjects(statements) {
   return created;
 }
 
-/** The tables `statements` create that `earlier` files did not: dropping one of these loses nothing. */
+/** The tables `statements` create that `earlier` files did not, by each name a drop may use: dropping
+ *  one of these loses nothing. A temporary table never answers to `public.`. */
 function ownTables(statements, earlier) {
   const own = new Set();
   for (const { code } of statements) {
-    const m = /^create (?:unlogged |(?:global |local )?temp(?:orary)? )?table (?:if not exists )?([\w.]+)/.exec(code || '');
-    if (m && !earlier.has(bareName(m[1]))) own.add(bareName(m[1]));
+    const m = /^create (?:unlogged |((?:global |local )?temp(?:orary)? ))?table (?:if not exists )?([\w.]+)/.exec(code || '');
+    if (!m) continue;
+    const name = bareName(m[2]);
+    if (m[1]) own.add(name).add(name.startsWith('pg_temp.') ? name : `pg_temp.${name}`);
+    else if (!earlier.has(name)) own.add(name).add(`public.${name}`);
   }
   return own;
 }
@@ -433,7 +437,7 @@ const DANGER_RULES = [
         if (KEPT_AFTER_DROP.test(rest)) continue;
         const tables = /^\s*table\s+(?:if\s+exists\s+)?([^;]+?)(?:\s+(?:cascade|restrict))?\s*(?:;|$)/.exec(rest);
         if (tables) {
-          if (splitObjects(tables[1]).every((t) => ctx.ownTables.has(t))) continue;
+          if (tables[1].split(',').every((t) => ctx.ownTables.has(t.trim()))) continue;
           return true;
         }
         const named = DROPPED_NAME.exec(rest);
