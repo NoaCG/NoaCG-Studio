@@ -368,6 +368,11 @@ export class BridgeClient {
     return this.call('graphicDoc', template, opts);
   }
 
+  /** Whether this deployment keeps a cue's duration (src/bridge/bridgeApi.ts `timesCues`). */
+  timesCues(): Promise<boolean> {
+    return this.page.evaluate(() => typeof (window as unknown as { noacgBridge: { timesCues?: unknown } }).noacgBridge.timesCues === 'function');
+  }
+
   /** A spreadsheet's rows as this graphic's cues. A deployment from before the import says so. */
   async sheetCues(template: SpxTemplate, bytes: Uint8Array, fileName: string): Promise<SheetCues> {
     const read = await this.page.evaluate(

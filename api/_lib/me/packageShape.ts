@@ -10,12 +10,12 @@
 // from a file are one format. The guard answers "is this a pack of legal shape and size", and
 // narrows it to the keys the format names; anything else is dropped, never stored.
 
+import { deliveredDuration, DURATION_RULE } from '../../../src/model/cueLength.js';
 import { TEMPLATE_TYPE_LABELS, type TemplateType } from '../../../src/model/types.js';
 import { LICENCE_COPYRIGHT_MAX, LICENCE_TEXT_MAX } from '../../../src/model/googleFontLicence.js';
 import { SHAPE_LIMITS, shapeOrigin } from './graphicShape.js';
 import type { GraphicOrigin } from '../../../src/model/graphicDoc.js';
 import type { ProductionRequest } from '../../../src/model/productionDelivery.js';
-import { deliveredDuration, DURATION_RULE } from '../../../src/model/cueLength.js';
 import { handoverProblem, readHandover, type Handover } from '../../../src/model/productionHandover.js';
 
 /** Caps a whole package adds on top of the per-graphic ones in SHAPE_LIMITS. The body itself is

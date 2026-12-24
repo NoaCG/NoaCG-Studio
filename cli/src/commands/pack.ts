@@ -33,7 +33,7 @@ import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
 import { handoverProblem, type Handover } from '../handover.js';
-import { cuesFromSheet, readDeliveryRundown, type RundownCue, type RundownSheet } from '../rundown.js';
+import { cuesFromSheet, durationProblem, readDeliveryRundown, type RundownCue, type RundownSheet } from '../rundown.js';
 
 export interface PackOptions {
   name: string;
@@ -161,6 +161,8 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   if (stray) return { ...base, reason: 'bad-rundown', error: `The rundown cues "${stray.graphic}", which is not one of: ${names.map((n) => `"${n}"`).join(', ')}.` };
   const handover = handoverProblem(opts, opts.rundown, names);
   if (handover) return { ...base, reason: 'bad-rundown', error: handover };
+  const untimed = await durationProblem(opts.rundown, bridge);
+  if (untimed) return { ...base, reason: 'bad-rundown', error: `Not packed - ${untimed}` };
 
   const pack = {
     format: 'noacg-pack',

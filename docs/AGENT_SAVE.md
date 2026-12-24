@@ -460,7 +460,9 @@ sending them.
 that goes Out when the time is up (`ShowCue.auto`, docs/RUNDOWN_AUTOMATION_PLAN.md §2), as the studio's own
 import times a manual cue. It never takes the next cue: that is set in the studio. Anything that is not
 such a number is refused, naming the cue. A package's cue takes the same key and Install applies it. A tool
-from before it still has a filled Duration column refused by the bridge, since it would drop the timing.
+from before it still has a filled Duration column refused by the bridge, since it would drop the timing
+(it does drop a JSON cue's `duration`), and this tool refuses to send one to a deployment whose bridge has
+no `timesCues`.
 
 **Folders and pins** (show-control-surfaces AC-6): a `--rundown` file in the form
 `{ cues, folders, pins }` (MCP: the same object as `rundown`) hands them over with the production,

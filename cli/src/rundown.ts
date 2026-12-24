@@ -99,6 +99,13 @@ export async function cuesFromSheet(sheet: RundownSheet, graphic: string, templa
   return read.cues.map((c) => ({ graphic, label: c.label, values: c.values, ...(c.duration !== undefined ? { duration: c.duration } : {}) }));
 }
 
+/** Why these cues cannot go to this deployment, or null: one from before durations would drop them and
+ *  leave each graphic on air. */
+export async function durationProblem(cues: readonly RundownCue[] | undefined, bridge: BridgeClient): Promise<string | null> {
+  if (!cues?.some((c) => c.duration !== undefined) || (await bridge.timesCues())) return null;
+  return 'the rundown sets a duration, which this NoaCG cannot keep yet. Leave durations out, and set the timing in the studio.';
+}
+
 /** Read and check a rundown file (`--rundown <file.json>`), in either form `rundownInput` takes. */
 export async function readRundown(file: string): Promise<RundownInput> {
   if (isSheet(file)) throw new UsageError(`--rundown ${file}: only save and pack read a spreadsheet. To see its cues without sending anything, use pack with --out.`);

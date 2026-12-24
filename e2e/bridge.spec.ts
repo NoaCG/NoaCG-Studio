@@ -54,6 +54,8 @@ type Bridge = {
   exportPackage(t: Template, o?: unknown): Promise<Uint8Array>;
   readPackage(b: Uint8Array, n: string): Promise<{ kind: string; imported: { template: Template; noacg: { type: string | null; stale: boolean } | null } | null; ograf: { errors: string[]; noacg: { type: string; source?: unknown } | null; stale: boolean } | null }>;
   inspect(i: unknown): { descriptors: unknown[]; buttons: unknown[] };
+  timesCues(): true;
+  sheetCues(t: Template, b: Uint8Array, n: string, o?: { timed?: boolean }): Promise<{ ok: boolean; cues?: { label: string; duration?: number }[]; error?: string }>;
 };
 type Template = { name: string; type: string; html: string; css: string; js: string; fields: { field: string; ftype: string }[]; settings: Record<string, string> };
 declare global {
@@ -85,6 +87,20 @@ test('hello speaks bridge v1 and the registry summary reads the types', async ({
   expect((result.scoreboard?.fields ?? []).length).toBe(4);
   expect((result.scoreboard?.events ?? []).length).toBeGreaterThan(0);
   expect(result.neutralCount).toBeGreaterThanOrEqual(20);
+});
+
+test('a spreadsheet\'s Duration comes back with its cue, and is refused to a caller that would drop it', async ({ page }) => {
+  await toBridge(page);
+  const read = await page.evaluate(async () => {
+    const b = window.noacgBridge;
+    const { template } = await b.scaffold({ type: 'lower-third', fields: [{ title: 'Name', kind: 'text' }], name: 'Guest' });
+    const title = /"title":\s*"([^"]+)"/.exec(template.html)![1];
+    const bytes = new TextEncoder().encode(`${title},Duration\nAnna,8\nBo,\n`);
+    return { can: b.timesCues(), timed: await b.sheetCues(template, bytes, 'guests.csv', { timed: true }), old: await b.sheetCues(template, bytes, 'guests.csv') };
+  });
+  expect(read.can).toBe(true);
+  expect(read.timed.cues?.map((c) => [c.label, c.duration ?? null])).toEqual([['Anna', 8], ['Bo', null]]);
+  expect(read.old.error).toContain('cannot set Duration');
 });
 
 test('the three scaffold paths validate clean with every field id in the markup', async ({ page }) => {

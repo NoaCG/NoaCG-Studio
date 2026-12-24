@@ -1492,10 +1492,16 @@ test('a spreadsheet rundown becomes the one graphic\'s cues, and a wrong one sen
 
   const said = [];
   const read = { ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' }, duration: 8 }], ignored: ['Phone'] };
-  await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => read }, (line) => said.push(line));
+  await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => read, timesCues: async () => true }, (line) => said.push(line));
   // The cue names the graphic as it is saved, its --name included.
   assert.deepEqual(d.seen.bodies[0].production, { name: 'News', cues: [{ graphic: 'Guest', label: 'Anna', values: { f0: 'Anna' }, duration: 8 }] });
   assert.ok(said.includes('guests.csv: 1 cue, 1 with a Duration. Ignored column: Phone.'));
+
+  // A JSON rundown to a deployment that would drop the duration sends nothing.
+  const timed = { bench: false, production: { name: 'News', cues: [{ graphic: 'N0', label: 'Anna', duration: 8 }] } };
+  const old = await savePackages([input], timed, { ...fakeBridge, timesCues: async () => false }, () => undefined);
+  assert.deepEqual([old.ok, d.seen.bodies.length], [false, 1]);
+  assert.match(old.error, /cannot keep yet/);
 });
 
 test('a cue\'s duration is read from a JSON rundown, and one that is not seconds is refused by its place', async () => {

@@ -674,6 +674,12 @@ export function sheetCues(template: SpxTemplate, bytes: Uint8Array<ArrayBuffer>,
   return deliveredSheetCues(template, new File([bytes], fileName), opts.timed);
 }
 
+/** That this deployment keeps a delivered cue's `duration`: its doors and Install are of this build. One
+ *  from before has no such function, and would drop the timing without a word. */
+export function timesCues(): true {
+  return true;
+}
+
 // ── Community packs (docs/work-specs/community-packs/spec.md AC-12) ──────────
 
 /** The studio's own checks over a pack an agent is about to share, the ones the submit sheet runs:
@@ -710,6 +716,7 @@ export const bridgeApi = {
   packEntry,
   graphicDoc,
   sheetCues,
+  timesCues,
   communityCheck,
   ografHost,
   hostTagFor,
