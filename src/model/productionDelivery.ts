@@ -26,6 +26,8 @@ import { gatheredOrder, handoverRows, hasHandover, resolveHandover, type Handove
 // Imports nothing at runtime either: the pins go into the profile's own canonical form.
 import { outAfter } from './cueLength.js';
 import { withPinnedItem, type ShowProfile } from './profile.js';
+import { hasDeliveredData, type DeliveredData } from './deliveredData.js';
+import type { JsonObject, ProductionBindings } from './productionData.js';
 
 // The record's shapes, written out: model/shows.ts `Show`, `ShowCue` and packets.ts `SavedGraphic`,
 // narrowed to what this record holds. They are not imported because the server typechecks this
@@ -78,6 +80,9 @@ export interface DeliveredShow {
   /** The control profile holding the handed-over pins (model/profile.ts canonical form), only
    *  when there are any: an empty profile is no profile. */
   profile?: ShowProfile;
+  /** The handed-over shared data's starting tree and what follows it (./deliveredData.ts). */
+  data?: JsonObject;
+  bindings?: ProductionBindings;
   outputSetup: { v: 1; destinations: never[] };
   updatedAt: string;
 }
@@ -97,13 +102,14 @@ export interface DeliveredCue {
  *  ordered rundown. `first`, only on an add to an existing production: the new cues go at the top of
  *  its rundown instead of the bottom. Present only when true, so the hash of every request made
  *  before it existed stays the same. */
-export interface ProductionRequest {
+export interface ProductionRequest extends DeliveredData {
   name: string;
   layers?: number[];
   cues?: DeliveredCue[];
   first?: true;
   /** Folders and pins over the rundown's cues by label (./productionHandover.ts), only on a new
-   *  production and only when given, so every request made before them hashes the same. */
+   *  production and only when given, so every request made before them hashes the same. The shared
+   *  data and its bindings (./deliveredData.ts) likewise. */
   folders?: HandoverFolder[];
   pins?: HandoverPin[];
 }
@@ -206,6 +212,8 @@ export function deliveredProduction(input: {
     cues,
     ...(folders ? { folders } : {}),
     ...(profile ? { profile } : {}),
+    ...(request.data ? { data: request.data } : {}),
+    ...(request.bindings ? { bindings: request.bindings } : {}),
     outputSetup: { v: 1, destinations: [] },
     updatedAt: at,
   };
@@ -268,6 +276,16 @@ export function nextUpdatedAt(stored: unknown, now: string): string {
   return Number.isFinite(before) && before >= at ? new Date(before + 1).toISOString() : new Date(at).toISOString();
 }
 
+/** What a request asks for that only a new production can take, as the refusal; null when nothing.
+ *  The add's database function writes only the pool, the cues and the stamp: a folder, a pin or a
+ *  shared value over a production someone already runs is theirs to make, in the studio. */
+export function refusedOnExisting(request: ProductionRequest): string | null {
+  const what = [...(hasHandover(request) ? ['folders and pins'] : []), ...(hasDeliveredData(request) ? ['shared data'] : [])].join(' and ');
+  return what
+    ? `"${request.name.trim()}" is an existing production, and ${what} come${what === 'shared data' ? 's' : ''} with a new production. Name a new production, or make the ${what} in the studio.`
+    : null;
+}
+
 /**
  * The pool entries and cues that add a delivery's graphics to an EXISTING production, under the
  * studio's own add rules (model/shows.ts `addGraphicToShow`): a pool name free against every name the
@@ -289,11 +307,8 @@ export function addedToProduction(input: {
   mintId: () => string;
 }): ProductionAddition {
   const { show, request, graphics, mintId } = input;
-  // The add's database function writes only the pool, the cues and the stamp: a folder or pin over
-  // a production someone already runs is theirs to make, in the studio.
-  if (hasHandover(request)) {
-    return { ok: false, reason: `"${request.name.trim()}" is an existing production, and folders and pins come with a new production. Name a new production, or make the folders and pins in the studio.` };
-  }
+  const onlyNew = refusedOnExisting(request);
+  if (onlyNew) return { ok: false, reason: onlyNew };
   const pool = Array.isArray(show.graphics) ? show.graphics : [];
   const rows = Array.isArray(show.cues) ? show.cues : [];
   // Every pool entry holds the layer the studio airs it on (model/shows.ts `graphicLayer`): its

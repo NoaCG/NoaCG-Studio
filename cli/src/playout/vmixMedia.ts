@@ -86,9 +86,13 @@ type Setup = Record<string, PortSetup>;
 
 interface SetupPublication {
   port: number;
-  scope: 'root' | VmixPlayer;
+  /** `level`: only a note that a player's level was moved. No key or folder changes with it, so it
+   *  leaves every reading sure. */
+  scope: 'root' | 'level' | VmixPlayer;
   before: PortSetup;
   after: PortSetup;
+  /** The whole setup being saved. */
+  data: Setup;
 }
 
 function emptyPort(): PortSetup {
@@ -195,6 +199,7 @@ export function createVmixMedia(options: {
 
   async function setups(): Promise<Setup> {
     if (!file) return memory;
+    if (publishing?.scope === 'level') return publishing.data;
     try {
       return readSetup(await fs.readFile(file, 'utf8'));
     } catch (error) {
@@ -203,10 +208,13 @@ export function createVmixMedia(options: {
     }
   }
 
+  /** The save under way that leaves this port's folder or player keys unsure. */
+  const unsure = (port: number) => publishing?.port === port && publishing.scope !== 'level' ? publishing : undefined;
+
   async function setup(port: number): Promise<PortSetup> {
-    if (publishing?.port === port) throw publicationUncertain();
+    if (unsure(port)) throw publicationUncertain();
     const current = (await setups())[port] ?? emptyPort();
-    if (publishing?.port === port) throw publicationUncertain();
+    if (unsure(port)) throw publicationUncertain();
     return current;
   }
 
@@ -240,7 +248,7 @@ export function createVmixMedia(options: {
       try {
         await fs.writeFile(temp, JSON.stringify({ v: 1, ports: next }) + '\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
         check();
-        publishing = { port, scope, before, after };
+        publishing = { port, scope, before, after, data: next };
         submitted = true;
         try {
           await fs.rename(temp, file);
@@ -293,8 +301,8 @@ export function createVmixMedia(options: {
     setup,
     folder,
     async playerSetups(port: number, player: VmixPlayer, recovery: boolean): Promise<readonly [PortSetup, PortSetup?]> {
-      const pending = publishing;
-      if (pending?.port === port) {
+      const pending = unsure(port);
+      if (pending) {
         if (!recovery && (pending.scope === 'root' || pending.scope === player)) throw publicationUncertain();
         // An unrelated player may share an ownership check against the changed GUID.
         return [pending.before, pending.after];
@@ -332,7 +340,7 @@ export function createVmixMedia(options: {
 
     /** Kept on disk, so a restarted Bridge still knows to reset the level. */
     keepLevelTouched(port: number, player: VmixPlayer, touched: boolean, until: number) {
-      return update(port, player, until, previous => {
+      return update(port, 'level', until, previous => {
         const kept = previous.players[player];
         if (!kept || !!kept.levelTouched === touched) return previous;
         const { key, ready } = kept;
