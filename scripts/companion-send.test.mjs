@@ -73,8 +73,8 @@ test('one press is one request for the button as it was picked', async () => {
 });
 
 test('the row warns of what Companion shows, and a warning never refuses a folder', () => {
-  const found = (buttons, pages = [{ page: 2, name: 'Mixer' }]) => ({ '127.0.0.1:8000': { found: { buttons, pages } } });
   const at = { page: 2, row: 0, column: 3 };
+  const found = (buttons, pages = [{ page: 2, name: 'Mixer' }], asked = [at]) => ({ '127.0.0.1:8000': { found: { buttons, pages }, asked } });
   const says = (looks, c) => companionWarning(cue('L', c), looks)?.text ?? null;
   assert.equal(says({}), null, 'nothing is said before Companion was asked');
   assert.equal(says(found([{ ...at, text: 'Logo on' }])), null);
@@ -82,6 +82,7 @@ test('the row warns of what Companion shows, and a warning never refuses a folde
   assert.equal(says(found([{ ...at, text: 'Logo off' }]), control({ anyName: true })), null);
   assert.equal(says(found([{ ...at, text: 'Logo on' }], [{ page: 2, name: 'PAGE' }]), control({ anyName: true })), 'RENAMED');
   assert.equal(says(found([])), 'NO BUTTON');
+  assert.equal(says(found([], undefined, [{ ...at, column: 1 }])), null, 'nothing is said of a button not asked about yet');
   assert.equal(says(found([], [])), 'NO BUTTON');
   assert.equal(says(found([{ ...at, text: 'Logo on', fault: true }])), 'DEVICE FAULT');
   assert.equal(says({ '127.0.0.1:8000': { detail: 'gone' } }), 'NO COMPANION');

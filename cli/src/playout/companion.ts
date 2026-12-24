@@ -13,7 +13,7 @@
 
 import { connect, type Socket } from 'node:net';
 import { Agent, request as httpGet } from 'node:http';
-import { HttpCueError, HttpCueSender } from './httpCue.js';
+import { HttpCueError, HttpCueSender, resolveHost } from './httpCue.js';
 import { companionText, CompanionError, readAddress } from './companionRequest.js';
 import { SendBucket, SendGate, withDeadline } from './osc.js';
 import type { CompanionButtonWire, CompanionLookWire, CompanionPageWire, CompanionPlaceWire, CompanionPressWire } from './protocol.js';
@@ -119,9 +119,17 @@ export class Companion {
   // Looks reuse their connections: the rundown asks about every button every three seconds.
   private readonly agent = new Agent({ keepAlive: true, maxSockets: 8 });
 
-  constructor(allowPublic: boolean, bucket: SendBucket = new SendBucket(Date.now), private readonly satellitePort = SATELLITE_PORT) {
+  constructor(allowPublic: boolean, bucket: SendBucket = new SendBucket(Date.now), private readonly satellitePort = SATELLITE_PORT, resolve = resolveHost) {
     this.gate = new SendGate(Date.now, bucket);
-    this.http = new HttpCueSender(allowPublic, {}, bucket);
+    // The computer runs few name lookups at once and a missing name can take many seconds, so the
+    // looks that repeat share one: they must not hold up another cue's lookup.
+    const finding = new Map<string, Promise<string>>();
+    const shared = (host: string) => {
+      const found = finding.get(host) ?? resolve(host).finally(() => finding.delete(host));
+      finding.set(host, found);
+      return found;
+    };
+    this.http = new HttpCueSender(allowPublic, { resolve: shared }, bucket);
   }
 
   close(): void {
@@ -130,10 +138,13 @@ export class Companion {
 
   /** One of Companion's own variables, or null when it has no value. Reading twice does no harm, so
    *  a kept connection that Companion had just closed is replaced once. */
-  private variable(ip: string, url: URL, name: string, until: number): Promise<string | null> {
+  private variable(ip: string, url: URL, name: string, until: number, agent: Agent | false = this.agent): Promise<string | null> {
     const attempt = (agent: Agent | false): Promise<string | null> =>
       new Promise((resolve, reject) => {
+        // Giving up ends the request, which reports an error of its own: too late to try again.
+        let over = false;
         const gone = (why: string) => {
+          over = true;
           clearTimeout(timer);
           reject(new CompanionError(`Companion at ${url.host} ${why}.`, 'unreachable'));
           req.destroy();
@@ -157,23 +168,24 @@ export class Companion {
           });
         });
         req.on('error', () => {
+          if (over) return;
           if (!req.reusedSocket) return gone('does not answer');
           clearTimeout(timer);
           resolve(attempt(false));
         });
         req.end();
       });
-    return attempt(this.agent);
+    return attempt(agent);
   }
 
-  private pageName(ip: string, url: URL, page: number, until: number): Promise<string | null> {
-    return this.variable(ip, url, `page_number_${page}_name`, until);
+  private pageName(ip: string, url: URL, page: number, until: number, agent?: false): Promise<string | null> {
+    return this.variable(ip, url, `page_number_${page}_name`, until, agent);
   }
 
-  private async seen(ip: string, url: URL, p: CompanionPlaceWire, until: number): Promise<Seen> {
+  private async seen(ip: string, url: URL, p: CompanionPlaceWire, until: number, agent?: false): Promise<Seen> {
     const at = `${p.page}_${p.row}_${p.column}`;
     // Every button has a step; a button with a picture only has no text.
-    const [step, text, status] = await Promise.all([`b_step_${at}`, `b_text_${at}`, `b_status_${at}`].map((name) => this.variable(ip, url, name, until)));
+    const [step, text, status] = await Promise.all([`b_step_${at}`, `b_text_${at}`, `b_status_${at}`].map((name) => this.variable(ip, url, name, until, agent)));
     return step === null ? null : { text: text ?? '', ...(status === 'error' ? { fault: true as const } : {}) };
   }
 
@@ -205,7 +217,8 @@ export class Companion {
       this.pageName(ip, url, page, until),
       this.pageName(ip, url, page + 1, until),
       request.pictures === false ? ('none' as const) : readPictures(ip, this.satellitePort, places, COMPANION_PICTURES_MS),
-      ...places.map((p) => this.seen(ip, url, p, until)),
+      // Most places are empty, so the rest is asked only where a button is.
+      ...places.map(async (p) => ((await this.variable(ip, url, `b_step_${page}_${p.row}_${p.column}`, until)) === null ? null : this.seen(ip, url, p, until))),
     ]);
     if (name === null) throw new CompanionError(`Companion has no page ${page}.`, 'refused');
     const buttons = places.flatMap((p, i) => {
@@ -245,8 +258,10 @@ export class Companion {
   private async run(request: CompanionPressWire): Promise<CompanionOutcome> {
     try {
       const url = readAddress(request.address);
-      await this.check(url, request);
-      const press = await this.http.once({ sendId: request.sendId, method: 'POST', url: `${url.origin}/api/location/${request.page}/${request.row}/${request.column}/press` });
+      const ip = await this.check(url, request);
+      const press = await this.http.once({ sendId: request.sendId, method: 'POST', url: `${url.origin}/api/location/${request.page}/${request.row}/${request.column}/press` }, ip);
+      // It answered, so the press had arrived.
+      if (!press.ok && press.error.answered) throw new CompanionError(`Companion answered ${press.error.answered} to the press. Check the device.`, 'uncertain');
       if (!press.ok) return { ok: false, error: new CompanionError(press.error.message, press.error.code) };
       if (press.value.status === 204) throw noButton(request);
       return { ok: true, value: { to: press.value.to } };
@@ -256,16 +271,17 @@ export class Companion {
   }
 
   /** It is still the button the cue was made for, or a refusal that says what is there instead.
-   *  Runs before anything is pressed. */
-  private async check(url: URL, p: CompanionPressWire): Promise<void> {
+   *  Runs before anything is pressed, on connections of its own, so that a page being read does not
+   *  hold it up. Answers the address it checked, which the press then goes to. */
+  private async check(url: URL, p: CompanionPressWire): Promise<string> {
     const until = Date.now() + COMPANION_CHECK_MS;
     const ip = await this.find(url, until);
-    const [button, pageName] = await Promise.all([this.seen(ip, url, p, until), this.pageName(ip, url, p.page, until)]);
+    const [button, pageName] = await Promise.all([this.seen(ip, url, p, until, false), this.pageName(ip, url, p.page, until, false)]);
     const wanted = companionText(p.name ?? '');
     if (pageName === null) throw new CompanionError(`Companion has no page ${p.page}. Nothing was pressed.`, 'refused');
     if (pageName !== companionText(p.pageName)) throw new CompanionError(`Page ${p.page} in Companion is now “${pageName}”, not “${companionText(p.pageName)}”. Nothing was pressed.`, 'refused');
     if (!button) throw noButton(p);
-    if (p.name === undefined || button.text === wanted) return;
+    if (p.name === undefined || button.text === wanted) return ip;
     const is = (text: string) => (text ? `“${text}”` : 'a button without text');
     throw new CompanionError(`The button at ${placeName(p)} in Companion is now ${is(button.text)}, not ${is(wanted)}. Nothing was pressed.`, 'refused');
   }

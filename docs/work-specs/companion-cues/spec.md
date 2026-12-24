@@ -52,8 +52,8 @@ systems through Companion. CasparCG, OBS and vMix stay direct. Issue #4218.
   they cannot be read. Finding the address and the check together have 0.7 seconds. After the press
   has left, no answer is "uncertain", as for an HTTP cue.
 - **D4. `anyName`** leaves the text out of the check, for a button whose text changes (a clock, a
-  counter). The button must still exist, on a page of the same name. The editor offers it when the
-  button's text differs from the cue's.
+  counter). The button must still exist, on a page of the same name. The editor offers it once a
+  button is picked.
 - **D5. Compared text.** Runs of white space are one space, ends are trimmed. Case counts.
 - **D6. Live state is a warning, never a block.** While its page is visible, a paired browser whose
   production has Companion cues asks the Bridge every three seconds about their buttons. A row wears
@@ -68,7 +68,7 @@ systems through Companion. CasparCG, OBS and vMix stay direct. Issue #4218.
   own pictures when the setting is on, and the buttons' text when it is off, with one line that names
   the setting and what it allows. Empty places cannot be picked. Typed places are not offered: the
   HTTP cue has them.
-- **D9. Set up by command.** `noacg companion` lists every button, or those of one page,
+- **D9. Set up by command.** `noacg companion` lists the buttons of every page up to 99, or of one page,
   read from Companion directly; `--json` gives each one's cue fields. A prepared rundown (`--rundown`) takes a cue
   `{ "label", "companion": { address?, page, row, column, name, pageName, anyName? } }` beside its
   graphic cues; one with both `graphic` and `companion` is refused. The command never presses.
@@ -132,9 +132,19 @@ Companion over the internet, Companion Cloud, direct mixer control.
 ## Phases
 
 1. Model and Bridge (`/companion/press`, `/companion/look`). 2. The rundown: editor, picker, row,
-polling. 3. The command. It needs the studio's and the server's readers of a prepared rundown to take
+polling. 3. The command, and the prepared rundown. The second needs the studio's and the server's readers of a prepared rundown to take
 a cue without a graphic (`src/model/packageShape.ts`, `productionDelivery.ts`,
 `productionHandover.ts`, `graphicsPack.ts`), live before the command line release; the database
 stores cues as they come, so no migration. Each lands on its own.
 
 ## Phase notes
+
+- **2026-12-24, phases 1 and 2 and the command, against real Companion 5.1.5** (built from source, on
+  Linux) and a simulated ATEM: from the production page through NoaCG Bridge, one Take and one Send
+  test each reached the simulated mixer as one command. After the button was renamed the row said RENAMED,
+  the Take pressed nothing and said why. Pressing with its check took 6 to 34 ms on one computer, a page
+  with pictures half a second. A renamed page, an empty place, a missing page, a refused port, an
+  unreachable and a public address, and another program at the address were each refused with their
+  reason.
+- The prepared rundown (D9, AC-6) is built separately, for every kind of device cue.
+- Not tried: a real mixer, Windows, a Companion older than 5.1.

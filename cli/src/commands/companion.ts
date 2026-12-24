@@ -19,12 +19,14 @@ export async function runCompanion(args: ParsedArgs, out: Out): Promise<number> 
   if (only !== undefined && (!Number.isInteger(only) || only < 1)) throw new UsageError('--page is a page number from 1.');
   const companion = new Companion(false);
   const buttons = [];
+  let more = false;
   try {
     for (let page = only ?? 1; page <= (only ?? MAX_PAGES); page++) {
       const found = await companion.page({ address, page, pictures: false });
       // The names a rundown's Companion cue uses, so one of these can be copied into it.
       for (const b of found.buttons) buttons.push({ page, row: b.row, column: b.column, name: b.text, pageName: found.name, ...(b.fault ? { fault: true } : {}) });
-      if (found.last) break;
+      more = !found.last;
+      if (!more) break;
     }
   } catch (e) {
     if (!(e instanceof CompanionError)) throw e;
@@ -35,8 +37,11 @@ export async function runCompanion(args: ParsedArgs, out: Out): Promise<number> 
   } finally {
     companion.close();
   }
-  out.result({ ok: true, address, buttons });
+  // Said, so that a missing button is not taken for one that does not exist.
+  const cut = only === undefined && more;
+  out.result({ ok: true, address, buttons, ...(cut ? { more: true } : {}) });
   if (!buttons.length) out.say(`Companion at ${address} has no buttons${only ? ` on page ${only}` : ''}.`);
   else out.say(table([['PAGE/ROW/COLUMN', 'BUTTON', 'PAGE NAME', ''], ...buttons.map((b) => [`${b.page}/${b.row}/${b.column}`, b.name || '(no text)', b.pageName, b.fault ? 'device fault' : ''])]));
+  if (cut) out.say(`Pages after ${MAX_PAGES} are not listed. Name one with --page.`);
   return EXIT_OK;
 }

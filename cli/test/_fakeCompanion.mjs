@@ -7,6 +7,16 @@ import { createServer as createTcp } from 'node:net';
 
 export async function startFakeCompanion({ pages = {}, subscriptions = true, api = '1.14.0', formats = 'rgb,png,webp' } = {}) {
   const fake = { pages, pressed: [], reads: 0, onPress: null, onRead: null, subscriptions, api, formats };
+  /** Companion's own answer to a read, for an `onRead` that only delays it. */
+  fake.answer = (req, res) => {
+    const name = /^\/api\/variable\/internal\/(\w+)\/value$/.exec(req.url)?.[1] ?? '';
+    const button = /^b_(step|text|status)_(\d+)_(\d+)_(\d+)$/.exec(name);
+    const pageName = /^page_number_(\d+)_name$/.exec(name);
+    const at = button && fake.pages[button[2]]?.buttons?.[`${button[3]}/${button[4]}`];
+    const value = pageName ? fake.pages[pageName[1]]?.name : at && { step: '1', text: at.text, status: at.status ?? 'good' }[button[1]];
+    if (value === undefined || value === null) res.writeHead(404).end('Not found');
+    else res.writeHead(200).end(value);
+  };
   const http = createServer((req, res) => {
     const press = /^\/api\/location\/(\d+)\/(\d+)\/(\d+)\/press$/.exec(req.url);
     if (req.method === 'POST' && press) {
@@ -18,13 +28,7 @@ export async function startFakeCompanion({ pages = {}, subscriptions = true, api
     }
     fake.reads += 1;
     if (fake.onRead) return fake.onRead(req, res);
-    const name = /^\/api\/variable\/internal\/(\w+)\/value$/.exec(req.url)?.[1] ?? '';
-    const button = /^b_(step|text|status)_(\d+)_(\d+)_(\d+)$/.exec(name);
-    const pageName = /^page_number_(\d+)_name$/.exec(name);
-    const at = button && fake.pages[button[2]]?.buttons?.[`${button[3]}/${button[4]}`];
-    const value = pageName ? fake.pages[pageName[1]]?.name : at && { step: '1', text: at.text, status: at.status ?? 'good' }[button[1]];
-    if (value === undefined || value === null) res.writeHead(404).end('Not found');
-    else res.writeHead(200).end(value);
+    fake.answer(req, res);
   });
   const satellite = createTcp((socket) => {
     socket.on('error', () => undefined);

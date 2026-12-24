@@ -60,8 +60,9 @@ export async function companionTake(
   return { ok: false, note: `${cue.label} was not sent: ${outcome.detail}` };
 }
 
-/** What Companion showed when last asked, by its address, or why it could not be read. */
-export type CompanionLooks = Readonly<Record<string, { found: CompanionLookWire } | { detail: string }>>;
+/** What Companion showed when last asked, by its address, with the buttons it was asked about, or why
+ *  it could not be read. */
+export type CompanionLooks = Readonly<Record<string, { found: CompanionLookWire; asked: readonly CompanionPlaceWire[] } | { detail: string }>>;
 
 /** The buttons a rundown names, by Companion address: what the page asks about. */
 export function companionPlaces(cues: readonly Pick<ShowCue, 'source' | 'control'>[]): Record<string, CompanionPlaceWire[]> {
@@ -85,8 +86,11 @@ export function companionWarning(cue: Pick<ShowCue, 'source' | 'control'>, looks
   const look = c?.page ? looks[c.address.trim()] : undefined;
   if (!c || !look) return null;
   if ('detail' in look) return { text: 'NO COMPANION', title: look.detail };
+  const here = (b: CompanionPlaceWire) => b.page === c.page && b.row === c.row && b.column === c.column;
+  // A button picked since: the next look says.
+  if (!look.asked.some(here)) return null;
   const page = look.found.pages.find((p) => p.page === c.page);
-  const button = look.found.buttons.find((b) => b.page === c.page && b.row === c.row && b.column === c.column);
+  const button = look.found.buttons.find(here);
   if (!page || !button) return { text: 'NO BUTTON', title: `Companion has no button at page ${c.page}, row ${c.row}, column ${c.column}. A Take presses nothing.` };
   if (page.name !== c.pageName) return { text: 'RENAMED', title: `Page ${c.page} in Companion is now “${page.name}”, not “${c.pageName}”. A Take presses nothing. Pick the button again.` };
   if (!c.anyName && button.text !== c.name) return { text: 'RENAMED', title: `The button is now “${button.text}”, not “${c.name}”. A Take presses nothing. Pick the button again.` };

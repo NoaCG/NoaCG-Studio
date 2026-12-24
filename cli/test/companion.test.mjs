@@ -95,6 +95,55 @@ test('no answer to the look presses nothing; no answer to the press is uncertain
   assert.equal((await companion.press(press(fake, { address: '8.8.8.8:8000' }))).error.code, 'refused');
 });
 
+test('a Companion that stops answering ends in an answer, on kept connections too', async (t) => {
+  const { fake, companion } = await withFake(t);
+  const places = [{ page: 2, row: 0, column: 0 }];
+  let stray = null;
+  const note = (e) => (stray = e);
+  process.on('unhandledRejection', note);
+  t.after(() => process.off('unhandledRejection', note));
+  await companion.look({ address: fake.address, places });
+  fake.onRead = () => undefined;
+  await assert.rejects(companion.look({ address: fake.address, places }), /did not answer in time/);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(stray, null, 'nothing is left behind that would end the Bridge');
+});
+
+test('a page being read does not hold up a press', async (t) => {
+  const { fake, companion } = await withFake(t);
+  fake.onRead = (req, res) => setTimeout(() => fake.answer(req, res), 40);
+  const reading = companion.page({ address: fake.address, page: 2, pictures: false });
+  assert.equal((await companion.press(press(fake))).ok, true);
+  assert.equal((await reading).buttons.length, 3);
+});
+
+test('one lookup of a name serves the look, the check and the press', async (t) => {
+  const { fake } = await withFake(t);
+  const port = fake.address.split(':')[1];
+  let asked = 0;
+  let answer = null;
+  const companion = new Companion(false, undefined, fake.satellitePort, () => (asked++, answer ?? new Promise(() => undefined)));
+  t.after(() => companion.close());
+  const at = { address: `studio.local:${port}`, places: [] };
+  await Promise.all([assert.rejects(companion.look(at), /too long/), assert.rejects(companion.look(at), /too long/)]);
+  await assert.rejects(companion.look(at), /too long/);
+  assert.equal(asked, 1, 'a name that is not found is looked up once at a time');
+  asked = 0;
+  answer = Promise.resolve('127.0.0.1');
+  const fresh = new Companion(false, undefined, fake.satellitePort, () => (asked++, answer));
+  t.after(() => fresh.close());
+  assert.equal((await fresh.press(press(fake, { address: at.address }))).ok, true);
+  assert.equal(asked, 1, 'the press goes to the address that was checked');
+});
+
+test('an error answered to the press is uncertain, because the press had arrived', async (t) => {
+  const { fake, companion } = await withFake(t);
+  fake.onPress = (req, res) => res.writeHead(500).end();
+  const r = await companion.press(press(fake));
+  assert.equal(r.error.code, 'uncertain');
+  assert.match(r.error.message, /answered 500/);
+});
+
 test('another program at the address is not read as an empty Companion', async (t) => {
   const { fake, companion } = await withFake(t);
   fake.onRead = (req, res) => res.writeHead(404).end('<h1>404</h1>');

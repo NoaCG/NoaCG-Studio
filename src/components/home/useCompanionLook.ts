@@ -23,7 +23,7 @@ export function useCompanionLook(cues: readonly ShowCue[], settings: Pick<Playou
     const look = async () => {
       clearTimeout(timer);
       if (document.visibilityState === 'hidden') return;
-      const found = Object.fromEntries(await Promise.all(wanted.map(async ([address, at]) => [address, await lookAtCompanion({ agentUrl, agentToken }, address, at)] as const)));
+      const found = Object.fromEntries(await Promise.all(wanted.map(async ([address, asked]) => [address, { ...(await lookAtCompanion({ agentUrl, agentToken }, address, asked)), asked }] as const)));
       if (!live) return;
       setLooks((before) => (JSON.stringify(before) === JSON.stringify(found) ? before : found));
       clearTimeout(timer);

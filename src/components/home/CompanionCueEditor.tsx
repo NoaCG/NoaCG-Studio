@@ -18,7 +18,7 @@ interface Props {
   cueNo: number;
   /** Why Take would not send now (control/companionSend.ts `companionBlocker`), or null. */
   takeBlocked: string | null;
-  /** What the cue's row warns of now (`companionWarning`), or null: a new warning reads the page again. */
+  /** What the cue's row warns of now (`companionWarning`), or null: a new kind of warning reads the page again. */
   warning: string | null;
   /** Unpublished: graphics play on this page only, while the button is pressed for real. */
   rehearsing: boolean;
@@ -50,17 +50,20 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, warn
     return () => {
       live = false;
     };
-  }, [address, shown, agentUrl, agentToken, asked, warning]);
+  }, [address, shown, agentUrl, agentToken, asked, warning, control?.name]);
 
   const failed = 'The Companion cue was not saved';
-  const edits = useDeferredEdits((key, text) => {
-    if (key === 'label') void writeRundown(() => updateShowCueChecked(show.id, cue.id, { label: text.trim() || NEW_LABEL }), 'Rename cue', 'The cue name was not saved');
-    else void writeRundown(() => setCompanionAddress(show.id, address, text.trim()), 'Edit Companion address', failed);
-  });
+  const edits = useDeferredEdits((_, text) => void writeRundown(() => updateShowCueChecked(show.id, cue.id, { label: text.trim() || NEW_LABEL }), 'Rename cue', 'The cue name was not saved'));
+  // Saved only when typing is over: it moves every cue with this address, and half an address may be
+  // another Companion's.
+  const moves = useDeferredEdits((_, text) => void writeRundown(() => setCompanionAddress(show.id, address, text.trim()), 'Edit Companion address', failed), { settle: false });
+  const flush = () => {
+    edits.flush();
+    moves.flush();
+  };
 
   // What a press reads: the cue with the boxes' unsaved text over it.
-  const onScreen = control ? { ...cue, label: edits.text('label', cue.label).trim() || cue.label, control: { ...control, address: edits.text('address', control.address) } } : null;
-  const { flush } = edits;
+  const onScreen = control ? { ...cue, label: edits.text('label', cue.label).trim() || cue.label, control: { ...control, address: moves.text('address', control.address) } } : null;
   useEffect(() => {
     pendingRef.current = (cueId) => (onScreen && cueId === onScreen.id ? { cue: onScreen, flush } : null);
   });
@@ -125,13 +128,14 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, warn
           <span>Address</span>
           <span className="pd-midi-port">
             <input
-              value={edits.text('address', control.address)}
-              onChange={(e) => edits.type('address', e.target.value)}
-              onBlur={edits.flush}
+              value={moves.text('address', control.address)}
+              onChange={(e) => moves.type('address', e.target.value)}
+              onBlur={moves.flush}
+              onKeyDown={(e) => { if (e.key === 'Enter') moves.flush(); }}
               spellCheck={false}
               data-testid="companion-address"
             />
-            <button type="button" data-testid="companion-refresh" onClick={() => { edits.flush(); setAsked((n) => n + 1); }}>Refresh</button>
+            <button type="button" data-testid="companion-refresh" onClick={() => { flush(); setAsked((n) => n + 1); }}>Refresh</button>
           </span>
         </label>
       </div>
@@ -183,7 +187,7 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, warn
       )}
 
       <div className="pd-osc-tests">
-        <button type="button" data-testid="companion-send-test" disabled={!!takeBlocked} onClick={() => { edits.flush(); onSendTest(cue); }}>
+        <button type="button" data-testid="companion-send-test" disabled={!!takeBlocked} onClick={() => { flush(); onSendTest(cue); }}>
           Send test
         </button>
       </div>

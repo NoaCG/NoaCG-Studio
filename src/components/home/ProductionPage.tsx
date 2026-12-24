@@ -6913,7 +6913,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             cue={editingCue}
             cueNo={editingCueNo}
             takeBlocked={takeBlockerFor(editingCue)}
-            warning={companionWarning(editingCue, companionLooks)?.title ?? null}
+            warning={companionWarning(editingCue, companionLooks)?.text ?? null}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
             onSendTest={(cue) => void controlSend(cue, 'Send test')}
