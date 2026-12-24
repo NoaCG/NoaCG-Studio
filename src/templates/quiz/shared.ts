@@ -37,6 +37,7 @@
 // honestly code-owned motion — the same posture as a clock's startClock() — so the data names
 // the function and the logic stays readable JS outside the marked region.
 
+import { PLAIN_MASK_CSS, REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -67,6 +68,8 @@ import { quizPresetById } from './quizPresets';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
 
 export interface QuizDesign {
+  /** The neutral scaffold: its motion is somebody else's to write, so its masks stay plain (shared/revealMask.ts). */
+  plainMask?: boolean;
   /**
    * THE STAGE WIDTH, in px at 1080p: the room this graphic was drawn for (`stageBoxCss` in
    * shared/base.ts carries the whole contract).
@@ -735,7 +738,7 @@ ${
   will-change: transform, opacity; /* hint the browser: this element animates */
 }
 .quiz-mask {
-  overflow: hidden;                /* the question animates in from behind this mask */
+${design.plainMask ? PLAIN_MASK_CSS : REVEAL_MASK_CSS}
 }
 .quiz-mask > span {
   display: inline-block;           /* so the question can move inside its mask */

@@ -36,6 +36,7 @@
 // trust: a fill starts at zero width, and a figure starts invisible. Voting is open when the
 // board arrives, and a board that showed the result before the vote closed would be lying.
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -407,7 +408,7 @@ ${
   will-change: transform, opacity; /* hint the browser: this element animates */
 }
 .poll-mask {
-  overflow: hidden;                /* the question animates in from behind this mask */
+${REVEAL_MASK_CSS}
 }
 .poll-mask > span {
   display: inline-block;           /* so the question can move inside its mask */
