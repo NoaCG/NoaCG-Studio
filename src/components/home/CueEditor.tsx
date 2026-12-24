@@ -215,7 +215,7 @@ type ConnectRead =
 type LocalFile = { name: string; format: FileFormat; handle: FileHandleLike; sheet?: string | null };
 
 /** What a new source on one sheet of several is called. */
-const sheetLabel = (file: string, sheet?: string | null) => (sheet ? `${file} (${sheet})` : file);
+const sheetLabel = (file: string, sheet: string) => `${file} (${sheet})`;
 
 /** A connector sample is waited on in steps of this (control/connectorReview `readConnectorSample`). */
 const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -521,13 +521,14 @@ function CueConnectReview({
     if (answer.ok) setRead({ file, rows: answer.rows, noValue: answer.noValue, workbook });
     else setRead({ error: answer.error, fix: answer.fix, ...(workbook ? { file, workbook } : {}) });
     // Two sheets of one workbook are two sources: each is named after its own.
-    if (workbook && workbook.sheets.length > 1) setLabel((l) => (l === file.name || l === sheetLabel(file.name, file.sheet) ? sheetLabel(file.name, workbook.sheet) : l));
+    if (file.sheet === null && workbook && workbook.sheets.length > 1) setLabel((l) => (l === file.name ? sheetLabel(file.name, workbook.sheet) : l));
   };
   /** Another sheet of the workbook under review: what it shows stays until the new one is read. */
-  const chooseSheet = (file: LocalFile, sheet: string) => {
+  const chooseSheet = ({ file, workbook }: { file: LocalFile; workbook: WorkbookSheets }, sheet: string) => {
     cancelRead();
     setReading(true);
     setSheetPicked(sheet);
+    setLabel((l) => (l === sheetLabel(file.name, workbook.sheet) ? sheetLabel(file.name, sheet) : l));
     setSaveError(null);
     setChoices({});
     void readFile({ ...file, sheet }, readNo.current);
@@ -840,7 +841,7 @@ function CueConnectReview({
       {sheets && sheets.workbook.sheets.length > 1 && (
         <label className="pd-field">
           <span>Sheet</span>
-          <select value={sheetPicked ?? sheets.workbook.sheet} disabled={saving} onChange={(e) => chooseSheet(sheets.file, e.target.value)} data-testid="cue-connect-sheet">
+          <select value={sheetPicked ?? sheets.workbook.sheet} disabled={saving} onChange={(e) => chooseSheet(sheets, e.target.value)} data-testid="cue-connect-sheet">
             {sheets.workbook.sheets.map((s) => (
               <option key={s}>{s}</option>
             ))}
