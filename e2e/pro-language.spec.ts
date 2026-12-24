@@ -120,6 +120,7 @@ async function measureLanguages(
       const win = frame.contentWindow as Window & {
         update: (json: string) => void;
         play: () => void;
+        gsap?: { globalTimeline: { getChildren(nested: boolean, tweens: boolean, timelines: boolean): { isActive(): boolean; repeat(): number }[] } };
       };
       const doc = frame.contentDocument as Document;
       try {
@@ -127,7 +128,12 @@ async function measureLanguages(
         win.play();
       } catch { /* a graphic that throws in its own lifecycle still paints - measure that */ }
       await doc.fonts.ready;
+      // At least this long, and until the entrance has ENDED: the slowest one runs 1.1 seconds, and
+      // a line still arriving reads as lopsided padding.
       await new Promise((resolve) => setTimeout(resolve, 900));
+      const arriving = () => win.gsap?.globalTimeline.getChildren(true, true, false)
+        .some((tween) => tween.isActive() && tween.repeat() !== -1);
+      for (let waited = 0; arriving() && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
 
       const spacing = measureSpacing(doc);
       const proportion = measureProportion(doc);

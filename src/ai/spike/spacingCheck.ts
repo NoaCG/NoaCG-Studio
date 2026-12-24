@@ -24,6 +24,7 @@
 // world (the same plate was praised on two briefs and called broken on a third), and a gate
 // that fails a deliberate full-bleed composition would be teaching designs to be timid.
 
+import { clipBoxFor } from '../../validation/clipBox';
 import { paintsSurface } from '../../validation/surface';
 import { paints } from './brand';
 
@@ -183,8 +184,15 @@ function visualRect(el: Element, win: Window): { left: number; right: number; to
     // `hidden`, `clip`, `auto` and `scroll` all cut; only `visible` lets a child paint outside.
     const clipsX = s.overflowX !== 'visible';
     const clipsY = s.overflowY !== 'visible';
-    if (!clipsX && !clipsY) continue;
     const ar = a.getBoundingClientRect();
+    // A reveal mask cuts top and bottom with its clip-path (templates/shared/revealMask.ts).
+    const cut = clipBoxFor(a, s, ar);
+    if (cut) {
+      box.left = Math.max(box.left, cut.left);
+      box.right = Math.min(box.right, cut.right);
+      box.top = Math.max(box.top, cut.top);
+      box.bottom = Math.min(box.bottom, cut.bottom);
+    }
     if (clipsX) {
       box.left = Math.max(box.left, ar.left);
       box.right = Math.min(box.right, ar.right);
