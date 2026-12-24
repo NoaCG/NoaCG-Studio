@@ -857,6 +857,19 @@ test('a later Take the outputs could not play does not cancel the one still aski
   }
 });
 
+test('a later Take refused by its own checks does not cancel the one still asking', async () => {
+  const r = rig({ selections: { j2: { status: 'refused', reason: 'no such entry' } } });
+  r.page.layerPeers = (graphic) => ['Score', 'Strap'].filter((g) => g !== graphic);
+  const read = held();
+  r.sender.offOutputs = (graphic) => (graphic === 'Score' ? read.promise : null);
+  void r.verbs.take(graphicCue('j1', 'Score'));
+  await settle();
+  await r.verbs.take(graphicCue('j2', 'Strap'));
+  read.resolve(null);
+  await settle();
+  assert.deepEqual(r.sends.map((s) => s.batches.flat().filter((i) => i.msg.t === 'cue' && i.msg.cue).map((i) => i.msg.cue).join()), ['j1']);
+});
+
 test('a Take pressed to follow an Out carries its own press: All out, or a later Take on its layer, stands over it', async () => {
   let generation = 1;
   for (const [between, sent] of [

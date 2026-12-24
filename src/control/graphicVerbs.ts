@@ -1034,8 +1034,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       });
     });
   };
-  /** Each graphic's newest Take that went on, by press order: a Take that waited for what the outputs
-   *  have never follows a later one of it or of its layer. A refused one holds no place. */
+  /** Each graphic's newest Take that was sent, by press order: a Take that waited for what the
+   *  outputs have never follows a later one of it or of its layer. A refused one holds no place. */
   const takesPressed = new Map<string, number>();
   let takePress = 0;
   const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number, after?: Promise<boolean>): Promise<GraphicTake> => {
@@ -1043,16 +1043,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // read ON AIR. The page's own note says so, and the press is made again once they have it.
     const pressed = (takePress += 1);
     const missing = s.published ? (s.offOutputs?.(graphic) ?? null) : null;
-    if (missing || after) {
-      const outs = outsSent.get(graphic);
+    const behindOthers = !!missing || !!after;
+    const outsAtPress = outsSent.get(graphic);
+    if (behindOthers) {
       const [why, goes] = await Promise.all([missing, after ?? true]);
       if (!goes) return { ok: false, note: REPLACED_NOTE, replaced: true };
       if (why) return { ok: false, note: notTakenNote(cue.label, why) };
-      // They have it after all; an Out, or a Take on its layer, pressed during the wait stands.
-      const later = [graphic, ...(p.layerPeers?.(graphic) ?? [])].some((g) => (takesPressed.get(g) ?? 0) > pressed);
-      if (later || outsSent.get(graphic) !== outs) return { ok: false, note: REPLACED_NOTE, replaced: true };
     }
-    takesPressed.set(graphic, pressed);
     await typedFirst(p, cue);
     // From memory (W1): the page answers at once, with a place hint when its box is not of these
     // values. A page without `takeAppearanceOf` answers through `appearanceOf`.
@@ -1096,6 +1093,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Its Outs would take a graphic of another OBS scene off: refused whole, nothing sent (AC-2).
     const clash = p.sceneOf ? (crossSceneLayerMates(graphic, peers, p.sceneOf)[0] ?? null) : null;
     if (clash) return { ok: false, note: crossSceneRefusal(cue.label, clash, p.layerOf?.(graphic) ?? null) };
+    // Nothing below waits before the send. One that waited for the outputs or an Out yields to an Out,
+    // or a Take on its layer, pressed meanwhile and sent.
+    const later = () => [graphic, ...layer].some((g) => (takesPressed.get(g) ?? 0) > pressed);
+    if (behindOthers && (outsSent.get(graphic) !== outsAtPress || later())) return { ok: false, note: REPLACED_NOTE, replaced: true };
+    takesPressed.set(graphic, Math.max(pressed, takesPressed.get(graphic) ?? 0));
     // A Take that takes another graphic off its layer carries no place hint: an output would clear
     // that graphic at once and hold this one for its measurement, leaving the layer blank meanwhile.
     // It airs at the place sent, as on an older output.
@@ -1103,7 +1105,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const captured = [{ g: graphic, c: p.selectionAired(graphic, cue.id, selection, true) }, ...peers.map((g) => ({ g, c: p.selectionAired(g, '', { status: 'none' }, true) }))];
     const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
     const lateTake = (g: string) => captured.find((x) => x.g === g)?.c.late?.();
-    const sending = sendWith(s, withPeersOff(peers, take), label, false, undefined, undefined, waited || missing || after ? pressedAt : undefined, lateTake);
+    const sending = sendWith(s, withPeersOff(peers, take), label, false, undefined, undefined, waited || behindOthers ? pressedAt : undefined, lateTake);
     if (waited) {
       takesOut.set(graphic, (takesOut.get(graphic) ?? 0) + 1);
       void sending.finally(() => {

@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { ADDING_AGAIN, notTakenNote, outputsMemory, storedNames, withoutSettledNote } = await import('../src/control/offOutputs.ts');
+const { ADDING_AGAIN, createOffOutputs, notTakenNote, storedNames, withoutSettledNote } = await import('../src/control/offOutputs.ts');
 const never = () => new Promise(() => {});
 
 test('the line goes once the outputs have its graphic, and no other line does', () => {
@@ -27,14 +27,43 @@ test('only a stored publication that names the graphic lets the Take go; no answ
   assert.equal(await storedNames('Alert', never, async () => {}), false);
 });
 
-test('a graphic the server said the outputs have is not asked for again, until the page has a newer stamp', () => {
-  const memory = outputsMemory();
-  const stamp = { g: {} };
-  assert.equal(memory.has('p1', stamp, 'B'), false);
-  memory.add('p1', stamp, 'B');
-  assert.equal(memory.has('p1', stamp, 'B'), true);
-  assert.equal(memory.has('p1', stamp, 'C'), false);
-  assert.equal(memory.has('p2', stamp, 'B'), false, 'another production');
-  memory.add('p1', { g: {} }, 'C');
-  assert.equal(memory.has('p1', stamp, 'B'), false, 'another stamp');
+/** A page and its server, the reads counted. */
+function rig(page = {}) {
+  const r = { page: { id: 'p1', stamp: { g: { Strap: 'd0' } }, addsByItself: true, waitsFor: () => 'Publish changes to play it.', ...page }, stored: { g: { Strap: 'd0' } }, reads: 0 };
+  r.off = createOffOutputs({ read: async () => ((r.reads += 1), r.stored), wait: never }, () => r.page);
+  return r;
+}
+
+test('a Take is judged by the page first, and the server is asked before it is refused', async () => {
+  const r = rig();
+  assert.equal(r.off.ask('Strap'), null, 'the outputs have it: no wait at all');
+  assert.equal(rig({ stamp: null }).off.ask('Alert'), null, 'unpublished, or not read yet');
+  assert.equal(await r.off.ask('Alert'), ADDING_AGAIN);
+  assert.equal(await rig({ addsByItself: false }).off.ask('Alert'), 'Publish changes to play it.');
+  assert.equal(await rig({ updating: { line: 'Updating the outputs' } }).off.ask('Alert'), 'Updating the outputs');
+  assert.equal(await rig({ updating: { line: null } }).off.ask('Alert'), ADDING_AGAIN);
+});
+
+test('what the server said the outputs have is not asked again while the page keeps its stamp', async () => {
+  const r = rig();
+  r.stored = { g: { Strap: 'd0', Alert: 'd1' } };
+  assert.equal(await r.off.ask('Alert'), null);
+  assert.equal(r.off.ask('Alert'), null);
+  assert.equal(r.off.why('Alert'), null);
+  assert.equal(r.reads, 1);
+  r.page = { ...r.page, stamp: { g: { Strap: 'd2' } } };
+  assert.equal(r.off.why('Alert'), ADDING_AGAIN, 'a newer stamp is the page\'s own word again');
+  r.page = { ...r.page, id: 'p2' };
+  assert.equal(r.off.why('Alert'), ADDING_AGAIN, 'another production');
+});
+
+test('a publish the page hears of while it asks lets the Take go; another production opened meanwhile does not', async () => {
+  const r = rig();
+  const asked = r.off.ask('Alert');
+  r.page = { ...r.page, stamp: { g: { Alert: 'd1' } } };
+  assert.equal(await asked, null);
+  const moved = rig();
+  const late = moved.off.ask('Alert');
+  moved.page = { ...moved.page, id: 'p2', stamp: { g: { Alert: 'd1' } } };
+  assert.equal(await late, ADDING_AGAIN);
 });

@@ -35,20 +35,62 @@ export async function storedNames(
   return !!stored && graphic in stored.g;
 }
 
-/** What the server has said the outputs have, ahead of the page's own stamp: asked once, so a step
- *  that asked before it cleared the air is not asked, and refused, again by its Take. It holds while
- *  the page's stamp is the one it was asked over. */
-export function outputsMemory() {
-  let over: unknown;
+/** The page as a Take is judged on it. */
+export interface OffOutputsPage {
+  id: string;
+  /** Its own copy of the published version's stamp, null while unpublished or not read. */
+  stamp: { g?: Readonly<Record<string, string>> | null } | null;
+  /** Automatic updates are on: what the status line says of them, null when it says nothing. */
+  updating?: { line: string | null };
+  /** The page adds new graphics by itself, with nothing in its way. */
+  addsByItself: boolean;
+  /** What such a graphic waits for otherwise (./additivePublish.ts `notOnOutputsWhy`). */
+  waitsFor: () => string;
+}
+
+export interface OffOutputs {
+  /** Why a Take of this graphic cannot go yet as this page knows it, or null. */
+  why: (graphic: string) => string | null;
+  /** The same, asked of the server before it refuses: null at once when the page knows of nothing
+   *  against it. */
+  ask: (graphic: string) => Promise<string | null> | null;
+}
+
+/**
+ * WHETHER A TAKE WAITS FOR THE OUTPUTS, over the page as it stands at each question. What the server
+ * said the outputs have, ahead of the page's own stamp, is remembered while that stamp stands: a
+ * step that asked before it cleared the air is not asked, and refused, again by its Take.
+ */
+export function createOffOutputs(
+  io: { read: (id: string) => Promise<{ g: Readonly<Record<string, string>> } | null>; wait?: (ms: number) => Promise<void> },
+  page: () => OffOutputsPage,
+): OffOutputs {
+  let over: OffOutputsPage['stamp'] = null;
   let show = '';
-  const names = new Set<string>();
-  return {
-    has: (id: string, stamp: unknown, graphic: string) => id === show && stamp === over && names.has(graphic),
-    add: (id: string, stamp: unknown, graphic: string) => {
-      if (id !== show || stamp !== over) names.clear();
-      show = id;
-      over = stamp;
-      names.add(graphic);
-    },
+  const known = new Set<string>();
+  const why = (graphic: string): string | null => {
+    const p = page();
+    if (!p.stamp?.g || graphic in p.stamp.g) return null;
+    if (p.id === show && p.stamp === over && known.has(graphic)) return null;
+    if (p.updating) return p.updating.line ?? ADDING_AGAIN;
+    return p.addsByItself ? ADDING_AGAIN : p.waitsFor();
   };
+  const ask = (graphic: string): Promise<string | null> | null => {
+    const reason = why(graphic);
+    if (!reason) return null;
+    const { id } = page();
+    return storedNames(graphic, () => io.read(id), io.wait).then((has) => {
+      const now = page();
+      if (now.id !== id) return reason;
+      if (has) {
+        if (show !== id || over !== now.stamp) known.clear();
+        show = id;
+        over = now.stamp;
+        known.add(graphic);
+      }
+      // The page may have heard of the publish while it asked.
+      return has || graphic in (now.stamp?.g ?? {}) ? null : reason;
+    });
+  };
+  return { why, ask };
 }

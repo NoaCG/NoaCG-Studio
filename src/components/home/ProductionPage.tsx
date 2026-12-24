@@ -376,7 +376,7 @@ import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
 import { usePublishedMoved } from './usePublishedMoved';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
-import { ADDING_AGAIN, outputsMemory, storedNames, withoutSettledNote } from '../../control/offOutputs';
+import { createOffOutputs, withoutSettledNote, type OffOutputsPage } from '../../control/offOutputs';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
 import { keptReport, noteMark, noteRun as trackRun, type OutputTrack } from '../../control/runTrack';
@@ -1620,22 +1620,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Publish changes is due for what only it can send: never for graphics this page adds itself. */
   const requiresPreparation = publishChangesDue({ ...publishDue, moved: !!sceneMoves?.length }, !!newGraphicsAdds && !newGraphicsAdds.refusal);
   const offOutputs = hostedSlug && notOnOutputs?.length ? { graphics: new Set(notOnOutputs), why: notOnOutputsWhy(newGraphicsAdds) } : null;
-  const [seenOnOutputs] = useState(outputsMemory);
-  /** Why a Take of this graphic cannot go yet (control/offOutputs.ts, #4120), or null. */
-  const offOutputsWhy = (graphic: string): string | null => {
-    if (!hostedSlug || !publishedStamp?.g || graphic in publishedStamp.g || seenOnOutputs.has(id, publishedStamp, graphic)) return null;
-    if (autoPublish.active) return autoPublish.view?.line ?? ADDING_AGAIN;
-    return newGraphicsAdds && !newGraphicsAdds.refusal ? ADDING_AGAIN : notOnOutputsWhy(newGraphicsAdds);
+  /** Why a Take of a graphic cannot go yet (control/offOutputs.ts, #4120). */
+  const offOutputsPage = useRef<OffOutputsPage | null>(null);
+  offOutputsPage.current = {
+    id,
+    stamp: hostedSlug ? publishedStamp : null,
+    ...(autoPublish.active ? { updating: { line: autoPublish.view?.line ?? null } } : {}),
+    addsByItself: !!newGraphicsAdds && !newGraphicsAdds.refusal,
+    waitsFor: () => notOnOutputsWhy(newGraphicsAdds),
   };
-  /** The same, asked of the server first: this page's own stamp can be behind another page's publish. */
-  const askOutputs = (graphic: string): Promise<string | null> | null => {
-    const why = offOutputsWhy(graphic);
-    if (!why) return null;
-    return storedNames(graphic, () => readPublishedStamp(id)).then((has) => {
-      if (has) seenOnOutputs.add(id, heldStamp.current.stamp, graphic);
-      return has || graphic in (heldStamp.current.stamp?.g ?? {}) ? null : why;
-    });
-  };
+  const [notYet] = useState(() => createOffOutputs({ read: readPublishedStamp }, () => offOutputsPage.current!));
   // The outputs have it now: its Take can go, so the line saying it did not is done.
   useEffect(() => {
     const g = publishedStamp?.g;
@@ -3684,7 +3678,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     owed: setSendOwed,
     loggedAt: setLoggedAt,
     noOutput: () => setNoOutputTake(true),
-    offOutputs: askOutputs,
+    offOutputs: notYet.ask,
     note: setNote,
   };
   const verbPage = useRef<GraphicPage | null>(null);
@@ -4585,7 +4579,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     note: setNote,
     wire: () => armWire.current,
     selectionAired,
-    offOutputs: (graphic) => !!offOutputsWhy(graphic),
+    offOutputs: (graphic) => !!notYet.why(graphic),
     press: (cue, label, after) => verbs.takeGraphic(cue, label, false, after),
   };
   /** H, or a chip: hold a counting lane, or resume a held one. */
@@ -4960,7 +4954,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     stepBlocker,
     offOutputs: (cue) => {
       const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
-      return graphic ? askOutputs(graphic) : null;
+      return graphic ? notYet.ask(graphic) : null;
     },
     together: {
       items: playoutItems, addressOf: addressOfItem, graphicOf: graphicOfCue, ability: playbackAbility,
