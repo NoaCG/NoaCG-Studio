@@ -153,7 +153,7 @@ async function own() {
   await window.press('#message', 'Enter');
   await window.waitForSelector('.person:has-text("Club logo.svg")');
   await until(async () => (await view()).state, 'idle');
-  assert.equal(await window.isVisible('#given'), false);
+  await until(() => window.isVisible('#given'), false);
 
   // Escape goes back from the first screen to the same graphic, and a button there says so.
   await window.click('#strip button:has-text("Reporter")');
@@ -164,8 +164,8 @@ async function own() {
   await see('6b back');
   await window.keyboard.press('Escape');
   await until(async () => (await view()).project?.name, 'Evening news');
-  assert.equal(await window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
-  assert.equal(await window.inputValue('#message'), 'Not sent yet');
+  await until(() => window.inputValue('#message'), 'Not sent yet');
+  await until(() => window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
   await window.fill('#message', '');
   await window.click('#tostudio');
   await window.waitForSelector('#openstudio:has-text("Late show")');
@@ -321,6 +321,8 @@ try {
   await say('Hello again');
   await window.waitForSelector('text=Hello again');
   await until(async () => (await view()).state, 'idle');
+  // The window looks at the folder a moment after the last change.
+  await until(async () => (await view()).graphics.some((one) => one.name === 'reporter'), true);
   const { stamp } = (await view()).graphics.find((one) => one.name === 'reporter');
   fs.appendFileSync(path.join(project, 'reporter', 'css', 'template.css'), '\n');
   await until(async () => (await view()).graphics.find((one) => one.name === 'reporter').stamp > stamp, true);
