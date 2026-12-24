@@ -964,6 +964,77 @@ test('a renderer that loses its connection for a moment: the cue leaves and come
   assert.equal(ografMayReturn(r.own(), r.now), false, 'an Out is not a loss');
 });
 
+test('a lost graphic that returns after its cue has moved to another place is found, and All out ends it', async () => {
+  for (const restarted of [true, false]) {
+    const r = rig({ cues: [cue('a', 'strap')], items: [strap] });
+    await r.press('take', 'a');
+    r.bridge.gone = new Set([addressOf(strap)]);
+    r.read();
+    assert.equal(ografMoveRefusal(r.own(), strap, r.cues), null, 'a renderer that died does not hold its cues');
+    if (restarted) r.bridge.restart();
+    r.items = [item('strap', 9)];
+    r.read();
+    assert.equal(ografAllOutOffered(r.own(), r.items), false);
+    r.bridge.gone = null;
+    r.read();
+    assert.equal(ografAllOutOffered(r.own(), r.items), true);
+    r.read();
+    assert.equal(ografAllOutOffered(r.own(), r.items), true, 'for as long as it is there');
+    r.bridge.gone = new Set([addressOf(strap)]);
+    r.read();
+    r.bridge.gone = null;
+    r.read();
+    assert.equal(ografAllOutOffered(r.own(), r.items), true, 'and when its renderer drops once more');
+    await r.allOut();
+    r.read();
+    assert.equal(ografAllOutOffered(r.own(), r.items), false);
+    assert.equal(r.bridge.showing.size, 0);
+  }
+});
+
+test('a graphic the server does not name, on a place one of ours was lost from, is not taken for ours', async () => {
+  const r = rig({ cues: [cue('a', 'strap')], items: [strap] });
+  await r.press('take', 'a');
+  r.bridge.gone = new Set([addressOf(strap)]);
+  r.read();
+  r.bridge.gone = null;
+  r.bridge.mine.clear();
+  r.bridge.places.set(addressOf(strap), { graphicInstanceId: 'other' });
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), false);
+});
+
+test('a second loss on a place keeps the first one in mind', async () => {
+  const r = rig({ cues: [cue('a', 'strap'), cue('b', 'other')], items: [strap, item('other', 1)] });
+  await r.press('take', 'a');
+  const there = r.bridge.places.get(addressOf(strap));
+  r.bridge.gone = new Set([addressOf(strap)]);
+  r.read();
+  r.items = [item('strap', 9), item('other', 1)];
+  r.bridge.fault.take = 'lost';
+  await r.press('take', 'b');
+  r.read();
+  r.bridge.restart();
+  r.bridge.places.set(addressOf(strap), there);
+  r.bridge.gone = null;
+  r.read();
+  r.now += OGRAF_UNSURE_MS;
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), true);
+});
+
+test('a place a graphic was lost from is read until its time has passed, and no longer', async () => {
+  const r = rig({ cues: [cue('a', 'strap')], items: [strap] });
+  await r.press('take', 'a');
+  r.bridge.gone = new Set([addressOf(strap)]);
+  r.read();
+  r.items = [item('strap', 9)];
+  assert.equal(r.ask().slots.length, 2);
+  r.now += OGRAF_RETURN_MS;
+  r.read();
+  assert.equal(r.ask().slots.length, 1);
+});
+
 test('All out finds a graphic whose cue and item are both gone, through a reload or a Bridge restart', async () => {
   for (const fault of ['reload', 'restart', 'restart, twice read']) {
     const first = rig(ONE());
