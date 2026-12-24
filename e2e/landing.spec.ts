@@ -142,7 +142,12 @@ test('the landing reads create first, then play or export', async ({ page }) => 
   await expect(contribute.getByRole('link', { name: 'See what to check' })).toHaveAttribute(
     'href', `${repo}/blob/main/CONTRIBUTING.md#test-playout`,
   );
-  await expect(contribute.getByRole('link', { name: 'Pick a first issue' })).toHaveAttribute('href', `${repo}/contribute`);
+  await expect(contribute.getByRole('link', { name: 'Pick an issue' })).toHaveAttribute(
+    'href', `${repo}/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22`,
+  );
+  await expect(contribute.getByRole('link', { name: 'everyone who contributes' })).toHaveAttribute(
+    'href', `${repo}/blob/main/docs/CONTRIBUTORS.md`,
+  );
   await expect(contribute.locator('a[href="mailto:contact.noacg@gmail.com"]')).toHaveCount(1);
 
   // OGraf has its own section, linking the starters page. Everything it names is built, playing

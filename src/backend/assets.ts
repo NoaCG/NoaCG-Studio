@@ -51,6 +51,33 @@ function collectAssetNodes(value: unknown, out: AssetNode[]): void {
   for (const key of Object.keys(obj)) collectAssetNodes(obj[key], out);
 }
 
+/** How long a page trusts that a file it sent or read is still in Storage. Files nothing names are
+ *  deleted after 30 days (migration 0181), and a page can stay open for longer than that: a picture
+ *  put back must then be sent again. Short, because finding a file in Storage does not restart its
+ *  30 days: used and dropped again before the nightly check, it can go that same night. */
+export const STORED_TRUST_MS = 3_600_000;
+
+/** The keys this page knows Storage holds, each for `STORED_TRUST_MS`. */
+export class StoredKeys {
+  private readonly at = new Map<string, number>();
+  private readonly now: () => number;
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+  add(key: string): void {
+    this.at.set(key, this.now());
+  }
+  has(key: string): boolean {
+    const at = this.at.get(key);
+    return at !== undefined && this.now() - at < STORED_TRUST_MS;
+  }
+  /** Held once, however long ago: ask Storage before sending it again, since a full account refuses
+   *  even a file it already holds. */
+  seen(key: string): boolean {
+    return this.at.has(key);
+  }
+}
+
 export type Uploader = (key: string, dataUrl: string) => Promise<void>;
 export type Downloader = (key: string) => Promise<string | null>;
 
@@ -205,7 +232,7 @@ export interface AssetRefusal {
   /**
    * True when the same bytes will be refused every time, so the caller can fail fast instead of
    * re-sending them. Only the per-file limit qualifies: a quota refusal depends on how much the
-   * account is holding right now, which changes as soon as anything is deleted.
+   * account is holding right now, which changes as deleted graphics' files go (migration 0181).
    */
   permanent: boolean;
 }
@@ -234,7 +261,7 @@ export function classifyAssetRefusal(error: unknown): AssetRefusal | null {
   if (code === '403' || /row-level security/i.test(text)) {
     return {
       reason: 'this account is out of cloud storage',
-      fix: 'Delete graphics you no longer need from the cloud, then try again.',
+      fix: 'Delete graphics you no longer need. Their files free up space after about 30 days.',
       permanent: false,
     };
   }

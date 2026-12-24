@@ -959,6 +959,8 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-air-pending,
 .pd-air-unknown,
 .pd-air-stale { color: var(--amber); }
+/* PROGRAM draws a newer design than the outputs show (#4172): the corner above. */
+.pd-other-design { bottom: auto; top: 8px; color: var(--amber); pointer-events: auto; }
 /* Stop sending, beside "still sending" (#2655): the tag itself lets clicks through to the frame. */
 .pd-air-stop {
   pointer-events: auto;

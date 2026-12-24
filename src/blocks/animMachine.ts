@@ -318,6 +318,8 @@ export interface ControlButton {
   payload?: string[];
   /** Field ids whose current value, moved by the delta, rides the event (a goal's +1). */
   adjust?: Record<string, number>;
+  /** The lowest figure a lowering press leaves in an `adjust` field. */
+  min?: Record<string, number>;
   /** Field ids the press SETS to the declared figure (a score board's "New game"). */
   set?: Record<string, string>;
   /** List field ids the press ADDS A LINE TO, from the named source field's current value (a
@@ -358,6 +360,7 @@ export function machineControls(machine: AnimMachine): ControlButton[] {
     if (c?.section !== undefined) button.section = c.section;
     if (c?.payload !== undefined) button.payload = c.payload;
     if (c?.adjust !== undefined) button.adjust = c.adjust;
+    if (c?.min !== undefined) button.min = c.min;
     if (c?.set !== undefined) button.set = c.set;
     if (c?.add !== undefined) button.add = c.add;
     if (c?.remove !== undefined) button.remove = c.remove;

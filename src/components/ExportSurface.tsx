@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { saveAs } from 'file-saver';
+import { packageBlob } from '../export/localControl';
 import { EXPORT_TARGETS, exportTargetsFor, type GraphicUsage } from '../export/registry';
 import { isForeignGraphic } from '../model/foreignPackage';
 import { validateOgrafOfflineCompatibility } from '../export/targets/ograf';
@@ -133,7 +134,7 @@ export default function ExportSurface({
       const entries = graphicId ? graphicById(graphicId)?.entries : undefined;
       const notices = new Set<string>();
       const zip = await target.build(template, { sampleData, entries, graphicUsage, onNotice: (line) => notices.add(line) });
-      const blob = await zip.generateAsync({ type: 'blob' });
+      const blob = await packageBlob(zip);
       saveAs(blob, `${slug(template.name)}_${target.id}.zip`);
       // The funnel's last step, counted only once the file actually reached the disk - a
       // failed build below is not an export. The target id is the whole payload.

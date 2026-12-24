@@ -57,13 +57,13 @@ test('two members who each add a "Lower third" from the same base both keep it, 
     ['anna-copy', 'Lower third', 'Lower third', 20],
     ['ben-copy', 'Lower third 2', 'Lower third 2', 21],
   ]);
-  // Ours' binding moves with its graphic and never lands on theirs. Both sides changed the bindings,
-  // so theirs stands, as for any field both changed, and the loss is reported.
+  // Ours' binding moves with its graphic and never lands on theirs, so both graphics keep
+  // the connection each member made (#4219).
   const { doc: onlyOurs } = mergeTeamShow(base, ours, { ...theirs, bindings: undefined }, '2026-11-05T00:00:00.000Z');
   assert.deepEqual(onlyOurs.bindings, { 'Lower third 2': { f0: 'ben.name' } });
   const { doc: both, lost } = mergeTeamShow(base, ours, theirs, '2026-11-05T00:00:00.000Z');
-  assert.deepEqual(both.bindings, { 'Lower third': { f0: 'anna.name' } });
-  assert.ok(lost.includes('the field bindings'));
+  assert.deepEqual(both.bindings, { 'Lower third': { f0: 'anna.name' }, 'Lower third 2': { f0: 'ben.name' } });
+  assert.deepEqual(lost, []);
 });
 
 const dir = mkdtempSync(path.join(tmpdir(), 'same-name-graphics-'));
