@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- Four more recipes for the graphic skill: `scoreboard`, `poll`, `winner` and `question-qr`. A
+  scoreboard gets a button that takes a point back, and Final and Reopen. A poll can close the vote,
+  show the result and call the winner. A winner graphic holds the name back until you press the
+  button. A question with a QR code can shrink to a corner and show that questions are closed. Your
+  agent reads the one it needs by itself, so there is nothing to do.
+
 - `noacg coverage` ends its long test values on the sample's own last word. Before, a value could stop
   mid-sentence ("Got a question for the"), so a graphic that showed every word looked as if it had cut
   the text.
