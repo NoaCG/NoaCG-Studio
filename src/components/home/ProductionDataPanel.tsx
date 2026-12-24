@@ -489,7 +489,7 @@ function OverviewSource({ show, setShows, source, store, pool }: { show: Show; s
       <span className="hint" data-testid="data-source-users">
         {graphics.length > 0 ? `Followed by ${graphics.join(', ')}` : 'No graphic follows it'}
       </span>
-      <FileAskButton source={source} status={status} store={store} />
+      <FileAskButton production={show.id} source={source} status={status} store={store} />
       <button type="button" onClick={() => toggleSourcePause(show, setShows, store, source)} data-testid="data-source-pause">
         {source.paused ? 'Resume' : 'Pause'}
       </button>

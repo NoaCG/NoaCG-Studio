@@ -120,8 +120,8 @@ import { FEED_LEASE_MS, createFeedReader } from '../../control/feedSource';
 import { collectionReads, createJsonReader, jsonLeaseMs, projectJson } from '../../control/jsonSource';
 import { currentMatchPath, pickMarks, pickOf } from '../../control/bracketAdapter';
 import { readExternalRegistration } from '../../control/externalSource';
-import { createFileReader, fileHandleKey } from '../../control/fileSource';
-import { loadFileHandle } from '../../control/fileHandles';
+import { createFileReader } from '../../control/fileSource';
+import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
 import { applyClearedSlot, clipClock, followedClip, vmixCueItem, vmixWithoutCue } from '../../control/serverState';
@@ -2833,6 +2833,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // through this browser's handle for it, every 5 s like a tab (control/fileSource.ts).
   // Only what a reader is built from, so a rename or a Pause never restarts one.
   // A connector NoaCG reads itself (obs-scenes OS5a) has a reader too: its payload through the route.
+  // A disconnected source's file is forgotten by NoaCG Bridge too, now or when it next runs.
+  const sourcesSeen = useRef(new Set<string>());
+  const sourceIds = show ? show.sources?.map((s) => s.id).join(' ') ?? '' : null;
+  useEffect(() => {
+    if (sourceIds === null) return;
+    const now = new Set(sourceIds.split(' '));
+    void tidyBridgeFiles(id, now, new Set(sourcesSeen.current));
+    for (const source of now) sourcesSeen.current.add(source);
+  }, [id, sourceIds]);
   const readerPlan = JSON.stringify(
     (show?.sources ?? []).filter(hasReaderLine).map((s) => [s.id, { kind: s.kind, config: s.config }, s.kind !== 'external' && Boolean(s.inbox)] as ReaderPlan),
   );
@@ -2915,7 +2924,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           source.kind === 'feed'
             ? createFeedReader({ ...common, url: source.config.url })
             : source.kind === 'file'
-              ? createFileReader({ ...common, shape: source.config.shape, file: source.config, handle: () => loadFileHandle(fileHandleKey(sourceId, source.config)) })
+              ? createFileReader({ ...common, shape: source.config.shape, file: source.config, handle: () => loadFileHandle({ production: id, id: sourceId, config: source.config }) })
               : createSheetReader({
                 ...common,
                 link: { sheetId: source.config.sheetId, gid: source.config.gid, published: source.config.published },
