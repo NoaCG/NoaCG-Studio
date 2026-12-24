@@ -214,7 +214,30 @@ function stagedLines() {
 function fitStagedText() {
   var lines = stagedLines();
   for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
+  holdStageStrips(lines);
   holdStageHeight();
+}
+
+// A STRIP THAT IS ON AIR FOR A WHOLE MATCH NEVER CHANGES HEIGHT (\`data-stage-strip\` on its panel).
+// A line there may take extra rows only from the air the strip already has: while the strip stands
+// taller than it was drawn, the tallest such line gives a WHOLE row back, never half of one.
+function holdStageStrips(lines) {
+  var strips = document.querySelectorAll('[data-stage-strip][data-stage-room]');
+  for (var s = 0; s < strips.length; s++) {
+    var drawn = parseFloat(strips[s].getAttribute('data-stage-room'));
+    while (stageLayoutHeight(strips[s], window.getComputedStyle(strips[s])) > drawn + 0.5) {
+      var tallest = null;
+      for (var i = 0; i < lines.length; i++) {
+        var took = lines[i].noacgStageRows;
+        if (!took || !strips[s].contains(lines[i]) || took.rows * took.rowH <= took.room) continue;
+        if (!tallest || took.rows * took.rowH > tallest.noacgStageRows.rows * tallest.noacgStageRows.rowH) tallest = lines[i];
+      }
+      if (!tallest) break;
+      var left = tallest.noacgStageRows;
+      left.rows--;
+      tallest.style.height = Math.max(left.room, left.rows * left.rowH) + 'px';
+    }
+  }
 }
 
 // THE OUTER GUARANTEE. Fitting the lines is what SHOULD keep the panel its own size, and on a
@@ -341,6 +364,13 @@ function fitOneStagedLine(el) {
   el.style.fontSize = '';                       // back to the design size before measuring
   el.style.maxWidth = '';
   el.style.minHeight = '';
+  // …and back to the design's own wrapping. A line this function let wrap stays wrapping, so the next
+  // update (a goal, with the same names) would not see it run out of its width and would fit it by
+  // another rule: a long period name left sb05 97px tall after one update and 145px after two.
+  el.style.whiteSpace = '';
+  el.style.overflowWrap = '';
+  el.style.textAlign = '';
+  el.noacgStageRows = null;
   var cs = window.getComputedStyle(el);
   var design = parseFloat(cs.fontSize);
   if (!design) return;
@@ -541,18 +571,11 @@ function fitOneStagedLine(el) {
     var rowH = stageLineHeight(el, ownCs, ownSize);
     var rows = stageRowCount(el);
     if (rows > 1 && ownSize <= floor + 0.01 && rows * rowH > room + 0.5) {
-      // A strip that is on air for a whole match (\`data-stage-strip\` on its panel) never changes
-      // height, so there a line takes as many WHOLE rows as the strip has room for.
-      var strip = el.closest('[data-stage-strip]');
-      var stripH = strip ? strip.offsetHeight : 0;
       // At least the room it was drawn for: a later line can hand this one enough width to be a
       // single row again, and it must then sit exactly where a name that never wrapped sits.
       el.style.minHeight = room + 'px';
       el.style.height = '';
-      while (strip && strip.offsetHeight > stripH && rows > 0) {
-        rows--;
-        el.style.height = Math.max(room, rows * rowH) + 'px';
-      }
+      el.noacgStageRows = { rows: rows, rowH: rowH, room: room };
     }
   }
 

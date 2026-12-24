@@ -625,9 +625,13 @@ test('long club names never change a fixed strip’s height, and never leave the
       w.update(JSON.stringify(payload));
       await sleep(150);
       const after = box.getBoundingClientRect();
+      // The next update carries the same names (a goal does), and must draw the same board.
+      w.update(JSON.stringify(payload));
+      await sleep(150);
       out.push({
         id,
         cut,
+        moved: Math.round(box.getBoundingClientRect().height - after.height),
         grew: Math.round(after.height) - Math.round(before.height),
         inFrame: after.right <= 1920 && after.bottom <= 1080 && after.left >= -1 && after.top >= -1,
         fixed: FIXED_STRIPS.includes(id),
@@ -636,8 +640,9 @@ test('long club names never change a fixed strip’s height, and never leave the
     }
     return out;
   })()`);
-  const rows = report as Array<{ id: string; cut: string[]; grew: number; inFrame: boolean; fixed: boolean }>;
+  const rows = report as Array<{ id: string; cut: string[]; moved: number; grew: number; inFrame: boolean; fixed: boolean }>;
   expect(rows.filter((r) => r.cut.length).map((r) => `${r.id} ${r.cut.join(', ')}`)).toEqual([]);
+  expect(rows.filter((r) => r.moved !== 0).map((r) => `${r.id} moved ${r.moved}px`)).toEqual([]);
   expect(rows.filter((r) => !r.inFrame).map((r) => r.id)).toEqual([]);
   // The three fixed strips must not move at all; the growing cards may, but only a little.
   expect(rows.filter((r) => r.fixed && r.grew !== 0).map((r) => `${r.id} grew ${r.grew}px`)).toEqual([]);
