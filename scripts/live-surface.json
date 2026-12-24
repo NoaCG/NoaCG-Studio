@@ -204,6 +204,7 @@
     "production_source_snapshots": [
       "byte_size",
       "payload",
+      "recipes",
       "show_id",
       "source_id",
       "status",
