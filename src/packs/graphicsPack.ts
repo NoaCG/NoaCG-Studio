@@ -65,11 +65,11 @@ import {
 } from '../model/types';
 import { publishGate } from '../validation/publishGate';
 import { readCollectionRecipe, selectionCheck, selectionWriteError } from '../control/sourceMapping';
-import { nextGraphicCue, playsOut, readAuto, takesNext } from '../control/cueAuto';
 import type { CollectionRecipe, CueSelection, JsonObject, ProductionBindings } from '../model/productionData';
 import { clearLiveData, saveLiveData } from '../model/productionState';
 import { AFTER_MAX_S, AFTER_MIN_S, deliveredDuration, DURATION_RULE, outAfter } from '../model/cueLength';
 import { isGraphicCue } from '../model/controlCue';
+import { nextGraphicCue, playsOut, readAuto, takesNext } from '../model/cueEnd';
 import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
 import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
 import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
