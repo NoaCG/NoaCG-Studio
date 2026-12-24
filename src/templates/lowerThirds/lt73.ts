@@ -90,7 +90,7 @@ ${maskLine('lower-third', o, 1, 'lower-third-title', '          ')}
   display: flex;                   /* centres the name in a tall ticket */
   align-items: center;
   min-width: 0;                    /* a long name wraps inside the body */
-  padding: calc(20px * var(--scale)) calc(50px * var(--scale)) calc(20px * var(--scale)) calc(56px * var(--scale));
+  padding: calc(16px * var(--scale)) calc(50px * var(--scale)) calc(16px * var(--scale)) calc(56px * var(--scale));
   border-radius: calc(14px * var(--scale)) 0 0 calc(14px * var(--scale));  /* outer corners only */
   background: var(--panel-bg);     /* the ticket's colour */
   ${maskImageCss('radial-gradient(circle calc(20px * var(--scale)) at 0 50%, transparent 97%, #000)', 'the notch')}
@@ -112,7 +112,7 @@ ${maskLine('lower-third', o, 1, 'lower-third-title', '          ')}
 .lower-third-name {
   font-size: calc(88px * var(--scale) * var(--type-scale));  /* condensed type carries the size */
   font-weight: 800;                /* print weight */
-  line-height: 1.12;               /* room for accents on capitals */
+  line-height: 1.21;               /* room for accents on capitals */
   text-transform: uppercase;       /* printed in capitals whatever is typed */
   color: var(--text-color);
 }
@@ -124,7 +124,7 @@ ${maskLine('lower-third', o, 1, 'lower-third-title', '          ')}
   margin: calc(16px * var(--scale)) calc(44px * var(--scale)) calc(16px * var(--scale)) calc(34px * var(--scale));  /* clear of the perforation and the notch */
   font-size: calc(32px * var(--scale) * var(--type-scale));
   font-weight: 700;                /* small type on a colour needs weight */
-  line-height: 1.2;
+  line-height: 1.21;
   text-align: left;                /* reads like print from any anchor */
   color: var(--accent-ink);        /* the ticket's own colour, printed on the stub */
 }

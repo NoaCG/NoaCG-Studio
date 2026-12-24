@@ -150,11 +150,13 @@ ${maskLines([
   transform-origin: 0 0;          /* the turn moves the lower rows in, never out of the safe area */
 }
 
+.lower-third-words .lower-third-mask:first-child {
+  margin: calc(-14px * var(--scale)) 0;  /* takes the name's spare line height back out of the band */
+}
 .lower-third-name {
   font-size: calc(80px * var(--scale) * var(--type-scale));
   font-weight: 400;                /* this typeface has one weight, and it is heavy */
-  line-height: 1.5;                /* a tall face: the whole glyph box inside its mask */
-  margin: calc(-14px * var(--scale)) 0;  /* takes the spare line height back out of the band */
+  line-height: 1.51;               /* a tall face: the whole glyph box inside its mask */
   text-transform: uppercase;
   color: var(--text-color);
 }
@@ -163,7 +165,7 @@ ${maskLines([
   font-family: "Archivo", Arial, sans-serif;  /* a plain partner for the detail */
   font-size: calc(33px * var(--scale) * var(--type-scale));
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.26;
   color: var(--accent);
 }
 .lower-third-title:empty {

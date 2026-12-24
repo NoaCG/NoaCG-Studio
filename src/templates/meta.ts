@@ -525,11 +525,11 @@ export const VARIANT_META: Record<string, DeclaredTemplateMeta> = {
   lt72: { category: 'lower-third', subtype: 'name-tag', structures: ['name-role', 'multi-line'], positionalSemantics: ['topic', 'name', 'role', 'organization'] },
   // Six more shapes (issue #776). All six read name, then role; what sets each apart is the shape.
   lt73: { category: 'lower-third', subtype: 'speaker', structures: ['name-role'], positionalSemantics: ['name', 'role'] },
-  lt74: { category: 'lower-third', subtype: 'speaker', structures: ['name-role'], positionalSemantics: ['name', 'role', 'organization'] },
-  lt75: { category: 'lower-third', subtype: 'speaker', structures: ['name-role'], positionalSemantics: ['name', 'role', 'organization'] },
+  lt74: { category: 'lower-third', subtype: 'speaker', structures: ['name-role'], positionalSemantics: ['name', 'role'] },
+  lt75: { category: 'lower-third', subtype: 'speaker', structures: ['name-role'], positionalSemantics: ['name', 'role'] },
   lt76: { category: 'lower-third', subtype: 'speaker', structures: ['strip', 'name-role'], positionalSemantics: ['name', 'description'] },
   lt77: { category: 'lower-third', subtype: 'speaker', structures: ['name-role', 'multi-line'], positionalSemantics: ['name', 'role'] },
-  lt78: { category: 'lower-third', subtype: 'speaker', structures: ['name-role'], positionalSemantics: ['name', 'role', 'organization'] },
+  lt78: { category: 'lower-third', subtype: 'speaker', structures: ['name-role'], positionalSemantics: ['name', 'role'] },
   card80: { category: 'title', subtype: 'segment-title', structures: ['multi-line'], positionalSemantics: ['topic', 'headline', 'description', 'source'] },
   card81: { category: 'title', subtype: 'session-title', structures: ['multi-line'], positionalSemantics: ['topic', 'headline', 'description'] },
   // The index ("03") is an ORDINAL, and the semantic vocabulary has no ordinal: 'topic' is the

@@ -130,14 +130,14 @@ ${growCapCss(o)}
   flex-direction: column;
   justify-content: center;
   min-width: 0;                    /* a long name wraps inside the panel */
-  padding: calc(22px * var(--scale)) calc(58px * var(--scale)) calc(24px * var(--scale)) calc(44px * var(--scale));
+  padding: calc(19px * var(--scale)) calc(58px * var(--scale)) calc(20px * var(--scale)) calc(44px * var(--scale));
   background: var(--panel-bg);
 }
 
 .lower-third-name {
   font-size: calc(70px * var(--scale) * var(--type-scale));
   font-weight: 700;
-  line-height: 1.26;               /* the whole glyph box inside its mask */
+  line-height: 1.34;               /* the whole glyph box inside its mask */
   letter-spacing: -0.01em;
   color: var(--text-color);
 }
@@ -147,7 +147,7 @@ ${growCapCss(o)}
   font-family: "Manrope", Arial, sans-serif;  /* a plain partner under the serif */
   font-size: calc(32px * var(--scale) * var(--type-scale));
   font-weight: 600;
-  line-height: 1.34;
+  line-height: 1.37;
   color: var(--text-dim);
 }
 .lower-third-title:empty,
