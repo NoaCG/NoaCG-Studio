@@ -274,8 +274,12 @@ async function runStarts(kind, basePort) {
   };
   // Another program on the usual port.
   // Its answer never ends, as a camera stream's does not.
-  const taken = http.createServer((_, res) => { res.writeHead(200); const t = setInterval(() => res.write('.'), 200); res.on('close', () => clearInterval(t)); });
-  await new Promise((resolve) => taken.listen(basePort, '127.0.0.1', resolve));
+  // It holds both loopback addresses: PowerShell on Linux takes only the first that localhost names.
+  const endless = (_, res) => { res.writeHead(200); const t = setInterval(() => res.write('.'), 200); res.on('close', () => clearInterval(t)); };
+  const taken = [http.createServer(endless), http.createServer(endless)];
+  const listening = (server, host) => new Promise((resolve, reject) => server.once('error', reject).listen(basePort, host, resolve));
+  await listening(taken[0], '127.0.0.1');
+  await listening(taken[1], '::1').catch((e) => assert.match(e.code, /EAFNOSUPPORT|EADDRNOTAVAIL/)); // a machine without IPv6
   try {
     const show = pack();
     const first = start(show);
@@ -287,7 +291,7 @@ async function runStarts(kind, basePort) {
     await runsAlready(show, port);
 
     // The usual port is free again: the running relay is still found, one port further on.
-    await new Promise((resolve) => { taken.close(resolve); taken.closeAllConnections(); });
+    await Promise.all(taken.map((server) => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); })));
     await runsAlready(show, port);
 
     // Another package is not the same one, and its first start on the usual port says nothing more.
@@ -303,7 +307,7 @@ async function runStarts(kind, basePort) {
     await says(back, `http://localhost:${basePort}/clock/clock.html`);
     assert.match(back.said, new RegExp(`on port ${basePort}, not ${port}`));
   } finally {
-    taken.close();
+    taken.forEach((server) => server.close());
     procs.forEach((proc) => proc.kill());
     await new Promise((r) => setTimeout(r, 400));
     try {
