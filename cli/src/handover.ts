@@ -8,8 +8,8 @@
 //
 // Imports nothing.
 
-/** How a handed-over folder plays. Play through is not offered: it takes clips and audio, and a
- *  handover's cues are graphics. */
+/** How a handed-over folder plays. Play through is not offered: it takes clips and audio with their
+ *  files, and a handover's cues are graphics, device messages and clips nobody has chosen a file for. */
 export type HandoverMode = 'manual' | 'together';
 
 export interface HandoverFolder {
@@ -25,7 +25,8 @@ export interface Handover {
   pins?: HandoverPin[];
 }
 
-/** One cue of the production as built: the label it is stored under and its graphic's name. */
+/** One cue of the production as built: the label it is stored under and its graphic's name, or '' for a
+ *  row that cues none. */
 export interface HandoverRow {
   label: string;
   graphic: string;
@@ -65,7 +66,7 @@ export function readHandover(raw: { folders?: unknown; pins?: unknown }): Handov
       if (!cues.length) return `Folder ${quoted(name)} names no cues.`;
       if (f.mode !== undefined && f.mode !== 'manual' && f.mode !== 'together') {
         return f.mode === 'through'
-          ? `Folder ${quoted(name)}: Play through ("through") takes clips and audio, and these cues are graphics. Use "manual" (One by one) or "together" (All together).`
+          ? `Folder ${quoted(name)}: Play through ("through") is set in the studio, once its clips have their files. Use "manual" (One by one) or "together" (All together).`
           : `Folder ${quoted(name)}: \`mode\` is "manual" (One by one) or "together" (All together).`;
       }
       folders.push({ name, cues, ...(f.mode === 'together' ? { mode: 'together' as const } : {}) });
@@ -103,8 +104,8 @@ export function hasHandover(h: Handover | undefined): boolean {
  * by its trimmed label or, blank, its graphic's name (as the rundown is stored), then one row per
  * graphic the rundown never names, labelled with that graphic's name.
  */
-export function handoverRows(rundown: ReadonlyArray<{ graphic: string; label?: string }>, graphics: readonly string[]): HandoverRow[] {
-  const rows = rundown.map((c) => ({ label: (c.label ?? '').trim() || c.graphic, graphic: c.graphic }));
+export function handoverRows(rundown: ReadonlyArray<{ graphic?: string; label?: string }>, graphics: readonly string[]): HandoverRow[] {
+  const rows = rundown.map((c) => ({ label: (c.label ?? '').trim() || (c.graphic ?? ''), graphic: c.graphic ?? '' }));
   const covered = new Set(rundown.map((c) => c.graphic));
   for (const g of graphics) if (!covered.has(g)) rows.push({ label: g, graphic: g });
   return rows;
@@ -119,7 +120,7 @@ export function resolveHandover(rows: readonly HandoverRow[], h: Handover): Reso
     const hits = rows.flatMap((r, i) => (r.label === label ? [i] : []));
     if (hits.length === 1) return hits[0];
     if (!hits.length) return `${by} names the cue ${quoted(label)}, and no cue is labelled that.`;
-    const named = hits.map((i) => `row ${i + 1} (${rows[i].graphic})`);
+    const named = hits.map((i) => `row ${i + 1}${rows[i].graphic ? ` (${rows[i].graphic})` : ''}`);
     return `${by} names the cue ${quoted(label)}, which ${hits.length} cues share: ${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}. Give each its own label.`;
   };
   const folders: ResolvedHandover['folders'] = [];
@@ -158,7 +159,7 @@ export function resolveHandover(rows: readonly HandoverRow[], h: Handover): Reso
  *  one check every door runs (the CLI's copy included) before it writes anything. */
 export function handoverProblem(
   raw: { folders?: unknown; pins?: unknown },
-  rundown: ReadonlyArray<{ graphic: string; label?: string }> | undefined,
+  rundown: ReadonlyArray<{ graphic?: string; label?: string }> | undefined,
   graphics: readonly string[],
 ): string | null {
   const read = readHandover(raw);
