@@ -34,6 +34,7 @@ import {
   CANVAS_RECTS_TYPE,
   CANVAS_MARK,
 } from './canvasControlProtocol';
+import { COUNT_RECOVERY_JS } from '../model/countRecovery';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
 
@@ -292,6 +293,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   ${serializeHelper(settleGraphic, 'settle')}
   ${serializeHelper(reportGraphicBox, 'report')}
   ${serializeHelper(measureGraphic, 'measureBox')}
+  ${COUNT_RECOVERY_JS}
   function waitFonts(cb) {
     if (document.fonts && document.fonts.ready) {
       var done = false;
@@ -832,6 +834,8 @@ window.addEventListener('unhandledrejection', function (ev) {
           { timers: msg.timers !== false, awards: msg.awards }
         );
       } catch (e) {}
+      /* A countdown goes on from where it was, never from its full length (#4174). */
+      try { noacgCountBack(msg.count); } catch (e9) {}
     } else if (msg.cmd === 'state') {
       /* EVERY ASK IS ANSWERED, whatever any one question does. Each part has its own try/catch
          and the reply is sent outside all of them: a template whose noacgMachineState() throws
@@ -855,6 +859,9 @@ window.addEventListener('unhandledrejection', function (ev) {
           if (heldField) { held = {}; held[heldField] = window.noacgCreditsHeld; }
         }
       } catch (e8) {}
+      /* …the count of a countdown under way (PreviewStateMessage.count)… */
+      var count = null;
+      try { count = noacgCountNow(); } catch (e10) {}
       /* …and HOW FAR ITS ANIMATIONS HAVE RUN (PreviewStateMessage.motion): the summed playhead
          of everything on GSAP's global timeline, which every house template animates on, plus
          the document's own web animations, which an imported design may use instead. Two equal
@@ -872,7 +879,7 @@ window.addEventListener('unhandledrejection', function (ev) {
         for (var ci = 0; ci < css.length; ci++) motion += Math.round(Number(css[ci].currentTime) || 0);
       } catch (e4) {}
       try {
-        parent.postMessage({ type: ${JSON.stringify(PREVIEW_STATE_TYPE)}, state: s, overflow: over, waits: waits, held: held, motion: motion }, '*');
+        parent.postMessage({ type: ${JSON.stringify(PREVIEW_STATE_TYPE)}, state: s, overflow: over, waits: waits, held: held, count: count, motion: motion }, '*');
       } catch (e5) {}
     }
   }

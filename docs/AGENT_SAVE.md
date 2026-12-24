@@ -24,8 +24,10 @@ on air.
   carries `graphics:create` - it can put a graphic in the library - and, when its consent listed
   it, `productions:create`, which lets a set delivery make a new production of its graphics, and
   `productions:edit`, which lets it add them to an existing production as new cues, Off (§11), and
-  `graphics:update`, which lets it save a new version of a graphic in the library (§12).
-  Nothing else: not read the library, not change a cue already there, not publish a production,
+  `graphics:update`, which lets it save a new version of a graphic in the library (§12), and
+  `profile:read` and `productions:read` (§14), which only read. A key with `productions:read` may ask to
+  play a rehearsal, and a person has to allow it on the page (§15).
+  Nothing else: not list the library's graphics, not change a cue already there, not publish a production,
   not use AI, not delete.
   `playout:operate` is named now and is NEVER granted to an agent key (`NEVER_ON_AGENT_KEYS`).
 - **`permits(principal, key)`** asks two questions, both required: the credential carries the
@@ -450,9 +452,9 @@ personal production of the key's account, unpublished: no slug, nothing on air.
 **From a spreadsheet** (#764): with one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`; the CLI's
 `save` and `pack`, not the MCP tools) makes a cue per row. The deployment's bridge reads the file with
 the studio's own import (`sheetCues`, `src/control/sheetCues.ts`): the first row names the graphic's
-fields by label, a quiz board takes Question, Answer A, Answer B and Correct, and the first wrong row
-refuses the file before anything is sent. A field with no column keeps the graphic's default. A filled
-`Duration` cell is the cue's `duration` (below).
+fields by label, a quiz board takes Question, Answer A, Answer B and Correct (and any other field of the
+board by its label), and the first wrong row refuses the file before anything is sent. A field with no
+column keeps the graphic's default. A filled `Duration` cell is the cue's `duration` (below).
 `noacg pack ./guest --name Guests --rundown guests.csv --out guests.noacgpack.json` shows the cues without
 sending them.
 
@@ -694,3 +696,48 @@ does not make room, so no message says it does.
 
 **Rollback.** Revert the code: both routes answer 404, and the CLI saves what fits one request.
 Records with references stay readable, since the studio has always read them.
+
+## 14. Reading productions: `GET /api/me/productions`
+
+`noacg productions` (#4196) lets an agent see what the production page shows, instead of reading it off
+the screen. It writes nothing (`api/_lib/me/productions.ts`).
+
+- **Permission.** `productions:read`, its own line on the consent card. A key from before it is told to
+  run `noacg login` again. It is not `graphics:read`, which chat connectors already hold: a grant made
+  earlier does not start to answer what is on air.
+- **Whose.** The account's own productions and those of the teams it is in now, the same rows the page's
+  own policies answer (0063). Anything else is "not found".
+- **The list** (no `id`): name, id, team, whether it is published, when an output was last open, and the
+  names of the graphics on air. Newest first, 50 at most.
+- **One production** (`?id=` with an id, or a name two productions do not share): its graphics with
+  their fields, its rundown in order (cue id, label, graphic, texts, note, folder, the seconds after
+  which it goes out), and what is on air. A field filled from production data is named, because its text
+  in the cue is not the text that airs, and a cue with typed data says so instead of its plain texts. A
+  text over 2,000 characters and a file are named, not sent.
+- **On air** is what the server keeps for a published production: the last command each graphic got, the
+  cue it was taken from, and the texts the output last reported, with the time. The merge of the row and
+  its command head is the page's own (`control_live_cue_view`, `control_live_merged`, 0071). It covers
+  graphics. Two things only the open production page knows, and every answer says so: a production that
+  is not published, and clips and other server items played through NoaCG Bridge.
+- **Never in the answer.** The control link, output URL and data key: whoever holds the control link
+  can operate the show, so a read that answered it would be a way to play. The audience's join link
+  appears only as the text of a Join card, which exists to show it on screen. A device
+  cue's message, which can hold a password: only that the cue exists. Template code and files.
+
+## 15. Playing a rehearsal: `/api/me/operate`
+
+`noacg operate` lets an agent press the buttons of a production that is NOT published, on the page the
+person has open. The rules and why: `docs/work-specs/agent-operation/spec.md`. Where each is kept:
+
+- **A person allows it, on the page.** The route can ask, press and stop, never allow. Allow is a
+  database call that needs the person's own session (`agent_pass_allow`, migration 0182). No permission
+  on a key grants it: asking needs `productions:read`, and `playout:operate` stays off every agent key.
+- **The database decides each press.** `agent_pass_beat` hands a press to the page once, after checking
+  the pass, the key, the people and that the production is not published, in one transaction. So none is
+  handed over after Stop, and none on a published production.
+- **The page plays it** through the graphic verbs only (`src/control/agentOperate.ts`). Clips, devices,
+  NoaCG Bridge and other systems are refused.
+- **The record** (Setup, Agents…) keeps the time, the press and its outcome for 30 days, without texts.
+
+**Rollback.** Revert the code: the route answers 404 and the page asks nothing. The two tables and their
+functions are used by nothing else and can stay.

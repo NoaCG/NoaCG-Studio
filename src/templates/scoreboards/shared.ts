@@ -26,6 +26,7 @@
 // The runtime adds a score-pop: while the graphic is on air, a score value (f1/f3) that
 // actually changes scales up briefly and springs back — the classic broadcast score bump.
 
+import { PLAIN_MASK_CSS, REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -57,6 +58,8 @@ import { stageExtraJs } from '../shared/stageFit';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
 
 export interface SbDesign {
+  /** The neutral scaffold: its motion is somebody else's to write, so its masks stay plain (shared/revealMask.ts). */
+  plainMask?: boolean;
   /** Inner HTML of .scoreboard — must contain .scoreboard-box with the four .scoreboard-mask > span#fN lines. */
   html: string;
   /** Variant CSS (panel, team names, scores, divider). Colors via :root vars only. */
@@ -332,7 +335,7 @@ ${
   will-change: transform, opacity; /* hint the browser: this element animates */
 }
 .scoreboard-mask {
-  overflow: hidden;                /* lines animate in from behind this mask */
+${design.plainMask ? PLAIN_MASK_CSS : REVEAL_MASK_CSS}
 }
 .scoreboard-mask > span {
   display: inline-block;           /* so the line can move (and pop) inside its mask */

@@ -16,6 +16,7 @@
 // A split-screen design carries TWO windows and TWO plates under the same classes, so one
 // preset drives one camera or four without knowing how many there are.
 
+import { MASK_PARK } from '../shared/revealMask';
 import type { AnimPresetId } from '../../model/wizard';
 import type { AnimPreset, PresetConfig } from '../lowerThirds/animPresets';
 
@@ -58,7 +59,7 @@ function buildInTimeline() {
     '-=0.25'                                         // the plate joins while the edge settles
   );
   tl.fromTo([${lineList(cfg.lineCount)}],
-    { yPercent: 110 },                               // start hidden below the mask edge
+    { yPercent: ${MASK_PARK} },                               // start hidden below the mask edge
     { yPercent: 0, duration: 0.42 / animSpeed, stagger: 0.07 / animSpeed },
     '-=0.24'
   );
@@ -130,7 +131,7 @@ function buildInTimeline() {
     { y: 0, opacity: 1, duration: 0.55 / animSpeed }
   );
   tl.fromTo([${lineList(cfg.lineCount)}],
-    { yPercent: 110 },                               // start hidden below the mask edge
+    { yPercent: ${MASK_PARK} },                               // start hidden below the mask edge
     { yPercent: 0, duration: 0.45 / animSpeed, stagger: 0.08 / animSpeed },
     '-=0.3'
   );

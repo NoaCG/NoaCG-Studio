@@ -183,6 +183,71 @@ test('--screenshots writes a frame per press, tells a refused press from one tha
   }
 });
 
+test('--panel shows the control panel after the presses, with what is greyed and what the count is (#769)', { skip }, async () => {
+  const out = path.join(dir, 'panel.png');
+  const shoot = async (...flags) => {
+    const r = await run(['screenshot', fixture, '--panel', ...flags, '--out', out, '--json']);
+    assert.equal(r.code, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const before = await shoot('--state', 'off');
+  assert.deepEqual(before.events, []);
+  assert.ok(before.greyed.includes('Reveal'), 'Reveal needs the graphic on air');
+  const after = await shoot('--data', 'f2=5', '--event', 'addPoint', '--event', 'addPoint', '--event', 'hideTimer');
+  assert.deepEqual(after.events, ['take', 'addPoint', 'addPoint', 'hideTimer']);
+  assert.ok(!after.greyed.includes('Reveal'), 'and on air it can be pressed');
+  assert.equal(after.numbers.f2, '7', 'the panel counts from the value typed in it');
+  assert.match(after.notes.join(), /hideTimer was greyed out/, 'a press an operator could not make is said');
+  assert.ok(decodePng(await fs.readFile(out)).height > 400, 'the whole panel');
+  const refused = await shoot('--event', 'addPoint', '--event', 'f2=many');
+  assert.equal(refused.numbers.f2, '1', 'a value the box cannot hold does not empty the field');
+  assert.match(refused.notes.join(), /cannot hold "many"/);
+  assert.equal((await run(['screenshot', '--panel', fixture, '--state', 'off', '--out', out])).code, 0, '--panel takes no value');
+});
+
+test('--panel names a tick it does not understand and a press the panel ignores, and takes a list with Windows line endings (#769)', { skip }, async () => {
+  const pkg = path.join(dir, 'panel-boxes');
+  await fs.cp(fixture, pkg, { recursive: true });
+  const html = path.join(pkg, 'timer_fixture.html');
+  const more = ', { "field": "f3", "ftype": "checkbox", "title": "Live", "value": "1" }, { "field": "f4", "ftype": "textarea", "title": "Names", "value": "Ann" }\n    ]\n};';
+  await fs.writeFile(html, (await fs.readFile(html, 'utf8')).replace(/\s*\]\s*\};/, more));
+  // A graphic that says Add point is the choice on air.
+  await fs.appendFile(path.join(pkg, 'js', 'template.js'), "\n(function () { var own = window.noacgMachineState; window.noacgMachineState = function () { var s = own(); s.showing = ['addPoint']; return s; }; })();\n");
+  const r = await run(['screenshot', pkg, '--panel', '--data', 'f3=yes', '--data', 'f4=Ann\r\nBen', '--event', 'wait:1600ms', '--event', 'addPoint', '--out', path.join(dir, 'boxes.png'), '--json']);
+  assert.equal(r.code, 0, r.stderr);
+  const { notes, numbers } = JSON.parse(r.stdout);
+  assert.match(notes.join('\n'), /f3 cannot hold "yes"/);
+  assert.doesNotMatch(notes.join('\n'), /f4/);
+  assert.match(notes.join('\n'), /addPoint was on air already/);
+  assert.equal(numbers.f2, '0', 'the ignored press counted nothing');
+});
+
+test('own values keep the long text in the other fields of a stress frame, and a picture outside the package is named (#769)', async () => {
+  const { missingPictures, stillData } = await import('../dist/screenshot.js');
+  const bridge = { stateData: async () => ({ f0: 'long long', f1: '188' }) };
+  assert.deepEqual(await stillData(bridge, {}, 'stress', { f1: '3' }), { f0: 'long long', f1: '3' });
+  assert.deepEqual(await stillData(bridge, {}, 'onair', { f1: '3' }), { f1: '3' });
+  assert.equal(await stillData(bridge, {}, 'stress', null), 'stress');
+  const template = { assets: [{ path: 'images/a.jpg', data: '' }], fields: ['f0', 'f1', 'f2', 'f3'].map((field) => ({ field, ftype: 'filelist' })) };
+  const said = missingPictures(template, { f0: 'file:///tmp/a.jpg', f1: './images/a.jpg', f2: 'https://example.com/a.jpg', f3: '' }, ['take', 'f3=/tmp/b.jpg', 'f1=images/a.jpg']);
+  assert.deepEqual(said.map((line) => line.slice(0, 3)), ['f0:', 'f2:', 'f3:'], 'in the values and in the ops');
+  assert.match(said[1], /nothing from the web/, 'the render is closed to the web');
+});
+
+test('validate fails on a definition it cannot read, and leaves the file as it was (#769)', { skip }, async () => {
+  const pkg = path.join(dir, 'broken-definition');
+  await fs.cp(fixture, pkg, { recursive: true });
+  const file = path.join(pkg, 'timer_fixture.html');
+  // A missing comma, and an SPX step count that would have been rewritten.
+  const broken = (await fs.readFile(file, 'utf8')).replace(/"ftype": "textfield",/, '"ftype": "textfield"').replace(/"steps": "\d+"/, '"steps": "7"');
+  await fs.writeFile(file, broken);
+  const r = await run(['validate', pkg, '--no-bench']);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /ERROR definition/);
+  assert.match(r.stdout, /Nothing was written/);
+  assert.equal(await fs.readFile(file, 'utf8'), broken);
+});
+
 test('backgrounds: transparent, a colour, an image, the checker and the video plate', { skip }, async () => {
   const corner = (png) => decodePng(png).at(1900, 20);
   assert.equal(corner((await shot('bg-none', '--event', 'reveal')).png)[3], 0, 'transparent stays alpha 0');
@@ -471,6 +536,42 @@ test('the same motion gives the same pictures on every run, on a busy machine to
   const [first, ...others] = await Promise.all(Array.from({ length: 6 }, run));
   assert.equal(new Set(first).size, 4, 'the bar moved between the moments');
   for (const other of others) assert.deepEqual(other, first);
+});
+
+test('a CSS fade that a press starts a frame later runs in the frames, and has ended in the settled one', async (t) => {
+  const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
+  const { shootSequence } = await import('../dist/screenshot.js');
+  try {
+    await launchBrowser();
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return t.skip('no browser to shoot with');
+  }
+  t.after(closeBrowser);
+  const page = (wait, then) => `<!doctype html><style>body { margin:0 } i { display:block; width:0; height:100px; background:#f00; transition:width 2s linear } .on i { width:400px }</style><i></i>
+    <script>function noacgDispatch() { const go = () => { document.body.classList.add('on'); ${then} }; ${wait} ? setTimeout(go, ${wait}) : requestAnimationFrame(go); }</script>`;
+  // How far the bar has come at each moment after the press, in pixels.
+  const widths = async (offsets, more = {}, wait = 0, then = '') => {
+    const shot = await shootSequence('https://example.test', page(wait, then), undefined, {
+      width: 400, height: 100, data: {}, ops: [{ kind: 'event', event: 'go' }], buttons: [], offsets, compact: false, background: '#000000', ...more,
+    });
+    return shot.strip.map((f) => {
+      const png = decodePng(Buffer.from(f.image));
+      let x = 0;
+      while (x < png.width && png.at(x, 50)[0] > 128) x += 1;
+      return x;
+    });
+  };
+  const [half, end] = await widths([1020, 2500]);
+  assert.ok(half > 190 && half < 210, `half way after a second: ${half}`);
+  assert.equal(end, 400);
+  assert.deepEqual(await widths([1500], { settleAt: 1500 }), [400], 'the settled frame waits for the fade');
+  // Started by a timer 600 ms after the press.
+  const [late] = await widths([1620], {}, 600);
+  assert.ok(late > 180 && late < 220, `half way a second after it started: ${late}`);
+  // The graphic resumes its own animation half way.
+  const [resumed] = await widths([520], {}, 0, "document.getAnimations()[0].currentTime = 1000");
+  assert.ok(resumed > 290 && resumed < 310, `half a second on from half way: ${resumed}`);
 });
 
 test('the picture check sees a real picture over the text, and leaves a well placed one alone (#4054)', async (t) => {

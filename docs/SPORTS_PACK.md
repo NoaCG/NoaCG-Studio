@@ -246,6 +246,13 @@ start" over a running clock. The clock's runtime (`shared/matchClock.ts`) now mo
 state that is true: running, or stopped when it is held away from its start. The interval and
 full-time looks go with the states that put them there.
 
+**A countdown that has run out is a stopped clock (#4175).** The clock's state goes to stopped at 0:00,
+and a time typed then is the next period's and waits for Start clock. A time typed before 0:00 still
+corrects a running clock.
+
+**Resume play leads out of Full time too (#4177)**, back to live and in play, for extra time or a Full
+time pressed by mistake. It moves no clock. The status card's Back to live does the same (#4232).
+
 ### Everything a sport differs about is DATA
 
 There is no football scorebug and no tennis scorebug. There is one scorebug, and the sport is
@@ -310,7 +317,7 @@ five types; this file covers what is specific to a live sports graphic.
 | the operator can correct the clock on air | a typed value re-seeds the tick, and counting continues FROM it |
 | a counting-down period stops itself at zero | and restarting a spent clock is a no-op, not negative time |
 | state groups move independently | a score change moves no pointer; three events in one tick land in three groups; the result group refuses a repeat |
-| the status card walks live → interval → full time | and refuses to walk back |
+| the status card walks live → interval → full time | and Back to live leads out of both |
 | the event card holds and clears | `hold` takes it out of the auto-clear timer's reach; `next` clears it |
 | rapid score updates | 40 updates in one tick all land, the last wins, and no score is left frozen mid-pop |
 | long club names | the three fixed strips do not change height AT ALL under a 36-character name; nothing leaves the frame |

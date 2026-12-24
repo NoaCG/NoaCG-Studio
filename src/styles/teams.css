@@ -309,3 +309,15 @@
   font-size: 13px;
 }
 .pd-team-note .spacer { flex: 1; }
+
+/* An agent asks, or works (home/AgentBar.tsx): the same line under the header. Its buttons keep their
+   place and width whatever the words before them say, so Stop never moves from under a hand. */
+.pd-agent > span { min-width: 0; }
+.pd-agent > strong, .pd-agent > button { flex: none; white-space: nowrap; }
+.pd-agent--on > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-agent .pd-agent-stop { font-weight: 700; }
+.pd-agent-record { width: min(560px, 94vw); max-width: 560px; height: auto; max-height: 80vh; }
+.pd-agent-record .prod-export-body { overflow: auto; }
+.pd-agent-presses { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pd-agent-presses li { display: flex; gap: 12px; }
+.pd-agent-presses time { flex: none; color: var(--text-dim); font-variant-numeric: tabular-nums; }

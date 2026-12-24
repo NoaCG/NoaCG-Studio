@@ -52,6 +52,8 @@ export type DeferredEdits = {
   text: (key: string, stored: string) => string;
   /** Whether a box holds an edit nothing has been told about yet. */
   dirty: (key: string) => boolean;
+  /** Whether any box does, now: for a reader outside a render. */
+  pending: () => boolean;
   /** A keystroke. Schedules the commit rather than making it. */
   type: (key: string, text: string) => void;
   /** Land whatever is in the box now - blur, Enter, or anywhere the edit is plainly over. */
@@ -106,6 +108,7 @@ export function useDeferredEdits(
     commitRef.current(pending.key, pending.text, closing);
   }, []);
   const flushCurrent = useCallback(() => flush(), [flush]);
+  const pending = useCallback(() => editRef.current !== null, []);
 
   const type = useCallback(
     (key: string, text: string) => {
@@ -157,6 +160,7 @@ export function useDeferredEdits(
   return {
     text: (key, stored) => (edit && edit.key === key ? edit.text : stored),
     dirty: (key) => !!edit && edit.key === key,
+    pending,
     type,
     flush: flushCurrent,
   };

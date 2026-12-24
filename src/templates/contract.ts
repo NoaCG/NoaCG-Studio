@@ -216,6 +216,8 @@ export interface ResolvedOptions {
   typeScale: number;
   zone: Zone9;
   nudge: { x: number; y: number };
+  /** How far a bottom zone sits above the frame's edge, as a fraction of its height. */
+  bottomInset: number;
   animation: AnimationChoice;
   importedImages: AssetFile[];
   logoAssetPath: string | null;
@@ -475,6 +477,8 @@ export interface TemplateVariant {
   defaultPalette: Palette;
   defaultFontId: string;
   defaultZone: Zone9;
+  /** Where the design's bottom zones rest, when its family's place does not fit. */
+  bottomInset?: number;
   /** Build the complete template. Every option is optional — defaults come from the variant. */
   create(options?: WizardOptions): SpxTemplate;
 }
@@ -551,6 +555,25 @@ export function resolveStyleChoices(
   return resolved;
 }
 
+/** Where a bottom zone rests, except in the families below. */
+export const BOTTOM_INSET = 0.11;
+
+/**
+ * A family that has tickers stacks: a name over a ticker is the usual news layout, so its tickers
+ * rest on the 5% safe inset and its lower thirds start above a one-line strip at its normal
+ * size. A double-decker (tk20, tk22) is not promised the room, and PREVIEW warns of an overlap.
+ */
+const STACKING_FAMILIES: StyleTag[] = ['noacg', 'glass', 'sport', 'minimal', 'editorial'];
+const STACKED_BOTTOM_INSET: Partial<Record<TemplateVariant['category'], number>> = {
+  ticker: 0.05,
+  'lower-third': 0.165,
+};
+
+function bottomInsetOf(variant: TemplateVariant): number {
+  const stacked = STACKING_FAMILIES.includes(variant.styleTag) ? STACKED_BOTTOM_INSET[variant.category] : undefined;
+  return variant.bottomInset ?? stacked ?? BOTTOM_INSET;
+}
+
 export function resolveOptions(variant: TemplateVariant, options: WizardOptions = {}): ResolvedOptions {
   // An EXPLICIT lines array is honoured as given — including an empty one (an imported
   // design creates bare: its fields are added in the editor's Data tab). Only an absent
@@ -569,6 +592,7 @@ export function resolveOptions(variant: TemplateVariant, options: WizardOptions 
     typeScale: options.typeScale ?? 1,
     zone: options.zone ?? variant.defaultZone,
     nudge: options.nudge ?? { x: 0, y: 0 },
+    bottomInset: bottomInsetOf(variant),
     animation: {
       presetId: options.animation?.presetId ?? variant.animationPresets[0],
       speed: options.animation?.speed ?? 1,

@@ -20,6 +20,7 @@
 //     [hidden #fN sources SPX writes the countdown into]
 //   </div>
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -418,7 +419,7 @@ ${
   will-change: transform, opacity; /* hint the browser: this element animates */
 }
 .starting-soon-mask {
-  overflow: hidden;                /* lines animate in from behind this mask */
+${REVEAL_MASK_CSS}
 }
 .starting-soon-mask > span {
   display: inline-block;           /* so the line can move inside its mask */

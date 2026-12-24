@@ -15,6 +15,7 @@
 // The runtime calls rebuildInfographic() ONLY if the design defined one — the scaffold
 // itself never assumes which of the two shapes it is hosting.
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -147,6 +148,7 @@ var activeTl = null;
 function play() {
   if (activeTl) activeTl.kill();   // stop everything the previous timeline started
   if (typeof rebuildInfographic === 'function') rebuildInfographic();
+  if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them
   activeTl = buildInTimeline();
 }
 
@@ -250,7 +252,7 @@ ${
   will-change: transform, opacity; /* hint the browser: this element animates */
 }
 .infographic-mask {
-  overflow: hidden;                /* lines animate in from behind this mask */
+${REVEAL_MASK_CSS}
 }
 .infographic-mask > span {
   display: inline-block;           /* so the line can move inside its mask */

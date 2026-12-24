@@ -20,7 +20,8 @@
 // ES2020 (tsconfig `lib`).
 
 import type { PlayoutItem, ShowCue, ShowFolder } from './shows';
-import { isControlCue, isGraphicCue, isServerCue, readControl } from './controlCue.ts';
+import { isControlCue, isGraphicCue, isServerCue, readWanted } from './controlCue.ts';
+import { shownControl } from './heldCue.ts';
 
 /** What these rules need of a cue: its id and the folder it names. */
 export type FolderMember = Pick<ShowCue, 'id' | 'folderId'>;
@@ -216,7 +217,8 @@ export function throughMisfit(
   cue: Pick<ShowCue, 'source' | 'sourceId' | 'control'>,
   items: readonly Pick<PlayoutItem, 'id' | 'kind' | 'mediaKind'>[],
 ): string | null {
-  if (isControlCue(cue)) return { osc: 'an OSC cue', http: 'an HTTP cue', midi: 'a MIDI cue' }[readControl(cue.control)?.kind ?? 'osc'];
+  if (readWanted(cue.control)) return 'a clip without its file';
+  if (isControlCue(cue)) return { osc: 'an OSC cue', http: 'an HTTP cue', midi: 'a MIDI cue', companion: 'a Companion cue' }[shownControl(cue.control)?.kind ?? 'osc'];
   if (isGraphicCue(cue)) return 'a graphic';
   const item = items.find((i) => i.id === cue.sourceId);
   if (!item) return 'a server file this production no longer lists';

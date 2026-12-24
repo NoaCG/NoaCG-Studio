@@ -39,7 +39,7 @@ export const sb07: TemplateVariant = defineScoreboardVariant(
   () => ({
     // Structure: one pill — [dot Sweden 24] [ : ] [26 Denmark dot] [hairline] [2H / 8:12].
     html: `    <!-- Glass Scorebug: one frosted pill — two teams around a centred score pair, then the clock. -->
-    <div class="scoreboard-box">
+    <div class="scoreboard-box" data-stage-strip>
       <!-- The accent bar — a soft glass edge that doubles as the flag marker. -->
       <div class="scoreboard-accent"></div>
       <!-- Team A: colour dot, name, score. -->

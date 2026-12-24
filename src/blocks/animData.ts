@@ -231,6 +231,11 @@ export interface MachineControl {
    *  applies it only if it accepts the event, and the command log holds the absolute value
    *  for recovery. A key may not also appear in `payload`. */
   adjust?: Record<string, number>;
+  /** The lowest figure a lowering press leaves in an `adjust` field (fN): 0 on a -1 keeps a score
+   *  from going below 0. The − beside the field's number stops there too. Typing, `set` and feeds
+   *  are free, and a figure already below it is held. Golf
+   *  scores and quiz penalties go below 0, so leave it out there. Every key must be in `adjust`. ADDITIVE OPTIONAL. */
+  min?: Record<string, number>;
   /**
    * Field ids (fN) whose value the press SETS OUTRIGHT, to the figure declared here — a score
    * board's "New game" putting every score back to 0.
@@ -656,6 +661,13 @@ function isMachineShape(raw: unknown, stepCount: number): raw is AnimMachine {
           if (Array.isArray(c.payload) && c.payload.includes(key)) return false;
         }
       }
+      if (c.min !== undefined) {
+        if (!c.min || typeof c.min !== 'object' || Array.isArray(c.min)) return false;
+        for (const [key, least] of Object.entries(c.min as Record<string, unknown>)) {
+          if (typeof least !== 'number' || !Number.isFinite(least)) return false;
+          if (!c.adjust || !Object.prototype.hasOwnProperty.call(c.adjust, key)) return false;
+        }
+      }
       if (c.set !== undefined) {
         if (!c.set || typeof c.set !== 'object' || Array.isArray(c.set)) return false;
         for (const [key, value] of Object.entries(c.set as Record<string, unknown>)) {
@@ -896,11 +908,12 @@ export function serializeAnimData(data: AnimData): string {
         if (c.order !== undefined) parts.push(`"order": ${round(c.order)}`);
         if (c.section !== undefined) parts.push(`"section": ${JSON.stringify(c.section)}`);
         if (c.payload !== undefined) parts.push(`"payload": [${c.payload.map((k) => JSON.stringify(k)).join(', ')}]`);
-        if (c.adjust !== undefined) {
+        for (const member of ['adjust', 'min'] as const) {
           // Sorted keys: the map's order is content, so the fixed-point proof holds here too.
-          const adjust = c.adjust;
-          const entries = Object.keys(adjust).sort().map((k) => `${JSON.stringify(k)}: ${round(adjust[k])}`);
-          parts.push(`"adjust": { ${entries.join(', ')} }`);
+          const map = c[member];
+          if (map === undefined) continue;
+          const entries = Object.keys(map).sort().map((k) => `${JSON.stringify(k)}: ${round(map[k])}`);
+          parts.push(`"${member}": { ${entries.join(', ')} }`);
         }
         if (c.set !== undefined) {
           // Sorted keys, for the fixed-point proof, exactly as `adjust` above.

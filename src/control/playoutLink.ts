@@ -63,6 +63,10 @@ import {
   type CasparSlot,
   type CasparTarget,
   type ListItem,
+  type CompanionLookWire,
+  type CompanionPageWire,
+  type CompanionPlaceWire,
+  type CompanionPressWire,
   type MidiRequestWire,
   type OscRequestWire,
   type HttpRequestWire,
@@ -70,6 +74,7 @@ import {
   type PlayoutRenderer,
   type RememberedServer,
   type ServerChannel,
+  type DataFileStamp,
   type SlotState,
   type StudioSetup,
   type StateReply,
@@ -530,7 +535,10 @@ interface BridgeReply {
   cancelled?: true;
   /** `/midi/ports`: the MIDI outputs of the Bridge's computer. */
   ports?: string[];
-  /** `/osc`: where the datagram went (and its size); `/midi`: which output took the message; `/http`: where the request went and the
+  /** `/companion/look` and `/companion/page`. */
+  look?: CompanionLookWire;
+  companionPage?: CompanionPageWire;
+  /** `/companion/press`: where the press went; `/osc`: where the datagram went (and its size); `/midi`: which output took the message; `/http`: where the request went and the
    *  device's status. `repeat`: this answer repeats an earlier send. */
   sent?: { to: string; bytes?: number; status?: number };
   repeat?: true;
@@ -550,6 +558,9 @@ interface BridgeReply {
   problem?: { code: string; detail: string };
   copied?: string;
   listed?: boolean;
+  /** `/data-file/choose` and `/read`: the chosen file, and its bytes in base64 when they changed. */
+  file?: DataFileStamp;
+  bytes?: string;
 }
 
 // A field added to a Bridge route must be classified here. Unknown additions stay compatible.
@@ -560,9 +571,10 @@ const bridgePayloadFields = {
   png: true, ports: true, raw: true, renderers: true, repeat: true, sent: true, servers: true, session: true, slots: true, status: true,
   token: true, version: true, vmix: true, warning: true,
   check: true, id: true, state: true, progress: true, fileKey: true, measure: true, waveform: true, problem: true,
-  copied: true, listed: true,
+  copied: true, listed: true, file: true, bytes: true,
   obs: true, scene: true, onProgram: true, onPreview: true,
   manifest: true, places: true, step: true, ended: true,
+  look: true, companionPage: true,
 } satisfies Record<BridgePayloadField, true>;
 const knownPayloadFields = Object.keys(bridgePayloadFields) as BridgePayloadField[];
 
@@ -613,8 +625,12 @@ async function callBridge(
   timeoutMs: number | undefined,
   token?: string,
   replyMode?: 'vmix' | 'obs',
+  leave?: AbortSignal,
 ): Promise<Call> {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  leave?.addEventListener('abort', cancel, { once: true });
+  if (leave?.aborted) cancel();
   const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
   try {
     // A POST carries a JSON content type (and usually an Authorization header), and either
@@ -663,6 +679,7 @@ async function callBridge(
     return { networkError: e instanceof Error ? e.message : String(e) };
   } finally {
     clearTimeout(timer);
+    leave?.removeEventListener('abort', cancel);
   }
 }
 
@@ -987,6 +1004,42 @@ async function askBridge(
   return 'body' in asked ? { body: asked.body, features } : asked;
 }
 
+/** A data-file route's answer, or why the Bridge gave none, in a source line's own two parts. */
+export type DataFileAnswer = { body: Pick<BridgeReply, 'file' | 'bytes' | 'cancelled' | 'problem'> } | { refused: { error: string; fix: string } };
+
+/** Longer than the Bridge's own four seconds for a disk that does not answer. */
+const DATA_FILE_TIMEOUT_MS = 6000;
+
+/** Whether this browser's Bridge can open a file window and read what is chosen there. Asked only
+ *  of a paired one, so nobody else meets the browser's local network prompt. */
+export async function bridgeReadsFiles(): Promise<boolean> {
+  const settings = loadPlayoutSettings();
+  return bridgePaired(settings) && (await probeBridge(settings.agentUrl)).features.includes('data-file');
+}
+
+/** One of the Bridge's data-file routes (docs/BRIDGE.md, "A production's data file"). The file
+ *  window stays open for as long as the person takes; `leave` closes it. */
+export async function askDataFile(
+  route: 'choose' | 'read' | 'forget', ref: { production: string; source: string }, extra: Record<string, unknown> = {}, leave?: AbortSignal,
+): Promise<DataFileAnswer> {
+  const settings = loadPlayoutSettings();
+  if (!bridgePaired(settings)) return { refused: { error: 'NoaCG Bridge is not connected in this browser', fix: 'Connect it in Playout settings to go on reading the file.' } };
+  const call = await callBridge(settings.agentUrl, `/data-file/${route}`, { ...ref, ...extra }, route === 'choose' ? undefined : DATA_FILE_TIMEOUT_MS, settings.agentToken, undefined, leave);
+  if (!('http' in call)) {
+    // A Bridge that refuses this site looks to the page like none at all: its presence tells them apart.
+    const { unreachable } = await probeBridge(settings.agentUrl);
+    if (unreachable?.state === 'permission') return { refused: { error: 'the browser does not let NoaCG reach NoaCG Bridge', fix: unreachable.detail } };
+    if (unreachable) return { refused: { error: 'NoaCG Bridge is not running', fix: 'Start NoaCG Bridge to go on reading it.' } };
+    if ('timedOut' in call) return { refused: { error: 'NoaCG Bridge did not answer in time', fix: 'Reading carries on by itself.' } };
+    return { refused: { error: 'NoaCG Bridge does not allow this site', fix: `Restart NoaCG Bridge with --origin ${window.location.origin}.` } };
+  }
+  const { http, body } = call;
+  if (body.ok) return { body };
+  if (http === 401) return { refused: { error: 'NoaCG Bridge does not know this browser', fix: 'Pair it again from the link in the Bridge’s window.' } };
+  if (http === 400 || http === 404) return { refused: { error: 'this NoaCG Bridge cannot read files', fix: 'Download the current NoaCG Bridge.' } };
+  return { refused: { error: 'NoaCG Bridge refused to read the file', fix: body.error?.detail ?? 'Start NoaCG Bridge again.' } };
+}
+
 /** What a paired Bridge remembers (null when this browser is not paired): its servers (null from a
  *  Bridge older than 0.7.0, which keeps none) and whether it keeps setups, or why it did not say. */
 async function bridgeMemory(
@@ -1244,13 +1297,15 @@ export type OscSendResult =
 
 /** Why a Bridge without this kind of cue cannot send it. MIDI is also missing where a current
  *  Bridge has no MIDI driver for its system, so it does not say "too old". */
-const cannotSend = (kind: 'osc' | 'http' | 'midi') =>
-  `This NoaCG Bridge ${kind === 'midi' ? 'cannot send MIDI' : `is too old to send ${kind.toUpperCase()}`} cues. Download the current NoaCG Bridge.`;
+type CueSendKind = 'osc' | 'http' | 'midi' | 'companion';
+const sendName = (kind: CueSendKind) => (kind === 'companion' ? 'Companion' : kind.toUpperCase());
+const cannotSend = (kind: CueSendKind) =>
+  `This NoaCG Bridge ${kind === 'midi' ? 'cannot send MIDI' : `is too old to send ${sendName(kind)}`} cues. Download the current NoaCG Bridge.`;
 
 /** Whether the paired Bridge can send a control cue of this kind now, for its editor's status line. An unpaired
  *  browser asks nothing of any local address (docs/work-specs/osc-control-cues/spec.md D5). */
-export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: 'osc' | 'http' | 'midi' = 'osc'): Promise<{ ready: boolean; detail: string }> {
-  if (!bridgePaired(settings)) return { ready: false, detail: `Connect NoaCG Bridge in Playout settings to send ${kind.toUpperCase()} cues.` };
+export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: CueSendKind = 'osc'): Promise<{ ready: boolean; detail: string }> {
+  if (!bridgePaired(settings)) return { ready: false, detail: `Connect NoaCG Bridge in Playout settings to send ${sendName(kind)} cues.` };
   const probed = await probeBridge(settings.agentUrl);
   if (probed.unreachable) return { ready: false, detail: probed.unreachable.detail };
   if (!probed.features.includes(kind)) return { ready: false, detail: cannotSend(kind) };
@@ -1343,15 +1398,26 @@ export const MIDI_CUE_TIMEOUT_MS = 6000;
 
 /** ONE MIDI MESSAGE THROUGH THE PAIRED BRIDGE, the way `sendOsc` sends one OSC message. `sent`: the
  *  MIDI driver took it. Nothing here ever resends. */
-export async function sendMidi(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: MidiRequestWire): Promise<OscSendResult> {
-  if (!bridgePaired(settings)) return { state: 'no-bridge', detail: 'Connect NoaCG Bridge in Playout settings to send MIDI cues.' };
+export const sendMidi = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: MidiRequestWire): Promise<OscSendResult> =>
+  sendCue(settings, 'midi', '/midi', { ...request }, MIDI_CUE_TIMEOUT_MS);
+
+/** How long the page waits for `/companion/press`. The Bridge answers within about 4 s: its look at the
+ *  button, then the press. */
+export const COMPANION_PRESS_TIMEOUT_MS = 6000;
+
+/** ONE COMPANION BUTTON THROUGH THE PAIRED BRIDGE. `sent`: Companion pressed it. */
+export const pressCompanion = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: CompanionPressWire): Promise<OscSendResult> =>
+  sendCue(settings, 'companion', '/companion/press', { ...request }, COMPANION_PRESS_TIMEOUT_MS);
+
+async function sendCue(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: CueSendKind, route: string, request: Record<string, unknown>, timeoutMs: number): Promise<OscSendResult> {
+  if (!bridgePaired(settings)) return { state: 'no-bridge', detail: `Connect NoaCG Bridge in Playout settings to send ${sendName(kind)} cues.` };
   const answered = noteSendStarted();
   try {
     const known = currentBridges.get(settings.agentUrl);
     const probed = known ? { unreachable: null, features: known } : await probeBridge(settings.agentUrl);
     if (probed.unreachable) return { state: 'no-bridge', detail: probed.unreachable.detail };
-    if (!probed.features.includes('midi')) return { state: 'no-bridge', detail: cannotSend('midi') };
-    const call = await callBridge(settings.agentUrl, '/midi', { ...request }, MIDI_CUE_TIMEOUT_MS, settings.agentToken);
+    if (!probed.features.includes(kind)) return { state: 'no-bridge', detail: cannotSend(kind) };
+    const call = await callBridge(settings.agentUrl, route, request, timeoutMs, settings.agentToken);
     const uncertain = { state: 'uncertain', detail: 'Send uncertain. Check the device.' } as const;
     if ('timedOut' in call || 'networkError' in call) {
       currentBridges.delete(settings.agentUrl);
@@ -1383,6 +1449,25 @@ export async function readMidiPorts(settings: Pick<PlayoutSettings, 'agentUrl' |
   }
   return { detail: 'The MIDI outputs could not be read.' };
 }
+
+/** What Companion shows, asked through the paired Bridge: one page for the picker, or what is at the
+ *  places the rundown's cues name. `detail` is why it could not be read. */
+async function askCompanion<T>(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, route: string, request: Record<string, unknown>, read: (body: BridgeReply) => T | undefined): Promise<{ found: T } | { detail: string }> {
+  const bridge = await oscBridgeState(settings, 'companion');
+  if (!bridge.ready) return { detail: bridge.detail };
+  const call = await callBridge(settings.agentUrl, route, request, COMPANION_PRESS_TIMEOUT_MS, settings.agentToken);
+  if ('http' in call) {
+    if (call.http === 401) return { detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const found = call.bodyKind === 'object' && call.body.ok === true ? read(call.body) : undefined;
+    if (found) return { found };
+    if (call.body?.error?.detail) return { detail: call.body.error.detail };
+  }
+  return { detail: 'Companion could not be read.' };
+}
+export const readCompanionPage = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, address: string, page: number) =>
+  askCompanion(settings, '/companion/page', { address, page }, (body) => body.companionPage);
+export const lookAtCompanion = (settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, address: string, places: CompanionPlaceWire[]) =>
+  askCompanion(settings, '/companion/look', { address, places }, (body) => body.look);
 
 /** Only an accepted All out can finish a native cut after the production closes. In that case
  *  check the original slot against live Bridge state before it can be stopped. */

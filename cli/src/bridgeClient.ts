@@ -78,6 +78,8 @@ export interface ControlButton {
   payload?: string[];
   /** Field ids whose current value, moved by the delta, rides the event (a goal's +1). */
   adjust?: Record<string, number>;
+  /** The lowest figure a lowering press leaves in an `adjust` field. */
+  min?: Record<string, number>;
   /** Field ids set to the figure the control declares (a "New game" back to 0). */
   set?: Record<string, string>;
   /** List field id -> source field id whose value is added as a line / taken out. */
@@ -197,6 +199,25 @@ export interface BridgeFontSummary {
 
 // ── The client ───────────────────────────────────────────────────────────────
 
+/** The number fields the bench's stress pass widens, for the message of a bench that never came
+ *  back: a graphic that draws one element per count stops the page there. */
+const stressedNumbers = (template: SpxTemplate): string => {
+  const numbers = template.fields.filter((f) => f.ftype === 'number').map((f) => `${f.title || f.field} (${f.field})`);
+  return numbers.length ? `, which also sets every number field to a value one digit wider, at least 188 (${numbers.join(', ')}),` : '';
+};
+
+/** A refusal the bridge words for the caller crosses the page wrapped by the browser driver, with
+ *  a stack of the site's own files. Hand on the sentence alone. A crash (a TypeError) keeps all of
+ *  it, because there the stack is the report. */
+export function plainRefusal(e: unknown): unknown {
+  const said = e instanceof Error ? /^page\.evaluate: Error: ([\s\S]+?)(?:\n {4}at |$)/.exec(e.message) : null;
+  return said ? new Error(said[1], { cause: e }) : e;
+}
+
+const refusePlainly = (e: unknown): never => {
+  throw plainRefusal(e);
+};
+
 export class BridgeClient {
   private constructor(
     readonly origin: string,
@@ -253,7 +274,7 @@ export class BridgeClient {
         return (await f(...args)) as unknown;
       },
       { fn, args },
-    ) as Promise<T>;
+    ).catch(refusePlainly) as Promise<T>;
   }
 
   types(): Promise<BridgeTypeSummary[]> {
@@ -286,7 +307,7 @@ export class BridgeClient {
     return withTimeout(
       this.call<BridgeValidation>('validate', template, { ...opts, timeoutMs }),
       timeoutMs * 2 + 10_000,
-      'the runtime bench',
+      `the runtime bench${stressedNumbers(template)}`,
       () => this.bench.close(),
     );
   }
@@ -339,7 +360,7 @@ export class BridgeClient {
         return bridge.readPackage(bytes, fileName);
       },
       { base64, fileName },
-    ) as Promise<PackageRead>;
+    ).catch(refusePlainly) as Promise<PackageRead>;
   }
 
   async exportPackage(template: SpxTemplate, opts: { thumbnail?: { png: Uint8Array; width: number; height: number } } = {}): Promise<Uint8Array> {
@@ -356,7 +377,7 @@ export class BridgeClient {
         return btoa(bin);
       },
       { template, thumbnail },
-    )) as string;
+    ).catch(refusePlainly)) as string;
     return new Uint8Array(Buffer.from(base64, 'base64'));
   }
 
@@ -382,7 +403,7 @@ export class BridgeClient {
         return bridge.sheetCues(template, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)), fileName, { timed: true });
       },
       { template, base64: Buffer.from(bytes).toString('base64'), fileName },
-    );
+    ).catch(refusePlainly);
     return (read as SheetCues | null) ?? { ok: false, error: `The NoaCG at ${this.origin} cannot read a spreadsheet here yet. Give the cues as JSON.` };
   }
 

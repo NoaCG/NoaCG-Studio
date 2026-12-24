@@ -12,12 +12,91 @@ internal names.
 
 ## Unreleased
 
+- A graphic whose page title holds a character that HTML spells out, such as `&`, gets the right name.
+  `noacg validate` made `tea_amp_cake.html` from the title `Tea &amp; cake`, and the control panel and
+  the preview showed `&amp;`. Now they say "Tea & cake" and the files are `tea_cake.html` and
+  `tea_cake.ograf.json`. The next validate renames a package that has the old names, and its OGraf id
+  with them, so point OBS or your renderer at the new file. A name with a dollar amount, such as
+  "Win $100", is also written into the title as you typed it.
+
+- `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
+  column and names that a Companion cue needs. An agent can use it to pick the right button when it
+  prepares a show. It never presses one.
+- `noacg productions` lets your agent see your shows: the list of your productions and your teams',
+  and for one of them its graphics, its rundown with every cue's texts, and what is on air. It only
+  reads, and cannot play, stop or publish anything. A key from before this version does not have it:
+  run `noacg login` once more and allow reading your productions. What is on air is known for
+  published productions, and not for clips played through NoaCG Bridge.
+
+- `noacg operate` lets your agent play a rehearsal of a production you have open and have not
+  published. It asks, you press Allow once on the production page, and it can then take, update and
+  remove graphics and press their buttons until you press Stop agent. Nothing it does goes on air.
+  Every press is listed on the page, under Setup, Agents.
+
+- `noacg screenshot <package> --panel --out panel.png` shows the control panel the operator will
+  use, after the Take and any `--event` you give. You see how the buttons are grouped, which ones are
+  greyed out at that moment, and the numbers a press moved. `--state off` shows it before the Take.
+
+- `noacg screenshot --state stress --data f0=...` keeps the long test text in the other fields. It
+  used to drop all of it and show the short sample.
+
+- A picture field given a path outside the package, such as `file:///home/me/still.jpg`, is now named
+  with what to do instead. Before, the frame showed a broken picture and nothing said why.
+
+- "Survives text twice as long" says that only the last part of each line in a list was tried.
+
+- `noacg validate` fails when the SPX definition in the HTML cannot be read, for example after a
+  missing comma. It used to write an empty field list over it and answer OK. Your file now stays as
+  it is.
+
+- The warning about a field that is not drawn no longer says that typing into it changes nothing. A
+  field that holds a row number is not drawn and can still change the picture.
+
+- The scoreboard recipe says what a press of -1 at 0 followed by two goals reads: 2 with the lower
+  limit, 1 without it.
+
+- When NoaCG turns a request down, such as a neutral start for a type that has none, you get its
+  sentence alone. Before, it came with a stack trace from inside the site.
+
+## 0.14.0 - 2026-12-24
+
+This version is about getting graphics into your show with fewer surprises, and about your agent
+checking its own work better.
+
+A graphic your agent makes from a short request also looks different now, because it no longer
+starts from the same dark box every time. Graphics you already have stay as they are.
+
+What you may have to do:
+
+- Run `noacg login` once more. Adding to a production you already have, saving a new version of a
+  graphic and reading your profile each need a permission that an earlier login did not ask for.
+- `noacg save --production` with the name of a production you have now adds to it, where it used to
+  make a second one. A graphic that is there already is asked about: add `--update` or `--again` to
+  a script that saves the same graphic twice.
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+
+What is new:
+
+- A -1 button can stop at 0. Put `"min": { "f1": 0 }` beside `adjust` in the button's
+  `machine.controls` entry, and neither the button nor the - beside the number goes lower.
+  `noacg inspect` says so on the button's line. Graphics without `min` work as before.
+
+- A frame of a +1 or -1 button's press counts a half point: 2.5 becomes 3.5, as in NoaCG Studio.
+  Before, it showed 3.
+
 - `noacg coverage` is about twice as fast on a graphic with many buttons, with the same pictures and
   findings: a basketball scoreboard with 14 buttons takes 50 seconds instead of 114.
 
 - The graphic contract explains how to build a clock that counts up and keeps counting off air, with
   an example. It also says that a press writes its values into the fields without calling `update()`,
   and what a button's `add` and `remove` do to a list.
+
+- A graphic made from a one-line request no longer comes out as the same dark box with an amber edge.
+  The plain scaffold is now a grey wireframe, and the skill has the agent settle which show the
+  graphic belongs to and compare three directions before it builds. A brief or a brand you give still
+  decides the look.
+
+- The plain scaffold no longer cuts the tails off letters like "g" and "y" in some typefaces.
 
 - `noacg coverage` lists a picture once when several states look exactly the same, and names every
   state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
@@ -72,7 +151,8 @@ internal names.
 - Saving a graphic into a production that already has it no longer adds a second copy without a
   word. The save stops and asks: `--update` gives the one that is there this version and keeps its
   cues, `--again` adds it as a new graphic. A graphic that someone changed by hand in the studio is
-  not replaced, and a new version that reaches your other productions names them. If a script of yours relied on saving the same graphic twice, add `--again`.
+  not replaced, and a new version that reaches your other productions names them. If a script of
+  yours relied on saving the same graphic twice, add `--again`.
 
 - A save can carry large pictures and video. What does not fit one delivery goes to your account's
   storage first, in parts, and an upload that was interrupted goes on where it stopped. One graphic
@@ -261,8 +341,8 @@ internal names.
   already have, as a new cue at the end of its rundown (`--first` puts it at the top). Until now
   it could only make a new production, so a graphic made during a show had to be added by hand.
   The new cue starts Off: the save takes, publishes and airs nothing. A name that matches none of
-  your productions still makes a new one. A name several of your productions share, a team
-  production, or a production whose last cue is timed to take the next one by itself is refused
+  your productions still makes a new one. A name several of your productions share, or
+  a production whose last cue is timed to take the next one by itself, is refused
   and nothing is saved, with the reason and what to do instead.
   What you have to do: run `noacg login` once more and allow "Add the graphics it saves to your
   productions". A key from an earlier login is refused for an existing production and told so.
@@ -293,6 +373,22 @@ internal names.
   show the result and call the winner. A winner graphic holds the name back until you press the
   button. A question with a QR code can shrink to a corner and show that questions are closed. Your
   agent reads the one it needs by itself, so there is nothing to do.
+
+- The `noacg coverage` frame with the values taken out names the one text it keeps.
+
+- A CSS fade or slide that a press starts is now shown as it runs. In the frames of `noacg coverage`
+  and `noacg screenshot --event` it stood still near its start, also in the frame called settled, so
+  a working animation looked broken. Those graphics get new pictures to look at once.
+
+- `noacg validate` judges long text with your own numbers too. Before, a number that chooses what is
+  shown, such as the next talk of an agenda, was raised past the end of the list, so "Survives text
+  twice as long" could pass on a frame with no rows in it.
+
+- When the checks in `noacg validate` do not finish, it says so and names the number fields it had
+  raised, instead of "Target page, context or browser has been closed".
+
+- The `Text:` lines of `noacg validate` say that 120 characters is the longest text measured. They
+  used to say "longer text takes more rows", which nothing had tried.
 
 ## 0.13.0 - 2026-12-12
 

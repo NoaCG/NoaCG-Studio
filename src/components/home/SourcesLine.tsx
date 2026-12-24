@@ -1,11 +1,11 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import LibMenu from './LibMenu';
 import { hasReaderLine, noacgReads, setShowSourcePaused, sourceKindWord, type Show, type ShowSource } from '../../model/shows';
 import { SHEET_READ_MS, type SheetStatus, type SourceStatusStore } from '../../control/sheetSource';
 import { FEED_READ_MS } from '../../control/feedSource';
 import { jsonEveryMs } from '../../control/jsonSource';
-import { fileAsk } from '../../control/fileSource';
-import { allowFile, canPickFiles, pickFile, saveFileHandle } from '../../control/fileHandles';
+import { fileAsk, fileNameOf } from '../../control/fileSource';
+import { allowFile, bridgeReadsFiles, canPickFiles, pickBridgeFile, pickFile, saveFileHandle } from '../../control/fileHandles';
 import { useNow } from './ClipClock';
 import { liveDataUrl, ownReaderGate, type OwnReaderGate } from '../../control/liveData';
 import type { GraphicDoc } from '../../model/library';
@@ -131,46 +131,86 @@ export function readerWords(paused: boolean | undefined, status: SheetStatus | u
   return status.closedPage ? `${page}; ${server} by the server once every page is closed` : `${page}; closed-page reading is off`;
 }
 
+/** How often a browser that needs the Bridge looks whether it has been started. */
+const BRIDGE_ASK_MS = 5000;
+
+/** Whether this browser's NoaCG Bridge can link a file: null until it has answered. A press that finds
+ *  the Bridge gone turns it off, so the next one uses the browser's own window. A browser with none is
+ *  told to start the Bridge, so there it is asked again until it is running. */
+export function useBridgeFiles(wanted: boolean): [boolean | null, () => void] {
+  const [ready, setReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let gone = false;
+    const ask = () => void bridgeReadsFiles().then((yes) => { if (!gone) setReady(yes); });
+    if (ready === null) ask();
+    const again = ready === false && !canPickFiles() ? setInterval(ask, BRIDGE_ASK_MS) : undefined;
+    return () => { gone = true; clearInterval(again); };
+  }, [wanted, ready]);
+  return [ready, () => setReady(false)];
+}
+
 /**
  * A local file's one click (#2184): after a reload Chrome wants permission again (Allow), and a
  * computer that never chose the file needs it chosen here (Choose the file…). Then it reads at
  * once. Nothing for any other source, or while the file reads.
  */
-export function FileAskButton({ source, status, store }: { source: ShowSource; status: SheetStatus | undefined; store: SourceStatusStore }) {
+export function FileAskButton({ production, source, status, store }: { production: string; source: ShowSource; status: SheetStatus | undefined; store: SourceStatusStore }) {
   const [refused, setRefused] = useState<string | null>(null);
+  /** NoaCG Bridge has its file window open. */
+  const [choosing, setChoosing] = useState(false);
+  /** That window closes when the operator leaves this line: only one can be open on the computer. */
+  const bridgeWindow = useRef<AbortController | null>(null);
+  useEffect(() => () => bridgeWindow.current?.abort(), []);
   // Only this page's own reason: another page's line is that page's to fix.
   const ask = source.kind === 'file' && !source.paused && status?.state === 'failing' && status.reader === 'this' ? fileAsk(status.error) : null;
+  const [bridge, bridgeGone] = useBridgeFiles(ask === 'choose');
   if (!ask || source.kind !== 'file') return null;
+  const name = fileNameOf(source.config);
+  const file = { production, id: source.id, config: source.config };
   // Firefox and Safari cannot hold a file: say where it can be read rather than offer a button.
-  if (!canPickFiles()) {
+  if (!bridge && !canPickFiles()) {
+    if (ask === 'choose' && bridge === null) return null;
     return (
       <span className="status-warn" data-testid="source-file-unsupported">
-        {' '}Open this production in Chrome or Edge on the computer that has {source.config.name}.
+        {' '}Open this production in Chrome or Edge, or start NoaCG Bridge, on the computer that has {name}.
       </span>
     );
   }
   const press = async () => {
     setRefused(null);
+    setChoosing(false);
     if (ask === 'allow') {
-      if (await allowFile(source.id)) store.poke(source.id);
+      if (await allowFile(file)) store.poke(source.id);
       else setRefused('Chrome did not allow it');
       return;
     }
-    const picked = await pickFile();
+    setChoosing(Boolean(bridge));
+    bridgeWindow.current?.abort();
+    const leave = (bridgeWindow.current = new AbortController()).signal;
+    const picked = bridge ? await pickBridgeFile(production, source.id, { name, leave }) : await pickFile();
+    if (leave.aborted) return;
+    setChoosing(false);
     if (!picked) return;
-    // The same file, so the line never names a file it is not reading.
-    if ('error' in picked || picked.handle.name !== source.config.name) {
-      setRefused(`Choose ${source.config.name}`);
+    if (bridge && 'error' in picked) {
+      if ('bridge' in picked) bridgeGone();
+      setRefused(picked.error);
       return;
     }
-    await saveFileHandle(source.id, picked.handle);
+    // The same file, so the line never names a file it is not reading.
+    if ('error' in picked || (!bridge && picked.handle.name !== name)) {
+      setRefused(`Choose ${name}`);
+      return;
+    }
+    await saveFileHandle(file, picked.handle);
     store.poke(source.id);
   };
   return (
     <>
       <button type="button" className="primary" onClick={() => void press()} data-testid="source-file-ask">
-        {ask === 'allow' ? `Allow reading ${source.config.name}` : 'Choose the file…'}
+        {ask === 'allow' ? `Allow reading ${name}` : 'Choose the file…'}
       </button>
+      {choosing && <span> Choose {name} in the window NoaCG Bridge opened.</span>}
       {refused && <span className="status-warn"> {refused}.</span>}
     </>
   );
@@ -259,7 +299,7 @@ export function SourceLine({ show, setShows, source, store, currentMatch }: { sh
       <button type="button" disabled={!authoring} onClick={() => toggleSourcePause(show, setShows, store, source)} data-testid="source-pause">
         {source.paused ? 'Resume' : 'Pause'}
       </button>
-      <FileAskButton source={source} status={status} store={store} />
+      <FileAskButton production={show.id} source={source} status={status} store={store} />
       {currentMatch && <CurrentMatchPicker source={source} status={status} control={currentMatch} />}
       {/* The file's one click says the fix itself. */}
       {status?.state === 'failing' && status.fix && !fileAsk(status.error) && <span className="status-warn" data-testid="source-fix"> {status.fix}</span>}

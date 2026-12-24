@@ -243,6 +243,7 @@ function customActions(template: SpxTemplate): Array<Record<string, unknown>> {
             ...(button.section ? { section: button.section } : {}),
             ...(button.destructive ? { destructive: true } : {}),
             ...(button.adjust ? { adjust: button.adjust } : {}),
+            ...(button.min ? { min: button.min } : {}),
             ...(button.set ? { set: button.set } : {}),
             ...(button.add ? { add: button.add } : {}),
             ...(button.remove ? { remove: button.remove } : {}),
@@ -1978,6 +1979,10 @@ class Graphic extends HTMLElement {
   _settle() {
     if (this._runtime && this._runtime.snap && this._runtime.machineState) {
       this._runtime.snap(this._runtime.machineState().groups);
+      // The snap clears every inline style, those the data wrote among them (a bar's fill, a column's
+      // width, a fitted size). An empty update writes them again from the values the graphic holds,
+      // as the studio's own snaps are followed by one.
+      this._runtime.update('{}');
       return;
     }
     if (window.gsap) {

@@ -35,6 +35,13 @@
 // docs/work-specs/account-style-profile/spec.md): a principal holding `profile:read`, never
 // anonymous, and it writes nothing.
 //
+// `productions` is what an agent reads to follow a show (`noacg productions`): the account's
+// productions, one production's rundown and what is on air, for a principal holding
+// `productions:read`. It writes nothing.
+//
+// `operate` is how that agent plays a rehearsal (`noacg operate`): it can ask, press and stop. Only a
+// person on the open production page can allow it, and that is not reachable from here.
+//
 // The REMOTE MCP CONNECTOR (docs/REMOTE_MCP_PLAN.md) lives here for the same reason: `/mcp` and
 // `/.well-known/oauth-protected-resource/mcp` are vercel.json rewrites onto `mcp` and
 // `oauth-protected-resource`, and `connectors` is the consent page's and Settings' side of it. A
@@ -55,6 +62,8 @@ import deliveryPlan from '../_lib/me/deliveryPlan.js';
 import mcp, { MCP_PATH, PROTECTED_RESOURCE_PATH, protectedResource } from '../_lib/me/mcp.js';
 import connectors from '../_lib/me/connectors.js';
 import profile from '../_lib/me/profile.js';
+import productions from '../_lib/me/productions.js';
+import operate from '../_lib/me/operate.js';
 
 interface Handler {
   fetch(req: Request): Promise<Response>;
@@ -76,6 +85,8 @@ const ROUTES: Record<string, Handler> = {
   'oauth-protected-resource': protectedResource,
   connectors,
   profile,
+  productions,
+  operate,
 };
 
 /** The public paths vercel.json rewrites into this function, by the route that serves them. */

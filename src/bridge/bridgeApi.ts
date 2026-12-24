@@ -32,7 +32,7 @@ import type { FieldDescriptor } from '../model/fieldModel';
 import { newGraphicDoc, type GraphicDocBase, type GraphicOrigin } from '../model/graphicDoc';
 import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
 import { importZipTemplate, type ImportedTemplateResult } from '../model/importTemplate';
-import { replaceDefinitionInHtml } from '../model/spxDefinition';
+import { definitionUnreadable, replaceDefinitionInHtml } from '../model/spxDefinition';
 import type { SpxTemplate } from '../model/types';
 import { paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
 import { packGraphicEntry, type PackGraphicFile } from '../packs/graphicsPack';
@@ -95,6 +95,7 @@ export interface BridgeTypeSummary {
     section?: string;
     payload?: string[];
     adjust?: Record<string, number>;
+    min?: Record<string, number>;
     set?: Record<string, string>;
     add?: Record<string, string>;
     remove?: Record<string, string>;
@@ -127,6 +128,7 @@ function summarize(type: GraphicType): BridgeTypeSummary {
       ...(c?.section ? { section: c.section } : {}),
       ...(c?.payload?.length ? { payload: c.payload } : {}),
       ...(c?.adjust && Object.keys(c.adjust).length ? { adjust: c.adjust } : {}),
+      ...(c?.min && Object.keys(c.min).length ? { min: c.min } : {}),
       ...(c?.set && Object.keys(c.set).length ? { set: c.set } : {}),
       ...(c?.add && Object.keys(c.add).length ? { add: c.add } : {}),
       ...(c?.remove && Object.keys(c.remove).length ? { remove: c.remove } : {}),
@@ -353,7 +355,7 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     const design = neutralDesignFor(type);
     if (!design) {
       throw new Error(
-        `The "${type.id}" type has no neutral scaffold yet (its category "${type.structure.category}" builds with its own assembler). ` +
+        `The "${type.id}" type has no neutral scaffold. ` +
           `Start from one of its designs instead: ${type.designs.map((d) => d.id).join(', ')}.`,
       );
     }
@@ -408,8 +410,14 @@ export interface NormalizeResult {
  * Whenever the region is data-shaped afterwards, the SPX `steps` is re-derived from it and a
  * rewrite is reported in `stepsRewritten`: an agent that adds a waypoint by hand never has to
  * keep that number itself.
+ *
+ * A definition that is there but cannot be read stays as the author wrote it. Rewriting it put an
+ * empty field list in its place, and the check then passed on a graphic with no fields.
  */
 export function normalize(template: SpxTemplate): NormalizeResult {
+  if (definitionUnreadable(template.html)) {
+    return { template, converted: false, dataRegion: Boolean(parseAnimData(template.js)), note: 'Nothing was changed, because the SPXGCTemplateDefinition could not be read.' };
+  }
   const result = normalizeRegion(template);
   const data = result.dataRegion ? parseAnimData(result.template.js) : null;
   if (!data) return result;

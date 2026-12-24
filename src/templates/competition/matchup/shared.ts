@@ -23,6 +23,7 @@
 import type { ResolvedOptions, TemplateVariant } from '../../../model/wizard';
 import type { AnimData } from '../../../blocks/animData';
 import type { TypeField } from '../../types/graphicType';
+import { PLAIN_FIGURE_JS } from '../../shared/plainFigure';
 import {
   ESCAPE_HTML_JS,
   READY_GUARD_JS,
@@ -262,6 +263,8 @@ ${hiddenSource('f4', '', 'The highlighted side (f4) — DATA, applied by the hig
  */
 export const H2H_RUNTIME_JS = `${ESCAPE_HTML_JS}
 
+${PLAIN_FIGURE_JS}
+
 // compRebuild(): parse the hidden #f3 source (one "Stat | A | B" per line) and rebuild the
 // comparison rows. When both figures are numbers, each side's bar gets its SHARE of the pair
 // as a data-value — the percentage is the operator's data, so the growth is measured at play
@@ -279,8 +282,8 @@ function compRebuild() {
     var a = (parts[1] || '').trim();
     var b = (parts[2] || '').trim();
     if (label === '' || a === '' || b === '') return;   // a half-typed row is skipped, not guessed
-    var na = parseFloat(a.replace(/,/g, ''));
-    var nb = parseFloat(b.replace(/,/g, ''));
+    var na = parseFloat(plainFigure(a));
+    var nb = parseFloat(plainFigure(b));
     var shareA = 50, shareB = 50;                  // non-numeric rows split the bar evenly
     if (!isNaN(na) && !isNaN(nb) && (na + nb) > 0) {
       shareA = Math.round((na / (na + nb)) * 100);

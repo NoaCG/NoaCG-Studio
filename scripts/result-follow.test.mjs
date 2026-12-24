@@ -30,8 +30,8 @@ const open = (over = {}) => ({ id: 'r1', kind: 'poll', questionId: 'q1', revisio
 const tally = (a, b) => ({ roundId: 'r1', counts: [a, b], total: a + b });
 
 /** A follow over a scripted provider and a hand-cranked clock. */
-function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airs = true, landed = true, record = show() } = {}) {
-  const state = { rounds, counts, onAir, airs, landed, record, sent: [], marks: [], order: [], timers: [], reads: 0, inFlight: 0, maxInFlight: 0 };
+function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, aired = null, airs = true, landed = true, record = show() } = {}) {
+  const state = { rounds, counts, onAir, aired, airs, landed, record, sent: [], marks: [], order: [], timers: [], reads: 0, inFlight: 0, maxInFlight: 0 };
   const follow = createResultFollow({
     rounds: async () => {
       state.reads += 1;
@@ -48,9 +48,12 @@ function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airs = tru
     },
     show: () => state.record,
     onAir: (cueId) => ([state.onAir].flat().includes(cueId) ? 'House Vote' : null),
+    // The page's record: the Take's own figures, then each count at its press, landed or not.
+    airing: () => state.aired,
     airs: () => state.airs,
     air: async (cueId, values, mark) => {
       state.sent.push({ cueId, values });
+      state.aired = { ...state.aired, ...values };
       state.marks.push(mark);
       state.order.push('air');
       return typeof state.landed === 'function' ? state.landed(cueId) : state.landed;
@@ -184,12 +187,40 @@ test('on air each changed reading goes out once; a send that did not land goes a
   state.onAir = null;
   await tick();
   state.onAir = 'c1';
+  state.aired = { f0: 'Who wins?', f1: 'Home | 1\nAway | 1', f2: '2 votes \u00b7 voting open' };
   await tick();
   assert.equal(state.sent.length, 4);
   state.counts = tally(2, 1);
   await tick();
   assert.equal(state.sent.length, 5);
   follow.dispose();
+});
+
+test('a page that reads a vote before it knows the graphic is on air sends it once it does (#4096, #4188)', async () => {
+  // The Take, this page's or another operator's, or the air a reloaded page finds, holds 5 votes.
+  const { state, settle, tick } = rig({ counts: tally(3, 2) });
+  await settle();
+  // The sixth arrives while the graphic still reads as off air here.
+  state.counts = tally(3, 3);
+  await tick();
+  assert.deepEqual(state.sent, []);
+  state.onAir = 'c1';
+  state.aired = { f0: 'Who wins?', f1: 'Home | 3\nAway | 2', f2: '5 votes \u00b7 voting open' };
+  await tick();
+  assert.deepEqual(state.sent.map((s) => s.values.f2), ['6 votes \u00b7 voting open']);
+  await tick();
+  assert.equal(state.sent.length, 1, 'and once');
+});
+
+test('the first count after a Take that did not land goes again, though the page has recorded it (#4188)', async () => {
+  const { state, settle, tick } = rig({ onAir: 'c1', counts: tally(3, 3), landed: false, aired: { f1: 'Home | 3\nAway | 2', f2: '5 votes \u00b7 voting open' } });
+  await settle();
+  assert.equal(state.sent.length, 1);
+  state.landed = true;
+  await tick();
+  assert.equal(state.sent.length, 2, 'not landed, so it goes again');
+  await tick();
+  assert.equal(state.sent.length, 2);
 });
 
 test('a vote on a lower third and a full screen follows on both, each on air by its own send (#4093)', async () => {

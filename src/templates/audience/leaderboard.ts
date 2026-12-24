@@ -10,6 +10,7 @@
 // The two are siblings of the house word cloud and answer wall: the void panel, the amber edge, the
 // mono label chip. The place is a chip too, solid amber for whoever leads.
 
+import { ONE_LINE_TRIM_CSS } from '../shared/revealMask';
 import { paletteById, type ResolvedOptions, type TemplateVariant } from '../../model/wizard';
 import { NUMERIC_FIGURES } from '../shared/numerals';
 import { kickerCss, labelFace, panelCss } from './familyCss';
@@ -79,7 +80,7 @@ function boardCss(s: { name: number; place: number; chip: number; rowGap: number
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
-  overflow: hidden;
+${ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;
   color: var(--text-color);
 }

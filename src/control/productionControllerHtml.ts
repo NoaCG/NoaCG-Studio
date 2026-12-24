@@ -34,6 +34,7 @@ import {
   OVERFLOW_NOTE_MANY,
   OVERFLOW_NOTE_ONE,
 } from './controlModel';
+import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { LIVE_PRESS_PAGE_JS } from './livePress';
 import { ACTION_BUTTONS_PAGE_JS } from './actionButtons';
@@ -155,6 +156,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .mode { font-size:11px; font-weight:700; letter-spacing:.1em; padding:3px 10px; border-radius:99px;
     color:var(--dim); border:1px solid var(--line); white-space:nowrap; }
   .mode.on { color:var(--ok); background:rgba(74,222,128,.1); border-color:rgba(74,222,128,.4); }
+  .mode.down { color:#fff; background:var(--air); border-color:var(--air); }
   .clock { font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
   header .spacer { flex:1; }
   header a { color:var(--dim); font-size:12px; text-decoration:none; border-bottom:1px solid var(--line); }
@@ -196,7 +198,10 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
     /* STRETCH, not \`end\`: the monitors set the row height and the verb column takes exactly it,
        so the buttons share that height instead of each claiming 44px and making the stage head
        taller than the monitors it exists to hold. */
-    .stagehead { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:stretch; gap:14px; }
+    /* THE VERBS HAVE A FLOOR AND THE MONITORS GIVE WAY TO IT, as on the production page
+       (playout-dashboard.css): the monitors grow with the window's height, and in a tall one they
+       left the buttons a sliver (#4159). 221px is what a 1366x768 window gives them. */
+    .stagehead { display:grid; grid-template-columns:minmax(0,auto) minmax(221px,1fr); align-items:stretch; gap:14px; }
     /* TWO ACROSS, not a single stack: six verbs in one column are taller than the monitors at
        1536x814, and the stack would then set the stage head's height instead of the picture. */
     .stagehead .verbs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
@@ -427,7 +432,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   <span class="clock mono" id="clock">00:00:00</span>
   <span class="spacer"></span>
   <a href="show_controlpanel.html" title="The per-graphic panel: every field and event button of every graphic">per-graphic panel →</a>
-  <button class="allout" id="v-allout" disabled title="Play every live layer off and clear the frame">■ All out</button>
+  <button class="allout" id="v-allout" disabled title="Play every layer off and clear the frame">■ All out</button>
 </header>
 <div class="nolisten" id="nolisten">
   <strong>The relay is not answering.</strong> Start this page through the bundled launcher
@@ -538,21 +543,26 @@ function cueRow(cue, stream) {
 // is not cut off by the send's window: a late success still keeps a press's figures in the cue.
 // press.unheard(): the window ended with no answer. A send with a press is at its turn (inTurn), past
 // the boot read's hold, so it goes at once.
-function send(items, at, press) {
-  if (!relayOk) return Promise.resolve();
+// said: what the press did, for the Activity line, and once more if it did not reach the relay.
+function send(items, said, at, press) {
+  if (!relayOk) {
+    if (said) feed('Nothing sent, no relay: ' + said);
+    return Promise.resolve();
+  }
+  if (said) feed(said);
   if (at === undefined) at = Date.now();
   var cues = noteCues(items);
   var graphics = [];
   items.forEach(function (it) { if (it.stream !== 'preview' && graphics.indexOf(it.graphic) === -1) graphics.push(it.graphic); });
   // Out for the presses after it from here on: one still held is behind the presses held before it.
   var go = function () {
-    return rule.behind(graphics, new Promise(function (done) { post(items, at, cues, press, done); }));
+    return rule.behind(graphics, new Promise(function (done) { post(items, said, at, cues, press, done); }));
   };
   if (bootRead || press) return go();
   heldPresses.push(go);
   return Promise.resolve();
 }
-function post(items, at, cues, press, done) {
+function post(items, said, at, cues, press, done) {
   // A program row of a cue's whole value set carries that cue's presses still out: once accepted,
   // the cue keeps them too, so air and the cue agree whichever answer comes first.
   var carried = [];
@@ -580,13 +590,18 @@ function post(items, at, cues, press, done) {
     answered = true;
     settleSent(noted, cues, ok);
     if (ok) return;
+    // Never "not sent": a relay can take a press and stop before it answers.
+    if (said) feed('NOT CONFIRMED, check the output: ' + said);
     clocked.failed();
     wholes.forEach(function (w) { wholeSent[w.cue] = wholeSent[w.cue].filter(function (r) { return r !== w.sent; }); });
   };
   var reply = function (ok) {
+    // An answer after the window holds nothing: there the log says when the typing is on air.
+    if (ok && !answered) wholes.forEach(function (w) { sentTyped(w.cue, w.sent.data); });
     answer(ok);
     if (ok) carried.forEach(function (c) { keepPressed(c.cue, c.out.figures, noted.stamp, c.out.was); });
     if (press && press.then) press.then(ok, noted.stamp);
+    airMoved = true;
     done();
   };
   // No answer in the window: the press waiting behind this send goes first, counting from its
@@ -597,6 +612,8 @@ function post(items, at, cues, press, done) {
     setTimeout(function () {
       answer(false);
       if (press && press.unheard) press.unheard();
+      // The log may have shown it all the same.
+      followEvery();
     }, 0);
   }, SENT_HOLD_MS);
   fetch('/relay/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -604,6 +621,7 @@ function post(items, at, cues, press, done) {
 }
 
 ${MATCH_CLOCK_PAGE_JS}
+${ADJUSTED_VALUE_PAGE_JS}
 
 // clockEffectFor(): what one NATIVE clock verb does to the graphic's clock field, and WHEN
 // relative to the event row itself (the shared clockRowStep, the wire's decision), against the
@@ -613,7 +631,7 @@ function clockEffectFor(g, values, event, at) {
   var clock = g && g.clock;
   if (!clock || clock.events) return null;
   var effect = clockRowStep(clock, { t: 'event', event: event }, values[clock.field], at);
-  return effect ? { field: clock.field, value: effect.value, when: effect.when, stop: effect.stop } : null;
+  return effect ? { field: clock.field, value: effect.value, when: effect.when, press: effect.press } : null;
 }
 
 // AN IMPORTED CLOCK ON THE WIRE (#1887), per stream and graphic: where it stands (clockFollower,
@@ -670,7 +688,7 @@ function withClocks(items, at) {
     var clockRow = { graphic: it.graphic, stream: it.stream, msg: { t: 'update', data: cd } };
     if (effect.when === 'before') out.push(clockRow);
     out.push(it);
-    if (effect.stop) out.push({ graphic: it.graphic, stream: it.stream, msg: { t: 'event', event: effect.stop } });
+    if (effect.press) out.push({ graphic: it.graphic, stream: it.stream, msg: { t: 'event', event: effect.press } });
     if (effect.when === 'after') out.push(clockRow);
   });
   return { items: out, failed: function () { fails.forEach(function (fail) { fail(); }); } };
@@ -758,13 +776,45 @@ function groupsOnAir(groups) {
   for (var id in groups) if (groups[id] !== 'off') return true;
   return false;
 }
+// A GRAPHIC THAT TOOK ITSELF OFF (control/selfClear.ts, #4163): a match event card leaves by its own
+// timer and the log holds no row for it, so its cue would stay ON AIR and the next Take be an Out.
+// The relay carries no report from the output, so PROGRAM says it: up since the newest Take or Out
+// here, then off. One that comes up again (a Take PROGRAM had not run yet) is put back. Only a graphic
+// with a drawn arrow to its exit; a hidden tab runs its timers late, so the mark goes late, never early.
+var seenUp = {};       // graphic -> PROGRAM showed it since its newest cue row
+var clearedLive = {};  // graphic -> the cue it took off itself, until its next cue row
+function clearsItself(machine) {
+  var main = machine && machine.groups && machine.groups[0];
+  if (!main) return null;
+  var exit = main.defaultPath ? main.defaultPath[main.defaultPath.length - 1] : undefined;
+  return main.transitions.some(function (t) {
+    return t.trigger !== 'lifecycle' && t.from !== main.initial && (t.to === main.initial || t.to === exit);
+  }) ? main : null;
+}
+function noteSelfClear(name, machine, groups) {
+  var main = clearsItself(machine);
+  if (!main || !groups || groups[main.id] === undefined) return false;
+  if (groups[main.id] !== main.initial) {
+    seenUp[name] = true;
+    if (!clearedLive[name]) return false;
+    pgmLive[name] = clearedLive[name];
+    delete clearedLive[name];
+    return true;
+  }
+  if (!seenUp[name] || !pgmLive[name]) return false;
+  clearedLive[name] = pgmLive[name];
+  delete pgmLive[name];
+  return true;
+}
 function readAirStates() {
   var moved = false;
+  var cleared = false;
   for (var name in stageFrames.program) {
     var groups = null;
     try {
       var w = stageFrames.program[name].contentWindow;
       var state = w && typeof w.noacgMachineState === 'function' ? w.noacgMachineState() : null;
+      if (state && noteSelfClear(name, w.noacgMachine, state.groups)) cleared = true;
       if (state && state.groups && groupsOnAir(state.groups)) {
         groups = state.groups;
         w.noacgMachine.groups.forEach(function (group) {
@@ -774,7 +824,8 @@ function readAirStates() {
     } catch (e) { groups = null; }
     if (JSON.stringify(groups) !== JSON.stringify(airStates[name] || null)) { airStates[name] = groups; moved = true; }
   }
-  if (moved) paintButtons();
+  if (cleared) paint();
+  else if (moved) paintButtons();
 }
 setInterval(readAirStates, 100);
 // controlModel.ts isEventLegal, restated: some group stands where an arrow carries the event.
@@ -794,6 +845,12 @@ var drafts = {};   // cueId -> edited values overlay
 // them into the draft. A field typed since the press is the operator's, and wins.
 // cueId -> field -> the figure a live press last wrote into the draft.
 var pressWrote = {};
+// cueId -> field -> true: typed here and not sent yet. Every other field of a cue on air follows
+// what air is sent, by any page (followAir).
+var typedHere = {};
+function sentTyped(id, data) {
+  for (var k in typedHere[id] || {}) if (String((drafts[id] || {})[k]) === data[k]) delete typedHere[id][k];
+}
 // cueId -> this page's Takes and ✎ Updates of the cue to program, oldest first, less those that
 // failed: each its number, the values it sent, and the draft and the press-written figures as they
 // were then. A press that waited past one reads it.
@@ -850,9 +907,10 @@ function cueValues(cue) {
 }
 // The cue's whole value set, and its place and size when the production holds any: what a Take,
 // ✎ Update and a PREVIEW refresh send. The ± road and a clock row send data alone, which keeps
-// the applied appearance (rule 1).
+// the applied appearance (rule 1). It names its cue: a Take's values go before its cue row, and a
+// page that has read only these must not take them for the cue still on the layer (followAir).
 function cueUpdate(cue) {
-  var msg = { t: 'update', data: cueValues(cue) };
+  var msg = { t: 'update', cue: cue.id, data: cueValues(cue) };
   if (cue.appearance) msg.appearance = cue.appearance;
   return msg;
 }
@@ -879,8 +937,9 @@ function feed(text) {
 ${LIVE_PRESS_PAGE_JS}
 ${ACTION_BUTTONS_PAGE_JS}
 var airedVals = {};  // graphic -> field -> value, from the program rows of the log
-// What the log says of the streams, as one record: the two tallies and air's values.
-var air = { pgm: pgmLive, pvw: pvwLive, aired: airedVals };
+var airedFor = {};   // graphic -> the cue whose whole value set was sent last, until its cue row
+// What the log says of the streams, as one record: the two tallies, air's values and whose they are.
+var air = { pgm: pgmLive, pvw: pvwLive, aired: airedVals, whose: airedFor };
 // One log row into such a record: the live one, or the one the boot read builds (readBoot).
 function foldAir(into, row) {
   var m = row.msg || {};
@@ -899,6 +958,8 @@ function foldAir(into, row) {
   }
   if (preview) return;
   if (m.t === 'stop') into.aired[row.graphic] = {};
+  if (m.t === 'stop' || m.t === 'cue') delete into.whose[row.graphic];
+  if (m.t === 'update' && m.cue) into.whose[row.graphic] = m.cue;
   var data = programData(m);
   if (!data) return;
   var aired = into.aired[row.graphic] || (into.aired[row.graphic] = {});
@@ -929,29 +990,35 @@ function noteCues(items) {
   return items.filter(function (it) { return it.stream !== 'preview' && it.msg && it.msg.t === 'cue'; })
     .map(function (it) { return rule.cueSent(it.graphic, it.msg.cue || null); });
 }
-// Into the ledger, one entry per graphic that the send's program rows give figures; its stops noted
-// to settle with the answer.
+// Into the ledger, one entry per program row that gives figures, as the log shows them back one row
+// at a time: a clock's two rows in one send hold different times. Its stops are noted to settle with
+// the answer. The send's own press number is its first row's; stamp is its last. Each entry keeps the
+// cue it was sent for: the one its whole value set names, else the layer's.
 function noteSent(items) {
   var stamp = rule.stamp();
-  var figures = {};
+  var entries = [];
   var stops = [];
+  var cues = {};
   items.forEach(function (it) {
     if (it.stream === 'preview' || !it.msg) return;
-    if (it.msg.t === 'stop') stops.push(it.graphic);
+    if (it.msg.t === 'stop') stops.push({ graphic: it.graphic, stamp: entries.length ? stamp + 1 : stamp });
     var data = programData(it.msg);
     if (!data) return;
-    var f = figures[it.graphic] || (figures[it.graphic] = {});
+    var f = {};
     for (var k in data) f[k] = String(data[k]);
+    if (entries.length) stamp = rule.stamp();
+    if (it.msg.cue) cues[it.graphic] = it.msg.cue;
+    var entry = rule.book(it.graphic, stamp, f);
+    entry.cue = cues[it.graphic] || layerCue(it.graphic);
+    entries.push({ graphic: it.graphic, entry: entry });
   });
-  var entries = [];
-  for (var g in figures) entries.push({ graphic: g, entry: rule.book(g, stamp, figures[g]) });
   return { stamp: stamp, entries: entries, stops: stops };
 }
 // A send that failed holds nothing: the newest send still out (if any) is the held figure again.
 // A cue row that never reached the relay names nothing; one that did counts until the log shows it.
 function settleSent(noted, cues, ok) {
   noted.entries.forEach(function (n) { rule.settle(n.graphic, n.entry, ok); });
-  if (ok) noted.stops.forEach(function (g) { rule.stopped(g, noted.stamp); });
+  if (ok) noted.stops.forEach(function (s) { rule.stopped(s.graphic, s.stamp); });
   cues.forEach(function (drop) { if (ok) setTimeout(drop, SENT_HOLD_MS); else drop(); });
 }
 // A row from the log: what a program row takes past is the rule's, then the record moves.
@@ -1052,8 +1119,7 @@ function pressLive(g, cue, build, offAir) {
       off();
       if (editorCueId === cue.id) repaintFields(cue, made.moved);
     };
-    feed(made.said);
-    return send(made.items, at, {
+    return send(made.items, made.said, at, {
       then: function (ok, stamp) {
         if (ok) keepPressed(cue, made.moved, stamp, atPress);
         settle();
@@ -1073,6 +1139,7 @@ function keepPressed(cue, pressed, stamp, was) {
     if (!has(figures, k) || !untyped(cue, was, k)) continue;
     (drafts[cue.id] || (drafts[cue.id] = {}))[k] = figures[k];
     wrote[k] = figures[k];
+    if (typedHere[cue.id]) delete typedHere[cue.id][k];
   }
   if (editorCueId === cue.id) repaintFields(cue, figures);
 }
@@ -1084,7 +1151,7 @@ function repaintFields(cue, figures) {
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
 // The SAME rule as controlModel.ts eventPayload (this page ships without it): payload fields ride
 // at the cue's current value; adjust fields (a goal's +1) ride moved by their delta, counted from
-// airBase (anything that does not read as an integer counts from 0); set fields (a score
+// airBase (adjustedValue, carried above); set fields (a score
 // board's "New game") ride at the figure the control declares; add fields (a puzzle's "Reveal
 // letter") ride with the source field's value appended as a line unless it is already one, and
 // remove fields with the last such line taken out - an empty source, or a line the list does not
@@ -1106,8 +1173,7 @@ function fireEvent(g, cue, e, offAir) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!has(adjust, ak)) continue;
-      var cur = baseOf(ak);
-      move(ak, String((parseInt(String(cur == null ? '' : cur), 10) || 0) + adjust[ak]));
+      move(ak, adjustedValue(baseOf(ak), adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {
@@ -1157,7 +1223,7 @@ function fireEvent(g, cue, e, offAir) {
       var clockRow = { graphic: cue.graphic, stream: 'program', msg: { t: 'update', data: cd } };
       if (effect.when === 'before') items.push(clockRow);
       items.push(eventRow);
-      if (effect.stop) items.push({ graphic: cue.graphic, stream: 'program', msg: { t: 'event', event: effect.stop } });
+      if (effect.press) items.push({ graphic: cue.graphic, stream: 'program', msg: { t: 'event', event: effect.press } });
       if (effect.when === 'after') items.push(clockRow);
     } else {
       items.push(eventRow);
@@ -1169,7 +1235,7 @@ function fireEvent(g, cue, e, offAir) {
 function bumpLive(g, cue, c, dir) {
   pressLive(g, cue, function (at, baseOf) {
     var s = c.step != null ? c.step : 1;
-    var next = String((parseFloat(baseOf(c.key)) || 0) + dir * s);
+    var next = adjustedValue(baseOf(c.key), dir * s, c.pressMin);
     var data = {};
     data[c.key] = next;
     return { items: [{ graphic: g.name, stream: 'program', msg: { t: 'update', data: data } }], moved: data, said: '± ' + c.label + ': ' + next + ' · ' + g.name };
@@ -1455,14 +1521,12 @@ function takeTo(stream, pinned, word) {
     { graphic: cue.graphic, stream: stream, msg: { t: 'play' } },
     { graphic: cue.graphic, stream: stream, msg: { t: 'cue', cue: cue.id } },
   );
-  send(items);
-  feed((word || (stream === 'preview' ? '→ Preview: ' : '⟳ Take: ')) + cue.label + ' · ' + cue.graphic);
+  send(items, (word || (stream === 'preview' ? '→ Preview: ' : '⟳ Take: ')) + cue.label + ' · ' + cue.graphic);
 }
 function updateLive() {
   var cue = cueById(selectedId);
   if (!cue || pgmLive[cue.graphic] !== cue.id) return;
-  send([cueRow(cue, 'program')]);
-  feed('✎ Update: ' + cue.label);
+  send([cueRow(cue, 'program')], '✎ Update: ' + cue.label);
 }
 function nextLive() {
   var cue = cueById(selectedId);
@@ -1476,8 +1540,7 @@ function nextLive() {
   var acts = layerCue(cue.graphic);
   inTurn(cue.graphic, function () { return false; }, function () {
     if (!still() || (!early && layerCue(cue.graphic) !== acts)) { feedChanged(cue.graphic); return Promise.resolve(); }
-    feed('» Next: ' + cue.graphic);
-    return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }], undefined, {});
+    return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }], '» Next: ' + cue.graphic, undefined, {});
   });
 }
 function outCue(stream, pinned) {
@@ -1486,17 +1549,17 @@ function outCue(stream, pinned) {
   send([
     { graphic: cue.graphic, stream: stream, msg: { t: 'stop' } },
     { graphic: cue.graphic, stream: stream, msg: { t: 'cue', cue: null } },
-  ]);
-  feed('■ Out: ' + cue.graphic);
+  ], '■ Out: ' + cue.graphic);
 }
 function allOut() {
+  // Every graphic, not only what this page knows is live: an overlay left open since an earlier
+  // show keeps a picture no log names (#4158).
   var items = [];
-  for (var g in pgmLive) {
-    items.push({ graphic: g, stream: 'program', msg: { t: 'stop', sound: false } });
-    items.push({ graphic: g, stream: 'program', msg: { t: 'cue', cue: null } });
-  }
-  if (items.length) send(items);
-  feed('■ All out');
+  PAYLOAD.graphics.forEach(function (g) {
+    items.push({ graphic: g.name, stream: 'program', msg: { t: 'stop', sound: false } });
+    items.push({ graphic: g.name, stream: 'program', msg: { t: 'cue', cue: null } });
+  });
+  send(items, '■ All out');
 }
 // THE TOGGLE. One control puts the selected cue on air and takes it off again - the SPX
 // gesture - and the button says which of the two it is about to do. Re-take (replaying a live
@@ -1581,13 +1644,20 @@ document.addEventListener('keydown', function (e) {
 function applyRow(row) {
   var m = row.msg || {};
   if (bootLog) bootLog.live.push(row);
+  airMoved = true;
+  // The last this row leaves of the cue on the layer: an Out clears its values, a Take replaces them.
+  if (row.stream !== 'preview' && (m.t === 'stop' || (m.t === 'update' && m.cue && m.cue !== pgmLive[row.graphic]))) followAir(row.graphic);
   noteRow(row);
   followClock(row);
   if (m.t !== 'cue') {
     if (m.t === 'update' || m.t === 'event') paintStack();
     return;
   }
-  if (row.stream !== 'preview') noteCue(row);
+  if (row.stream !== 'preview') {
+    delete seenUp[row.graphic];
+    delete clearedLive[row.graphic];
+    noteCue(row);
+  }
   paint();
 }
 
@@ -1597,7 +1667,7 @@ function applyRow(row) {
 // sent, and each imported clock. The poll follows from the head meanwhile, so a slow read holds no
 // live row back; the rows it brought are folded in after the ones read here. A read that failed is
 // not a short log: it goes on from where it stopped until it has reached the head. ──
-var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, stopped: {} }, live: [] };
+var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, whose: {}, stopped: {} }, live: [] };
 function readBoot(after, head) {
   relayLogWalk(after, function (row) {
     followClock(row);
@@ -1622,29 +1692,43 @@ function recoverAir() {
       }
     }
   });
-  for (var g in pgmLive) keepAired(cueById(pgmLive[g]));
+  followEvery();
   paint();
 }
-// The values air holds into the cue on air there, as the presses that sent them left them, so its
-// next Take or ✎ Update sends them and never the prepared ones. A field typed here since stays as
-// typed. An imported clock's field is the time the cue last sent: the wire holds the rest (withClocks).
-// A cue off air starts from its prepared values: the log also holds earlier shows.
-function keepAired(cue) {
-  if (!cue) return;
-  var clock = (graphicByName(cue.graphic) || {}).clock;
-  var aired = airedVals[cue.graphic] || {};
+// THE CUE ON AIR FOLLOWS AIR (#4153, #4169): what air holds goes into the cue, whichever page sent
+// it, so this page's next Take or ✎ Update sends that and never an older copy. A field typed here
+// and not sent yet stays as typed. What this page has sent for the cue counts before the log shows it
+// back (rule.base); what it sent for another cue there never does, and neither does its own older
+// press that reached the log after its newer send of the field (rule.overtaken). An imported clock's
+// field is the time the cue last sent: the wire holds the rest (withClocks). A cue off air keeps the
+// values it has: the prepared ones on a page just opened, as the log also holds earlier shows.
+var airMoved = false;   // a row was heard or a send answered since the cues last followed
+function followEvery() {
+  if (bootLog) return;
+  airMoved = false;
+  for (var g in pgmLive) followAir(g);
+}
+function followAir(g) {
+  var cue = cueById(pgmLive[g]);
+  if (bootLog || !cue || (airedFor[g] && airedFor[g] !== cue.id)) return;
+  var clock = (graphicByName(g) || {}).clock;
+  var plain = function (k, value) {
+    if (!clock || !clock.events || k !== clock.field) return value;
+    var slots = clockSlots(value);
+    return slots ? slots.sent : clockPlain(value);
+  };
+  var aired = airedVals[g] || {};
   var draft = drafts[cue.id] || (drafts[cue.id] = {});
   var wrote = pressWrote[cue.id] || (pressWrote[cue.id] = {});
+  var typed = typedHere[cue.id] || {};
   var values = cueValues(cue);
   var kept = {};
   for (var k in aired) {
-    var value = aired[k];
-    if (clock && clock.events && k === clock.field) {
-      if (clock.fixedInstant) continue;
-      var slots = clockSlots(value);
-      value = slots ? slots.sent : clockPlain(value);
-    }
-    if (has(draft, k) || value === values[k]) continue;
+    if (clock && clock.events && clock.fixedInstant && k === clock.field) continue;
+    var value = plain(k, rule.base(g, k, aired[k], cue.id));
+    // What was typed is on air, and nothing of this page's is still out to replace it.
+    if (typed[k] && String(draft[k]) === value && value === plain(k, aired[k])) delete typed[k];
+    if (typed[k] || value === values[k] || rule.overtaken(g, k)) continue;
     kept[k] = draft[k] = wrote[k] = value;
   }
   if (editorCueId === cue.id) repaintFields(cue, kept);
@@ -1652,20 +1736,54 @@ function keepAired(cue) {
 // One read at a time: a slow answer beside a second read would apply the same rows twice. A read
 // with no answer after 5 s is given up, and an answer that still comes is not used.
 var reading = null;
+// Which log the cursor counts in: the relay's "log". When it changes (a new show, #4158), the
+// cursor starts again. What is live here stays so: an overlay left open keeps its picture too.
+var logId = 0;
+// ── THE RELAY STOPPING MID-SHOW (#4155). The header says so once reads fail and none has been
+// answered for RELAY_DOWN_MS, or one hangs, and says SHOW again at the first answer. ──
+var RELAY_DOWN_MS = 1500;
+var heardAt = Date.now();
+var relayDown = false;
+function noteRelay(answered) {
+  if (answered) heardAt = Date.now();
+  else if (Date.now() - heardAt < RELAY_DOWN_MS) return;
+  if (relayDown === !answered) return;
+  relayDown = !answered;
+  paintMode();
+  feed(relayDown ? 'The relay is not answering' : 'The relay is answering again');
+}
+function paintMode() {
+  var mode = document.getElementById('mode');
+  mode.textContent = relayDown ? '○ RELAY NOT ANSWERING' : '● SHOW';
+  mode.className = relayDown ? 'mode down' : 'mode on';
+  mode.title = relayDown ? 'Presses may not reach air. If the relay window is closed, start the launcher again.' : '';
+}
 function poll() {
   // A clock send not back within its window stops counting (clockFollower).
   for (var ck in clocks) clocks[ck].settle(null);
   if (reading && Date.now() - reading.at < 5000) return;
+  if (reading) noteRelay(false);
   var read = reading = { at: Date.now() };
   fetch('/relay/log?after=' + cursor)
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
       if (reading !== read) return;
       reading = null;
+      noteRelay(!!(data && data.rows));
       if (!data || !data.rows) return;
+      var log = data.log || 0;
+      var changed = (logId && log !== logId) || data.head < cursor;
+      logId = log;
+      // Which clock row was followed last is counted in the old log's ids too.
+      if (changed) { cursor = 0; clockRowAt = {}; return; }
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
+      if (airMoved) followEvery();
     })
-    .catch(function () { if (reading === read) reading = null; });
+    .catch(function () {
+      if (reading !== read) return;
+      reading = null;
+      noteRelay(false);
+    });
 }
 
 // ── Painting: rundown, tallies, the editor for the selected cue. ──
@@ -1725,7 +1843,7 @@ function paint() {
   document.getElementById('live-line').innerHTML = pgmNames.length
     ? 'on air: <b>● ' + esc(pgmNames.join(' · ')) + '</b>'
     : bootLog ? '' : '○ nothing on air';
-  document.getElementById('v-allout').disabled = pgmNames.length === 0;
+  document.getElementById('v-allout').disabled = !relayOk;
   // The toggle's faces, painted from the same decision the key runs.
   var selLive = !!(sel && pgmLive[sel.graphic] === sel.id);
   var next = spaceAction(spaceMode, { live: selLive, previewed: !!(sel && stagedId === sel.id) });
@@ -1871,6 +1989,7 @@ function paintEditor() {
     var stage = function (val) {
       if (!drafts[cue.id]) drafts[cue.id] = {};
       drafts[cue.id][c.key] = val;
+      (typedHere[cue.id] || (typedHere[cue.id] = {}))[c.key] = true;
       // Live-edit the PREVIEW: editing refreshes the PVW monitor without touching air. A cue
       // that is on both streams (the usual case after a Take) shows the staged version on PVW
       // and the aired one on PGM — which is what makes the pair worth having.
@@ -1959,7 +2078,7 @@ function paintEditor() {
           // enforced, so a press that beats the poll cannot air on a cue that is no longer live.
           if (bumpsAir) { bumpLive(g, cue, c, dir); return; }
           var s = c.step != null ? c.step : 1;
-          var next = String((parseFloat(input.value) || 0) + dir * s);
+          var next = adjustedValue(cueValues(cue)[c.key], dir * s, c.pressMin);
           input.value = next;
           stage(next);
         };
@@ -2033,11 +2152,11 @@ fetch('/relay/ping')
     if (!d || !d.ok) throw new Error('no relay');
     relayOk = true;
     cursor = d.head || 0;
+    logId = d.log || 0;
+    paint();
     readBoot(0, cursor);
     setTimeout(finishBootRead, 5000);
-    var mode = document.getElementById('mode');
-    mode.textContent = '● SHOW';
-    mode.className = 'mode on';
+    paintMode();
     setInterval(poll, ${RELAY_POLL_MS});
   })
   .catch(function () {

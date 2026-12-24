@@ -9,6 +9,7 @@
 // The countdown is real time and the on-air clock is authoritative, so every preset
 // calls startClock() at t = 0 of the in-timeline — never after the entrance settles.
 
+import { MASK_PARK } from '../shared/revealMask';
 import type { AnimPresetId } from '../../model/wizard';
 import type { AnimPreset, PresetConfig } from '../lowerThirds/animPresets';
 
@@ -47,7 +48,7 @@ ${
         : `  tl.fromTo('.${cfg.prefix}-box', { opacity: 0 }, { opacity: 1, duration: 0.3 / animSpeed });`
     }
   tl.fromTo('#f0',
-    { yPercent: 110 },                           // start hidden below the mask edge
+    { yPercent: ${MASK_PARK} },                           // start hidden below the mask edge
     { yPercent: 0, duration: 0.55 / animSpeed },
     '-=0.15'                                     // overlap the accent for flow
   );
@@ -64,7 +65,7 @@ ${
 function buildOutTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeOut } });
   tl.call(stopClock);                            // stop ticking the moment we leave
-  tl.to('#f0', { yPercent: 110, duration: 0.35 / animSpeed });
+  tl.to('#f0', { yPercent: ${MASK_PARK}, duration: 0.35 / animSpeed });
   tl.to('.${cfg.prefix}-clock', { y: 10, opacity: 0, duration: 0.3 / animSpeed }, '-=0.25');${
       cfg.hasAccent
         ? `

@@ -108,7 +108,9 @@ A template's playout behaviour travels INSIDE the template, and nowhere else:
   `adjustWords` words all four for the button hints, so a surface that grows a fifth member has
   one place to add it.
 - **An `adjust` is a payload the SURFACE computes** (`controlModel.ts eventPayload` - the one
-  rule, inlined verbatim in `controlPanelHtml.ts`): `current + delta` rides as an ordinary
+  rule, inlined verbatim in `controlPanelHtml.ts`; the sum is `control/adjustedValue.ts` on every
+  surface, the − / + steppers included, and keeps decimals; a press on a published
+  production's shared data is added the same way by the database, `production_data_moved`): `current + delta` rides as an ordinary
   payload value, so the figure lands exactly when the machine accepts the event and not
   otherwise, the log holds the ABSOLUTE value for recovery, and the runtime needs nothing new
   (a template-side counter would bump on a snap, and could not keep the operator's field box
@@ -120,6 +122,10 @@ A template's playout behaviour travels INSIDE the template, and nowhere else:
   reason to play the goal animation if the number doesn't change"); the ± steppers stay the
   correction road, so an adjusted field is NOT excluded from the live-numbers block the way a
   payload field is.
+- **`min` is where a press that lowers stops** (`{"adjust": {"f1": -1}, "min": {"f1": 0}}`), so a
+  -1 at 0 leaves 0 on air, in the cue and in shared data. The − beside that number stops there too
+  (`withPressMins`). It is off unless the graphic declares it, since golf and quiz penalties go
+  below 0. Typing, `set` and feeds are free, and a figure already below it is held, never raised.
 - Every authored operator event gets a button even undeclared (label = the event name).
   An undeclared `next` is skipped — the lifecycle » Next already fires it. A declared entry
   whose event no arrow carries is dropped and `validateMachine` warns; a payload key no
@@ -272,8 +278,18 @@ Deleting it is one action (`deleteShowProfile`) and restores the generated panel
   whole show, because a source in OBS routinely loads before the launcher is double-clicked.
   Only a 404 means static hosting and inertness. Pinned by local-relay.spec.ts, which drops one
   request of each kind on purpose.
-- **The local READ is bounded by a baseline of its own.** `relay-log.jsonl` is appended to and
-  never rotated, so starting at row 0 meant re-reading every show the package had ever run —
+- **A countdown is replayed in its own time** (#4156). Each relay row carries `at`, when it was
+  sent, and a graphic with a countdown replays with `Date` and GSAP's timeline moved from row to
+  row up to now, so its count, holds and added minutes land where they had got to.
+- **A log has an identity, and a new show starts a new one** (#4157, #4158). `log` in every relay
+  answer is the time of the log's first row. A baseline from another log is ignored, and an open
+  page that sees it change recovers from the new log, keeping its picture until that log plays or
+  stops it. A relay that was off for two hours or more moves the old log to
+  `relay-log.previous.jsonl` and starts empty; a shorter gap is the same show. A controller left
+  open keeps its tallies and reads the new log from its first row, and All out stops every graphic
+  in the package, known to be live or not.
+- **The local READ is bounded by a baseline of its own.** `relay-log.jsonl` is appended to for a
+  whole show, so starting at row 0 meant re-reading all of it —
   20 000 rows at 500 a fetch before the graphic may paint. There is no report channel here, so
   the block keeps the same kind of baseline itself, in localStorage on the relay's origin (what
   survives a browser source reloading, which is the outage being recovered from): the values it
@@ -288,7 +304,13 @@ Deleting it is one action (`deleteShowProfile`) and restores the generated panel
   sent, which its next Take sends again. It says nothing about air until that read is whole, and a
   failed or silent read goes on from where it stopped. A cue off air starts from its prepared
   values, because the log also holds earlier shows; one left on air keeps what aired, even when a
-  corrected package was unpacked over the old one. Pinned by local-relay.spec.ts.
+  corrected package was unpacked over the old one. After that a cue on air keeps following air
+  (`followAir`, #4169): what another window sends is in it by the next poll, except a field typed
+  here and not sent yet, so its next Take or ✎ Update sends the newer figure. The whole value set a
+  page sends names its cue (`msg.cue`), so a Take read halfway is not taken for the cue it replaces.
+  Two limits: a press made before the next poll has not read the other window's yet (a ± then lands
+  on the cue the other window just took, and that cue keeps the figure, as air does), and a window
+  left open from a package exported before this does not name its cue. Pinned by local-relay.spec.ts.
 - **What is pinned offline, and what is not.** The receiver blocks are generated JS talking to
   two addresses, so both halves' boot discipline is driven in-spec: `local-relay.spec.ts` (the
   local half, one request of each kind dropped on purpose, and the bound), `hosted-control.spec.ts`

@@ -29,11 +29,14 @@ import { runDocs } from './commands/docs.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
+import { runProductions } from './commands/productions.js';
+import { runOperate } from './commands/operate.js';
 import { runProfile } from './commands/profile.js';
 import { runStatus } from './commands/status.js';
 import { runSave } from './commands/save.js';
 import { runCaspar } from './commands/caspar.js';
 import { runBridge } from './commands/bridge.js';
+import { runCompanion } from './commands/companion.js';
 
 const USAGE = `noacg v${cliVersion()} - the NoaCG CLI: make broadcast graphics for NoaCG Studio.
 
@@ -78,6 +81,11 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  part way through a move, use --at): presses.jpg shows them side
                                  by side, and the text says what each press moved, that it was
                                  refused, and which of the graphic's actions were not pressed.
+  screenshot <dir|zip> --panel [--state off] [--data k=v]... [--event <op>]... --out <png>
+                                 The operator's control panel instead of the graphic, after the
+                                 Take and each op was pressed on it: the buttons as grouped, the
+                                 ones greyed at that moment, and the numbers a press moved.
+                                 --state off shows it before the first Take.
   preview <dir>... [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;
@@ -120,6 +128,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
   docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|design-notes]
+  docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.
@@ -129,6 +138,15 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  What the account knows about how the user works: agent mode, brands
                                  (styles) with their notes, the default brand, favourite graphics.
                                  favourite copies one into a new folder to adapt and save as new.
+  productions [<name|id>]        The user's productions and what is on air in each. With one: its
+                                 graphics, its rundown with every cue's texts, and what is on air.
+                                 It only reads: nothing here plays, stops or publishes.
+  operate [ask <name|id> | take|retake|update|next|out <cue> | action <graphic> <control> [value]
+           | all-out | stop]
+                                 Play a rehearsal of a production the user has open and has not
+                                 published. ask waits until they press Allow on that page, once for
+                                 the whole rehearsal. Alone it says how it stands: the cues, what is
+                                 on and its controls. A cue edited since you looked is refused.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--plan] [--update | --again]
@@ -148,6 +166,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
                                  drive a playout server (docs/BRIDGE.md). 127.0.0.1 only.
   caspar status|send|play|stop   Talk AMCP to a CasparCG server from the terminal, no browser.
+  companion [--address 127.0.0.1:8000] [--page N]
+                                 The buttons of a Bitfocus Companion on your network, with the place
+                                 and names a Companion cue needs. Reads only: it presses nothing.
   mcp [--root <dir>] [--no-save]
                                  Run as an MCP server over stdio: one tool, noacg, command = the verb.
                                  --root holds it to one folder: it reads and writes packages nowhere
@@ -196,10 +217,13 @@ const COMMANDS: Record<string, Command> = {
   logout: runLogout,
   whoami: runWhoami,
   profile: runProfile,
+  productions: runProductions,
+  operate: runOperate,
   save: runSave,
   status: runStatus,
   caspar: runCaspar,
   bridge: runBridge,
+  companion: runCompanion,
 };
 
 async function main(): Promise<number> {

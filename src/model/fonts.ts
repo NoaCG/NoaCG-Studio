@@ -152,7 +152,7 @@ export const FONTS: BundledFont[] = [
     weights: [400, 800],
     styleTags: ['minimal', 'glass', 'cinematic'],
     fallback: 'Arial, sans-serif',
-    blurb: 'Neutral, crisp UI classic — never wrong.',
+    blurb: 'Neutral, crisp UI classic.',
     tabularFigures: true,
   },
   {

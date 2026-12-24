@@ -16,6 +16,7 @@
 // line was last updated, not the moment the viewer is watching, and a running clock would
 // quietly claim the second one.
 
+import { MASKED_ONE_LINE_TRIM_CSS } from '../shared/revealMask';
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { alertLineMasks, defineAlertVariant } from './shared';
@@ -159,7 +160,7 @@ ${alertLineMasks(o)}
      makes an over-long kicker read as trimmed instead of shoving the headline off the band. */
   display: inline-block;           /* so the bound applies to the word's own box */
   max-width: calc(340px * var(--scale));  /* the width a kicker word may take */
-  overflow: hidden;                /* a longer word is trimmed… */
+${MASKED_ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;         /* …and the trim is marked */
   white-space: nowrap;             /* the kicker never wraps */
 }
@@ -185,7 +186,7 @@ ${alertLineMasks(o)}
      bounds itself rather than letting its cell grow into the headline's column. */
   display: inline-block;           /* so the bound applies to the token's own box */
   max-width: calc(300px * var(--scale));  /* the width a desk name may take */
-  overflow: hidden;                /* a longer name is trimmed… */
+${MASKED_ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;         /* …and the trim is marked */
   white-space: nowrap;             /* the desk never wraps */
 }

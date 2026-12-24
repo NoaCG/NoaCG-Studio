@@ -128,6 +128,27 @@ test.describe('runtime bench detection fixtures', () => {
     expect(rules(errs)).not.toContain('bench-binding');
   });
 
+  test('a number that points past the list does not hide the doubled text from bench-stress', async ({ page }) => {
+    await toApp(page);
+    // The title shows only while the number names one of the two talks, as an agenda's "next talk"
+    // does. At the stress value (188) a closing line stands in its place, so the clipped title was never
+    // judged. It fades back slower than the bench waits: half way, the two lines would collide.
+    const res = await page.evaluate(`(async () => { ${HELPERS}
+      const agenda = (width) => fixture({
+        html: doc('<div class="fx">' +
+          '<div style="position:absolute;left:200px;top:800px;width:' + width + 'px;overflow:hidden;white-space:nowrap;">' +
+          '<span id="f0" style="font-size:32px;color:#fff">Opening words</span></div>' +
+          '<div id="end" style="position:absolute;left:200px;top:800px;font-size:32px;color:#fff;opacity:0;">That was the last talk</div></div>'),
+        js: FIXTURE_JS + "var u = window.update; window.update = function (d) { u(d); var over = Number(JSON.parse(d).f1) > 2; ['f0', 'end'].forEach(function (k) { document.getElementById(k).style.transition = over ? 'none' : 'opacity 1s'; }); document.getElementById('f0').style.opacity = over ? 0 : 1; document.getElementById('end').style.opacity = over ? 1 : 0; };",
+        fields: [{ field: 'f0', ftype: 'textfield', title: 'Talk', value: 'Opening words' }, { field: 'f1', ftype: 'number', title: 'Next talk', value: '1' }],
+      });
+      return { narrow: await bench(agenda(260), { houseContract: false }), wide: await bench(agenda(1200), { houseContract: false }) };
+    })()`);
+    const { narrow, wide } = res as Record<string, { errors: { rule: string; message: string }[] }>;
+    expect(narrow.errors.filter((e) => e.rule === 'bench-stress').map((e) => e.message).join()).toContain('every number at its sample');
+    expect(rules(wide.errors)).not.toContain('bench-stress');
+  });
+
   // A clip-path cuts painted output with NO overflow property anywhere, so the
   // overflow-ancestor walk never saw it - text could lose most of its glyphs and every
   // geometry check still passed.
@@ -291,16 +312,24 @@ test.describe('runtime bench detection fixtures', () => {
       return {
         shipped: await cuts(''),
         edited: await cuts('.scoreboard-time { font-size: calc(130px * var(--scale)); } ' +
-          '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(100px * var(--scale)); }'),
+          '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(100px * var(--scale)); overflow: hidden; clip-path: none; }'),
         // A transform the design keeps at rest does not exempt the line.
         moved: await cuts('.scoreboard-time { font-size: calc(130px * var(--scale)); transform: translateY(0.5px); } ' +
+          '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(100px * var(--scale)); overflow: hidden; clip-path: none; }'),
+        // The catalog's own mask cuts by its clip-path, a little outside its box (#4242): the same
+        // numeral is whole in 100px, and cut again in 80px.
+        room: await cuts('.scoreboard-time { font-size: calc(130px * var(--scale)); } ' +
           '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(100px * var(--scale)); }'),
+        clipped: await cuts('.scoreboard-time { font-size: calc(130px * var(--scale)); } ' +
+          '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(80px * var(--scale)); }'),
         tight: await cuts('.scoreboard-name { line-height: 0.9; }'),
       };
     });
     expect(told.shipped).toEqual([]);
     expect(told.edited.some((m) => m.startsWith('#f6 ') && m.includes("bottom edge cuts"))).toBe(true);
     expect(told.moved.some((m) => m.startsWith('#f6 ') && m.includes('bottom edge cuts'))).toBe(true);
+    expect(told.room).toEqual([]);
+    expect(told.clipped.some((m) => m.startsWith('#f6 ') && m.includes('bottom edge cuts'))).toBe(true);
     expect(told.tight).toEqual([]);
   });
 

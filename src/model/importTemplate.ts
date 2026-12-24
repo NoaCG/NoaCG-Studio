@@ -7,9 +7,10 @@
 // import is just the normal Export tab.
 
 import JSZip from 'jszip';
+import { titleText } from './htmlText';
 import { scriptKind } from './scriptKind';
 import { ensureExternalRefs } from './externalRefs';
-import { parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
+import { definitionUnreadable, parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
 import { sourceHash } from './contentHash';
 import { DECLARED_VERSION, readOgrafDeclared, type OgrafDeclared } from './ografTyped';
 import {
@@ -203,7 +204,7 @@ export function importHtmlTemplate(
   // which was just dropped: the overlay export writes both again, and no other target may carry it.
   html = html.replace(/[ \t]*<meta\b(?=[^>]*\bname=["']noacg-graphic["'])[^>]*>\n?/gi, '');
 
-  const name = (raw.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1]?.trim() || baseName(fileName);
+  const name = titleText((raw.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1] ?? '') || baseName(fileName);
   const parsed = parseDefinition(html);
   const detection = detectAuthoredFormat(raw, [extra?.css, ...styles].filter(Boolean).join('\n\n'), [extra?.js, ...scripts].filter(Boolean).join('\n\n'));
   const fallback = resolutionForSelection(DEFAULT_GRAPHICS_FORMAT);
@@ -421,7 +422,8 @@ async function readNoacgBlock(
  * the package was written with. A layer somebody edited in the sources is theirs and stays.
  */
 function withOwnLayer(template: SpxTemplate, playout: NoacgPackageInfo['playout']): SpxTemplate {
-  if (!playout) return template;
+  // Writing the layer would write an empty field list over a definition nobody could read.
+  if (!playout || definitionUnreadable(template.html)) return template;
   const { playlayer, webplayout } = template.settings;
   if (playlayer !== playout.written.playlayer || webplayout !== playout.written.webplayout) return template;
   const settings = { ...template.settings, ...playout.own };

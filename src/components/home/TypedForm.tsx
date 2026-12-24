@@ -25,8 +25,9 @@ export interface TypedFormProps {
   testIdPrefix: string;
   images?: FieldImage[];
   imageHint?: string;
-  /** Puts this form's settling edit under the page's verb wait (a Take by key or panel lands it). */
-  register?: (flush: () => void) => () => void;
+  /** Puts this form's settling edit under the page's verb wait (a Take by key or panel lands it),
+   *  and says whether one is settling (an agent's press waits its turn instead). */
+  register?: (flush: () => void, typing: () => boolean) => () => void;
   /** A top-level property drawn by the caller instead (a field bound to the production's data). */
   replaced?: (key: string, label: string) => ReactNode | null;
 }
@@ -52,7 +53,8 @@ export function TypedForm(props: TypedFormProps) {
     flushNow.current = edits.flush;
   });
   const { register } = props;
-  useEffect(() => register?.(() => flushNow.current()), [register]);
+  const { pending } = edits;
+  useEffect(() => register?.(() => flushNow.current(), pending), [register, pending]);
 
   const errorLine = (path: TypedPath) => {
     const reasons = errors.get(pathKey(path));

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadWizardModule } from './wizard-load.mjs';
 
-const { backTarget, resetTarget } = await loadWizardModule(fileURLToPath(new URL('../src/control/controlModel.ts', import.meta.url)));
+const { backTarget, resetTarget, selfClearing } = await loadWizardModule(fileURLToPath(new URL('../src/control/controlModel.ts', import.meta.url)));
 
 /** A data block as a template carries it: steps, and the machine over them when there is one. */
 const template = (data) => `var NOACG_ANIM = ${JSON.stringify({ version: 2, root: '#stage', speed: 1, ...data })};`;
@@ -64,4 +64,23 @@ test('Back walks a plain stepped graphic too, from the machine its steps derive'
 test('Reset is the first step ON air, and the other groups keep where they are', () => {
   assert.deepEqual(resetTarget(board), { main: 'enter' }, 'never `off`, which takes the graphic off air, and never a running clock group');
   assert.equal(resetTarget('var x = 1;'), null, 'no data block, nothing to stand on');
+});
+
+test('the graphics that can take themselves off (#4163): a drawn arrow to the exit, by timer or by press', () => {
+  const card = (transitions, parallel = []) =>
+    template({
+      steps: [step('In'), step('Out')],
+      machine: { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'out'], states: [{ id: 'off' }, { id: 'in' }, { id: 'out' }, { id: 'held' }], transitions }, ...parallel] },
+    });
+  const timer = { from: 'in', to: 'out', trigger: 'timer', after: 7 };
+  const found = selfClearing([
+    { key: 'timed', js: card([timer]) },
+    { key: 'pressed', js: card([{ from: 'held', to: 'out', trigger: 'operator', event: 'next' }]) },
+    { key: 'out only', js: card([{ from: 'in', to: 'out', trigger: 'lifecycle', event: 'stop' }]) },
+    { key: 'parallel', js: card([], [{ id: 'flag', initial: 'none', states: [{ id: 'none' }, { id: 'up' }], transitions: [{ from: 'up', to: 'none', trigger: 'timer', after: 3 }] }]) },
+    { key: 'board', js: board },
+    { key: 'steps', js: template({ steps: [step('In'), step('More'), step('Out')] }) },
+    { key: 'plain', js: '' },
+  ]);
+  assert.deepEqual([...found], [['timed', { group: 'main', off: 'off' }], ['pressed', { group: 'main', off: 'off' }]]);
 });

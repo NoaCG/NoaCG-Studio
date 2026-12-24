@@ -13,7 +13,10 @@
 //   <div class="poll">                    root — zone positioned; opacity:0 until play()
 //     <div class="poll-box">              the panel; presets tween this
 //       <div class="poll-mask"><span id="f0">…</span></div>   the question (mask-up reveal)
-//       <div class="poll-cue">…</div>     the VOTE NOW badge — it LEAVES when voting closes
+//       <div class="poll-cues">           the badge's line, holding both of its words (pollCuesHtml)
+//         <div><div class="poll-cue">…</div></div>        VOTE NOW — it LEAVES when voting closes
+//         <div><div class="poll-closed">…</div></div>     VOTING CLOSED — it takes the same spot
+//       </div>
 //       <div id="poll-rows"></div>        the option rows, rendered by pollRebuild()
 //       <div class="poll-foot"><span id="f2">…</span></div>   the count / "% reporting" line
 //     </div>
@@ -33,6 +36,7 @@
 // trust: a fill starts at zero width, and a figure starts invisible. Voting is open when the
 // board arrives, and a board that showed the result before the vote closed would be lying.
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -76,7 +80,7 @@ export interface PollDesign {
    * anchor already reads.
    */
   stageWidth?: number;
-  /** Inner HTML of .poll — must contain .poll-box with .poll-mask > span#f0, .poll-cue,
+  /** Inner HTML of .poll — must contain .poll-box with .poll-mask > span#f0, pollCuesHtml(),
    *  #poll-rows and .poll-foot > span#f2. */
   html: string;
   /** Variant CSS (panel, question, badge, rows, bars, footnote). Colors via :root vars only.
@@ -124,9 +128,32 @@ export interface PollMeta {
 export const POLL_CONTENT = {
   question: 'How are you watching tonight?',
   options: 'On the stream | 1840\nOn TV | 1215\nCatching up later | 640',
-  footnote: '3,695 votes · voting open',
+  // The count alone: the badge says whether voting is open, so the line stays true when it closes.
+  footnote: '3,695 votes',
   cue: 'VOTE NOW',
+  closed: 'VOTING CLOSED',
 };
+
+/** The title of the field that holds the badge's word once voting is over. */
+export const POLL_CLOSED_TITLE = 'Closed badge';
+
+/** The Closed badge's place in the DOM. A design's markup is written before its field list is
+ *  assembled, so the assembler swaps the real `fN` in for this. */
+const CLOSED_ID = 'poll-closed-field';
+
+/**
+ * The badge's line: VOTE NOW, and the word that takes its place when voting closes. Both are laid
+ * out all the time, in one grid cell, so the line is as tall as the taller word and the panel holds
+ * still when they trade places (a badge that only left would leave an empty band over the question).
+ * Which one shows is keyframed opacity, so a snap into any state lands it.
+ */
+export function pollCuesHtml(cue: string, pad: string): string {
+  return `${pad}<!-- The vote badge, and the word that takes its place when voting closes. -->
+${pad}<div class="poll-cues">
+${pad}  <div><div class="poll-cue"><span id="f3" class="poll-cue-text">${cue}</span></div></div>
+${pad}  <div><div class="poll-closed"><span id="${CLOSED_ID}" class="poll-cue-text">${POLL_CONTENT.closed}</span></div></div>
+${pad}</div>`;
+}
 
 /** The Figures field's choices, in the order the operator reads them. */
 export const POLL_FIGURES_CHOICES = [
@@ -162,8 +189,8 @@ function pollCountText(n) {
   return s.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '\\u202f');
 }`;
 
-/** The complete field set — four fields, and every board emits exactly these; a design with
- *  the Figures choice adds a fifth. */
+/** The fields every board starts with; a design with the Figures choice adds a fifth. The Closed
+ *  badge comes after all of a design's own fields, so it moves no other field's id. */
 function pollFields(o: ResolvedOptions, figures = false): SpxField[] {
   return [
     { field: 'f0', ftype: 'textfield', title: o.lines[0]?.title || 'Question', value: o.lines[0]?.sample || POLL_CONTENT.question },
@@ -195,6 +222,20 @@ const BOARD_CSS = `/* ── The board contract: voting is OPEN until a state sa
 }
 .poll-row {
   will-change: transform, opacity; /* the rows cascade in and the winner pops */
+}
+.poll-cues {
+  display: grid;                   /* the two badges share one spot… */
+  grid-template-columns: minmax(0, 1fr);  /* …which a long word wraps in, and never widens */
+}
+.poll-cues > div {
+  grid-area: 1 / 1;                /* …so the line keeps its height when one replaces the other */
+}
+.poll-closed {
+  opacity: 0;                      /* voting is open: closing it, or the result, shows this */
+  will-change: transform, opacity; /* it takes the vote badge's place */
+}
+.poll-closed.poll-no-word {
+  display: none;                   /* no word, no badge (pollRebuild says which) */
 }`;
 
 /**
@@ -230,8 +271,9 @@ function withResultStep(ease: string, reveal: readonly string[] = []) {
       layers: {
         // One keyframe at the step's start: the badge is simply gone by the time the result
         // is on screen. Arriving from "voting closed" it is already at zero, so this is a
-        // no-op there rather than a flash back to full.
+        // no-op there rather than a flash back to full. The closed word is there in its place.
         '.poll-cue': { opacity: [{ time: 0, value: 0 }] },
+        '.poll-closed': { opacity: [{ time: 0, value: 1 }] },
         ...Object.fromEntries(reveal.map((sel) => [sel, { opacity: [{ time: 0, value: 0 }, { time: RESULT_SECONDS / 2, value: 1 }] }])),
       },
     };
@@ -270,6 +312,7 @@ function play() {
   gsap.killTweensOf('*');          // stop any animation that is still running
   pollResetBoard();                // a replay never starts on the previous poll's result
   pollRebuild();                   // fresh rows and fresh shares
+  if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them
   buildInTimeline();
 }
 
@@ -313,7 +356,9 @@ export function assemblePoll(
   const scale = computeScale(o);
   // A question over labelled bars needs measure: wider than a strap, narrower than a full card.
   const maxTextWidth = Math.round(o.resolution.width * 0.46);
-  const fields = [...pollFields(o, !!design.figures), ...(design.extraFields ?? [])];
+  const ownFields = [...pollFields(o, !!design.figures), ...(design.extraFields ?? [])];
+  const closedField: SpxField = { field: `f${ownFields.length}`, ftype: 'textfield', title: POLL_CLOSED_TITLE, value: POLL_CONTENT.closed };
+  const fields = [...ownFields, closedField];
   const optionsText = fields[1].value;
 
   // steps '2': phase 1 = the board with voting open, phase 2 (Continue) = the result.
@@ -324,7 +369,7 @@ export function assemblePoll(
     definitionBlock: definitionScriptBlock(settings, fields),
     body: `  <!-- Poll root — the question, the vote badge, the option rows, and the count line. -->
   <div class="poll">
-${design.html}
+${design.html.replace(CLOSED_ID, closedField.field)}
     <!-- Hidden options source — SPX writes field f1 here; pollRebuild() renders it as rows.
          One option per line, written "Label | count". -->
     <div id="f1" class="${DATA_SOURCE_CLASS}">${optionsText}</div>${
@@ -363,7 +408,7 @@ ${
   will-change: transform, opacity; /* hint the browser: this element animates */
 }
 .poll-mask {
-  overflow: hidden;                /* the question animates in from behind this mask */
+${REVEAL_MASK_CSS}
 }
 .poll-mask > span {
   display: inline-block;           /* so the question can move inside its mask */
