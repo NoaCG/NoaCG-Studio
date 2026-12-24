@@ -51,7 +51,7 @@ export default function PlayoutSettingsDialog({
           <PlayoutSettingsPanel outputUrl={casparOn ? outputUrl : undefined} canPutOutputOnAir={canPutOutputOnAir} onOutputOnAir={onOutputOnAir} ografHeld={ografHeld} />
         </section>}
         {vmixOn && !needsPairing && <VmixSettings {...vmixScope} />}
-        {ografShown && !casparOn && !needsPairing && <OgrafSettings {...vmixScope} held={ografHeld} />}
+        {ografShown && !casparOn && !needsPairing && <OgrafSettings {...vmixScope} held={ografHeld} wanted />}
         {show.obsScenes && obsScenes && <ObsScenesSettings show={show} {...obsScenes} />}
       </div>
     </div>

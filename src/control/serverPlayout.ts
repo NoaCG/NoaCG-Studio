@@ -38,7 +38,7 @@ import {
   type PlaybackAbility,
 } from './cuePlayback.ts';
 import { isControlCue, isServerCue, OSC_NOT_YET } from '../model/controlCue.ts';
-import { ografAirWords, ografSure } from './ografCues.ts';
+import { ografAirWords, ografSure, ografUpAt } from './ografCues.ts';
 import { ografPlaceName } from '../model/ografItem.ts';
 
 /** One item up on the server: the cue that put it there and the SLOT it was taken to. */
@@ -108,13 +108,15 @@ export interface ServerLayer {
   cue: ShowCue;
   label: string;
   offProgram?: true;
+  /** Loaded or not confirmed on an OGraf server: never said to be on air. */
+  unsure?: true;
   /** What names the place instead of the slot's address: an OGraf renderer and target by name, and how
    *  sure it is that the graphic is there when it is not certain. */
   where?: string;
 }
 
 const ografWhere = (live: ServerLive, item: PlayoutItem) =>
-  [ografPlaceName(item) || slotAddress(live.slot), ...(ografSure(live) ? [] : [ografAirWords(live, item)!.toLowerCase()])].join(', ');
+  [ografUpAt(live, item), ...(ografSure(live) ? [] : [ografAirWords(live, item)!.toLowerCase()])].join(', ');
 
 /** The server cues this page has put up, by channel and then front to back - named on the
  *  PROGRAM header and cleared by All out, but never drawn: they play on the server, not in a
@@ -124,7 +126,7 @@ export function serverLayers(onAir: ServerOnAir, items: PlayoutItem[], cues: Sho
     .map((item) => ({ item, live: onAir[item.id] ?? null }))
     .map((l) => ({ ...l, cue: l.live ? (cues.find((c) => c.id === l.live!.cueId) ?? null) : null }))
     .filter((l): l is { item: PlayoutItem; live: ServerLive; cue: ShowCue } => !!l.cue)
-    .map((l) => ({ slot: l.live.slot, cue: l.cue, label: l.cue.label, ...(l.live.offProgram ? { offProgram: true as const } : {}), ...(l.live.ograf ? { where: ografWhere(l.live, l.item) } : {}) }))
+    .map((l) => ({ slot: l.live.slot, cue: l.cue, label: l.cue.label, ...(l.live.offProgram ? { offProgram: true as const } : {}), ...(l.live.ograf ? { where: ografWhere(l.live, l.item), ...(ografSure(l.live) ? {} : { unsure: true as const }) } : {}) }))
     .sort((a, b) => compareSlots(a.slot, b.slot));
 }
 

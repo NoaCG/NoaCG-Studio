@@ -394,7 +394,10 @@ test('Settings: one press connects a server, a wrong address keeps the working o
     await page.reload();
     section = await open();
     await expect(section.getByTestId('settings-ograf-problem')).toHaveText('Update NoaCG Bridge to use this server.');
-    await expect(section.getByTestId('settings-ograf-connect')).toBeDisabled();
+    // Updated meanwhile, the same press connects.
+    await page.unroute(`${r.bridge}/health`);
+    await section.getByTestId('settings-ograf-connect').click();
+    await expect(section.getByTestId('settings-ograf-connection')).toBeVisible();
   } finally {
     await r.close();
     await plain.close();
@@ -479,6 +482,54 @@ test('a graphic is picked, filled in, taken, updated, stepped and taken off, and
     await select(page, 'Score strap');
     await expect(editor.getByTestId('cue-typed-team')).toHaveValue('Luleå HF');
     await expect(editor.getByTestId('ograf-target').locator('option:checked')).toHaveText('Layer 4');
+  } finally {
+    await r.close();
+  }
+});
+
+test('a renderer that asks for a channel and a layer gets both filled in, and a Take with no answer is never said to be on air', async ({ page }, info) => {
+  const number = (title: string) => ({ type: 'integer', title, minimum: 1, maximum: 20 });
+  const r = await rig(1_000, {
+    graphics: GRAPHICS,
+    renderers: [{
+      id: 'renderer-0', name: 'Studio B', description: '',
+      renderTargetSchema: { type: 'object', properties: { channel: number('Channel'), layer: number('Layer') }, required: ['channel', 'layer'] },
+      targets: [{ renderTarget: { channel: 12, layer: 3 }, name: 'Desk' }],
+    }],
+  });
+  try {
+    await pair(page, r);
+    await production(page);
+    await addFromServer(page, ['clock']);
+    await expect(row(page, 'Match clock').getByTestId('cue-ograf-off')).toHaveText('No place');
+    await select(page, 'Match clock');
+    const editor = page.getByTestId('ograf-cue-editor');
+    await expect(page.getByTestId('verb-take')).toBeDisabled();
+    await editor.getByTestId('ograf-target-channel').fill('12');
+    await editor.getByTestId('ograf-target-layer').fill('3');
+    // Filled in, and used only by the press.
+    await expect(row(page, 'Match clock').getByTestId('cue-ograf-off')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('ograf-place-form.png') });
+    await editor.getByTestId('ograf-use-place').click();
+    await expect(row(page, 'Match clock')).toContainText('Studio B · Channel 12, Layer 3');
+
+    await evaluateInPage(page, async () => {
+      const m = await __noacgImport('/src/model/shows.ts');
+      const show = m.loadShows().find((s) => s.name === 'Derby')!;
+      m.addFolderFromSelection(show.id, show.cues!.map((c) => c.id), 'Opening');
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+    r.fake.fault('playAction', 'hang');
+    await page.getByTestId('verb-take').click();
+    const tag = row(page, 'Match clock').getByTestId('cue-ograf-air');
+    await expect(tag).toHaveClass(/unsent/);
+    await expect(page.getByTestId('cue-list').locator('.pd-folder')).toContainText('May be on air');
+    await expect(page.getByTestId('live-cue-chip')).toHaveText('may be on air: ○ Match clock');
+    await expect(page.getByTestId('program-monitor')).toHaveAttribute('data-live', 'false');
+    await page.screenshot({ path: info.outputPath('ograf-unsure.png') });
+    r.fake.clearFaults();
+    await page.getByTestId('verb-out').click();
+    await expect(tag).toHaveCount(0);
   } finally {
     await r.close();
   }

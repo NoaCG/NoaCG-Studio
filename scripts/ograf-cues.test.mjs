@@ -1,4 +1,4 @@
-// guards: src/model/ografItem.ts, src/model/shows.ts, src/model/controlCue.ts, src/control/ografCues.ts, src/control/ografTally.ts, src/control/ografVerbs.ts, src/control/playoutLink.ts, src/control/playoutSlots.ts, src/control/takeBlockers.ts, src/control/bridgeWatch.ts, src/control/serverState.ts, src/control/serverPlayout.ts, src/control/ografSetup.ts, cli/src/playout/adapters/ograf.ts, cli/src/playout/server.ts
+// guards: src/model/ografItem.ts, src/model/shows.ts, src/model/controlCue.ts, src/control/ografCues.ts, src/control/ografTally.ts, src/control/ografVerbs.ts, src/control/playoutLink.ts, src/control/playoutSlots.ts, src/control/takeBlockers.ts, src/control/bridgeWatch.ts, src/control/serverState.ts, src/control/serverPlayout.ts, src/control/ografSetup.ts, src/control/folderAir.ts, cli/src/playout/adapters/ograf.ts, cli/src/playout/server.ts
 //
 // OGRAF CUES (docs/work-specs/bridge-ograf-cues/spec.md, phase 2; issue #790): a graphic on an OGraf
 // server, cued in the rundown. Pinned here against a modelled Bridge: the record, that nothing of such
@@ -27,7 +27,8 @@ const { firstFreeOgrafPlace, ografAddress, ografPlaceOn, ografRendererFor, ograf
 const { slotAddress } = await import('../src/control/playoutSlots.ts');
 const { serverCueOffRefusal, serverCueAdapterMismatch, takeBlockerFor, directBlocker, stepBlocker } = await import('../src/control/takeBlockers.ts');
 const { serverFileReferences } = await import('../src/control/bridgeWatch.ts');
-const { serverCueLive } = await import('../src/control/serverPlayout.ts');
+const { serverCueLive, serverLayers } = await import('../src/control/serverPlayout.ts');
+const { folderAir, folderAirWords } = await import('../src/control/folderAir.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
 
 const SERVER = 'http://gfx:8080';
@@ -1063,6 +1064,44 @@ test('data that does not fit names the field as its form does, not by the manife
   const start = ografDataOf({}, graphic).typed;
   assert.equal(ografDataOf({ typed: { ...start, values: { f0: 20, f01: 1 } } }, graphic).reason, 'Goals: above the maximum 9.');
   assert.equal(ografDataOf({ typed: { ...start, values: { f0: 1, f01: 20 } } }, graphic).reason, 'f01: above the maximum 9.');
+});
+
+test('a renderer whose schema cannot be read offers no place: the ones it reports are in use', () => {
+  const unread = { ...RENDERER, renderTargetSchema: { properties: { channel: { type: 'integer' } }, minProperties: 1 }, targets: [{ renderTarget: { channel: 1 }, name: 'In use' }] };
+  assert.notEqual(ografTargets(unread)?.kind, 'list');
+  assert.equal(firstFreeOgrafPlace(unread, []), null);
+  assert.equal(firstFreeOgrafPlace({ ...unread, renderTargetSchema: undefined }, []), null);
+});
+
+test('a cue added while its graphic took no data gets the defaults of the definition that does', () => withStorage((stored) => {
+  seeded(stored, PRODUCTION());
+  const { schema, ...bare } = manifest();
+  assert.equal(shows.addOgrafGraphic('p1', { id: 'strap', name: 'Strap', manifest: bare, place: place(2) }).error, null);
+  assert.ok(schema);
+  assert.equal(readBack().cues[0].typed, undefined);
+  assert.equal(shows.setOgrafManifest('p1', readBack().playoutItems[0].id, manifest()).error, null);
+  assert.deepEqual(readBack().cues[0].typed.values, { name: 'Ada', runs: 3 });
+}));
+
+test('PROGRAM names the place a graphic was taken to, though it was moved since, and says when it is not sure', () => {
+  const moved = item('strap', 3);
+  const at = (state) => ({ strap: { cueId: 'a', slot: itemSlot(SETTINGS, item('strap', 1)), ograf: { state } } });
+  const [taken] = serverLayers(at('air'), [moved], [cue('a', 'strap')]);
+  assert.deepEqual([taken.where, taken.unsure], ['studio-a · 1', undefined]);
+  const [maybe] = serverLayers(at('unconfirmed'), [item('strap', 1)], [cue('a', 'strap')]);
+  assert.deepEqual([maybe.where, maybe.unsure], ['Studio A · Layer 1, not confirmed', true]);
+});
+
+test('a folder never counts a graphic only loaded or not confirmed as on air', () => {
+  const words = (states, mode = 'together') => {
+    const ids = Object.keys(states);
+    const onAir = Object.fromEntries(ids.flatMap((id, i) => (states[id] ? [[id, { cueId: id, slot: itemSlot(SETTINGS, item(id, i + 1)), ograf: { state: states[id] } }]] : [])));
+    const air = folderAir({ folders: [{ id: 'f', name: 'F', mode }], cues: ids.map((id) => cue(id, id, { folderId: 'f' })), items: ids.map((id, i) => item(id, i + 1)), ownership: { onAir, unidentified: [] }, liveCue: {}, graphicName: () => null });
+    return folderAirWords(air.f, 0);
+  };
+  assert.deepEqual(words({ a: 'air', b: 'air' }).tag, 'ON AIR');
+  assert.deepEqual(words({ a: 'air', b: 'loaded' }), { tag: '1 OF 2 ON AIR', tone: 'part', title: '1 of the 2 cues of this folder is on air. Out takes it off. 1 cue may be on air. Look at the output.' });
+  assert.deepEqual([words({ a: 'unconfirmed', b: null }).tag, words({ a: 'unconfirmed', b: null }).tone], ['May be on air', 'unsent']);
 });
 
 // ── The page's rules over the real Bridge ────────────────────────────────────────────────────

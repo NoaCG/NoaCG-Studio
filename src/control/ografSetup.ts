@@ -42,7 +42,7 @@ type Offered = NonNullable<PlayoutRenderer['targets']>[number];
 
 /** How a renderer's places are chosen: from a list, or by filling in the few values its schema asks
  *  for. Null when it says neither. A server reports only the places in use now, so under a schema that
- *  is not one list they are never offered as the ones to choose from. */
+ *  is not one list, or cannot be read, they are never offered as the ones to choose from. */
 export type OgrafTargets = { kind: 'list'; targets: readonly Offered[]; label: string } | { kind: 'form'; node: TypedNode } | null;
 
 const described = new WeakMap<object, OgrafTargets>();
@@ -59,8 +59,8 @@ function readTargets({ renderTargetSchema, targets }: PlayoutRenderer): OgrafTar
   const properties = node?.properties ?? [];
   const [only] = properties;
   if (properties.length > 1 || (only && !only.node.enum)) return { kind: 'form', node: node! };
-  if (!targets?.length) return null;
-  const label = only ? typedLabel(only.node, only.key) : '';
+  if (!only || !targets?.length) return null;
+  const label = typedLabel(only.node, only.key);
   return { kind: 'list', targets, label: label && label !== only.key ? label : 'Layer' };
 }
 

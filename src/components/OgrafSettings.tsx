@@ -8,17 +8,18 @@ import { plural } from '../control/readiness';
 
 /** The studio's OGraf server (docs/work-specs/bridge-ograf-cues, "The settings"): its address, the
  *  renderer new cues play on, Connect and Remove. Kept in this browser beside the CasparCG settings.
- *  `held` is why a production open on this page keeps the server where it is, or null. */
-export default function OgrafSettings({ settings, revision, held }: { settings: PlayoutSettings; revision: number; held?: () => string | null }) {
+ *  `held` is why a production open on this page keeps the server where it is, or null; `wanted` is a
+ *  production with OGraf cues, which needs a server whatever the Bridge says. */
+export default function OgrafSettings({ settings, revision, held, wanted }: { settings: PlayoutSettings; revision: number; held?: () => string | null; wanted?: boolean }) {
   if (!bridgePaired(settings)) return null;
-  return <OgrafSettingsForPairing key={JSON.stringify([revision, vmixPairing(settings)])} held={held} />;
+  return <OgrafSettingsForPairing key={JSON.stringify([revision, vmixPairing(settings)])} held={held} wanted={wanted} />;
 }
 
-function OgrafSettingsForPairing({ held }: { held?: () => string | null }) {
+function OgrafSettingsForPairing({ held, wanted }: { held?: () => string | null; wanted?: boolean }) {
   const [saved, setSaved] = useState(() => loadPlayoutSettings().ograf);
   const [typed, setTyped] = useState(() => saved?.baseUrl.replace(/^http:\/\//, '') ?? '');
-  /** The Bridge plays OGraf cues; null while it has not said. */
-  const [offered, setOffered] = useState<boolean | null>(null);
+  /** The Bridge plays OGraf cues. */
+  const [offered, setOffered] = useState(false);
   const [server, setServer] = useState<OgrafServer | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,6 +45,7 @@ function OgrafSettingsForPairing({ held }: { held?: () => string | null }) {
     savePlayoutSettings({ ograf: { baseUrl: found.baseUrl, ...(rendererId ? { rendererId } : {}) } });
     setSaved(loadPlayoutSettings().ograf);
     setServer(found);
+    setOffered(true);
     setProblem(null);
   };
   const fault = (result: PlayoutResult) => setProblem(result.detail);
@@ -94,8 +96,8 @@ function OgrafSettingsForPairing({ held }: { held?: () => string | null }) {
     setProblem(null);
   });
 
-  // An older Bridge, or none answering, is said here only once a server is set up.
-  if (!offered && !saved) return null;
+  // An older Bridge, or none answering, is said here only once a server is set up or needed.
+  if (!offered && !saved && !wanted) return null;
   const renderers = server?.renderers ?? [];
   const chosen = saved?.rendererId;
   const away = !!chosen && !!server?.renderers && !renderers.some((r) => r.id === chosen);
@@ -111,7 +113,7 @@ function OgrafSettingsForPairing({ held }: { held?: () => string | null }) {
             spellCheck={false}
             autoComplete="off"
             onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && offered && !busy && typed.trim()) { e.preventDefault(); connect(); } }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !busy && typed.trim()) { e.preventDefault(); connect(); } }}
             data-testid="settings-ograf-address"
           />
         </label>
@@ -145,7 +147,7 @@ function OgrafSettingsForPairing({ held }: { held?: () => string | null }) {
       )}
       {away && <p className="status-bad" data-testid="settings-ograf-away">Open the renderer page with the same id, or choose another.</p>}
       <div className="row">
-        <button type="button" disabled={busy || !offered || !typed.trim()} onClick={connect} data-testid="settings-ograf-connect">
+        <button type="button" disabled={busy || !typed.trim()} onClick={connect} data-testid="settings-ograf-connect">
           {busy ? 'Connecting…' : 'Connect'}
         </button>
         {saved && <button type="button" disabled={busy} onClick={remove} data-testid="settings-ograf-remove">Remove</button>}

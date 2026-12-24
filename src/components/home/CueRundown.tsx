@@ -46,7 +46,7 @@ import {
   type PlayoutSettings,
 } from '../../control/playoutLink';
 import { obsSetUp } from '../../control/obsCues';
-import { ografAirWords, ografSetUp, ografSure } from '../../control/ografCues';
+import { ografAirWords, ografSetUp, ografSure, ografUpAt } from '../../control/ografCues';
 import { isOgrafItem, ografGraphicName, ografPlaceName } from '../../model/ografItem';
 import type { LiveCueMap } from '../../control/hostedControl';
 import { serverCueOffRefusal } from '../../control/takeBlockers';
@@ -1079,7 +1079,7 @@ export default function CueRundown({
           // A clip of a Play-through folder plays on the folder's slot, not its own (plan §6.6), so
           // everything that says where it plays names the folder's.
           const through = playoutItem?.kind === 'media' ? throughRoleOf(cue) : null;
-          const address = through ? folderSlotOf(through.folder) : ografItem ? ografPlaceName(ografItem) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
+          const address = through ? folderSlotOf(through.folder) : ografItem ? (ografLive ? ografUpAt(ografLive, ografItem) : ografPlaceName(ografItem)) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
           const oscCue = isControlCue(cue);
           const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
           const kind = oscCue

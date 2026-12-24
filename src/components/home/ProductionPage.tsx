@@ -4044,6 +4044,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const vmixUnnamed = vmixWithoutCue(serverOwnership, cues, playoutItems);
   /** Those that are on air: not a cue up in an OBS scene that is not on program. */
   const airingServerLayers = [...livePlayoutLayers.filter((l) => !l.offProgram), ...vmixUnnamed.map((u) => ({ slot: u.slot, label: u.file }))];
+  /** Of those, not one only loaded or not confirmed on an OGraf server: that is said beside them. */
+  const unsureLayers = livePlayoutLayers.filter((l) => l.unsure);
+  const sureServerLayers = airingServerLayers.filter((l) => !('unsure' in l));
   /** What All out takes off the servers: also a cue hidden in OBS, which showing it there would bring
    *  back. An OGraf server's places are cleared beside these (control/ografVerbs.ts `clearOgraf`). */
   const allOutLayers = [...livePlayoutLayers.filter((l) => l.slot.adapter !== 'ograf'), ...hiddenObsCues(serverOwnership, cues).map((cue) => ({ cue }))];
@@ -5430,7 +5433,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const started = !!hostedSlug;
   /** What is on air, and what is up on this page only: not started, a graphic's Take reaches no
    *  output, while a server cue airs through NoaCG Bridge either way (studio-day-playout D16). */
-  const airingLayers = started ? [...liveLayers, ...airingServerLayers] : airingServerLayers;
+  const airingLayers = started ? [...liveLayers, ...sureServerLayers] : sureServerLayers;
   const upHereLayers = started ? [] : liveLayers;
   const readySummary = readiness.summary.show ? readiness.summary : null;
   const unsupportedCue = bridgeOk ? cues.filter(c => isServerCue(c) && !cueServerOff(c)).map(c => ({ cue: c, reason: takeBlocker(c, cues, playoutItems, addressOfItem, playbackAbility, cueFolders, graphicOfCue) })).find(c => c.reason) : null;
@@ -5809,7 +5812,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     <PlayoutMonitors
       // Server media goes through NoaCG Bridge whether or not the production is started, so
       // with a clip up the monitor is showing air even offline (studio-day-playout D16).
-      live={started || airingServerLayers.length > 0}
+      live={started || sureServerLayers.length > 0}
       graphicsAir={started}
       stage={stage}
       previewDoc={previewDoc}
@@ -6349,7 +6352,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                 Not started, a graphic plays on this page only, so it is "up, not live" in the
                 monitor's grey while a server cue beside it still airs (studio-day-playout D16). */}
             <span className="pd-onair-line" data-testid="live-cue-chip">
-              {airingLayers.length === 0 && upHereLayers.length === 0 ? (
+              {airingLayers.length === 0 && upHereLayers.length === 0 && unsureLayers.length === 0 ? (
                 <span className="muted">○ nothing on air</span>
               ) : (
                 <>
@@ -6357,6 +6360,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
                     <>
                       on air: <span className="pd-onair">● {airingLayers.map((l) => l.label).join(' · ')}</span>
                     </>
+                  )}
+                  {unsureLayers.length > 0 && (
+                    <span className="pd-maybe-air" data-testid="live-cue-unsure">
+                      may be on air: ○ {unsureLayers.map((l) => l.label).join(' · ')}
+                    </span>
                   )}
                   {upHereLayers.length > 0 && (
                     <span className="pd-up-here-part" data-testid="live-cue-up-here">
@@ -6698,6 +6706,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             held={ografMoveRefusal(serverOwnership, selectedPlayoutItem, cues)}
             takeBlocked={editingCue.id === selectedCue?.id ? selectedTakeBlocked : takeBlockerFor(editingCue)}
             form={typedFormOf(editingCue)}
+            onUpdate={() => void updateLive()}
             onEdit={editDraft}
             onPlace={(place) => void writeRundown(() => placeOgraf(selectedPlayoutItem, place), 'Change where it plays')}
             onUpdateFields={(manifest) => void writeRundown(() => setOgrafManifest(show.id, selectedPlayoutItem.id, manifest), 'Update fields')}

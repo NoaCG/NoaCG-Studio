@@ -302,8 +302,10 @@ page's rules over it. Added while building:
   another server and Remove are refused while it holds a graphic. A server that does not answer holds
   nothing back.
 - A renderer whose places take more than one value, or a value that is not a list, gives a new cue no
-  place: it reports only the places in use. The operator fills it in, and until then Take says so.
-- "Loaded, may be on air" and "Not confirmed" are amber, never the red of ON AIR.
+  place: it reports only the places in use. The operator fills it in
+  and presses Play here, so a half-typed channel is never used. Until then Take says so.
+- "Loaded, may be on air" and "Not confirmed" are amber, never the red of ON AIR, on the row, the folder
+  ("May be on air") and PROGRAM.
 - A graphic with no step to go to has no Next. Its room stays, so Out does not move.
 - Data that does not fit names the field by its title, as the form does.
 

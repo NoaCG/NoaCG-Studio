@@ -167,6 +167,13 @@ export function ografAirWords(live: ServerLive | undefined, item: PlayoutItem | 
 /** Whether an OGraf cue that is up is known to be on air, and not only loaded or not confirmed. */
 export const ografSure = (live: ServerLive | undefined): boolean => live?.ograf?.state !== 'loaded' && live?.ograf?.state !== 'unconfirmed';
 
+/** Where a cue that is up was taken, by name: the item's own place, unless it was moved since. */
+export function ografUpAt(live: ServerLive, item: PlayoutItem): string {
+  const slot = ografSlotOf(item);
+  if (slot && slotAddress(slot) === slotAddress(live.slot)) return ografPlaceName(item);
+  return live.slot.adapter === 'ograf' ? [live.slot.rendererId, ...Object.values(live.slot.renderTarget).map(String)].join(' · ') : slotAddress(live.slot);
+}
+
 const nameOf = (cues: readonly ShowCue[], live: ServerLive) => cues.find((c) => c.id === live.cueId)?.label ?? 'the graphic';
 
 /** A press here is unanswered, or had no clear answer and may still happen. */

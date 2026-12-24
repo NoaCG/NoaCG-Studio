@@ -136,9 +136,10 @@ export function ografCarried(typed: unknown, item: ItemLike, before?: ItemLike):
 export function carriedCues(show: Partial<Pick<Show, 'cues'>>, item: PlayoutItem, before?: PlayoutItem): Map<string, TypedValues | null> {
   const typed = new Map<string, TypedValues | null>();
   for (const cue of show.cues ?? []) {
-    if (cue.sourceId !== item.id || cue.typed === undefined || typedReadOnly(cue)) continue;
+    if (cue.sourceId !== item.id || typedReadOnly(cue)) continue;
+    // A cue added while its graphic took no data has no values, and starts from the new defaults.
     const next = ografCarried(cue.typed, item, before);
-    if (JSON.stringify(next ?? null) !== JSON.stringify(cue.typed)) typed.set(cue.id, next);
+    if (JSON.stringify(next) !== JSON.stringify(cue.typed ?? null)) typed.set(cue.id, next);
   }
   return typed;
 }

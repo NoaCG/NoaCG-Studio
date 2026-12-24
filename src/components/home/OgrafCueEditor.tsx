@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listOgraf, readOgrafGraphic, type PlayoutSettings } from '../../control/playoutLink';
 import type { PlayoutRenderer } from '../../control/playoutProtocol';
 import type { ServerLive } from '../../control/serverPlayout';
@@ -17,6 +17,8 @@ import { slotAddress } from '../../control/playoutSlots';
 
 /** How long a cue is open before the server is asked about it, so walking the rundown asks nothing. */
 const ASK_AFTER_MS = 300;
+/** How long until a server that did not answer is asked again, while its cue is open. */
+const ASK_AGAIN_MS = 5000;
 
 type RenderTarget = OgrafPlace['renderTarget'];
 
@@ -29,7 +31,7 @@ type RenderTarget = OgrafPlace['renderTarget'];
  *
  * Props only: every write goes back to the page.
  */
-export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings, items, sharing, held, takeBlocked, form, onEdit, onPlace, onUpdateFields }: {
+export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings, items, sharing, held, takeBlocked, form, onUpdate, onEdit, onPlace, onUpdateFields }: {
   item: PlayoutItem;
   cue: ShowCue;
   /** The cue as the operator currently sees it - draft over record. */
@@ -48,29 +50,50 @@ export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings,
   takeBlocked: string | null;
   /** The graphic's fields, or null when it takes none. */
   form: CueTypedForm | null;
+  /** Send this cue's values to the graphic on air. */
+  onUpdate: () => void;
   onEdit: (patch: { label?: string; note?: string }) => void;
   onPlace: (place: OgrafPlace) => void;
   onUpdateFields: (manifest: OgrafItemData['manifest']) => void;
 }) {
   const authoringAllowed = useAccountAuthoring();
   const [renderers, setRenderers] = useState<PlayoutRenderer[] | undefined>();
-  const [newer, setNewer] = useState<OgrafItemData['manifest'] | null>(null);
+  /** Why the server's places could not be read, while they cannot. */
+  const [away, setAway] = useState<string | null>(null);
+  /** The server's definition, and the kept one it was read beside: once that changes it is read again. */
+  const [read, setRead] = useState<{ manifest: OgrafItemData['manifest']; beside: string } | null>(null);
   const server = settings.ograf?.baseUrl;
   // The settings as they were asked: they are read again on every render of the page.
   const pairing = JSON.stringify([settings.agentUrl, settings.agentToken, server]);
   useEffect(() => {
     if (!server) return;
     let current = true;
+    let timer: ReturnType<typeof setTimeout>;
+    // Until it answers with a renderer to choose, it is asked again.
+    const ask = async () => {
+      const { result, library } = await listOgraf(settings);
+      if (!current) return;
+      setRenderers(library?.renderers);
+      setAway(library ? null : result.detail);
+      if (!library?.renderers?.length) timer = setTimeout(() => void ask(), ASK_AGAIN_MS);
+    };
+    timer = setTimeout(() => void ask(), ASK_AFTER_MS);
+    return () => { current = false; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pairing]);
+
+  const manifest = item.ograf?.manifest;
+  const kept = useMemo(() => (manifest ? canonicalJson(manifest) : ''), [manifest]);
+  useEffect(() => {
+    if (!server) return;
+    let current = true;
     const timer = setTimeout(() => {
-      void listOgraf(settings).then(({ library }) => { if (current) setRenderers(library?.renderers); });
-      void readOgrafGraphic(settings, item.name).then(({ manifest }) => { if (current) setNewer(manifest ?? null); });
+      void readOgrafGraphic(settings, item.name).then((found) => { if (current) setRead(found.manifest ? { manifest: found.manifest, beside: kept } : null); });
     }, ASK_AFTER_MS);
     return () => { current = false; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pairing, item.name]);
-
-  const saved = item.ograf?.manifest;
-  const changed = useMemo(() => !!newer && !!saved && canonicalJson(newer) !== canonicalJson(saved), [newer, saved]);
+  }, [pairing, item.name, kept]);
+  const newer = useMemo(() => (kept && read?.beside === kept && canonicalJson(read.manifest) !== kept ? read.manifest : null), [read, kept]);
   const words = ografAirWords(live, item);
   const sure = live?.ograf?.state === 'air' || live?.ograf?.state === 'taken';
   const place = ografPlaceName(item);
@@ -87,8 +110,14 @@ export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings,
           aria-label="Cue name"
           data-testid="cue-label"
         />
-        {changed && (
-          <button type="button" className="pd-editor-switch" title="This graphic changed on the server. Values whose field is still there are kept." onClick={() => onUpdateFields(newer!)} data-testid="ograf-update-fields">
+        {/* Phone only, as on a graphic's own editor: its bottom bar has no Update. */}
+        {live && (
+          <button className="pd-editor-update" onClick={onUpdate} data-testid="editor-update">
+            ✎ Update
+          </button>
+        )}
+        {newer && (
+          <button type="button" className="pd-editor-switch" title="This graphic changed on the server. Values whose field is still there are kept." onClick={() => onUpdateFields(newer)} data-testid="ograf-update-fields">
             Update fields
           </button>
         )}
@@ -117,7 +146,7 @@ export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings,
         </div>
       )}
       <div inert={!authoringAllowed}>
-        <PlaysOn key={item.id} item={item} items={items} renderers={renderers} sharing={sharing} held={held} onPlace={onPlace} />
+        <PlaysOn key={item.id} item={item} items={items} renderers={renderers} preferred={settings.ograf?.rendererId} away={away} sharing={sharing} held={held} onPlace={onPlace} />
       </div>
       <div className="pd-cue-meta" data-testid="cue-meta" inert={!authoringAllowed}>
         <label className="pd-field pd-field-note">
@@ -136,10 +165,13 @@ export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings,
 
 /** The renderer, then the place on it: from the renderer's own list, or by the few values its schema asks
  *  for. A place is the graphic's, so with several cues on it the change asks first. */
-function PlaysOn({ item, items, renderers, sharing, held, onPlace }: {
+function PlaysOn({ item, items, renderers, preferred, away, sharing, held, onPlace }: {
   item: PlayoutItem;
   items: readonly PlayoutItem[];
   renderers: readonly PlayoutRenderer[] | undefined;
+  /** The renderer chosen in Settings, where a cue with no place yet starts. */
+  preferred: string | undefined;
+  away: string | null;
   sharing: readonly ShowCue[];
   held: string | null;
   onPlace: (place: OgrafPlace) => void;
@@ -148,7 +180,7 @@ function PlaysOn({ item, items, renderers, sharing, held, onPlace }: {
   /** A renderer chosen whose place is still being filled in, and the values so far. */
   const [draft, setDraft] = useState<{ rendererId: string; value: JsonValue | undefined } | null>(null);
   const [asking, setAsking] = useState<OgrafPlace | null>(null);
-  const chosenId = draft?.rendererId ?? rendererId ?? '';
+  const chosenId = draft?.rendererId ?? rendererId ?? renderers?.find((r) => r.id === preferred)?.id ?? '';
   const renderer = renderers?.find((r) => r.id === chosenId);
   const how = ografTargets(renderer);
   const key = (target: RenderTarget) => slotAddress({ adapter: 'ograf', rendererId: chosenId, renderTarget: target });
@@ -172,13 +204,24 @@ function PlaysOn({ item, items, renderers, sharing, held, onPlace }: {
     if (free) choose(free);
     else setDraft({ rendererId: id, value: {} });
   };
-  const formValue = draft ? draft.value : renderTarget;
+  const formValue: JsonValue | undefined = draft ? draft.value : renderTarget ?? {};
+  /** The newest filled-in value: a box still being typed in lands its text in the press itself. */
+  const filled = useRef(formValue);
+  filled.current = formValue;
+  /** A place filled in is used when it is pressed, never while it is half typed. */
+  const flushPlace = useRef(() => {});
+  const registerPlace = useCallback((flush: () => void) => { flushPlace.current = flush; return () => { flushPlace.current = () => {}; }; }, []);
+  const usePlace = () => {
+    flushPlace.current();
+    const target = filled.current as RenderTarget;
+    if (renderer && how?.kind === 'form' && typedErrorsByPath(how.node, target).size === 0) choose(ografPlaceOn(renderer, target));
+  };
   const listed = how?.kind === 'list' ? how.targets : [];
   return (
     <div className="pd-band-fields pd-ograf-place" data-testid="ograf-place">
       <label className="field-row">
         <span>Plays on</span>
-        <select value={chosenId} disabled={!!held || !renderers} title={held ?? undefined} onChange={(e) => chooseRenderer(e.target.value)} data-testid="ograf-renderer">
+        <select value={chosenId} disabled={!!held || !renderers} title={held ?? away ?? undefined} onChange={(e) => chooseRenderer(e.target.value)} data-testid="ograf-renderer">
           {!chosenId && <option value="" disabled>Choose a renderer</option>}
           {chosenId && !renderer && <option value={chosenId}>{`${rendererName || chosenId}${renderers ? ' (not connected)' : ''}`}</option>}
           {renderers?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -190,13 +233,13 @@ function PlaysOn({ item, items, renderers, sharing, held, onPlace }: {
           value={formValue}
           onChange={(update) => {
             if (held || !renderer) return;
-            const value = update(formValue);
+            const value = update(filled.current);
+            filled.current = value;
             setDraft({ rendererId: renderer.id, value });
-            const target = value as RenderTarget;
-            if (typedErrorsByPath(how.node, value).size === 0 && completePlace({ rendererId: renderer.id, renderTarget: target })) choose(ografPlaceOn(renderer, target));
           }}
           errors={draft ? typedErrorsByPath(how.node, formValue) : new Map()}
           testIdPrefix="ograf-target"
+          register={registerPlace}
         /></div>
       ) : chosenId && (listed.length > 0 || current) ? (
         <label className="field-row">
@@ -217,8 +260,13 @@ function PlaysOn({ item, items, renderers, sharing, held, onPlace }: {
           </select>
         </label>
       ) : renderer ? (
-        <p className="status-bad" data-testid="ograf-no-places">This renderer names no place to play on.</p>
+        <p className="status-bad" data-testid="ograf-no-places">NoaCG cannot read where this renderer plays graphics.</p>
       ) : null}
+      {how?.kind === 'form' && draft && !held && (
+        // The press keeps the box's focus: leaving it can take a line of the form away, and the button with it.
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={usePlace} data-testid="ograf-use-place">Play here</button>
+      )}
+      {away && !renderers && <p className="hint" role="status" data-testid="ograf-away">{away}</p>}
       {asking && (
         <SharedRouteConfirm
           label="Change where this graphic plays"
