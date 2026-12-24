@@ -165,7 +165,7 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   lt58, // Clean Call - minimal hairline call-to-action strap
   lt61, // Poster Slab - a condensed poster billing on a cut slab
   lt66, // Top Corner - the corner block: a standing slab in the top corner, name stacked in caps
-  lt76, // Slope - the full-width band with a climbing top edge
+  lt76, // Slope - a full-width sporting band that climbs from left to right under a colour stripe
   lt62, // House Weather - current conditions: place, tabular temperature, condition, wind
   // The three game-show families - each the lower third of a quiz + score + strap set
   lt68, // Sticker Strap - neo-brutal paper label, ink title strip (lower-third type, sticker)

@@ -116,10 +116,10 @@ ${growCapCss(o)}
 
 /* The letter: it fills its tile, so it reads as a picture rather than as text. */
 .lower-third-initial {
-  font-size: calc(180px * var(--scale));  /* sized to the tile, not to the text setting */
+  font-size: calc(176px * var(--scale));  /* sized to the tile, not to the text setting */
   font-weight: 800;
   line-height: calc(176px * var(--scale));  /* centred by its own line */
-  height: calc(198px * var(--scale));  /* sits the capital optically in the middle */
+  height: calc(194px * var(--scale));  /* sits the capital optically in the middle */
   white-space: nowrap;
   color: var(--accent-ink);        /* the panel's colour, on the accent */
 }
