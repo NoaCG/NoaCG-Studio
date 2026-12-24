@@ -31,8 +31,8 @@ Antigravity. It works with its own tools on real files.
 - What Creator tells the agent stays short: the goal, the NoaCG format and the checks. No design rules.
 - The agent edits freely inside the project folder and uses the NoaCG tools. It asks before anything
   else. The whole project can always be undone, also after a restart.
-- One switch beside the message: Ask or Auto. In Ask, the agent asks before every command, and the
-  answers are allow once and don't allow. In Auto, which is on from the start, the agent's own auto mode
+- One switch beside the message: Ask or Auto. In Ask, the agent asks before its commands, except harmless
+  ones that only read or print and those that its own sandbox holds. The answers are allow once and don't allow. In Auto, which is on from the start, the agent's own auto mode
   reviews its steps and asks only when it needs to. Creator never falls back from Auto to a mode that
   approves everything: where an agent has no auto mode, it asks and the window says so. Saving to Studio,
   signing in and operating a show are the person's own click in both (owner's decision, 2026-12-24, in
