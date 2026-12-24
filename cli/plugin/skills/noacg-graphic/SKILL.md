@@ -97,8 +97,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    pictures, for whom); do not ask. Take colour, typeface, surface and scale from that show and
    from the graphic's job, as the show's own designer would. The brief and a brand the user gave
    win over all of it. An invented show's name never goes on air.
-   Two looks come to mind by themselves and belong to no show: a dark plate with white sans and an
-   amber edge, and a cream card with a serif and a rust-red rule. Note three one-line directions
+   Two looks come to mind by themselves and belong to no show: a dark plate with white sans and a
+   yellow-orange edge, and a cream card with a serif and a rust-red rule. Note three one-line directions
    that are neither and differ in surface, type and colour, then build the one that serves this
    graphic's job and this show best: television, not a web card. Keep a convention viewers rely on,
    such as red for breaking news.

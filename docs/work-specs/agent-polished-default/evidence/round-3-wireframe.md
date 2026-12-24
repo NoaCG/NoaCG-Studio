@@ -56,3 +56,6 @@ beside S27.
   and the shapes differ, but it is the next habit to watch.
 - One run a brief, so a difference of one or two graphics is noise.
 - The scaffold's line height changed after S26 and S27, so only S29 ran with it.
+- After the rounds, "amber" became "yellow-orange" in the skill's sentence: the skill's text test keeps
+  house palette words out of it. The sentence names a look to avoid, not one to use, and no round
+  ran on the new word.
