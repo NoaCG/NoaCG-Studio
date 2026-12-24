@@ -1362,6 +1362,7 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(card).not.toHaveClass(/on-air/, { timeout: 15_000 });
   await ctl.reload({ waitUntil: 'load' });
   await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
+  await expect(card).toHaveClass(/on-air/);
   await expect(card).not.toHaveClass(/on-air/, { timeout: 20_000 });
   await card.click();
   await ctl.locator('#v-take').click();
