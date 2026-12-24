@@ -15,6 +15,44 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## 0.17.1 - 2026-12-24
+
+NoaCG Bridge now stops as soon as you press Ctrl+C. Before, it could keep running while a browser still
+had a connection open to it. If a cue is just being sent, it finishes that first, for up to
+eight seconds. Press Ctrl+C again to stop at once.
+
+When the renderer page of an OGraf server is not open, a Take now says that the renderer is not
+connected, or has no such place, and that nothing was sent.
+
+## 0.17.0 - 2026-12-24
+
+A cue can now send a MIDI message, so a lighting desk, a sound desk or another MIDI device fires from
+the same Take as a graphic. In the rundown, choose + Add, then MIDI cue, and pick one of this
+computer's MIDI outputs. It sends Note on, Note off, Control change, Program change, or a Show Control
+command (Go, Stop or Resume). To reach another program on the same computer, use a virtual MIDI cable
+such as loopMIDI.
+
+MIDI gets no reply, so SENT on the cue means this computer handed the message over, not that the
+device acted on it. Press Send test and look at the device before a show. On macOS and Linux, a message
+the system refuses can still read as SENT. This has not been tried with a real MIDI device yet, and
+sending from Linux is untested.
+
+If you use no MIDI cue, nothing changes. CasparCG, vMix, OBS and the other cues work as in 0.16.0.
+
+## 0.16.0 - 2026-12-24
+
+The Bridge is ready for cues on an OGraf server, which NoaCG Studio gets in a coming update. Until
+then nothing changes in your rundown.
+
+It can now tell the page what a graphic's fields are, what is loaded on each layer of the server, and
+which of it was taken from NoaCG. Update and Next reach only the graphic NoaCG took, never one another
+controller put in its place. Next does not put a graphic back on air after Out. Out works after the
+Bridge has been restarted, and when the server cannot say what is on the layer. A Take that fails says
+whether the graphic before it is still on air. This is tested on SuperFly.tv's ograf-server, not yet in
+a live show.
+
+CasparCG, vMix and OBS work as in 0.15.1.
+
 ## 0.15.1 - 2026-12-23
 
 On vMix, an in point or fade that does not fit a WMV or MP3 file, or a file on a slow or sleeping

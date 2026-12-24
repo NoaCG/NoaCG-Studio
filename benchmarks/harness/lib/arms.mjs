@@ -334,6 +334,8 @@ const args = process.argv.slice(2);
 if (${codexSession} && ['save', 'login', 'logout', 'whoami'].includes(args[0])) process.exit(2);
 const started = Date.now();
 const r = spawnSync(${JSON.stringify(node)}, [${JSON.stringify(entry)}, ...args], { stdio: ['inherit', 'pipe', 'pipe'], env: process.env, maxBuffer: 64 * 1024 * 1024 });
+// A reader that stops early (head) is no error of the command.
+for (const stream of [process.stdout, process.stderr]) stream.on('error', (e) => { if (e.code !== 'EPIPE') throw e; });
 process.stdout.write(r.stdout ?? '');
 process.stderr.write(r.stderr ?? '');
 const digest = /sha256:[0-9a-f]{64}/.exec(String(r.stdout ?? '') + String(r.stderr ?? ''));
@@ -345,7 +347,8 @@ if (${codexSession} && args[0] === 'coverage' && digest) {
     fs.cpSync(source, new URL('../passes/' + started + '/', import.meta.url), { recursive: true, errorOnExist: true, force: false });
   }
 }
-process.exit(r.status ?? 1);
+// Never process.exit: it drops what a pipe has not taken yet, past the first 64 KB.
+process.exitCode = r.status ?? 1;
 `);
   writeFileSync(path.join(binDir, 'noacg'), `#!/bin/sh\nexec "${node.replace(/\\/g, '/')}" "${js.replace(/\\/g, '/')}" "$@"\n`);
   try {

@@ -53,6 +53,7 @@ export const ACCESS_TOKEN = 'SUPABASE_ACCESS_TOKEN';
  */
 export const PRODUCTION_TOOLS = [
   'scripts/admin.mjs',
+  'scripts/agent-review.mjs',
   'scripts/allowlist.mjs',
   'scripts/bench-env.mjs',
   'scripts/connector-oauth-spike.mjs',

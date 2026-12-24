@@ -9,15 +9,15 @@
 // W11): a press, its rebased pass, an undo, a team merge. So a Go live again, a Clear results, a
 // write from a tab that read the question earlier, or a copy of the cue brings no answer back.
 //
-// A cue carries a quiz when it is the quiz's result cue (`Show.resultCues`), or, unmapped, when its
-// Question holds the text of exactly one quiz. Only the answer fields are emptied: the letter
+// A cue carries a quiz when it is one of the quiz's result cues (model/resultCues.ts), or, unmapped,
+// when its Question holds the text of exactly one quiz. Only the answer fields are emptied: the letter
 // ("Correct answer") and the share that got it right ("Correct").
 //
 // Pure and Node-runnable (scripts/result-staging.test.mjs).
 
 import type { Show } from './shows';
 import { readQuestions } from './questions.ts';
-import { readResultCues } from './resultCues.ts';
+import { mappedCueIds, voteCueIds } from './resultCues.ts';
 import { scrubHiddenWords } from './wordCues.ts';
 import { lastTitled } from './wordCloud.ts';
 
@@ -40,14 +40,14 @@ export function quizAnswerFields(fields: readonly Field[]): { correct: string | 
 
 /** Empty the answer fields on every cue that carries a quiz not revealed. Changes `show` in place;
  *  true when a cue changed. */
-export function scrubUnrevealedQuiz(show: Pick<Show, 'questions' | 'cues' | 'graphics' | 'resultCues'>): boolean {
+export function scrubUnrevealedQuiz(show: Pick<Show, 'questions' | 'cues' | 'graphics' | 'resultCues' | 'voteCues'>): boolean {
   // Every write runs this: a production with no quiz is not read any further.
   if (!Array.isArray(show.questions) || !show.questions.some((q) => (q as { type?: unknown } | null)?.type === 'quiz')) return false;
   const quizzes = readQuestions(show.questions).filter((q) => q.type === 'quiz');
   const hidden = quizzes.filter((q) => !q.revealed);
   if (!hidden.length || !show.cues?.length) return false;
-  const mapped = readResultCues(show.resultCues);
-  const mappedCues = new Set(Object.values(mapped));
+  const mappedCues = mappedCueIds(show);
+  const own = new Map(hidden.map((q) => [q.id, voteCueIds(show, q.id)]));
   const sameText = (text: string) => quizzes.filter((q) => q.text.trim() === text.trim()).length;
   let changed = false;
   for (const cue of show.cues) {
@@ -55,7 +55,7 @@ export function scrubUnrevealedQuiz(show: Pick<Show, 'questions' | 'cues' | 'gra
     const map = graphic ? quizAnswerFields(graphic.template.fields ?? []) : null;
     if (!map) continue;
     const carries = hidden.some((q) => {
-      if (mapped[q.id] === cue.id) return true;
+      if (own.get(q.id)!.includes(cue.id)) return true;
       const asked = map.question ? (cue.values?.[map.question] ?? '').trim() : '';
       return !mappedCues.has(cue.id) && asked !== '' && asked === q.text.trim() && sameText(q.text) === 1;
     });
@@ -70,7 +70,7 @@ export function scrubUnrevealedQuiz(show: Pick<Show, 'questions' | 'cues' | 'gra
 
 /** The audience rules every write applies to the record it lands on: hidden words (W11) and an
  *  unrevealed quiz's answer (AC-3) off every cue. True when a cue changed. */
-export function scrubAudienceCues(show: Pick<Show, 'questions' | 'cues' | 'graphics' | 'resultCues'>): boolean {
+export function scrubAudienceCues(show: Pick<Show, 'questions' | 'cues' | 'graphics' | 'resultCues' | 'voteCues'>): boolean {
   const words = scrubHiddenWords(show);
   const quiz = scrubUnrevealedQuiz(show);
   return words || quiz;

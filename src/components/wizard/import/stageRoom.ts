@@ -493,6 +493,14 @@ function onRows(m: DOMMatrix, contours: Point[][], top: number, bottom: number):
   return xs.length ? { left: Math.min(...xs), right: Math.max(...xs) } : null;
 }
 
+/** `svgEndsBefore`: does a bent shape's drawing end before the line starts, on the line's rows? */
+export function endsBefore(o: Element, box: { top: number; bottom: number; left: number }): boolean {
+  if (!/^(path|polygon)$/i.test(o.tagName)) return false;
+  const ctm = (o as SVGGraphicsElement).getScreenCTM?.();
+  const reach = ctm && onRows(ctm, outline(o as SVGGraphicsElement), box.top, box.bottom);
+  return !!reach && box.left >= reach.right + halfStroke(o);
+}
+
 /** `svgSlopeStop`: where a line whose drawn end is at `to` must stop ahead of it. */
 function slopeStop(hit: Span | null, run: Span | null, to: number): number {
   const drawn = hit && hit.left >= to - 1 ? hit.left : Infinity;
@@ -607,14 +615,19 @@ function frameOf(root: SVGSVGElement, el: Element): Omit<Rect, 'width' | 'height
   return out;
 }
 
+/** `svgHalfStroke`: how far a shape's stroke reaches past its outline, in screen px. */
+function halfStroke(o: Element): number {
+  const cs = getComputedStyle(o);
+  const stroke = cs.stroke && cs.stroke !== 'none' ? parseFloat(cs.strokeWidth) || 0 : 0;
+  const ctm = (o as SVGGraphicsElement).getScreenCTM?.();
+  return (stroke * (ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1)) / 2;
+}
+
 /** `svgPaintBox`: a drawn thing's painted rectangle, a hairline's stroke added across it. */
 function paintRect(o: Element): Rect {
   const r = rectOf(o);
   if (r.width >= 1 && r.height >= 1) return r;
-  const cs = getComputedStyle(o);
-  const stroke = cs.stroke && cs.stroke !== 'none' ? parseFloat(cs.strokeWidth) || 0 : 0;
-  const ctm = (o as SVGGraphicsElement).getScreenCTM?.();
-  const half = (stroke * (ctm ? Math.sqrt(ctm.a * ctm.a + ctm.b * ctm.b) : 1)) / 2;
+  const half = halfStroke(o);
   const x = r.width < 1 ? half : 0;
   const y = r.height < 1 ? half : 0;
   return sized({ left: r.left - x, right: r.right + x, top: r.top - y, bottom: r.bottom + y });
@@ -633,6 +646,7 @@ function underOf(painted: Drawn, box: Rect, frameArea: number): Rect | null {
     const area = r.width * r.height;
     if (isText(o) || !lineSitsIn(box, r) || area <= box.width * box.height) continue;
     if (frameArea > 0 && area >= frameArea * SVG_BACKPLATE_SHARE) continue;
+    if (endsBefore(o, box)) continue;
     const cover = Math.min(1, (Math.min(box.bottom, r.bottom) - Math.max(box.top, r.top)) / box.height);
     if (!best || cover > best.cover + 0.01 || (Math.abs(cover - best.cover) <= 0.01 && area < best.r.width * best.r.height)) best = { r, cover };
   }

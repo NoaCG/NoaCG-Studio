@@ -1148,6 +1148,25 @@ test.describe('five accounts at once', () => {
           .toEqual(last),
       ),
     );
+    // The Interaction window closes with its last cue's save still owed, as an operator's would, and
+    // the production page then takes the edit over and saves it (#3092). That save ending is what is
+    // waited for: the edit has left the shared outbox and the page owes nothing. Reading the record
+    // before it called a cue on its way lost (#4071). The limit is the product's own delays, two save
+    // debounces (0.6 s each) and one wait after refusals (2.5 s at most), and the requests between
+    // them; it stays under the 15 s poll, which a takeover must not need.
+    const messages = s.people.find((p) => p.role === 'messages')!;
+    await expect
+      .poll(
+        () =>
+          messages.page.evaluate(async (id) => {
+            const { teamEditOwed } = await __noacgImport('/src/backend/teamProductions.ts');
+            const { pendingTeamEdits } = await __noacgImport('/src/model/teamOutbox.ts');
+            const { libraryInUse } = await __noacgImport('/src/model/durableStore.ts');
+            return { inOutbox: id in pendingTeamEdits(libraryInUse()!), owed: teamEditOwed(id) };
+          }, s.showId),
+        { timeout: 10_000, message: "the closed Interaction window's last edit was saved" },
+      )
+      .toEqual({ inOutbox: false, owed: false });
     const state = await serverState(s);
     for (const label of [...s.takes, s.score]) expect(state.cues[label], `${label}, which nobody writes, keeps its text`).toBe(before.cues[label]);
     for (const m of report.messages) expect(state.labels, `a cue from "${m.body}"`).toContain(m.body);

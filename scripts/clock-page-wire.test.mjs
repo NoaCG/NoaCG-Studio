@@ -18,6 +18,8 @@ const page = new Function(`${MATCH_CLOCK_PAGE_JS}\nreturn { clockAfterUpdate, cl
 const IMPORTED = { start: 'clock_start', stop: 'clock_pause', reset: 'clock_reset' };
 const CLOCKS = {
   native: { field: 'f5', countsDown: false, seed: '0:00', resetTo: '0:00' },
+  // A scorebug whose Interval and Full time stop the clock too (#4114).
+  nativeHolds: { field: 'f5', countsDown: false, seed: '0:00', resetTo: '0:00', holds: ['final', 'interval'] },
   nativeDown: { field: 'f5', countsDown: true, seed: '45:00', resetTo: '45:00' },
   importedUp: { field: 'f2', countsDown: false, seed: '0:00', resetTo: '0:00', events: IMPORTED, startsOnTake: false },
   duration: { field: 'f2', countsDown: true, seed: '0:30', resetTo: '0:30', events: IMPORTED, startsOnTake: true },
@@ -26,12 +28,12 @@ const CLOCKS = {
 const T = 1_800_000_000_000;
 const HELD = [
   undefined, '0:30', '0:25', '1:10', '45:00@1799999000000',
-  '0:30@1799990000000/0:30/0:30', '0:30@1799999990500/0:30/0:30', '0:00@1799999990500/0:00/0:00', '0:18@/0:30/0:25', '0:18@out/0:30/0:30', '0:25@0/0:30/0:25',
+  '0:30@1799990000000/0:30/0:30', '0:30@1799999990500/0:30/0:30', '0:00@1799999990500/0:00/0:00', '0:18@/0:30/0:25', '0:18@p700/0:30/0:25', '0:18@out/0:30/0:30', '0:25@0/0:30/0:25',
   '0:30@/0:30', '5:00@1800000000000', 'junk@x/y/z/w',
 ];
 const ROWS = [
   { t: 'play' }, { t: 'stop' }, { t: 'next' },
-  ...['clockStart', 'clockStop', 'clockReset', 'clock_start', 'clock_pause', 'clock_reset', 'goal'].map((event) => ({ t: 'event', event })),
+  ...['clockStart', 'clockStop', 'clockReset', 'clock_start', 'clock_pause', 'clock_reset', 'goal', 'interval', 'final'].map((event) => ({ t: 'event', event })),
 ];
 const INCOMING = ['0:30', '0:25', '0:18', '1:10', '0:30@1800000005000', '0:20@/0:30/0:20'];
 
@@ -80,6 +82,40 @@ test('the exported pages read every row as the same clock move as the wire', () 
   }
   // The table reaches the moves, not only the nulls: every clock kind moves somewhere.
   assert.ok(moved > 100, `only ${moved} rows moved a clock`);
+});
+
+test('Interval and Full time hold a running clock that they stop, and move no other (#4114)', () => {
+  const running = `0:00@${T - 60_000}/0:00/0:00`;
+  const step = (clock, event, held) => {
+    const want = clockRowEffect({ msg: { t: 'event', event } }, clock, held, T);
+    assert.deepEqual(page.clockRowStep(clock, { t: 'event', event }, held, T), want);
+    return want;
+  };
+  for (const event of ['interval', 'final']) {
+    assert.deepEqual(step(CLOCKS.nativeHolds, event, running), { value: '1:00@/0:00/0:00', when: 'after', stop: 'clockStop' });
+    assert.equal(step(CLOCKS.nativeHolds, event, '1:00@/0:00/0:00'), null, 'already held');
+    assert.equal(step(CLOCKS.native, event, running), null, 'a graphic whose clock runs through it');
+  }
+});
+
+test('a stop keeps the part of a second already run, and the next start runs on from it (#4112)', () => {
+  const event = (clock, name, held, now) => {
+    const want = clockRowEffect({ msg: { t: 'event', event: name } }, clock, held, now);
+    assert.deepEqual(page.clockRowStep(clock, { t: 'event', event: name }, held, now), want);
+    return want.value;
+  };
+  const up = CLOCKS.native;
+  const held = event(up, 'clockStop', `0:00@${T}/0:00/0:00`, T + 65_700);
+  assert.equal(held, '1:05@p700/0:00/0:00');
+  assert.equal(event(up, 'clockStop', held, T + 90_000), held, 'a second Stop moves nothing');
+  assert.equal(clockValueAfterUpdate(held, '0:00'), held, 'a score resends the time the cue was typed with');
+  assert.equal(clockValueAfterUpdate(held, '1:20'), '1:20@/0:00/1:20', 'a typed time starts on its own second');
+  assert.equal(event(up, 'clockStart', held, T + 100_000), `1:05@${T + 99_300}/0:00/0:00`);
+  assert.equal(event(up, 'clockStart', `0:00@${T}/0:00/0:00`, T + 65_700), `1:05@${T + 65_000}/0:00/0:00`, 'a Start while it runs moves nothing');
+  assert.equal(event(up, 'clockReset', held, T), '0:00@/0:00/0:00');
+  const down = CLOCKS.nativeDown;
+  assert.equal(event(down, 'clockStop', `45:00@${T}/45:00/45:00`, T + 65_700), '43:55@p700/45:00/45:00');
+  assert.equal(event(down, 'clockStop', `0:05@${T}/45:00/45:00`, T + 65_700), '0:00@/45:00/45:00', 'run out: nothing is left to keep');
 });
 
 test('the exported pages read a duration never taken as the wire does (#2117)', () => {

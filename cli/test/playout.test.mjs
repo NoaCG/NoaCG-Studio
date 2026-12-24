@@ -468,7 +468,7 @@ test('presence answers any origin without a token and says nothing about the stu
       v: PLAYOUT_V,
       version: '0.0.0-test',
       adapters: ['casparcg'],
-      features: ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'media-copy'],
+      features: ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'midi', 'media-copy'],
     });
 
     const noToken = await fetch(`${base}/status`, { method: 'POST', headers: { Origin: 'https://noacg.studio' } });
@@ -478,11 +478,11 @@ test('presence answers any origin without a token and says nothing about the stu
   }, { audio: async () => null });
 });
 
-test('presence lists ograf-types only when the Bridge has the OGraf adapter', async () => {
+test('presence lists the OGraf features only when the Bridge has the OGraf adapter', async () => {
   for (const [adapters, listed] of [[[createOgrafAdapter()], true], [[casparcgAdapter], false]]) {
     await withBridge(async (base) => {
       const { features } = await (await fetch(`${base}/health`)).json();
-      assert.equal(features.includes('ograf-types'), listed);
+      assert.deepEqual(['ograf-types', 'ograf-cues'].map((f) => features.includes(f)), [listed, listed]);
     }, { audio: async () => null, adapters });
   }
 });

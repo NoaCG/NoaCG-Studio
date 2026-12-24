@@ -18,9 +18,14 @@ export interface RundownCue {
   label: string;
   values?: Record<string, string>;
   note?: string;
+  /** Seconds on air, after which the graphic goes out by itself. */
+  duration?: number;
 }
 
-/** Check a rundown: a list of { graphic, label, values?, note? }. `source` names where it came
+/** The studio's range (src/model/cueLength.ts), which the CLI cannot import; the door checks it again. */
+const isDuration = (v: unknown): v is number => typeof v === 'number' && v >= 0.5 && v <= 86_400;
+
+/** Check a rundown: a list of { graphic, label, values?, note?, duration? }. `source` names where it came
  *  from in the refusal (`--rundown cues.json`, or the MCP argument). */
 function rundownFrom(raw: unknown, source: string): RundownCue[] {
   if (!Array.isArray(raw)) throw new UsageError(`${source}: expected a JSON array of cues.`);
@@ -31,11 +36,13 @@ function rundownFrom(raw: unknown, source: string): RundownCue[] {
     }
     const values = cue.values && typeof cue.values === 'object' ? (cue.values as Record<string, unknown>) : {};
     if (Object.values(values).some((v) => typeof v !== 'string')) throw new UsageError(`${source} cue ${i + 1}: "values" must all be strings.`);
+    if (cue.duration !== undefined && !isDuration(cue.duration)) throw new UsageError(`${source} cue ${i + 1}: "duration" must be a number of seconds from 0.5 to 86400.`);
     return {
       graphic: cue.graphic,
       label: cue.label.trim(),
       ...(Object.keys(values).length ? { values: values as Record<string, string> } : {}),
       ...(typeof cue.note === 'string' && cue.note ? { note: cue.note } : {}),
+      ...(cue.duration !== undefined ? { duration: cue.duration } : {}),
     };
   });
 }
@@ -87,8 +94,9 @@ export async function readDeliveryRundown(file: string, packages: number): Promi
 export async function cuesFromSheet(sheet: RundownSheet, graphic: string, template: SpxTemplate, bridge: BridgeClient, log: (line: string) => void): Promise<RundownCue[] | string> {
   const read = await bridge.sheetCues(template, sheet.bytes, sheet.fileName);
   if (!read.ok) return `${sheet.fileName}: ${read.error}`;
-  log(`${sheet.fileName}: ${read.cues.length} cue${read.cues.length === 1 ? '' : 's'}.${read.ignored.length ? ` Ignored column${read.ignored.length === 1 ? '' : 's'}: ${read.ignored.join(', ')}.` : ''}`);
-  return read.cues.map((c) => ({ graphic, label: c.label, values: c.values }));
+  const timed = read.cues.filter((c) => c.duration !== undefined).length;
+  log(`${sheet.fileName}: ${read.cues.length} cue${read.cues.length === 1 ? '' : 's'}${timed ? `, ${timed} with a Duration` : ''}.${read.ignored.length ? ` Ignored column${read.ignored.length === 1 ? '' : 's'}: ${read.ignored.join(', ')}.` : ''}${read.note ? ` ${read.note}` : ''}`);
+  return read.cues.map((c) => ({ graphic, label: c.label, values: c.values, ...(c.duration !== undefined ? { duration: c.duration } : {}) }));
 }
 
 /** Read and check a rundown file (`--rundown <file.json>`), in either form `rundownInput` takes. */
@@ -120,7 +128,7 @@ export function rundownProblem(rundown: RundownInput, alongside: readonly string
 /** The rundown as `noacg inspect --rundown` prints it: its rows, then its folders and pins. */
 export function describeRundown(rundown: RundownInput): string {
   const lines = [`Rundown (${rundown.cues.length})`];
-  rundown.cues.forEach((c, i) => lines.push(`  ${i + 1}. ${c.label}  (${c.graphic})`));
+  rundown.cues.forEach((c, i) => lines.push(`  ${i + 1}. ${c.label}  (${c.graphic})${c.duration === undefined ? '' : `, out after ${c.duration} s`}`));
   const folders = rundown.folders ?? [];
   lines.push('', `Folders (${folders.length})`);
   if (!folders.length) lines.push('  (none)');

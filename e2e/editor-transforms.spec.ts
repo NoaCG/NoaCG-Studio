@@ -176,11 +176,12 @@ test('no catalog layer refuses as another channel: its bar moves and trims and i
   // catalog later, and the three frames fr16, fr17 and fr18: each one's two text lines (#f0, #f1)
   // reveal on yPercent under frame-draw, the same rule as every other frame's lines. The answer
   // wall (ow01, #3425) joined later still, with the word cloud's one refused layer.
-  expect(report.blocked).toBe(363);
-  expect(report.designs).toBe(135);
+  // Then the two question graphics (uq01, uq02, #3440), each with its masked question line (#f1).
+  expect(report.blocked).toBe(365);
+  expect(report.designs).toBe(137);
   expect(report.channel).toEqual([]);
   expect(report.keyFailures).toEqual([]);
-  expect(report.applied.key).toBe(363);
+  expect(report.applied.key).toBe(365);
   // A bar edit may still refuse for timing (R1.2a.4 and R1.2a.5), never for the channel it animates.
   for (const reason of Object.keys(report.refused)) expect(reason).toMatch(/^(move|trim): .*(past the end of Out|before In starts|overlap|exact split|legacy|jump|only after the Out flag|one frame long|carried)/);
 });

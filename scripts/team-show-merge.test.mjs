@@ -254,6 +254,13 @@ test('stopped Sheet readers merge by name: an added stop is never lost to a team
   assert.equal(mergeTeamShow(base, theirs, theirs, AT).doc.ownReaderStops, undefined);
 });
 
+test("two teammates deleting different Questions and answers keep both rounds", () => {
+  const base = show([], { pastQaRounds: ['r0'] });
+  const { doc, lost } = mergeTeamShow(base, show([], { pastQaRounds: ['r0', 'r1'] }), show([], { pastQaRounds: ['r0', 'r2'] }), AT);
+  assert.deepEqual([...doc.pastQaRounds].sort(), ['r0', 'r1', 'r2']);
+  assert.deepEqual(lost, []);
+});
+
 test('a binding the merge leaves on a stopped graphic is dropped and reported', () => {
   const base = show([graphic('G', 20)], { hostedSlug: 'slug' });
   const ours = show(base.graphics, { hostedSlug: 'slug', bindings: { G: { f0: 'guest.name' } } });
@@ -276,4 +283,23 @@ test('host page ticks merge graphic by graphic, and one both sides changed stand
   const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
   assert.deepEqual(doc.hostPicks, { quiz: false, strap: true });
   assert.deepEqual(lost, []);
+});
+
+test('one member’s newer definition of an OGraf graphic carries the other’s edited cue with it (#790)', async () => {
+  const { ografCarried, ografStartValues } = await import('../src/model/ografItem.ts');
+  const manifest = (keys) => ({ id: 'strap', name: 'Strap', main: 'm.mjs', supportsRealTime: true, stepCount: 1, schema: { type: 'object', properties: Object.fromEntries(keys.map((k) => [k, { type: 'string', default: `${k}!` }])) } });
+  const item = (keys) => ({ id: 'g', adapter: 'ograf', kind: 'template', name: 'strap', layer: -1, ograf: { manifest: manifest(keys) } });
+  const cue = (typed, label = 'C') => ({ id: 'c', sourceId: 'g', source: 'ograf', label, values: {}, typed });
+  const old = ografStartValues(item(['name', 'team']));
+  const base = show([], { playoutItems: [item(['name', 'team'])], cues: [cue(old)] });
+  const ours = show([], { playoutItems: [item(['name', 'title'])], cues: [cue(ografCarried(old, item(['name', 'title'])))] });
+  const edited = { ...old, values: { name: 'Grace', team: 'Home' } };
+  const theirs = show([], { playoutItems: base.playoutItems, cues: [cue(edited, 'Theirs')] });
+  const { doc } = mergeTeamShow(base, ours, theirs, AT);
+  assert.deepEqual(Object.keys(doc.playoutItems[0].ograf.manifest.schema.properties), ['name', 'title']);
+  assert.deepEqual(doc.cues[0].typed, { ...ografStartValues(item(['name', 'title'])), values: { name: 'Grace', title: 'title!' } });
+  assert.deepEqual(theirs.cues[0].typed, edited, 'their own document is left as it was');
+  const wider = show([], { playoutItems: [item(['name', 'team', 'title'])], cues: [cue(old)] });
+  const without = show([], { playoutItems: base.playoutItems, cues: [cue({ ...old, values: { name: 'Grace' } }, 'Theirs')] });
+  assert.deepEqual(mergeTeamShow(base, wider, without, AT).doc.cues[0].typed.values, { name: 'Grace', title: 'title!' }, 'a value they left out stays out');
 });

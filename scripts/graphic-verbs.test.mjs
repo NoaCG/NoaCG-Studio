@@ -970,6 +970,35 @@ test('All out stops the folders first, cuts each server cue in turn, clears the 
   assert.deepEqual(r.notes, ['bridge: All out did not clear Score']);
 });
 
+test('All out clears the OGraf places at once and never waits for them; one that does not clear is said when it answers (#790)', async () => {
+  const r = rig({ liveCue: { Strap: 'c1' } });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  r.page.livePlayoutLayers = [{ cue: serverCue('v1') }];
+  const out = held();
+  r.page.playoutVerb = (cue) => {
+    r.log.push(['playoutVerb', cue.id]);
+    return out.promise;
+  };
+  const places = held();
+  r.page.clearOgraf = () => {
+    r.log.push(['clearOgraf']);
+    return places.promise;
+  };
+  const clearing = r.verbs.allOut();
+  assert.deepEqual(r.log, [['stopFolders'], ['clearOgraf'], ['playoutVerb', 'v1']], 'both go in the press itself');
+  out.resolve(true);
+  await settle();
+  assert.equal(r.sends[0].allOut, true, 'the NoaCG graphics clear with the OGraf server still silent');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await clearing;
+  assert.deepEqual(r.liveCue(), {});
+  assert.deepEqual(r.notes, []);
+  places.resolve(['Studio A · Layer 1 did not clear: No answer.']);
+  await settle();
+  assert.equal(r.notes.length, 1);
+  assert.match(r.notes[0], /Studio A · Layer 1 did not clear: No answer/);
+});
+
 test('All out answered with a graphic pressed again keeps that graphic up; a failed All out says it through the Bridge and stops Clearing…', async () => {
   const r = rig({ liveCue: { Strap: 'c1', Score: 's1' } });
   r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1', Score: 's1' } } }));
@@ -4882,6 +4911,30 @@ test("a page that starts sending a vote's counts never sends fewer votes than th
   // Its own landed send counts too: an older reading of r2 after it is not sent.
   assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 0\nNo | 0' }, { round: 'r2', total: 0 }), false);
   assert.equal(r.sends.length, 2);
+});
+
+test("an output's own report after a Take leaves the vote's counts running, and does not delay them", async () => {
+  let clock = 10_000;
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, ioWith: { now: () => clock } });
+  r.page.cueById = () => cue;
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'play' } }], () => false);
+  clock += 2_000;
+  // What the log carries besides presses: the output's report, typing, a ping.
+  r.verbs.heard([
+    { graphic: 'Score', msg: { t: 'live', data: { f1: 'Yes | 0\nNo | 0' }, state: null } },
+    { graphic: 'Score', msg: { t: 'staged', data: { f1: 'Yes | 0\nNo | 0' } } },
+    { graphic: 'Score', msg: { t: 'ping', id: 'p1', at: 1 } },
+  ], () => false);
+  const going = r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, VOTE);
+  await settle();
+  assert.equal(r.sends.length, 1);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal(await going, true);
+  // Continue pressed on another screen still hands the figures to the operator.
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'next' } }], () => false);
+  clock += 60_000;
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 2\nNo | 0' }, VOTE), false);
 });
 
 test("a board moved or taken on another screen stops or restarts a vote's counts here, as this page's own press does (#3423 review)", async () => {

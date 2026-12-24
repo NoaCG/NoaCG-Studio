@@ -125,9 +125,9 @@ Out and All out work from every one of these states.
   place is touched, and no clear is sent without a complete `renderTarget`: the standard reads an
   empty filter as everything. The clears go together and beside the other systems' and the NoaCG
   graphics', never ahead of them, because one unanswering renderer can hold a clear for 7 seconds.
-- **A reading.** A 404 for a renderer or a place is an answer: nothing is there. A timeout, a server
-  error or no connection is a failed reading and changes nothing on screen. Nothing is ever sent
-  because of a reading.
+- **A reading.** A 404 for a renderer or a place reads as empty, but is no proof that a graphic is off
+  air (see the phase notes). A timeout, a server error or no connection is a failed reading and
+  changes nothing on screen. Nothing is ever sent because of a reading.
 - **Beside the others.** Take, Out and Update of an OGraf cue do not wait for the CasparCG or vMix
   server's status, and with vMix on they bypass the vMix cut, as OBS cues do.
 - **An older Bridge** without `ograf-cues`: Take is refused with "Update NoaCG Bridge". Out is sent.
@@ -155,8 +155,10 @@ All additive, protocol version 2, under one feature word, `ograf-cues`:
 ## Records and older pages
 
 - `PlayoutItem.adapter` gains `'ograf'`, with `ograf: { rendererId, renderTarget, rendererName,
-  targetName, manifest }`, `kind: 'template'`, `name` the graphic's id and `layer: 0`. The names are
-  what the row shows when the server is away.
+  targetName, manifest }`, `kind: 'template'`, `name` the graphic's id and `layer: -1`,
+  a layer no CasparCG has: a page from before these cues reads the item as CasparCG's, and on a real
+  layer its All out would clear another operator's clip. The names are what the row shows when the
+  server is away.
 - The cue is saved with `source: 'ograf'`, and `cueKind` reads it as a server cue. **Older pages need
   no waiting time**: since 2026-11-20 every build reads a `source` it does not know as a cue it cannot
   read, never sends it and keeps it unchanged. With `source: 'playout'` such a page would send the
@@ -264,3 +266,96 @@ uploading a package; several servers; another controller driving NoaCG's output 
   no exposure, and the guide says to keep it on the studio network.
 - **Read time.** A reading is one request per place. It runs every 2 seconds while an OGraf cue is up,
   every 10 seconds otherwise, and never overlaps itself.
+
+## Phase notes, the page
+
+**Phase 2, the rules.** The code is `src/control/ografCues.ts`, `ografTally.ts` and `ografVerbs.ts`,
+and `src/model/ografItem.ts`; `scripts/ograf-cues.test.mjs` runs each rule. Added while building:
+
+- "Not found" to an Out, an Update, a Next or a clear sent nothing, so the row stays as it was and the
+  next reading decides.
+- The server lists what is loaded, so a graphic taken off stays listed. The page remembers that it took
+  it off, by the server's `graphicInstanceId`, and does not call it "Loaded, may be on air" again after
+  a Bridge restart. The Bridge's own `instance` is another id and is never compared with it.
+- A Take, an Update or a Next that has not left the page yet never goes once All out, or a newer Take or
+  Out on its place, was pressed. An Out that knows no
+  instance never follows a newer Take; one that names its instance goes, and the Bridge refuses it when
+  another take is there.
+- With a server set up the page reads every 10 s even with no OGraf cue, because the Bridge then names
+  the places where it still holds a take. A graphic whose cue and item were both removed is found so.
+- All out is also offered while a place of the rundown could not be read.
+- A reading that crosses a press from another browser can say "Loaded, may be on air" for one round.
+- For 30 s after a Take or a clear with no clear answer, All out clears that place unless a later reading
+  shows another production has taken it since. If that production was already there at the first reading
+  after the lost answer, its graphic is cleared too: the page cannot tell which came last.
+- Moving a graphic and changing the server wait as long, since the late Take would land on the old place.
+- A newer definition gives a cue the defaults of its new fields only. A value the operator left out of a
+  field that was already there stays out, unless the newer definition requires it.
+
+**Phase 3, the screens.** `src/components/OgrafSettings.tsx`, `home/OgrafCueEditor.tsx` and `OgrafPicker` in
+`home/PlayoutItemPicker.tsx`, over `src/control/ografSetup.ts` and `connectOgraf` in `playoutLink.ts`.
+`e2e/bridge-ograf.spec.ts` presses them against the real Bridge, and `scripts/ograf-cues.test.mjs` runs the
+page's rules over it. Added while building:
+
+- **Settings ask the Bridge too before the server changes.** The production page knows its own cues. Settings
+  opened anywhere else have none to ask, so they ask the Bridge what it still holds there, and Connect to
+  another server and Remove are refused while it holds a graphic, also in a place it could not read
+  just now. A server that does not answer at all holds nothing back, or a broken one could never be replaced.
+- A renderer whose places take more than one value, or a value that is not a list, gives a new cue no
+  place: it reports only the places in use. The operator fills it in
+  and presses Play here, so a half-typed channel is never used, and every value
+  is asked for, whatever the schema requires. Until then Take says so.
+- "Loaded, may be on air" and "Not confirmed" are amber, never the red of ON AIR, on the row, the folder
+  ("May be on air") and PROGRAM.
+- A graphic with no step to go to has no Next. Its room stays, so Out does not move.
+- Data that does not fit names the field by its title, as the form does.
+
+## Phase notes, the real round
+
+**Phase 4, 2026-12-24.** The page, the released NoaCG Bridge 0.17.0 program, and SuperFly.tv's
+`ograf-server` at the matrix's commit with its renderer page in Chromium: Connect, add, Take, Update, Next,
+Out, All out, keys, a folder, Update fields, two renderer pages on one id, a reload of each page, a Bridge
+restart, the server stopped and started, three operators (two on one Bridge), and graphics put there
+by another controller. Places typed in were tried on the same server with its renderer page changed to ask for
+a channel and a layer. It was not run inside CasparCG. What it changed:
+
+- **A Take that fails at the clear is not "Not confirmed".** The Bridge stops at the first failure and says
+  `cleared` of every later one, so its graphic was never sent. Only what was on the place is in doubt,
+  a graphic that may just have come back with its renderer included. A
+  place typed in wrong answered 500 each time, and the cue then stayed "Not confirmed" with its place
+  locked until the page was reloaded. For the same reason a place that can never be read stops counting an
+  unanswered press after its 30 s.
+- **A graphic that left ON AIR with no press is looked for every 2 s for two minutes**, as while it was up. A
+  renderer that lost its connection still shows its graphic, and its row came back up to 10 s after the
+  renderer did, with All out off meanwhile.
+- PROGRAM names what is up on a server instead of "Nothing on air".
+- A long place name leaves the cue's name its room in the row.
+- A Take to a renderer that is not connected says so in words, from NoaCG Bridge 0.17.1.
+- **A cue may move while its lost graphic can still come back** (#4108): its old place is read for the same
+  two minutes, and the graphic found there lights All out. The move is not refused, because an operator
+  whose renderer died needs a working one.
+
+What two Bridges cannot know: an Out from the other one is not seen (D5), so the row there keeps ON AIR; and
+a graphic taken off stays loaded on the server, so the other says "Loaded, may be on air" until its own Out
+or All out.
+
+## Phase notes
+
+**Phase 1, NoaCG Bridge 0.16.0.** The shapes are in `cli/src/playout/protocol.ts`, the behaviour in
+`docs/BRIDGE.md` §3a. What the page must allow for:
+
+- A place that could not be read is `read: false` beside the others, never a failed reply.
+- `unconfirmed` covers a play that failed and a play, Next or Out with no clear answer. An accepted
+  Take, Next or Out ends it.
+- Send `item` with Next and Out. After a Bridge restart Out has only the graphic's id to go by.
+- `expectedInstance` on Update, Next and Out keeps a press off a graphic another browser took a moment
+  before.
+- A 404 is not proof that a graphic is off air. `ograf-server` answers it as soon as a renderer page
+  loses its connection, while the page still shows the graphic and soon returns with the same instance.
+  The place then reads empty, so the row leaves ON AIR, and goes back when a reading carries the
+  instance again. Out, Update and Next to it answer `not-found` and send nothing: show the message and
+  let the next reading decide.
+- `ograf-server` numbers its instances from 0 again when the renderer page reloads. An instance id alone
+  never says a graphic is the same one.
+- `ograf-server` answers step 1 for a graphic whose `playAction` returned nothing. The steps of a graphic
+  that does not name 0 for its first therefore count as not given.

@@ -15,7 +15,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSignedInSupabase, getSupabase } from '../backend/supabase';
 import { isBackendConfigured, loadBackendConfig } from '../backend/config';
 import { publishAudio } from '../backend/productionAudio';
-import { graphicLayer, loadShows, type CueAuto, type CueEnd, type Show, type ShowCue } from '../model/shows';
+import { graphicLayer, loadShows, playoutItemOf, type CueAuto, type CueEnd, type Show, type ShowCue } from '../model/shows';
 import { channelName, channelOf, itemSlot, loadPlayoutSettings, slotAddress } from './playoutLink';
 import { profileForPublish, readPublishedProfile, type ShowProfile } from '../model/profile';
 import { designEditedAt, loadGraphics, entriesForSavedGraphic, newerLibraryDesign, resolveSavedGraphicDoc, templateForSavedGraphic, type GraphicDoc } from '../model/library';
@@ -40,7 +40,7 @@ import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, heldRowsHave, logTopic, oidOf, readCommandFrame, resolvedOrAfter, resolving, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
-import { noteSend, withSender } from './livePath';
+import { noteSend, withSender, type ScenePosition } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, readObsScenes, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
@@ -70,10 +70,11 @@ import { CONTROL_TAIL_PAGE, controlLogPage, createLogFollower, type ControlLogPa
 import { cueDataRows, type CueDataRow } from './cueData';
 import { SHEET_LEASE_MS, initialStatus, type SheetLeaseDoor, type SheetReadState, type SheetStatus } from './sheetSource';
 import { preparedCue, type JsonObject } from '../model/productionData';
+import { loadLiveData } from '../model/productionState';
 import { typedPublishedFields, typedPublishedSchema } from '../model/ografTyped';
 import { nextGraphicCue, readAuto, takesNext, type ArmOp, type MarkerAuto, type WireArm } from './cueAuto';
 import { readLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
-import { isServerCue } from '../model/controlCue.ts';
+import { isOgrafItem, ografPlaceName } from '../model/ografItem.ts';
 import { COLLECTIONS_TOO_LARGE, fittingCollections, isCollectionsOver } from './publishedCollections';
 
 // The live map's folds live in ./liveCue.ts, which Node can import; re-exported for every caller.
@@ -234,9 +235,10 @@ export interface OutputPlayoutCue {
   channel?: number;
   channelName?: string;
   /** ADDITIVE OPTIONAL (#3195). Written only for a cue that does not play on CasparCG: its adapter
-   *  and the address the production page prints for it (`Game / NoaCG`, `NoaCG Clips`). Its
+   *  and the address the production page prints for it (`Game / NoaCG`, `NoaCG Clips`, an OGraf
+   *  place's names `Studio A · Layer 2`; never the server's own address or the manifest). Its
    *  `channel` and `layer` then name no real slot. A CasparCG cue has neither field. */
-  adapter?: 'obs' | 'vmix';
+  adapter?: 'obs' | 'vmix' | 'ograf';
   address?: string;
   note?: string;
 }
@@ -583,7 +585,7 @@ export async function buildOutputPayload(
   const itemById = new Map((show.playoutItems ?? []).map((i) => [i.id, i] as const));
   const playout = loadPlayoutSettings();
   const playoutCues: OutputPlayoutCue[] = (show.cues ?? [])
-    .filter((c) => isServerCue(c) && itemById.has(c.sourceId))
+    .filter((c) => !!playoutItemOf(show, c))
     .map((c) => {
       const item = itemById.get(c.sourceId)!;
       const channel = channelOf(playout, item);
@@ -599,7 +601,8 @@ export async function buildOutputPayload(
         layer: item.layer,
         channel,
         ...(name ? { channelName: name } : {}),
-        ...(item.adapter === 'obs' || item.adapter === 'vmix' ? { adapter: item.adapter, address: slotAddress(itemSlot(playout, item)) } : {}),
+        ...(isOgrafItem(item) ? { adapter: 'ograf' as const, address: ografPlaceName(item) }
+          : item.adapter === 'obs' || item.adapter === 'vmix' ? { adapter: item.adapter, address: slotAddress(itemSlot(playout, item)) } : {}),
         ...(c.note ? { note: c.note } : {}),
       };
     });
@@ -624,6 +627,8 @@ export interface PublishedCapabilities {
   /** The OBS scenes the published row held before this publish, and the ones it holds now (none
    *  when the switch is off): which graphics joined a scene (obs-scenes #2489). */
   scenes?: { before: ObsScene[]; after: ObsScene[] };
+  /** The first publish only: the shared data the server's tree started with. */
+  startedData?: JsonObject;
 }
 
 /** Digests already computed, by library record, its save time and the graphic's layer: a record
@@ -678,7 +683,14 @@ export async function copyDigest(show: Show, index: number, template: GraphicDoc
  *  the two surfaces must agree on the cue list). Prunes log rows older than 7 days (the 0029
  *  owner DELETE policy) so a 24/7 output URL never grows the log without bound.
  *  Returns every capability slug, or null offline. */
-export async function publishControlShow(show: Show, publishedOf?: CuePublished, rev?: number): Promise<PublishedCapabilities | null> {
+export async function publishControlShow(
+  show: Show,
+  publishedOf?: CuePublished,
+  rev?: number,
+  /** The shared data the publishing page shows, read as the write leaves: what a new row starts from.
+   *  Absent, or undefined where the page has not read it, this browser's stored tree does. */
+  shownData?: () => JsonObject | undefined,
+): Promise<PublishedCapabilities | null> {
   // THE LIBRARY->AIR GATE, before anything else - including the backend check: an invalid
   // graphic cannot publish, and that is true of this function whoever calls it and wherever it
   // runs (validation/productionGate.ts - the same publishGate the community door runs). A
@@ -745,8 +757,8 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     // The production-data BINDINGS travel with the publish because they are authored state,
     // like the panel and the payload (docs/PRODUCTION_DATA_PLAN.md §5). The server-side patch
     // RPC resolves against this column, so a production published without it accepts data
-    // and moves no graphic. The live TREE is deliberately not sent: it is runtime state and
-    // the server's own column is its authority once published.
+    // and moves no graphic. The live TREE goes with the first publish alone (`firstRow` below): after
+    // that the server's own column is its authority.
     bindings: show.bindings ?? {},
     // The DATA SOURCES travel with them (migration 0097), so the server tick knows what to read
     // with every page closed. Connect, Disconnect and Pause write both again at once
@@ -804,7 +816,12 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     }
     forgetOwnPublish(show.id);
   }
-  const error = await writeControlShow(sb, published, expected);
+  // THE FIRST PUBLISH STARTS THE SERVER'S TREE from the one the page shows, which is the seed when
+  // nobody changed it (#4048): bound fields air what PREVIEW did. Only a new row names the column. A
+  // republish that did would put old values over the ones on air.
+  const startedData = expected.exists ? undefined : (shownData?.() ?? loadLiveData(show.id, show.data));
+  const firstRow = startedData ? { ...published, data: startedData } : published;
+  const error = await writeControlShow(sb, firstRow, expected);
   // AN INSTANCE THAT HAS NOT RUN 0058 (or 0097, for `sources`) MUST STILL BE ABLE TO PUBLISH. PostgREST refuses the WHOLE
   // upsert when one named column is not in its schema cache, so naming `profile` unconditionally
   // would take the panel, the payload and the bindings down with it — every publish failing for
@@ -820,7 +837,7 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
   if (error) {
     // An instance behind only on 0102 (PGRST204 naming `collections`) keeps its sources and
     // profile; any other error retries as before, without the three.
-    const { collections: _new, ...withoutCollections } = published;
+    const { collections: _new, ...withoutCollections } = firstRow;
     let retry = error.code === 'PGRST204' && error.message.includes("'collections'") ? await writeControlShow(sb, withoutCollections, expected) : error;
     if (retry && retry !== 'moved') {
       const { profile: _dropped, sources: _unknown, ...withoutProfile } = withoutCollections;
@@ -832,7 +849,8 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     if (retry) throw new Error(error.message);
   }
   notePublishedBoxes(show.id, version, output.cues);
-  return afterPublishWrite(sb, show, version, scenes);
+  const landed = await afterPublishWrite(sb, show, version, scenes);
+  return startedData ? { ...landed, startedData } : landed;
 }
 
 /** The publication as a press needs it, from small columns (G4 section 4): the stamp, the scenes
@@ -1772,6 +1790,16 @@ export async function controlOutputCheckin(outputSlug: string, session: string, 
   if (!sb) return 'failed';
   const { error } = await sb.rpc('control_output_checkin', { p_output_slug: outputSlug, p_session: session, p_info: info });
   if (!error) return 'ok';
+  return error.code === 'PGRST202' ? 'absent' : 'failed';
+}
+
+/** Where OBS has a scene link, to every page on the production's live topic at once (migration
+ *  0171; output/obsRoad.ts). `absent`: the instance has no such function yet. */
+export async function controlOutputScene(outputSlug: string, report: ScenePosition): Promise<'ok' | 'absent' | 'failed'> {
+  const sb = await getSupabase();
+  if (!sb) return 'failed';
+  const { data, error } = await sb.rpc('control_output_scene', { p_output_slug: outputSlug, p_report: report });
+  if (!error) return data ? 'ok' : 'failed';
   return error.code === 'PGRST202' ? 'absent' : 'failed';
 }
 

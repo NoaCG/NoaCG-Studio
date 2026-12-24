@@ -40,3 +40,9 @@ test('the section reaches the report and carries counts, never a user id', () =>
 test('the old seven-day status-only count is gone, so two AI sections cannot drift', () => {
   assert.doesNotMatch(statements, /quality_all_accounts|\bquality as \(/);
 });
+
+test('the monthly review sample is reported as counts, with nothing of an item (#3436, AC-7)', () => {
+  const sample = statements.match(/'review_sample', \(([\s\S]*?)\n {4}from public\.agent_review_items i where i\.sampled_at is not null\)/)?.[1] ?? '';
+  assert.match(sample, /'without_feedback', count\(\*\) filter \(where not exists \(\s*select 1 from public\.agent_review_feedback r where r\.item_id = i\.id\)\)/);
+  assert.doesNotMatch(sample, /brief|note|user_id|document_ids|\bi\.id\b(?!\)\))/);
+});
