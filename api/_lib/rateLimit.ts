@@ -284,6 +284,13 @@ export function checkAgentProductionsRateLimit(req: Request): RateLimitDecision 
   return decision.allowed ? null : decision;
 }
 
+/** `noacg operate`: each press is one call, and a few more until the page has answered it. */
+export function checkAgentOperateRateLimit(req: Request): RateLimitDecision | null {
+  const caps = { windowMs: Math.max(1, envInt('AGENT_OPERATE_RATE_WINDOW_SEC', 60)) * 1000, max: envInt('AGENT_OPERATE_RATE_MAX', 300) };
+  const decision = hitRateLimit(`agent-operate:${ipHash(req)}`, caps, Date.now());
+  return decision.allowed ? null : decision;
+}
+
 export function agentRedeemRateLimitCaps(): RateLimitCaps {
   return {
     windowMs: Math.max(1, envInt('AGENT_REDEEM_RATE_WINDOW_SEC', 60)) * 1000,

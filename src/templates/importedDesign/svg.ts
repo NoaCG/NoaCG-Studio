@@ -554,7 +554,7 @@ ${artworkRoll ? creditsArtworkCss(PREFIX) : styledCredits ? creditsStyledCss(PRE
     (matchClock ? `\n${matchClockJs(PREFIX, { target: matchClock.mode === 'target-time' })}\n\n${importedClockJs(matchClock.mode === 'duration')}\n` : '') +
     // The point shifters a path panel grows by and a path gauge fills by.
     (grows || behaviour?.fillsGauge ? `\n${SHAPE_SHIFT_JS}` : '') +
-    (behaviour ? `\n${behaviour.js(artworkFields.length)}` : '') +
+    (behaviour ? `\n${behaviour.js(artworkFields.length, grows)}` : '') +
     // AFTER the behaviour's table: the roll engine reads its field ids out of NOACG_BEHAVIOUR the
     // moment it first renders, and in a document whose markup is already parsed that is now.
     (creditsField ? `\n${artworkRoll ? (isWholeArtworkCredits(svg) ? creditsWholeRuntimeJs(PREFIX, o.resolution.height) : creditsArtworkRuntimeJs(PREFIX, o.resolution.height, creditsArtworkLayers(svg).length > 0)) : styledCredits ? creditsStyledRuntimeJs(PREFIX, styledCredits) : creditsRollRuntimeJs(PREFIX, creditsShipsFaces(svg))}` : '') +

@@ -74,7 +74,9 @@ export interface BoundBehaviour {
   fields(from: number): SpxField[];
   /** Hidden holders SPX writes into. Input-only values, never drawn. */
   html(from: number): string;
-  js(from: number): string;
+  /** `grows`: the design has a panel that grows with its text (its row plates are fitted again as
+   *  they come and go). */
+  js(from: number, grows?: boolean): string;
   /** The line update() runs after writing the fields, so a data write never erases a look the
    *  machine still holds and a snap recovery repaints from the machine rather than the screen. */
   updateHook: string;
@@ -773,6 +775,8 @@ export function composeParts(artworkFields: SpxField[], bindings: BehaviourBindi
   const withShowing = parts.some((p) => p.recipe.id === 'choice');
   // A drawn ring (the vote's pie or donut, #2344): its painter rides only where a rule asks for it.
   const withRing = parts.some((p) => (p.table.paint as PaintRule[]).some((rule) => 'ring' in rule));
+  // Rows drawn on their own plates (the quiz's answers), which show only while the row has text.
+  const withRowPlates = parts.some((p) => p.recipe.roles.some((role) => role.atRest));
   // A speaking timer: the debate engine rides with the runtime, pointed at this graphic's fields.
   const speaking = parts.some((p) => Object.values(p.table.kinds ?? {}).some((spec) => spec.kind === 'speaking'));
 
@@ -816,7 +820,7 @@ export function composeParts(artworkFields: SpxField[], bindings: BehaviourBindi
     <!-- The behaviour's own values. SPX writes them here; the rules in template.js read them.
          None of these is ever drawn - the artwork's own layers are what the audience sees. -->
 ${owned.map((field, i) => `    <div id="f${start + i}" class="${DATA_SOURCE_CLASS}"${Object.entries(field.attrs ?? {}).map(([k, v]) => ` ${k}="${escapeHtml(v).replace(/"/g, '&quot;')}"`).join('')}>${escapeHtml(field.value)}</div>`).join('\n')}`,
-    js: () => `\n${behaviourDataJs(table())}${behaviourRuntimeJs(withClock, withAwards, withShowing, withRing)}${speaking ? speakingEngineJs(table()) : ''}`,
+    js: (_from, grows = false) => `\n${behaviourDataJs(table())}${behaviourRuntimeJs(withClock, withAwards, withShowing, withRing, grows && withRowPlates)}${speaking ? speakingEngineJs(table()) : ''}`,
     updateHook: `  if (typeof noacgRepaintData === 'function') noacgRepaintData();  // the behaviour's looks, gauges and readouts (below)`,
     preFitHook: speaking
       ? `  // The speaking timer's engine adopts its clocks' values before the fit measures them (below).
