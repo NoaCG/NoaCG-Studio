@@ -4,9 +4,9 @@ What an operator needs from a timer, beyond what the brief says. The look stays 
 
 ## When to use it
 
-A clock that counts down on air: a break, a speaker's time, a panel, a Q&A, a pre-show
-countdown, "5 min in the corner". Not a match or period clock that counts the game (a
-scoreboard's clock), and not a wall clock showing the time of day.
+A clock that counts down on air: a break, a speaker's time, a panel, a Q&A, a pre-show countdown.
+Not a scoreboard's match clock, not the time of day, and not a clock that counts up
+(`references/contract.md` §5e has that one).
 
 Start from `noacg types countdown` and `noacg scaffold --type countdown`: it already has a label,
 a length in minutes, Pause, Resume and ±1 min. Add what is below on top of its machine

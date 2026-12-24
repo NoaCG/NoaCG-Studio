@@ -359,7 +359,7 @@ the OGraf manifest's `stepCount` is generated from it. When you add or remove a 
 number: an under-reported count tells a dumb host there is no Continue to press, and the reveal
 never happens on that host.
 
-### 5e. Five common behaviours, worked
+### 5e. Six common behaviours, worked
 
 Each of these ran in one package that validates clean (0 errors, 0 warnings, the bench walking
 every arrow) and was then driven press by press in a browser. Class names use the prefix
@@ -403,9 +403,11 @@ function paintResultWord() {             // both result states' call, and update
 with it: each has its own `initial`, `states` and `transitions`, and no `defaultPath` (only the
 first group has one; the lifecycle verbs walk only that). An operator event fires in EVERY group
 whose current state has an arrow for it. Three things the interpreter does that you design
-around: a state's `calls` fire on its timeline's first tick, not at the press; snapping to a
+around: a state's `calls` fire on its timeline's first tick, not at the press (two events in one
+tick run only the last state's); snapping to a
 state (the panel's recovery picker) fires that state's calls, so a call must be safe to run
-twice; and Take puts every group back to its `initial` WITHOUT playing that state's timeline.
+twice; and Take puts every group back to its `initial` WITHOUT playing that state's timeline
+(so does Out, at the press).
 Take does put back what other timelines' keyframes, hides and spans changed, but not what a `call`
 changed (text, classes, a design's own variables). So a group's resting look is the stylesheet's,
 and when a state's call changes the look, the first waypoint's step carries a `call` that undoes it
@@ -455,6 +457,91 @@ if (timerLeft <= 0) {
 the event is dropped unless a current state has an arrow for it, so a stray one after a re-take
 does nothing. Keep the arrow and its `controls` entry ("End timer"), so the operator can end it
 by hand and the bench walks it.
+
+**A clock that counts up and keeps counting off air** (time spoken, time since the start). Four
+rules of the runtime decide its shape:
+
+- **Out resets every state group**, at the press: each is back at its `initial`, that state's own
+  timeline and `calls` do not run, and only the Out step's `calls` do. Take does the same.
+- **An operator event works off air too.** The runtime does not ask whether the graphic is on
+  air: the arrow fires and its `calls` run, and the next Take resets the group again.
+- **An arrow from a state to itself enters that state again**: its timeline and `calls` run on
+  every press.
+- **A renderer that reloads starts the page from nothing.** Your variables and the machine are
+  gone. NoaCG's own output then sends the last field values and snaps to the last states; another
+  playout server gives back only what it sends itself.
+
+So whether the clock runs is a variable, never the group's state, and the time is counted from the
+moment it was started, not added up tick by tick. Draw every arrow from every state, because after
+Out the group reads "held" while the clock runs on. "Clock at zero" moves on to "held" by itself,
+so a later snap never clears a time typed since. Call `holdClock` from no lifecycle step.
+
+```html
+<div class="graphic-mask"><span id="f5" class="graphic-clock" data-count="up" data-start="0:00">0:00</span></div>
+```
+
+```js
+var clockBase = 0;                       // seconds counted up to clockSince
+var clockSince = null;                   // when it was started (epoch ms), null while held
+var clockSent = '0:00';                  // the time the operator's page last sent
+function clockNow() {
+  return clockBase + (clockSince === null ? 0 : Math.max(0, Math.floor((Date.now() - clockSince) / 1000)));
+}
+function paintClock() {
+  var clock = document.querySelector('.graphic-clock');
+  var s = clockNow();
+  if (clock) clock.textContent = Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
+}
+function startClock() { if (clockSince === null) clockSince = Date.now(); paintClock(); }
+function holdClock() { clockBase = clockNow(); clockSince = null; paintClock(); }
+function clearClock() { clockBase = 0; clockSince = null; paintClock(); }
+function readClock(value) {              // update(): if (fields.f5 !== undefined) readClock(fields.f5);
+  var parts = String(value).split('@');  // "1:05" as typed, or the stamped form below
+  var stamp = (parts[1] || '').split('/');
+  var time = parts[0].split(':');
+  if (parts.length > 1 || parts[0] !== clockSent) {        // the same plain time again is a resend
+    clockBase = (parseInt(time[time.length - 2], 10) || 0) * 60 + (parseInt(time[time.length - 1], 10) || 0);
+    if (parts.length > 1) clockSince = parseInt(stamp[0], 10) || null;   // no start time: held
+    else if (clockSince !== null) clockSince = Date.now(); // corrected while it runs: runs on
+  }
+  clockSent = stamp[2] || parts[0];      // what the operator's page last sent
+  paintClock();                          // update() wrote the raw value into the element
+}
+setInterval(function () { if (clockSince !== null) paintClock(); }, 250);
+```
+
+```jsonc
+{ "id": "clock", "initial": "held",
+  "states": [
+    { "id": "held", "name": "Clock held",
+      "timeline": { "name": "Clock held", "duration": 0.1, "ease": "none", "calls": [ { "time": 0, "call": "holdClock" } ], "layers": {} } },
+    { "id": "running", "name": "Clock running",
+      "timeline": { "name": "Clock running", "duration": 0.1, "ease": "none", "calls": [ { "time": 0, "call": "startClock" } ], "layers": {} } },
+    { "id": "zero", "name": "Clock at zero",
+      "timeline": { "name": "Clock at zero", "duration": 0.1, "ease": "none", "calls": [ { "time": 0, "call": "clearClock" } ], "layers": {} } }
+  ],
+  "transitions": [
+    { "from": "held", "to": "running", "trigger": "operator", "event": "clockStart" },
+    { "from": "held", "to": "held", "trigger": "operator", "event": "clockStop" },
+    { "from": "held", "to": "zero", "trigger": "operator", "event": "clockReset" },
+    { "from": "running", "to": "running", "trigger": "operator", "event": "clockStart" },
+    { "from": "running", "to": "held", "trigger": "operator", "event": "clockStop" },
+    { "from": "running", "to": "zero", "trigger": "operator", "event": "clockReset" },
+    { "from": "zero", "to": "running", "trigger": "operator", "event": "clockStart" },
+    { "from": "zero", "to": "held", "trigger": "operator", "event": "clockStop" },
+    { "from": "zero", "to": "zero", "trigger": "operator", "event": "clockReset" },
+    { "from": "zero", "to": "held", "trigger": "timer", "after": 0.1 }
+  ] }
+```
+
+A reload needs the start time to come from outside the page. NoaCG keeps it for ONE clock per
+graphic: the element carries the field's id, the class `<prefix>-clock` and `data-count="up"`, and
+the events are named exactly `clockStart`, `clockStop` and `clockReset`. Its output then sends the
+field stamped, `<time>@<start>/<reset time>/<last sent>`: `1:05@1766500000000/0:00/0:00` has run
+since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. A second clock in the same graphic
+survives Out the same way (its own variables and events) but not a reload; where that matters, make
+each clock its own graphic. On another playout server a reload shows the last time it was sent: tell
+the user.
 
 **An action the operator can press in every state.** The panel greys a ⚡ button when no group's
 current state has an arrow for its event. A press that must always work (a goal, a correction)
