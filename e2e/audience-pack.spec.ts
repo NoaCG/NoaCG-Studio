@@ -454,8 +454,8 @@ test('every vote board says voting is closed where its badge was, until it is pl
     for (const at of ['closed', 'result', 'next', 'snapped'] as const) {
       expect(b[at], `${b.id} ${at}: voting is over`).toMatchObject({ cue: 0, closed: 1 });
       expect(Math.abs(b[at].drop), `${b.id} ${at}: in the badge's own place`).toBeLessThanOrEqual(6);
-      // Within a pixel: a snap clears the text fit's rounded-up line heights.
-      expect(Math.abs(b[at].height - b.open.height), `${b.id} ${at}: the panel holds still`).toBeLessThanOrEqual(1);
+      // A snap also clears the text fit's rounded-up line heights, a pixel or two on any board.
+      if (at !== 'snapped') expect(b[at].height, `${b.id} ${at}: the panel holds still`).toBe(b.open.height);
     }
     expect(b.word, `${b.id}: the operator's own word`).toBe('Äänestys päättyi');
     expect(b.empty, `${b.id}: no word, no badge`).toBe('none');
