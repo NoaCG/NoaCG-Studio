@@ -18,7 +18,7 @@
 // Pure and Node-importable: scripts/json-source.test.mjs drives it with a fake fetch and clock.
 
 import { createSheetReader, leaseOf, type ProjectedRead, type SourceProject, type SheetFetch, type SheetReader, type SheetReaderOptions, type SourceRead } from './sheetSource.js';
-import { canonicalJson, type ExternalRegistration, type JsonValue, type RegistrationRead } from './externalSource.js';
+import { canonicalJson, type ExternalRegistration, type JsonValue, type readFileSettings, type RegistrationRead } from './externalSource.js';
 import { projectSource } from './sourceMapping.js';
 import { adaptForReader } from './bracketAdapter.js';
 import { sourcePrefix } from '../model/productionData.js';
@@ -103,12 +103,14 @@ export function jsonFingerprint(payload: unknown): string {
  */
 export function projectJson(o: {
   sourceId: string;
+  /** `file`: a JSON file (./fileSource.ts), whose record holds the same settings. */
+  kind?: 'external' | 'file';
   payload: unknown;
   bindings: Record<string, Record<string, string>> | undefined;
   fieldsOf: (graphic: string) => FieldDescriptor[] | null;
   /** The registration as `readExternalRegistration` reads it: one it cannot use writes nothing and
    *  says why, on the page and the tick alike. */
-  registration: RegistrationRead;
+  registration: RegistrationRead | ReturnType<typeof readFileSettings>;
   /** Whether a collection recipe of the production reads this source. */
   collections?: boolean;
   current?: { pick: unknown; previous: Readonly<Record<string, string>>; fresh?: boolean };
@@ -122,6 +124,7 @@ export function projectJson(o: {
   const { payload, said, memory, choices, own } = adapted;
   const p = projectSource({
     sourceId: o.sourceId,
+    kind: o.kind,
     payload,
     bindings: o.bindings,
     fieldsOf: o.fieldsOf,
@@ -129,7 +132,7 @@ export function projectJson(o: {
     mapping: registration.mapping,
     configRevision: registration.configRevision,
   });
-  const prefix = `${sourcePrefix(o.sourceId, 'external')}.`;
+  const prefix = `${sourcePrefix(o.sourceId, o.kind ?? 'external')}.`;
   const problems: string[] = [...said];
   if (p.held) problems.push(`the mapping cannot be used (${p.held.error}), so every value holds`);
   else {

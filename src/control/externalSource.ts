@@ -435,24 +435,47 @@ export function readExternalRegistration(entry: unknown): RegistrationRead {
   if (typeof config.v === 'number' && config.v > EXTERNAL_SOURCE_VERSION) return no(`the source is version ${config.v}; this build reads version ${EXTERNAL_SOURCE_VERSION}, so it is held read-only`, true);
   if (config.v !== EXTERNAL_SOURCE_VERSION) return no('the source has no version');
   if ('mode' in config || 'caFile' in config) return no('a local destination is set on the agent, never in the production');
-  const { configRevision, endpoint, lists } = config;
-  if (typeof configRevision !== 'number' || !Number.isInteger(configRevision) || configRevision < 1) return no('configRevision must be a whole number from 1');
+  const { endpoint } = config;
+  const read = readSettings(config);
+  if ('error' in read) return no(read.error);
   if (typeof endpoint !== 'string') return no('the source has no endpoint');
-  if (lists !== undefined && (!isObject(lists) || Object.entries(lists).some(([leaf, adapter]) => !PATH.test(leaf) || typeof adapter !== 'string' || !LIST_ADAPTERS.has(adapter)))) {
-    return no('lists must name lines, schedule or credits for a dotted path');
-  }
   return {
     ok: true,
     registration: {
-      v: 1,
-      configRevision,
+      ...read,
       endpoint,
-      ...(lists ? { lists: lists as ExternalRegistration['lists'] } : {}),
-      ...(config.mapping !== undefined ? { mapping: config.mapping } : {}),
       ...(isObject(config.read) && typeof config.read.everyMs === 'number' && Number.isFinite(config.read.everyMs) ? { read: { everyMs: config.read.everyMs } } : {}),
       ...(config.adapter !== undefined ? { adapter: config.adapter } : {}),
     },
   };
+}
+
+/** The lists and mapping a source's JSON is evaluated with. */
+export type JsonSettings = Pick<ExternalRegistration, 'v' | 'configRevision' | 'lists' | 'mapping'>;
+
+function readSettings(config: Record<string, unknown>): JsonSettings | { error: string } {
+  const { configRevision, lists } = config;
+  if (typeof configRevision !== 'number' || !Number.isInteger(configRevision) || configRevision < 1) return { error: 'configRevision must be a whole number from 1' };
+  if (lists !== undefined && (!isObject(lists) || Object.entries(lists).some(([leaf, adapter]) => !PATH.test(leaf) || typeof adapter !== 'string' || !LIST_ADAPTERS.has(adapter)))) {
+    return { error: 'lists must name lines, schedule or credits for a dotted path' };
+  }
+  return {
+    v: 1,
+    configRevision,
+    ...(lists ? { lists: lists as ExternalRegistration['lists'] } : {}),
+    ...(config.mapping !== undefined ? { mapping: config.mapping } : {}),
+  };
+}
+
+/** The same settings in a JSON file's record (model/shows.ts `FileShowSource`). Apart from
+ *  `readExternalRegistration`, so the source route never takes a file for a connector. */
+export function readFileSettings(config: unknown): { ok: true; registration: JsonSettings } | { ok: false; readOnly: boolean; error: string } {
+  const no = (error: string, readOnly = false) => ({ ok: false as const, readOnly, error });
+  if (!isObject(config)) return no('the source has no configuration');
+  if (typeof config.v === 'number' && config.v > EXTERNAL_SOURCE_VERSION) return no(`the source is version ${config.v}; this build reads version ${EXTERNAL_SOURCE_VERSION}, so it is held read-only`, true);
+  if (config.v !== EXTERNAL_SOURCE_VERSION) return no('the source has no version');
+  const read = readSettings(config);
+  return 'error' in read ? no(read.error) : { ok: true, registration: read };
 }
 
 /** What the agent sends `/api/data/source`: a claim, a report of one read, or a release; and a
