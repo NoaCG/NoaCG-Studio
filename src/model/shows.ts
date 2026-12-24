@@ -419,10 +419,10 @@ export interface FeedShowSource {
 }
 
 /**
- * A LOCAL FILE source (issue #2184): a CSV or .xlsx file on the operator's computer, linked in
+ * A LOCAL FILE source (issue #2184): a CSV, .xlsx or .txt file on the operator's computer, linked in
  * Chrome's file picker and re-read while the production page is open (control/fileSource.ts). The
  * record holds only the file's name, format and shape; the handle that reads it is this browser's,
- * kept in its IndexedDB under the source's id (control/fileHandles.ts), so another computer asks
+ * kept in its IndexedDB (control/fileHandles.ts), so another computer asks
  * for the file again. Its paths are `file.<id>.…`. The server tick never reads it.
  */
 export interface FileShowSource {
@@ -430,8 +430,14 @@ export interface FileShowSource {
   kind: 'file';
   label: string;
   config: {
+    /** The file's name; for a chosen sheet the file and the sheet, which no page may take for a
+     *  file's name (control/fileSource.ts `fileChoice`). */
     name: string;
-    format: 'csv' | 'xlsx';
+    /** The file's own name, when `name` is not it. */
+    file?: string;
+    format: 'csv' | 'xlsx' | 'text';
+    /** The workbook's sheet, by name. Absent on a source saved before one could be chosen: the first. */
+    sheet?: string;
     shape: SheetShowSource['config']['shape'];
   };
   paused?: boolean;
@@ -2476,20 +2482,19 @@ export function setCueShortcut(showId: string, cueId: string, value: string | nu
  */
 export function setShowCues(
   showId: string,
-  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number }>,
+  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number; hotkey?: string; typed?: TypedValues; typedArgs?: TypedArgs }>,
 ): { shows: Show[]; error: string | null } {
-  let error: string | null = null;
-  const shows = patchShow(showId, (show) => {
+  // Named before the write, so the typed gate allows these cues these bytes and nothing else.
+  const ids = cues.map(() => uuid());
+  const typedWrite = new Map(cues.flatMap((c, i) => (c.typed ? [[ids[i], JSON.stringify(c.typed)] as const] : [])));
+  return patchShowChecked(showId, (show) => {
     const bySource = new Map(show.graphics.map((g) => [g.id, g]));
     const missing = cues.find((c) => !bySource.has(c.sourceId));
-    if (missing) {
-      error = `The cue "${missing.label}" points at a graphic that is not in the pool.`;
-      return false;
-    }
-    show.cues = cues.map((c) => {
+    if (missing) return `The cue "${missing.label}" points at a graphic that is not in the pool.`;
+    show.cues = cues.map((c, i) => {
       const source = bySource.get(c.sourceId)!;
       return {
-        id: uuid(),
+        id: ids[i],
         sourceId: c.sourceId,
         label: c.label.trim() || source.name,
         values: { ...seedValues(source.template.fields), ...(c.values ?? {}) },
@@ -2497,6 +2502,9 @@ export function setShowCues(
         ...(accentColor(c.accentColor) ? { accentColor: accentColor(c.accentColor) } : {}),
         ...(c.auto ? { auto: { ...c.auto } } : {}),
         ...(c.delayMs ? { delayMs: c.delayMs } : {}),
+        ...(c.hotkey ? { hotkey: c.hotkey } : {}),
+        ...(c.typed ? { typed: structuredClone(c.typed) } : {}),
+        ...(c.typedArgs ? { typedArgs: structuredClone(c.typedArgs) } : {}),
       };
     });
     // A pack carries no folders, so the new rundown is in none, and a folder left naming no cue goes,
@@ -2504,8 +2512,7 @@ export function setShowCues(
     if (show.folders) show.folders = show.folders.filter((f) => f.empty !== true);
     pruneShowFolders(show);
     return true;
-  });
-  return { shows, error };
+  }, false, undefined, typedWrite);
 }
 
 /** Move a cue one slot up or down the rundown. One step never splits a folder (./showFolders.ts

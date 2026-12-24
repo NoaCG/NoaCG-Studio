@@ -204,13 +204,13 @@ export type SheetFile = Pick<FileLike, 'name' | 'size' | 'arrayBuffer'>;
  *  cells that hold an error, or a formula saved without its result: they are read as empty. */
 export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: string[][]; noValue?: NoValueCell[]; note?: string } | { ok: false; error: string }> {
   const format = fileFormatOf(file.name);
-  if (!format) return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
+  if (!format || format === 'text') return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
   if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1_000_000} MB.` };
   try {
     const bytes = await file.arrayBuffer();
     const text = format === 'csv' ? decodeText(bytes) : '';
     if (text === null) return { ok: false, error: CUT_FILE };
-    const read = format === 'csv' ? readCsvFile(text) : await parseXlsx(bytes);
+    const read = format === 'csv' ? readCsvFile(text, file.name) : await parseXlsx(bytes);
     return read.ok ? { ok: true, rows: read.rows, ...(read.noValue ? { noValue: read.noValue, note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {}) } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
   } catch {
     // A damaged workbook part, or a file changed or removed since it was chosen.

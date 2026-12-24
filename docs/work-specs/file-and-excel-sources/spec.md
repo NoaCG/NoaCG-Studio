@@ -41,7 +41,10 @@ Checked on main at c871a7eb.
   Bridge is never required (2026-11-05, #2184).
 - Few visible words, usable without technical knowledge (`AGENTS.md`).
 
-Everything below is **derived** from those and waits for the owner's approval.
+- Phases 2 to 4 are approved, at no new cost. Excel Online gets no Microsoft sign-in, only the timing
+  test on the owner's computer, later (2026-12-24).
+
+Everything below is **derived** from those.
 
 ## What each source needs from outside
 
@@ -108,21 +111,25 @@ keeps the reader it loaded with, so a show changes only when its production page
 
 ### Phase 1: a file is read safely
 
-Issue #4059. A repair of what is live, separate from the approval of the rest.
+Landed in #4069. Issue #4059. A repair of what is live, separate from the approval of the rest.
 
 - **Decoding:** the byte order mark (UTF-8, UTF-16 both ways), else UTF-8, else Windows-1252, which is
-  used only when the file holds no valid UTF-8 letter beyond plain ASCII. A last letter cut in half is an
-  unfinished file. One helper for the file source, the rundown import and the Data tab's table import.
+  used when more of the file's accented letters are broken UTF-8 than whole. A last letter cut in half is
+  an unfinished file. One helper for the file source, the rundown import and the Data tab's table import.
 - **Settling:** a file that changed, or is read for the first time, is looked at again about half a second
-  later and used when its size and time are the same. After two looks in a row that found it moving, the
-  newest bytes are used if the size and time were the same before and after reading them and the file is
-  not empty. A file written all the time therefore keeps updating the graphic. A file found with no bytes
-  must still be so at the next read before it clears anything.
+  later and used when its size and time are the same. One that keeps changing is used between two writes,
+  so a file written all the time keeps updating the graphic; one that only grows gets about 2.5 seconds
+  first. A file found empty must still be so at the next read before it clears anything.
 - **Excel cells:** an error cell has no value. Neither has a formula whose result is missing or empty,
   unless Excel marked the result as text: that is a real blank, and clears. (An untyped one reads as `0`
-  today.) A keyed field without a value holds. In a list the cell is left empty, a row left with nothing
-  is skipped, and the other rows go on updating. The source's line names the cells. The rundown import
-  leaves them empty and names them too.
+  today.) A keyed field without a value holds. In a list the cell is left empty and the other rows go on
+  updating. The source's line names the cells. The rundown import leaves them empty and names them too. A
+  CSV cell that is exactly one of Excel's error words is one as well (#4121).
+- **Lists that would show something wrong do more.** The list keeps what is on air when no row is left
+  that its graphic would draw, or when credits lost every name. A schedule row without a time or a
+  programme is left out. A credit whose role is lost goes with the names under it, and a ticker line whose
+  label is lost no longer takes the label above. Standings hold whole when a heading, or a whole row
+  between two teams, is lost.
 
 Criteria: AC-1, AC-2. Environment: cloud worker and GitHub Actions.
 
@@ -130,6 +137,14 @@ Criteria: AC-1, AC-2. Environment: cloud worker and GitHub Actions.
 
 D1, D2, D4 and D5. The picker offers CSV, TSV, Excel and text. The dialog's line becomes "Or link a file
 on this computer: Excel, CSV or text. It is read again whenever it changes."
+
+As built: the review shows the **Sheet** list only for a workbook with more than one visible sheet, and
+such a source is named after its sheet, `scores.xlsx (Results)`. Only sheets with cells are offered, so
+not a chart on a sheet of its own. A `.tsv` with a tab in it is split at its tabs. A cell that
+is exactly one of Excel's error words has no value in a text file either, and an empty text file is asked
+about before it is connected.
+Checked once with a real stored file handle in a persistent Chromium profile: a chosen sheet reads on
+after a reload with no new choice. The handle was the browser's own storage, not a file from the picker.
 
 Criteria: AC-3, AC-4, AC-6. Environment: cloud worker and GitHub Actions. One check with a real Chrome
 file handle in a persistent profile, on the cloud worker.
@@ -290,4 +305,4 @@ measurement.
 
 ## Phase notes
 
-None yet.
+- 2026-12-24: phase 1 landed (#4069). Phases 2 to 4 approved.
