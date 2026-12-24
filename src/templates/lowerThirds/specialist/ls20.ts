@@ -14,7 +14,7 @@
 // keeps its decimal points in line — the thing that makes results coverage look counted
 // rather than typed.
 
-import { ONE_LINE_TRIM_CSS } from '../../shared/revealMask';
+import { MASKED_ONE_LINE_TRIM_CSS } from '../../shared/revealMask';
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { defineVariant } from '../shared';
 import { TABULAR_FIGURES, hasLine, slot } from './shared';
@@ -116,7 +116,7 @@ ${share}    </div>`,
   text-transform: uppercase;        /* GRN, whatever the operator types */
   color: var(--accent-ink);         /* the family's ink for text ON accent */
   white-space: nowrap;              /* a short form never wraps… */
-${ONE_LINE_TRIM_CSS}
+${MASKED_ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;          /* …with an honest ellipsis */
 }
 

@@ -11,7 +11,7 @@
 // never take it away. The clock is real, ticking, and reads the playout machine's own time —
 // a hand-typed one goes stale the moment the strap stays up longer than expected.
 
-import { ONE_LINE_TRIM_CSS } from '../../shared/revealMask';
+import { MASKED_ONE_LINE_TRIM_CSS } from '../../shared/revealMask';
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { defineVariant } from '../shared';
 import { TABULAR_FIGURES, hasLine, liveClockJs, slot } from './shared';
@@ -122,7 +122,7 @@ ${slot(o, 2, 'lower-third-extra', '        ')}
   text-transform: uppercase;        /* LIVE, whatever the operator types */
   color: var(--accent-ink);         /* the family's ink for text ON accent */
   white-space: nowrap;              /* the flag never wraps… */
-${ONE_LINE_TRIM_CSS}
+${MASKED_ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;          /* …with an honest ellipsis */
 }
 

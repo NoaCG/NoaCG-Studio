@@ -123,7 +123,7 @@ ${maskLines([
 
 /* Anton at this leading carries the ring of Å further up than a reveal mask allows for. */
 .lower-third-mask:has(> .lower-third-given, > .lower-third-surname) {
-  clip-path: inset(-35% 0 -16%);
+  clip-path: inset(-35% -1px -16%);
 }
 
 /* The billing line - the record, the weight class, the venue. */

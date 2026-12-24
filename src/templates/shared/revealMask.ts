@@ -30,8 +30,8 @@ export const PLAIN_MASK_CSS = '  overflow: hidden;                /* lines anima
 
 /** The declarations of a reveal mask, for the inside of its rule. */
 export const REVEAL_MASK_CSS = `  overflow: hidden;                /* an older playout browser keeps this and drops the next line */
-  overflow: clip visible;          /* cut sideways here; the clip-path below cuts top and bottom */
-  clip-path: inset(${room(ROOM_TOP)} 0 ${room(ROOM_BOTTOM)});  /* lines animate in from behind this edge: room for the ring of Å and the tail of g */
+  overflow: clip visible;          /* cut sideways here, on whole pixels; the clip-path below cuts top and bottom */
+  clip-path: inset(${room(ROOM_TOP)} -1px ${room(ROOM_BOTTOM)});  /* lines animate in from behind this edge: room for the ring of Å and the tail of g. A line waiting out of sight sits at yPercent ${MASK_PARK} */
   min-width: 0;                    /* in a row, shrink before the line pushes its neighbours */
   min-height: 0;`;
 
@@ -42,5 +42,11 @@ const selfTrim = (roomEm: number) => `  overflow: hidden;                /* an o
   overflow-clip-margin: ${roomEm}em;     /* ...but not the ring of Å or the tail of g */
   min-width: 0;                    /* in a row, shrink before pushing the neighbours */`;
 export const ONE_LINE_TRIM_CSS = selfTrim(0.2);
-/** Smaller for a clamp: the first hidden row starts right below, and must stay hidden. */
-export const CLAMP_TRIM_CSS = selfTrim(0.08);
+/** The same for an INLINE-BLOCK line, which is what a reveal mask makes of its span. A hidden box
+ *  sits on its line by the bottom edge and a clipped one by its words, which moved ls20 and ls23 by
+ *  4px; layout containment keeps the first. Not for a flex item or a clamp: there it moves them. */
+export const MASKED_ONE_LINE_TRIM_CSS = `${ONE_LINE_TRIM_CSS}
+  contain: layout;                 /* keep standing on the line by the bottom edge */`;
+/** A clamp's first hidden row starts right below the last one shown, so below it gets almost none. */
+export const CLAMP_TRIM_CSS = `${selfTrim(0.08)}
+  clip-path: inset(-0.08em -1px -0.02em);  /* little below: the next row must stay hidden */`;

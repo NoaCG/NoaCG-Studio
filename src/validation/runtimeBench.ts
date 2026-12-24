@@ -474,7 +474,14 @@ export function clipBoxFor(el: Element, cs: CSSStyleDeclaration, target: DOMRect
 
   // A length token against the relevant extent. Computed clip-path keeps percentages and
   // resolves other lengths to px, so those two units are the whole vocabulary.
+  // `max()` of the two is the third word: a percentage and a pixel cap cannot be resolved early,
+  // and every reveal mask of the catalog is written that way (templates/shared/revealMask.ts).
   const len = (tok: string, extent: number): number | null => {
+    const either = /^max\((.*)\)$/.exec(tok);
+    if (either) {
+      const sides = either[1].split(',').map((side) => len(side.trim(), extent));
+      return sides.some((n) => n === null) ? null : Math.max(...(sides as number[]));
+    }
     const n = parseFloat(tok);
     if (!Number.isFinite(n)) return null;
     if (tok.endsWith('%')) return (n / 100) * extent;
@@ -484,7 +491,7 @@ export function clipBoxFor(el: Element, cs: CSSStyleDeclaration, target: DOMRect
 
   if (fn === 'inset' || fn === 'rect' || fn === 'xywh') {
     // `round <radius>` only rounds the corners - it never moves the edges.
-    const parts = args.split(/\s+round\s+/i)[0].trim().split(/\s+/);
+    const parts = args.split(/\s+round\s+/i)[0].trim().split(/\s+(?![^(]*\))/);
     const nums = parts.map((p, i) => len(p, i % 2 === 0 ? box.height : box.width));
     if (nums.some((n) => n === null)) return null;
     const v = nums as number[];
@@ -908,18 +915,22 @@ function overflowIssues(
         // when it is parked wholly above or below its mask for an entrance, or while an animation
         // runs on it or on a box between it and the mask; a transform a design keeps at rest (a
         // centring translate, a scale) does not exempt it.
-        if (!maskCut && clips(win.getComputedStyle(anc).overflowY) && clipReaches(anc, el, win) && !animating(el, anc)) {
+        // The edge is the mask's own box where it hides overflow, and its clip-path where it does not.
+        const ms = win.getComputedStyle(anc);
+        const byBox = clips(ms.overflowY) && clipReaches(anc, el, win);
+        const edge = byBox ? ar : clipBoxFor(anc, ms, rect);
+        if (!maskCut && edge && !animating(el, anc)) {
           const body = bodyExtent(el, anc, win);
-          const over = body ? Math.max(ar.top - body.top, body.bottom - ar.bottom) : 0;
-          const parked = !!body && (body.bottom <= ar.top || body.top >= ar.bottom) && movedWithin(el, anc, win);
+          const over = body ? Math.max(edge.top - body.top, body.bottom - edge.bottom) : 0;
+          const parked = !!body && (body.bottom <= edge.top || body.top >= edge.bottom) && movedWithin(el, anc, win);
           if (body && over > 2 && !parked) {
             maskCut = true;
-            const edge = body.bottom - ar.bottom >= ar.top - body.top ? 'bottom' : 'top';
+            const side = body.bottom - edge.bottom >= edge.top - body.top ? 'bottom' : 'top';
             warnings.push(
               issue(
                 'bench-overflow',
-                `${labelFor(el)} is cut off by its mask ${labelFor(anc)} ${phase} - the mask's ${edge} edge cuts ${Math.round(over)}px into the letters, ` +
-                  `so their ${edge} never shows. Give the mask the line's height (no fixed height or max-height on it, a line-height of at least 1).`,
+                `${labelFor(el)} is cut off by its mask ${labelFor(anc)} ${phase} - the mask's ${side} edge cuts ${Math.round(over)}px into the letters, ` +
+                  `so their ${side} never shows. Give the mask the line's height (no fixed height or max-height on it, a line-height of at least 1).`,
               ),
             );
           }
