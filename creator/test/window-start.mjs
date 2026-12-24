@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { start } from '../app/start.mjs';
 import { AS_NODE } from '../src/agents.mjs';
 import { AgentSession } from '../src/session.mjs';
+import { studioAnswers } from './studio-answers.mjs';
 
 const root = process.env.CREATOR_TEST;
 start({
@@ -12,6 +13,7 @@ start({
   notify: (title, body) => { fs.appendFileSync(path.join(root, 'notices.txt'), `${title}: ${body}\n`); return () => {}; },
   // The computer's own dictation is not here, so the press is only counted.
   material: { start: () => fs.appendFileSync(path.join(root, 'dictated.txt'), 'pressed ') },
+  studio: { studio: studioAnswers(root) },
   bench: {
     own: { old: path.join(root, 'old') },
     documents: path.join(root, 'documents'),

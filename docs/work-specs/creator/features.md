@@ -94,8 +94,7 @@ the folder of the running conversation without a question and shows it. No real 
 picture tool of its own.
 
 `noacg picture` puts such a picture into a package without a question (pull request 4043, not on main
-yet). One save holds about 2.7 MB of pictures, and a full-size PNG from an image model can be larger.
-Phase 6 has to bring it into Studio all the same, or make it smaller first without a visible loss.
+yet). One graphic holds about 9 MB of files; a save sends the large ones in parts.
 
 None of the three returns a picture split into layers. The trial does not say whether a flat picture
 under live text was enough. The photo-like brief in phase 4 has to answer that. Vector art that an agent

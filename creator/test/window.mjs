@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { _electron } from 'playwright-core';
 import { noacg } from '../src/check.mjs';
+import { THERE } from './studio-answers.mjs';
 
 const pictures = process.argv[2];
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator window ')));
@@ -68,6 +69,32 @@ async function press(selector) {
   }, true);
   const box = await window.locator('#picture').boundingBox();
   await window.mouse.click(box.x + at[0] * box.width / at[2], box.y + at[1] * box.width / at[2]);
+}
+
+/** "Add to Studio" shows what will happen before it does it. Studio's answers are made up. */
+async function studio() {
+  const added = path.join(root, 'studio.json');
+  await window.click('#tostudio');
+  await window.waitForSelector('#studioplan:has-text("A new production")');
+  assert.equal(await window.inputValue('#production'), 'Evening news');
+  assert.equal(await window.locator('#studioplan ol li').count(), 2);
+  await see('5b to studio');
+
+  // A production that has the graphic asks first, and only the answer brings the button to add.
+  await window.fill('#production', THERE);
+  await window.press('#production', 'Enter');
+  await window.waitForSelector('#studioplan button:has-text("Add again")');
+  assert.equal(await window.locator('#studioplan button:has-text("Add to Studio")').count(), 0);
+  await see('5c there already');
+  await window.click('#studioplan button:has-text("Update")');
+  await window.waitForSelector('#studioplan:has-text("Changes in “Morning show” too")');
+  assert.equal(fs.existsSync(added), false);
+  await window.click('#studioplan button:has-text("Add to Studio")');
+  await window.waitForSelector('#studioplan button:has-text("Open in Studio")');
+  const { production, repeat, graphics } = JSON.parse(fs.readFileSync(added, 'utf8'));
+  assert.deepEqual([production, repeat, graphics.length], [THERE, 'update', 2]);
+  await see('5d added');
+  await window.keyboard.press('Escape');
 }
 
 /** What a person brings: files, a table, templates, speech and a project of an earlier version. */
@@ -383,6 +410,7 @@ try {
   await window.waitForSelector('#bar');
   await see('5 together');
   await window.keyboard.press('Escape');
+  await studio();
   await own();
   assert.deepEqual(files(strap).map(([file]) => file), edited.map(([file]) => file));
   assert.deepEqual(files(path.join(project, 'reporter')), untouched);
