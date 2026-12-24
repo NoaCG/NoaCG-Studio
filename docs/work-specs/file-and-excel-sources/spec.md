@@ -141,6 +141,8 @@ on this computer: Excel, CSV or text. It is read again whenever it changes."
 As built: the review shows the **Sheet** list only for a workbook with more than one visible sheet, and
 such a source is named after its sheet, `scores.xlsx (Results)`. Only sheets with cells are offered, so
 not a chart on a sheet of its own. A `.tsv` is always split at its tabs.
+Checked once with a real stored file handle in a persistent Chromium profile: a chosen sheet reads on
+after a reload with no new choice. The handle was the browser's own storage, not a file from the picker.
 
 Criteria: AC-3, AC-4, AC-6. Environment: cloud worker and GitHub Actions. One check with a real Chrome
 file handle in a persistent profile, on the cloud worker.
