@@ -390,3 +390,20 @@ Still to come: the other two agents, dictation on a real Windows and macOS, and 
   they need the internet. An earlier project stays where it is, and Creator makes a new one from it.
 - Transcribe starts the computer's own dictation. The questions of "Ask me questions first" come as
   ordinary messages until the window can show an agent's questions with buttons.
+
+### Quality, the first comparison (2026-12-25)
+
+Five briefs (names for an interview, a basketball scoreboard, a quiz, a branded event, results from a
+spreadsheet) went word for word to plain Claude Code, to Claude Code with the NoaCG tools, and to
+Creator. A reader who did not know which was which compared the pictures, four times for each pair.
+
+- Creator first won 6 of 20 readings against plain Claude Code and 3 of 20 against the tools. Its entrances
+  began empty, its exits were weak and long names made heavy blocks.
+- One more line in the first message asks the agent to judge new work as the show's art director would,
+  also half way in and out, in every state and with very short and very long texts. With it Creator won
+  14 of 20 and 11 of 20, and 18 of 20 against its own first round. An earlier round with that line won 14 of
+  16 against one made at the same time without it. The jobs still take 4 to 9 minutes.
+- It still loses the quiz to plain Claude Code, which fills the whole picture, and the results to the tools.
+- All five first results loaded in CasparCG 2.4.0, took new text and went out clean. OBS is not tried yet:
+  the way there is NoaCG Studio, which needs an account.
+- The samples are small, and in these runs the agents could read this repository.
