@@ -62,6 +62,7 @@ import { askedPlace, effectiveAdjust, IDENTITY, styleKey, type AppliedAppearance
 import { createLivePress } from './livePress.ts';
 import { moveLiveCue } from './airState.ts';
 import { mintOid, oidOf } from './commandRoads.ts';
+import { markerKnown, markersFailed } from './selfClear.ts';
 import { clearAllCueBatches, clearCueItems, takeCueItems } from './cueItems.ts';
 import { withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
@@ -833,6 +834,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       for (const batch of local.batches) applyOwn([...new Set(batch.map((item) => item.graphic))], () => p.here(batch));
       p.logSent(local.batches.flat());
       markers.press(local.pressed);
+      // PROGRAM's word on the showing before says nothing of this one (./selfClear.ts); no row to wait for.
+      session.apply((parts) => ({ ...parts, air: local.pressed.reduce((air, m) => markerKnown(air, m.graphic, null), parts.air) }));
       markers.answer(local.pressed, () => true);
       settle(() => true);
       return { ok: true as const, skipped: [], superseded: [], pressedAgain: [] };
@@ -867,8 +870,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       throw e;
     }
     p.sending(1);
-    // Booked here, with nothing left that could throw before the answer settles them.
+    // Booked here, with nothing left that could throw before the answer settles them. Until its row
+    // is back, no report of a graphic that took itself off is read against it (./selfClear.ts).
     markers.press(pressed);
+    session.apply((parts) => ({ ...parts, air: pressed.reduce((air, m) => markerKnown(air, m.graphic, m.oid), parts.air) }));
+    const unmarked = (reached: (m: MarkerSent) => boolean) => session.apply((parts) => ({ ...parts, air: markersFailed(parts.air, pressed.filter((m) => !reached(m))) }));
     try {
       p.leaving?.(marked.flat());
       // BOTH ROADS, from this one press (control/commandRoads.ts): `applyHere` moves this page's own
@@ -890,6 +896,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         ...(pressedAt !== undefined ? { pressedAt } : {}),
       });
       markers.answer(pressed, (m) => reachedOutput(sent, m.graphic));
+      unmarked((m) => reachedOutput(sent, m.graphic));
       settle((graphic) => reachedOutput(sent, graphic));
       const record = ownDebts();
       if (record) {
@@ -938,6 +945,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const skipped = io.verbsSkipped(e);
       // With no answer, the failed batch's marker may still commit: its row heard later lands it.
       markers.failed(pressed, landed, skipped, uncertain && !stale);
+      unmarked((m) => m.batch < landed && !skipped.includes(m.graphic));
       if (late && uncertain && !stale) {
         for (const m of pressed) if (m.batch === landed) lateTakes.set(m.oid, () => late(m.graphic));
         // Bounded as the sender's own unanswered presses are (markerSender.ts `failed`).
