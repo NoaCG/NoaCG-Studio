@@ -175,6 +175,27 @@ test('an undo that cannot be finished leaves everything as it was', async () => 
   isAgain(before);
 });
 
+test('undo waits for a file that another program holds, and says so when that does not end', async (t) => {
+  const history = await History.open(project, store);
+  const before = snapshot(project);
+  await turn(history, 'red', () => put('strap/css/template.css', 'b { color: blue }'));
+  const after = snapshot(project);
+  const { rename } = fs.promises;
+  let held = 20;
+  t.mock.method(fs.promises, 'rename', async (from, to) => {
+    if (to === at('strap/css/template.css') && held > 0) { held -= 1; throw Object.assign(new Error(`EPERM: ${to}`), { code: 'EPERM' }); }
+    return rename(from, to);
+  });
+  assert.equal((await history.undo()).moved, true);
+  isAgain(before);
+  held = Infinity;
+  await assert.rejects(history.redo(), /^Error: Another program is using a file of this project, so nothing was changed/);
+  isAgain(before);
+  held = 0;
+  assert.equal((await history.redo()).moved, true);
+  isAgain(after);
+});
+
 test('large media goes through without being held in memory, and is stored once', async () => {
   const history = await History.open(project, store);
   const size = 160 * 2 ** 20;

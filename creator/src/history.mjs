@@ -9,7 +9,8 @@ import path from 'node:path';
 const NOT_OURS = new Set(['.git', '.ds_store', 'thumbs.db', 'desktop.ini']);
 /** A file on its way into the project. One that is still there was left by a stop in the middle. */
 const ARRIVING = '.noacg-creator-';
-/** Windows refuses for a moment while another program has the file open. */
+/** Windows refuses while another program has the file open, and a virus scanner opens each new one.
+ *  On a busy computer that takes seconds. */
 const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY']);
 /** A file changed this recently could change again without a new time on it. */
 const TOO_FRESH = 2_000_000_000n;
@@ -18,7 +19,7 @@ const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const gone = (error) => (error.code === 'ENOENT' ? null : Promise.reject(error));
 const same = (a, b) => a?.hash === b?.hash && a?.link === b?.link;
 
-async function patiently(work, tries = 8) {
+async function patiently(work, tries = 40) {
   for (let left = tries - 1; ; left -= 1) {
     try { return await work(); } catch (error) {
       if (!left || !BUSY.has(error.code)) throw error;
@@ -220,7 +221,7 @@ export class History {
       // Back to where it was. If that fails too, the next start finishes the move.
       await this.#apply(there, here, true);
       await this.#save();
-      throw error;
+      throw BUSY.has(error.code) ? new Error('Another program is using a file of this project, so nothing was changed. Try again in a moment.', { cause: error }) : error;
     }
     const step = this.steps[Math.max(this.#at, to)];
     this.#at = to;
