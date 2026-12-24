@@ -2646,7 +2646,7 @@ span.pd-mv-name { cursor: default; }
 /* EDITED (slice 1) wears NOT TAKEN's look: the on-air cue differs from air. Amber, the colour of
    "not on air yet" in the editor, outlined so it reads as a note beside ON AIR, not a second tally. */
 .pd-rundown .pd-tag.miss,
-:is(.pd-rundown, .pd-folder-editor) .pd-tag.unsent { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(246, 166, 35, 0.7); }
+.pd-rundown .pd-tag.unsent, .pd-folder-editor .pd-tag.unsent { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(246, 166, 35, 0.7); }
 .pd-rundown .pd-tag.next,
 .pd-rundown .pd-tag.armed { color: #cfd8e6; box-shadow: inset 0 0 0 1px rgba(207, 216, 230, 0.55); }
 /* AN OSC CUE'S SEND (control/oscMarks.ts): it never goes on air, so its row says what the last send
