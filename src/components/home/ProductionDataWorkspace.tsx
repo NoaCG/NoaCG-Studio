@@ -299,6 +299,8 @@ function AnotherSystemCard({ show, setShows, dataKey, publish }: { show: Show; s
   const [offset, setOffset] = useState<number | null>(null);
   /** When the row shown was asked for, on this computer's clock. */
   const [askedAt, setAskedAt] = useState(0);
+  /** Reads in a row that failed since: the last row stays shown. */
+  const [missed, setMissed] = useState(0);
   useEffect(() => {
     if (!live || !slug) return;
     let gone = false;
@@ -330,9 +332,11 @@ function AnotherSystemCard({ show, setShows, dataKey, publish }: { show: Show; s
         const asked = Date.now();
         const next = await readAnotherSystem(show.id);
         if (gone || version !== stateVersion.current) return;
+        if (!next) return setMissed((n) => n + 1);
         setState(next);
         setAskedAt(asked);
-        if (!next?.paused) {
+        setMissed(0);
+        if (!next.paused) {
           stateVersion.current += 1;
           setRestoreChoices([]);
           setNote((current) => current?.restoredPath ? null : current);
@@ -367,7 +371,7 @@ function AnotherSystemCard({ show, setShows, dataKey, publish }: { show: Show; s
 
   // Judged as the header's line is: on the server's clock, up to the read shown, or not at all.
   const limit = offset === null ? null : quietLimit(show);
-  const reading = state && feedReading(state, offset ?? 0, askedAt);
+  const reading = state && { ...feedReading(state, offset ?? 0, askedAt), failed: missed };
   const address = `${window.location.origin}/api/data/patch`;
   const pool = new Set(show.graphics.map((g) => g.name));
   const destinations = apiDestinations(
