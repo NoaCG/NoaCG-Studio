@@ -424,8 +424,14 @@ export function scalarFields(graphic: GraphicShape, descriptors: FieldDescriptor
 }
 
 /** The data template, filled with the values the cue holds now (its defaults where unset). */
+export function scalarTemplateRows(fields: FieldDescriptor[], values: Record<string, string>): string[][] {
+  return [[...SCALAR_HEADER], ...fields.map((d) => [d.key, d.label, values[d.key] ?? String(d.defaultValue ?? '')])];
+}
+
+/** The data template as a CSV file. */
 export function scalarTemplateCsv(fields: FieldDescriptor[], values: Record<string, string>): string {
-  return serializeCsv([...SCALAR_HEADER], fields.map((d) => [d.key, d.label, values[d.key] ?? String(d.defaultValue ?? '')]));
+  const [head, ...rows] = scalarTemplateRows(fields, values);
+  return serializeCsv(head, rows);
 }
 
 /** One diagnosis of a data template; `row` is the file's own row number, 1-based. */
