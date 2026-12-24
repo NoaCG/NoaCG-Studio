@@ -51,15 +51,15 @@ function resetOnTake() {
 
 // The clock that counts up: it runs on after Out, and after a reload it counts from the start time
 // NoaCG's output sends with the field.
-var clockBase = 0;                       // seconds counted up to clockSince
+var clockBase = 0;                       // seconds counted up to clockSince, never rounded
 var clockSince = null;                   // when it was started (epoch ms), null while held
 var clockSent = '0:00';                  // the time the operator's page last sent
 function clockNow() {
-  return clockBase + (clockSince === null ? 0 : Math.max(0, Math.floor((Date.now() - clockSince) / 1000)));
+  return clockBase + (clockSince === null ? 0 : Math.max(0, (Date.now() - clockSince) / 1000));
 }
 function paintClock() {
   var clock = document.querySelector('.graphic-clock');
-  var s = clockNow();
+  var s = Math.floor(clockNow());        // rounded only here, so a stop loses nothing
   if (clock) clock.textContent = Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
 }
 function startClock() { if (clockSince === null) clockSince = Date.now(); paintClock(); }
