@@ -50,7 +50,7 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, warn
     return () => {
       live = false;
     };
-  }, [address, shown, agentUrl, agentToken, asked, warning, control?.name]);
+  }, [address, shown, agentUrl, agentToken, asked, warning, control?.name, control?.pageName]);
 
   const failed = 'The Companion cue was not saved';
   const edits = useDeferredEdits((_, text) => void writeRundown(() => updateShowCueChecked(show.id, cue.id, { label: text.trim() || NEW_LABEL }), 'Rename cue', 'The cue name was not saved'));

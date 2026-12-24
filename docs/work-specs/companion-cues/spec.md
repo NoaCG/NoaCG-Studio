@@ -127,6 +127,9 @@ Companion over the internet, Companion Cloud, direct mixer control.
   pages can pass the check after such pages are moved.
 - An Out pressed during the check does not stop the press, and control cues in a folder go one after
   another, so a Companion that swallows packets holds the next one for up to 0.7 seconds.
+- A computer looks up only about two names at once. Two Companions whose names are not found, on a
+  network whose name server does not answer, can hold up another cue addressed by name for some
+  seconds. Numeric addresses are not affected.
 - Not tried on a real mixer or on Windows.
 
 ## Phases

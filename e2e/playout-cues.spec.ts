@@ -386,6 +386,9 @@ test('a row that waits for its clip becomes that clip when a file is chosen', as
   await open.first().click();
   await expect(page.getByTestId('wanted-file-editor')).toContainText('Opening sting, 10 seconds');
   await expect(page.getByTestId('verb-take')).toBeDisabled();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('production-note')).toHaveText('Take was not sent: Sting has no file yet. Choose one.');
   if (process.env.NOACG_SHOT) await page.screenshot({ path: `${process.env.NOACG_SHOT}-wanted.png` });
 
   await page.getByTestId('wanted-file-choose').click();

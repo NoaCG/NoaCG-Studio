@@ -779,16 +779,15 @@ export async function runTogether(plan: Extract<TogetherPlan, { ok: true }>, sen
 /** The note line after an All-together Take: `✓ Take: Opening, 3 of 3 on air`, or the count and
  *  every member's own sentence where one did not go, or went with a warning. */
 export function togetherNote(folderName: string, results: readonly MemberResult[]): string {
-  // An OSC cue holds no air: it is counted as sent, apart from what is on air.
+  // A device cue (OSC, MIDI, HTTP, Companion) holds no air: it is counted as sent, apart from what is on air.
   const airable = results.filter((r) => !r.control);
-  const oscs = results.filter((r) => r.control);
+  const devices = results.filter((r) => r.control);
   const up = airable.filter((r) => r.ok && !r.unconfirmed).length;
   // A member only its output can confirm is counted as sent, never as on air.
   const pending = airable.filter((r) => r.ok && r.unconfirmed).length;
-  const oscSent = oscs.filter((r) => r.ok).length;
-  const osc = oscs.length ? `${oscSent} of ${oscs.length} OSC sent` : '';
+  const sent = devices.length ? `${devices.filter((r) => r.ok).length} of ${devices.length} sent to devices` : '';
   const air = airable.length ? `${up} of ${airable.length} on air${pending ? `, ${pending} sent to the outputs` : ''}` : '';
-  const count = [air, osc].filter(Boolean).join(', ');
+  const count = [air, sent].filter(Boolean).join(', ');
   // A sent member is already in the count; a ✓ only when every member is confirmed on air.
   const said = results.filter((r) => !r.ok || (!r.unconfirmed && !r.note.startsWith('✓')));
   if (!said.length) return `${pending ? '' : '✓ '}Take: ${folderName}, ${count}`;
