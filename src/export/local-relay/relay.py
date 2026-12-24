@@ -45,6 +45,7 @@ try:
     if os.path.getsize(LOG_FILE) and time.time() - os.path.getmtime(LOG_FILE) >= NEW_SHOW_HOURS * 3600:
         os.replace(LOG_FILE, PREVIOUS_FILE)
         NEW_SHOW = True
+        os.utime(PREVIOUS_FILE)  # so it carries on as it was if someone puts it back
 except OSError:
     pass  # no log yet, or it cannot be moved: carry on with what is there
 

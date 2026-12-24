@@ -222,8 +222,8 @@ ${applyMessageJs(looks)}
 
   // ── WHERE THE READ STARTS (the local half's answer to the hosted plane's report baseline) ──
   // The replay above is bounded by the last play; the READ under it was not. It began at row 0
-  // every time, and the relay's log is a file that is appended to and never rotated — so that is
-  // not "this show", it is every show this package has ever run, up to 20,000 rows fetched 500
+  // every time, and the relay's log is a file that is appended to for as long as shows follow
+  // within two hours of each other (relay.py NEW_SHOW_HOURS) — up to 20,000 rows fetched 500
   // at a time before the graphic may paint. The hosted plane never pays that: a renderer starts
   // from its own last REPORT and reads only what came after it.
   //

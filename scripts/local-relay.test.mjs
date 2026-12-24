@@ -180,6 +180,7 @@ async function runConformance(kind, basePort) {
     assert.deepEqual(empty.rows, []);
     assert.deepEqual([empty.head, empty.log], [0, 0]);
     assert.equal(readFileSync(path.join(dir, 'relay-log.previous.jsonl'), 'utf8'), kept);
+    assert.ok(Date.now() - statSync(path.join(dir, 'relay-log.previous.jsonl')).mtimeMs < 60_000, `${kind}: the old log can be put back`);
     const again = await fetchJson(`${clean}/relay/send`, { method: 'POST', body: JSON.stringify({ graphic: 'Strap', msg: { t: 'play' } }) });
     assert.equal(again.body.head, 1);
     assert.notEqual((await fetchJson(`${clean}/relay/ping`)).body.log, id);

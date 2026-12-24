@@ -28,6 +28,8 @@ try {
   if ($old -and $old.Length -gt 0 -and ([DateTime]::UtcNow - $old.LastWriteTimeUtc).TotalHours -ge $newShowHours) {
     Move-Item -LiteralPath $logFile -Destination (Join-Path $root 'relay-log.previous.jsonl') -Force
     $newShow = $true
+    # So it carries on as it was if someone puts it back.
+    [IO.File]::SetLastWriteTimeUtc((Join-Path $root 'relay-log.previous.jsonl'), [DateTime]::UtcNow)
   }
 } catch { } # it cannot be moved: carry on with what is there
 

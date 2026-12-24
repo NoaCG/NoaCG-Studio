@@ -130,6 +130,13 @@ engine.
    (\`http://localhost:<port>/<graphic>.html\`), not at the file on disk.
 3. Operate from the page the launcher opened. Fully offline; no accounts, no internet.
 
+**Starting it again.** If the launcher stops during a show, start it again: what was on air comes
+back. After two hours or more without the launcher running, it starts a new show with nothing on
+air, and keeps the last one in \`relay-log.previous.jsonl\`. To start clean sooner, take
+everything off air before you close it, or close it and delete \`relay-log.jsonl\`. If it started
+a new show and you wanted the last one, close it, delete \`relay-log.jsonl\` if it is there, rename
+\`relay-log.previous.jsonl\` to \`relay-log.jsonl\` and start it again within two hours.
+
 **Operating from inside OBS:** add the same page as a dock. In OBS choose **Docks → Custom
 Browser Docks**, give the dock a name, paste the address of the page the launcher opened
 (\`http://localhost:<port>/...\`) and click **Apply**. The dock drives the graphic like the
