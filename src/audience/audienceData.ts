@@ -63,6 +63,9 @@ export const AUDIENCE_POLL = {
   tally: 2_000,
 } as const;
 
+/** Messages one inbox request asks for: the server's `max_rows` (supabase/config.toml, hosted default). */
+const LIST_PAGE = 1000;
+
 /** What a surface may be granted. Exactly one of these is normally set. */
 export interface AudienceCapabilities {
   /** A viewer's capability: the public join URL. */
@@ -385,10 +388,21 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
     // ── The operator's half ─────────────────────────────────────────────────────────────────
     async list(): Promise<AudienceSubmission[]> {
       const sb = await client();
-      const rows = await operator<SubmissionRow[] | null>(() =>
-        sb.rpc('audience_list', { p_slug: control() }),
-      );
-      return (rows ?? []).map(readSubmission);
+      const rows: SubmissionRow[] = [];
+      // Each page starts after the last id read, so a message added or cleared between two page
+      // requests cannot shift another off a page.
+      for (let after: string | null = null; ; ) {
+        const page = (await operator<SubmissionRow[] | null>(() => {
+          const read = sb.rpc('audience_list', { p_slug: control() });
+          return (after === null ? read : read.gt('id', after)).order('id').limit(LIST_PAGE);
+        })) ?? [];
+        rows.push(...page);
+        if (page.length < LIST_PAGE) break;
+        after = page[page.length - 1].id;
+      }
+      // Oldest first. The server's times are all in UTC, so they compare as text.
+      const key = (r: SubmissionRow) => r.created_at + r.id;
+      return rows.sort((a, b) => (key(a) < key(b) ? -1 : 1)).map(readSubmission);
     },
 
     async addCandidates(items): Promise<AudienceSubmission[]> {
