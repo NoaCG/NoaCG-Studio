@@ -85,7 +85,7 @@ function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
   for (var key in fields) {
     var el = document.getElementById(key);
-    if (el) setFieldValue(el, fields[key]);      // text -> textContent, <img> -> src
+    if (el) setFieldValue(el, fields[key]);      // text -> textContent, <img> -> a picture address only
   }
 }
 function play() { gsap.killTweensOf('*'); buildInTimeline(); }     // take on air
@@ -218,9 +218,14 @@ surface derives one from this list.
    guard - an event with no arrow from the current state is dropped, and the panel greys the
    button for the same reason. There is no expression language and never will be.
 3. **Controls metadata** (`machine.controls`), per event: the operator's word for it, its
-   section and order, what rides it (`payload`), what it moves (`adjust`), what it sets
+   section and order, what rides it (`payload`), what it moves (`adjust`) and where a lowering
+   press stops (`min`, as in `"adjust": { "f1": -1 }, "min": { "f1": 0 }`), what it sets
    (`set`), what it appends or takes back (`add`/`remove`), whether it is `destructive`. This
-   is what makes a goal one press and a reset red.
+   is what makes a goal one press and a reset red. A press writes those values into the fields'
+   elements and then fires its arrows; it never calls `update()`, so whatever `update()` works
+   out from a field, the state's `call` must work out too. `"add": { "f3": "f4" }` puts what `f4`
+   reads at the end of the list field `f3` as one line, unless the list has it already, and
+   `"remove": { "f3": "f4" }` takes that line out again.
 4. **Calls into the graphic's own runtime.** A state's timeline may `call` a function the
    template defines OUTSIDE the marked region - a comparison, a sort, a paint. That is the
    graphic's own logic and it belongs there. The ban on an expression language is a ban in the
@@ -359,7 +364,7 @@ the OGraf manifest's `stepCount` is generated from it. When you add or remove a 
 number: an under-reported count tells a dumb host there is no Continue to press, and the reveal
 never happens on that host.
 
-### 5e. Five common behaviours, worked
+### 5e. Six common behaviours, worked
 
 Each of these ran in one package that validates clean (0 errors, 0 warnings, the bench walking
 every arrow) and was then driven press by press in a browser. Class names use the prefix
@@ -403,9 +408,11 @@ function paintResultWord() {             // both result states' call, and update
 with it: each has its own `initial`, `states` and `transitions`, and no `defaultPath` (only the
 first group has one; the lifecycle verbs walk only that). An operator event fires in EVERY group
 whose current state has an arrow for it. Three things the interpreter does that you design
-around: a state's `calls` fire on its timeline's first tick, not at the press; snapping to a
+around: a state's `calls` fire on its timeline's first tick, not at the press (two events in one
+tick run only the last state's); snapping to a
 state (the panel's recovery picker) fires that state's calls, so a call must be safe to run
-twice; and Take puts every group back to its `initial` WITHOUT playing that state's timeline.
+twice; and Take puts every group back to its `initial` WITHOUT playing that state's timeline
+(so does Out, at the press).
 Take does put back what other timelines' keyframes, hides and spans changed, but not what a `call`
 changed (text, classes, a design's own variables). So a group's resting look is the stylesheet's,
 and when a state's call changes the look, the first waypoint's step carries a `call` that undoes it
@@ -455,6 +462,92 @@ if (timerLeft <= 0) {
 the event is dropped unless a current state has an arrow for it, so a stray one after a re-take
 does nothing. Keep the arrow and its `controls` entry ("End timer"), so the operator can end it
 by hand and the bench walks it.
+
+**A clock that counts up and keeps counting off air** (time spoken, time since the start). Four
+rules of the runtime decide its shape:
+
+- **Out resets every state group**, at the press: each is back at its `initial`, that state's own
+  timeline and `calls` do not run, and only the Out step's `calls` do. Take does the same.
+- **An operator event works off air too.** The runtime does not ask whether the graphic is on
+  air: the arrow fires and its `calls` run, and the next Take resets the group again.
+- **An arrow from a state to itself enters that state again**: its timeline and `calls` run on
+  every press.
+- **A renderer that reloads starts the page from nothing.** Your variables and the machine are
+  gone. NoaCG's own output then sends the last field values and snaps to the last states; another
+  playout server gives back only what it sends itself.
+
+So whether the clock runs is a variable, never the group's state, and the time is counted from the
+moment it was started, not added up tick by tick. Draw every arrow from every state, because after
+Out the group reads "held" while the clock runs on. "Clock at zero" moves on to "held" by itself,
+so a later snap never clears a time typed since. Call `holdClock` from no lifecycle step.
+
+```html
+<div class="graphic-mask"><span id="f5" class="graphic-clock" data-count="up" data-start="0:00">0:00</span></div>
+```
+
+```js
+var clockBase = 0;                       // seconds counted up to clockSince, never rounded
+var clockSince = null;                   // when it was started (epoch ms), null while held
+var clockSent = '0:00';                  // the time the operator's page last sent
+function clockNow() {
+  return clockBase + (clockSince === null ? 0 : Math.max(0, (Date.now() - clockSince) / 1000));
+}
+function paintClock() {
+  var clock = document.querySelector('.graphic-clock');
+  var s = Math.floor(clockNow());        // rounded only here, so a stop loses nothing
+  if (clock) clock.textContent = Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
+}
+function startClock() { if (clockSince === null) clockSince = Date.now(); paintClock(); }
+function holdClock() { clockBase = clockNow(); clockSince = null; paintClock(); }
+function clearClock() { clockBase = 0; clockSince = null; paintClock(); }
+function readClock(value) {              // update(): if (fields.f5 !== undefined) readClock(fields.f5);
+  var parts = String(value).split('@');  // "1:05" as typed, or the stamped form below
+  var stamp = (parts[1] || '').split('/');
+  var time = parts[0].split(':');
+  if (parts.length > 1 || parts[0] !== clockSent) {        // the same plain time again is a resend
+    clockBase = (parseInt(time[time.length - 2], 10) || 0) * 60 + (parseInt(time[time.length - 1], 10) || 0);
+    if (parts.length > 1) clockSince = parseInt(stamp[0], 10) || null;   // no start time: held
+    else if (clockSince !== null) clockSince = Date.now(); // corrected while it runs: runs on
+  }
+  clockSent = stamp[2] || parts[0];      // what the operator's page last sent
+  paintClock();                          // update() wrote the raw value into the element
+}
+setInterval(function () { if (clockSince !== null) paintClock(); }, 250);
+```
+
+```jsonc
+{ "id": "clock", "initial": "held",
+  "states": [
+    { "id": "held", "name": "Clock held",
+      "timeline": { "name": "Clock held", "duration": 0.1, "ease": "none", "calls": [ { "time": 0, "call": "holdClock" } ], "layers": {} } },
+    { "id": "running", "name": "Clock running",
+      "timeline": { "name": "Clock running", "duration": 0.1, "ease": "none", "calls": [ { "time": 0, "call": "startClock" } ], "layers": {} } },
+    { "id": "zero", "name": "Clock at zero",
+      "timeline": { "name": "Clock at zero", "duration": 0.1, "ease": "none", "calls": [ { "time": 0, "call": "clearClock" } ], "layers": {} } }
+  ],
+  "transitions": [
+    { "from": "held", "to": "running", "trigger": "operator", "event": "clockStart" },
+    { "from": "held", "to": "held", "trigger": "operator", "event": "clockStop" },
+    { "from": "held", "to": "zero", "trigger": "operator", "event": "clockReset" },
+    { "from": "running", "to": "running", "trigger": "operator", "event": "clockStart" },
+    { "from": "running", "to": "held", "trigger": "operator", "event": "clockStop" },
+    { "from": "running", "to": "zero", "trigger": "operator", "event": "clockReset" },
+    { "from": "zero", "to": "running", "trigger": "operator", "event": "clockStart" },
+    { "from": "zero", "to": "held", "trigger": "operator", "event": "clockStop" },
+    { "from": "zero", "to": "zero", "trigger": "operator", "event": "clockReset" },
+    { "from": "zero", "to": "held", "trigger": "timer", "after": 0.1 }
+  ] }
+```
+
+A reload needs the start time to come from outside the page. NoaCG keeps it for ONE clock per
+graphic: the element carries the field's id, the class `<prefix>-clock` and `data-count="up"`, and
+the events are named exactly `clockStart`, `clockStop` and `clockReset`. Its output then sends the
+field stamped, `<time>@<start>/<reset time>/<last sent>`: `1:05@1766500000000/0:00/0:00` has run
+since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. `1:05@p700/0:00/0:00` is held
+700 ms into that second, and the next start is stamped 700 ms earlier. A second clock in the same graphic
+survives Out the same way (its own variables and events) but not a reload; where that matters, make
+each clock its own graphic. On another playout server a reload shows the last time it was sent: tell
+the user.
 
 **An action the operator can press in every state.** The panel greys a ⚡ button when no group's
 current state has an arrow for its event. A press that must always work (a goal, a correction)
@@ -537,9 +630,36 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: transp
 
 ```js
 // js/template.js - Now playing. SPX calls update(), play(), stop(), next().
+// pictureAddress(): the only addresses a picture field may set - a path in the package,
+// http(s), a data:image payload, a blob or a local file. Anything else (a javascript: URL)
+// comes back empty, so a value from a feed is never run or loaded as anything but a picture.
+function pictureAddress(value) {
+  var url = value == null ? '' : String(value).replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '');
+  var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\t\n\r]/g, ''));
+  if (!scheme) return url;
+  var name = scheme[1].toLowerCase();
+  if (name === 'http' || name === 'https' || name === 'blob' || name === 'file') return url;
+  if (name === 'data' && /^data:image\//i.test(url)) return url;
+  return '';
+}
+
+// Write one field value into its element. Text fields get plain
+// text (operator input never runs as HTML); an <img id="fN"> gets the value as its image path.
 function setFieldValue(el, value) {
-  if (el.tagName === 'IMG') { el.src = value || ''; el.style.display = value ? '' : 'none'; return; }
-  el.textContent = value == null ? '' : String(value);
+  if (el.tagName === 'IMG') {
+    var src = pictureAddress(value);
+    if (src) { el.src = src; el.style.display = ''; }
+    else { el.removeAttribute('src'); el.style.display = 'none'; }  // empty hides the image
+    // The img's parent gets .has-image so the CSS can hide a placeholder mark, resize, etc.
+    if (el.parentNode && el.parentNode.classList) el.parentNode.classList.toggle('has-image', !!src);
+  } else if (el.tagName === 'image') {
+    // An SVG picture slot (an imported design's own <image> layer): swap its href. Empty
+    // restores the picture the designer drew, so an untouched field changes nothing.
+    if (!el.hasAttribute('data-orig-href')) el.setAttribute('data-orig-href', el.getAttribute('href') || '');
+    el.setAttribute('href', pictureAddress(value) || pictureAddress(el.getAttribute('data-orig-href')));
+  } else {
+    el.textContent = value;
+  }
 }
 function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
@@ -573,3 +693,56 @@ function buildOutTimeline() {
 `noacg validate ./now-playing` then converts the region to keyframe data, benches it (binding,
 pre-play, entrance, doubled-text stress, exit, replay), regenerates the OGraf half, and the
 operator gets two inputs + Take/Update/Next/Out.
+
+## 8. Interaction fields (results, join card, word cloud, answer wall, message)
+
+The Interaction page offers a graphic in its pickers by its field TITLES. These titles stay in
+English whatever language is on air: a poll board for a Finnish show still has fields titled
+`Question` and `Options`, and only the words it draws are Finnish. A graphic whose fields are
+titled in another language never appears in the pickers, and nothing warns. `noacg inspect`
+prints `Interaction fits: Results, Join card` (or `none`), and names the missing title when a
+graphic carries a field only Results, Word cloud, Answer wall or an audience question uses (Options,
+Vote status, Live figures, Words, Answer cards, Upvotes) but lacks one it needs.
+
+Titles match case-blind; any one title in a row fills that field. Imported artwork may carry a
+designer's layer with the same title: Message writes the FIRST field with the title, every other
+picker the LAST.
+
+| Picker | Field titles (any one) | Needed | Receives |
+| --- | --- | --- | --- |
+| Results | Question, Poll question, Prompt | yes | the question text |
+| Results | Options, Answers, Choices | yes | one `Label \| count` line per option, in order, for example `Yes \| 12` |
+| Results | Vote count, Votes, Count, Total | no | a sentence in the graphic's `<html lang>`: `12 votes · voting open`, `12 ääntä · äänestys auki`; read open or closed from Vote status, not from this |
+| Results | Vote status | no | `open` or `closed` |
+| Results | Live figures | no | `live` when the figures show while voting is open, else empty |
+| Results | Average | no | a rating's average to one decimal, `3.8`, empty before any vote; a graphic with this field is offered only for a Rating question |
+| Results | Correct answer | no | a quiz's correct option as its letter, `B`, empty until the operator reveals it; a graphic with this field is offered only for a Quiz question |
+| Results | Correct | no | a quiz's share of right answers, `62% right`, empty until the reveal; a graphic with this field is offered only for a Quiz question |
+| Join card | Join link | yes | the production's join address, to draw as a QR code or text |
+| Word cloud | Question | yes | the question text |
+| Word cloud | Words | yes | one `word \| count` line per word, most first, at most 30 |
+| Answer wall | Heading | yes | the question text |
+| Answer wall | Answer cards | yes | one `answer \| name` line per approved answer, at most 12 |
+| Leaderboard | Name 1 | yes | the quiz's top nickname (approved ones only, most points first); Name 2, Name 3 and on take the next rows, as many as the graphic has both fields for, and a row past the last name is empty |
+| Leaderboard | Points 1 | yes | that row's points, `3`; Points 2, Points 3 and on go with their Name |
+| Audience question | Message, Question, Comment, Body, Text, Request | yes | one approved question from a Questions and answers |
+| Audience question | Name, Author, From, Sender, Handle, Asked by | no | who asked it |
+| Audience question | Upvotes | yes | its upvotes, `12`, empty when upvotes are switched off |
+| Top questions | Heading | no | what the audience was asked |
+| Top questions | Question 1 | yes | the approved question with the most upvotes; Question 2, Question 3 and on take the next rows, as many as the graphic has both fields for, and a row past the last question is empty |
+| Top questions | Upvotes 1 | yes | that row's upvotes, `12`, empty when upvotes are switched off; Upvotes 2, Upvotes 3 and on go with their Question |
+| Message | Message, Question, Comment, Body, Text, Request | yes | the audience message |
+| Message | Name, Author, From, Sender, Handle, Asked by | no | the sender's name |
+
+A graphic can fit several pickers. Message never takes a graphic that fits Results or Word cloud,
+or one with a field titled Correct answer or Selected answer (a quiz). Use `textarea` for the
+fields that receive lines (Options, Words, Answer cards). On air the counts arrive as these
+values on an ordinary cue, so the graphic draws whatever numbers it is given, from a rehearsal or
+a live vote alike.
+
+A graphic shows results when it draws the count after each option's `|`: a bar, a percentage or a
+figure per option. The fields alone do not show scores. A graphic that draws only the labels still
+fits Results, and on air the operator sees the options with no counts. In imported artwork the
+Results picker reads the layers. Artwork with Option layers but no Bar, Percent or Count layer is
+marked "No scores". A hand-written graphic is trusted by its titles, so a card that lists the
+options without their counts should not title that field Options, Answers or Choices.

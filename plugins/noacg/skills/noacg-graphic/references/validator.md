@@ -58,13 +58,15 @@ none of these; data arrives through `update()`.
 | `bench-type-floor` | warn | a text FIELD renders below the category floor (20px at 1080p; 16px for a corner bug) | larger type |
 | `legibility-*` | warn | the on-air design rules: size per role (supporting text under about 24px at 1080p, more strongly under 20px), contrast, protection over video (a panel, glass included, a scrim, a shadow or an outline), safe area | read each message; they are measured numbers |
 | `bench-mark-unreadable` | warn | a brand mark with no plate of its own (bare ink: no tile, disc or shield behind it) does not read on the surface it sits on. A mark that brings its own plate is not judged | the mark's surface/ink, or the version of the mark on its own plate |
-| `bench-field-unpainted` | warn | a declared text field reaches NO pixel in ANY of the machine's states | the field's element is visible where the operator expects the value to appear. A `hidden` field in a `noacg-data-source` holder is a REPORTED field and is exempt - it is read, never drawn. A field on the `.<prefix>-clock` element is driven with a time, which is what a match clock reads. A field also counts when typing into it alone changes what is drawn: a figure the graphic re-formats, the rows of a `Label | value` list, a cursor's colour, a QR code. A countdown's start-time holder is read, never drawn, like its minutes |
+| `bench-field-unpainted` | warn | a declared text field reaches NO pixel in ANY of the machine's states | the field's element is visible where the operator expects the value to appear. A `hidden` field in a `noacg-data-source` holder is a REPORTED field and is exempt - it is read, never drawn. A field on the `.<prefix>-clock` element is driven with a time, which is what a match clock reads. A field also counts when typing into it alone changes what is drawn: a figure the graphic re-formats, the rows of a `Label | value` list, a cursor's colour, a QR code. A clock's start or end time in a `noacg-data-source` holder is read, never drawn, like its minutes; one the code never names is reported |
 | `style-contract-unpainted` | warn | no rule paints with `--font-heading`, `--display-weight`, `--accent`, `--text-color`, `--text-dim` or `--panel-bg` | it plays, but a production can change only its place and size. Paint the type and colours it should be able to change with `var(--...)` |
+| `font-not-in-package` | warn | text is painted with a named font family that has no `@font-face` file in the package | the frames and the fit checks used a fallback font. `noacg fonts add "<family>" <dir>` for a Google font, or copy the file into `fonts/` and declare it under that exact name; then validate again |
 | `bench-events-skipped` | warn | the bench pressed fewer than all of the machine's operator arrows (a ceiling of 24, or a from-state it could not enter) and names the ones it left | press them by hand before air, or give the graphic fewer arrows - a control surface an operator can read is smaller than that. A from-state it could not enter is a real defect: an arrow nobody can ever press |
 | `bench-hidden` | error | the graphic is off air within 2 s of `stop()` | the exit hides the root and finishes |
 | `bench-replay` | error | `play()` after `stop()` is on air again | entrances are `fromTo`, state resets |
 | `bench-replay-state` | warn | a graphic with steps, after every step, Out and a second Take, shows every word and picture its first Take showed (crawls, rolls and loops aside) | Take puts back what a step's keyframes, hides and spans changed, not what a call or a dynamics builder changed: the first step undoes those (a call at time 0) |
-| `bench-stress` | error / warn | the three layout checks again with the stress frame's own values (`shots/stress.png`): every text doubled (a line past 96 characters cut at a word), a field titled as a name or team (never a tag, code or role) at least a long real name (`Alexandra Konstantopoulos-Vandermeulen`, `Borussia Mönchengladbach`), every number one digit wider (at least three), every list at its longest option | make panels grow/wrap/shrink. What fails here is what that frame shows |
+| `bench-stress` | error / warn | the three layout checks again with the stress frame's own values (`shots/stress.png`): every text doubled (a line past 96 characters cut at a word), a field titled as a name or team (never a tag, code or role) at least a long real name (`Alexandra Konstantopoulos-Vandermeulen`, `Borussia Mönchengladbach`), every number one digit wider (at least three), every list at its longest option. Where a number that chooses what is shown (the next talk, a page) points past the end at that value, the text is judged again with every number at its sample; the frame itself still shows the empty end | make panels grow/wrap/shrink. What fails here is what that frame shows |
+| `text-room` | warn | each of the first six text fields alone, at the step that shows it and at lengths climbing from 4 to 120 characters: where its text is first cut, leaves the screen or its panel, runs into other content, vanishes, or is set under the type floor or 55% of its drawn size, at a length an operator is likely to type | let the panel grow, let the line wrap, draw it larger, or say the limit in the field's title. The `Text:` lines report every field, warned or not, and say which were not measured |
 | `bench-timeout` | error | the whole run exceeded its budget - usually a busy wait at load | event-driven setup only |
 | `bench-runtime` | error | the document threw | the template's own exception |
 
@@ -85,8 +87,18 @@ state at a later moment, `noacg screenshot <dir> --event <name>... --at <time> -
 (a clock 2 minutes on, a timer that ran out). A declared state the walk did not reach (it stops
 at three presses) is named after the frames; reach it with `--event`.
 
+The frames are one per STATE, so a button that moves no state (a goal that adds one, a reset) has
+none: validate names those buttons. Press them, and every action the user asked for, in the order a
+show would: `noacg screenshot <dir> --event goalA --event goalA --event final --screenshots <dir>`
+starts from one Take and shoots after each press. `presses.jpg` has them side by side, and the text
+says what each press moved. `REFUSED` is a press the machine has no arrow for where it stands:
+a missing arrow or a press out of order. `looks the same as before once settled` is right for a
+flash that plays and ends, and a fault for anything else. `NOT TESTED` and `Not asked for, so not
+tested` name what you have not seen.
+
 Over MCP the same frames come back as images: `{ "command": "validate", "path": "<dir>",
 "screenshots": true, "background": "video" }`, and one state with `{ "command": "screenshot",
 "path": "<dir>", "events": ["startTimer"], "at": "4s", "background": "video" }`. A frame on a
 background is JPEG there (a transparent one stays PNG), and a validate answer carries at most six
-state frames, naming the states it left out.
+state frames, naming the states it left out. `"screenshots": true` beside `"events"` is the frame
+per press.
