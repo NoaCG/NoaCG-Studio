@@ -122,7 +122,7 @@ import { createSheetReader, connectedFields, createSourceStatusStore, latestWrit
 import { FEED_LEASE_MS, createFeedReader } from '../../control/feedSource';
 import { collectionReads, createJsonReader, jsonLeaseMs, projectJson } from '../../control/jsonSource';
 import { currentMatchPath, pickMarks, pickOf } from '../../control/bracketAdapter';
-import { readExternalRegistration } from '../../control/externalSource';
+import { readExternalRegistration, readFileSettings } from '../../control/externalSource';
 import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle, tidyBridgeFiles } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
@@ -2933,11 +2933,21 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             }),
           ] as const;
         }
+        // A JSON file's lists and mapping evaluate each payload, as a JSON address's do.
+        const fileSettings = source.kind === 'file' && source.config.format === 'json' ? readFileSettings(source.config) : null;
         const reader =
           source.kind === 'feed'
             ? createFeedReader({ ...common, url: source.config.url })
             : source.kind === 'file'
-              ? createFileReader({ ...common, shape: source.config.shape, file: source.config, handle: () => loadFileHandle({ production: id, id: sourceId, config: source.config }) })
+              ? createFileReader({
+                ...common,
+                shape: source.config.shape,
+                file: source.config,
+                handle: () => loadFileHandle({ production: id, id: sourceId, config: source.config }),
+                ...(fileSettings
+                  ? { project: (payload: unknown) => projectJson({ sourceId, kind: 'file', payload, bindings: bindingsRef.current, fieldsOf, registration: fileSettings }) }
+                  : {}),
+              })
               : createSheetReader({
                 ...common,
                 link: { sheetId: source.config.sheetId, gid: source.config.gid, published: source.config.published },

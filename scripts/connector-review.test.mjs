@@ -479,6 +479,16 @@ describe('the write door checks the recipe it writes (#1691)', () => {
       assert.deepEqual(sources(), [], 'nothing written');
       assert.equal(shows.connectConnectorSource(show.id, source({ mapping: recipe }), entries('e1', 'match.home.score'), null).error, null);
       assert.deepEqual(sources()[0].config.mapping, recipe);
+      // A JSON file takes the same door: fenced, and never written over a connector.
+      const files = shows.createShowNamed('File night');
+      shows.addGraphicToShow(files.id, template);
+      const fileSource = (over = {}) => ({ id: 'e1', kind: 'file', label: 'match.json', config: { name: 'match.json > JSON', file: 'match.json', format: 'json', shape: 'values', v: 1, configRevision: 1, mapping: recipe, ...over } });
+      const filed = [{ graphic: 'Strap', fieldId: 'f0', path: 'file.e1.match.home.score' }];
+      assert.match(shows.connectConnectorSource(files.id, fileSource({ v: 2 }), filed, null).error, /cannot save a file of a later version/);
+      assert.equal(shows.connectConnectorSource(files.id, fileSource(), filed, null).error, null);
+      assert.match(shows.connectConnectorSource(files.id, fileSource(), filed, null).error, /This file changed while/);
+      assert.match(shows.connectConnectorSource(files.id, source(), filed, JSON.stringify(fileSource().config)).error, /set up by a later version/);
+      assert.deepEqual(shows.loadShows().find((s) => s.id === files.id).sources, [fileSource()]);
       // The election replay registration the rehearsal runbook and the e2e write through this door.
       const replay = JSON.parse(readFileSync(path.join(root, 'docs/work-specs/playout-election-package/replay-source.json'), 'utf8'));
       const other = shows.createShowNamed('Election night');
