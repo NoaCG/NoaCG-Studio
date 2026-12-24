@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import './lib/tsResolve.mjs';
 
 const { readControl, readLocked, controlReadOnly, controlKeep, controlFrozen, CONTROL_KEPT } = await import('../src/model/controlCue.ts');
-const { allowedBy, holdControl, noFileYet, openedCue, seenNow, stillLocked, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
+const { allowedBy, holdControl, openedCue, seenNow, stillLocked, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
 const { controlBlocker, controlDetails, testBlocker, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
 const { oscRequest, hasOscOut } = await import('../src/control/oscSend.ts');
 const { httpTake } = await import('../src/control/httpSend.ts');
