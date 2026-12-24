@@ -266,6 +266,7 @@ import {
   outputPageUrl,
   publishedLeaseDoor,
   publishedScenesNow,
+  readPublishedStamp,
   firstPublishedSources,
   sendControlVerbs,
   sendStopGeneration,
@@ -377,6 +378,7 @@ import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
 import { usePublishedMoved } from './usePublishedMoved';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
+import { createOffOutputs, withoutSettledNote, type OffOutputsPage } from '../../control/offOutputs';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
 import { monitorFresh, monitorSaid, outputsPresent, type SelfClearSpecs } from '../../control/selfClear';
@@ -1508,13 +1510,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [watchingScenes, livePresence.peers]);
   // Another operator's publish: the scenes and the version it stored, or this page's multiview and
   // Ready would go on judging the scenes by what this page last read or published itself.
+  // So would a graphic another operator put on the outputs read as missing from them (#4120).
+  const lacksGraphics = !!show && !!publishedStamp?.g && show.graphics.some((g) => !(g.name in publishedStamp.g));
   const heldStamp = useRef({ id, stamp: publishedStamp });
   heldStamp.current = { id, stamp: publishedStamp };
   usePublishedMoved({
     id,
     topic: livePresence,
     held: publishedVer,
-    active: watchingScenes && !!publishedVer,
+    active: !!publishedVer && (watchingScenes || (sceneWatchJoined && lacksGraphics)),
     read: async () => {
       const from = heldStamp.current.stamp;
       const stored = await publishedScenesNow(id);
@@ -1627,6 +1631,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Publish changes is due for what only it can send: never for graphics this page adds itself. */
   const requiresPreparation = publishChangesDue({ ...publishDue, moved: !!sceneMoves?.length }, !!newGraphicsAdds && !newGraphicsAdds.refusal);
   const offOutputs = hostedSlug && notOnOutputs?.length ? { graphics: new Set(notOnOutputs), why: notOnOutputsWhy(newGraphicsAdds) } : null;
+  /** Why a Take of a graphic cannot go yet (control/offOutputs.ts, #4120). */
+  const offOutputsPage = useRef<OffOutputsPage | null>(null);
+  offOutputsPage.current = {
+    id,
+    stamp: hostedSlug ? publishedStamp : null,
+    ...(autoPublish.active ? { updating: { line: autoPublish.view?.line ?? null } } : {}),
+    addsByItself: !!newGraphicsAdds && !newGraphicsAdds.refusal,
+    waitsFor: () => notOnOutputsWhy(newGraphicsAdds),
+  };
+  const [notYet] = useState(() => createOffOutputs({ read: readPublishedStamp }, () => offOutputsPage.current!));
+  // The outputs have it now: its Take can go, so the line saying it did not is done.
+  useEffect(() => {
+    const g = publishedStamp?.g;
+    if (!g || !show) return;
+    const on = (show.cues ?? []).filter((c) => show.graphics.some((x) => x.id === c.sourceId && x.name in g)).map((c) => c.label);
+    setNote((shown) => withoutSettledNote(shown, on));
+  }, [publishedStamp, show]);
   const relevanceSettings = loadPlayoutSettings();
   const casparTarget = casparOutputTarget(relevanceSettings);
   const onAirChanged = (what: 'air' | 'stop', result: PlayoutResult, target: string) => {
@@ -3713,7 +3734,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     owed: setSendOwed,
     loggedAt: setLoggedAt,
     noOutput: () => setNoOutputTake(true),
-    offOutputs: (graphic) => (offOutputs?.graphics.has(graphic) ? offOutputs.why : null),
+    offOutputs: notYet.ask,
     note: setNote,
   };
   const verbPage = useRef<GraphicPage | null>(null);
@@ -4618,6 +4639,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     note: setNote,
     wire: () => armWire.current,
     selectionAired,
+    offOutputs: (graphic) => !!notYet.why(graphic),
+    press: (cue, label, after) => verbs.takeGraphic(cue, label, false, after),
   };
   /** H, or a chip: hold a counting lane, or resume a held one. */
   const toggleHold = (graphic: string | null) => armEngine.current?.hold(graphic);
@@ -5002,6 +5025,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     folderName,
     takeBlocker: takeBlockerFor,
     stepBlocker,
+    offOutputs: (cue) => {
+      const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
+      return graphic ? notYet.ask(graphic) : null;
+    },
     together: {
       items: playoutItems, addressOf: addressOfItem, graphicOf: graphicOfCue, ability: playbackAbility,
       blockerOf: c => cueServerOff(c) ? null : takeBlockerFor(c),
