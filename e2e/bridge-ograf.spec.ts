@@ -468,6 +468,9 @@ test('a graphic is picked, filled in, taken, updated, stepped and taken off, and
     expect(r.fake.instances).toEqual([
       expect.objectContaining({ graphicId: 'score-strap', renderTarget: { layerId: '4' }, data: { team: 'Luleå HF', goals: 3, home: true, scorers: ['Andersson'] }, step: 0 }),
     ]);
+    // PROGRAM does not draw it, and says what is up instead.
+    await expect(page.getByTestId('program-monitor')).toContainText('On the server: Score strap');
+    await expect(page.getByTestId('program-monitor')).not.toContainText('Nothing on air');
     // On air it stays where it is.
     await expect(editor.getByTestId('ograf-target')).toBeDisabled();
     await expect(editor.getByTestId('ograf-renderer')).toBeDisabled();
@@ -536,6 +539,8 @@ test('a renderer that asks for a channel and a layer gets both filled in, and a 
     await page.screenshot({ path: info.outputPath('ograf-place-form.png') });
     await editor.getByTestId('ograf-use-place').click();
     await expect(row(page, 'Match clock')).toContainText('Studio B · Channel 12, Layer 3');
+    // A long place never squeezes the cue's name out of its row.
+    expect(await row(page, 'Match clock').locator('.pd-cue-label strong').evaluate((el) => el.clientWidth)).toBeGreaterThan(40);
 
     await evaluateInPage(page, async () => {
       const m = await __noacgImport('/src/model/shows.ts');
@@ -550,6 +555,7 @@ test('a renderer that asks for a channel and a layer gets both filled in, and a 
     await expect(page.getByTestId('cue-list').locator('.pd-folder')).toContainText('May be on air');
     await expect(page.getByTestId('live-cue-chip')).toHaveText('may be on air: ○ Match clock');
     await expect(page.getByTestId('program-monitor')).toHaveAttribute('data-live', 'false');
+    await expect(page.getByTestId('program-monitor')).toContainText('May be on air: Match clock');
     await page.screenshot({ path: info.outputPath('ograf-unsure.png') });
     r.fake.clearFaults();
     await page.getByTestId('verb-out').click();
