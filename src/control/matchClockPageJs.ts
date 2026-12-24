@@ -186,17 +186,27 @@ function clockHeldBefore(clock, held, onAir) {
 
 // relayLogWalk(): read a local relay's log from "after" to its head, in the relay's pages of up to
 // 500 rows, handing each row to onRow, then done(the last id read). A page walks it from 0 when it
-// boots, so it knows where each imported clock stands however far back its last clock row is.
+// boots, so it knows where each imported clock stands however far back its last clock row is. A page
+// of rows with no answer after 5 s is given up like one that failed, and a later answer is not used.
 function relayLogWalk(after, onRow, done) {
+  var over = false;
+  var end = function () {
+    if (over) return;
+    over = true;
+    done(after);
+  };
+  var silent = setTimeout(end, 5000);
   fetch('/relay/log?after=' + after)
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
+      if (over) return;
+      clearTimeout(silent);
       var rows = data && data.rows ? data.rows : [];
       for (var i = 0; i < rows.length; i++) { after = rows[i].id; onRow(rows[i]); }
       if (rows.length > 0 && data.head > after) relayLogWalk(after, onRow, done);
-      else done(after);
+      else end();
     })
-    .catch(function () { done(after); });
+    .catch(function () { clearTimeout(silent); end(); });
 }
 
 // clockFollower(): where one imported clock stands for a page that shares a local relay with other
