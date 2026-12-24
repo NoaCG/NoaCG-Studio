@@ -283,6 +283,9 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
         if (!zip.files[n].dir && /\.(html|js|css)$/.test(n)) out[n] = await zip.file(n)!.async('string');
       }
     }
+    const strap = variantById('lt01')!.create({});
+    const followed = await spxTarget.build({ ...strap, html: strap.html.replace('</head>', '<meta name="noacg-data-file" content="results.csv" data-rows="f1"></head>') });
+    out['hairline/followed.html'] = await followed.file('hairline/hairline.html')!.async('string');
     return out;
   });
   const html = Object.keys(files).filter((n) => /^([^/]+)\/\1\.html$/.test(n)).sort();
@@ -304,6 +307,18 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   await update(air, '<templateData><componentData id="f0"><data id="text" value="Anna &amp; Ben"/></componentData></templateData>');
   expect(await air.locator('#f0').textContent()).toBe('Anna & Ben');
   expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
+
+  // A field that follows a CSV file beside the graphic takes its rows as they are written, and SPX's
+  // values are still decoded around it (#4324).
+  let csv = 'Name,Title\r\nAnna,"Host &amp; <b>co</b>"\r\n';
+  await air.route('http://spx-text.local/hairline/results.csv*', (route) => route.fulfill({ contentType: 'text/csv', body: csv }));
+  await air.route('http://spx-text.local/hairline/followed.html', (route) => route.fulfill({ contentType: 'text/html', body: files['hairline/followed.html'] }));
+  await air.goto('http://spx-text.local/hairline/followed.html', { waitUntil: 'load' });
+  await expect(air.locator('#f1')).toHaveText('Anna | Host &amp; <b>co</b>');
+  csv = 'Name,Title\r\nBen,Editor\r\n';
+  await spxUpdate({ f0: 'Q&amp;A', f1: 'typed' });
+  await expect(air.locator('#f1')).toHaveText('Ben | Editor');
+  expect(await air.locator('#f0').textContent()).toBe('Q&A');
 
   await air.goto('http://spx-text.local/news_strip/news_strip.html', { waitUntil: 'load' });
   await spxUpdate({ f0: 'First story&lt;br&gt;Second story &amp; more' });

@@ -1,0 +1,138 @@
+// guards: src/export/dataFile.ts, src/model/dataFile.ts
+//
+// A FIELD THAT FOLLOWS A CSV FILE BESIDE THE GRAPHIC (#4324). These run the reader a package carries,
+// against a template's update() and a file that changes, goes missing and is caught half saved.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import vm from 'node:vm';
+
+import './lib/tsResolve.mjs';
+const { dataFileJs, dataFileScripts } = await import('../src/export/dataFile.ts');
+const { dataFilesOf, dataFileProblems } = await import('../src/model/dataFile.ts');
+const { parseCsv } = await import('../src/model/csv.ts');
+const { decodeText } = await import('../src/model/decodeText.ts');
+
+const utf8 = (text) => new TextEncoder().encode(text);
+const latin = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+
+/** A loaded page: `disk.bytes` is the file now (null: missing), or `disk.reads` its next readings. */
+function page(disk, { protocol = 'file:', files = [{ file: 'results.csv', rows: 'f3', header: 'f4' }] } = {}) {
+  const shown = { f0: 'Results', f3: 'Sample | 1', f4: '' };
+  const updates = [];
+  const timers = [];
+  const urls = [];
+  const window = {
+    update(data) { const fields = typeof data === 'string' ? JSON.parse(data) : data; updates.push(fields); Object.assign(shown, fields); },
+    play() { shown.on = true; },
+  };
+  class XMLHttpRequest {
+    open(_method, url) { urls.push(url); }
+    send() {
+      const bytes = disk.reads?.length ? disk.reads.shift() : disk.bytes;
+      if (!bytes) { this.status = 0; this.onerror(); return; }
+      this.status = protocol === 'file:' ? 0 : 200;
+      this.response = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      this.onload();
+    }
+  }
+  vm.runInNewContext(dataFileJs(files), { window, XMLHttpRequest, TextDecoder, Uint8Array, location: { protocol }, setTimeout: (fn) => timers.push(fn) });
+  return { window, shown, updates, urls, wait: () => { while (timers.length) timers.shift()(); } };
+}
+
+test('the rows fill the field at load, and again at Update and Play', () => {
+  const disk = { bytes: utf8('Name,Points\r\nAnna,10\r\nBen,8\r\n') };
+  const { window, shown } = page(disk);
+  assert.deepEqual([shown.f4, shown.f3], ['Points', 'Anna | 10\nBen | 8']);
+
+  disk.bytes = utf8('Name,Points\r\nBen,18\r\nAnna,10\r\n');
+  window.update('{"f0":"Final","f3":"typed by hand"}');
+  assert.deepEqual([shown.f0, shown.f3], ['Final', 'Ben | 18\nAnna | 10']);
+
+  disk.bytes = utf8('Name,Points\r\nCarl,20\r\n');
+  window.play();
+  assert.deepEqual([shown.on, shown.f3], [true, 'Carl | 20']);
+});
+
+test('an unchanged file updates nothing by itself', () => {
+  const { window, updates } = page({ bytes: utf8('Name,Points\nAnna,10\n') });
+  window.play();
+  window.play();
+  assert.equal(updates.length, 1);
+});
+
+test('a missing file leaves the field as it is, and a lost one the last good rows', () => {
+  const disk = { bytes: null };
+  const { window, shown, wait } = page(disk);
+  wait();
+  window.update({ f3: 'Typed | 5' });
+  wait();
+  assert.equal(shown.f3, 'Typed | 5');
+
+  disk.bytes = utf8('Name,Points\nAnna,10\n');
+  window.play();
+  disk.bytes = null;
+  window.update({ f3: 'Typed | 5' });
+  wait();
+  assert.equal(shown.f3, 'Anna | 10');
+});
+
+test('a half-saved file is read again, and never shown', () => {
+  const disk = { bytes: utf8('Name,Points\nAnna,10\nBen,8\n') };
+  const { window, shown, updates, wait } = page(disk);
+  disk.reads = [utf8(''), utf8('Name,Points\nAnna,1'), utf8('Name,Points\nAnna,12\nBen,8\n')];
+  window.play();
+  assert.equal(shown.f3, 'Anna | 10\nBen | 8');
+  wait();
+  assert.equal(shown.f3, 'Anna | 12\nBen | 8');
+  assert.equal(updates.length, 2);
+
+  // Cut inside a quoted cell for good: the last good rows stay.
+  disk.bytes = utf8('Name,Points\n"Anna');
+  window.play();
+  wait();
+  assert.equal(shown.f3, 'Anna | 12\nBen | 8');
+});
+
+test('a file whose last line has no line end is shown once it stands still', () => {
+  const { shown, wait } = page({ bytes: utf8('Name,Points\nAnna,10') });
+  assert.equal(shown.f3, 'Sample | 1');
+  wait();
+  assert.equal(shown.f3, 'Anna | 10');
+});
+
+test('it reads what spreadsheets write, as the studio does', () => {
+  const texts = [
+    'Name;Points\r\nÄijälä;1,5\r\nÖhman;2,5\r\n',
+    'Name\tPoints\r\nAnna\t10\r\n',
+    'Name,Quote\r\n"Smith, John","He said ""hi"""\r\n',
+    'Name,Points,Team\r\nAnna,10\r\n\r\nBen,8,Reds\r\n',
+    'Name\r\nAnna\r\nBen\r\n',
+  ];
+  for (const text of texts) {
+    const encodings = [utf8(text), utf8(`\uFEFF${text}`), latin(text), new Uint8Array([0xff, 0xfe, ...new Uint8Array(Uint16Array.from(text, (c) => c.charCodeAt(0)).buffer)])];
+    for (const bytes of encodings) {
+      const studio = parseCsv(decodeText(bytes));
+      const { shown } = page({ bytes });
+      assert.equal(shown.f4, studio.header.slice(1).join(' | '));
+      assert.equal(shown.f3, studio.rows.map((r) => r.join(' | ')).join('\n'));
+    }
+  }
+});
+
+test('over http every read asks for the file as it is now', () => {
+  const { urls } = page({ bytes: utf8('A,B\n1,2\n') }, { protocol: 'http:', files: [{ file: 'my results.csv', rows: 'f3', header: '' }] });
+  assert.match(urls[0], /^my%20results\.csv\?t=\d+$/);
+});
+
+test('a template says which file, and a wrong name is told', () => {
+  const html = '<head><!-- <meta name="noacg-data-file" content="old.csv" data-rows="f1"> --><meta name="noacg-data-file" content="results.csv" data-rows="f3"></head>';
+  assert.deepEqual(dataFilesOf(html), [{ file: 'results.csv', rows: 'f3', header: '' }]);
+  assert.equal(dataFileScripts({ html })[0].id, 'noacg-data-file');
+  assert.deepEqual(dataFileScripts({ html: '<head></head>' }), []);
+  const fields = [{ field: 'f3' }];
+  assert.deepEqual(dataFileProblems({ html, fields }), []);
+  const wrong = '<meta name="noacg-data-file" content="../data/results.xlsx" data-rows="f9" data-header="f8">';
+  assert.equal(dataFileProblems({ html: wrong, fields }).length, 3);
+});

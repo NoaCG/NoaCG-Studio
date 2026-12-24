@@ -30,6 +30,7 @@ import type { SpxTemplate, TemplateType } from '../../model/types';
 import { expandInset } from '../../assets/cssCompat';
 import { spxTextScript } from '../spxText';
 import { casparDataScript } from '../casparData';
+import { dataFileScripts } from '../dataFile';
 
 /**
  * The operator page's file name in an SPX package. SPX's template browser lists every `.htm` and
@@ -201,6 +202,7 @@ export async function buildStarterInto(
   // Every package of this layout plays in SPX, the dual one included (issue #900): a stepped
   // graphic gets the Continue guard, and the text script writes each value SPX hands over
   // HTML-escaped as typed (spxText.ts).
+  for (const { id, js } of dataFileScripts(template)) html = appendToBody(html, `<script id="${id}">\n${js}\n</script>`);
   const steps = Number(template.settings.steps);
   if (steps >= 2) html = appendToBody(html, spxStepGuardScript(steps));
   // A CasparCG server loads this same file, and its client may send XML (#4305). Under the text

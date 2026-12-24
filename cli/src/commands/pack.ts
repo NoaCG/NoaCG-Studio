@@ -164,7 +164,7 @@ type PackFile = { name: string; graphics: Array<{ resolution?: { width: number; 
 
 /** The pack as the folder the website exports for OBS and vMix, and the sources it lists. Written over
  *  an earlier version of the show, it takes out the graphics the show no longer has. */
-async function writeLiveFolder(pack: PackFile, folder: string, bridge: BridgeClient): Promise<Pick<PackOutcome, 'folder' | 'sources' | 'notices'>> {
+async function writeLiveFolder(pack: PackFile, folder: string, bridge: BridgeClient, inputs: readonly string[] = []): Promise<Pick<PackOutcome, 'folder' | 'sources' | 'notices'>> {
   const { zip, notices } = await bridge.overlayPackage(pack);
   const before = await readPayload(folder);
   await unzipTo(zip, folder);
@@ -176,6 +176,8 @@ async function writeLiveFolder(pack: PackFile, folder: string, bridge: BridgeCli
     const dir = /^([\w-]+)\/\1\.html$/.exec(file)?.[1];
     if (dir && !kept.has(file)) await fs.rm(path.join(folder, dir), { recursive: true, force: true });
   }
+  const dataFiles: string[] = [];
+  for (const [i, g] of payload.graphics.entries()) dataFiles.push(...(await placeDataFiles(folder, g.file, inputs[i])));
   const sources = payload.graphics.map((g, i) => ({
     name: g.name,
     layer: g.layer,
@@ -183,7 +185,27 @@ async function writeLiveFolder(pack: PackFile, folder: string, bridge: BridgeCli
     width: pack.graphics[i]?.resolution?.width ?? 1920,
     height: pack.graphics[i]?.resolution?.height ?? 1080,
   }));
-  return { folder, sources, ...(notices.length ? { notices } : {}) };
+  const said = [...notices, ...dataFiles];
+  return { folder, sources, ...(said.length ? { notices: said } : {}) };
+}
+
+/** The CSV files a graphic follows (src/export/dataFile.ts) belong beside its html in the folder.
+ *  One is copied from the package it came from, never over one that is there: that is the copy
+ *  somebody keeps up to date. Returns a line for each. */
+async function placeDataFiles(folder: string, html: string, input?: string): Promise<string[]> {
+  const page = await fs.readFile(path.join(folder, html), 'utf8');
+  const lines: string[] = [];
+  for (const [tag] of page.matchAll(/<meta\b[^>]*\bname=["']noacg-data-file["'][^>]*>/gi)) {
+    const name = /\bcontent=["']([^"'/\\:]+\.csv)["']/i.exec(tag)?.[1].replace(/&amp;/g, '&');
+    if (!name) continue;
+    const target = path.join(folder, path.dirname(html), name);
+    const there = () => fs.access(target).then(() => true, () => false);
+    if (input && !(await there())) await fs.copyFile(path.join(path.resolve(input), name), target).catch(() => {});
+    lines.push((await there())
+      ? `The graphic follows ${target}: save it, then press Update.`
+      : `The graphic follows ${target}, which is not there yet: until it is, it shows its own text.`);
+  }
+  return lines;
 }
 
 /** The folder of a pack file written earlier: its rundown and layers are already in it. */
@@ -281,7 +303,7 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   // anything leaves the machine.
   const outcome: PackOutcome = { ...base, ok: true };
   if (folder) {
-    Object.assign(outcome, await writeLiveFolder(pack as PackFile, folder, bridge));
+    Object.assign(outcome, await writeLiveFolder(pack as PackFile, folder, bridge, inputs));
   } else if (opts.outFile) {
     const file = path.resolve(opts.outFile);
     await mustBeInside(file);

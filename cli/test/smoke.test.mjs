@@ -274,6 +274,13 @@ test('pack --out <folder> goes on air from this computer: the folder\'s own laun
   assert.equal(s.code, 0, s.stderr);
   const sheet = path.join(dir, 'guests.csv');
   await fs.writeFile(sheet, 'Name;Title\nAnna;Host\n');
+  // Its title follows a file beside it, which travels into the folder.
+  const page = path.join(strap, 'guest_strap.html');
+  await fs.writeFile(page, (await fs.readFile(page, 'utf8')).replace('</head>', '<meta name="noacg-data-file" content="titles.csv" data-rows="f1">\n</head>'));
+  await fs.writeFile(path.join(strap, 'titles.csv'), 'Title,Since\nHost,2020\n');
+  const checked = await run(['validate', strap, '--no-bench', '--json']);
+  assert.equal(checked.code, 0, checked.stdout + checked.stderr);
+  assert.match(await fs.readFile(page, 'utf8'), /<script id="noacg-data-file">/);
 
   // A folder with anything else in it is left alone.
   const refused = await run(['pack', strap, '--name', 'Talk', '--out', strap, '--json']);
@@ -290,7 +297,11 @@ test('pack --out <folder> goes on air from this computer: the folder\'s own laun
   assert.deepEqual(outcome.sources.map((x) => [x.name, x.url, x.width, x.height]), [
     ['Guest strap', 'http://localhost:8787/guest_strap/guest_strap.html?stream=program', 1920, 1080],
   ]);
+  const titles = path.join(show, 'guest_strap', 'titles.csv');
+  assert.equal(await fs.readFile(titles, 'utf8'), 'Title,Since\nHost,2020\n');
+  assert.match(outcome.notices.join('\n'), /follows .*titles\.csv: save it/);
   // Written again over itself, now from the file.
+  await fs.writeFile(titles, 'Title,Since\nPresenter,2021\n');
   const again = await run(['pack', file, '--out', show, '--json']);
   assert.equal(again.code, 0, again.stdout + again.stderr);
   assert.deepEqual(JSON.parse(again.stdout).sources, outcome.sources);
@@ -331,6 +342,12 @@ test('pack --out <folder> goes on air from this computer: the folder\'s own laun
     await panel.click('#v-take');
     for (let i = 0; i < 50 && !(await onAir()); i++) await new Promise((r) => setTimeout(r, 100));
     assert.equal(await onAir(), true, 'the cue the sheet gave is on after Take');
+    const title = () => source.evaluate(() => document.getElementById('f1').textContent);
+    assert.equal(await title(), 'Presenter | 2021', 'the file somebody edited, not the package\'s first copy');
+    await fs.writeFile(titles, 'Title,Since\nEditor,2022\n');
+    await panel.click('#v-update');
+    for (let i = 0; i < 50 && !(await title()).startsWith('Editor'); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await title(), 'Editor | 2022', 'Update reads the file again');
     // Nothing is written under a running show.
     const during = await run(['pack', file, '--out', show, '--json']);
     assert.notEqual(during.code, 0);

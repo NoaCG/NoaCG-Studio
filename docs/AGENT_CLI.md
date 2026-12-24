@@ -103,6 +103,13 @@ and the workspace an agent edits (`src/export/noacgPackage.ts`, `docs/OGRAF.md`)
     js/gsap.min.js  images/  fonts/     (shared by both halves)
 ```
 
+**A field that follows a file.** A `<meta name="noacg-data-file" content="results.csv" data-rows="f3"
+data-header="f4">` in the head makes the package read that CSV beside the html at load, Play and Update,
+its rows into one field and, when named, the headings after the first into another
+(`src/export/dataFile.ts` states the rules; #4324). The OGraf half does not: a renderer hands its values
+over itself. The file is the user's: `validate` leaves it alone, `pack --out <folder>` copies it into the
+folder once and never over the copy there, and neither `save` nor a package file carries it.
+
 A renderer reads the manifest + `graphic.mjs` and ignores the sources; NoaCG reads the sources
 (and the manifest's `v_noacg` block for the graphic TYPE) and ignores the generated half; SPX /
 CasparCG read `<slug>.html` + `css/` + `js/` as they always have. The manifest's `v_noacg` is the

@@ -23,6 +23,12 @@ internal names.
   server answered OK and the graphic went on air with its sample text. A package you made earlier gets
   this from `noacg validate`.
 
+- A graphic can follow a spreadsheet. Save the sheet as a CSV file beside the graphic, and name it in the
+  graphic's `<head>`: `<meta name="noacg-data-file" content="results.csv" data-rows="f3">`. After
+  `noacg validate`, the package reads the file at every Play and Update and puts its rows in that field.
+  `data-header="f4"` puts the column headings after the first in another.
+  A missing or half-saved file leaves the last good rows on. It works in CasparCG, SPX, OBS and vMix.
+
 - `noacg save --production` can deliver a whole running order, not only its graphics. A cue in the
   `--rundown` file can be an OSC, HTTP or MIDI message, a Bitfocus Companion button, or a place for
   a clip or sound, and `devices` lists the desks the OSC cues send to. Every message arrives locked:
