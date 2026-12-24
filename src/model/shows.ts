@@ -1055,6 +1055,9 @@ export function addGraphicToShow(
 ): { shows: Show[]; error: string | null } {
   if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), error: 'That show no longer exists.' };
   const entries = opts?.graphicId && !opts.pick && !opts.defaultCue ? (graphicById(opts.graphicId)?.entries ?? []) : [];
+  // The one selection change an add may make: the recipes of a picture graphic that moves aside name
+  // it by its new name. Each pass sets it to exactly what the rename made of the record it reads.
+  const allowed: SelectionWrite = { cues: new Map() };
   // One write through the checked envelope, so an add obeys what every rundown write does (OBS scene
   // separation among them) and its stamps share one time.
   return patchShowChecked(showId, (show, at) => {
@@ -1073,7 +1076,11 @@ export function addGraphicToShow(
     // With a folder held, the cues go in it (#3394), or the add is refused as a drop there would be.
     const refused = seeds.length && opts?.into !== undefined ? newCueIntoRefusal(show, seeds[0], opts.into) : null;
     if (refused) return refused;
-    if (place.rename) renamePoolGraphic(show, place.rename.index, place.rename.name);
+    delete allowed.collections;
+    if (place.rename) {
+      renamePoolGraphic(show, place.rename.index, place.rename.name);
+      if (show.collections) allowed.collections = JSON.stringify(show.collections);
+    }
     // Adding again replaces the copy's design as it always has (an explicit act; the wizard's re-import
     // review names what a new version does not carry over). It is a copy-truth design write, so it
     // stamps (live-publishing G1, Terms). Update is the production page's door, which asks first.
@@ -1111,7 +1118,7 @@ export function addGraphicToShow(
       if (opts?.into !== undefined) landCuesOfGraphicInto(show, seeds, opts.into);
     }
     return true;
-  });
+  }, false, allowed);
 }
 
 /** Several cues of one graphic into the folder held. An All together folder takes one cue of a graphic
