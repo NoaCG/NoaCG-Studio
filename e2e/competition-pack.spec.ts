@@ -1386,8 +1386,8 @@ test('a press overtaken by a snap in the same moment does not land after it, or 
     clock.win.noacgSnap(at(clock.win));
     await settle();
 
-    // An exit with a style, on an arrow of its own or on Stop: skipped, it still stops the clock,
-    // and the next Take stands where the first one did.
+    // An exit with a style, on an arrow of its own or on Stop, cut short by a snap or a new Take:
+    // it still stops the clock, and the next Take stands where the first one did.
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { parseAnimData, spliceAnimData } = await __noacgImport('/src/blocks/animData.ts');
     const drawn = variantById('gt01').create({});
@@ -1409,15 +1409,18 @@ test('a press overtaken by a snap in the same moment does not land after it, or 
       const stops = counted(win, 'stopClock');
       if (how === 'arrow') win.noacgDispatch('clear');
       else win.stop();
-      win.noacgSnap(at(win));
+      if (how === 'stop twice') win.stop();
+      if (how === 'take') await new Promise((r) => setTimeout(r, 120)); // Take while it leaves
+      else win.noacgSnap(at(win));
+      if (how === 'take') win.play();
       const once = stops.times;
       await settle();
-      const later = stops.times;
+      const later = how === 'take' ? once : stops.times; // starting a clock stops it first
       win.play();
       await settle();
       exits[style + ' ' + how] = { once, later, again: look() === shown };
     };
-    await pool(['fade', 'push-left'].flatMap((style) => [skip(style, 'arrow'), skip(style, 'stop')]), 4);
+    await pool(['fade', 'push-left'].flatMap((style) => ['arrow', 'stop', 'stop twice', 'take'].map((how) => skip(style, how))), 4);
     return { back, items: skipped, change, minutes: minutes.times, exits };
   })()`) as Record<string, unknown>;
 
@@ -1425,10 +1428,10 @@ test('a press overtaken by a snap in the same moment does not land after it, or 
   expect(run.items, 'a skipped Skip moves the ticker one item').toBe(1);
   expect(run.change, 'Back halfway finishes the change, and the next Skip makes one').toEqual({ halfway: 0, finished: 1, next: 2 });
   expect(run.minutes, 'the added minute is kept').toBe(1);
-  const skippedExit = { once: 1, later: 1, again: true };
-  expect(run.exits, 'a skipped styled exit stops the clock and leaves nothing behind').toEqual({
-    'fade arrow': skippedExit, 'fade stop': skippedExit, 'push-left arrow': skippedExit, 'push-left stop': skippedExit,
-  });
+  const wrong = Object.entries(run.exits as Record<string, unknown>)
+    .filter(([, exit]) => JSON.stringify(exit) !== JSON.stringify({ once: 1, later: 1, again: true }));
+  expect(Object.keys(run.exits as object)).toHaveLength(8);
+  expect(wrong, 'a styled exit cut short stops the clock once and leaves nothing on the next Take').toEqual([]);
 });
 
 test('a board with no data, and an image field with no file, degrade quietly', async ({ page }) => {
