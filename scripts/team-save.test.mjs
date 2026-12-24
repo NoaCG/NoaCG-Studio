@@ -42,7 +42,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     './assets': assets,
     './pacing': pacing,
     // Saves in parts (live-publishing G4) are off here: the whole save these tests pin.
-    './partialWrites': { partialWritesOn: async () => false, unitPace: async () => {}, noteWritten: () => {} },
+    './partialWrites': { partialWritesOn: async () => env.inParts ?? false, unitPace: async () => {}, noteWritten: () => {} },
     './unitPatch': unitPatch,
     // Team designs (live-publishing G5) are not installed here: records are whole, as these tests pin.
     './teamDesigns': { forgetDesigns: () => {}, savesSplit: () => false, splitRecord: async () => null, resolveRecord: async (_id, doc) => doc },
@@ -77,6 +77,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     }
     export function editForTest(id: string, draft?: TeamCueDraftText, previous?: Show) { scheduleSave(id, draft, previous); }
     export function pushForTest(id: string) { return pushSave(id); }
+    export function seedTokenForTest(id: string, token: string) { server.set(id, { ...server.get(id)!, token }); }
     export function seedBaseForTest(doc: Show) { server.set(doc.id, { token: 'base', doc, teamId: 'team', updatedBy: 'owner' }); }
     export function pacingForTest() { return { readFailures, readsResumeAt, saveFailures, savesResumeAt }; }
     export function noteReadForTest(failed: boolean) { noteRead(failed); }
@@ -1772,4 +1773,83 @@ test('a takeover whose write fails leaves the edit where it was, for a later rea
     libraryInUse: () => 'owner', lastDurableWrite: () => ({ settled: Promise.resolve('Browser storage is full.') }), durable,
   }) });
   assert.equal(await reader.takeOverTeamEdit('owner', 'show', reader.pendingTeamEdits('owner').show), null, 'not this tab\'s to send');
+});
+
+// #4087: a save teammates overtook four times running waited 2 s, then 4, 10 and 20, the wait meant
+// for a server in trouble, so a cue reached the record over a minute late while two people typed.
+test('a save teammates keep overtaking goes again soon, eases off to a low ceiling, and holds no other save back (#4087)', async () => {
+  const timers = [];
+  const globals = { setTimeout: (run, ms) => timers.push({ run, ms, live: true }), clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; } };
+  const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { globals });
+  const stored = storedOf(h.local());
+  h.edit('Typed here');
+  h.disk.resolve(null);
+  for (let round = 0; round < 5; round++) {
+    for (let i = 0; i < 4; i++) h.answers.push(refusal(`t${round}${i}`), changes(`t${round}${i}`, everyMember(stored)));
+    await h.controller.pushForTest('show');
+    assert.equal(h.controller.getTeamState().saving.show, round < 3 ? 'pending' : 'failed', 'it reads as saving until it goes on');
+    assert.match(h.controller.getTeamState().notes.show, /Teammates keep saving/, 'and says why');
+    const waiting = timers.filter(t => t.live);
+    assert.equal(waiting.length, 1);
+    const [least, most] = [[400, 750], [850, 1_500], [1_750, 3_000], [2_950, 5_000], [2_950, 5_000]][round];
+    assert.ok(waiting[0].ms >= least && waiting[0].ms <= most, `round ${round} waits ${waiting[0].ms} ms`);
+    assert.equal(h.controller.pacingForTest().savesResumeAt, 0, 'the tab\'s other productions save as usual');
+  }
+  // A server in trouble still makes the wait grow, and being overtaken in between forgets none of it.
+  for (let i = 0; i < 3; i++) {
+    h.answers.push({ data: null, error: { message: 'timeout' } });
+    await h.controller.pushForTest('show');
+    if (i < 2) {
+      for (let k = 0; k < 4; k++) h.answers.push(refusal(`s${i}${k}`), changes(`s${i}${k}`, everyMember(stored)));
+      await h.controller.pushForTest('show');
+    }
+  }
+  assert.ok(timers.filter(t => t.live)[0].ms >= 5_900, 'the third failure waits about 8 s');
+});
+
+test('a refused save in parts reads the stored map beside the changes, not after them (#4087)', async () => {
+  let mapReads = 0;
+  const changed = deferred();
+  const map = { f: 1, rev: 9, m: {} };
+  const from = () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => {
+    mapReads += 1;
+    return { data: { rev: 9, doc_units: map, updated_at: h.names.length > 1 ? '2026-01-01T00:00:01.000Z' : '2026-01-01T00:00:00.000Z' }, error: null };
+  } }) }) });
+  const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { inParts: true, from });
+  h.controller.seedTokenForTest('show', '2026-01-01T00:00:00.000Z');
+  const stored = storedOf(h.local());
+  h.edit('Typed here');
+  h.disk.resolve(null);
+  h.answers.push(refusal('2026-01-01T00:00:01.000Z'), changed.promise,
+    { data: { saved: true, updated_at: '2026-01-01T00:00:02.000Z', rev: 10, units: true }, error: null });
+  const saving = h.controller.pushForTest('show');
+  // The content hashes are made off this thread, so wait for the request itself.
+  for (let i = 0; i < 2_000 && h.names.at(-1) !== 'team_production_changes'; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.names.at(-1), 'team_production_changes', 'the changes are asked for');
+  assert.equal(mapReads, 2, 'and so is the map, while they are still on their way');
+  changed.resolve(changes('2026-01-01T00:00:01.000Z', everyMember(stored)));
+  await saving;
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'saved');
+  assert.deepEqual(h.names.slice(-2), ['team_production_changes', 'team_production_patch_v2'], 'the retry goes in parts');
+  assert.equal(mapReads, 2, 'and the map is not read again for it');
+});
+
+test('a stored map of another version than the changes is not used: it is read again (#4087)', async () => {
+  let mapReads = 0;
+  const at = (second) => `2026-01-01T00:00:0${second}.000Z`;
+  // The map read beside the changes is already a newer save's.
+  const from = () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => {
+    mapReads += 1;
+    return { data: { rev: 9, doc_units: { f: 1, rev: 9, m: {} }, updated_at: at([0, 2][mapReads - 1] ?? 1) }, error: null };
+  } }) }) });
+  const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { inParts: true, from });
+  h.controller.seedTokenForTest('show', at(0));
+  const stored = storedOf(h.local());
+  h.edit('Typed here');
+  h.disk.resolve(null);
+  h.answers.push(refusal(at(1)), changes(at(1), everyMember(stored)), { data: { saved: true, updated_at: at(3), rev: 10, units: true }, error: null });
+  await h.controller.pushForTest('show');
+  assert.equal(mapReads, 3, 'read once more, for the version the retry starts from');
+  assert.equal(h.requests.at(-1).p_expected, at(1));
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'saved');
 });
