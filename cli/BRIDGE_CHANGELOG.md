@@ -24,8 +24,9 @@ command (Go, Stop or Resume). To reach another program on the same computer, use
 such as loopMIDI.
 
 MIDI gets no reply, so SENT on the cue means this computer handed the message over, not that the
-device acted on it. Press Send test and look at the device before a show. This has not been tried with
-a real MIDI device yet.
+device acted on it. Press Send test and look at the device before a show. On macOS and Linux, a message
+the system refuses can still read as SENT. This has not been tried with a real MIDI device yet, and
+sending from Linux is untested.
 
 If you use no MIDI cue, nothing changes. CasparCG, vMix, OBS and the other cues work as in 0.16.0.
 
