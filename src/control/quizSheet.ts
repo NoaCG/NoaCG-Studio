@@ -18,7 +18,7 @@ import type { SpxTemplate } from '../model/types';
 import { AFTER_MAX_S, AFTER_MIN_S, cleanAfter } from './cueAuto';
 import { CUT_FILE, decodeText } from '../model/decodeText.js';
 import { cellNames } from './sheetSource.js';
-import { FILE_MAX_BYTES, fileFormatOf, parseCsvFile, parseXlsx, type FileLike } from './fileSource.js';
+import { FILE_MAX_BYTES, fileFormatOf, parseXlsx, readCsvFile, type FileLike } from './fileSource.js';
 
 /** The most cues one file adds: a show's worth, and a bound on what one write puts in the rundown. */
 export const SHEET_MAX_ROWS = 200;
@@ -206,11 +206,9 @@ export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: 
   if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1_000_000} MB.` };
   try {
     const bytes = await file.arrayBuffer();
-    if (format === 'csv') {
-      const text = decodeText(bytes);
-      return text === null ? { ok: false, error: CUT_FILE } : { ok: true, rows: parseCsvFile(text) };
-    }
-    const read = await parseXlsx(bytes);
+    const text = format === 'csv' ? decodeText(bytes) : '';
+    if (text === null) return { ok: false, error: CUT_FILE };
+    const read = format === 'csv' ? readCsvFile(text) : await parseXlsx(bytes);
     return read.ok ? { ok: true, rows: read.rows, ...(read.noValue ? { note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {}) } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
   } catch {
     // A damaged workbook part, or a file changed or removed since it was chosen.
