@@ -55,8 +55,8 @@ export interface OgrafPlaceState {
   answered: number;
   /** A Take or a clear had no clear answer, and until this time (ms) it may still happen here. */
   unsureUntil?: number;
-  /** A graphic left this place with no press, and until this time (ms) it may come back with its renderer. */
-  lostUntil?: number;
+  /** Graphics that left this place with no press, and may come back with its renderer until this time (ms). */
+  lost?: { until: number; graphics: string[] };
   /** The newest Take, and the newest Out or clear, by their press. One pressed before them that has not
    *  gone yet never goes (./ografVerbs.ts). */
   lastTake?: number;
@@ -217,7 +217,7 @@ export function ografMayBeUp(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, now 
 
 /** A graphic may come back on air by itself, so the places are read as often as while one is up. */
 export const ografMayReturn = (own: Pick<ServerOwnership, 'ograf'>, now: number): boolean =>
-  Object.values(own.ograf ?? {}).some((p) => (p.lostUntil ?? 0) > now);
+  Object.values(own.ograf ?? {}).some((p) => (p.lost?.until ?? 0) > now);
 
 /** Whether All out is offered: something may be up, or a place of this rundown could not be read, which
  *  All out then clears. */
@@ -251,7 +251,8 @@ export function ografClears(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items
 }
 
 /** The places one round of readings asks about: every item's, and every other this page tracks. A press
- *  with no clear answer keeps its place here past its time, because only a reading takes it away. */
+ *  with no clear answer, and a lost graphic, keep their place here past their time, because only a reading
+ *  takes them away. */
 export function ografPlacesToRead(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items: readonly PlayoutItem[], server: string | undefined): OgrafClear[] {
   const found = new Map<string, OgrafClear>();
   const add = (at: string, slot: OgrafSlot) => found.set(JSON.stringify([at, slotAddress(slot)]), { server: at, slot });
@@ -260,7 +261,7 @@ export function ografPlacesToRead(own: Pick<ServerOwnership, 'onAir' | 'ograf'>,
     if (slot && server) add(server, slot);
   }
   for (const live of Object.values(own.onAir)) if (live.ograf && live.slot.adapter === 'ograf') add(live.ograf.server, live.slot);
-  for (const place of Object.values(own.ograf ?? {})) if (mayHold(place, 0)) add(place.server, place.slot);
+  for (const place of Object.values(own.ograf ?? {})) if (mayHold(place, 0) || place.lost) add(place.server, place.slot);
   return [...found.values()];
 }
 

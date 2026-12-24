@@ -15,7 +15,11 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
-## Unreleased
+## 0.17.1 - 2026-12-24
+
+NoaCG Bridge now stops as soon as you press Ctrl+C. Before, it could keep running while a browser still
+had a connection open to it. If a cue is just being sent, it finishes that first, for up to
+eight seconds. Press Ctrl+C again to stop at once.
 
 When the renderer page of an OGraf server is not open, a Take now says that the renderer is not
 connected, or has no such place, and that nothing was sent.
