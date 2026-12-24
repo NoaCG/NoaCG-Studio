@@ -27,9 +27,11 @@ import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../
 import { agentAccessConfigured, supabaseAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
 import { resolvePrincipal, type PrincipalDeps } from '../principal.js';
 import { graphicSaveShape } from './graphicShape.js';
+import { designStamp } from './designStamp.js';
+import type { MediaStore } from './mediaStore.js';
 import { writeReceipt } from './deliveries.js';
 import { graphicLink, type DeliveryReceipt } from './deliveryReceipt.js';
-import { newGraphicDoc, type GraphicDocBase } from '../../../src/model/graphicDoc.js';
+import { newGraphicDoc, type GraphicDocBase, type GraphicOrigin } from '../../../src/model/graphicDoc.js';
 import { permits } from '../../../src/entitlements/permissions.js';
 
 /** Our own cap, under the platform's. The shape limits (graphicShape.ts) sum to less than this
@@ -38,6 +40,8 @@ export const MAX_SAVE_BODY_BYTES = 4_000_000;
 
 export interface GraphicsDeps extends PrincipalDeps {
   store?: AgentAccessStore;
+  /** The account's stored files (mediaStore.ts). */
+  media?: MediaStore;
   configured?: () => boolean;
   now?: () => Date;
   /** The record id the server mints; the real one uses crypto.randomUUID through newGraphicDoc. */
@@ -71,6 +75,12 @@ export function libraryRecord(sent: GraphicDocBase, at: string, id?: string): Gr
       ...(sent.origin?.item ? { item: sent.origin.item } : {}),
     },
   });
+}
+
+/** A record's origin with the stamp of its design: what a later delivery compares, to tell a graphic
+ *  nobody has touched from one edited in the studio since (designStamp.ts). */
+export function stampedOrigin(doc: GraphicDocBase, shorts?: Map<string, string>): GraphicOrigin {
+  return { ...(doc.origin ?? { tool: 'noacg-cli' }), design: designStamp(doc.template, shorts) };
 }
 
 export function createGraphicsHandler(deps: GraphicsDeps = {}): { fetch(req: Request): Promise<Response> } {

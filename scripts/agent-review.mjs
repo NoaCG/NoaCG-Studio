@@ -15,6 +15,9 @@
 // comes from a file, so a user's words never pass through a shell. `answer` links feedback to the
 // public change it led to; that change describes the need in general terms, never the note (D7).
 //
+// A graphic its owner shared on purpose (migration 0178) is an item too: its brief is the owner's note,
+// and what became of the graphic is not followed.
+//
 // `show` writes the item into a folder outside this checkout: the brief, what became of each
 // graphic, and for each graphic still in the library its package, its frames on air and with long
 // text, and its buttons as `noacg inspect` reads them.
@@ -86,7 +89,8 @@ export function listLine(item) {
   const facts = Object.values(item.outcomes ?? {});
   const aired = facts.some((f) => f.firstAiredAt) ? ', aired' : '';
   const judged = item.feedback ? `, feedback ${item.feedback}${item.unanswered ? ` (${item.unanswered} without a change)` : ''}` : ', no feedback';
-  return `${item.id}  ${minute(item.createdAt)}  ${item.types.join(', ')}${aired}${judged}`;
+  const what = item.types.join(', ') || 'a graphic';
+  return `${item.id}  ${minute(item.createdAt)}  ${what}${item.shared ? ', shared by its owner' : ''}${aired}${judged}`;
 }
 
 /** A judgement as the database takes it, or what is wrong with it. */
@@ -163,7 +167,7 @@ async function ask(sb, as, fn, params) {
   return data;
 }
 
-const GONE = 'It may be gone: its owner turned the setting off, or it is over 12 months old.';
+const GONE = 'It may be gone: its owner turned the setting off or stopped sharing it, or it is over 12 months old.';
 
 const PAGE = 50;
 
@@ -220,7 +224,7 @@ async function show(sb, args) {
   let bridge = null;
   try {
     for (const [i, graphic] of item.graphics.entries()) {
-      summary.push('', `Graphic ${i + 1}${graphic.record ? ` (${graphic.record.type})` : ''}`, ...outcomeLines(graphic).map((line) => `  ${line}`));
+      summary.push('', `Graphic ${i + 1}${graphic.record ? ` (${graphic.record.type})` : ''}`, ...(item.shared ? ['  Shared by its owner'] : outcomeLines(graphic).map((line) => `  ${line}`)));
       if (!graphic.record) continue;
       const place = join(folder, `graphic-${i + 1}`);
       const dir = join(place, 'package');

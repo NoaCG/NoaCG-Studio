@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { setCueShortcut, type Show, type ShowCue } from '../../model/shows';
 import { keptWrite } from '../../model/keptWrite';
 import { cueShortcutHolders, cueShortcutParts, normalizeCueShortcut, shortcutFromPress } from '../../model/cueShortcuts';
-import { VERB_KEYS } from '../playoutKeys';
 import { useModalGate } from '../spaceKey';
 
 /**
@@ -46,7 +45,6 @@ export default function CueShortcutDialog({ show, cue, onClose, setShows }: { sh
     }
     const answer = shortcutFromPress(
       { code: e.code, key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey },
-      VERB_KEYS,
     );
     if (!answer) return;
     e.preventDefault();

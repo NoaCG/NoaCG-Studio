@@ -253,14 +253,16 @@ test.describe(() => {
       expect(await joinCues()).toEqual([joinUrl]);
 
       // Nobody presses Publish: the Join card goes out by itself, alone.
-      const joinCue = await page.evaluate(async (id) => {
-        const { loadShows } = await __noacgImport('/src/model/shows.ts');
-        const show = loadShows().find((x) => x.id === id)!;
-        const joinIds = new Set(show.graphics.filter((g) => (g.template.fields ?? []).some((f) => f.title === 'Join link')).map((g) => g.id));
-        const cue = (show.cues ?? []).find((c) => joinIds.has(c.sourceId));
-        return cue ? { label: cue.label, graphic: show.graphics.find((g) => g.id === cue.sourceId)!.name } : null;
-      }, showId);
-      expect(joinCue, 'the playout page holds the Join card cue').not.toBeNull();
+      const joinCueHere = () =>
+        page.evaluate(async ({ id, link }) => {
+          const { loadShows } = await __noacgImport('/src/model/shows.ts');
+          const show = loadShows().find((x) => x.id === id)!;
+          const cue = (show.cues ?? []).find((c) => Object.values(c.values ?? {}).includes(link));
+          return cue ? { label: cue.label, graphic: show.graphics.find((g) => g.id === cue.sourceId)!.name } : null;
+        }, { id: showId, link: joinUrl });
+      // The graphic reaches this tab with its own cue first; the press then names it and fills its link.
+      await expect.poll(joinCueHere, { message: 'the playout page holds the Join card cue', timeout: 20_000 }).not.toBeNull();
+      const joinCue = await joinCueHere();
       await expect.poll(async () => Object.keys((await storedStamp())?.g ?? {}).sort(), { timeout: 60_000 }).toEqual([edited, joinCue!.graphic].sort());
       const after = (await storedStamp())!;
       expect(after.g[edited], 'the pending design edit did not go out').toBe(before!.g[edited]);

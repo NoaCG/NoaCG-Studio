@@ -22,8 +22,11 @@ import { apiError, json, methodGuard, readJson, sha256 } from '../http.js';
 import { checkAgentSaveIpRateLimit, checkAgentSavePrincipalRateLimit } from '../rateLimit.js';
 import { agentAccessConfigured, GraphicLocked, GraphicMissing, GraphicTypeChanged, SetDoorUnavailable, supabaseAgentAccessStore, type AgentAccessStore } from '../agentAccessStore.js';
 import { resolvePrincipal } from '../principal.js';
+import { editedSince } from './designStamp.js';
 import { graphicSaveShape } from './graphicShape.js';
-import { libraryRecord, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
+import { ownFile, referencedFiles } from './media.js';
+import { supabaseMediaStore } from './mediaStore.js';
+import { libraryRecord, stampedOrigin, MAX_SAVE_BODY_BYTES, type GraphicsDeps } from './graphics.js';
 import { graphicLink, isUuid, productionLink } from './deliveryReceipt.js';
 import { canonicalJson } from './graphicSets.js';
 import { permits } from '../../../src/entitlements/permissions.js';
@@ -42,7 +45,7 @@ export interface ReplaceResponse {
 
 const refused = (reason: string, status = 400, code: Parameters<typeof apiError>[0] = 'invalid'): Response => apiError(code, `${reason} Nothing was saved.`, status);
 
-const NO_UPDATE_SCOPE = 'This key may not save new versions of graphics. Run `noacg login` again and allow new versions, or save without --replace for a new graphic.';
+export const NO_UPDATE_SCOPE = 'This key may not save new versions of graphics. Run `noacg login` again and allow new versions, or save without --replace for a new graphic.';
 
 /** What makes two replaces "the same payload": the target and the design as the server stores it. */
 export function replaceHash(graphicId: string, design: unknown): string {
@@ -68,6 +71,7 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
         if (!principal.userId) {
           return apiError('unauthorized', 'Not signed in - run `noacg login`, or set NOACG_AGENT_KEY.', 401);
         }
+        const { userId } = principal;
         if (!permits(principal, 'graphics:create')) {
           return apiError('forbidden', 'This credential may not create graphics in the library.', 403);
         }
@@ -87,11 +91,13 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
             ? refused(`The graphic exceeds ${Math.round(MAX_SAVE_BODY_BYTES / 1e6)} MB - keep inline assets small (a logo, not a video).`, 413, 'too_large')
             : refused('The body must be JSON.');
         }
-        const b = (body && typeof body === 'object' ? body : {}) as { replace?: unknown; graphic?: unknown };
+        const b = (body && typeof body === 'object' ? body : {}) as { replace?: unknown; graphic?: unknown; unedited?: unknown };
         const graphicId = typeof b.replace === 'string' ? b.replace.trim().toLowerCase() : '';
         if (!isUuid(graphicId)) return refused('`replace` must be the id of the library graphic to save a new version of.');
-        const shaped = graphicSaveShape(b.graphic);
+        const shaped = graphicSaveShape(b.graphic, (data) => ownFile(data, userId) !== null);
         if (!shaped.ok) return refused(`The new version: ${shaped.reason}`);
+        const files = await referencedFiles(() => deps.media ?? supabaseMediaStore(), [shaped.doc]);
+        if (typeof files === 'string') return refused(files);
         // The record as the library stores a save (its template, baseline and provenance); id, name,
         // entries and stamps are the stored graphic's own.
         const record = libraryRecord(shaped.doc, now().toISOString());
@@ -100,14 +106,24 @@ export function createGraphicReplaceHandler(deps: GraphicsDeps = {}): { fetch(re
           ...(record.baseline ? { baseline: record.baseline } : {}),
           ...(record.origin ? { origin: record.origin } : {}),
         };
+        const payloadHash = replaceHash(graphicId, design);
         const store = storeOf();
+        // `noacg save --update` planned this a while ago, and may have waited since: looked at again
+        // here, so what somebody changed in the studio meanwhile is not written over.
+        if (b.unedited === true) {
+          const [[stored], holding] = await Promise.all([store.libraryRecords(userId, [graphicId], () => true), store.productionsHolding(userId, graphicId)]);
+          if (stored && holding.flatMap((p) => p.copies).concat(null).some((copy) => editedSince(stored, copy))) {
+            return apiError('invalid', `"${stored.name}" was edited in the studio since it was delivered, and this version would replace that work, so it was not written.`, 400);
+          }
+        }
         const answer = await store.replaceGraphic({
           userId: principal.userId,
           keyId: principal.keyId ?? null,
           operationId,
-          payloadHash: replaceHash(graphicId, design),
+          payloadHash,
           graphicId,
-          design,
+          // After the hash, as the set door stamps it.
+          design: { ...design, origin: stampedOrigin(record, files) },
           at: now().toISOString(),
         });
         if (answer.outcome === 'conflict') {
