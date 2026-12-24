@@ -174,13 +174,16 @@ function realSend(request: HttpCueRequest, url: URL, ip: string, ms: number): Pr
   });
 }
 
+/** The IPv4 address of a device by its name, however long the computer takes to find it. */
+export async function resolveHost(host: string): Promise<string> {
+  if (isIP(host) === 4) return host;
+  if (isIP(host.replace(/^\[|\]$/g, '')) === 6) throw new HttpCueError(`${host} is an IPv6 address. This NoaCG Bridge sends HTTP cues over IPv4.`, 'refused');
+  return (await lookup(host, { family: 4 })).address;
+}
+
 const realIo: HttpCueIo = {
   now: () => Date.now(),
-  resolve: async (host) => {
-    if (isIP(host) === 4) return host;
-    if (isIP(host.replace(/^\[|\]$/g, '')) === 6) throw new HttpCueError(`${host} is an IPv6 address. This NoaCG Bridge sends HTTP cues over IPv4.`, 'refused');
-    return (await lookup(host, { family: 4 })).address;
-  },
+  resolve: resolveHost,
   send: realSend,
 };
 
@@ -200,34 +203,42 @@ export class HttpCueSender {
     const now = this.io.now();
     return this.gate.send(
       request.sendId,
-      () => this.run(request, Math.min(now, receivedAt ?? now)),
+      () => this.once(request, undefined, Math.min(now, receivedAt ?? now)),
       () => ({ ok: false, error: new HttpCueError('Too many HTTP sends at once. Nothing was sent.', 'refused') }),
     );
   }
 
-  private async run(request: HttpCueRequest, startedAt: number): Promise<HttpCueOutcome> {
+  /** The checked IPv4 address of a device, found within the lookup time from `startedAt`, or a
+   *  refusal by the destination rule. */
+  async address(host: string, startedAt = this.io.now()): Promise<string> {
+    // A device name (often `.local`, by mDNS) may take longer to find than OSC's half second.
+    const lookupLeft = () => HTTP_LOOKUP_MS - (this.io.now() - startedAt);
+    const lookupLate = () => new HttpCueError(`Finding ${host} took too long, so nothing was sent.`, 'unreachable');
+    let ip: string;
+    try {
+      ip = await withDeadline(this.io.resolve(host), lookupLeft(), lookupLate, lookupLate);
+    } catch (e) {
+      throw e instanceof HttpCueError ? e : new HttpCueError(`${host} could not be found on the network.`, 'unreachable');
+    }
+    if (isIP(ip) !== 4) throw new HttpCueError(`${host} has no IPv4 address. This NoaCG Bridge sends HTTP cues over IPv4.`, 'refused');
+    // A cloud machine's metadata service hands out its keys to any HTTP request; no studio
+    // device lives on those addresses.
+    const refused = CLOUD_METADATA.has(ip) ? `${ip} is a cloud metadata service, not a studio device.` : destinationRefusal(ip, this.allowPublic, 'HTTP');
+    if (refused) throw new HttpCueError(refused, 'refused');
+    if (lookupLeft() < 0) throw lookupLate();
+    return ip;
+  }
+
+  /** Send one request now, under no send id of its own: for a caller that has already reserved the
+   *  press and its place in the rate limit (./companion.ts), and found `checkedIp` with `address`. Every other
+   *  caller uses `send`. */
+  async once(request: HttpCueRequest, checkedIp?: string, startedAt = this.io.now()): Promise<HttpCueOutcome> {
     try {
       const problem = httpRequestProblem(request.method, request.url, request.body);
       if (problem) throw new HttpCueError(problem, 'usage');
       const url = new URL(request.url);
-      const host = url.hostname;
-      const left = () => OSC_DEADLINE_MS - (this.io.now() - startedAt);
-      // A device name (often `.local`, by mDNS) may take longer to find than OSC's half second.
-      const lookupLeft = () => HTTP_LOOKUP_MS - (this.io.now() - startedAt);
-      const lookupLate = () => new HttpCueError(`Finding ${host} took too long, so nothing was sent.`, 'unreachable');
-      if (left() < 0) throw new HttpCueError('The request took too long to arrive, so nothing was sent.', 'unreachable');
-      let ip: string;
-      try {
-        ip = await withDeadline(this.io.resolve(host), lookupLeft(), lookupLate, lookupLate);
-      } catch (e) {
-        throw e instanceof HttpCueError ? e : new HttpCueError(`${host} could not be found on the network.`, 'unreachable');
-      }
-      if (isIP(ip) !== 4) throw new HttpCueError(`${host} has no IPv4 address. This NoaCG Bridge sends HTTP cues over IPv4.`, 'refused');
-      // A cloud machine's metadata service hands out its keys to any HTTP request; no studio
-      // device lives on those addresses.
-      const refused = CLOUD_METADATA.has(ip) ? `${ip} is a cloud metadata service, not a studio device.` : destinationRefusal(ip, this.allowPublic, 'HTTP');
-      if (refused) throw new HttpCueError(refused, 'refused');
-      if (lookupLeft() < 0) throw lookupLate();
+      if (this.io.now() - startedAt > OSC_DEADLINE_MS) throw new HttpCueError('The request took too long to arrive, so nothing was sent.', 'unreachable');
+      const ip = checkedIp ?? (await this.address(url.hostname, startedAt));
       const to = `${ip}:${url.port || (url.protocol === 'https:' ? 443 : 80)}`;
       const answer = await this.io.send(request, url, ip, HTTP_ANSWER_MS - (this.io.now() - startedAt));
       const line = `${answer.status}${answer.statusText ? ` ${answer.statusText}` : ''}`;

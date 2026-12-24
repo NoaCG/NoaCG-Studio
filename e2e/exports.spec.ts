@@ -676,14 +676,17 @@ window.frames_ = [];
     shows.setShowObsScenes(made.id, true);
     shows.setGraphicSceneRole(made.id, record.graphics[1].id, 'on-demand');
     const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === made.id)!, 'html-overlay', { settledScenes: true });
-    const manifest = JSON.parse(await zip.file('fallback_show/payload.json')!.async('string')) as { graphics: { file: string; name: string }[] };
+    const manifest = JSON.parse(await zip.file('fallback_show/payload.json')!.async('string')) as { graphics: { file: string; name: string; source: string }[] };
     const fileOf = (name: string) => zip.file(`fallback_show/${manifest.graphics.find((g) => g.name === name)!.file}`)!.async('string');
-    return { base: await fileOf('Base Strap'), promo: await fileOf('Promo Strap'), readme: await zip.file('fallback_show/README.md')!.async('string') };
+    return { sources: manifest.graphics.map((g) => g.source), guide: await zip.file('fallback_show/GETTING-ON-AIR.md')!.async('string'), base: await fileOf('Base Strap'), promo: await fileOf('Promo Strap'), readme: await zip.file('fallback_show/README.md')!.async('string') };
   });
   expect(show.base).toContain('Settled autoplay for an OBS scene fallback');
   expect(show.base).not.toContain('ON DEMAND');
   expect(show.promo).toContain('Settled autoplay for an OBS scene fallback');
   expect(show.promo).toContain('ON DEMAND');
+  // A fallback file has no address that waits, so the guide sets it apart (#4154).
+  expect(show.sources).toEqual(['base_strap/base_strap.html', 'promo_strap/promo_strap.html']);
+  expect(show.guide).toContain('OBS scene fallback files');
   expect(show.readme).toMatch(/- Desk: \S+\.html, \S+\.html \(on demand: starts off\)/);
 });
 

@@ -30,11 +30,13 @@ import { runDocs } from './commands/docs.js';
 import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
+import { runProductions } from './commands/productions.js';
 import { runProfile } from './commands/profile.js';
 import { runStatus } from './commands/status.js';
 import { runSave } from './commands/save.js';
 import { runCaspar } from './commands/caspar.js';
 import { runBridge } from './commands/bridge.js';
+import { runCompanion } from './commands/companion.js';
 
 const USAGE = `noacg v${cliVersion()} - the NoaCG CLI: make broadcast graphics for NoaCG Studio.
 
@@ -77,8 +79,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  or wait:<time>; --at is how long after the last one: 1.5s, 800ms,
                                  2m or 1:30.
   screenshot <dir|zip> --event <op>... --screenshots <dir>
-                                 A frame after EVERY op, all from one Take: presses.jpg shows them
-                                 side by side, and the text says what each press moved, that it was
+                                 A settled frame after EVERY op, all from one Take (for a moment
+                                 part way through a move, use --at): presses.jpg shows them side
+                                 by side, and the text says what each press moved, that it was
                                  refused, and which of the graphic's actions were not pressed.
   preview <dir>... [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
@@ -122,6 +125,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
   docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|design-notes]
+  docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.
@@ -131,6 +135,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  What the account knows about how the user works: agent mode, brands
                                  (styles) with their notes, the default brand, favourite graphics.
                                  favourite copies one into a new folder to adapt and save as new.
+  productions [<name|id>]        The user's productions and what is on air in each. With one: its
+                                 graphics, its rundown with every cue's texts, and what is on air.
+                                 It only reads: nothing here plays, stops or publishes.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--plan] [--update | --again]
@@ -150,6 +157,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
                                  drive a playout server (docs/BRIDGE.md). 127.0.0.1 only.
   caspar status|send|play|stop   Talk AMCP to a CasparCG server from the terminal, no browser.
+  companion [--address 127.0.0.1:8000] [--page N]
+                                 The buttons of a Bitfocus Companion on your network, with the place
+                                 and names a Companion cue needs. Reads only: it presses nothing.
   mcp [--root <dir> [--pictures-from <dir>]...] [--no-save]
                                  Run as an MCP server over stdio: one tool, noacg, command = the verb.
                                  --root holds it to one folder: it reads and writes packages nowhere
@@ -200,10 +210,12 @@ const COMMANDS: Record<string, Command> = {
   logout: runLogout,
   whoami: runWhoami,
   profile: runProfile,
+  productions: runProductions,
   save: runSave,
   status: runStatus,
   caspar: runCaspar,
   bridge: runBridge,
+  companion: runCompanion,
 };
 
 async function main(): Promise<number> {

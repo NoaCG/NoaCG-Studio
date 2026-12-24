@@ -11,7 +11,7 @@
 //
 // WHAT IS DELIBERATELY *NOT* HERE. Three of the board's four visible changes are ordinary
 // keyframes on the state timelines, not code:
-//   · the VOTE NOW badge leaving when voting closes  -> a .poll-cue opacity track
+//   · VOTE NOW giving way to VOTING CLOSED          -> .poll-cue and .poll-closed opacity tracks
 //   · the percentages appearing with the result      -> a .poll-row-value opacity track
 //   · the panel's own entrance and exit              -> the preset
 // That matters beyond tidiness. `noacgSnap` replays a state's canonical route with GSAP's
@@ -24,6 +24,7 @@
 // code-owned motion — the same posture as the quiz's revealAnswer().
 
 import { motionSpeedJs } from '../shared/base';
+import { PLAIN_FIGURE_JS } from '../shared/plainFigure';
 
 /** How long one bar takes to grow, and how far apart the bars start. Speed-relative.
  *
@@ -44,7 +45,9 @@ export const BAR_STAGGER = 0.12;
  * options are `f1`, an imported board's sit after however many layers the artwork bound.
  */
 export function pollWireJs(sourceField: string): string {
-  return `// pollRows(): the hidden options source, parsed into { label, count } records — one per line,
+  return `${PLAIN_FIGURE_JS}
+
+// pollRows(): the hidden options source, parsed into { label, count } records — one per line,
 // written "Label | count". A line with no count (the operator has typed the options but no
 // votes have come in yet) counts as zero rather than being dropped: an option nobody has voted
 // for is still an option, and hiding it would misreport the poll.
@@ -58,7 +61,7 @@ function pollRows() {
     if (raw === '') continue;
     var at = raw.lastIndexOf('|');            // lastIndexOf: a label may contain a pipe
     var label = at === -1 ? raw : raw.slice(0, at).trim();
-    var count = at === -1 ? 0 : parseFloat(raw.slice(at + 1).replace(/[^0-9.\\-]/g, ''));
+    var count = at === -1 ? 0 : parseFloat(plainFigure(raw.slice(at + 1)).replace(/[^0-9.\\-]/g, ''));
     out.push({ label: label, count: isNaN(count) ? 0 : Math.max(0, count) });
   }
   return out;
@@ -94,6 +97,8 @@ ${pollWireJs('f1')}
 // data-value, which is what the growth builder below tweens to — so both the widths and the
 // NUMBER of bars are the operator's content, not anything written down here.
 function pollRebuild() {
+  var closed = document.querySelector('.poll-closed');
+  if (closed) closed.classList.toggle('poll-no-word', closed.textContent.trim() === '');
   var host = document.getElementById('poll-rows');
   if (!host) return;
   var rows = pollRows();
@@ -128,8 +133,8 @@ function pollPaintState() {
   if (pollWinnerCalled) pollMarkWinner();
 }
 
-// pollResetBoard(): back to "voting is open" — no figures, no bars, no winner. play() calls
-// this, so a replay never starts on the previous poll's result.
+// pollResetBoard(): back to "voting is open" — no figures, no bars, no winner,
+// no closed badge. play() calls this, so a replay never starts on the previous poll's result.
 function pollResetBoard() {
   pollRevealed = false;
   pollWinnerCalled = false;
@@ -137,6 +142,8 @@ function pollResetBoard() {
   for (var i = 0; i < fills.length; i++) fills[i].style.width = '';
   var values = document.querySelectorAll('.poll-row-value');
   for (var j = 0; j < values.length; j++) values[j].style.opacity = '';
+  var closed = document.querySelector('.poll-closed');
+  if (closed) closed.style.opacity = '';
   pollClearWinner();
 }
 

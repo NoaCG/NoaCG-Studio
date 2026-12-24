@@ -3,7 +3,7 @@
 // A GRAPHIC SAVED ON AN OLDER MATCH CLOCK RUNS THE CURRENT ONE (#4112), as a debate board does
 // (debate-engine-upgrade.test.mjs). The fixtures in scripts/fixtures/match-clock/ are released clocks
 // as `matchClockJs('scoreboard')` emitted them: first (c000e8ff8), first-on-the-wire (bc7cc1182), before-4112 and
-// before-4112-target (4cee560f6).
+// before-4112-target (4cee560f6), before-4164 (e456025dc).
 //
 //   node --test scripts/match-clock-upgrade.test.mjs
 import test from 'node:test';
@@ -33,7 +33,7 @@ test('the current clocks are the ones recorded, and no older one is', () => {
 });
 
 test('a graphic saved on an older clock gets the current one through prepareOutRuntime, and nothing else changes', () => {
-  for (const name of ['first', 'first-on-the-wire', 'before-4112']) {
+  for (const name of ['first', 'first-on-the-wire', 'before-4112', 'before-4164']) {
     assert.equal(prepareOutRuntime(graphic(fixture(name))), graphic(current), name);
   }
   assert.equal(prepareOutRuntime(graphic(current)), graphic(current), 'a second pass changes nothing');

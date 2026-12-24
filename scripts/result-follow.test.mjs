@@ -30,8 +30,8 @@ const open = (over = {}) => ({ id: 'r1', kind: 'poll', questionId: 'q1', revisio
 const tally = (a, b) => ({ roundId: 'r1', counts: [a, b], total: a + b });
 
 /** A follow over a scripted provider and a hand-cranked clock. */
-function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airs = true, landed = true, record = show() } = {}) {
-  const state = { rounds, counts, onAir, airs, landed, record, sent: [], marks: [], order: [], timers: [], reads: 0, inFlight: 0, maxInFlight: 0 };
+function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airKnown = true, airs = true, landed = true, record = show() } = {}) {
+  const state = { rounds, counts, onAir, airKnown, airs, landed, record, sent: [], marks: [], order: [], timers: [], reads: 0, inFlight: 0, maxInFlight: 0 };
   const follow = createResultFollow({
     rounds: async () => {
       state.reads += 1;
@@ -48,6 +48,7 @@ function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, airs = tru
     },
     show: () => state.record,
     onAir: (cueId) => ([state.onAir].flat().includes(cueId) ? 'House Vote' : null),
+    airKnown: () => state.airKnown,
     airs: () => state.airs,
     air: async (cueId, values, mark) => {
       state.sent.push({ cueId, values });
@@ -190,6 +191,21 @@ test('on air each changed reading goes out once; a send that did not land goes a
   await tick();
   assert.equal(state.sent.length, 5);
   follow.dispose();
+});
+
+test('a page still learning what is on air does not take its reading as sent: the counts go out once it knows (#4096)', async () => {
+  const { state, settle, tick } = rig({ counts: tally(3, 2), airKnown: false });
+  await settle();
+  // The sixth vote arrives before this reloaded page knows its cue is on air.
+  state.counts = tally(3, 3);
+  await tick();
+  assert.deepEqual(state.sent, []);
+  state.airKnown = true;
+  state.onAir = 'c1';
+  await tick();
+  assert.deepEqual(state.sent.map((s) => s.values.f2), ['6 votes \u00b7 voting open']);
+  await tick();
+  assert.equal(state.sent.length, 1, 'and once');
 });
 
 test('a vote on a lower third and a full screen follows on both, each on air by its own send (#4093)', async () => {

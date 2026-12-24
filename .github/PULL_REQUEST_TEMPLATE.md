@@ -10,3 +10,9 @@ Closes #
 
 - [ ] `npm run build` passes
 - [ ] A test covers the change, or it cannot be tested and I say why above
+
+## Contributor agreement
+
+<!-- Not needed if you only change `cli/`, `companion-module/` or the shared setups in `docs/playout/setups/`. Your line in `docs/CONTRIBUTORS.md` does not count. -->
+
+- [ ] I have read and accept the [NoaCG contributor agreement, version 1](https://github.com/NoaCG/NoaCG-Studio/blob/main/docs/CONTRIBUTOR_AGREEMENT_V1.md). Tick this yourself, not your coding agent.

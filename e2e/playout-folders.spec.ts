@@ -4,6 +4,7 @@
 // covers: src/components/home/OscCueEditor.tsx, src/control/oscSend.ts, src/model/controlCue.ts
 // covers: src/components/home/HttpCueEditor.tsx, src/control/httpSend.ts, src/control/controlSend.ts
 // covers: src/components/home/MidiCueEditor.tsx, src/control/midiSend.ts
+// covers: src/components/home/CompanionCueEditor.tsx, src/components/home/useCompanionLook.ts, src/control/companionSend.ts
 // covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
@@ -1905,6 +1906,7 @@ test('Loop the folder is offered only by a Bridge that can loop a sequence, and 
 
   fake.features = ['state', 'playback', 'sequence', 'sequence-loop'];
   fake.version = '0.6.0';
+  await settleDurableWrites(page);
   await page.reload();
   await folder(page, 'Folder 1').getByTestId('select-folder').click();
   await expect(page.getByTestId('folder-end-loop')).toBeEnabled({ timeout: 10_000 });
@@ -3148,6 +3150,66 @@ test('a MIDI cue is made from + Add, sends the exact message on Take, and a miss
   await expect(editor.getByTestId('midi-cue')).toHaveValue('12.5');
   await page.waitForTimeout(300);
   expect(fake.midi).toHaveLength(3);
+});
+
+test('a Companion cue is made by picking a button, presses it once on Take, and warns when it is renamed', async ({ page }) => {
+  // docs/work-specs/companion-cues/spec.md AC-2 and AC-4: picking never presses, the row warns before
+  // the show, and a warning does not take the Take away - the Bridge's look decides.
+  await seedSettings(page);
+  const fake = await fakeBridge(page, {
+    features: ['state', 'playback', 'sequence', 'osc', 'companion'],
+    companionPages: [{ page: 1, name: 'PAGE', buttons: [] }, { page: 2, name: 'Mixer', buttons: [{ row: 0, column: 0, text: 'Logo on' }, { row: 0, column: 3, text: 'Logo off' }] }],
+  });
+  await production(page);
+  await page.waitForTimeout(300);
+
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-companion').click();
+  const editor = page.getByTestId('companion-cue-editor');
+  await expect(editor.getByTestId('companion-page')).toHaveText('1 · PAGE');
+  await expect(editor.getByTestId('companion-take-blocked')).toContainText('Pick one');
+  expect(fake.companionLooks, 'a rundown with no button picked asks Companion about none').toBe(0);
+  await editor.getByTestId('companion-next').click();
+  await expect(editor.getByTestId('companion-page')).toHaveText('2 · Mixer');
+  await expect(editor.getByTestId('companion-next')).toBeDisabled();
+  await editor.getByTestId('companion-button-0-3').click();
+  await expect(editor.getByTestId('companion-button-0-3')).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor.getByTestId('companion-take-blocked')).toHaveCount(0);
+  // A cue nobody named takes the button's name.
+  const row = cue(page, 'Logo off');
+  await expect(row).toContainText('2/0/3');
+  expect(fake.companion, 'picking presses nothing').toHaveLength(0);
+
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => fake.companion.length).toBe(1);
+  expect(fake.companion[0]).toEqual({ sendId: expect.any(String), address: '127.0.0.1:8000', page: 2, row: 0, column: 3, pageName: 'Mixer', name: 'Logo off' });
+  await expect(row.getByTestId('cue-osc-sent')).toHaveAttribute('title', /Companion pressed Logo off\. It does not say whether the device obeyed/);
+
+  // Somebody changes the button in Companion: the row says so before the next Take, which presses nothing.
+  fake.companionPages[1].buttons[1].text = 'Camera 1';
+  await expect(row.getByTestId('cue-companion-warning')).toHaveText('RENAMED');
+  await page.getByTestId('verb-take').click();
+  await expect(row.getByTestId('cue-osc-refused')).toHaveAttribute('title', /now “Camera 1”, not “Logo off”/);
+  expect(fake.companion).toHaveLength(1);
+  await editor.getByTestId('companion-use-now').click();
+  await expect(row.getByTestId('cue-companion-warning')).toHaveCount(0);
+
+  // Reloading and selecting press nothing, and the cue keeps its button.
+  await settleDurableWrites(page);
+  await page.reload();
+  await selectCue(page, 'Logo off');
+  await expect(editor.getByTestId('companion-page')).toHaveText('2 · Mixer');
+  await expect(editor.getByTestId('companion-button-0-3')).toHaveAttribute('aria-pressed', 'true');
+  expect(fake.companion).toHaveLength(1);
+
+  // An address moves every cue that has it, so a pause in the middle of typing saves nothing.
+  const address = editor.getByTestId('companion-address');
+  await address.fill('10.0.0.5');
+  await page.waitForTimeout(900);
+  await address.fill('10.0.0.50');
+  await address.press('Enter');
+  await expect.poll(() => fake.companionPagesFrom.at(-1)).toBe('10.0.0.50');
+  expect(fake.companionPagesFrom).not.toContain('10.0.0.5');
 });
 
 test('a winner graphic and a lighting cue go together on one folder Take, with no playout server', async ({ page }) => {

@@ -24,8 +24,9 @@ on air.
   carries `graphics:create` - it can put a graphic in the library - and, when its consent listed
   it, `productions:create`, which lets a set delivery make a new production of its graphics, and
   `productions:edit`, which lets it add them to an existing production as new cues, Off (§11), and
-  `graphics:update`, which lets it save a new version of a graphic in the library (§12).
-  Nothing else: not read the library, not change a cue already there, not publish a production,
+  `graphics:update`, which lets it save a new version of a graphic in the library (§12), and
+  `profile:read` and `productions:read` (§14), which only read.
+  Nothing else: not list the library's graphics, not change a cue already there, not publish a production,
   not use AI, not delete.
   `playout:operate` is named now and is NEVER granted to an agent key (`NEVER_ON_AGENT_KEYS`).
 - **`permits(principal, key)`** asks two questions, both required: the credential carries the
@@ -450,9 +451,9 @@ personal production of the key's account, unpublished: no slug, nothing on air.
 **From a spreadsheet** (#764): with one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`; the CLI's
 `save` and `pack`, not the MCP tools) makes a cue per row. The deployment's bridge reads the file with
 the studio's own import (`sheetCues`, `src/control/sheetCues.ts`): the first row names the graphic's
-fields by label, a quiz board takes Question, Answer A, Answer B and Correct, and the first wrong row
-refuses the file before anything is sent. A field with no column keeps the graphic's default. A filled
-`Duration` cell is the cue's `duration` (below).
+fields by label, a quiz board takes Question, Answer A, Answer B and Correct (and any other field of the
+board by its label), and the first wrong row refuses the file before anything is sent. A field with no
+column keeps the graphic's default. A filled `Duration` cell is the cue's `duration` (below).
 `noacg pack ./guest --name Guests --rundown guests.csv --out guests.noacgpack.json` shows the cues without
 sending them.
 
@@ -694,3 +695,30 @@ does not make room, so no message says it does.
 
 **Rollback.** Revert the code: both routes answer 404, and the CLI saves what fits one request.
 Records with references stay readable, since the studio has always read them.
+
+## 14. Reading productions: `GET /api/me/productions`
+
+`noacg productions` (#4196) lets an agent see what the production page shows, instead of reading it off
+the screen. It writes nothing (`api/_lib/me/productions.ts`).
+
+- **Permission.** `productions:read`, its own line on the consent card. A key from before it is told to
+  run `noacg login` again. It is not `graphics:read`, which chat connectors already hold: a grant made
+  earlier does not start to answer what is on air.
+- **Whose.** The account's own productions and those of the teams it is in now, the same rows the page's
+  own policies answer (0063). Anything else is "not found".
+- **The list** (no `id`): name, id, team, whether it is published, when an output was last open, and the
+  names of the graphics on air. Newest first, 50 at most.
+- **One production** (`?id=` with an id, or a name two productions do not share): its graphics with
+  their fields, its rundown in order (cue id, label, graphic, texts, note, folder, the seconds after
+  which it goes out), and what is on air. A field filled from production data is named, because its text
+  in the cue is not the text that airs, and a cue with typed data says so instead of its plain texts. A
+  text over 2,000 characters and a file are named, not sent.
+- **On air** is what the server keeps for a published production: the last command each graphic got, the
+  cue it was taken from, and the texts the output last reported, with the time. The merge of the row and
+  its command head is the page's own (`control_live_cue_view`, `control_live_merged`, 0071). It covers
+  graphics. Two things only the open production page knows, and every answer says so: a production that
+  is not published, and clips and other server items played through NoaCG Bridge.
+- **Never in the answer.** The control link, output URL and data key: whoever holds the control link
+  can operate the show, so a read that answered it would be a way to play. The audience's join link
+  appears only as the text of a Join card, which exists to show it on screen. A device
+  cue's message, which can hold a password: only that the cue exists. Template code and files.

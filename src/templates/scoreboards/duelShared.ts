@@ -10,6 +10,7 @@
 // every time they change, so a correction typed into a score box moves the mark with it.
 
 import type { SpxField } from '../../model/types';
+import { PLAIN_FIGURE_JS } from '../shared/plainFigure';
 
 export const DUEL_NAMES = ['ALEX', 'SAM'] as const;
 
@@ -41,6 +42,8 @@ export function duelFields(names: readonly string[] = DUEL_NAMES): SpxField[] {
 export function duelRuntimeJs(): string {
   return `// ── Duel runtime: who leads, the point that was just scored, and the final call. ──
 
+${PLAIN_FIGURE_JS}
+
 var duelSeen = {};               // the last figure each score showed - what scorePoint() compares against
 
 // rebuildScoreboard(): called by update() after every data write, and at load. Compares the two
@@ -51,8 +54,8 @@ function rebuildScoreboard() {
   var a = document.getElementById('f1');
   var b = document.getElementById('f3');
   if (!root || !a || !b) return;
-  var scoreA = parseFloat(a.textContent) || 0;
-  var scoreB = parseFloat(b.textContent) || 0;
+  var scoreA = parseFloat(plainFigure(a.textContent)) || 0;
+  var scoreB = parseFloat(plainFigure(b.textContent)) || 0;
   root.classList.toggle('scoreboard-lead-a', scoreA > scoreB);
   root.classList.toggle('scoreboard-lead-b', scoreB > scoreA);
   duelSeen.f1 = a.textContent;   // update() has already popped a figure it changed

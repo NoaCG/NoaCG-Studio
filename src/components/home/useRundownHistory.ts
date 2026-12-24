@@ -11,7 +11,7 @@ import { RundownHistory, carriedCueText, cueFieldsKey, cueKeyFields, cueTakenWho
 
 type WriteResult = { shows: Show[]; error: string | null; refused?: string | null };
 /** `ready`: the snapshot was taken in queue order, after every write queued before the group (#2394). */
-type Group = { key: string; before: RundownSlice; after: RundownSlice; valid: boolean; ready: boolean };
+type Group = { key: string; before: RundownSlice; after: RundownSlice; valid: boolean; ready: boolean; at: number };
 type Typing = {
   cueId: string;
   text: string | null;
@@ -23,7 +23,7 @@ type Typing = {
    *  save queued before it still holds the cue's old text for those parts. */
   carried: { from: CueFields; to: CueFields; oneText: boolean }[];
 };
-type PendingTeamEdit = { before: RundownSlice; after: RundownSlice; label: string; receipt: TeamRundownReceipt; group?: Group; closed: boolean; confirming: boolean };
+type PendingTeamEdit = { before: RundownSlice; after: RundownSlice; label: string; at: number; receipt: TeamRundownReceipt; group?: Group; closed: boolean; confirming: boolean };
 
 type ObserveCue = (cue: CueRecord) => void;
 /** `carry` brings a queued save's text onto what teammates changed beside it since (#4125); null when
@@ -85,6 +85,8 @@ export function useRundownHistory(
   const history = useRef(new RundownHistory());
   const group = useRef<Group | null>(null);
   const pendingTeam = useRef<PendingTeamEdit | null>(null);
+  /** When this page's newest rundown edit was made. */
+  const editedAt = useRef(0);
   const epoch = useRef({ value: 0 });
   /** Where each typed save stands among the operations queued so far, in order (#2589). */
   const [saveOrder] = useState(draftSaveOrder);
@@ -176,7 +178,7 @@ export function useRundownHistory(
             if (error) { invalidate(error); return false; }
             pendingTeam.current = null;
             if (pending.group && !pending.closed && pending.group.valid) pending.group.after = pending.after;
-            else record(pending.before, pending.after, pending.label);
+            else record(pending.before, pending.after, pending.label, pending.at);
             callbacks.current.note(null); return true;
           }, false);
         }
@@ -222,12 +224,12 @@ export function useRundownHistory(
     held.tail = result.finally(() => { held.count--; if (canFinish()) { if (!quiet) changed(); reconcile(); } });
     return result;
   }
-  function record(before: RundownSlice, after: RundownSlice, label: string) {
-    const result = history.current.record(before, after, label);
+  function record(before: RundownSlice, after: RundownSlice, label: string, at?: number) {
+    const result = history.current.record(before, after, label, at);
     if (result === 'too-large') callbacks.current.note('This edit is too large to undo. Undo history was cleared.');
     changed();
   }
-  const perform = async (write: (options?: CueDraftWriteOptions) => WriteResult, label: string, held?: Group, failed = label, save?: DraftSave): Promise<boolean> => {
+  const perform = async (write: (options?: CueDraftWriteOptions) => WriteResult, label: string, held?: Group, failed = label, save?: DraftSave, at = Date.now()): Promise<boolean> => {
     const draft = save?.typing ?? null;
     const current = fresh(); if (!current) return false;
     const before = rundownSlice(current);
@@ -331,7 +333,7 @@ export function useRundownHistory(
         return !!team && locallyAccepted && typedLanded;
       }
       if (team && intended && accepted && acceptedSlice && sameRundown(acceptedSlice, intended) && !sameRundown(before, intended)) {
-        pendingTeam.current = { before: pending?.before ?? held?.before ?? before, after: intended, label, receipt: team, group: held, closed: !held, confirming: false };
+        pendingTeam.current = { before: pending?.before ?? held?.before ?? before, after: intended, label, at: held?.at ?? at, receipt: team, group: held, closed: !held, confirming: false };
       }
       callbacks.current.note(result.refused ?? `${failed}: ${error}`); return false;
     }
@@ -343,7 +345,7 @@ export function useRundownHistory(
     pendingTeam.current = null; keptAt.current = null;
     if (!keptNote) callbacks.current.note(null);
     if (held) { if (held.valid) { if (pending) held.before = pending.before; held.after = intended; } }
-    else record(pending?.before ?? before, intended, label);
+    else record(pending?.before ?? before, intended, label, at);
     return true;
   };
   const closeGroup = (): Promise<boolean> => {
@@ -355,17 +357,18 @@ export function useRundownHistory(
       const current = fresh();
       const now = current ? rundownSlice(current) : null;
       if (!now || !sameRundown(now, held.after)) { changedElsewhere(now); return false; }
-      record(held.before, held.after, 'Edit cue'); return true;
+      record(held.before, held.after, 'Edit cue', held.at); return true;
     }, false);
   };
   const beginGroup = (key: string, freshCue: CueRecord | null) => {
     // An idle save can clear the draft while the undo group stays open.
     if (freshCue) typing.current = { cueId: freshCue.id, text: cueFieldsKey(freshCue), cue: freshCue, carried: [] };
-    if (group.current?.key === key) return;
+    editedAt.current = Date.now();
+    if (group.current?.key === key) { group.current.at = editedAt.current; return; }
     void closeGroup();
     const current = fresh(); if (!current) return;
     const slice = rundownSlice(current);
-    const opened: Group = { key, before: slice, after: slice, valid: true, ready: false };
+    const opened: Group = { key, before: slice, after: slice, valid: true, ready: false, at: editedAt.current };
     group.current = opened;
     // The snapshot is taken in queue order: a write still queued (the save a selection change
     // started) lands first, so it is never read as a change made elsewhere that drops this typing (#2394).
@@ -487,7 +490,8 @@ export function useRundownHistory(
   };
   const write = (mutation: () => WriteResult, label: string, failed = label): Promise<boolean> => {
     void closeGroup();
-    return enqueue(() => perform(mutation, label, undefined, failed), false);
+    const at = editedAt.current = Date.now();
+    return enqueue(() => perform(mutation, label, undefined, failed, undefined, at), false);
   };
   const restore = (direction: 'undo' | 'redo'): Promise<boolean> => {
     void closeGroup();
@@ -531,18 +535,28 @@ export function useRundownHistory(
   /** Undo or Redo pressed. A press while a write is still landing waits for it and is then judged on
    *  the history as it stands: a write's queue ends a moment after its durable save settles, and the
    *  last render's flags lag that end, so judging the press there dropped it in silence (#1649).
-   *  `before` runs first (the draft's save); false stops the step. Answers whether the key was taken. */
-  const press = (direction: 'undo' | 'redo', before: () => Promise<boolean>): boolean => {
+   *  `before` runs first (the draft's save); false stops the step. `instead` is asked once the steps
+   *  pressed before this one are done, and true means it took the press. Answers whether the key was taken. */
+  const press = (direction: 'undo' | 'redo', before: () => Promise<boolean>, instead?: () => boolean): boolean => {
     if (queue.current.count === 0 && !can(direction)) return false;
     const held = queue.current, session = lifetime.current.generation;
     void (async () => {
       if (!(await before())) return;
-      await held.tail;
-      if (held === queue.current && session === lifetime.current.generation && can(direction)) await restore(direction);
+      let tail: Promise<unknown>;
+      do await (tail = held.tail); while (instead && tail !== held.tail);
+      if (held !== queue.current || session !== lifetime.current.generation) return;
+      if (instead?.()) return;
+      if (can(direction)) await restore(direction);
     })();
     return true;
   };
+  /** Whether Undo has an edit made after `at`, one still being typed or saved included. */
+  const newerThan = (at: number): boolean =>
+    group.current || queue.current.count > 0 || pendingTeam.current
+      ? editedAt.current > at
+      : can('undo') && history.current.peek('undo')!.at > at;
   return {
+    newerThan,
     write, writeDraft, recoverDraft, retainDraft, beginGroup, closeGroup, restore, press,
     hasUnstoredDraft: (cueId: string, text: CueFields) => cueTextKey(fresh() ?? {}, cueId) !== cueFieldsKey(text),
     settle: async () => { await queue.current.tail; },
