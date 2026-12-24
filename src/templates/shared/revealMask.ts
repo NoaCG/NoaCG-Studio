@@ -10,8 +10,9 @@
 // equal negative margin cannot promise (the margins of two stacked masks collapse).
 //
 // THE TWO NUMBERS BELONG TOGETHER. A line parked behind its mask must clear the room as well, its
-// own ring and tails included, or a sliver shows while it waits - for minutes, on a line that an
-// operator reveals with Next. So `MASK_PARK` is one line plus the room plus the overhang.
+// ring included, or it shows while it waits - for minutes, on a line that an operator reveals with
+// Next. So `MASK_PARK` is one line plus the room plus most of the overhang. The tallest faces at the
+// tightest leading (lt61) still leave the tip of a ring in view, as they did before.
 
 /** How far past the line box a mask lets letters paint. Percentages are of the mask's height, so
  *  the room follows the type size; the cap keeps a tall mask (a wrapped block) from opening wide. */
@@ -40,7 +41,8 @@ export const REVEAL_MASK_CSS = `  overflow: hidden;                /* an older p
 const selfTrim = (roomEm: number) => `  overflow: hidden;                /* an older playout browser keeps this and drops the next two lines */
   overflow: clip;                  /* what is too long is cut... */
   overflow-clip-margin: ${roomEm}em;     /* ...but not the ring of Å or the tail of g */
-  min-width: 0;                    /* in a row, shrink before pushing the neighbours */`;
+  min-width: 0;                    /* in a row or a column, shrink before pushing the neighbours */
+  min-height: 0;`;
 export const ONE_LINE_TRIM_CSS = selfTrim(0.2);
 /** The same for an INLINE-BLOCK line, which is what a reveal mask makes of its span. A hidden box
  *  sits on its line by the bottom edge and a clipped one by its words, which moved ls20 and ls23 by

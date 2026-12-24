@@ -18,10 +18,12 @@ const WORD = 'ÅÖ gjpqy';
 /** Share of the type size that may go: below this it is rounding, not a visible cut. */
 const SLACK = 0.03;
 
-/** Designs allowed to cut, with the reason. Checked in both directions below. */
-const MAY_CUT: Record<string, string> = {
-  card83: 'Stacked Words - three poster rows locked together: a whole ring lands on the row above',
-};
+/** Lines allowed to cut, by design. Checked in both directions below.
+ *  Stacked Words: three poster rows locked together, where a whole ring lands on the row above. */
+const MAY_CUT = ['card83 f0', 'card83 f1', 'card83 f2'];
+
+/** Nothing to measure: a bare QR code, and the frame an imported SVG fills with its own artwork. */
+const NO_TEXT = ['jc02', 'svg01'];
 
 /** The boxes credits roll through: they cut a line at both ends of the ride on purpose. */
 const ROLL_WINDOW = '.credits, .credits-box';
@@ -32,11 +34,10 @@ test(`no design cuts the ring of Å or the tail of g${SCOPE_NOTE}`, async ({ pag
   const result = await page.evaluate(async ({ only, word, slack, roll }: { only: string[] | null; word: string; slack: number; roll: string }) => {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
-    const { clipBoxFor } = await __noacgImport('/src/validation/runtimeBench.ts');
+    const { clipBoxFor } = await __noacgImport('/src/validation/clipBox.ts');
     const queue = Object.values(CATALOG).flat().filter((v) => v && (!only || only.includes(v.id)));
-    const measured: string[] = [];
+    const measured: Record<string, number> = {};
     const cuts: { id: string; line: string; by: string; top: number; bottom: number }[] = [];
-    let lines = 0;
 
     const worker = async () => {
       const frame = document.createElement('iframe');
@@ -57,6 +58,7 @@ test(`no design cuts the ring of Å or the tail of g${SCOPE_NOTE}`, async ({ pag
         await doc.fonts.ready;
         write();                         // a ticking runtime may have written its own text meanwhile
         const pen = doc.createElement('canvas').getContext('2d')!;
+        let lines = 0;
         for (const el of texts) {
           const cs = win.getComputedStyle(el);
           if (!el.getClientRects().length || cs.writingMode !== 'horizontal-tb') continue;
@@ -93,26 +95,59 @@ test(`no design cuts the ring of Å or the tail of g${SCOPE_NOTE}`, async ({ pag
           lines += 1;
           if (cut.top > slack || cut.bottom > slack) cuts.push({ id: variant.id, line: el.id || String(el.className), by, ...cut });
         }
-        measured.push(variant.id);
+        measured[variant.id] = lines;
       }
       frame.remove();
     };
     await Promise.all([worker(), worker(), worker()]);
-    return { measured, cuts, lines };
+    return { measured, cuts };
   }, { only: ONLY_DESIGNS, word: WORD, slack: SLACK, roll: ROLL_WINDOW });
 
-  // Never vacuous: a selector that stopped matching would otherwise pass with nothing measured.
-  if (!ONLY_DESIGNS) {
-    expect(result.measured.length).toBeGreaterThan(500);
-    expect(result.lines).toBeGreaterThan(1000);
-  }
+  // Never vacuous: a design whose lines stopped matching would otherwise pass unmeasured.
+  if (!ONLY_DESIGNS) expect(Object.keys(result.measured).length).toBeGreaterThan(500);
+  expect(Object.keys(result.measured).filter((id) => !result.measured[id] && !NO_TEXT.includes(id)), 'no line measured').toEqual([]);
+  const cut = new Set(result.cuts.map((c) => `${c.id} ${c.line}`));
   expect(
-    result.cuts.filter((c) => !(c.id in MAY_CUT)),
+    result.cuts.filter((c) => !MAY_CUT.includes(`${c.id} ${c.line}`)),
     'These lines lose part of a letter (shares of the type size). Give the box that cuts them the '
       + 'room in src/templates/shared/revealMask.ts instead of a plain `overflow: hidden`.',
   ).toEqual([]);
   expect(
-    Object.keys(MAY_CUT).filter((id) => result.measured.includes(id) && !result.cuts.some((c) => c.id === id)),
+    MAY_CUT.filter((line) => line.split(' ')[0] in result.measured && !cut.has(line)),
     'Listed in MAY_CUT but whole now: delete the entry.',
   ).toEqual([]);
+});
+
+// The other half of the same rule: a box that lets letters out must still give way. A clipped box
+// keeps its whole content height in a column where a hidden one shrinks, which pushed every name
+// off a wall of long answers.
+test(`long answers leave the names on the wall${SCOPE_NOTE}`, async ({ page }) => {
+  test.skip(!!ONLY_DESIGNS && !ONLY_DESIGNS.includes('ow01'), 'the answer wall is not in scope');
+  await toApp(page);
+  const names = await page.evaluate(async () => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const template = Object.values(CATALOG).flat().find((v) => v?.id === 'ow01')!.create({});
+    const answer = 'We should keep the old market hall open in the evenings so that young people and '
+      + 'small companies have a place to meet and work, Gjøvik needs one | Åke Gjörgy';
+    const cards = template.fields.find((f) => f.value.includes(' | '))!;
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;border:0;';
+    document.body.appendChild(frame);
+    const loaded = new Promise((resolve) => { frame.onload = resolve; });
+    frame.srcdoc = composeDocument(template);
+    await loaded;
+    const win = frame.contentWindow as Window & { update?: (data: string) => void };
+    const doc = frame.contentDocument!;
+    win.update?.(JSON.stringify({ [cards.field]: Array(8).fill(answer).join('\n') }));
+    await doc.fonts.ready;
+    return Array.from(doc.querySelectorAll('.audience-card')).map((card) => {
+      const box = card.getBoundingClientRect();
+      const name = card.querySelector('.audience-card-name')!.getBoundingClientRect();
+      const text = card.querySelector('.audience-card-text')!.getBoundingClientRect();
+      return { inside: name.bottom <= box.bottom && name.top >= text.bottom, height: Math.round(name.height) };
+    });
+  });
+  expect(names).toHaveLength(8);
+  expect(names.filter((n) => !n.inside || n.height < 15)).toEqual([]);
 });
