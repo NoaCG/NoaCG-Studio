@@ -1,7 +1,8 @@
 # Add a playout system to NoaCG
 
-This guide is for a developer who wants NoaCG to drive one more playout system: a video mixer, a
-graphics server or a show controller. It takes about ten minutes to read. The full Bridge reference
+This guide is for a developer who wants NoaCG to drive one more playout system, such as a graphics
+server or a show controller. Video mixers go through Bitfocus Companion instead: see
+[section 7](#7-what-is-wanted). It takes about ten minutes to read. The full Bridge reference
 is `docs/BRIDGE.md`; this page is the short path through it.
 
 ## 1. How NoaCG reaches a playout system
@@ -168,17 +169,25 @@ A first pull request for a new system is done when:
 A Bridge release is a maintainer's step: it moves `bridgeVersion` in `cli/package.json` and
 turns the Unreleased notes into a version (`cli/BRIDGE_RELEASE.md`).
 
-## 7. Wanted
+## 7. What is wanted
 
-Each of these has an issue with what exists, the interface, how to test without the device and
-what done looks like.
+**Mixers go through Bitfocus Companion.** Companion already has modules for most mixers, and their
+authors keep up with new firmware. So NoaCG presses Companion buttons instead of talking to each
+mixer itself: today with an HTTP cue, and later with a cue of its own
+([#4218](https://github.com/NoaCG/NoaCG-Studio/issues/4218)). CasparCG, OBS and vMix stay direct,
+because they put NoaCG's graphics on air and the operator must see their real state. Please ask on
+an issue before you build a direct adapter for another mixer.
 
+- **Test your mixer through Companion.** No code needed.
+  [#4220](https://github.com/NoaCG/NoaCG-Studio/issues/4220)
+- **Share the setup for your equipment**, so that others can start from it:
+  [SHARE_A_SETUP.md](SHARE_A_SETUP.md).
 - **vMix: finish what can be tested without vMix** (trim, fades, clip endings, level).
   [#3150](https://github.com/NoaCG/NoaCG-Studio/issues/3150)
-- **Blackmagic ATEM**: put the NoaCG output on air through an ATEM.
-  [#3152](https://github.com/NoaCG/NoaCG-Studio/issues/3152)
-- **TriCaster, Ross and Vizrt**: an adapter for any of them.
-  [#3153](https://github.com/NoaCG/NoaCG-Studio/issues/3153)
+
+On hold for the reason above: a direct adapter for Blackmagic ATEM
+([#3152](https://github.com/NoaCG/NoaCG-Studio/issues/3152)) and for TriCaster, Ross and Vizrt
+([#3153](https://github.com/NoaCG/NoaCG-Studio/issues/3153)).
 
 Questions go on the issue. Open a draft pull request early; a maintainer will say what a real
 device check needs.

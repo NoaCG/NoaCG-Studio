@@ -12,6 +12,7 @@
 // signed-out lines are pinned in signed-in-ux.spec.ts and anonymous.spec.ts, and offline
 // auth.spec.ts can only pin that it says neither.
 // covers: api/_lib/me/{agentKeys,graphics,graphicShape,communityPacks}.ts, supabase/migrations/0087_community_pack_submit_for.sql
+// covers: api/_lib/me/productions.ts, cli/src/commands/productions.ts
 // covers: api/_lib/{principal,agentAccessStore}.ts, api/me/?...path?.ts, scripts/meDevPlugin.mjs
 // covers: api/_lib/me/{deliveries,deliveryReceipt,packages}.ts, supabase/migrations/0092_agent_deliveries.sql
 // covers: api/_lib/me/{deliveryPlan,designStamp,media,mediaStore}.ts, cli/src/media.ts, src/model/{deliveryPlan,deliveredData}.ts
@@ -742,7 +743,7 @@ test.describe('agent access (configured)', () => {
       expect(noUpdate.code).toBe(1);
       expect(JSON.parse(noUpdate.stdout)).toMatchObject({ ok: false, reason: 'refused' });
       expect(noUpdate.stdout).toMatch(/may not save new versions of graphics\. Run `noacg login` again/);
-      const updateKey = await mintKey(page, origin, name, 'productions:create,productions:edit,graphics:update');
+      const updateKey = await mintKey(page, origin, name, 'productions:create,productions:edit,graphics:update,productions:read');
       const replaced = await noacg(['save', addPkg, '--replace', addedId, '--no-bench', '--json'], { ...env, NOACG_AGENT_KEY: updateKey });
       expect(replaced.code, replaced.stderr).toBe(0);
       const replaceOutcome = JSON.parse(replaced.stdout) as { ok: boolean; id: string; name: string; replaced: { productions: Array<{ id: string }> } };
@@ -769,6 +770,20 @@ test.describe('agent access (configured)', () => {
       expect(rest(replacedShow as never), 'nothing else of the record moved').toEqual(rest(body as never));
       expect(afterReplace.live, 'no live row: nothing published, taken or on air').toBe(0);
       expect(await libraryIds(page, addName), 'no second library copy').toEqual([addedId]);
+
+      // READ BACK (`noacg productions`): the key without the line is refused; with it, the rundown it
+      // answers is the record's, found by name, and an unpublished production claims nothing on air.
+      const noRead = await noacg(['productions', prodName], { ...env, NOACG_AGENT_KEY: editKey });
+      expect(noRead.code).toBe(1);
+      expect(noRead.stdout).toMatch(/may not read your productions\. Run `noacg login` again/);
+      const seen = await noacg(['productions', prodName, '--json'], { ...env, NOACG_AGENT_KEY: updateKey });
+      expect(seen.code, seen.stderr).toBe(0);
+      const seenProduction = (JSON.parse(seen.stdout) as { production: { id: string; onAir: unknown; rundown: Array<{ id: string; label: string }> } }).production;
+      expect(seenProduction).toMatchObject({ id: prod.production.id, published: false, onAir: null });
+      const stored = replacedShow.cues as unknown as Array<{ id: string; label: string }>;
+      expect(seenProduction.rundown.map((c) => [c.id, c.label])).toEqual(stored.map((c) => [c.id, c.label]));
+      const listing = await noacg(['productions'], { ...env, NOACG_AGENT_KEY: updateKey });
+      expect(listing.stdout).toContain(`${prodName} [${prod.production.id}]: not published`);
 
       // A LARGE FILE, SHARED DATA AND A REPEAT (§13), in a production of their own. The plan writes
       // nothing; the file goes to the account's storage in parts, whole; the shared value and its link
@@ -972,10 +987,10 @@ test.describe('agent access (configured)', () => {
       expect(allowed.code, allowed.stderr).toBe(0);
       const who = JSON.parse((await run(['whoami', '--json'])).stdout) as { valid: boolean; account: { email: string }; key: { scopes: string[] } };
       expect(who).toMatchObject({ valid: true, account: { email } });
-      // The published CLI asks for the production line; this checkout's CLI (before its release) also
-      // for adding to an existing production and for new versions, in the same consent.
-      expect(who.key.scopes.slice(0, 2)).toEqual(['graphics:create', 'productions:create']);
-      expect(who.key.scopes.slice(2).every((s) => s === 'productions:edit' || s === 'graphics:update')).toBe(true);
+      // One consent for everything the CLI can do: save graphics, make a production, add to one, save
+      // new versions, and read the account's profile.
+      // Reading productions is asked for from the release after 0.14.0 on.
+      expect(who.key.scopes.filter((s) => s !== 'productions:read')).toEqual(['graphics:create', 'productions:create', 'productions:edit', 'graphics:update', 'profile:read']);
 
       // A NOVEL, SANITIZED BRIEF: a harbour regatta's name strap, start countdown and results ticker.
       const tag = randomBytes(3).toString('hex');
@@ -1367,7 +1382,7 @@ test.describe('agent add to a split team production (configured)', () => {
     const production = randomUUID();
     let delivered: string | null = null;
     try {
-      const key = await mintKey(page, origin, name, 'productions:create,productions:edit');
+      const key = await mintKey(page, origin, name, 'productions:create,productions:edit,productions:read');
       const tag = randomBytes(3).toString('hex');
       const [strap, score] = await page.evaluate(async (list) => {
         const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
@@ -1416,6 +1431,15 @@ test.describe('agent add to a split team production (configured)', () => {
       const design = must(await admin.from('team_production_designs').select('body').eq('production_id', production).eq('name', entry.designRef as string).single()) as { body: { name?: string } };
       expect(design.body.name).toBe(score.name);
       expect(must(await admin.from('documents').select('id').eq('id', production)), 'no personal row').toEqual([]);
+
+      // The same key reads the team's production, with the fields of the designs stored apart.
+      const seen = await fetch(`${origin}/api/me/productions?id=${production}`, { headers: { authorization: `Bearer ${key}` } });
+      expect(seen.status, await seen.clone().text()).toBe(200);
+      const read = ((await seen.json()) as { production: { team: string; graphics: Array<{ name: string; fields: unknown[] }>; rundown: Array<{ id: string; graphic: string }> } }).production;
+      expect(read.team).toBe(`Split team ${tag}`);
+      expect(read.graphics.map((g) => g.name)).toEqual([strap.name, score.name]);
+      for (const g of read.graphics) expect(g.fields.length, `${g.name} has its fields`).toBeGreaterThan(0);
+      expect(read.rundown.map((c) => c.graphic)).toEqual([strap.name, score.name]);
     } finally {
       await setSwitch('team_designs', false).catch(() => undefined);
       await admin.from('teams').delete().eq('id', team);
