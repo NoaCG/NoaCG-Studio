@@ -277,6 +277,18 @@ const WALKS: Record<WizardMode, WalkSpec> = {
   request: REQUEST,
 };
 
+/** What the header calls each walk. `request` is one form: it shows no rail, count or Next. */
+export const WALK_NAMES: Record<WizardMode, string> = {
+  template: 'Start from a template',
+  import: 'Start from a template',
+  design: 'Import graphics',
+  svg: 'Import graphics',
+  file: 'Import graphics',
+  ai: 'Create with AI',
+  video: 'Video with AI',
+  request: 'Request graphics',
+};
+
 /** The active walk. One function, so the rail and the URL never disagree about a step. */
 export function walkOf(mode: WizardMode, kitWalk: boolean): WalkSpec {
   return mode === 'template' && kitWalk ? KIT : WALKS[mode];

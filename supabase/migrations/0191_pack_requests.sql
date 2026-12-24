@@ -54,6 +54,13 @@ alter table public.pack_requests enable row level security;
 revoke all on table public.pack_request_settings, public.pack_requests from public, anon, authenticated;
 grant all on table public.pack_request_settings, public.pack_requests to service_role;
 
+-- A NoaCG admin whose account is not suspended: these doors show who asked. Internal.
+create or replace function public.pack_request_admin()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select public.is_moderator() and not public.is_suspended();
+$$;
+revoke all on function public.pack_request_admin() from public, anon, authenticated;
+
 -- Why this account may not send now, or null when it may: closed, open (one is already open), week,
 -- full. Internal: the two functions below ask it, so the row and the send agree.
 create or replace function public.pack_request_refusal(p_user uuid, p_moderator boolean)
@@ -74,7 +81,8 @@ begin
   if (select count(*) from public.pack_requests r where r.user_id = p_user and r.sent_at > now() - interval '7 days') >= 2 then
     return 'week';
   end if;
-  select count(*) into v_waiting from public.pack_requests r where r.state = 'waiting';
+  select count(*) into v_waiting from public.pack_requests r
+   where r.state = 'waiting' and not exists (select 1 from public.moderators m where m.user_id = r.user_id);
   -- A request waiting is one the trial still has room to start.
   if v_waiting >= 10 or v_waiting + v_set.started >= v_set.start_limit then
     return 'full';
@@ -89,7 +97,7 @@ revoke all on function public.pack_request_refusal(uuid, boolean) from public, a
 create or replace function public.pack_request_state()
 returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
-    'refusal', public.pack_request_refusal((select auth.uid()), public.is_moderator()),
+    'refusal', public.pack_request_refusal((select auth.uid()), public.pack_request_admin()),
     'request', (
       select jsonb_build_object('id', r.id, 'state', r.state, 'reason', r.reason, 'pack', (
                select p.name from public.community_packs p where p.lineage = r.pack_lineage and p.state = 'live' limit 1))
@@ -127,7 +135,7 @@ begin
   end if;
   -- One send at a time, so two sent together cannot both take the last place.
   perform 1 from public.pack_request_settings for update;
-  case public.pack_request_refusal(v_uid, public.is_moderator())
+  case public.pack_request_refusal(v_uid, public.pack_request_admin())
     when 'closed' then raise exception 'Requests are closed right now.';
     when 'open' then raise exception 'You already have an open request.';
     when 'week' then raise exception 'You have sent two requests this week. Try again in a few days.';
@@ -171,7 +179,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     from public.pack_requests r join auth.users u on u.id = r.user_id
     where r.state in ('waiting', 'started') or r.answered_at > now() - interval '7 days'), '[]'::jsonb))
   from public.pack_request_settings s
-  where public.is_moderator();
+  where public.pack_request_admin();
 $$;
 revoke all on function public.pack_request_list() from public, anon;
 grant execute on function public.pack_request_list() to authenticated;
@@ -180,7 +188,7 @@ grant execute on function public.pack_request_list() to authenticated;
 create or replace function public.pack_request_open(p_open boolean)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
-  if not public.is_moderator() then
+  if not public.pack_request_admin() then
     raise exception 'Only a NoaCG admin can open or close requests.';
   end if;
   update public.pack_request_settings set is_open = coalesce(p_open, false) where singleton;
@@ -197,7 +205,7 @@ declare
   v_row public.pack_requests%rowtype;
   v_lineage uuid;
 begin
-  if not public.is_moderator() then
+  if not public.pack_request_admin() then
     raise exception 'Only a NoaCG admin can decide on a request.';
   end if;
   -- The settings row first, as in the send: the two lock in one order.
@@ -265,6 +273,7 @@ begin
   if has_function_privilege('anon', 'public.pack_request_send(text, text[], text, text)', 'execute')
      or has_function_privilege('anon', 'public.pack_request_list()', 'execute')
      or has_function_privilege('authenticated', 'public.pack_request_refusal(uuid, boolean)', 'execute')
+     or has_function_privilege('anon', 'public.pack_request_admin()', 'execute')
      or has_function_privilege('authenticated', 'public.pack_requests_prune()', 'execute') then
     raise exception '0191 self-check failed: a function is open to a role that must not call it';
   end if;
@@ -293,6 +302,7 @@ begin
   select u.id into v_user from auth.users u
    where not exists (select 1 from public.moderators m where m.user_id = u.id)
      and not exists (select 1 from public.user_accounts a where a.user_id = u.id and a.state = 'suspended')
+     and (select count(*) from public.community_packs c where c.author_id = u.id and c.state = 'in_review') <= 8
    limit 1;
   if v_user is null then
     raise notice '0191 behaviour self-check skipped: no account on this instance';
@@ -300,7 +310,9 @@ begin
   end if;
   begin
     perform set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
+    -- An account whose switch is off is refused by design, so it can prove nothing here.
     if public.feature_denied('community.publish') then
+      raise notice '0191 behaviour self-check skipped: the account may not publish';
       raise exception '0191 probe done';
     end if;
 

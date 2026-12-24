@@ -479,6 +479,8 @@ export type WalkAction =
   | { type: 'go'; step: number }
   /** Into another walk (a mode), on `step` or where the reader stands. */
   | { type: 'walk'; mode: WizardMode; step?: number }
+  /** To the Community packs shelf, looking for `query`. */
+  | { type: 'shelf'; query: string }
   | { type: 'patch'; patch: DraftPatch }
   | { type: 'pickDesign'; variant: TemplateVariant }
   /** A `#/new/<id>` link: a fresh walk's draft with that design picked, straight on Fields. */
@@ -501,6 +503,14 @@ export function reduce(state: WalkState, action: WalkAction): WalkState {
       return reached(state, { ...state, step: action.step });
     case 'walk':
       return reached(state, { ...state, mode: action.mode, step: action.step ?? state.step });
+    case 'shelf':
+      return reached(state, {
+        ...state,
+        buildMode: 'community',
+        browseFilters: { ...state.browseFilters, query: action.query },
+        mode: 'template',
+        step: 1,
+      });
     case 'patch':
       return { ...state, draft: mergeDraft(state.draft, action.patch) };
     case 'pickDesign':

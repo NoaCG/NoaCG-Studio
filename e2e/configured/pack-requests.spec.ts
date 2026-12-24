@@ -79,8 +79,9 @@ test.describe('request graphics (configured)', () => {
 
     // OFF: nothing on the first page, and the server refuses a send that skips it.
     await signInOnHome(page, USER_EMAIL, PASSWORD);
-    const state = page.waitForResponse('**/rpc/pack_request_state');
     await openEntry(page);
+    const state = page.waitForResponse('**/rpc/pack_request_state');
+    await page.reload();
     expect(await (await state).json()).toEqual({ refusal: 'closed', request: null });
     await expect(row(page)).toHaveCount(0);
     expect((await user.rpc('pack_request_send', ask)).error?.message).toBe('Requests are closed right now.');
