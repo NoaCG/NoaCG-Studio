@@ -189,9 +189,15 @@ function sponsorNextIndex() {
     : Math.max(sponsorBeatFor, Math.floor(Date.now() / sponsorTiming().period));
 }
 
+// A change of partner is under way: the rotation's own, or Next sponsor pressed while held.
+function sponsorChanging() {
+  var state = noacgCurrent[noacgMachine.groups[0].id];
+  return state === 'advance' || state === 'held-next';
+}
+
 function sponsorShowNext() {
   // Out can cancel the logo tweens just before the midpoint call falls due.
-  if (noacgCurrent[noacgMachine.groups[0].id] !== 'advance') return;
+  if (!sponsorChanging()) return;
   sponsorShow(sponsorNextIndex());
   sponsorBeatFor = null;
 }
@@ -201,7 +207,7 @@ function sponsorShowNext() {
 function sponsorBlend() {
   var group = noacgMachine.groups[0].id;
   var beat = noacgGroupTl[group];
-  if (!beat || noacgCurrent[group] !== 'advance') return;
+  if (!beat || !sponsorChanging()) return;
   var stage = document.querySelector('.corner-bug-stage');
   if (!stage || getComputedStyle(stage).getPropertyValue('--sponsor-change').trim() === 'cut') return;
   var slots = sponsorSlots();

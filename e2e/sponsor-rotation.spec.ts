@@ -13,13 +13,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { toApp } from './_bench';
 
-/** Build bug21 into named frames and answer what each shows; all in the app page. */
+/** Build bug21 (or another design) into named frames and answer what each shows; all in the app page. */
 const HELPERS = `
   window.__rot = window.__rot || {};
-  window.__boot = async (name) => {
+  window.__boot = async (name, design) => {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
-    const variant = Object.values(CATALOG).flat().find((v) => v.id === 'bug21');
+    const variant = Object.values(CATALOG).flat().find((v) => v.id === design);
     const old = window.__rot[name];
     if (old) old.frame.remove();
     const frame = document.createElement('iframe');
@@ -34,11 +34,11 @@ const HELPERS = `
   };
 `;
 
-async function boot(page: Page, name: string): Promise<void> {
-  await page.evaluate(async ([helpers, n]) => {
+async function boot(page: Page, name: string, design = 'bug21'): Promise<void> {
+  await page.evaluate(async ([helpers, n, d]) => {
     if (!(window as unknown as { __boot?: unknown }).__boot) new Function(helpers)();
-    await (window as unknown as { __boot: (n: string) => Promise<void> }).__boot(n);
-  }, [HELPERS, name] as const);
+    await (window as unknown as { __boot: (n: string, d: string) => Promise<void> }).__boot(n, d);
+  }, [HELPERS, name, design] as const);
 }
 
 /** Run a frame's own global (play, noacgDispatch, ...) by name. */
@@ -223,4 +223,80 @@ test('off air, parked or held nothing moves; Resume rejoins the wall clock', asy
     const slot = await toMidCycle(page);
     expect(await showing(page, 'a'), 'rejoined').toBe(slot);
   }
+});
+
+test('Next sponsor answers every press, and keeps the partner held while held', async ({ page }) => {
+  await boot(page, 'a');
+  await call(page, 'a', 'w.play();');
+  // Start early in a cycle, so no boundary falls among the presses.
+  await page.clock.runFor(1500);
+  const { period, now } = await wall(page, 'a');
+  await page.clock.runFor(Math.round(period - (now % period) + 500));
+  let at = await showing(page, 'a');
+  const press = async (event: string) => {
+    await call(page, 'a', `w.noacgDispatch("${event}");`);
+    await page.clock.runFor(700);
+  };
+  for (let i = 0; i < 3; i++) {
+    await press('skip');
+    at = (at + 1) % 3;
+    expect(await showing(page, 'a'), `running, press ${i + 1}`).toBe(at);
+  }
+  await press('hold');
+  for (let i = 0; i < 3; i++) {
+    await press('skip');
+    at = (at + 1) % 3;
+    expect(await showing(page, 'a'), `held, press ${i + 1}`).toBe(at);
+  }
+  await page.clock.runFor(20_000);
+  expect(await showing(page, 'a'), 'still held').toBe(at);
+  await press('resume');
+  expect(await showing(page, 'a'), 'Resume advances one').toBe((at + 1) % 3);
+  for (let i = 0; i < 2; i++) {
+    const slot = await toMidCycle(page);
+    expect(await showing(page, 'a'), 'rejoined').toBe(slot);
+  }
+});
+
+test('Next item answers every press on a ticker, restarts the wait, and keeps a paused ticker paused', async ({ page }) => {
+  await boot(page, 'a', 'tk09');
+  // Drawn by the first change of item, so read the runtime's own list for what each line is.
+  const line = async () => await call(page, 'a', `
+    const shown = w.document.getElementById('ticker-track').innerHTML;
+    return w.tickerItems().findIndex((item) => {
+      const probe = w.document.createElement('div');
+      probe.innerHTML = w.tickerItemHtml(item);
+      return probe.innerHTML === shown;
+    });`) as number;
+  const press = async (event: string) => {
+    await call(page, 'a', `w.noacgDispatch("${event}");`);
+    await page.clock.runFor(700);
+  };
+  await call(page, 'a', 'w.play();');
+  await page.clock.runFor(1500);
+  expect(await line()).toBe(0);
+  await press('skip');
+  expect(await line(), 'first press').toBe(1);
+  await press('skip');
+  expect(await line(), 'second press').toBe(2);
+  // The hold is 3.2 s from the end of a change: a press inside it starts it again.
+  await page.clock.runFor(2400);
+  await press('skip');
+  expect(await line(), 'third press').toBe(3);
+  await page.clock.runFor(2400);
+  expect(await line(), 'the wait restarted').toBe(3);
+  await page.clock.runFor(1500);
+  expect(await line(), 'and the ticker moves on by itself').toBe(0);
+
+  await press('pause');
+  await press('skip');
+  expect(await line(), 'paused, first press').toBe(1);
+  await press('skip');
+  expect(await line(), 'paused, second press').toBe(2);
+  await page.clock.runFor(20_000);
+  expect(await line(), 'still paused').toBe(2);
+  await press('resume');
+  expect(await line(), 'Resume moves on').toBe(3);
+  await page.clock.runFor(3900);
+  expect(await line(), 'and keeps cycling').toBe(0);
 });
