@@ -297,6 +297,7 @@ test('a table dropped and made again needs --allow, since its rows are gone', ()
   assert.deepEqual(ids(`${make('scratch')}drop table public.scratch;`), []);
   assert.deepEqual(ids('create temp table scratch (n int);\ndrop table if exists scratch;'), []);
   assert.deepEqual(ids('create temp table scratch (n int);\ndrop table public.scratch;'), ['drop'], 'the temporary one is not the public one');
+  assert.deepEqual(ids('create temp table teams (n int);\ndrop table teams;\ndrop table teams;'), ['drop'], 'the second drop reaches the permanent one');
 });
 
 test('a REVOKE on an object the same migration created removes nothing', () => {

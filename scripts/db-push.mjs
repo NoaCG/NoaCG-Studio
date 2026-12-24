@@ -359,11 +359,17 @@ function createdObjects(statements) {
   return created;
 }
 
+/** The tables a `drop table` names. */
+const DROPPED_TABLES = /^drop\s+table\s+(?:if\s+exists\s+)?([^;]+?)(?:\s+(?:cascade|restrict))?\s*(?:;|$)/;
+
 /** The tables `statements` create that `earlier` files did not, by each name a drop may use: dropping
- *  one of these loses nothing. A temporary table never answers to `public.`. */
+ *  one of these loses nothing. A temporary table never answers to `public.`, and a dropped one is no
+ *  longer there to answer: the next drop of its name reaches the permanent table. */
 function ownTables(statements, earlier) {
   const own = new Set();
   for (const { code } of statements) {
+    const dropped = DROPPED_TABLES.exec(code || '');
+    if (dropped) for (const t of dropped[1].split(',')) for (const n of [bareName(t), `public.${bareName(t)}`, `pg_temp.${bareName(t)}`]) own.delete(n);
     const m = /^create (?:unlogged |((?:global |local )?temp(?:orary)? ))?table (?:if not exists )?([\w.]+)/.exec(code || '');
     if (!m) continue;
     const name = bareName(m[2]);
@@ -435,7 +441,7 @@ const DANGER_RULES = [
       while ((m = re.exec(code))) {
         const rest = code.slice(m.index + 4);
         if (KEPT_AFTER_DROP.test(rest)) continue;
-        const tables = /^\s*table\s+(?:if\s+exists\s+)?([^;]+?)(?:\s+(?:cascade|restrict))?\s*(?:;|$)/.exec(rest);
+        const tables = DROPPED_TABLES.exec(`drop${rest}`);
         if (tables) {
           if (tables[1].split(',').every((t) => ctx.ownTables.has(t.trim()))) continue;
           return true;
