@@ -9,7 +9,7 @@
 import JSZip from 'jszip';
 import { scriptKind } from './scriptKind';
 import { ensureExternalRefs } from './externalRefs';
-import { parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
+import { definitionUnreadable, parseDefinition, replaceDefinitionInHtml } from './spxDefinition';
 import { sourceHash } from './contentHash';
 import { DECLARED_VERSION, readOgrafDeclared, type OgrafDeclared } from './ografTyped';
 import {
@@ -421,7 +421,8 @@ async function readNoacgBlock(
  * the package was written with. A layer somebody edited in the sources is theirs and stays.
  */
 function withOwnLayer(template: SpxTemplate, playout: NoacgPackageInfo['playout']): SpxTemplate {
-  if (!playout) return template;
+  // Writing the layer would write an empty field list over a definition nobody could read.
+  if (!playout || definitionUnreadable(template.html)) return template;
   const { playlayer, webplayout } = template.settings;
   if (playlayer !== playout.written.playlayer || webplayout !== playout.written.webplayout) return template;
   const settings = { ...template.settings, ...playout.own };

@@ -361,6 +361,49 @@ test('a long name keeps its size through a snap, and an update mid-entrance shri
   expect(runs.find(({ id }) => id === 'sb21')?.upright, 'Sport Podiums: a leaning slab with upright type').toBe(true);
 });
 
+// A PLACE AND SIZE SET ON AN EXPORTED GRAPHIC IS A PICTURE OF IT, never a new fit: the same words come
+// out at the same size at any scale (control/appearanceRuntime.ts maps the rects back, and the fit
+// must not take the scale out a second time).
+test('a graphic scaled by its place and size keeps the type size it had', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const sizes = await page.evaluate(`(async () => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const { APPEARANCE_RUNTIME_JS } = await __noacgImport('/src/control/appearanceRuntime.ts');
+    const all = Object.values(CATALOG).flat(), out = [];
+    for (const id of ['al01', 'al03', 'card75', 'sb01', 'sb18']) {
+      const template = all.find((v) => v.id === id).create({});
+      const data = (more) => JSON.stringify(Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'textfield' && /[a-z]{3}/i.test(f.value) ? f.value + more : f.value])));
+      for (const more of ['', ' WISNIEWSKA', ' Maximilian Oberhausen-Westerholt']) {
+        const read = [];
+        for (const s of [1, 0.85, 1.2]) {
+          const frame = document.createElement('iframe');
+          frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1920px;height:1080px';
+          await new Promise((res) => { frame.onload = res; frame.srcdoc = composeDocument(template); document.body.appendChild(frame); });
+          const win = frame.contentWindow, doc = frame.contentDocument;
+          await doc.fonts.ready;
+          const script = doc.createElement('script');
+          script.textContent = APPEARANCE_RUNTIME_JS;
+          doc.head.appendChild(script);
+          if (s !== 1) win.noacgApplyAppearance({ v: 1, frame: { dx: 0, dy: 0, s, ox: 960, oy: 540 } });
+          win.update(data(more));
+          read.push([...doc.querySelectorAll('[id^="f"]')].filter((el) => el.offsetParent && el.textContent.trim())
+            .map((el) => el.id + ' ' + (Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 2) / 2)).join(', '));
+          frame.remove();
+        }
+        out.push({ id: id + more, read });
+      }
+    }
+    return out;
+  })()`) as { id: string; read: string[] }[];
+  for (const { id, read: [own, small, large] } of sizes) {
+    expect(small, `${id} at 85 %`).toBe(own);
+    expect(large, `${id} at 120 %`).toBe(own);
+  }
+});
+
 // A face that lands after the page settled (#3020): a value that needs a face nothing used at
 // load is measured in the fallback, so the stage fit refits once that face is in. The size a
 // value ends at is the size it gets when its face was there from the start.

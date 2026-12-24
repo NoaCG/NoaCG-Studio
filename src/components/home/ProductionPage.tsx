@@ -33,6 +33,8 @@ import {
   setCueAlsoInScene,
   setShowObsScenes,
   setFolderPlayback,
+  allowLockedCues,
+  recordCueTest,
   setCueDelay,
   setCueAuto,
   type PlayoutItem,
@@ -69,6 +71,7 @@ import {
   obsSourceName,
   bridgePaired,
   sendOsc,
+  pressCompanion,
   readMidiPorts,
   sendHttp,
   sendMidi,
@@ -131,6 +134,7 @@ import { webLockLead } from '../../control/webLockLead';
 import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch, writeBridge, type BridgeWatch, type BridgeWatchIo } from '../../control/bridgeWatch';
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
+import LockedCuesDialog from './LockedCuesDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
@@ -143,7 +147,8 @@ import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayer
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
-import { createOscMarks } from '../../control/oscMarks';
+import { heldTests } from '../../control/heldTest';
+import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
 import { panelSnapshot, verbView } from '../../control/verbView';
@@ -379,6 +384,7 @@ import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
 import { usePublishedMoved } from './usePublishedMoved';
+import { otherDesigns } from '../../control/airDesign';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
 import { createOffOutputs, withoutSettledNote, type OffOutputsPage } from '../../control/offOutputs';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
@@ -389,13 +395,17 @@ import { epochTag, readRun, withoutRun, type RunReport } from '../../control/run
 import { gatherBridgeFacts } from '../../control/prepareBridge';
 import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
-import { isControlCue, isGraphicCue, isServerCue } from '../../model/controlCue.ts';
+import { isControlCue, isGraphicCue, isServerCue, readLocked } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
+import { companionControlOf, companionTake, companionWarning } from '../../control/companionSend';
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
-import { controlBlocker } from '../../control/controlSend';
+import { controlBlocker, testBlocker } from '../../control/controlSend';
+import { openedCue, stillLocked, testAddress, testsNeeded } from '../../model/heldCue';
 import OscCueEditor from './OscCueEditor';
+import CompanionCueEditor from './CompanionCueEditor';
 import HttpCueEditor from './HttpCueEditor';
+import { useCompanionLook } from './useCompanionLook';
 import MidiCueEditor from './MidiCueEditor';
 
 /** The draft's browser moments (control/cueDraft.ts): the page hidden or closing, or the account
@@ -972,6 +982,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  `playoutSettingsRev`, which re-reads the settings for the connection poll below. */
   const [playoutSettingsOpen, setPlayoutSettingsOpen] = useState(false);
   const [normalizeOpen, setNormalizeOpen] = useState(false);
+  const [lockedOpen, setLockedOpen] = useState(false);
   const [playoutSettingsRev, setPlayoutSettingsRev] = useState(0);
   const [vmixMediaRev, setVmixMediaRev] = useState(vmixMediaFolderRevision);
   /** Whether a Bridge is paired and a server named - what the header's Playout control shows
@@ -1046,13 +1057,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Ends every press this session still sends when the session ends (#2655 R3): one per session,
    *  so a page mounted again in its place keeps its own presses. */
   const sessionStop = useMemo(() => stopOf(session), [session]);
-  /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
+  /** The Send tests of locked cues, and the saves they wait for (control/heldTest.ts). */
+  const [lockedTests] = useState(heldTests);
   /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
+  /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
   const mountedSession = useRef<PlayoutSession | null>(null);
   useLayoutEffect(() => {
@@ -1462,9 +1475,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return () => clearTimeout(later);
   }, [showIdNow, authStatus, authoringAllowed, publishState.publishRef]);
   const bringBusyRef = useRef(false);
+  const otherDesignRef = useRef<readonly string[]>([]);
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.
   useCopyAdoption(show, authoringAllowed, setShows);
-  const { unpublished: unpublishedChanges, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
+  const { unpublished: unpublishedChanges, edited: editedDesigns, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
   // EXPECTED FOR THIS SESSION ONLY (playout-workflow-simplification D4): an output seen since this
   // page opened and then gone is lost, in red; yesterday's OBS is never expected today, so a page
   // opened before the studio is up stays quiet.
@@ -1510,17 +1524,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   useEffect(() => {
     if (watchingScenes) setSceneWatch((w) => watchScenes(w, livePresence.peers, Date.now()));
   }, [watchingScenes, livePresence.peers]);
-  // Another operator's publish: the scenes and the version it stored, or this page's multiview and
-  // Ready would go on judging the scenes by what this page last read or published itself.
-  // So would a graphic another operator put on the outputs read as missing from them (#4120).
-  const lacksGraphics = !!show && !!publishedStamp?.g && show.graphics.some((g) => !(g.name in publishedStamp.g));
+  // Another operator's publish: the scenes and the version it stored, or this page's multiview, Ready
+  // and PROGRAM's design tag would go on judging by what this page last read or published itself, and
+  // a graphic another operator put on the outputs would read as missing from them (#4120).
   const heldStamp = useRef({ id, stamp: publishedStamp });
   heldStamp.current = { id, stamp: publishedStamp };
   usePublishedMoved({
     id,
     topic: livePresence,
     held: publishedVer,
-    active: !!publishedVer && (watchingScenes || (sceneWatchJoined && lacksGraphics)),
+    active: sceneWatchJoined && !!publishedVer,
     read: async () => {
       const from = heldStamp.current.stamp;
       const stored = await publishedScenesNow(id);
@@ -3925,6 +3938,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (recordGone && dockLost) dockLost(id);
   }, [recordGone, dockLost, id]);
 
+  const companionLooks = useCompanionLook(cues, linkSettings);
+
   // A rundown with MIDI cues has the Bridge start its MIDI process now, so the first Take rarely
   // waits for it (control/playoutLink.ts `readMidiPorts`). A rundown without one asks nothing.
   const hasMidiCue = cues.some((c) => !!midiControlOf(c));
@@ -4135,6 +4150,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     .filter((l): l is { layer: number; graphic: string; cueId: string } => !!l.cueId)
     .map((l) => ({ ...l, label: cues.find((c) => c.id === l.cueId)?.label ?? l.graphic }))
     .sort((a, b) => b.layer - a.layer);
+  /** The graphics whose design on PROGRAM is not the one on air. */
+  otherDesignRef.current = otherDesigns({
+    edited: editedDesigns,
+    published: publishedVer,
+    outputs: livePresence.peers.flatMap((p) => (p.kind === 'output' && p.ready ? [p.ready] : [])),
+    before: otherDesignRef.current,
+  });
+  const otherDesign = liveLayers.map((l) => l.graphic).filter((g) => otherDesignRef.current.includes(g));
   /** The studio's playout settings as they stand: read on render, like the door below, so the
    *  channel names follow Settings -> Playout the moment it closes. One localStorage read. */
   const playoutSettings = loadPlayoutSettings();
@@ -4354,6 +4377,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Its place in the rundown, 1-based - the only thing that tells two cues of the same graphic
    *  apart, since they share a name and a tally. 0 when there is no cue to name. */
   const editingCueNo = editingCue ? cues.findIndex((c) => c.id === editingCue.id) + 1 : 0;
+  /** The cue as a device cue's editor shows it: a locked one with its message in the open, and the tests
+   *  it needs (model/heldCue.ts). */
+  const deviceCue = editingCue ? openedCue(editingCue) : null;
+  const editingHeld = readLocked(editingCue?.control);
+  const deviceCueLocked = editingHeld && testsNeeded(editingHeld.message);
   /**
    * UNSENT CHANGES on the cue that is on air (acceptance pass, 2026-08-06: "there needs to be
    * an alert when something changes and you need to send that update - I had problems with my
@@ -4577,17 +4605,48 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // Take blurs nothing, and must send what the operator sees.
     const onScreen = oscPending.current?.(cue.id) ?? null;
     onScreen?.flush();
-    const now = onScreen?.cue ?? stored?.cues?.find((c) => c.id === cue.id) ?? cue;
+    const record = stored?.cues?.find((c) => c.id === cue.id) ?? cue;
+    // A locked cue goes on as its record, which no sender reads: its editor's open view is for its test.
+    if (readLocked(record.control)) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: stillLocked(record.label) }));
+    const now = onScreen?.cue ?? record;
     if (which === 'take') takenAs.current.set(cue.id, now);
-    return oscMarks.send(cue.id, which, async () => {
+    return sendMessage(now, label, which, stored?.oscDestinations ?? show?.oscDestinations);
+  };
+  /** One message of a device cue, sent once, whatever its kind, and marked on its row. */
+  const sendMessage = (now: ShowCue, label: string, which: 'take' | 'out', destinations: Show['oscDestinations']) =>
+    oscMarks.send(now.id, which, async (): Promise<{ ok: boolean; note: string; uncertain?: true }> => {
       // An HTTP cue (issue #3151): one request through the Bridge (control/httpSend.ts).
       if (httpControlOf(now)) return httpTake(now, label, which, { sendId: nextSendId, send: (request) => sendHttp(loadPlayoutSettings(), request) });
       if (midiControlOf(now)) return midiTake(now, label, which, { sendId: nextSendId, send: (request) => sendMidi(loadPlayoutSettings(), request) });
-      const built = oscRequest(now, stored?.oscDestinations ?? show?.oscDestinations, nextSendId(now.id), which);
+      if (companionControlOf(now)) return companionTake(now, label, which, { sendId: nextSendId, send: (request) => pressCompanion(loadPlayoutSettings(), request) });
+      const built = oscRequest(now, destinations, nextSendId(now.id), which);
       if (!built.ok) return { ok: false, note: `${label} was not sent: ${built.reason}` };
       const outcome = await sendOsc(loadPlayoutSettings(), built.request);
       return { ok: outcome.state === 'sent', note: oscNote(now.label, built.destination.name, outcome, which), ...(outcome.state === 'uncertain' ? { uncertain: true as const } : {}) };
     });
+  /** SEND TEST: a locked cue's is the one way its message leaves (control/heldTest.ts); an ordinary cue's
+   *  is one more send. */
+  const sendTest = async (cue: ShowCue, which: 'take' | 'out' = 'take'): Promise<void> => {
+    const locked = await lockedTests.run(cue.id, {
+      locked: () => {
+        const stored = loadShows().find((s) => s.id === id);
+        const record = stored?.cues?.find((c) => c.id === cue.id);
+        const held = readLocked(record?.control);
+        if (!stored || !record || !held) return null;
+        const { oscDestinations } = stored;
+        const test = structuredClone({ message: held.message, to: testAddress(held.message, oscDestinations) });
+        return {
+          blocked: () => testBlocker(record, oscDestinations, bridgePaired(loadPlayoutSettings())),
+          send: () => sendMessage(openedCue(record), 'Send test', which, oscDestinations),
+          record: () => writeRundown(() => recordCueTest(stored.id, cue.id, which, test), 'Test cue', 'The test was not saved'),
+        };
+      },
+      flush: () => oscPending.current?.(cue.id)?.flush(),
+      settled: () => history.settle(),
+      alive: pageCanDispatch,
+      note: setNote,
+    });
+    if (!locked) await controlSend(cue, 'Send test', which);
   };
   /** What a sent OSC cue owes, judged on the cue as its Take sent it (`takenAs`), so an On Out
    *  typed a moment before the press counts though its save may not have landed yet. */
@@ -4984,7 +5043,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const liveIds = new Set([...Object.values(liveCueRef.current).filter((cue): cue is string => !!cue), ...Object.values(ownership.onAir).flatMap(item => [item.cueId, ...(item.ograf?.also ?? [])])]);
     const sources = new Set(expected.cues.filter(c => liveIds.has(c.id)).map(c => c.sourceId));
     for (const itemId of Object.keys(ownership.onAir)) sources.add(itemId);
-    return liveRundownRefusal(expected, replacement, { cues: liveIds, sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), unidentifiedServer: ownership.unidentified.length > 0 });
+    return liveRundownRefusal(expected, replacement, { cues: liveIds, sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), owesOut: new Set([...folderPlayout.owedOuts.get().keys(), ...takesUnderWay(oscMarks.part.get())]), unidentifiedServer: ownership.unidentified.length > 0 });
   };
   /** The TAKE button, which IS the key: with a folder held its face, state and title are the
    *  folder's, from the same decision SPACE runs. */
@@ -5086,6 +5145,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     toggleCollapse: folderCollapse.toggle,
     onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids.flatMap((id) => ADJUST_ROWS.map((row) => scopeKey(id, row)))])),
   });
+  /** A device cue's edit: its Send test waits for it, and is not sent when it was not saved. */
+  const writeDeviceCue: typeof writeRundown = (...edit) => {
+    const save = writeRundown(...edit);
+    return editingCue ? lockedTests.saving(editingCue.id, save) : save;
+  };
 
   // The number fields the ± LIVE NUMBERS block bumps: operator-visible `number` fields that no
   // ⚡ event carries as payload. A payload field (the spotlight index, a focused row) is set by
@@ -6014,6 +6078,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
       multiview={multiview}
       noSceneLine={monitorMode === 'monitors-no-scene'}
+      otherDesign={otherDesign}
       programChip={
         chipGraphic ? (
           <ProgramAutoChip
@@ -6257,10 +6322,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           if (!ids.length) return false;
           void removeCues(ids); return true;
         }
+        // Undo takes the newest of the two back: a rundown edit, or a New game on air (#4201).
+        const undoReset = () => {
+          const reset = key === 'undo' ? verbs.resetAt() : null;
+          if (reset === null || history.newerThan(reset)) return false;
+          void verbs.undoReset();
+          return true;
+        };
+        if (undoReset()) return true;
         return history.press(key, () => {
           window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
           return flushDraft();
-        });
+        }, verbs.resetAt() === null ? undefined : undoReset);
       }}
       renders={renders.current}
       bring={bring && (() => bring(false))}
@@ -6874,53 +6947,78 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           )}</DraftView>
         )}
 
+        {/* A device cue nobody has tested (docs/work-specs/agent-whole-show/spec.md L2): its editor holds the
+            message in the open, and only its Send test sends it. */}
+        {deviceCueLocked && (
+          <p className="pd-unsent-note" data-testid="cue-locked">
+            Locked until you test it or allow it. Send test sends it to the real device once{deviceCueLocked.length > 1 ? ', and Send On Out test its On Out' : ''}.
+          </p>
+        )}
+
         {/* An HTTP cue: one request to a device, never on air (home/HttpCueEditor). */}
-        {editingCue && httpControlOf(editingCue) && (
+        {deviceCue && httpControlOf(deviceCue) && (
           <HttpCueEditor
-            key={editingCue.id}
+            key={deviceCue.id}
             show={show}
-            cue={editingCue}
+            cue={deviceCue}
             cueNo={editingCueNo}
-            takeBlocked={takeBlockerFor(editingCue)}
+            takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue) => void controlSend(cue, 'Send test')}
-            writeRundown={writeRundown}
+            onSendTest={(cue) => void sendTest(cue)}
+            writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
         )}
 
         {/* A MIDI cue: one message to a device, never on air (home/MidiCueEditor). */}
-        {editingCue && midiControlOf(editingCue) && (
+        {deviceCue && midiControlOf(deviceCue) && (
           <MidiCueEditor
-            key={editingCue.id}
+            key={deviceCue.id}
             show={show}
-            cue={editingCue}
+            cue={deviceCue}
             cueNo={editingCueNo}
-            takeBlocked={takeBlockerFor(editingCue)}
+            takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue) => void controlSend(cue, 'Send test')}
-            writeRundown={writeRundown}
+            onSendTest={(cue) => void sendTest(cue)}
+            writeRundown={writeDeviceCue}
+            pendingRef={oscPending}
+          />
+        )}
+
+        {/* A Companion cue: one button of Bitfocus Companion, never on air (home/CompanionCueEditor). */}
+        {deviceCue && companionControlOf(deviceCue) && (
+          <CompanionCueEditor
+            key={deviceCue.id}
+            show={show}
+            cue={deviceCue}
+            cueNo={editingCueNo}
+            takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
+            warning={companionWarning(deviceCue, companionLooks)?.text ?? null}
+            rehearsing={!hostedSlug}
+            playoutSettings={playoutSettings}
+            onSendTest={(cue) => void sendTest(cue)}
+            writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
         )}
 
         {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
             cannot read shows there read-only. */}
-        {editingCue && isControlCue(editingCue) && !httpControlOf(editingCue) && !midiControlOf(editingCue) && (
+        {deviceCue && isControlCue(deviceCue) && !httpControlOf(deviceCue) && !midiControlOf(deviceCue) && !companionControlOf(deviceCue) && (
           <OscCueEditor
-            key={editingCue.id}
+            key={deviceCue.id}
             show={show}
-            cue={editingCue}
+            cue={deviceCue}
             cueNo={editingCueNo}
             setShows={setShows}
-            takeBlocked={takeBlockerFor(editingCue)}
+            takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue, which) => void controlSend(cue, 'Send test', which)}
+            onSendTest={(cue, which) => void sendTest(cue, which)}
             setNote={setNote}
-            writeRundown={writeRundown}
+            writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
         )}
@@ -6974,6 +7072,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         folderAir={folderStates}
         takeMisses={takeMisses}
         oscMarks={oscMarkMap}
+        companionLooks={companionLooks}
         oscOwed={oscOwed}
         cueArms={timedCues ? cueArms : null}
         toggleHold={toggleHold}
@@ -7014,6 +7113,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
               }
             : null
         }
+        reviewLocked={() => setLockedOpen(true)}
         moveRundown={moveRundown}
         toggleFolder={toggleFolder}
         setRundownNote={setRundownNote}
@@ -7035,6 +7135,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           onCopy={copy}
           onClose={() => setLinksOpen(false)}
         />
+        </PanelBoundary>
+      )}
+      {lockedOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
+          <LockedCuesDialog
+            show={show}
+            allow={(seen) => writeRundown(() => allowLockedCues(show.id, seen), seen.length === 1 ? 'Allow cue' : 'Allow cues', 'Allowing the cues was not saved')}
+            onClose={() => setLockedOpen(false)}
+          />
         </PanelBoundary>
       )}
       {normalizeOpen && (

@@ -293,7 +293,11 @@ function stageRowCount(el) {
 // shrank a text that fits (#4198).
 function stageTurn(el) {
   var a = 1, b = 0, c = 0, d = 1;
+  // An applied place and size (control/appearanceRuntime.ts) answers rects as if it were not there.
+  var placed = Element.prototype.__noacgAppearanceHosts || [];
   for (var p = el; p && p.nodeType === 1; p = p.parentNode) {
+    for (var h = 0; h < placed.length && placed[h].el !== p;) h++;
+    if (h < placed.length) continue;
     var m = /^matrix(3d)?\\(([^)]+)\\)$/.exec(window.getComputedStyle(p).transform || '');
     if (!m) continue;
     var n = m[2].split(',').map(parseFloat);

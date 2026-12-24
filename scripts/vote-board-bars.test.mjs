@@ -17,7 +17,8 @@
 // And a quiz row drawn as a group with its LETTER AS LIVE TEXT is bound whole (issue #4152): the
 // letter takes the group's name, the group was numbered apart from it, and only the plate was
 // bound, so a two-answer question left the letters C and D on air. A long answer on such a row is
-// measured against the row's own plate, though the plate is off until the answer has text (#4183).
+// measured against the row's own plate, though the plate is off until the answer has text (#4183),
+// and a plate that grows with its text has its final width on the first update (#4193).
 //
 // All run on the real import, the real proposal and the real composer, in Chromium, on a clock
 // this file drives (scripts/driven-clock.mjs).
@@ -225,6 +226,15 @@ const TWO_COLUMN_QUIZ = (name) => {
 };
 const LONG_ANSWER = '88 miles per hour and the year 1955, in November, on a Saturday';
 
+/** The two-column board with narrower plates, and with a verdict on each answer, words included. */
+const GROWING_QUIZ = TWO_COLUMN_QUIZ('Answer row').replaceAll('width="780"', 'width="620"');
+const VERDICT_QUIZ = GROWING_QUIZ.replace('</svg>', `${KEYS.flatMap((k, i) => ['Correct', 'Wrong'].map((verdict) => {
+  const x = i % 2 ? 990 : 170;
+  const y = i < 2 ? 424 : 624;
+  return `<g data-name="${verdict} ${k}"><rect x="${x}" y="${y}" width="60" height="30" fill="#256"/>`
+    + `<text data-name="${verdict} word ${k}" x="${x + 4}" y="${y + 20}" font-size="14" fill="#fff">${verdict}</text></g>`;
+})).join('')}</svg>`);
+
 /** Runs in the browser: take the board with `words` on A and B only, and say how each sits: its
  *  lines, its type size, and its painted box in the artwork's units. Then pick A and measure the
  *  whole board again, as a font that arrives late does, and say it all once more. */
@@ -262,6 +272,39 @@ const ANSWERS_SIT = async ({ markup, words }) => {
   const again = { lines: sits(), showing: showing() };
   document.getElementById('fx')?.remove();
   return { rows, lines, picked, again };
+};
+
+/** Runs in the browser: rows whose plates grow sideways with their text (#4193). Each step of
+ *  `takes` is sent TWICE, and says how the answers and their plates sit after each. */
+const PLATES_GROW = async ({ markup, takes, reveal }) => {
+  const svg = window.NOACG_SVG.importSvgMarkup(markup);
+  const plates = svg.shapes.filter((s) => /^Answer row/.test(s.label));
+  const draft = window.__importDraft(svg);
+  const template = window.NOACG_IMPORTED.IMPORTED_SVG.create({
+    designSvg: { ...window.NOACG_DRAFT.svgDesignOptions(draft), growth: plates.map((s) => ({ candidateId: s.id, axis: 'x' })) },
+  });
+  const w = await window.__mountDesign(template);
+  await new Promise((resolve) => setTimeout(resolve, 400));   // the fit measures again once the page has loaded
+  w.play();
+  w.__advance(4000);
+  if (reveal) {
+    const values = { 'Answer A': 'No', 'Answer B': 'Yes', 'Answer C': '', 'Answer D': '', 'Selected answer': 'A' };
+    w.update(JSON.stringify(Object.fromEntries(Object.entries(values).map(([title, value]) => [template.fields.find((f) => f.title === title).field, value]))));
+    for (const event of ['select', 'lock', 'next']) { w.noacgDispatch(event); w.__advance(1500); }
+  }
+  const art = w.document.querySelector('.imported-design-art');
+  const sits = () => [...art.querySelectorAll('g[data-name^="Answer row "]')].map((g, i) => {
+    const field = template.fields.find((f) => f.title === `Answer ${'ABCD'[i]}`).field;
+    const el = w.document.getElementById(field);
+    return { width: Math.round(g.getBoundingClientRect().width * art.getScreenCTM().inverse().a), lines: el.querySelectorAll('[data-noacg-line]').length || 1, size: Math.round(parseFloat(w.getComputedStyle(el).fontSize)) };
+  });
+  const state = w.noacgMachineState().groups.main;
+  const out = takes.map((words) => {
+    const data = JSON.stringify(Object.fromEntries(['A', 'B', 'C', 'D'].map((k) => [template.fields.find((f) => f.title === `Answer ${k}`).field, words[k] ?? ''])));
+    return [1, 2].map(() => { w.update(data); w.__advance(500); return sits(); });
+  });
+  document.getElementById('fx')?.remove();
+  return { growing: plates.length, state, out };
 };
 
 /** Groups that must NOT be bound whole, each around a live text: a vote's bar (scaling it would
@@ -306,6 +349,12 @@ const runs = await withBundledPage(SPECS, async (page) => {
     longOnRows: await page.evaluate(ANSWERS_SIT, { markup: TWO_COLUMN_QUIZ('Answer row'), words: LONG_ANSWER }),
     longOnPanels: await page.evaluate(ANSWERS_SIT, { markup: TWO_COLUMN_QUIZ('Panel'), words: LONG_ANSWER }),
     shortOnRows: await page.evaluate(ANSWERS_SIT, { markup: TWO_COLUMN_QUIZ('Answer row'), words: 'Yes' }),
+    platesGrow: await page.evaluate(PLATES_GROW, {
+      markup: GROWING_QUIZ,
+      takes: [{ A: LONG_ANSWER }, { A: LONG_ANSWER, B: 'Yes' }, { A: LONG_ANSWER }, { A: 'No', B: 'Yes' }],
+    }),
+    platesUnderVerdicts: await page.evaluate(PLATES_GROW, { markup: VERDICT_QUIZ, takes: [{ A: LONG_ANSWER }, { A: LONG_ANSWER, B: 'Yes' }] }),
+    platesOnReveal: await page.evaluate(PLATES_GROW, { markup: VERDICT_QUIZ, reveal: true, takes: [{ A: 'No', B: 'Yes', C: LONG_ANSWER }] }),
     chipPicks: await page.evaluate(BOUND, { markup: CHIP_QUIZ, role: 'answer.selected' }),
     bar: await page.evaluate(BOUND, { markup: PARTS.bar, role: 'bar' }),
     plate: await page.evaluate(BOUND, { markup: PARTS.plate, role: 'plate' }),
@@ -386,6 +435,25 @@ test('a short answer stays where it was drawn, and a new measurement during a pi
     assert.equal(run.picked, 'Answer row A, Answer row B, Selected A', 'the rows in use and the pick show, C and D do not');
     assert.deepEqual(run.again, { lines: run.lines, showing: run.picked });
   }
+});
+
+test('a row plate that grows has its final width the first time its text is sent', () => {
+  assert.equal(runs.platesGrow.growing, 4, 'every answer plate has a growth rule');
+  runs.platesGrow.out.forEach(([first, second], i) => assert.deepEqual(first, second, `step ${i + 1} sent again changes nothing`));
+  const [alone, beside, aloneAgain, short] = runs.platesGrow.out.map(([rows]) => rows);
+  assert.ok(alone[0].lines === 1 && alone[0].width > 820, `alone, A grows to hold its answer on one line: ${JSON.stringify(alone[0])}`);
+  assert.ok(beside[0].lines > 1 && beside[0].width < 820 && beside[1].width === 620, `beside B it stops before B's plate: ${JSON.stringify(beside)}`);
+  assert.deepEqual(aloneAgain, alone, 'and grows again once B is gone');
+  assert.deepEqual(short.map((r) => r.width), [620, 620, 0, 0], 'a short answer leaves its plate as drawn');
+});
+
+test('a verdict with words of its own does not hold a growing row plate back', () => {
+  const { platesUnderVerdicts: before, platesOnReveal: after } = runs;
+  for (const run of [before, after]) for (const [first, second] of run.out) assert.deepEqual(first, second, 'sent again changes nothing');
+  assert.deepEqual(before.out, runs.platesGrow.out.slice(0, 2), 'a hidden verdict changes nothing');
+  assert.equal(after.state, 'reveal');
+  const c = after.out[0][0][2];
+  assert.ok(c.size === 38 && c.width > 620, `C comes into use on the reveal and grows as far as D's verdict: ${JSON.stringify(c)}`);
 });
 
 test('a group read by its own name never takes a row from the layer named for it', () => {

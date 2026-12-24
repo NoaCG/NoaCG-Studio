@@ -64,10 +64,13 @@ import { SlotMemoryBank } from './slots.js';
 import { PAIRING_TTL_MS, PairingCodes, secretMatches } from './token.js';
 import { noacgUrl } from '../config.js';
 import { HttpCueError, HttpCueSender, readHttpCueRequest } from './httpCue.js';
+import { Companion } from './companion.js';
+import { CompanionError, readCompanionLook, readCompanionPage, readCompanionPress } from './companionRequest.js';
 import { MidiSender, readMidiRequest } from './midi.js';
 import { MidiError } from './midiMessage.js';
 import { midiDriverPresent } from './midiWorker.js';
 import { OscError, OscSender, readOscRequest, SendBucket } from './osc.js';
+import { readDataFileRef, type DataFiles } from './dataFile.js';
 import { UsageError } from '../output.js';
 
 /** The Bridge's default port. Deliberately clear of the dev-port block (5174-5298) and of the
@@ -77,7 +80,7 @@ export const DEFAULT_BRIDGE_PORT = 8899;
 export const DEFAULT_AMCP_PORT = 5250;
 
 /** What this build understands beyond the routes every v2 Bridge answers (`/health`). */
-export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http'];
+export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http', 'companion'];
 
 /** Scan once: a rejected Origin may contain a long slash run before a non-slash. */
 function withoutTrailingSlashes(value: string): string {
@@ -149,9 +152,14 @@ export interface BridgeOptions {
   /** The MIDI sender, under the same flood limit. A test hands in its own; `null` is a Bridge
    *  without a MIDI driver. Absent: this Bridge's own driver, when it carries one. */
   midi?: MidiSender | null;
+  /** Bitfocus Companion's buttons, under the same destination rule and flood limit. */
+  companion?: Companion;
   /** The audio reader (./audio/tools.ts). A test hands in its own; null means this Bridge has none,
    *  and `audio` is not listed. */
   audio?: () => Promise<AudioTools | null>;
+  /** The files chosen on this computer for a production's data (./dataFile.ts). Absent where there
+   *  is no file window to choose them in; `data-file` is then not listed. */
+  dataFiles?: DataFiles;
 }
 
 // --- Request reading -------------------------------------------------------------------------
@@ -550,6 +558,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   const http = options.http ?? new HttpCueSender(options.allowPublicOsc === true, {}, cueBucket);
   // Building the sender starts nothing: the first MIDI request does (./midi.ts).
   const midi = options.midi !== undefined ? options.midi : midiDriverPresent() ? new MidiSender(undefined, cueBucket) : null;
+  const companion = options.companion ?? new Companion(options.allowPublicOsc === true, cueBucket);
   /** Remember a server the page connected to, and answer the list. A config folder that cannot be
    *  written costs the memory, never the connection. */
   const rememberServer = async (server: RememberedServer): Promise<RememberedServer[]> => {
@@ -627,7 +636,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : []), ...(options.dataFiles ? ['data-file' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );
@@ -766,6 +775,66 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
             ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
             : { ok: false, v: PLAYOUT_V, error: { hop: 'agent', code: r.error.code, detail: r.error.message } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
           return;
+        }
+
+        // ONE BUTTON OF BITFOCUS COMPANION, and what its buttons look like (issue #4218): the OSC cue's
+        // rules, and a look at the button before it is pressed (./companion.ts). A look is not logged
+        // when it works: the page asks every three seconds.
+        if (url === '/companion/look' || url === '/companion/page' || url === '/companion/press') {
+          const failed = (e: unknown, repeat = false) => {
+            if (!(e instanceof CompanionError)) throw e;
+            if (e.code === 'usage') throw new UsageError(e.message);
+            send(200, { ok: false, v: PLAYOUT_V, error: { hop: e.code === 'unreachable' ? 'target' : 'agent', code: e.code, detail: e.message } satisfies AgentError, ...(repeat ? { repeat: true } : {}) }, true);
+          };
+          try {
+            if (url === '/companion/look') {
+              send(200, { ok: true, v: PLAYOUT_V, look: await companion.look(readCompanionLook(body)) }, true);
+              return;
+            }
+            if (url === '/companion/page') {
+              send(200, { ok: true, v: PLAYOUT_V, companionPage: await companion.page(readCompanionPage(body)) }, true);
+              return;
+            }
+            const request = readCompanionPress(body);
+            const r = await companion.press(request);
+            log(`companion ${request.address} ${request.page}/${request.row}/${request.column} -> ${r.ok ? 'pressed' : `${r.error.code}: ${r.error.message}`}${r.repeat ? ' (repeat, not pressed again)' : ''}`);
+            if (r.ok) send(200, { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }, true);
+            else failed(r.error, r.repeat);
+          } catch (e) {
+            failed(e);
+          }
+          return;
+        }
+
+        // A PRODUCTION'S DATA FILE (docs/work-specs/file-and-excel-sources D6): chosen in a window on
+        // this computer, never named by the page, and the page is never told its folder.
+        const files = options.dataFiles;
+        if (files && url.startsWith('/data-file/')) {
+          const ref = readDataFileRef(body);
+          if (!ref) throw new UsageError('A data file belongs to a production and a source.');
+          if ('path' in body) throw new UsageError('A data file is chosen on this computer. This route takes no path.');
+          if (url === '/data-file/choose') {
+            const left = new AbortController();
+            res.once('close', () => left.abort());
+            const answer = await files.choose(ref, {
+              ...(typeof body.name === 'string' ? { name: body.name } : {}),
+              ...(Array.isArray(body.kinds) ? { kinds: body.kinds.filter((k) => typeof k === 'string') } : {}),
+            }, left.signal);
+            if (answer.file) log('a data file was chosen');
+            send(200, { ok: true, v: PLAYOUT_V, ...answer }, true);
+            return;
+          }
+          if (url === '/data-file/read') {
+            const known = typeof body.size === 'number' && typeof body.modified === 'number' ? { size: body.size, modified: body.modified } : undefined;
+            send(200, { ok: true, v: PLAYOUT_V, ...await files.read(ref, known) }, true);
+            return;
+          }
+          if (url === '/data-file/forget') {
+            await files.forget(ref);
+            log('a data file was forgotten');
+            send(200, { ok: true, v: PLAYOUT_V }, true);
+            return;
+          }
         }
 
         const target = readTarget(body, options.adapters);
@@ -1209,5 +1278,6 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   if (!options.runner) server.on('close', () => runner.stop());
   if (!options.links) server.on('close', () => links.stop());
   if (!options.midi) server.on('close', () => midi?.close());
+  if (!options.companion) server.on('close', () => companion.close());
   return server;
 }

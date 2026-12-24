@@ -49,7 +49,7 @@ function provider(answer, { parts = false } = {}) {
       markPutDeferred: (e) => Object.assign(e, { putDeferred: true }),
       toStoredRecord: (kind, id, body) => ({ kind, id, updatedAt: bodyUpdatedAt(body), deleted: Boolean(body?.deleted), body }),
     },
-    './assets': { externalizeAssets: async (body) => body },
+    './assets': { externalizeAssets: async (body) => body, StoredKeys: Set },
     '../model/id': {},
     './partialWrites': { partialWritesOn: async () => parts, unitPace: async () => {}, noteWritten: () => {} },
     './unitPatch': { diff: async () => ({ map: { m: 1 }, ops: [{ set: 'x' }] }), storedMap: (units) => units?.m ?? null },

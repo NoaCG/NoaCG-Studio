@@ -501,6 +501,8 @@ Routes, all JSON:
 | `POST /amcp` | yes | one raw line, the terminal's route |
 | `POST /osc` | yes | From 0.13.0: `{ sendId, host, port, address, args }` -> `{ sent: { to, bytes } }`, one OSC message as one UDP datagram; no target, no adapter. A repeated `sendId` answers the first outcome with `repeat: true` and sends nothing. Destinations: loopback, private, link-local and 100.64/10 IPv4 unicast; public only with `--allow-public-osc`; broadcast, multicast and `0.0.0.0` never (`docs/work-specs/osc-control-cues/spec.md` D6, D7) |
 | `POST /http` | yes | From 0.15.0: `{ sendId, method, url, body? }` -> `{ sent: { to, status } }`, one HTTP request for an HTTP cue (issue #3151); no target, no adapter. `method` is GET, POST, PUT, PATCH or DELETE; no body on GET; URL http or https, at most 2048 characters, no user name or password; body at most 8192 bytes, sent as `application/json` when it reads as a JSON object or list, else `text/plain`. The host is resolved once and the request goes to that checked address (the OSC destination rule, plus `169.254.169.254` refused; public only with `--allow-public-osc`); no redirect is followed. A 2xx answer is `sent`; any other status is an error with hop `target`, code `refused` and the status line as `raw`. Nothing connected is `unreachable` (not sent); a connection that opened and then gave no answer within 3 s is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC and HTTP sends share one rate limit. Loopback is allowed, so a cue can reach a program's web API on this computer directly (vMix's included), outside the Bridge's vMix checks |
+| `POST /companion/press` | yes | From 0.18.0: `{ sendId, address, page, row, column, pageName, name? }` -> `{ sent: { to } }`, one press of a Bitfocus Companion button for a Companion cue (issue #4218); no target, no adapter. `address` is Companion's HTTP address, `host:port`. The Bridge first reads what is at that place and presses nothing unless a button is there, with the text `name` (absent: any text), on a page called `pageName`; that look and finding the address have 0.7 s together. A look that fails is an error of code `refused` or `unreachable` (not pressed); a press with no answer is `uncertain`. The OSC destination rules, send ids and rate limit hold |
+| `POST /companion/look`, `POST /companion/page` | yes | From 0.18.0: what is at `{ address, places }` now (`look`), or one whole page for a picker `{ address, page }` (`companionPage`), with the buttons' pictures when Companion's setting "Enable Button Subscriptions API" is on. They press nothing and spend nothing of the rate limit |
 | `POST /midi` | yes | From 0.17.0: `{ sendId, port, message }` -> `{ sent: { to, bytes } }`, one MIDI message for a MIDI cue (issue #3151); no target, no adapter. `port` is a name from `/midi/ports`. `message` is `{ type: 'note-on' \| 'note-off' \| 'control', channel, data1, data2 }`, `{ type: 'program', channel, data1 }`, or a MIDI Show Control command `{ type: 'show', device, format, command, cue, list }`; channel 1 to 16, data 0 to 127. `sent` means the MIDI driver took it: MIDI has no receipt. An output that is missing, busy or refuses it is `refused` (not sent); a driver that took the message and did not answer is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC, HTTP and MIDI sends share one rate limit. Listed as `midi` only by a Bridge that carries a MIDI driver for its system |
 | `POST /midi/ports` | yes | From 0.17.0: `{}` -> `{ ports }`, the MIDI outputs of the Bridge's computer now, by name |
 
@@ -1197,6 +1199,23 @@ receives it - from the Windows exe through Windows' own MIDI system to a test dr
 Bridge on macOS to a virtual port - two outputs of one name, and an exe whose driver cannot load. Not
 checked: a real MIDI device, a virtual cable such as loopMIDI, a desk's answer to Show Control, and a
 send on Linux.
+
+### A production's data file
+
+On Windows, `/health` lists `data-file` (`docs/work-specs/file-and-excel-sources`, D6 to D8,
+`cli/src/playout/dataFile.ts`). `/data-file/choose` opens Windows' own file window on this computer
+for one source of one production and keeps the path in `data-files.json`. A choice for a source that
+already has a file may name it, and a file of another name then changes nothing. `/data-file/read`
+answers the file's name, size, modified time and bytes (base64), or no bytes when the size and time are
+the ones the page already has. `/data-file/forget` drops the path. All three want the pairing token
+and an allowed origin. The page can never name a path, and no answer or log line holds one. Only
+.xlsx, .csv, .tsv, .txt and .json files up to 1 MB are read, and never written to. The Bridge does not
+read their format; the page does. At most two reads wait for a disk at a time, one for each disk or
+share, and each is answered within four seconds, so a network share that has gone holds up neither
+playout nor the files elsewhere.
+
+Checked in `cli/test/data-file.test.mjs` with a stand-in for the file window. Not checked: the real
+window, a workbook open in Excel, and a file on a network share.
 
 ### The server's media folder and the audio jobs
 

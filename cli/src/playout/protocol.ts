@@ -280,11 +280,14 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  one UDP datagram (docs/work-specs/osc-control-cues). `http` is `/http`: one HTTP request for an
  *  HTTP cue, under the OSC cue's destination rules (issue #3151). `midi` is `/midi` and `/midi/ports`:
  *  one message to a MIDI output of this computer, listed only when this Bridge carries its MIDI
- *  driver for this system. `media-copy` is `/media/copy` and
+ *  driver for this system. `companion` is `/companion/press`, `/companion/look` and
+ *  `/companion/page`: Bitfocus Companion's buttons (docs/work-specs/companion-cues). `media-copy` is `/media/copy` and
  *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder.
  *  `ograf-cues` is what an OGraf cue needs (docs/work-specs/bridge-ograf-cues): `/graphic`, `/state`
- *  for an OGraf server's places, and a Bridge that knows its own graphic instance on each. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'ograf-types' | 'ograf-cues';
+ *  for an OGraf server's places, and a Bridge that knows its own graphic instance on each.
+ *  `data-file` is `/data-file/choose`, `/read` and `/forget`: a file on the Bridge's computer that a
+ *  production reads its data from, listed only where there is a window to choose it in. */
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues' | 'data-file';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -910,6 +913,116 @@ interface MidiPortsReply {
   ports: string[];
 }
 
+/** A place on one of Companion's pages: the page from 1, the row and column from 0. */
+export interface CompanionPlaceWire {
+  page: number;
+  row: number;
+  column: number;
+}
+
+/** What `POST /companion/press` takes: one button of the Companion at `address` (its HTTP address,
+ *  `192.168.1.20:8000`), pressed once under the press's own send id. The Bridge first reads what is at
+ *  that place, and presses nothing unless a button is there, on a page called `pageName`, with the text
+ *  `name`. Without `name` any text will do. */
+export interface CompanionPressWire extends CompanionPlaceWire {
+  sendId: string;
+  address: string;
+  pageName: string;
+  name?: string;
+}
+
+/** What `POST /companion/press` answers when Companion pressed the button. Companion does not say
+ *  whether a device obeyed. */
+interface CompanionPressReply {
+  ok: true;
+  sent: { to: string };
+  repeat?: true;
+}
+
+/** A button in Companion now. `text` is the text as drawn, `fault` says Companion reports that a
+ *  device this button uses is not working (Companion 5), and `image` is a data URL. */
+export interface CompanionButtonWire extends CompanionPlaceWire {
+  text: string;
+  fault?: true;
+  image?: string;
+}
+
+/** What is at the places asked about: a place or page that is missing here is not in Companion. */
+export interface CompanionLookWire {
+  buttons: CompanionButtonWire[];
+  pages: { page: number; name: string }[];
+}
+
+/** One page of Companion for a picker. `pictures` says whether the buttons carry their picture, or why
+ *  not: the setting is off, Companion is older than 4.3, or it did not answer for them. */
+export interface CompanionPageWire {
+  page: number;
+  name: string;
+  /** There is no page after this one. */
+  last: boolean;
+  rows: number;
+  columns: number;
+  buttons: CompanionButtonWire[];
+  pictures: 'shown' | 'setting' | 'old' | 'none';
+}
+
+/** `POST /companion/look`: takes `{ address, places }`. */
+interface CompanionLookReply {
+  ok: true;
+  look: CompanionLookWire;
+}
+
+/** `POST /companion/page`: takes `{ address, page }`. */
+interface CompanionPageReply {
+  ok: true;
+  companionPage: CompanionPageWire;
+}
+
+/** Which production source a file belongs to. A copied production keeps its source ids, so the
+ *  production is part of it. */
+export interface DataFileRef {
+  production: string;
+  source: string;
+}
+
+/** A chosen file as the page sees it. Its folder is never sent. `modified` is in ms. */
+export interface DataFileStamp {
+  name: string;
+  size: number;
+  modified: number;
+}
+
+/** Why the Bridge answered no file. `not-chosen`: nobody chose one for this source on this computer.
+ *  `kind`: a file the window does not offer. `other-name`: chosen for a source whose file has another
+ *  name, so the earlier choice stands. `busy`: a file window is already open, or the file is being
+ *  written or held by another program. `slow`: the disk or the network share did not answer.
+ *  `no-window`: Windows could not open the file window. */
+export type DataFileProblem = 'not-chosen' | 'missing' | 'kind' | 'other-name' | 'too-large' | 'busy' | 'slow' | 'unreadable' | 'no-window';
+
+/** `POST /data-file/choose`: `{ production, source, name?, kinds? }`. Opens the file window on the
+ *  Bridge's computer. With `name`, only a file of that name is taken. */
+interface DataFileChooseReply {
+  ok: true;
+  file?: DataFileStamp;
+  /** The person closed the window. The earlier choice stands. */
+  cancelled?: true;
+  problem?: { code: DataFileProblem; detail: string };
+}
+
+/** `POST /data-file/read`: `{ production, source, size?, modified? }`, the last two from the page's
+ *  last reading. `bytes` is base64, absent when nothing changed since. */
+interface DataFileReadReply {
+  ok: true;
+  file?: DataFileStamp;
+  bytes?: string;
+  problem?: { code: DataFileProblem; detail: string };
+}
+
+/** `POST /data-file/forget`: `{ production, source }`. */
+interface DataFileForgetReply {
+  ok: true;
+}
+
 interface BridgeRepliesByRoute {
   '/health': HealthReply;
   '/status': StatusReply;
@@ -930,12 +1043,18 @@ interface BridgeRepliesByRoute {
   '/http': HttpReply;
   '/midi': MidiReply;
   '/midi/ports': MidiPortsReply;
+  '/companion/press': CompanionPressReply;
+  '/companion/look': CompanionLookReply;
+  '/companion/page': CompanionPageReply;
   '/media-folder': MediaFolderReply;
   '/audio/start': AudioJobReply;
   '/audio/job': AudioJobReply;
   '/audio/cancel': AudioJobReply;
   '/media/copy': MediaCopyReply;
   '/media/copy-job': MediaCopyReply;
+  '/data-file/choose': DataFileChooseReply;
+  '/data-file/read': DataFileReadReply;
+  '/data-file/forget': DataFileForgetReply;
 }
 
 /** Every JSON envelope the current Bridge sends, before the browser validates it. */

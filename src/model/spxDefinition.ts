@@ -130,6 +130,11 @@ export function parseDefinition(html: string): ParsedDefinition | null {
   return null;
 }
 
+/** The HTML assigns a definition, and none of it can be read (a missing comma, an open quote). */
+export function definitionUnreadable(html: string): boolean {
+  return /SPXGCTemplateDefinition\s*=\s*\{/.test(html) && !parseDefinition(html);
+}
+
 /** Field types whose value is text the graphic shows or encodes, never something it loads. */
 const TEXT_FTYPES = new Set(['textfield', 'textarea']);
 
