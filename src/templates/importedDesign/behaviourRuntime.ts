@@ -94,8 +94,9 @@ function clockTotalJs(withClock: boolean): string {
 /**
  * The runtime. `withClock` emits the clock's own paint hook, so a tick repaints; only a design
  * whose table names a clock kind asks for it (a second definition would shadow a catalog one).
+ * `withGrowth` emits the second fit a growing design needs when its row plates come or go.
  */
-export function behaviourRuntimeJs(withClock: boolean, withAwards = false, withShowing = false, withRing = false): string {
+export function behaviourRuntimeJs(withClock: boolean, withAwards = false, withShowing = false, withRing = false, withGrowth = false): string {
   return `
 // ── The behaviour runtime ───────────────────────────────────────────────────
 // Reads NOACG_BEHAVIOUR (above) and the machine's state, and paints YOUR drawings: a look is
@@ -1574,7 +1575,8 @@ function noacgRepaintWith(reason) {
     }
   }
   noacgDrawSnapped = false;
-${withAwards ? `  // The entries this repaint answered are spent: the next state repaint pops only for its own.
+${withGrowth ? `  noacgFitPlates(seen, lit);
+` : ''}${withAwards ? `  // The entries this repaint answered are spent: the next state repaint pops only for its own.
   if (reason === 'state') noacgEntered = {};
 ` : ''}  for (var t in seen) {
     if (!Object.prototype.hasOwnProperty.call(seen, t)) continue;
@@ -2105,7 +2107,27 @@ function noacgReadoutInk(el, plates) {
   }
 }
 
-// noacgRepaint(): a STATE was entered - named by every recipe state's timeline. Snap replays
+${withGrowth ? `// noacgFitPlates(seen, lit): a row's own plate (data-noacg-at-rest) comes or goes with this
+// repaint, and update() fitted the text before it: a plate that is off measures nothing, so it did
+// not grow for its text, or grew into the place of one about to show, until the next update (#4193).
+// So the text is fitted again with the plates as they will stand, BEFORE any of them is shown: an
+// entrance scales a plate as it appears, and a scaled plate measures wrong.
+function noacgFitPlates(seen, lit) {
+  var turned = [];
+  for (var t in seen) {
+    if (!Object.prototype.hasOwnProperty.call(seen, t)) continue;
+    var slash = t.indexOf('/');
+    noacgRoleEls(slash === -1 ? t : t.slice(0, slash), slash === -1 ? null : t.slice(slash + 1)).forEach(function (el) {
+      if (el.hasAttribute('data-noacg-at-rest') && el.classList.contains('${LOOK_ON_CLASS}') !== !!lit[t]) turned.push(el);
+    });
+  }
+  if (!turned.length || typeof growSvgLayout !== 'function' || typeof fitSvgText !== 'function') return;
+  turned.forEach(function (el) { el.classList.toggle('${LOOK_ON_CLASS}'); });
+  fitSvgText();
+  turned.forEach(function (el) { el.classList.toggle('${LOOK_ON_CLASS}'); });
+}
+
+` : ''}// noacgRepaint(): a STATE was entered - named by every recipe state's timeline. Snap replays
 // states with callbacks suppressed and then runs the target's own calls, so this is also what
 // puts the drawings back after a recovery.
 function noacgRepaint() { noacgRepaintWith('state'); }
