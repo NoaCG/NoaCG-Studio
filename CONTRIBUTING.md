@@ -23,9 +23,12 @@ private footage, output links, control links and keys.
 
 ## Contribute code or docs
 
-[Browse good first issues](https://github.com/NoaCG/NoaCG-Studio/contribute) or
+[Browse issues where help is wanted](https://github.com/NoaCG/NoaCG-Studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) or
 [request a playout integration](https://github.com/NoaCG/NoaCG-Studio/issues/new?template=playout.yml).
 For a new integration, start with [the playout guide](docs/playout/ADD_A_PLAYOUT_SYSTEM.md).
+
+You can also [share the setup for your mixer or other equipment](docs/playout/SHARE_A_SETUP.md),
+without writing code.
 
 Pull requests made with Claude Code, Codex or another coding agent are welcome. Work in your
 fork. Give the agent the issue and the expected result, and point it to [AGENTS.md](AGENTS.md).
@@ -138,4 +141,5 @@ Maintainers label issues and pull requests so they are easy to find:
 
 By contributing you agree that your contributions are licensed under the
 [GNU AGPL-3.0](LICENSE), the same licence as the project. Contributions to the `cli/` package are
-under Apache-2.0, that package's licence.
+under Apache-2.0 and contributions to `companion-module/` are under MIT, the licences of those
+packages. Shared setups in `docs/playout/setups/` are under MIT.
