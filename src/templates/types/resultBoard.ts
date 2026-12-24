@@ -7,7 +7,7 @@ import { paletteById } from '../../model/wizard';
 import { POLL_FIGURES_CHOICES } from '../poll/shared';
 import { RESULT_BOARD_GRID, RESULT_BOARD_SAMPLES, RESULT_BOARDS_CATALOG } from '../poll/results';
 import type { GraphicType } from './graphicType';
-import { LIVE_POLL_CONTROLS, LIVE_POLL_MACHINE, livePollType } from './livePoll';
+import { CLOSED_BADGE_FIELD, LIVE_POLL_CONTROLS, LIVE_POLL_MACHINE, livePollType } from './livePoll';
 
 export const resultBoardType: GraphicType = {
   id: 'result-board',
@@ -27,6 +27,7 @@ export const resultBoardType: GraphicType = {
       role: 'data',
       options: POLL_FIGURES_CHOICES.map((c) => ({ label: c.label, value: c.value })),
     },
+    CLOSED_BADGE_FIELD,
   ],
   machine: LIVE_POLL_MACHINE,
   controls: LIVE_POLL_CONTROLS,

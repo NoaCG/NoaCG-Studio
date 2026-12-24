@@ -169,10 +169,14 @@ test('one graphic is shared with NoaCG on purpose, after saying what is copied, 
 
   await page.goto('/app#/home/graphics');
   await awaitDurableReady(page);
+  // An account's library refuses every write until the page has read its session.
+  await expect(page.getByRole('button', { name: 'Sync: Synced' })).toBeVisible();
   const id = await page.evaluate(async () => {
     const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
     const { createGraphic } = await __noacgImport('/src/model/library.ts');
-    return createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Match strap', packageId: null }).doc!.id;
+    const { doc, error } = createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Match strap', packageId: null });
+    if (error) throw new Error(error);
+    return doc.id;
   });
   await settleDurableWrites(page);
   await page.reload();

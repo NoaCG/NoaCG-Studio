@@ -168,6 +168,7 @@ const SETUP = (driven) => {
         expired: !!w.document.querySelector('.imported-design-expired'),
         clock: Object.entries(groups).find(([id]) => id.endsWith('clock'))?.[1] ?? null,
         flag: groups.flag ?? null,
+        look: ['final', 'break'].filter((name) => w.document.querySelector(`.scoreboard-${name}`)).join(),
         scores: template.fields.filter((f) => f.ftype === 'number').map((f) => w.document.getElementById(f.field)?.textContent ?? null),
       };
     };
@@ -293,6 +294,45 @@ const runs = await withBundledPage(SPECS, async (page) => {
     ['event', press], ['wait', 30000], ['read', 'pressed a second time'],
     ['update'], ['wait', SETTLE], ['read', 'a score after the second press'],
   ]);
+  /** Taken off and back on, and taken again on air (#4164), with the clock running, stopped and reset. */
+  const takenAgain = (mode) => {
+    const bug = native(mode) || typeof mode === 'object';
+    const [start, stop, reset] = bug ? ['clockStart', 'clockStop', 'clockReset'] : ['clock_start', 'clock_pause', 'clock_reset'];
+    const again = (label) => [['take'], ['wait', 1500], ['read', label]];
+    return run(mode, [
+      ['lag', 'B', LAG], ['take'], ['wait', 1500], ['read', 'a first Take'],
+      ['event', start], ['wait', 20000], ['out'], ['wait', 4000], ...again('back on, running'),
+      ['report', 'B'], ['wait', 5000], ['reload', 'B'], ['wait', 300], ['read', 'B reloaded'],
+      ...again('taken again, running'),
+      ['event', stop], ['wait', SETTLE], ['read', 'stopped'],
+      ['out'], ['wait', 4000], ...again('back on, stopped'),
+      ['event', start], ['wait', 3000], ['event', stop], ['wait', SETTLE],
+      ['event', reset], ['wait', SETTLE], ['out'], ['wait', 4000], ...again('back on, reset'),
+      ...(bug ? [
+        ['event', start], ['wait', 5000], ['event', 'interval'], ['wait', SETTLE], ['read', 'interval'], ...again('taken again in the interval'),
+        ['event', start], ['wait', 5000], ['event', 'final'], ['wait', SETTLE], ['read', 'full time'], ...again('taken again at full time'),
+        ['event', 'final'], ['wait', SETTLE], ['out'], ['wait', 4000], ...again('the next match'),
+        ['event', reset], ['wait', SETTLE], ['read', 'reset for the next match'],
+      ] : []),
+    ]);
+  };
+  /** B misses a press, an Out and a Take, and gets them all at once: online again, or from a reload. */
+  const caughtUp = async (mode) => {
+    const bug = native(mode) || typeof mode === 'object';
+    const [start, stop, reset] = bug ? ['clockStart', 'clockStop', 'clockReset'] : ['clock_start', 'clock_pause', 'clock_reset'];
+    const seen = {};
+    for (const press of [start, stop, reset, ...(bug ? ['interval', 'final'] : [])]) for (const back of ['reconnect', 'reload']) for (const out of [true, false]) {
+      const r = await run(mode, [
+        ['take'], ['wait', 1500], ['event', start], ['wait', 20000],
+        ...(press === start ? [['event', stop], ['wait', 2000]] : []),
+        ['report', 'B'], ['disconnect', 'B'],
+        ['event', press], ['wait', 3000], ...(out ? [['out'], ['wait', 3000]] : []), ['take'], ['wait', 3000],
+        [back, 'B'], ['wait', 1500], ['read', 'back'], ['wait', 30000], ['read', 'later'],
+      ]);
+      seen[`${press}, ${out ? 'Out, ' : ''}Take, ${back}`] = r;
+    }
+    return seen;
+  };
   /** Twenty stoppages (#4112), each stop part-way into a second, read just before and after each. */
   const stoppages = (mode, type) => run(mode, [
     ['lag', 'B', LAG], ...(type ? [['type', type]] : []), ['take'], ['wait', 1500],
@@ -320,6 +360,17 @@ const runs = await withBundledPage(SPECS, async (page) => {
       'a scorebug saved before #3196, Full time': await paused(SAVED_SCOREBUG, 'final'),
     },
     holds: await page.evaluate(HOLDS, SAVED_SCOREBUG),
+    caughtUp: {
+      'the house scorebug': await caughtUp('native'),
+      'a scorebug saved before #3196': await caughtUp(SAVED_SCOREBUG),
+      'an imported count-up': await caughtUp('count-up'),
+    },
+    taken: {
+      'the house scorebug': await takenAgain('native'),
+      'the Arena Board': await takenAgain('arena'),
+      'a scorebug saved before #3196': await takenAgain(SAVED_SCOREBUG),
+      'an imported count-up': await takenAgain('count-up'),
+    },
     names: await page.evaluate(NAMES, { markup: SCORE_CLOCK }),
     native: await started('native'),
     up: await started('count-up'),
@@ -455,6 +506,45 @@ for (const [name, r] of Object.entries(runs.pauses)) {
       agree(reading, label);
       assert.ok(ran(reading) >= 64 && ran(reading) <= 66, `${label}: ${reading.A.value}`);
       assert.ok(clockHeld(reading.A.held), `${label}: held on the wire, ${reading.A.held}`);
+    }
+  });
+}
+
+for (const [name, r] of Object.entries(runs.taken)) {
+  test(`${name}: after a Take the buttons agree with the clock on air (#4164)`, () => {
+    const ran = (reading) => Math.abs(secs(reading.A.value) - secs(r.spec.resetTo));
+    const says = (label, clock) => {
+      const reading = at(r, label);
+      agree(reading, label);
+      assert.deepEqual([reading.A.clock, reading.B.clock], [clock, clock], label);
+      assert.equal(clockHeld(reading.A.held), clock !== 'running', `${label}: ${reading.A.held}`);
+      return ran(reading);
+    };
+    assert.equal(says('a first Take', 'armed'), 0);
+    const back = says('back on, running', 'running');
+    assert.ok(back >= 26, `the clock ran on off air: ${back}`);
+    assert.ok(says('B reloaded', 'running') >= back + 5);
+    assert.ok(says('taken again, running', 'running') >= back + 7);
+    const stopped = says('stopped', 'stopped');
+    assert.equal(says('back on, stopped', 'stopped'), stopped, 'a held clock keeps its time');
+    assert.equal(says('back on, reset', 'armed'), 0);
+    if (name === 'an imported count-up') return;
+    assert.equal(at(r, 'interval').A.look, 'break');
+    assert.equal(at(r, 'full time').A.look, 'final');
+    for (const label of ['taken again in the interval', 'taken again at full time', 'the next match']) {
+      assert.ok(says(label, 'stopped') > 0, label);
+      assert.deepEqual([at(r, label).A.look, at(r, label).B.look], ['', ''], label);
+    }
+    assert.equal(says('reset for the next match', 'armed'), 0);
+  });
+}
+
+for (const [name, seen] of Object.entries(runs.caughtUp)) {
+  test(`${name}: an output that gets a press and a Take at once agrees with one that saw them (#4164)`, () => {
+    for (const [how, r] of Object.entries(seen)) for (const label of ['back', 'later']) {
+      const reading = at(r, label);
+      agree(reading, `${how}: ${label}`);
+      assert.deepEqual([reading.B.clock, reading.B.look], [reading.A.clock, reading.A.look], `${how}: ${label}`);
     }
   });
 }
