@@ -86,15 +86,19 @@ async function unpackDriver(sea: SeaModule): Promise<string> {
  * The outputs by the name an operator knows. On Linux the driver adds the client's number ("Desk
  * 20:0"), which moves when a device is plugged in, so a cue saved with it would lose its port; on
  * Windows and macOS it gives the system's own name (RTMIDI_DO_NOT_ENSURE_UNIQUE_PORTNAMES in the
- * library's binding.gyp). Two ports of one name are told apart by order: the second is "Name (2)".
+ * library's binding.gyp). Two ports of one name are told apart by order: the second is "Name (2)",
+ * or the next number no other output here is called, so a name is always one output.
  */
 export function portNames(raw: readonly string[], platform: string = process.platform): string[] {
-  const seen = new Map<string, number>();
-  return raw.map((name, index) => {
-    const plain = (platform === 'linux' ? name.replace(/ \d+:\d+$/, '') : name).trim() || `MIDI output ${index + 1}`;
-    const n = (seen.get(plain) ?? 0) + 1;
-    seen.set(plain, n);
-    return n === 1 ? plain : `${plain} (${n})`;
+  const plain = raw.map((name, index) => (platform === 'linux' ? name.replace(/ \d+:\d+$/, '') : name).trim() || `MIDI output ${index + 1}`);
+  const taken = new Set(plain);
+  return plain.map((name, index) => {
+    if (plain.indexOf(name) === index) return name;
+    let n = 2;
+    while (taken.has(`${name} (${n})`)) n += 1;
+    const own = `${name} (${n})`;
+    taken.add(own);
+    return own;
   });
 }
 

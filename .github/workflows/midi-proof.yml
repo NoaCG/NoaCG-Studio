@@ -1,0 +1,97 @@
+# Prove MIDI cues on real systems: build NoaCG Bridge, send every kind of message, compare the bytes
+# that arrive (cli/scripts/midi-proof/prove.mjs). By hand, for a change to the Bridge's MIDI code or
+# a new version of its MIDI library. It publishes nothing.
+name: MIDI proof
+
+on:
+  workflow_dispatch:
+  # Until this file is on main it cannot be started by hand.
+  push:
+    branches: [noacg/project-thread-2v32p7]
+    paths: ['.github/workflows/midi-proof.yml', 'cli/scripts/midi-proof/**']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm --prefix cli ci
+      - name: Load the system's MIDI sequencer
+        run: |
+          sudo modprobe snd-seq || { sudo apt-get update -qq; sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"; sudo modprobe snd-seq; }
+          sudo chmod a+rw /dev/snd/seq
+      - run: npm --prefix cli run build:exe
+      - name: The one-file Bridge
+        run: node cli/scripts/midi-proof/prove.mjs "$PWD/cli/dist-exe/noacg-bridge"
+      - name: The npm package's Bridge
+        if: ${{ !cancelled() }}
+        run: node cli/scripts/midi-proof/prove.mjs node cli/dist/index.js bridge
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm --prefix cli ci
+      - run: npm --prefix cli run build
+      # macOS runs the Bridge from npm; there is no one-file Bridge for it.
+      - name: The npm package's Bridge
+        run: node cli/scripts/midi-proof/prove.mjs node cli/dist/index.js bridge
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm --prefix cli ci
+      - name: What Windows itself says about its own MIDI output
+        shell: pwsh
+        run: |
+          Add-Type -Namespace W -Name M -MemberDefinition @'
+          [DllImport("winmm.dll")] public static extern uint midiOutGetNumDevs();
+          [DllImport("winmm.dll")] public static extern uint waveOutGetNumDevs();
+          [DllImport("winmm.dll")] public static extern uint midiOutOpen(out IntPtr h, uint id, IntPtr cb, IntPtr inst, uint flags);
+          [DllImport("winmm.dll", CharSet=CharSet.Unicode)] public static extern uint midiOutGetErrorTextW(uint e, System.Text.StringBuilder s, uint n);
+          '@
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          Get-Service audiosrv, AudioEndpointBuilder, midisrv -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType
+          "sound outputs: $([W.M]::waveOutGetNumDevs()), MIDI outputs: $([W.M]::midiOutGetNumDevs())"
+          for ($i = 0; $i -lt [W.M]::midiOutGetNumDevs(); $i++) {
+            $h = [IntPtr]::Zero
+            $r = [W.M]::midiOutOpen([ref]$h, $i, [IntPtr]::Zero, [IntPtr]::Zero, 0)
+            $t = [System.Text.StringBuilder]::new(256)
+            [void][W.M]::midiOutGetErrorTextW($r, $t, 256)
+            "opening MIDI output $i without NoaCG: MMRESULT $r, $t"
+          }
+      - name: Build the test driver and install it on this build machine
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          Set-Location cli/scripts/midi-proof
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && cl /nologo /W3 /DUNICODE /LD winmm-test-driver.c /Fe:$env:RUNNER_TEMP\noacgmid.dll /Fo:$env:RUNNER_TEMP\ /link /DEF:winmm-test-driver.def winmm.lib"
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item "$env:RUNNER_TEMP\noacgmid.dll" "$env:SystemRoot\System32\noacgmid.dll"
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32'
+          Get-ItemProperty $key | Select-Object midi* | Format-List
+          $free = 1..9 | Where-Object { -not (Get-ItemProperty $key -Name "midi$_" -ErrorAction SilentlyContinue) } | Select-Object -First 1
+          New-ItemProperty $key -Name "midi$free" -Value noacgmid.dll | Out-Null
+          "installed as midi$free"
+      - run: npm --prefix cli run build:exe
+      - name: The one-file Bridge
+        shell: bash
+        env:
+          NOACG_MIDI_PROOF_LOG: ${{ runner.temp }}\midi-proof.log
+        run: node cli/scripts/midi-proof/prove.mjs "$(ls "$PWD"/cli/dist-exe/*.exe)"

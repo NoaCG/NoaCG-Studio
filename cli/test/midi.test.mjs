@@ -91,6 +91,7 @@ test('the encoder refuses a bad message with a sentence', () => {
 test('an output keeps its name when another is plugged in, and two of one name are told apart', () => {
   assert.deepEqual(portNames(['Microsoft GS Wavetable Synth', 'loopMIDI Port 1'], 'win32'), ['Microsoft GS Wavetable Synth', 'loopMIDI Port 1'], 'a number that is part of the name stays');
   assert.deepEqual(portNames(['UM-ONE', 'UM-ONE'], 'win32'), ['UM-ONE', 'UM-ONE (2)']);
+  assert.deepEqual(portNames(['Desk', 'Desk', 'Desk (2)', 'Desk'], 'win32'), ['Desk', 'Desk (3)', 'Desk (2)', 'Desk (4)'], 'an output really called "Desk (2)" keeps that name to itself');
   assert.deepEqual(portNames(['Midi Through:Midi Through Port-0 14:0'], 'linux'), ['Midi Through:Midi Through Port-0']);
   assert.deepEqual(portNames(['IAC Driver Bus 1', ''], 'darwin'), ['IAC Driver Bus 1', 'MIDI output 2']);
 });
