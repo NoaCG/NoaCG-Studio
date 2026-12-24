@@ -322,6 +322,10 @@ between the two columns is a handle: the rundown is as wide as the operator drag
   Update `U`, Next `N`, Out `0`, and `↑`/`↓` walk the rundown; a server clip's Pause carries `P`
   (§2h), which toggles it. `■ All out` lives in the header,
   away from the others, because it is the panic control.
+- **Undo (Ctrl+Z) takes back a New game too** (#4201): rundown edits made since come first, then the
+  scores go back on air and into the cue, or into the production data a score is bound to. A score
+  changed since is left alone, and the note line says so. It holds for five minutes after the press,
+  and no other live press is undone.
 - **A cue can have its own shortcut** (the row's ⋯ › Shortcut; playout-workflow-simplification
   D13). The key pressed in the dialog is the assignment, saved and working at once. It binds by the key's position with Ctrl, Alt and Shift, so Å, Ä, Ö, Shift+1,
   Ctrl+K or F2 work, and the rundown shows the layout's own label. Refused, each in one line: the

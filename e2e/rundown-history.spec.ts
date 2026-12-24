@@ -5,9 +5,10 @@
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/useRundownAuthoring.ts
 // covers: src/control/cueDraft.ts
-// covers: src/control/{bridgeWatch,serverVerbs}.ts
+// covers: src/control/{bridgeWatch,serverVerbs,graphicVerbs}.ts
 import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
+import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 import { setCasparSwitch } from './_publish';
@@ -1334,4 +1335,39 @@ test('an ordinary save request during a cue recovery lets the recovery land (#25
   await page.goto('/app#/production/' + ids.show);
   await expect.poll(() => storedSignedOutLabel(page, ids)).toBe('Owed at switch');
   await expect.poll(() => owedLabel(page, ids.show)).toBe(null);
+});
+
+test('Undo after New game brings the scores back on air and in the cue, once the edits made since are undone', async ({ page }) => {
+  await page.goto('/app');
+  await dropSvg(page, SCORE_SVG);
+  await intoProduction(page, 'Four teams', 'Four teams night');
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe').locator('body');
+  await page.getByTestId('cue-action-score1').click();
+  await expect(air).toContainText(/KETUT\s*1/);
+  await page.getByTestId('cue-action-newGame').click();
+  await expect(air).toContainText(/KETUT\s*0/);
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('0');
+  await row(page, 'Four teams').first().getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(row(page, 'Four teams copy')).toBeVisible();
+
+  // Twice at once: the edit first, then New game, never an edit before it.
+  await key(page, 'Control+z');
+  await page.keyboard.press('Control+z');
+  await expect(row(page, 'Four teams copy')).toHaveCount(0);
+  await expect(air).toContainText(/KETUT\s*1/);
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('1');
+  await expect(page.getByText('✓ Undid: New game')).toBeVisible();
+
+  // Pressed at once after New game, with an older edit behind it: still New game's.
+  await row(page, 'Four teams').first().getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  await expect(row(page, 'Four teams copy')).toBeVisible();
+  await row(page, 'Four teams').first().click();
+  await page.getByTestId('cue-action-newGame').click();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByTestId('cue-field-f2')).toHaveValue('1');
+  await expect(air).toContainText(/KETUT\s*1/);
+  await expect(row(page, 'Four teams copy')).toBeVisible();
 });
