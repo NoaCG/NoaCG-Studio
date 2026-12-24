@@ -26,10 +26,12 @@ export const AGENTS = {
     update: 'claude update',
     signIn: 'Open a terminal, run "claude" and sign in with your subscription.',
     signInArgs: ['auth', 'login', '--claudeai'],
-    asks: 'It asks before every command. Commands run on this computer, and one that you allow can do everything your account can.',
+    asks: 'edits this project freely and asks before every command on this computer. One that you allow can do anything your account can.',
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
       : 'A command that you allow can do everything your account can.',
+    // The line that always shows says the rest of it already.
+    more: process.platform === 'win32' ? 'Claude Code has no shell protection on Windows.' : '',
   },
   codex: {
     id: 'codex',
@@ -45,7 +47,7 @@ export const AGENTS = {
     signInArgs: ['login'],
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
-    asks: 'Commands run on this computer. Codex holds them in its own sandbox and asks before one leaves it. One that you allow can do everything your account can.',
+    asks: 'edits this project freely and runs commands on this computer in its own sandbox. It asks before one leaves it, and that one can do anything your account can.',
     unprotected: 'Codex holds its own commands in its sandbox. A command that you allow runs outside it.',
   },
   antigravity: {
@@ -59,13 +61,16 @@ export const AGENTS = {
     update: 'agy update',
     signIn: 'Open a terminal and run "agy acp --login".',
     signInArgs: ['acp', '--login'],
-    asks: 'It asks before every command. Commands run on this computer, and nothing is known to hold back one that you allow.',
+    asks: 'edits this project freely and asks before every command on this computer. One that you allow can do anything your account can.',
     unprotected: 'Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
   },
 };
 
-/** What the window always says about an agent. */
-export const rules = (agent) => `${agent.name} may change this project without asking. ${agent.asks} Its own settings can allow more.`;
+/** What the window always says about an agent, and what it says when a person asks for more. */
+export const rules = (agent) => ({
+  rules: `${agent.name} ${agent.asks}`,
+  more: `Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected}`.trim(),
+});
 
 /** Inside the window, this program is Electron. With this it runs a script as Node does. */
 export const AS_NODE = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};

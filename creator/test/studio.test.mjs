@@ -54,6 +54,15 @@ test('pressed twice, it is added once; a refusal is passed on, and the next pres
   assert.equal(asked[0].rundown, null);
 });
 
+test('files that have no room are refused in the plan already, and a full storage takes what adds nothing', async () => {
+  const planned = async (storage) => { answers = [{ ok: true, plan: { storage } }]; return studio().plan({ project: root, ...what }); };
+  const refused = await planned({ used: 40, limit: 50, adds: 11 });
+  assert.deepEqual([refused.ask, refused.reason], [false, 'quota']);
+  assert.match(refused.error, /do not fit in your NoaCG Studio storage/);
+  assert.equal((await planned({ used: 40, limit: 50, adds: 10 })).error, undefined);
+  assert.equal((await planned({ used: 60, limit: 50, adds: 0 })).error, undefined);
+});
+
 test('the arrangement: none, a plain list, a broken file, and a cue moved', async () => {
   assert.equal(await readRundown(root), null);
   fs.writeFileSync(path.join(root, RUNDOWN), JSON.stringify(RUN.cues));

@@ -83,7 +83,7 @@ export class Workbench {
   async findAgents() {
     this.#agents = await Promise.all(this.agents.map(async (agent) => {
       const { problem, help, version } = await this.look(agent).catch((error) => ({ problem: error.message, help: '', version: null }));
-      return { id: agent.id, name: agent.name, version, problem, help, rules: rules(agent) };
+      return { id: agent.id, name: agent.name, version, problem, help, ...rules(agent) };
     }));
     this.#models = await fs.readFile(this.#modelsFile, 'utf8').then(JSON.parse).catch(() => ({}));
     this.#agent = this.#usable(this.#open?.project.agent) ?? this.#usable(this.#agent) ?? this.#agents.find((agent) => !agent.problem)?.id ?? null;

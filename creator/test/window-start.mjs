@@ -16,7 +16,7 @@ start({
     own: { old: path.join(root, 'old') },
     documents: path.join(root, 'documents'),
     home: root,
-    agents: [{ id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in', asks: 'It asks before every command. Commands run on this computer.' }],
+    agents: [{ id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in', asks: 'edits this project freely and asks before every command on this computer.', unprotected: 'Nothing holds back a command that you allow.' }],
     look: async () => (fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio' } : { version: '1.2.3', problem: null, help: '' }),
     connect: (options) => AgentSession.start({
       ...options, mcpServers: [],

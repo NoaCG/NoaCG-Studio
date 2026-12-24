@@ -1,7 +1,7 @@
 @font-face { font-family: "IBM Plex Sans"; src: url("ibm-plex-sans.woff2") format("woff2"); font-weight: 100 700; }
 :root {
   color-scheme: dark;
-  --app: #0d0f13; --raised: #1b2230; --input: #0e1014; --line: #22262e; --edge: #33394a;
+  --app: #0d0f13; --raised: #1b2230; --input: #0e1014; --line: #22262e; --edge: #33394a; --field: #566074;
   --text: #e8edf2; --mid: #c6ccd6; --dim: #8b98a8; --amber: #f6a623; --amber-ground: #2a2213; --amber-edge: #5a4620; --red: #e06c75;
 }
 * { box-sizing: border-box; margin: 0; }
@@ -20,7 +20,7 @@ button.first:hover:enabled { background: #ffc65c; }
 ::placeholder { color: var(--dim); opacity: 1; }
 option { background: #171a21; color: var(--text); }
 option:checked { background: #5a4620; color: #fff; }
-input, select, textarea { border: 1px solid var(--edge); border-radius: 8px; background: var(--input); padding: 7px 10px; }
+input, select, textarea { border: 1px solid var(--field); border-radius: 8px; background: var(--input); padding: 7px 10px; }
 svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .space { flex: 1; }
 .row { display: flex; align-items: center; gap: 8px; }
@@ -121,6 +121,10 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #talk .made { max-width: 100%; max-height: 220px; border-radius: 10px; align-self: flex-start; }
 #points { display: flex; flex-wrap: wrap; gap: 6px; }
 #rules { margin: -6px 16px 14px; color: var(--dim); font-size: 12px; line-height: 1.45; }
+#rules summary { font-size: inherit; list-style: none; }
+#rules summary::-webkit-details-marker { display: none; }
+#rules p { margin-top: 4px; }
+#rules[open] u { display: none; }
 #free { margin: -8px 16px 14px; color: var(--amber); font-size: 12px; }
 #free button { padding: 1px 8px; margin-left: 4px; font-size: 12px; }
 #transcribe, #stop, #send { flex: none; width: 32px; height: 32px; padding: 0; }

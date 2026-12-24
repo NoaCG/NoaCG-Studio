@@ -406,7 +406,9 @@ above(by('style'), by('styles'));
 function drawAgent() {
   const { agent, agents, models, model, state } = view;
   const one = agents.find(({ id }) => id === agent);
-  by('rules').textContent = one?.rules ?? '';
+  by('rules').hidden = !one;
+  by('rules').querySelector('span').textContent = one?.rules ?? '';
+  by('rules').querySelector('p').textContent = one?.more ?? '';
   by('free').hidden = !view.free;
   by('agent').hidden = !agent;
   by('nobody').hidden = Boolean(agent);

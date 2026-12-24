@@ -13,14 +13,14 @@ const LOOK = `
   ::placeholder { color:var(--dim); opacity:1; }
   .field > label { text-transform:none; letter-spacing:0; font-size:12.5px; margin-bottom:5px; }
   input, textarea, select, button { border-radius:8px; }
-  input, textarea, select { background:#0e1014; }
+  input, textarea, select { background:#0e1014; border-color:#566074; }
   button { background:transparent; color:#c6ccd6; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
   .events { flex:1 1 100%; }
   .events h3 { text-transform:none; letter-spacing:0; font-size:12.5px; margin:0 0 5px; }
   .actions { padding:0; }
   .actions button { min-height:39px; padding:8px 16px; }
-  .actions .primary { flex:none; color:#1a1204; font-weight:600; }
+  .actions .primary { flex:none; background:transparent; border-color:#5a4620; color:var(--accent); font-weight:600; }
 `;
 
 /** Runs in the panel, each time it or its graphic has loaded. `files` holds the values in the files. */

@@ -11,7 +11,6 @@ let project = null;
 const say = (...lines) => by('studioplan').replaceChildren(...lines.filter(Boolean));
 const line = (text, props = {}) => make('p', props, text);
 const mb = (bytes) => Math.round(bytes / (1024 * 1024));
-const count = (list, one) => (list?.length ? `${list.length} ${one}${list.length === 1 ? '' : 's'}` : null);
 const action = (text, onclick, first = true) => make('button', { type: 'button', class: first ? 'first' : '', onclick }, text);
 const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data' };
 const STATE = { update: 'gets this version', keep: 'already there', ask: 'already there', blocked: 'cannot be updated' };
@@ -29,16 +28,14 @@ function drawPlan({ plan, ask, error, leftOut }) {
   const stop = !ask && error;
   say(
     line(production.isNew ? 'A new production' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
-    cues.length > 0 && make('ol', {}, cues.map(({ label, graphic: name }, i) => make('li', {},
+    cues.length > 0 && make('ol', {}, cues.map(({ label, graphic: name }, i) => make('li', { title: `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}` },
       make('span', {}, label),
-      make('small', {}, `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}`),
       moves && make('button', { type: 'button', class: 'quiet', ariaLabel: `${UP}: ${label}`, title: UP, disabled: i === 0, onclick: async () => { await act('cue', i, i - 1); await look(); } }, '↑')))),
     there.length > 0 && make('ul', {}, there.map((one) => make('li', {}, make('span', {}, one.poolName), make('small', {}, one.edited ? 'edited in Studio' : STATE[one.action])))),
     place && line(`${place} in the rundown`, { class: 'dim' }),
-    [count(plan.folders, 'folder'), count(plan.pins, 'pin')].some(Boolean) && line([count(plan.folders, 'folder'), count(plan.pins, 'pin')].filter(Boolean).join(', '), { class: 'dim' }),
     also.length > 0 && line(`Changes in ${also.map((name) => `“${name}”`).join(', ')} too`),
     left.length > 0 && line(`Not added, since the production exists already: ${left.join(', ').toLowerCase()}`),
-    storage && line(`Storage: ${mb(storage.used)} of ${storage.limit ? mb(storage.limit) : '?'} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
+    storage && storage.used + storage.adds > 0.8 * storage.limit && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
     stop && line(error, { class: 'bad' }),
     !stop && make('div', { class: 'row' }, ask
       ? [action('Update', () => look('update')), action('Add again', () => look('add'), false)]

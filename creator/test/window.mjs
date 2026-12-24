@@ -196,7 +196,10 @@ try {
   await window.keyboard.press('Escape');
 
   // What the agent may do is always there to read. It offers its models when its list is opened.
-  assert.match(await window.innerText('#rules'), /may change this project without asking.*Commands run on this computer/);
+  assert.match(await window.innerText('#rules'), /edits this project freely and asks before every command on this computer/);
+  await window.click('#rules summary');
+  await window.waitForSelector('#rules p:has-text("Its own settings can let it do more")');
+  await window.click('#rules summary');
   await window.click('#agent');
   await window.selectOption('#model', 'small');
   await see('1c agent');

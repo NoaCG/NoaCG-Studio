@@ -54,6 +54,9 @@ export function moved(rundown, from, to) {
   return { ...rundown, cues };
 }
 
+/** Whether the files have room. A plan that says nothing about it is not in the way: Studio refuses too. */
+const fits = (storage) => !storage?.adds || storage.used + storage.adds <= storage.limit;
+
 export class Studio {
   #adding = null;
 
@@ -90,6 +93,7 @@ export class Studio {
     const leftOut = result.plan?.onlyForNew ?? [];
     if (leftOut.length) result = await this.#save(what, without(rundown, leftOut), ['--plan', '--no-bench']);
     const { plan, error, reason } = result;
+    if (plan && !error && !fits(plan.storage)) return { plan, leftOut, ask: false, error: 'These files do not fit in your NoaCG Studio storage. Make them smaller, or delete some there.', reason: 'quota' };
     return { ...(plan && { plan }), leftOut, ask: reason === 'already-there', ...(error && { error, reason }) };
   }
 
