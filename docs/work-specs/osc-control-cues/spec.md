@@ -86,7 +86,7 @@ in. The owner approved the revised plan on 2026-11-20 ("Let's start the work. I 
 
 An All together folder holds a graphic cue and an OSC cue. With browser output and CasparCG and
 vMix stopped, one Take puts the graphic on air and the paired Bridge sends exactly one datagram.
-The folder reads ON AIR, and the note reads like "1 graphic on air, 1 OSC sent".
+The folder reads ON AIR, and the note reads like "1 of 1 on air, 1 of 1 sent to devices".
 Layer: journey in an existing production-page E2E file with a fake Bridge and a real UDP listener.
 
 ### AC-2: An OSC cue is authored and kept like any cue
