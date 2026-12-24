@@ -30,7 +30,7 @@ const open = (over = {}) => ({ id: 'r1', kind: 'poll', questionId: 'q1', revisio
 const tally = (a, b) => ({ roundId: 'r1', counts: [a, b], total: a + b });
 
 /** A follow over a scripted provider and a hand-cranked clock. */
-function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, aired = null, airs = true, landed = true, record = show() } = {}) {
+function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, aired = null, airs = true, landed = true, record = show(), bound = [] } = {}) {
   const state = { rounds, counts, onAir, aired, airs, landed, record, sent: [], marks: [], order: [], timers: [], reads: 0, inFlight: 0, maxInFlight: 0 };
   const follow = createResultFollow({
     rounds: async () => {
@@ -53,7 +53,7 @@ function rig({ rounds = [open()], counts = tally(0, 0), onAir = null, aired = nu
     airs: () => state.airs,
     air: async (cueId, values, mark) => {
       state.sent.push({ cueId, values });
-      state.aired = { ...state.aired, ...values };
+      state.aired = { ...state.aired, ...Object.fromEntries(Object.entries(values).filter(([k]) => !bound.includes(k))) };
       state.marks.push(mark);
       state.order.push('air');
       return typeof state.landed === 'function' ? state.landed(cueId) : state.landed;
@@ -221,6 +221,54 @@ test('the first count after a Take that did not land goes again, though the page
   assert.equal(state.sent.length, 2, 'not landed, so it goes again');
   await tick();
   assert.equal(state.sent.length, 2);
+});
+
+test("another operator's Take that carries an older count is put right on the next reading, once (#4281)", async () => {
+  const { state, settle, tick } = rig({ onAir: 'c1', counts: tally(3, 3), aired: { f1: 'Home | 0\nAway | 0', f2: '0 votes \u00b7 voting open' } });
+  await settle();
+  assert.equal(state.sent.length, 1);
+  // Off and on again between two readings: this page never read it off air.
+  state.aired = { f0: 'Who wins?', f1: 'Home | 3\nAway | 2', f2: '5 votes \u00b7 voting open' };
+  await tick();
+  assert.deepEqual(state.sent.map((s) => s.values.f2), ['6 votes \u00b7 voting open', '6 votes \u00b7 voting open']);
+  await tick();
+  assert.equal(state.sent.length, 2, 'and once');
+  // The page that does not send says nothing, and sends it once it is the one that does.
+  state.airs = false;
+  state.aired = { ...state.aired, f1: 'Home | 3\nAway | 2' };
+  await tick();
+  assert.equal(state.sent.length, 2);
+  state.airs = true;
+  await tick();
+  assert.equal(state.sent.length, 3);
+});
+
+test("a graphic taken off before its count's answer, and on again with an older one, gets the newest (#4281)", async () => {
+  let answer;
+  const { state, settle, tick } = rig({ onAir: 'c1', counts: tally(3, 3), landed: () => new Promise((resolve) => (answer = resolve)) });
+  await settle();
+  state.onAir = null;
+  state.aired = null;
+  answer(true);
+  await settle();
+  state.landed = true;
+  state.onAir = 'c1';
+  state.aired = { f1: 'Home | 3\nAway | 2', f2: '5 votes \u00b7 voting open' };
+  await tick();
+  assert.equal(state.sent.length, 2);
+  await tick();
+  assert.equal(state.sent.length, 2);
+});
+
+test('a field bound to other data, which the send leaves out, is not taken for a replaced count (#4281)', async () => {
+  const { state, settle, tick } = rig({ onAir: 'c1', counts: tally(3, 3), bound: ['f2'], aired: { f2: 'Tonight' } });
+  await settle();
+  assert.equal(state.sent.length, 1);
+  for (const words of ['Tonight', 'Now', 'Later']) {
+    state.aired = { ...state.aired, f2: words };
+    await tick();
+  }
+  assert.equal(state.sent.length, 1);
 });
 
 test('a vote on a lower third and a full screen follows on both, each on air by its own send (#4093)', async () => {

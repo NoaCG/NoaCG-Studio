@@ -1,8 +1,9 @@
-// guards: src/control/deliveredSheets.ts, src/model/deliveredData.ts, src/control/sheetSource.ts
+// guards: cli/skill/noacg-graphic/references/show.md, src/control/deliveredSheets.ts, src/model/deliveredData.ts, src/control/sheetSource.ts
 // The Google Sheets a delivery connects (docs/work-specs/agent-whole-show/spec.md D1, D2): the source and the
 // bindings are the ones the page's reader writes, and a wrong one is refused by name. Pure: nothing is fetched.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import './lib/tsResolve.mjs';
 
 const { readDeliveredSheets, sheetFields } = await import('../src/control/deliveredSheets.ts');
@@ -78,4 +79,13 @@ test('a field takes from a sheet only what Connect data offers it: no picture, a
   assert.equal(problem(board, 'standings', 'f2', 'rows'), null);
   assert.match(problem(board, 'standings', 'f2', 'headers'), /takes "sheet\.Results\.rows" of a sheet read as standings/);
   assert.match(problem(of('ticker'), 'schedule', 'f0', 'lines'), /of a sheet read as lines/);
+});
+
+test('the example an agent is given is one the door takes', async () => {
+  const { productionRequestShape } = await import('../api/_lib/me/packageShape.ts');
+  const guide = readFileSync(new URL('../cli/skill/noacg-graphic/references/show.md', import.meta.url), 'utf8');
+  const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(guide)[1].replace('/d/…/', '/d/1AbCdEfGhIjKlMn/'));
+  const read = productionRequestShape({ name: 'Gala', ...example }, [{ name: 'Winner', fields: ['f0', 'f1'], ownReader: false, sheetFields: { f0: ['values'], f1: ['values'] } }]);
+  assert.deepEqual([read.ok, read.reason], [true, undefined]);
+  assert.equal(read.request.cues.length, 6);
 });

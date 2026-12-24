@@ -39,6 +39,13 @@ internal names.
 - `validate` warns when a number breaks onto two lines, such as a score of 188 in a narrow box.
 - `validate` no longer says that a long text is cut when the graphic fits it a moment after the
   update. When a text is cut only if it changes on air, and a new Take shows it whole, it says so.
+
+- `noacg docs show` tells an agent what a whole show can hold beside graphics, and what is left for you
+  to do: test or allow the device messages, choose the clips and fill in addresses.
+
+- `noacg save --update`, and the plan for a published production, now say that the new version reaches
+  the outputs by itself when automatic updates are on.
+
 - `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
   column and names that a Companion cue needs. An agent can use it to pick the right button when it
   prepares a show. It never presses one.

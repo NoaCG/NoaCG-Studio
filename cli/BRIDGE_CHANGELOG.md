@@ -15,6 +15,11 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## Unreleased
+
+The Bridge window now also says that vMix and OBS on this computer connect by themselves. Before, it
+only told you to enter the address of a CasparCG server.
+
 ## 0.18.0 - 2026-12-24
 
 On Windows, NoaCG Bridge can now read an Excel, CSV or text file on this computer for your graphics,

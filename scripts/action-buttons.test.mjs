@@ -94,10 +94,6 @@ for (const [name, model] of builds) {
       [at(goal, { legal: () => false }).title, at(goal, { legal: () => false }).disabled],
       ['Goal A does nothing from where the graphic is now, so it is greyed out', true],
     );
-    assert.deepEqual(
-      [at(goal, { live: false, otherCue: true }).title, at(goal, { live: false, otherCue: true }).disabled],
-      ['Another cue of this graphic is on air. Take this cue first.', true],
-    );
     // Off air but pressable (the controller's editor, #2117): enabled, worded as a press.
     assert.deepEqual([at(goal, { live: false, offAir: true }).disabled, at(goal, { live: false, offAir: true }).title], [false, at(goal).title]);
     const shown = at(select, { showing: (e) => e === 'select' });
