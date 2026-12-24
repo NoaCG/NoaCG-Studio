@@ -1,15 +1,14 @@
 import type { AuthStatus } from '../../backend/auth';
-import type { JsonObject } from '../../model/productionData';
-import type { Show } from '../../model/shows';
+import type { CarriedProduction } from './bringProduction';
 import { parseRoute } from '../../app/router.ts';
 
 /**
  * "SIGN IN AND BRING THIS PRODUCTION" (#2948, owner decision 2026-12-09). Signing in opens the
  * account's own library and never carries the signed-out workspace along (backend/accountLibrary.ts),
  * so a visitor who built a production first and signed in second lost sight of it. This explicit
- * action moves only the production on screen: its package (packs/graphicsPack.ts, the production
- * import) is written before the sign-in, while the signed-out library is loaded, and installed in the
- * account after the reload the sign-in causes. A plain sign-in writes no note, so it brings nothing.
+ * action moves only the production on screen: its whole record (bringProduction.ts) is written before
+ * the sign-in, while the signed-out library is loaded, and saved in the account after the reload the
+ * sign-in causes. A plain sign-in writes no note, so it brings nothing.
  *
  * The note lives in this tab's sessionStorage only until the next page load: an account page load
  * takes it into memory (`bootBring`) and a signed-out one drops it, so it can never wait for a later,
@@ -22,34 +21,19 @@ export const BRING_KEY = 'noacg-sign-in-bring';
 export interface BringNote {
   /** The signed-out production's id: the route the reload comes back to. */
   id: string;
-  /** Names the package in the durable store's one bring slot (`readBringSlot`). */
+  /** Names the production in the durable store's one bring slot (`readBringSlot`). */
   token: string;
   /** Publish was pressed: the brought production publishes once it opens. */
   publish: boolean;
 }
 
-/** The production's own settings the package format does not carry, moved beside it. Each is
- *  self-contained (it names no graphic, cue or folder id), so it stays right on the new record. */
-export type BringSettings = Partial<Pick<Show, 'look' | 'lookApplied' | 'outputSetup' | 'loudnessTarget' | 'rundownColors'>> & {
-  /** Each graphic's place, size and style (`SavedGraphic.adjust`), by its pool name. */
-  graphicAdjust?: Record<string, unknown>;
-  /** Each exported cue's own exception (`ShowCue.adjust`), in the package's cue order: the cues
-   *  of a pool graphic, as `buildPack` writes them. Null where the cue has none. */
-  cueAdjust?: unknown[];
-  /** The shared data as it runs (model/productionState.ts). The package carries the seed alone, and
-   *  the publish that follows the sign-in airs what the page showed (#4048). */
-  liveData?: JsonObject;
-};
-
 export interface BringStash {
   token: string;
-  /** The package file's text (`buildPack`), as Export would write it: `parsePack` reads it once. */
-  pack: string;
-  settings: BringSettings;
+  production: CarriedProduction;
 }
 
 /** Whether the production on screen offers the bring: a personal production with work, while the
- *  signed-out workspace is loaded and nobody is signed in. An empty production needs no package
+ *  signed-out workspace is loaded and nobody is signed in. An empty production needs no move
  *  (its name already follows the sign-in, signInAtOpen.ts). */
 export function offersBring(f: {
   show: { teamId?: string; graphics: readonly unknown[] } | null;
@@ -77,22 +61,6 @@ export function bringFor(f: { pending: BringNote | null; routeId: string; found:
   return f.pending.id === f.routeId ? f.pending : null;
 }
 
-export function bringSettings(show: Show): BringSettings {
-  const out: BringSettings = {};
-  if (show.look) out.look = structuredClone(show.look);
-  if (show.lookApplied) out.lookApplied = true;
-  if (show.outputSetup) out.outputSetup = structuredClone(show.outputSetup);
-  if (show.loudnessTarget !== undefined) out.loudnessTarget = show.loudnessTarget;
-  if (show.rundownColors) out.rundownColors = structuredClone(show.rundownColors);
-  // Applied at playout, never baked into a template, so the package alone would reset them.
-  const graphicAdjust = Object.fromEntries(show.graphics.filter((g) => g.adjust).map((g) => [g.name, structuredClone(g.adjust)]));
-  if (Object.keys(graphicAdjust).length) out.graphicAdjust = graphicAdjust;
-  const pooled = new Set(show.graphics.map((g) => g.id));
-  const exported = (show.cues ?? []).filter((c) => pooled.has(c.sourceId));
-  if (exported.some((c) => c.adjust)) out.cueAdjust = exported.map((c) => (c.adjust ? structuredClone(c.adjust) : null));
-  return out;
-}
-
 /** Storage that may throw or hold anything: a failed read is "nothing noted". */
 export function readBringNote(raw: string | null): BringNote | null {
   if (!raw) return null;
@@ -106,14 +74,14 @@ export function readBringNote(raw: string | null): BringNote | null {
   }
 }
 
-/** The slot's package, only when it is the one this note asked for (another tab may have filled
+/** The slot's production, only when it is the one this note asked for (another tab may have filled
  *  the one slot since). */
-export function readBringStash(raw: string | null, token: string): Pick<BringStash, 'pack' | 'settings'> | null {
+export function readBringStash(raw: string | null, token: string): CarriedProduction | null {
   if (!raw) return null;
   try {
     const v = JSON.parse(raw) as Partial<BringStash> | null;
-    if (!v || v.token !== token || typeof v.pack !== 'string') return null;
-    return { pack: v.pack, settings: v.settings && typeof v.settings === 'object' ? v.settings : {} };
+    if (!v || v.token !== token || !Array.isArray(v.production?.show?.graphics)) return null;
+    return v.production;
   } catch {
     return null;
   }

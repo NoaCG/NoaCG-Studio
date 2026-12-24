@@ -86,7 +86,7 @@ const rundown = (cues, folders) => show([graphic('g', 20)], { cues, ...(folders 
 /** The rundown as `A(F) C B(F)`: each cue, and its folder in brackets. */
 const order = (doc) => doc.cues.map((c) => (c.folderId ? `${c.id}(${c.folderId})` : c.id)).join(' ');
 
-test('only a checked draft can retain text over metadata on the same cue', () => {
+test('text and settings of one cue merge, with or without a checked draft', () => {
   const original = { ...cue('A'), values: { f0: 'Original', f1: 'Untouched' } };
   const base = rundown([original, cue('B')]);
   const edited = { ...original, label: 'Local', values: { ...original.values, f0: 'Draft' } };
@@ -100,13 +100,18 @@ test('only a checked draft can retain text over metadata on the same cue', () =>
 
   for (const proof of [[], [{ ...draft, after: draft.before }]]) {
     const ordinary = mergeTeamShow(base, ours, theirs, AT, proof);
-    assert.deepEqual(ordinary.doc.cues[0], meta);
-    assert.deepEqual(ordinary.lost, ['the rundown']);
+    assert.deepEqual(ordinary.doc.cues[0], { ...edited, folderId: 'F' });
+    assert.deepEqual(ordinary.lost, []);
   }
-  const conflict = { ...meta, values: { ...meta.values, f1: 'Teammate' } };
+  // Another field of the same cue: both kept (#4125). The same field: theirs stands.
+  const beside = { ...meta, values: { ...meta.values, f1: 'Teammate' } };
+  const kept = mergeTeamShow(base, ours, { ...theirs, cues: [beside, cue('B', 'F')] }, AT, [draft]);
+  assert.deepEqual(kept.doc.cues[0], { ...beside, label: 'Local', values: { f0: 'Draft', f1: 'Teammate' } });
+  assert.deepEqual(kept.lost, []);
+  const conflict = { ...meta, values: { ...meta.values, f0: 'Teammate' } };
   const remoteEdit = mergeTeamShow(base, ours, { ...theirs, cues: [conflict, cue('B', 'F')] }, AT, [draft]);
   assert.deepEqual(remoteEdit.doc.cues[0], conflict);
-  assert.deepEqual(remoteEdit.lost, ['the rundown']);
+  assert.deepEqual(remoteEdit.lost, ['the name and “f0” in the cue “A”']);
   const removed = mergeTeamShow(base, ours, rundown([cue('B')]), AT, [draft]);
   assert.deepEqual(removed.doc.cues.map(c => c.id), ['B']);
 });
@@ -121,13 +126,13 @@ test('a teammate mapping a connected field blocks a draft edit to that field', (
   const { doc, lost } = mergeTeamShow(base, ours, theirs, AT, [draft]);
   assert.deepEqual(doc.cues[0], original);
   assert.deepEqual(doc.collections, theirs.collections);
-  assert.deepEqual(lost, ['the rundown']);
+  assert.deepEqual(lost, ['“f0” in the cue “A”']);
 
   // A later local edit can attach the mapping after the first merge accepted the text.
   const later = { ...ours, collections: theirs.collections };
   const newer = { ...ours, cues: [{ ...original, values: { f0: 'Newer draft' } }] };
   const newerProof = { ...draft, after: cueTextKey(newer, 'A') };
-  assert.deepEqual(guardMergedCueDrafts(later, base, [draft, newerProof]), ['the rundown']);
+  assert.deepEqual(guardMergedCueDrafts(later, base, [draft, newerProof]), ['“f0” in the cue “A”']);
   assert.deepEqual(later.cues[0], original);
   assert.deepEqual(later.collections, theirs.collections);
 });
@@ -302,4 +307,99 @@ test('one member’s newer definition of an OGraf graphic carries the other’s 
   const wider = show([], { playoutItems: [item(['name', 'team', 'title'])], cues: [cue(old)] });
   const without = show([], { playoutItems: base.playoutItems, cues: [cue({ ...old, values: { name: 'Grace' } }, 'Theirs')] });
   assert.deepEqual(mergeTeamShow(base, wider, without, AT).doc.cues[0].typed.values, { name: 'Grace', title: 'title!' }, 'a value they left out stays out');
+});
+
+// ── ONE CUE, TWO PEOPLE (#4125). Two people in one cue who changed different fields both keep their
+// edit; the same field is a conflict that names the cue and the field.
+
+const titled = { ...graphic('g', 20), template: { fields: [{ field: 'f0', title: 'Title' }, { field: 'f1', title: 'Kicker' }, { field: 'f2', title: 'Place' }] } };
+const guest = { ...cue('c'), label: 'Anna', values: { f0: 'Anna', f1: 'Host', f2: 'Oslo' } };
+/** Our change and theirs to one cue, merged from the same base. */
+const both = (ours, theirs, base = guest) => {
+  const of = (c) => show([titled], { cues: [c] });
+  const { doc, lost } = mergeTeamShow(of(base), of({ ...base, ...ours }), of({ ...base, ...theirs }), AT);
+  return { cue: doc.cues[0], lost };
+};
+const typed = (values) => ({ values: { ...guest.values, ...values } });
+
+test('two fields of one cue changed by two people are both kept (#4125)', () => {
+  const { cue: merged, lost } = both(typed({ f0: 'Ben' }), typed({ f1: 'Guest' }));
+  assert.deepEqual(merged.values, { f0: 'Ben', f1: 'Guest', f2: 'Oslo' });
+  assert.deepEqual(lost, []);
+  const renamed = both({ label: 'Ben' }, { note: 'late', ...typed({ f2: 'Rome' }) });
+  assert.deepEqual([renamed.cue.label, renamed.cue.note, renamed.cue.values.f2], ['Ben', 'late', 'Rome']);
+  assert.deepEqual(renamed.lost, []);
+});
+
+test('one field changed by both: their name and values stand whole, and the cue and our fields are named', () => {
+  // Two guests filled into one cue: never their name with our title.
+  const { cue: merged, lost } = both(typed({ f0: 'Ben', f1: 'Guest' }), typed({ f0: 'Cleo' }));
+  assert.deepEqual(merged.values, { f0: 'Cleo', f1: 'Host', f2: 'Oslo' });
+  assert.deepEqual(lost, ['“Title” and “Kicker” in the cue “Anna”']);
+  // The same change on both sides is no conflict.
+  assert.deepEqual(both(typed({ f0: 'Ben', f1: 'Guest' }), typed({ f0: 'Ben' })).lost, []);
+  // A note both wrote is its own loss, and our text beside it is kept.
+  const noted = both({ note: 'mine', ...typed({ f0: 'Ben' }) }, { note: 'theirs' });
+  assert.deepEqual([noted.cue.note, noted.cue.values.f0], ['theirs', 'Ben']);
+  assert.deepEqual(noted.lost, ['the note in the cue “Anna”']);
+});
+
+test('a cue\'s settings merge beside its text; how it runs goes together', () => {
+  const kept = both({ accentColor: '#6600CC', adjust: { v: 1, place: 'br' } }, { hotkey: 'v', ...typed({ f0: 'Ben' }) });
+  assert.deepEqual([kept.cue.accentColor, kept.cue.adjust, kept.cue.hotkey, kept.cue.values.f0], ['#6600CC', { v: 1, place: 'br' }, 'v', 'Ben']);
+  assert.deepEqual(kept.lost, []);
+  const run = both({ auto: { after: 5, then: 'out' }, ...typed({ f1: 'Guest' }) }, { delayMs: 200 });
+  assert.deepEqual([run.cue.auto, run.cue.delayMs, run.cue.values.f1], [undefined, 200, 'Guest']);
+  assert.deepEqual(run.lost, ['the settings in the cue “Anna”']);
+  // Text and settings both lost: both are said.
+  const all = both({ accentColor: '#111111', ...typed({ f0: 'Ben' }) }, { accentColor: '#222222', ...typed({ f0: 'Cleo' }) });
+  assert.deepEqual(all.lost, ['“Title” and the settings in the cue “Anna”']);
+});
+
+test('text typed after a save was sent never stands beside the teammate\'s text that save lost to', () => {
+  const of = (c) => show([titled], { cues: [{ ...guest, ...c }] });
+  const sent = of(typed({ f0: 'Ben' }));
+  const first = mergeTeamShow(of({}), sent, of(typed({ f0: 'Cleo' })), AT);
+  const again = mergeTeamShow(sent, of(typed({ f0: 'Ben', f2: 'Rome' })), first.doc, AT, [], [], first.textLost);
+  assert.deepEqual(again.doc.cues[0].values, { f0: 'Cleo', f1: 'Host', f2: 'Oslo' });
+  assert.deepEqual(again.lost, ['“Place” in the cue “Anna”']);
+});
+
+test('a template field may be called label or note', () => {
+  const odd = { ...guest, values: { label: 'x', note: 'n', b: 'y' } };
+  const { cue: merged, lost } = both({ values: { ...odd.values, label: 'mine', note: 'mine' } }, { values: { ...odd.values, b: 'theirs' } }, odd);
+  assert.deepEqual([merged.label, merged.note, merged.values], ['Anna', undefined, { label: 'mine', note: 'mine', b: 'theirs' }]);
+  assert.deepEqual(lost, []);
+});
+
+test('a cue whose message, candidate or source changed is still taken whole', () => {
+  const receipt = { stagedFrom: { candidateId: 'm1', fields: ['f0'], at: AT }, ...typed({ f0: 'A message' }) };
+  const filledThere = both(typed({ f1: 'Guest' }), receipt);
+  assert.deepEqual(filledThere.cue, { ...guest, ...receipt });
+  assert.deepEqual(filledThere.lost, ['the cue “Anna”']);
+  // Our fill never lands on a cue a teammate typed in: the message would be counted as used (#3176).
+  const filledHere = both(receipt, typed({ f1: 'Guest' }));
+  assert.equal(filledHere.cue.stagedFrom, undefined);
+  assert.equal(filledHere.cue.values.f0, 'Anna');
+  for (const member of [{ selection: { v: 1, recipe: 'r', key: ['D', 1] } }, { typed: { v: 1 } }, { later: 1 }]) {
+    assert.deepEqual(both(typed({ f1: 'Guest' }), member).cue, { ...guest, ...member });
+  }
+  // The same member, only stored in another order, is no change.
+  const stored = { ...guest, stagedFrom: { candidateId: 'm1', at: AT, fields: ['f0'] } };
+  assert.equal(both(typed({ f1: 'Guest' }), { ...typed({ f2: 'Rome' }), stagedFrom: { at: AT, fields: ['f0'], candidateId: 'm1' } }, stored).cue.values.f1, 'Guest');
+});
+
+test('a question\'s result cue never holds the results of one save beside the text of another', () => {
+  const of = (c) => show([titled], { cues: [{ ...guest, ...c }], resultCues: { q1: 'c' } });
+  const { doc, lost } = mergeTeamShow(of({}), of(typed({ f0: '45%' })), of(typed({ f1: '60%', f2: 'Next' })), AT);
+  assert.deepEqual(doc.cues[0].values, { f0: 'Anna', f1: '60%', f2: 'Next' });
+  assert.deepEqual(lost, ['“Title” in the cue “Anna”']);
+});
+
+test('many lost cues are counted, and an order both changed is its own loss', () => {
+  const cues = ['A', 'B', 'C', 'D'].map((id) => cue(id));
+  const as = (word) => rundown(cues.map((c) => ({ ...c, label: `${c.id} ${word}` })));
+  assert.deepEqual(mergeTeamShow(rundown(cues), as('mine'), as('theirs'), AT).lost, ['4 cues in the rundown']);
+  const [a, b, c, d] = cues;
+  assert.deepEqual(mergeTeamShow(rundown(cues), rundown([b, a, c, d]), rundown([a, b, d, c]), AT).lost, ['the order of the rundown']);
 });

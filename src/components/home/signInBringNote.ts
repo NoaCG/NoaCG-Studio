@@ -4,7 +4,7 @@ import { libraryInUse, readBringSlot, writeBringSlot } from '../../model/durable
 import { BRING_KEY, bootBring, readBringNote, readBringStash, type BringNote } from './bringOnSignIn';
 
 // THE BRING NOTE'S LIFETIME (bringOnSignIn.ts), kept light so the app shell can hold it without the
-// package code: App reads it once per page load, whatever the route, and forgets it when the sign-in
+// install code: App reads it once per page load, whatever the route, and forgets it when the sign-in
 // dialog closes with no session. A note that waited on a route the production page never reached
 // could otherwise be found by a later, plain sign-in.
 
