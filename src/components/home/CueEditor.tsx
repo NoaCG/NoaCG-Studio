@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type Ref, type SetStateAction } from 'react';
 import { saveAs } from 'file-saver';
-import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, removeRegisteredSource, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
+import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, canRemoveRegistered, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, removeRegisteredSource, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type FileShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
 import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeFormat, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
@@ -32,11 +32,12 @@ import {
   SHEET_TIMEOUT_MS,
   type SheetLink,
   type SheetRead,
+  type WorkbookSheets,
   type SourceStatusStore,
   type NoValueCell,
 } from '../../control/sheetSource';
 import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../../control/feedSource';
-import { fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
+import { fileChoice, fileHandleKey, fileNameOf, fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
 import { canPickFiles, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
 import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, plannedRead, storedList, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource, type JsonCollection } from '../../control/connectorReview';
@@ -202,11 +203,19 @@ function CueConnectedLine({ source, store, onDisconnect }: { source: ShowSource;
 type ConnectRead =
   | { link: SheetLink; rows: string[][] }
   | { feed: string; rows: string[][] }
-  | { file: { name: string; format: FileFormat; handle: FileHandleLike }; rows: string[][]; noValue?: NoValueCell[] }
+  | { file: LocalFile; rows: string[][]; noValue?: NoValueCell[]; workbook?: WorkbookSheets }
   | { api: true }
   | { json: string; sample: unknown; via?: 'agent' | 'hosted' }
   /** `agent`: a new address only an agent may be able to read, offered for registration. */
-  | { error: string; fix: string; agent?: string };
+  | { error: string; fix: string; agent?: string }
+  /** A sheet that could not be read: another one of its workbook may be. */
+  | { error: string; fix: string; agent?: undefined; file: LocalFile; workbook: WorkbookSheets };
+
+/** A file on this computer as the review reads it: `sheet` as `parseXlsx` takes it. */
+type LocalFile = { name: string; format: FileFormat; handle: FileHandleLike; sheet?: string | null };
+
+/** What a new source on one sheet of several is called. */
+const sheetLabel = (file: string, sheet: string) => `${file} (${sheet})`;
 
 /** A connector sample is waited on in steps of this (control/connectorReview `readConnectorSample`). */
 const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -260,6 +269,8 @@ function CueConnectReview({
   const [read, setRead] = useState<ConnectRead | null>(null);
   const [reading, setReading] = useState(false);
   const [firstTab, setFirstTab] = useState(false);
+  /** The workbook's sheet being read, until the review shows it. */
+  const [sheetPicked, setSheetPicked] = useState<string | null>(null);
   /** The one-button Connect (#2185): read, and link at once when the proposal needs nothing from
    *  the operator; otherwise the review stays open on what needs a look. */
   const [auto, setAuto] = useState(false);
@@ -281,6 +292,10 @@ function CueConnectReview({
   const id = reuse?.id ?? sourceId;
   const rows = read && 'rows' in read ? read.rows : null;
   const content = rows ? sheetContent(shape, rows, read && 'noValue' in read ? read.noValue : undefined) : null;
+  /** A new workbook's sheets, to choose from. A linked one keeps its sheet: another is another source. */
+  const sheets = !reuse && read && 'file' in read && read.workbook ? { file: read.file, workbook: read.workbook } : null;
+  /** A text file with nothing in it offers its value all the same, an empty one. */
+  const emptyText = Boolean(content && read && 'file' in read && read.file.format === 'text' && Object.values(content.leaves).every((v) => v.trim() === ''));
   const api = Boolean(read && 'api' in read);
   const json = read && 'json' in read ? read : null;
   const fields = descriptors.filter((d) => d.kind !== 'image');
@@ -479,6 +494,7 @@ function CueConnectReview({
     setFormats({});
     setColumnFormats({});
     setFirstTab(false);
+    setSheetPicked(null);
     setAutoHeld(false);
     return readNo.current;
   };
@@ -498,11 +514,34 @@ function CueConnectReview({
     readInto(() => readFeedRoute((u, init) => fetch(u, init), url, AbortSignal.timeout(FEED_ROUTE_TIMEOUT_MS)), (rows) => ({ feed: url, rows }));
   /** Read a local file through its handle (control/fileSource.ts), for the review: the reader's own
    *  read, so the review shows exactly what the reader will write. */
-  const readFile = (file: { name: string; format: FileFormat; handle: FileHandleLike }) =>
-    readInto(() => fileRead({ handle: async () => file.handle, format: file.format, once: true }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows, noValue) => ({ file, rows, noValue }));
+  const readFile = async (file: LocalFile, no = beginRead(), as = shape) => {
+    const answer = await fileRead({ ...file, handle: async () => file.handle, shape: as, once: true }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS));
+    if (no !== readNo.current) return;
+    setReading(false);
+    setSheetPicked(null);
+    // A field picked while another sheet was being read names what the last one held.
+    setChoices({});
+    const { workbook } = answer;
+    if (answer.ok) setRead({ file, rows: answer.rows, noValue: answer.noValue, workbook });
+    else setRead({ error: answer.error, fix: answer.fix, ...(workbook ? { file, workbook } : {}) });
+    // Two sheets of one workbook are two sources: each is named after its own.
+    if (file.sheet === null && workbook && workbook.sheets.length > 1) setLabel((l) => (l === file.name ? sheetLabel(file.name, workbook.sheet) : l));
+  };
+  /** Another sheet of the workbook under review: what it shows stays until the new one is read. */
+  const chooseSheet = ({ file, workbook }: { file: LocalFile; workbook: WorkbookSheets }, sheet: string) => {
+    cancelRead();
+    setReading(true);
+    setSheetPicked(sheet);
+    setLabel((l) => (l === sheetLabel(file.name, workbook.sheet) ? sheetLabel(file.name, sheet) : l));
+    setSaveError(null);
+    setChoices({});
+    void readFile({ ...file, sheet }, readNo.current);
+  };
   /** A linked file picked again from Use existing content: this browser's handle, with Chrome's
    *  permission asked on this click when a reload took it away. */
-  const reuseFile = async (source: { id: string; config: { name: string; format: FileFormat } }) => {
+  const reuseFile = async (source: FileShowSource) => {
+    const name = fileNameOf(source.config);
+    const key = fileHandleKey(source.id, source.config);
     // Any read still in flight lands nowhere: this pick's answer, or its refusal, is the one shown.
     cancelRead();
     // The last review goes now, so nothing read from another source is offered under this file
@@ -515,22 +554,22 @@ function CueConnectReview({
     setReading(true);
     // Another choice made while Chrome asks (a newer read) makes this one land nowhere.
     const no = readNo.current;
-    const handle = await loadFileHandle(source.id);
+    const handle = await loadFileHandle(key);
     if (no !== readNo.current) return;
     setReading(false);
     if (!handle) {
       return setRead({
-        error: `This computer has not chosen ${source.config.name}`,
+        error: `This computer has not chosen ${name}`,
         // The connected line's Choose the file… keeps this source and its connections; Local file… would make another.
         fix: canPickFiles() ? 'Use Choose the file… on the cue’s connected line, which keeps its connections.' : 'Open this production in Chrome or Edge on the computer that has it.',
       });
     }
     setReading(true);
-    const allowed = await allowFile(source.id);
+    const allowed = await allowFile(key);
     if (no !== readNo.current) return;
     setReading(false);
-    if (!allowed) return setRead({ error: `Chrome did not allow reading ${source.config.name}`, fix: 'Choose it again and press Allow.' });
-    void readFile({ name: source.config.name, format: source.config.format, handle });
+    if (!allowed) return setRead({ error: `Chrome did not allow reading ${name}`, fix: 'Choose it again and press Allow.' });
+    void readFile({ name, format: source.config.format, handle, sheet: source.config.sheet }, undefined, source.config.shape);
   };
   /** Local file…: Chrome's picker, then the one-button Connect on what it read (#2184). */
   const chooseFile = async () => {
@@ -539,12 +578,12 @@ function CueConnectReview({
     const no = readNo.current;
     const picked = await pickFile();
     if (!picked || no !== readNo.current) return;
-    if ('error' in picked) return setRead({ error: picked.error, fix: 'Choose a .csv or .xlsx file.' });
+    if ('error' in picked) return setRead({ error: picked.error, fix: 'Choose a .xlsx, .csv, .tsv or .txt file.' });
     setReuse(null);
     setLinkText('');
     setLabel(picked.handle.name);
     setSourceId(`s${uuid().replace(/-/g, '').slice(0, 10)}`);
-    void readFile({ name: picked.handle.name, format: picked.format, handle: picked.handle });
+    void readFile({ name: picked.handle.name, format: picked.format, handle: picked.handle, sheet: null }, undefined, sheetShapeFor(poolGraphic));
     setAuto(true);
   };
   /** A connector's sample: through its agent when one holds the registered source of this
@@ -579,14 +618,15 @@ function CueConnectReview({
     if ('api' in read) return finish(() => connectApiFields(show.id, entries), null);
     if ('json' in read) return connectJson(plan);
     if (id === '') return;
+    const picked = 'file' in read ? fileChoice(read.file.name, read.file.format, read.workbook?.sheet) : null;
     // A new file's handle is kept in this browser first, so the reader finds it at its first read.
-    if (!reuse && 'file' in read) await saveFileHandle(id, read.file.handle);
+    if (!reuse && picked && 'file' in read) await saveFileHandle(fileHandleKey(id, picked), read.file.handle);
     const source: ShowSource =
       reuse ??
       ('feed' in read
         ? { id, kind: 'feed', label: label.trim() || poolGraphic.name, config: { url: read.feed } }
         : 'file' in read
-          ? { id, kind: 'file', label: label.trim() || read.file.name, config: { name: read.file.name, format: read.file.format, shape } }
+          ? { id, kind: 'file', label: label.trim() || read.file.name, config: { ...picked!, shape } }
           : {
             id,
             kind: 'sheet',
@@ -641,13 +681,13 @@ function CueConnectReview({
   // one field, with no field torn between two matches or already following something else and no
   // row it could not use, is linked at once. A field the read has nothing for stays the cue's own,
   // as in the review (a link naming no tab reads its first tab). Anything else stays open on the
-  // review, as Check matches first leaves it.
+  // review, as Check matches first leaves it. So does a workbook with several sheets: which one is asked.
   const torn = mapping.filter((r) => (r.status === 'ambiguous' && chosen(r) === null) || (r.current !== null && r.current !== r.path && r.path !== null)).length;
   // A field already following something else counts as matched; the link needs a match to THIS read.
   const matchesRead = id !== '' && mapping.some((r) => r.status !== 'refused' && isSourcePath(id, chosen(r) ?? ''));
   // A list's warnings sit on its preview rows (a missing header row, a short row), a values tab's in
   // `problems`: either holds the review open.
-  const clean = Boolean(content) && matchesRead && torn === 0 && content!.problems.length === 0 && content!.preview.every((r) => !r.problem);
+  const clean = Boolean(content) && matchesRead && !emptyText && !(sheets && sheets.workbook.sheets.length > 1) && torn === 0 && content!.problems.length === 0 && content!.preview.every((r) => !r.problem);
   useEffect(() => {
     if (!auto || reading || !read) return;
     setAuto(false);
@@ -762,20 +802,20 @@ function CueConnectReview({
           ))}
         </select>
       )}
-      {/* A CSV or Excel file on this computer (#2184): Chrome reads it while the page is open.
+      {/* A file on this computer (#2184): Chrome reads it while the page is open.
           Firefox and Safari have no way to keep a file linked, so they say what does. */}
       {!read && !reading && !reuse && linkText.trim() === '' && (
         <div className="pd-connect-other" data-testid="cue-connect-file">
           {canPickFiles() ? (
             <>
-              <p className="hint">Or link a CSV or Excel file on this computer. It is read again whenever it changes.</p>
+              <p className="hint">Or link a file on this computer: Excel, CSV or text. It is read again whenever it changes.</p>
               <button type="button" disabled={saving} onClick={() => void chooseFile()} data-testid="cue-connect-file-pick">
                 Local file…
               </button>
             </>
           ) : (
             <p className="hint" data-testid="cue-connect-file-unsupported">
-              To link a CSV or Excel file on this computer, open NoaCG in Chrome or Edge.
+              To link an Excel, CSV or text file on this computer, open NoaCG in Chrome or Edge.
             </p>
           )}
         </div>
@@ -801,6 +841,19 @@ function CueConnectReview({
             Another system…
           </button>
         </div>
+      )}
+      {sheets && sheets.workbook.sheets.length > 1 && (
+        <label className="pd-field">
+          <span>Sheet</span>
+          <select value={sheetPicked ?? sheets.workbook.sheet} disabled={saving} onChange={(e) => chooseSheet(sheets, e.target.value)} data-testid="cue-connect-sheet">
+            {sheets.workbook.sheets.map((s) => (
+              // The value is given: the text alone would lose a name's extra spaces.
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       {read && 'error' in read && (
         <p className="status-warn" data-testid="cue-connect-error">
@@ -849,7 +902,7 @@ function CueConnectReview({
       )}
       {autoHeld && reviewing && !api && (
         <p className="hint" data-testid="cue-connect-held">
-          Check the matches below, then Connect.
+          {sheets && sheets.workbook.sheets.length > 1 ? 'Choose the sheet and check the matches, then Connect.' : 'Check the matches below, then Connect.'}
         </p>
       )}
       {api && (
@@ -938,7 +991,7 @@ function CueConnectReview({
               ))}
             </ol>
           )}
-          {content?.empty && (
+          {(content?.empty || emptyText) && (
             <p className="hint" data-testid="cue-connect-empty">
               {kind === 'feed' ? 'The feed has no headlines' : kind === 'file' ? 'The file is empty' : 'The tab is empty'}: connected, it clears the field.
             </p>
@@ -1063,7 +1116,7 @@ function CueConnectReview({
             </button>
           )}
           <div className="row">
-            <button type="button" className="primary" disabled={(noTab && !firstTab) || saving} onClick={() => void confirm()} data-testid="cue-connect-confirm">
+            <button type="button" className="primary" disabled={(noTab && !firstTab) || saving || reading} onClick={() => void confirm()} data-testid="cue-connect-confirm">
               {api ? 'Connect to another system' : 'Connect'}
             </button>
             {/* Fill copies what the read gives into this cue and connects nothing: the cue keeps
@@ -1071,7 +1124,7 @@ function CueConnectReview({
             {!api && (
               <button
                 type="button"
-                disabled={Object.keys(previewValues).length === 0}
+                disabled={Object.keys(previewValues).length === 0 || reading}
                 onClick={() => {
                   onFill(previewValues);
                   close();
@@ -1491,6 +1544,7 @@ export default function CueEditor({
   onConnectPreview,
   ownReader,
   candidate,
+  unread,
   picker,
   typed = null,
   typedForm = null,
@@ -1575,6 +1629,8 @@ export default function CueEditor({
   ownReader: OwnReader;
   /** The edited cue's live candidate (E7.1), null when it has none. */
   candidate: CueCandidate | null;
+  /** Why this cue's Take would air the graphic's sample in a connected field (#4119), or null. */
+  unread: string | null;
   /** Which person the cue shows (E7.2a), null when no collection serves its graphic. */
   picker: CandidatePicker | null;
   /** The typed data switch (E1.2a), null when the cue's graphic declares no OGraf schema. */
@@ -1734,6 +1790,7 @@ export default function CueEditor({
             {candidate.readOnly ?? (candidate.notReady ? (picker ? candidate.notReady : `${candidate.label}. ${candidate.notReady}`) : candidate.label)}
           </span>
         )}
+        {unread && <span className="pd-unsent-note" data-testid="cue-unread">{unread}</span>}
         {typed && (
           <label className="pd-typed-switch" data-testid="cue-typed">
             <input type="checkbox" checked={typed.on} onChange={(e) => typed.toggle(e.target.checked)} data-testid="cue-typed-toggle" />

@@ -130,3 +130,10 @@ test('a key from before it is told to log in again; without a key nothing is ask
     await d.close();
   }
 });
+
+test('a timed cue says what its timer does', () => {
+  const says = (then) => productionText({ ...NEWS, rundown: [{ ...NEWS.rundown[0], then }] }, NOW);
+  assert.match(says('next'), /takes the next cue, and itself stays on, after 8 s/);
+  assert.match(says('out-next'), /goes out and takes the next cue after 8 s/);
+  assert.match(says('out'), /; goes out after 8 s/);
+});
