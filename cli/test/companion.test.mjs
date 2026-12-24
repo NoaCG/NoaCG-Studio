@@ -1,4 +1,4 @@
-// guards: cli/src/playout/companion.ts
+// guards: cli/src/playout/companion.ts, cli/src/playout/companionRequest.ts
 //
 // COMPANION BUTTONS (docs/work-specs/companion-cues/spec.md AC-1): one press presses once, and only
 // the button the cue was made for. Everything else - another button there, none, another page, no
@@ -7,7 +7,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { Companion, readCompanionLook, readCompanionPress, rgbPicture } from '../dist/playout/companion.js';
+import { Companion, rgbPicture } from '../dist/playout/companion.js';
+import { readCompanionLook, readCompanionPress } from '../dist/playout/companionRequest.js';
 import { createBridgeServer } from '../dist/playout/server.js';
 import { startFakeCompanion } from './_fakeCompanion.mjs';
 

@@ -7,6 +7,7 @@ import {
   loadShows,
   addSavedEntryCues,
   addShowCue,
+  addCompanionCue,
   addHttpCue,
   addMidiCue,
   addOscCue,
@@ -76,6 +77,7 @@ import type { SourceStatusStore } from '../../control/sheetSource';
 import { keptWrite } from '../../model/keptWrite';
 import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
+import { companionWarning, type CompanionLooks } from '../../control/companionSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
 
@@ -188,6 +190,7 @@ export default function CueRundown({
   folderAir,
   takeMisses,
   oscMarks,
+  companionLooks,
   oscOwed,
   cueArms,
   toggleHold,
@@ -290,6 +293,8 @@ export default function CueRundown({
   folderAir: Readonly<Record<string, FolderAir>>;
   /** Why each cue of the last folder Take did not go on air, by cue id. */
   takeMisses: Readonly<Record<string, string>>;
+  /** What Companion showed when last asked: a Companion cue's row warns before its Take. */
+  companionLooks: CompanionLooks;
   /** Each OSC cue's last send, and the OSC cues whose On Out is owed (control/oscMarks.ts). */
   oscMarks: Readonly<Record<string, OscMark>>;
   oscOwed: ReadonlyMap<string, boolean>;
@@ -801,6 +806,12 @@ export default function CueRundown({
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
+    { id: 'add-companion', label: 'Companion cue', help: 'Presses one Bitfocus Companion button on Take, for a mixer, camera or router.', disabled: false, footer: false, run: () => {
+      const result = addCompanionCue(show.id, selectedCue?.id, heldFolderId ?? undefined);
+      setShows(result.shows);
+      setRundownNote(result.error);
+      if (result.cueId) selectCue(result.cueId);
+    } },
     { id: 'add-empty-folder', label: 'New folder', help: undefined, disabled: false, footer: false, run: () => void newEmptyFolder() },
     { id: 'add-folder', label: 'Folder from selected cues', help: undefined, disabled: !folderCueIds.length, footer: false, run: () => void newFolder(folderCueIds) },
   ];
@@ -1088,6 +1099,7 @@ export default function CueRundown({
           const through = playoutItem?.kind === 'media' ? throughRoleOf(cue) : null;
           const address = through ? folderSlotOf(through.folder) : ografItem ? (ografLive ? ografUpAt(ografLive, ografItem) : ografPlaceName(ografItem)) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
           const oscCue = isControlCue(cue);
+          const companionWarns = oscCue ? companionWarning(cue, companionLooks) : null;
           const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
           const kind = oscCue
             ? { glyph: '⇢', tone: 'control', name: controlKindName(cue) }
@@ -1326,6 +1338,7 @@ export default function CueRundown({
                   LOADING
                 </span>
               )}
+              {companionWarns && <span className="pd-tag osc-warn" title={companionWarns.title} data-testid="cue-companion-warning">{companionWarns.text}</span>}
               {oscCue && oscTags(oscMarks[cue.id], oscOwed.has(cue.id)).map((t) => (
                 <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={t.title} data-testid={t.testid}>
                   {t.text}

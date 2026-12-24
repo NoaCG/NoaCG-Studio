@@ -14,6 +14,7 @@
 import { connect, type Socket } from 'node:net';
 import { Agent, request as httpGet } from 'node:http';
 import { HttpCueError, HttpCueSender } from './httpCue.js';
+import { companionText, CompanionError, readAddress } from './companionRequest.js';
 import { SendBucket, SendGate, withDeadline } from './osc.js';
 import type { CompanionButtonWire, CompanionLookWire, CompanionPageWire, CompanionPlaceWire, CompanionPressWire } from './protocol.js';
 
@@ -30,62 +31,9 @@ export const COMPANION_COLUMNS = 16;
 const STANDARD_ROWS = 4;
 const STANDARD_COLUMNS = 8;
 const PICTURE_PX = 72;
-/** The most places one request may name. */
-const MAX_PLACES = 200;
 const MAX_REPLY_CHARS = 100_000;
 
-export class CompanionError extends Error {
-  constructor(message: string, readonly code: 'usage' | 'refused' | 'unreachable' | 'uncertain') {
-    super(message);
-  }
-}
-const usage = (message: string) => new CompanionError(message, 'usage');
-
-/** Text as it is compared: runs of white space are one space, ends trimmed. The page compares and
- *  stores it the same way (src/model/controlCue.ts `companionText`). */
-export const companionText = (text: string): string => text.replace(/\s+/g, ' ').trim();
-
 const placeName = (p: CompanionPlaceWire) => `page ${p.page}, row ${p.row}, column ${p.column}`;
-
-function readPlace(raw: unknown): CompanionPlaceWire {
-  const p = (raw ?? {}) as Record<string, unknown>;
-  const whole = (v: unknown, from: number, to: number) => typeof v === 'number' && Number.isInteger(v) && v >= from && v <= to;
-  if (!whole(p.page, 1, 9999) || !whole(p.row, 0, 999) || !whole(p.column, 0, 999)) throw usage('A button is a page from 1, and a row and column from 0.');
-  return { page: p.page as number, row: p.row as number, column: p.column as number };
-}
-
-/** The address as a URL: a host with an optional port, Companion's own 8000 when there is none. */
-function readAddress(raw: unknown): URL {
-  const text = typeof raw === 'string' ? raw.trim() : '';
-  if (!/^[a-z0-9.-]{1,253}(:\d{1,5})?$/i.test(text)) throw usage('Companion’s address is an IP address or name with its port, for example 192.168.1.20:8000.');
-  try {
-    return new URL(`http://${text.includes(':') ? text : `${text}:8000`}`);
-  } catch {
-    throw usage(`${text} is not an address.`);
-  }
-}
-
-/** Read the body of `POST /companion/press`. */
-export function readCompanionPress(raw: Record<string, unknown>): CompanionPressWire {
-  const sendId = typeof raw.sendId === 'string' ? raw.sendId.trim() : '';
-  if (!sendId || sendId.length > 200) throw usage('Every Companion press needs a send id.');
-  readAddress(raw.address);
-  if (typeof raw.pageName !== 'string' || (raw.name !== undefined && typeof raw.name !== 'string')) throw usage('A press names the page, and the button unless any name will do.');
-  return { sendId, address: raw.address as string, ...readPlace(raw), pageName: raw.pageName, ...(raw.name !== undefined ? { name: raw.name } : {}) };
-}
-
-/** Read the body of `POST /companion/look`. */
-export function readCompanionLook(raw: Record<string, unknown>): { address: string; places: CompanionPlaceWire[] } {
-  readAddress(raw.address);
-  if (!Array.isArray(raw.places) || raw.places.length > MAX_PLACES) throw usage(`Name at most ${MAX_PLACES} buttons.`);
-  return { address: raw.address as string, places: raw.places.map(readPlace) };
-}
-
-/** Read the body of `POST /companion/page`. */
-export function readCompanionPage(raw: Record<string, unknown>): { address: string; page: number } {
-  readAddress(raw.address);
-  return { address: raw.address as string, page: readPlace({ page: raw.page, row: 0, column: 0 }).page };
-}
 
 /** Raw RGB rows as a picture a browser shows. Companion before 5.0 sends no other format. */
 export function rgbPicture(rgb: Buffer, size: number): string | undefined {

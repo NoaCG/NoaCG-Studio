@@ -78,7 +78,7 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
@@ -1733,7 +1733,31 @@ export function addMidiCue(showId: string, after?: string, into?: string): { sho
   return addControlCue(showId, 'MIDI cue', emptyMidiControl(), after, into);
 }
 
-/** Replace a control cue's message (OSC, HTTP or MIDI) with `control`, as the editor holds it. Refused for
+/** Append a Companion cue (docs/work-specs/companion-cues/spec.md D2), for the Companion the
+ *  production's last such cue presses. */
+export function addCompanionCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  const addresses = (loadShows().find((s) => s.id === showId)?.cues ?? []).flatMap((c) => {
+    const control = readControl(c.control);
+    return control?.kind === 'companion' ? [control.address] : [];
+  });
+  return addControlCue(showId, 'Companion cue', emptyCompanionControl(addresses[addresses.length - 1]), after, into);
+}
+
+/** Move Companion: every cue of the production that presses a button of the Companion at `from` presses
+ *  the same button at `to`, in one write. */
+export function setCompanionAddress(showId: string, from: string, to: string): { shows: Show[]; error: string | null } {
+  const moved = new Map<string, ControlRecord>();
+  for (const cue of loadShows().find((s) => s.id === showId)?.cues ?? []) {
+    const control = readControl(cue.control);
+    if (control?.kind === 'companion' && control.address === from) moved.set(cue.id, { ...control, address: to });
+  }
+  return patchShowChecked(showId, (show) => {
+    for (const cue of show.cues ?? []) if (moved.has(cue.id)) cue.control = structuredClone(moved.get(cue.id)!);
+    return moved.size > 0;
+  }, false, undefined, undefined, undefined, undefined, undefined, new Map([...moved].map(([id, control]) => [id, JSON.stringify(control)])));
+}
+
+/** Replace a control cue's message (OSC, HTTP, MIDI or Companion) with `control`, as the editor holds it. Refused for
  *  a cue this build cannot read, and for anything that is not a control record it reads. */
 export function setCueControl<C extends ControlRecord>(
   showId: string,
