@@ -118,7 +118,8 @@ export function reviewFor(digest: string, frames: Array<{ file: string; sha256?:
 
 /** Each frame a review lists, with the sha256 of the picture it recorded, the verdict that closed
  *  it (`ok` or `fixed: <what>`; empty when open), and for how many coverage runs its picture had
- *  been the same. A picture that stood for several frames is one entry for each of them. None for anything that is not a review. */
+ *  been the same. A picture that stood for several frames is one entry for each of them. None for
+ *  anything that is not a review. */
 export function earlierFrames(review: unknown): Array<{ file: string; sha256: string | null; verdict: string; sameSince: number; seenAs: SeenAs[] }> {
   const r = review as Partial<Review> | null;
   if (!r || typeof r !== 'object' || r.format !== REVIEW_FORMAT || !Array.isArray(r.frames)) return [];
