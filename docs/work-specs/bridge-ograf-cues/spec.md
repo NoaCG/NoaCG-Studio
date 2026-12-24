@@ -292,6 +292,50 @@ and `src/model/ografItem.ts`; `scripts/ograf-cues.test.mjs` runs each rule. Adde
 - A newer definition gives a cue the defaults of its new fields only. A value the operator left out of a
   field that was already there stays out, unless the newer definition requires it.
 
+**Phase 3, the screens.** `src/components/OgrafSettings.tsx`, `home/OgrafCueEditor.tsx` and `OgrafPicker` in
+`home/PlayoutItemPicker.tsx`, over `src/control/ografSetup.ts` and `connectOgraf` in `playoutLink.ts`.
+`e2e/bridge-ograf.spec.ts` presses them against the real Bridge, and `scripts/ograf-cues.test.mjs` runs the
+page's rules over it. Added while building:
+
+- **Settings ask the Bridge too before the server changes.** The production page knows its own cues. Settings
+  opened anywhere else have none to ask, so they ask the Bridge what it still holds there, and Connect to
+  another server and Remove are refused while it holds a graphic, also in a place it could not read
+  just now. A server that does not answer at all holds nothing back, or a broken one could never be replaced.
+- A renderer whose places take more than one value, or a value that is not a list, gives a new cue no
+  place: it reports only the places in use. The operator fills it in
+  and presses Play here, so a half-typed channel is never used, and every value
+  is asked for, whatever the schema requires. Until then Take says so.
+- "Loaded, may be on air" and "Not confirmed" are amber, never the red of ON AIR, on the row, the folder
+  ("May be on air") and PROGRAM.
+- A graphic with no step to go to has no Next. Its room stays, so Out does not move.
+- Data that does not fit names the field by its title, as the form does.
+
+## Phase notes, the real round
+
+**Phase 4, 2026-12-24.** The page, the released NoaCG Bridge 0.17.0 program, and SuperFly.tv's
+`ograf-server` at the matrix's commit with its renderer page in Chromium: Connect, add, Take, Update, Next,
+Out, All out, keys, a folder, Update fields, two renderer pages on one id, a reload of each page, a Bridge
+restart, the server stopped and started, three operators (two on one Bridge), and graphics put there
+by another controller. Places typed in were tried on the same server with its renderer page changed to ask for
+a channel and a layer. It was not run inside CasparCG. What it changed:
+
+- **A Take that fails at the clear is not "Not confirmed".** The Bridge stops at the first failure and says
+  `cleared` of every later one, so its graphic was never sent. Only what was on the place is in doubt,
+  a graphic that may just have come back with its renderer included. A
+  place typed in wrong answered 500 each time, and the cue then stayed "Not confirmed" with its place
+  locked until the page was reloaded. For the same reason a place that can never be read stops counting an
+  unanswered press after its 30 s.
+- **A graphic that left ON AIR with no press is looked for every 2 s for two minutes**, as while it was up. A
+  renderer that lost its connection still shows its graphic, and its row came back up to 10 s after the
+  renderer did, with All out off meanwhile.
+- PROGRAM names what is up on a server instead of "Nothing on air".
+- A long place name leaves the cue's name its room in the row.
+- A Take to a renderer that is not connected says so in words, from the next Bridge release.
+
+What two Bridges cannot know: an Out from the other one is not seen (D5), so the row there keeps ON AIR; and
+a graphic taken off stays loaded on the server, so the other says "Loaded, may be on air" until its own Out
+or All out.
+
 ## Phase notes
 
 **Phase 1, NoaCG Bridge 0.16.0.** The shapes are in `cli/src/playout/protocol.ts`, the behaviour in

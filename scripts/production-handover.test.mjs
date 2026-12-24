@@ -196,6 +196,12 @@ test('a pack file with folders and pins reads with them; one naming a missing or
 
   assert.equal(parsePack(packFile({ pins: [{ cue: 'Weather' }] })).error, 'A pin names the cue "Weather", and no cue is labelled that.');
   assert.match(parsePack(packFile({ cues: [{ graphic: 'Strap', label: 'Sponsor' }, { graphic: 'Bug', label: 'Sponsor' }], pins: [{ cue: 'Sponsor' }] })).error, /which 2 cues share: row 1 \(Strap\) and row 2 \(Bug\)/);
+  // A cue's length is read in either form, and one that cannot be read refuses the file.
+  const cues = (duration) => [{ label: 'Host', duration }];
+  assert.equal(parsePack(packFile({ cues: [{ graphic: 'Strap', label: 'Host', duration: 8 }] })).pack.rundown[0].duration, 8);
+  assert.equal(parsePack(packFile({ cues: undefined, graphics: [{ ...packGraphic('Strap'), cues: cues(2.5) }] })).pack.graphics[0].cues[0].duration, 2.5);
+  assert.match(parsePack(packFile({ cues: [{ graphic: 'Strap', label: 'Host', duration: '0:30' }] })).error, /“Host”: `duration` must be/);
+  assert.match(parsePack(packFile({ cues: undefined, graphics: [{ ...packGraphic('Strap'), cues: cues(0) }] })).error, /“Host”: `duration` must be/);
   assert.match(parsePack(packFile({ cues: undefined, pins: [{ cue: 'Strap' }] })).error, /need the rundown \(`cues`\)/);
   assert.match(parsePack(packFile({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] })).error, /Play through/);
 });

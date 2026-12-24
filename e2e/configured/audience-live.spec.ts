@@ -749,6 +749,14 @@ test.describe(() => {
     const presenterUrl = await link('presenter-url');
     expect(presenterUrl).toContain('/join?pv=');
     await page.getByTestId('production-links-close').click();
+    const airContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await installDoor(airContext);
+    const air = await airContext.newPage();
+    const outputSlug = await page.evaluate(async (title) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      return loadShows().find((s) => s.name === title)?.outputSlug ?? '';
+    }, walkTitle);
+    await air.goto(`/output?production=${encodeURIComponent(outputSlug)}&name=Desk`);
     const nothingOnAir = () => expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
     // Program holds one frame per layer: each check reads its own graphic's frame.
     const program = (title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
@@ -780,6 +788,14 @@ test.describe(() => {
     await shot('1-open-question');
     await phone.locator('#nj-author').fill('Ana');
     await phone.locator('#nj-body').fill('Sent from a phone on the walk');
+    // A read that finds no connection leaves the question and the words where they are
+    // (audience-question-types AC-7).
+    const lost = phone.waitForEvent('requestfailed', { predicate: (r) => r.url().includes('audience_join_by_slug'), timeout: 20_000 });
+    await phoneContext.setOffline(true);
+    await lost;
+    await phoneContext.setOffline(false);
+    await expect(phone.locator('#join .nj-prompt')).toHaveText('What should we ask on the walk?');
+    await expect(phone.locator('#nj-body')).toHaveValue('Sent from a phone on the walk');
     await phone.locator('#join .nj-send').tap();
     await expect(phone.locator('#join .nj-mine')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
     await shot('2-open-sent');
@@ -847,6 +863,7 @@ test.describe(() => {
       const show = loadShows().find((s) => s.name === title)!;
       const seam = (window as unknown as { __noacgChatIntake: { for(id: string): { addTest(): { push(a: string, t: string, id: string, x: { voter: string }): void } } } }).__noacgChatIntake;
       const chat = seam.for(show.id).addTest();
+      Object.assign(window, { __walkChat: chat });
       chat.push('Chat One', '1', 'walk-1', { voter: 'tw:910001' });
       chat.push('Chat Two', 'b', 'walk-2', { voter: 'tw:910002' });
       chat.push('Chat Three', 'Great walk so far', 'walk-3', { voter: 'tw:910003' });
@@ -877,6 +894,16 @@ test.describe(() => {
     // The donut's legend carries both options, under the question the room voted on.
     await expect(program('Result Donut Lower').locator('.poll-donut')).toHaveCount(1);
     await expect(program('Result Donut Lower').locator('.poll-row')).toHaveCount(2);
+    // An open output reports what it shows on the log the presses use; the counts still follow a
+    // vote sent after the Take (audience-question-types AC-7).
+    const onAir = air.frameLocator('iframe[title="Result Donut Lower"]:not([data-prepared])').locator('body');
+    await expect(onAir).toContainText('3 votes', { timeout: 30_000 });
+    await messages.evaluate(() => {
+      const { __walkChat } = window as unknown as { __walkChat: { push(a: string, t: string, id: string, x: { voter: string }): void } };
+      __walkChat.push('Chat Four', '2', 'walk-4', { voter: 'tw:910004' });
+    });
+    await expect(onAir).toContainText('4 votes', { timeout: 30_000 });
+    await airContext.close();
     // Taken, the board shows the options without their figures, so the host still reads "Not on
     // air"; the Result step puts the figures on air and takes the mark away.
     await expect(hostVote.getByTestId('host-not-on-air')).toBeVisible();

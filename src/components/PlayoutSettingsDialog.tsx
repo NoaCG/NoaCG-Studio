@@ -1,21 +1,27 @@
 import { useRef } from 'react';
 import PlayoutSettingsPanel, { usePlayoutPairing, VmixSettings } from './PlayoutSettingsPanel';
+import OgrafSettings from './OgrafSettings';
 import type { Show } from '../model/shows';
 import { bridgePaired, type PlayoutResult } from '../control/playoutLink';
 import { useModalGate } from './spaceKey';
 import ObsScenesSettings from './home/ObsScenesSettings';
 import type { CopyKind } from './home/useProductionPublish';
 
-/** The setup of the playout systems switched on for this production: CasparCG, vMix, OBS scenes.
+/** The setup of the playout systems switched on for this production: CasparCG, vMix, an
+ *  OGraf server, OBS scenes.
  *  Offered only while one is on; the rundown's colours live on the rundown itself (#2302). The
  *  browser source and the switches live in the Playout panel, so nothing here repeats them. */
 export default function PlayoutSettingsDialog({
-  onClose, show, casparOn, vmixOn, outputUrl, canPutOutputOnAir, onOutputOnAir, obsScenes,
+  onClose, show, casparOn, vmixOn, ografShown, ografHeld, outputUrl, canPutOutputOnAir, onOutputOnAir, obsScenes,
 }: {
   onClose: () => void;
   show: Show;
   casparOn: boolean;
   vmixOn: boolean;
+  /** An OGraf server is set up, or the rundown has a cue for one. */
+  ografShown: boolean;
+  /** Why this production keeps the server where it is now, or null. */
+  ografHeld: () => string | null;
   canPutOutputOnAir: () => boolean;
   outputUrl: string | null;
   onOutputOnAir?: (result: PlayoutResult, target: string) => void;
@@ -25,7 +31,7 @@ export default function PlayoutSettingsDialog({
   useModalGate();
   const pressedOnBackdrop = useRef(false);
   const vmixScope = usePlayoutPairing();
-  const needsPairing = vmixOn && !bridgePaired(vmixScope.settings);
+  const needsPairing = (vmixOn || ografShown) && !bridgePaired(vmixScope.settings);
   return <div className="gallery-backdrop"
     onMouseDown={event => { pressedOnBackdrop.current = event.target === event.currentTarget; }}
     onClick={event => {
@@ -42,9 +48,10 @@ export default function PlayoutSettingsDialog({
       <div className="settings-content">
         {(casparOn || needsPairing) && <section>
           <p className="dlg-caption">{casparOn ? 'CasparCG through NoaCG Bridge' : 'NoaCG Bridge'}</p>
-          <PlayoutSettingsPanel outputUrl={casparOn ? outputUrl : undefined} canPutOutputOnAir={canPutOutputOnAir} onOutputOnAir={onOutputOnAir} />
+          <PlayoutSettingsPanel outputUrl={casparOn ? outputUrl : undefined} canPutOutputOnAir={canPutOutputOnAir} onOutputOnAir={onOutputOnAir} ografHeld={ografHeld} />
         </section>}
         {vmixOn && !needsPairing && <VmixSettings {...vmixScope} />}
+        {ografShown && !casparOn && !needsPairing && <OgrafSettings {...vmixScope} held={ografHeld} wanted />}
         {show.obsScenes && obsScenes && <ObsScenesSettings show={show} {...obsScenes} />}
       </div>
     </div>

@@ -319,7 +319,7 @@ export default function ServerCueEditor({
         <ul>{sharedCues.map(c => <li key={c.id}>{c.label}{c.folderId ? ' (folder may override route)' : ''}</li>)}</ul>
         <p className="hint">Channel and layer belong to this file. All its cues share them. Play-through folders retain their own route.</p>
       </details>}
-      {routeChange && <SharedRouteConfirm change={routeChange} onCancel={() => setRouteChange(null)} onConfirm={() => {
+      {routeChange && <SharedRouteConfirm change={`Set ${routeChange.field} to ${routeChange.value}. Play-through folder overrides remain unchanged.`} cues={routeChange.cues} onCancel={() => setRouteChange(null)} onConfirm={() => {
         const latest = references();
         if (latest.map(c => c.id).sort().join(',') !== routeChange.cues.map(c => c.id).sort().join(',')) { setRouteChange({ ...routeChange, cues: latest }); return; }
         applyRoute(routeChange.field, routeChange.value);
@@ -355,12 +355,13 @@ export default function ServerCueEditor({
   );
 }
 
-function SharedRouteConfirm({ change, onCancel, onConfirm }: { change: { field: 'channel' | 'layer'; value: number; cues: ShowCue[] }; onCancel: () => void; onConfirm: () => void }) {
+/** Moving what several cues share asks first, naming them. */
+export function SharedRouteConfirm({ change, cues, label = 'Change shared file route', onCancel, onConfirm }: { change: string; cues: readonly ShowCue[]; label?: string; onCancel: () => void; onConfirm: () => void }) {
   useModalGate();
   return <div className="gallery-backdrop" onClick={onCancel}>
-    <div className="wz-modal save-dialog pd-output-dialog" role="dialog" aria-modal="true" aria-label="Change shared file route" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }} onClick={e => e.stopPropagation()} data-testid="shared-route-confirm">
-      <div className="wz-header"><h2>Change route for all {change.cues.length} cues?</h2><button className="gallery-close" onClick={onCancel} title="Close">✕</button></div>
-      <div className="prod-export-body"><p>Set {change.field} to {change.value}. Play-through folder overrides remain unchanged.</p><details><summary>Affected cues</summary><ul>{change.cues.map(c => <li key={c.id}>{c.label}</li>)}</ul></details></div>
+    <div className="wz-modal save-dialog pd-output-dialog" role="dialog" aria-modal="true" aria-label={label} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }} onClick={e => e.stopPropagation()} data-testid="shared-route-confirm">
+      <div className="wz-header"><h2>Change route for all {cues.length} cues?</h2><button className="gallery-close" onClick={onCancel} title="Close">✕</button></div>
+      <div className="prod-export-body"><p>{change}</p><details><summary>Affected cues</summary><ul>{cues.map(c => <li key={c.id}>{c.label}</li>)}</ul></details></div>
       <div className="dlg-foot"><button autoFocus onClick={onCancel}>Cancel</button><button className="primary" onClick={onConfirm}>Change all</button></div>
     </div>
   </div>;

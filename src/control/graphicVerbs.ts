@@ -965,10 +965,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const boardMoved = new Set<string>();
   /** Fold commands that play or move a graphic into `stepAt` and `boardMoved`: this page's own as
    *  they leave, and another screen's (or tab's) as they are heard, so a page that sends a vote's
-   *  counts sees a Take or a Show result pressed anywhere. */
+   *  counts sees a Take or a Show result pressed anywhere. The log's status rows move nothing: an
+   *  output reports what it shows right after every Take, and that is not a press. */
   const trackSteps = (items: readonly { graphic: string; msg: { t: string } }[]) => {
     for (const { graphic, msg } of items) {
-      if (msg.t === 'update' || msg.t === 'cue') continue;
+      if (msg.t === 'update' || msg.t === 'cue' || msg.t === 'staged' || msg.t === 'live' || msg.t === 'ping') continue;
       if (msg.t !== 'stop') stepAt.set(graphic, io.now());
       if (msg.t === 'play' || msg.t === 'stop') boardMoved.delete(graphic);
       else boardMoved.add(graphic);

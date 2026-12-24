@@ -26,6 +26,7 @@ import {
   graphicLayer,
   loadShows,
   setFieldBindings,
+  setCueAuto,
   setShowCues,
   setShowSeedData,
   setShowSelections,
@@ -64,6 +65,7 @@ import { publishGate } from '../validation/publishGate';
 import { readCollectionRecipe, selectionCheck, selectionWriteError } from '../control/sourceMapping';
 import type { CollectionRecipe, CueSelection, JsonObject, ProductionBindings } from '../model/productionData';
 import { clearLiveData, saveLiveData } from '../model/productionState';
+import { deliveredDuration, DURATION_RULE, outAfter } from '../model/cueLength';
 import { HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
 import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
 
@@ -73,6 +75,8 @@ export interface PackCue {
   label: string;
   values: Record<string, string>;
   note?: string;
+  /** Seconds on air, after which the graphic goes out by itself (model/cueLength.ts). */
+  duration?: number;
 }
 
 /** One graphic of a pack, normalized: the full template plus its playout intent. */
@@ -305,6 +309,8 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       ...(Number.isFinite(layerNum) && layerNum >= 1 && layerNum <= 100 ? { layer: Math.round(layerNum) } : {}),
       ...(color ? { accentColor: color } : {}),
     };
+    const untimed = badDuration(entry.cues);
+    if (untimed) return { pack: null, error: untimed };
     const cues = packCues(entry.cues);
 
     if (entry.recipe !== undefined) {
@@ -380,6 +386,8 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
   // carrying BOTH forms would leave one of them silently ignored, so it is refused instead.
   const rundown: RundownCue[] = [];
   if (Array.isArray(raw.cues) && raw.cues.length) {
+    const untimed = badDuration(raw.cues);
+    if (untimed) return { pack: null, error: untimed };
     if (graphics.some((g) => g.cues.length)) {
       return {
         pack: null,
@@ -404,6 +412,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
         ...(entry.selection !== undefined ? { selection: entry.selection as CueSelection } : {}),
         values: stringValues(entry.values),
         ...(asString(entry.note) ? { note: asString(entry.note) } : {}),
+        ...cueDuration(entry),
         ...(accentColor(entry.accentColor) ? { accentColor: accentColor(entry.accentColor) } : {}),
       });
     }
@@ -503,6 +512,18 @@ export function installOverlap(
   return deliveryOverlap(pack.graphics.map((g) => ({ name: g.template.name, origin: g.origin, template: g.template })), library, shows);
 }
 
+/** A cue's length as the file carries it, for a file `badDuration` let through. */
+function cueDuration(cue: Record<string, unknown>): Pick<PackCue, 'duration'> {
+  const duration = deliveredDuration(cue.duration);
+  return duration === null ? {} : { duration };
+}
+
+/** The refusal of a cue whose length cannot be read, so none is installed untimed; null when all can. */
+function badDuration(cues: unknown): string | null {
+  const bad = (Array.isArray(cues) ? cues : []).find((c) => isRecord(c) && c.duration !== undefined && deliveredDuration(c.duration) === null);
+  return bad ? `The cue “${asString(bad.label).trim() || '?'}”: ${DURATION_RULE}` : null;
+}
+
 /** A graphic's prepared cues as the file carries them; a row without a label is skipped. */
 function packCues(v: unknown): PackCue[] {
   const cues: PackCue[] = [];
@@ -514,6 +535,7 @@ function packCues(v: unknown): PackCue[] {
       label: cueLabel,
       values: stringValues(cue.values),
       ...(asString(cue.note) ? { note: asString(cue.note) } : {}),
+      ...cueDuration(cue),
       ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
     });
   }
@@ -685,6 +707,7 @@ export async function installPack(
         values: cue.values,
         ...(cue.note ? { note: cue.note } : {}),
         ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
+        ...(cue.duration !== undefined ? { auto: outAfter(cue.duration) } : {}),
       }));
       const covered = new Set(pack.rundown.map((c) => c.graphic));
       for (const p of installed.graphics) {
@@ -718,6 +741,7 @@ export async function installPack(
             ...(first.note ? { note: first.note } : {}),
             ...(accentColor(first.accentColor) ? { accentColor: accentColor(first.accentColor) } : {}),
           });
+          if (first.duration !== undefined) setCueAuto(show.id, seeded.id, outAfter(first.duration));
         } else {
           addPackCue(show.id, pooled.id, first);
         }
@@ -752,7 +776,7 @@ export async function installPack(
 
 /** One of the pack's prepared cues, last in the rundown. Throws when it is refused. */
 function addPackCue(showId: string, graphicId: string, cue: PackCue): void {
-  const { error } = addShowCue(showId, graphicId, cue);
+  const { error } = addShowCue(showId, graphicId, { ...cue, ...(cue.duration !== undefined ? { auto: outAfter(cue.duration) } : {}) });
   if (error) throw new Error(error);
 }
 

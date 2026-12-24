@@ -1,26 +1,35 @@
-// guards: src/model/ografItem.ts, src/model/shows.ts, src/model/controlCue.ts, src/control/ografCues.ts, src/control/ografTally.ts, src/control/ografVerbs.ts, src/control/playoutLink.ts, src/control/playoutSlots.ts, src/control/takeBlockers.ts, src/control/bridgeWatch.ts, src/control/serverState.ts, src/control/serverPlayout.ts
+// guards: src/model/ografItem.ts, src/model/shows.ts, src/model/controlCue.ts, src/control/ografCues.ts, src/control/ografTally.ts, src/control/ografVerbs.ts, src/control/playoutLink.ts, src/control/playoutSlots.ts, src/control/takeBlockers.ts, src/control/bridgeWatch.ts, src/control/serverState.ts, src/control/serverPlayout.ts, src/control/ografSetup.ts, src/control/folderAir.ts, cli/src/playout/adapters/ograf.ts, cli/src/playout/server.ts
 //
 // OGRAF CUES (docs/work-specs/bridge-ograf-cues/spec.md, phase 2; issue #790): a graphic on an OGraf
 // server, cued in the rundown. Pinned here against a modelled Bridge: the record, that nothing of such
 // a cue reaches CasparCG, every row of the spec's on-air table by press and by reading, and what All
-// out clears with one fault and with two. The Bridge's own half is cli/test/ograf.test.mjs.
+// out clears with one fault and with two. The Bridge's own half is cli/test/ograf.test.mjs. The last
+// tests join the two: the page's rules over the real Bridge code and a fake OGraf server.
 
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { rolldown } from 'rolldown';
 import './lib/tsResolve.mjs';
 
 const shows = await import('../src/model/shows.ts');
 const { cueKind, casparRouted, isServerCue } = await import('../src/model/controlCue.ts');
-const { OGRAF_NO_LAYER, ografPlaceName, sourceMatches } = await import('../src/model/ografItem.ts');
-const { answersForItself, ografAirWords, ografAllOutOffered, ografClears, ografCueIdentity, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografPlacesToRead, ografServerRefusal } = await import('../src/control/ografCues.ts');
-const { applyOgrafReading, OGRAF_UNSURE_MS } = await import('../src/control/ografTally.ts');
+const { OGRAF_NO_LAYER, settleOgrafCues, ografPlaceName, sourceMatches } = await import('../src/model/ografItem.ts');
+const { answersForItself, ografAirWords, ografAllOutOffered, ografClears, ografCueIdentity, ografMayBeUp, ografMayReturn, ografMoveRefusal, ografNextMoves, ografPlacesToRead, ografServerRefusal } = await import('../src/control/ografCues.ts');
+const { applyOgrafReading, OGRAF_RETURN_MS, OGRAF_UNSURE_MS } = await import('../src/control/ografTally.ts');
 const { clearOgraf, runOgrafVerb } = await import('../src/control/ografVerbs.ts');
 const { ografDataOf } = await import('../src/control/ografCues.ts');
-const { act, actOgraf, itemSlot, loadPlayoutSettings, readOgrafGraphic, readOgrafPlaces, savePlayoutSettings, MIN_PLAYOUT_V, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
+const { act, actOgraf, connectOgraf, itemSlot, listOgraf, ografServerHeld, loadPlayoutSettings, readOgrafGraphic, readOgrafPlaces, savePlayoutSettings, MIN_PLAYOUT_V, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
+const { firstFreeOgrafPlace, ografAddress, ografPlaceOn, ografRendererFor, ografTargets } = await import('../src/control/ografSetup.ts');
+const { typedErrorsByPath } = await import('../src/control/ografForm.ts');
 const { slotAddress } = await import('../src/control/playoutSlots.ts');
 const { serverCueOffRefusal, serverCueAdapterMismatch, takeBlockerFor, directBlocker, stepBlocker } = await import('../src/control/takeBlockers.ts');
 const { serverFileReferences } = await import('../src/control/bridgeWatch.ts');
-const { serverCueLive } = await import('../src/control/serverPlayout.ts');
+const { serverCueLive, serverLayers } = await import('../src/control/serverPlayout.ts');
+const { folderAir, folderAirWords } = await import('../src/control/folderAir.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
 
 const SERVER = 'http://gfx:8080';
@@ -232,6 +241,7 @@ function model() {
     const fault = m.fault[action.verb];
     if (fault === 'refused') return fail();
     if (fault === 'lost') return fail({ uncertain: true });
+    if (fault === 'unloaded') return fail({ uncertain: true, ograf: { unloaded: true } });
     const held = m.mine.get(address);
     const wrong = action.expectedInstance && held && held.instance !== action.expectedInstance;
     let answer;
@@ -298,7 +308,7 @@ function rig({ cues, items, settings = SETTINGS, bridge = model(), showId = 'p1'
   r.allOut = () => clearOgraf(store, io, r.items);
   r.own = () => store.ownership.get();
   r.ask = () => {
-    const slots = ografPlacesToRead(r.own(), r.items, r.settings.ograf?.baseUrl, r.now).map((p) => p.slot);
+    const slots = ografPlacesToRead(r.own(), r.items, r.settings.ograf?.baseUrl).map((p) => p.slot);
     return { asked: r.own().ograf, slots };
   };
   r.fold = ({ asked }, reading) => store.apply((parts) => applyOgrafReading(parts, reading, { showId, cues: r.cues, items: r.items, now: r.now, asked }));
@@ -374,6 +384,70 @@ test('AC-3 a Take with no clear answer: both cues are not confirmed, nothing is 
     assert.deepEqual(r.up(), settled);
     assert.equal(r.bridge.sent.length, 2, 'a reading sends nothing');
   }
+});
+
+test('a Take that fails at the clear was never on its way: only what was there is in doubt', async () => {
+  const r = rig(ONE());
+  r.bridge.fault.take = 'unloaded';
+  const said = await r.press('take', 'q');
+  assert.match(said.note, /sent but not confirmed/);
+  assert.deepEqual(r.up(), {});
+  // A place typed in wrong answers so every time and can never be read: it is chosen again at once.
+  r.read(new Set([addressOf(board)]));
+  assert.equal(ografMoveRefusal(r.own(), board, r.cues), null);
+  assert.equal(ografServerRefusal(r.own(), r.cues), null);
+
+  r.bridge.fault = {};
+  await r.press('take', 'a');
+  r.bridge.fault.take = 'unloaded';
+  await r.press('take', 'b');
+  assert.deepEqual(r.up(), { a: 'Not confirmed' });
+  assert.match(ografMoveRefusal(r.own(), strap, r.cues), /off first/);
+  r.read();
+  assert.deepEqual(r.up(), { a: 'ON AIR' });
+});
+
+test('a Take that fails at the clear where a graphic was just lost leaves All out able to reach it', async () => {
+  const r = rig(ONE());
+  await r.press('take', 'a');
+  r.bridge.gone = new Set([addressOf(strap)]);
+  r.read();
+  assert.deepEqual(r.up(), {});
+  // The renderer is back with its graphic, and no reading has seen it yet.
+  r.bridge.gone = null;
+  r.bridge.fault.take = 'unloaded';
+  await r.press('take', 'b');
+  assert.equal(ografAllOutOffered(r.own(), r.items), true);
+  await r.allOut();
+  assert.equal(r.bridge.sent.at(-1).verb, 'clear');
+});
+
+test('an unanswered clear does not keep All out lit for good once its cue has left the rundown', async () => {
+  const r = rig({ cues: [cue('a', 'strap')], items: [strap] });
+  await r.press('take', 'a');
+  r.bridge.fault.clear = 'lost';
+  await r.allOut();
+  r.bridge.places.clear(); r.bridge.mine.clear();
+  r.cues = []; r.items = [];
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), true);
+  r.now += OGRAF_UNSURE_MS;
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), false);
+});
+
+test('an unanswered clear on a place that cannot be read holds its graphic there for 30 s, not for good', async () => {
+  const r = rig(ONE());
+  const unread = new Set([addressOf(strap)]);
+  r.read(unread);
+  r.bridge.fault.clear = 'lost';
+  await r.allOut();
+  r.read(unread);
+  assert.match(ografMoveRefusal(r.own(), strap, r.cues), /last press is settled/);
+  r.now += OGRAF_UNSURE_MS;
+  r.read(unread);
+  assert.equal(ografMoveRefusal(r.own(), strap, r.cues), null);
+  assert.equal(ografAllOutOffered(r.own(), r.items), true, 'All out still clears it');
 });
 
 test('AC-3 a Take of another cue of the same graphic with no clear answer leaves both not confirmed', async () => {
@@ -752,6 +826,12 @@ test('an action goes once to the OGraf target; every answer that is not clear is
   routes['/act'] = { ok: false, v: MIN_PLAYOUT_V, session: 's', instance: 'i', error: { hop: 'target', code: 'refused', detail: 'No.', cleared: true, loaded: true } };
   const loaded = await actOgraf(SETTINGS, SERVER, TAKE);
   assert.deepEqual([loaded.state, loaded.uncertain, loaded.instance, loaded.ograf], ['server', undefined, 'i', { cleared: true, loaded: true }]);
+  const uncertain = (extra) => ({ ok: false, v: MIN_PLAYOUT_V, session: 's', error: { hop: 'target', code: 'uncertain', detail: 'Look.', ...extra } });
+  routes['/act'] = uncertain({});
+  assert.equal((await actOgraf(SETTINGS, SERVER, TAKE)).ograf.unloaded, true, 'it failed at the clear');
+  assert.equal((await actOgraf(SETTINGS, SERVER, { verb: 'out', slot: TAKE.slot })).ograf.unloaded, undefined);
+  routes['/act'] = uncertain({ cleared: true });
+  assert.equal((await actOgraf(SETTINGS, SERVER, TAKE)).ograf.unloaded, undefined, 'it failed after it');
   routes['/act'] = { ok: false, error: { hop: 'target', code: 'not-found', detail: 'Gone.' } };
   assert.equal((await actOgraf(SETTINGS, SERVER, { verb: 'out', slot: TAKE.slot })).ograf.notFound, true);
   for (const unclear of [new Error('reset'), 'not json', '', { ok: false }, { ok: false, error: { hop: 'target', code: 'uncertain', detail: 'Look.' } }, []]) {
@@ -868,10 +948,20 @@ test('a renderer that loses its connection for a moment: the cue leaves and come
   assert.deepEqual(r.up(), { a: 'ON AIR' });
   r.read();
   assert.deepEqual(r.up(), {});
+  assert.equal(ografMayReturn(r.own(), r.now), true, 'its return is looked for as often as while it was up');
   r.bridge.gone = null;
   r.bridge.act = act;
   r.read();
   assert.deepEqual(r.up(), { a: 'ON AIR' });
+  assert.equal(ografMayReturn(r.own(), r.now), false);
+  r.bridge.gone = new Set([addressOf(strap)]);
+  r.read();
+  assert.equal(ografMayReturn(r.own(), r.now + OGRAF_RETURN_MS), false, 'and not for ever');
+  r.bridge.gone = null;
+  r.read();
+  await r.press('out', 'a');
+  r.read();
+  assert.equal(ografMayReturn(r.own(), r.now), false, 'an Out is not a loss');
 });
 
 test('All out finds a graphic whose cue and item are both gone, through a reload or a Bridge restart', async () => {
@@ -1010,4 +1100,229 @@ test('an Out is not lost to a newer Take that the server then refuses', async ()
   assert.equal((await out).ok, true);
   assert.equal(r.bridge.showing.size, 0);
   assert.deepEqual(r.up(), {});
+});
+
+// ── Setting up a server and choosing a place ─────────────────────────────────────────────────
+
+const RENDERER = {
+  id: 'studio-a', name: 'Studio A', answered: true,
+  renderTargetSchema: { type: 'object', properties: { layerId: { type: 'string', title: 'Layer', enum: ['1', '2', '3'] } }, required: ['layerId'] },
+  targets: [1, 2, 3].map((n) => ({ renderTarget: { layerId: String(n) }, name: `Layer ${n}` })),
+};
+const CHANNELS = {
+  id: 'studio-b', name: 'Studio B', answered: true,
+  renderTargetSchema: { type: 'object', properties: { channel: { type: 'integer', title: 'Channel' }, side: { type: 'string', enum: ['l', 'r'], gddOptions: { labels: { l: 'Left', r: 'Right' } } } }, required: ['channel', 'side'] },
+  targets: [{ renderTarget: { channel: 1, side: 'l' }, name: 'In use' }],
+};
+
+test('an address is read as a URL, with or without its scheme', () => {
+  assert.equal(ografAddress(' 192.168.1.20:8080 '), 'http://192.168.1.20:8080');
+  assert.equal(ografAddress('gfx.local/api/'), 'http://gfx.local/api');
+  assert.equal(ografAddress('https://gfx.example'), 'https://gfx.example');
+  for (const bad of ['', '  ', 'not an address', 'ftp://gfx', 'http://user:pass@gfx', 'gfx:8080/?a=1']) assert.equal(ografAddress(bad), null, bad);
+});
+
+test('the only renderer is chosen by itself, and a chosen one stays while it is away', () => {
+  assert.equal(ografRendererFor(undefined, false, [RENDERER]), 'studio-a');
+  assert.equal(ografRendererFor(undefined, false, [RENDERER, CHANNELS]), undefined);
+  assert.equal(ografRendererFor('studio-b', true, [RENDERER]), 'studio-b');
+  assert.equal(ografRendererFor('studio-b', false, [RENDERER]), 'studio-a');
+});
+
+test('a graphic gets the first free place, or the last when none is; a place filled in by hand is never given', () => {
+  const layer = (...taken) => firstFreeOgrafPlace(RENDERER, taken.map((n) => item(`g${n}`, n)))?.renderTarget.layerId;
+  assert.equal(layer(), '1');
+  assert.equal(layer(1, 3), '2');
+  assert.equal(layer(1, 2, 3), '3');
+  assert.deepEqual(firstFreeOgrafPlace(RENDERER, [item('g1', 1)], 'g1'), place(1));
+  // Its listed places are only those in use, so none is offered as free.
+  assert.equal(ografTargets(CHANNELS).kind, 'form');
+  assert.equal(firstFreeOgrafPlace(CHANNELS, []), null);
+  const loose = { ...CHANNELS, renderTargetSchema: { ...CHANNELS.renderTargetSchema, required: [] } };
+  assert.deepEqual([...typedErrorsByPath(ografTargets(loose).node, { channel: 1 }).keys()], ['side']);
+  assert.equal(ografPlaceOn(CHANNELS, { channel: 2, side: 'r' }).targetName, 'Channel 2, Right');
+});
+
+test('data that does not fit names the field as its form does, not by the manifest’s key', () => {
+  const graphic = item('strap', 1, { schema: { type: 'object', properties: { f0: { type: 'integer', title: 'Goals', maximum: 9 }, f01: { type: 'integer', maximum: 9 } } } });
+  const start = ografDataOf({}, graphic).typed;
+  assert.equal(ografDataOf({ typed: { ...start, values: { f0: 20, f01: 1 } } }, graphic).reason, 'Goals: above the maximum 9.');
+  assert.equal(ografDataOf({ typed: { ...start, values: { f0: 1, f01: 20 } } }, graphic).reason, 'f01: above the maximum 9.');
+});
+
+test('a renderer whose schema cannot be read offers no place: the ones it reports are in use', () => {
+  const unread = { ...RENDERER, renderTargetSchema: { properties: { channel: { type: 'integer' } }, minProperties: 1 }, targets: [{ renderTarget: { channel: 1 }, name: 'In use' }] };
+  assert.notEqual(ografTargets(unread)?.kind, 'list');
+  assert.equal(firstFreeOgrafPlace(unread, []), null);
+  assert.equal(firstFreeOgrafPlace({ ...unread, renderTargetSchema: undefined }, []), null);
+});
+
+test('a cue added while its graphic took no data gets the defaults of the definition that does', () => withStorage((stored) => {
+  seeded(stored, PRODUCTION());
+  const { schema, ...bare } = manifest();
+  assert.equal(shows.addOgrafGraphic('p1', { id: 'strap', name: 'Strap', manifest: bare, place: place(2) }).error, null);
+  assert.ok(schema);
+  assert.equal(readBack().cues[0].typed, undefined);
+  assert.equal(shows.setOgrafManifest('p1', readBack().playoutItems[0].id, manifest()).error, null);
+  assert.deepEqual(readBack().cues[0].typed.values, { name: 'Ada', runs: 3 });
+  // The same when the cue and the definition came from two browsers of a team.
+  const merged = structuredClone(readBack());
+  delete merged.cues[0].typed;
+  settleOgrafCues(merged);
+  assert.deepEqual(merged.cues[0].typed.values, { name: 'Ada', runs: 3 });
+}));
+
+test('PROGRAM names the place a graphic was taken to, though it was moved since, and says when it is not sure', () => {
+  const moved = item('strap', 3);
+  const at = (state) => ({ strap: { cueId: 'a', slot: itemSlot(SETTINGS, item('strap', 1)), ograf: { state } } });
+  const [taken] = serverLayers(at('air'), [moved], [cue('a', 'strap')]);
+  assert.deepEqual([taken.where, taken.unsure], ['studio-a · 1', undefined]);
+  const [maybe] = serverLayers(at('unconfirmed'), [item('strap', 1)], [cue('a', 'strap')]);
+  assert.deepEqual([maybe.where, maybe.unsure], ['Studio A · Layer 1, not confirmed', true]);
+});
+
+test('a folder never counts a graphic only loaded or not confirmed as on air', () => {
+  const words = (states, mode = 'together') => {
+    const ids = Object.keys(states);
+    const onAir = Object.fromEntries(ids.flatMap((id, i) => (states[id] ? [[id, { cueId: id, slot: itemSlot(SETTINGS, item(id, i + 1)), ograf: { state: states[id] } }]] : [])));
+    const air = folderAir({ folders: [{ id: 'f', name: 'F', mode }], cues: ids.map((id) => cue(id, id, { folderId: 'f' })), items: ids.map((id, i) => item(id, i + 1)), ownership: { onAir, unidentified: [] }, liveCue: {}, graphicName: () => null });
+    return folderAirWords(air.f, 0);
+  };
+  assert.deepEqual(words({ a: 'air', b: 'air' }).tag, 'ON AIR');
+  assert.deepEqual(words({ a: 'air', b: 'loaded' }), { tag: '1 OF 2 ON AIR', tone: 'part', title: '1 of the 2 cues of this folder is on air. Out takes it off. 1 cue may be on air. Look at the output.' });
+  assert.deepEqual([words({ a: 'unconfirmed', b: null }).tag, words({ a: 'unconfirmed', b: null }).tone], ['May be on air', 'unsent']);
+});
+
+// ── The page's rules over the real Bridge ────────────────────────────────────────────────────
+
+/** The Bridge's own source in one file: Node alone does not run all of its TypeScript. */
+let bridgeModule;
+const bridgeCode = () => (bridgeModule ??= (async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ograf-cues-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const from = (file) => JSON.stringify(fileURLToPath(new URL(`../cli/src/playout/${file}`, import.meta.url)));
+  const entry = path.join(dir, 'entry.ts');
+  writeFileSync(entry, `export { createBridgeServer } from ${from('server.ts')};\nexport { createOgrafAdapter } from ${from('adapters/ograf.ts')};\n`);
+  const bundle = await rolldown({ input: entry, platform: 'node', logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+  await bundle.close();
+  const file = path.join(dir, 'bridge.mjs');
+  writeFileSync(file, output[0].code);
+  return import(pathToFileURL(file).href);
+})());
+
+/** The real Bridge in this process and a fake OGraf server behind it. `restart` is the Bridge started
+ *  again at the same address, remembering nothing. */
+async function realBridge(t, options = {}) {
+  const { createBridgeServer, createOgrafAdapter } = await bridgeCode();
+  const { startFakeOgrafServer } = await import('../e2e/fixtures/ograf-server/server.mjs');
+  const fake = await startFakeOgrafServer({
+    graphics: ['strap', 'other', 'board'].map((id) => manifest({ id, name: id === 'strap' ? 'Strap' : id, stepCount: id === 'board' ? 1 : 3 })),
+    renderers: [RENDERER], ...options,
+  });
+  let server;
+  let port = 0;
+  const start = async () => {
+    server = createBridgeServer({ token: 'fixture-token', origins: [], adapters: [createOgrafAdapter({ timeoutMs: 1000 })], version: 'test' }, () => {});
+    await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+    port = server.address().port;
+  };
+  const stop = () => { server.closeAllConnections(); return new Promise((resolve) => server.close(resolve)); };
+  await start();
+  t.after(async () => { await stop(); await fake.close(); });
+  const settings = { ...SETTINGS, agentUrl: `http://127.0.0.1:${port}`, ograf: { baseUrl: fake.url, rendererId: 'studio-a' } };
+  return { fake, settings, act: actOgraf, restart: async () => { await stop(); await start(); } };
+}
+
+/** The page's rules on that Bridge: a reading is the page's own question and its own fold. */
+function joined(bridge, extra = {}) {
+  const r = rig({ cues: [cue('a', 'strap'), cue('b', 'other'), cue('q', 'board')], items: [item('strap', 1, { name: 'Strap', stepCount: 3 }), item('other', 1, { stepCount: 3 }), item('board', 2)], settings: bridge.settings, bridge, ...extra });
+  r.look = async () => {
+    const q = r.ask();
+    const { reply } = await readOgrafPlaces(r.settings, r.settings.ograf.baseUrl, q.slots);
+    r.fold(q, reply);
+    return r.up();
+  };
+  return r;
+}
+const showing = (fake) => fake.instances.filter((i) => i.step >= 0).map((i) => `${i.graphicId} ${i.renderTarget.layerId}`);
+
+test('joined: Take, Update, Next and Out over the real Bridge say what the server holds, after a page reload too', async (t) => {
+  const bridge = await realBridge(t);
+  const r = joined(bridge);
+  assert.equal((await r.press('take', 'a')).ok, true);
+  assert.deepEqual(r.up(), { a: 'Step 1 of 3' });
+  assert.deepEqual(showing(bridge.fake), ['strap 1']);
+  assert.equal((await r.press('next', 'a')).ok, true);
+  assert.deepEqual(await r.look(), { a: 'Step 2 of 3' });
+
+  const page = joined(bridge);
+  assert.deepEqual(await page.look(), { a: 'Step 2 of 3' });
+  assert.equal((await page.press('update', 'a')).ok, true);
+  // Another cue on the place replaces it, and Out takes that one off.
+  assert.equal((await page.press('take', 'b')).ok, true);
+  assert.deepEqual(await page.look(), { b: 'Step 1 of 3' });
+  assert.deepEqual(showing(bridge.fake), ['other 1']);
+  assert.equal((await page.press('out', 'b')).ok, true);
+  assert.deepEqual(await page.look(), {});
+  assert.deepEqual(showing(bridge.fake), []);
+});
+
+test('joined: the Bridge or the renderer started again, and All out still leaves nothing up', async (t) => {
+  const bridge = await realBridge(t);
+  const r = joined(bridge);
+  await r.press('take', 'a');
+  await r.press('take', 'q');
+  await bridge.restart();
+  // A reading over the connection the old Bridge dropped fails, and says nothing.
+  await r.look();
+  // The new Bridge remembers no take, and the server still holds both.
+  assert.deepEqual(await r.look(), { a: 'Loaded, may be on air', q: 'Loaded, may be on air' });
+  await r.allOut();
+  assert.deepEqual(showing(bridge.fake), []);
+  assert.deepEqual(await r.look(), {});
+
+  await r.press('take', 'a');
+  bridge.fake.reload();
+  assert.deepEqual(await r.look(), {});
+});
+
+test('joined: a play whose answer never comes is not confirmed, is sent once, and Out takes it off', async (t) => {
+  const bridge = await realBridge(t);
+  const r = joined(bridge);
+  bridge.fake.fault('playAction', 'hang');
+  assert.equal((await r.press('take', 'q')).ok, false);
+  assert.equal(bridge.fake.requests.filter((q) => q.path.endsWith('/playAction')).length, 1);
+  assert.ok(ografMayBeUp(r.own(), r.items.find((i) => i.id === 'board')), 'it may be up');
+  bridge.fake.clearFaults();
+  assert.equal((await r.press('out', 'q')).ok, true);
+  assert.deepEqual(showing(bridge.fake), []);
+});
+
+test('joined: Connect finds the server with no scheme and under /api, and says what is wrong at a wrong address', async (t) => {
+  const bridge = await realBridge(t, { prefix: '/api/ograf/v1' });
+  const typed = bridge.fake.url.replace('http://', '');
+  const { server } = await connectOgraf(bridge.settings, typed);
+  assert.equal(server.baseUrl, `${bridge.fake.url}/api`);
+  assert.deepEqual(server.graphics.map((g) => g.name), ['Strap', 'other', 'board']);
+  assert.deepEqual(server.renderers.map((r) => r.name), ['Studio A']);
+  const nowhere = await connectOgraf(bridge.settings, `${typed}/elsewhere`);
+  assert.equal(nowhere.server, undefined);
+  assert.match(nowhere.result.detail, /^There is no OGraf server at /);
+
+  // The server stays while this Bridge holds a graphic there.
+  const settings = { ...bridge.settings, ograf: { baseUrl: server.baseUrl, rendererId: 'studio-a' } };
+  const { library } = await listOgraf(settings);
+  assert.equal(await ografServerHeld(settings, library), null);
+  const r = joined({ ...bridge, settings });
+  await r.press('take', 'a');
+  assert.equal(await ografServerHeld(settings, library), 'Take Strap off first.');
+  // A renderer too slow to read still holds it; a server that does not answer at all does not.
+  bridge.fake.fault('target', 'hang');
+  assert.equal(await ografServerHeld(settings, library), 'Take Strap off first.');
+  bridge.fake.fault('server', 'drop');
+  assert.equal(await ografServerHeld(settings, library), null);
+  bridge.fake.clearFaults();
+  await r.press('out', 'a');
+  assert.equal(await ografServerHeld(settings, library), null);
 });

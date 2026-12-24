@@ -19,23 +19,13 @@ import type { CueAuto, CueEnd, ShowCue } from '../model/shows';
 import { clockText, FINAL_S } from './serverState.ts';
 import { preparedCue } from '../model/productionData.ts';
 import { isGraphicCue } from '../model/controlCue.ts';
+import { AFTER_MAX_S, AFTER_MIN_S, cleanAfter } from '../model/cueLength.ts';
 
 /** An end action more than this late is MISSED and never runs (§2.5, the owner's point 2). */
 export const LATE_LIMIT_MS = 5_000;
 /** How long a Take waits for an output to say it holds the cue before the Take is the anchor. */
 export const AIR_WAIT_MS = 3_000;
-/** The shortest and longest length a cue may be timed for, in seconds. */
-export const AFTER_MIN_S = 0.5;
-export const AFTER_MAX_S = 86_400;
-
-/** A typed length as the record keeps it: seconds to one decimal, in range, or null when it is not
- *  a length at all. */
-export function cleanAfter(seconds: number): number | null {
-  if (!Number.isFinite(seconds)) return null;
-  const tenth = Math.round(seconds * 10) / 10;
-  if (tenth < AFTER_MIN_S || tenth > AFTER_MAX_S) return null;
-  return tenth;
-}
+export { AFTER_MAX_S, AFTER_MIN_S, cleanAfter };
 
 /** A cue's timed end as the engine counts it, or null for a manual cue (or a record an older or
  *  newer build wrote that this build cannot read as one). */

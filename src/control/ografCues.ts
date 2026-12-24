@@ -12,6 +12,7 @@ import type { ServerOwnership } from './serverState';
 import { isServerCue } from '../model/controlCue.ts';
 import { completePlace, isOgrafItem, ografDeclared, ografPlaceName, ografPlaceOf, ografStartValues, ografStepCount } from '../model/ografItem.ts';
 import { typedForSend, type TypedSend } from '../model/ografTyped.ts';
+import { typedLabel } from './ografForm.ts';
 import { slotAddress } from './playoutSlots.ts';
 
 export const OGRAF_NOT_SET_UP = 'Connect an OGraf server in Settings > Playout to take this cue.';
@@ -54,6 +55,8 @@ export interface OgrafPlaceState {
   answered: number;
   /** A Take or a clear had no clear answer, and until this time (ms) it may still happen here. */
   unsureUntil?: number;
+  /** A graphic left this place with no press, and until this time (ms) it may come back with its renderer. */
+  lostUntil?: number;
   /** The newest Take, and the newest Out or clear, by their press. One pressed before them that has not
    *  gone yet never goes (./ografVerbs.ts). */
   lastTake?: number;
@@ -99,7 +102,12 @@ export function ografOffRefusal(item: PlayoutItem | null | undefined, setUp: boo
 /** The typed values a Take or an Update carries, validated whole against the graphic's manifest. A cue
  *  with none of its own carries the manifest's defaults. */
 export function ografDataOf(cue: Pick<ShowCue, 'typed'>, item: PlayoutItem): TypedSend {
-  return typedForSend(cue.typed === undefined ? { typed: ografStartValues(item) ?? undefined } : cue, ografDeclared(item));
+  const declared = ografDeclared(item);
+  const send = typedForSend(cue.typed === undefined ? { typed: ografStartValues(item) ?? undefined } : cue, declared);
+  if (send.status !== 'refused' || declared.status !== 'ok') return send;
+  // The field as its form names it: a manifest's key is not on screen.
+  const named = declared.fields?.properties?.find((p) => p.node.title && /^[.[:]/.test(send.reason.slice(p.key.length)) && send.reason.startsWith(p.key));
+  return named ? { ...send, reason: typedLabel(named.node, named.key) + send.reason.slice(named.key.length) } : send;
 }
 
 /** Why the cue's data does not fit its graphic, or null. */
@@ -158,6 +166,16 @@ export function ografAirWords(live: ServerLive | undefined, item: PlayoutItem | 
   return count > 1 ? `Step ${step + 1} of ${count}` : `Step ${step + 1}`;
 }
 
+/** Whether an OGraf cue that is up is known to be on air, and not only loaded or not confirmed. */
+export const ografSure = (live: ServerLive | undefined): boolean => live?.ograf?.state !== 'loaded' && live?.ograf?.state !== 'unconfirmed';
+
+/** Where a cue that is up was taken, by name: the item's own place, unless it was moved since. */
+export function ografUpAt(live: ServerLive, item: PlayoutItem): string {
+  const slot = ografSlotOf(item);
+  if (slot && slotAddress(slot) === slotAddress(live.slot)) return ografPlaceName(item);
+  return live.slot.adapter === 'ograf' ? [live.slot.rendererId, ...Object.values(live.slot.renderTarget).map(String)].join(' · ') : slotAddress(live.slot);
+}
+
 const nameOf = (cues: readonly ShowCue[], live: ServerLive) => cues.find((c) => c.id === live.cueId)?.label ?? 'the graphic';
 
 /** A press here is unanswered, or had no clear answer and may still happen. */
@@ -197,6 +215,10 @@ export function ografMayBeUp(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, now 
   return Object.values(own.onAir).some((l) => l.ograf) || Object.values(own.ograf ?? {}).some((p) => mayHold(p, now));
 }
 
+/** A graphic may come back on air by itself, so the places are read as often as while one is up. */
+export const ografMayReturn = (own: Pick<ServerOwnership, 'ograf'>, now: number): boolean =>
+  Object.values(own.ograf ?? {}).some((p) => (p.lostUntil ?? 0) > now);
+
 /** Whether All out is offered: something may be up, or a place of this rundown could not be read, which
  *  All out then clears. */
 export function ografAllOutOffered(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items: readonly PlayoutItem[]): boolean {
@@ -228,8 +250,9 @@ export function ografClears(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items
   return [...found.values()];
 }
 
-/** The places one round of readings asks about: every item's, and every other this page tracks. */
-export function ografPlacesToRead(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items: readonly PlayoutItem[], server: string | undefined, now: number): OgrafClear[] {
+/** The places one round of readings asks about: every item's, and every other this page tracks. A press
+ *  with no clear answer keeps its place here past its time, because only a reading takes it away. */
+export function ografPlacesToRead(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items: readonly PlayoutItem[], server: string | undefined): OgrafClear[] {
   const found = new Map<string, OgrafClear>();
   const add = (at: string, slot: OgrafSlot) => found.set(JSON.stringify([at, slotAddress(slot)]), { server: at, slot });
   for (const item of items) {
@@ -237,7 +260,7 @@ export function ografPlacesToRead(own: Pick<ServerOwnership, 'onAir' | 'ograf'>,
     if (slot && server) add(server, slot);
   }
   for (const live of Object.values(own.onAir)) if (live.ograf && live.slot.adapter === 'ograf') add(live.ograf.server, live.slot);
-  for (const place of Object.values(own.ograf ?? {})) if (mayHold(place, now)) add(place.server, place.slot);
+  for (const place of Object.values(own.ograf ?? {})) if (mayHold(place, 0)) add(place.server, place.slot);
   return [...found.values()];
 }
 

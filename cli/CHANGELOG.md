@@ -12,6 +12,23 @@ internal names.
 
 ## Unreleased
 
+- `noacg coverage` lists a picture once when several states look exactly the same, and names every
+  state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
+  many buttons had the same picture to open again and again, and `noacg record --review` asked for a
+  verdict on each copy. One verdict now closes them all.
+
+- `noacg coverage` draws the same motion at the same moments on every run. Before, a run could start
+  its clock a few milliseconds off, so a graphic you had not changed came back with new pictures of
+  its animations, and the verdicts you had given them were lost.
+
+- `noacg coverage` tries a real picture in every image field, once at 16:9 and once tall, after the
+  Take, at the last step and after each button. It names a text the picture covers or pushes out of
+  the frame. Before, an empty image field passed every check, and the first photo loaded could
+  cover a title.
+
+- The stand-in photo `noacg coverage` puts in an empty image field looks like a photograph: a
+  landscape, edge to edge. The old one, a dark figure in a light border, looked like a missing image.
+
 - A Bridge started with `noacg bridge` can send MIDI messages for MIDI cues, on Windows, macOS and
   Linux. On macOS and Linux, a message the system refuses can still read as sent. It has not been
   tried with a real MIDI device yet, and sending from Linux is untested. The MIDI driver is an
@@ -234,8 +251,8 @@ internal names.
   questions no longer has to be typed or turned into JSON first: `noacg save ./guest --production
   "Friday show" --rundown guests.xlsx`. It takes one graphic and a `.csv`, `.tsv` or `.xlsx` whose
   first row names the graphic's fields; a quiz takes Question, Answer A, Answer B and Correct. A wrong
-  row refuses the whole file and says which row. A Duration column is refused, because timing is set
-  in the studio.
+  row refuses the whole file and says which row. A `Duration` column, in seconds, makes the graphic
+  go out by itself when the time is up. In a JSON rundown it is `"duration": 8` on the cue.
 
 - `noacg pack --save` against a NoaCG without accounts, such as one running on your own machine, now
   says plainly that nothing was sent. Before, it said the package may or may not have arrived. Nothing
