@@ -4,9 +4,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENTS, agentEnv, findAgent, launch, noacgEntry, packageVersion } from './agents.mjs';
+import { AGENTS, agentEnv, findAgent, launch, packageVersion } from './agents.mjs';
 import { questions } from './ask.mjs';
 import { noacg } from './check.mjs';
+import { toolServer } from './connect.mjs';
 import { writeReceipt } from './receipt.mjs';
 import { AgentSession } from './session.mjs';
 import { MESSAGES, runTrial } from './trial.mjs';
@@ -23,13 +24,13 @@ const chosen = names.length ? names.map((name) => AGENTS[name]) : Object.values(
 
 /** Starts an agent and closes it again. No message is sent, so nothing is used of a plan. */
 async function tryStart(agent, file, folder) {
-  const start = launch(agent, file);
   const project = path.join(folder, `check-${agent.id}`);
   fs.mkdirSync(project, { recursive: true });
+  const start = launch(agent, file, project);
   const session = await AgentSession.start({
     agent, start, project,
     env: { ...agentEnv().env, ...start.env },
-    mcpServers: [{ name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp'], env: [] }],
+    mcpServers: [toolServer(agent, project)],
     answer: async () => 'refuse',
   });
   for (const note of start.notes) say(note);
@@ -55,9 +56,10 @@ async function check(folder) {
   else for (const agent of chosen) {
     const found = await findAgent(agent);
     if (!found) problem(agent, `NOT FOUND. Install it: ${agent.install}`);
-    else if (found.fit !== 'ok') problem(agent, `NOT READY, version ${found.version} is ${found.fit} than this test is made for (${agent.minVersion}).${found.fit === 'older' ? ` Update it: ${agent.update}` : ''}`);
+    else if (found.fit === 'older') problem(agent, `NOT READY, version ${found.version} is older than this test is made for (${agent.minVersion}). Update it: ${agent.update}`);
     else {
       try {
+        if (found.fit === 'newer') say(`${agent.name} ${found.version} is newer than this test was tried with.`);
         say(`${agent.name} ${found.version}: ${await tryStart(agent, found.file, folder)}`);
         ready.push({ agent, ...found });
       } catch (error) {

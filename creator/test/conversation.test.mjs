@@ -11,7 +11,7 @@ import { explain } from '../src/explain.mjs';
 import { History } from '../src/history.mjs';
 import { AgentSession } from '../src/session.mjs';
 
-const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' };
+const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', auto: 'review', adapter: 'stand-in' };
 const MAKE = 'Make a lower third';
 let root; let project; let open; let sessions; let validated;
 beforeEach(() => {
@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 const memory = () => JSON.parse(fs.readFileSync(path.join(root, 'memory.json'), 'utf8'));
-async function talk(wrong = '', { onChange, connect } = {}) {
+async function talk(wrong = '', { onChange, connect, ...more } = {}) {
   const conversation = new Conversation({
     project,
     history: await History.open(project, path.join(root, 'history')),
@@ -37,6 +37,7 @@ async function talk(wrong = '', { onChange, connect } = {}) {
     sessions,
     remember: async (now) => { sessions = now; },
     onChange,
+    ...more,
     shrink: (picture) => `small ${picture.length > 100}`,
     validate: async (folder) => {
       validated.push(path.basename(folder));
@@ -196,14 +197,6 @@ test('an agent that cannot start, or lost its conversation, does not block the p
   assert.equal(sessions['stand-in'].id, 'one');
 });
 
-test('a paid sign-in sends nothing and says why', async () => {
-  const conversation = await talk('paid-key');
-  await conversation.send(agent, 'Hello');
-  assert.match(last(conversation, 'trouble').text, /signed in with a paid key, not with your subscription/);
-  assert.ok(!fs.existsSync(path.join(root, 'memory.json')));
-  assert.deepEqual(sessions, {});
-});
-
 test('a question in plain words', () => {
   const ask = (what, call) => { const { text, may } = explain('Codex', { what, why: '' }, call); return [text, may]; };
   assert.deepEqual(ask('command', { kind: 'execute', rawInput: { command: ['powershell', '-Command', 'Remove-Item a.txt; npm install x'] } }), ['Codex wants to run a command on this computer', ['delete files', 'install or fetch programs']]);
@@ -316,34 +309,71 @@ test('a chosen model is used, and a new conversation knows nothing of the old on
   assert.match(memory()[before], /You work in NoaCG Creator/);
 });
 
-test('one yes covers the commands of one message, but never a library or what follows', async () => {
+test('in its own auto mode the agent asks only when it is not sure, and the chat shows what ran', async () => {
   const conversation = await talk();
-  const answers = (text, ...given) => {
-    const sent = conversation.send(agent, text);
-    return (async () => {
-      for (const answer of given) {
-        await until(() => conversation.waiting.length);
-        conversation.answer(conversation.waiting[0].id, answer);
-      }
-      await sent;
-      return last(conversation, 'agent').text;
-    })();
-  };
-  assert.equal(await answers('Run dir and then copy a b', 'until'), 'done done');
-  assert.equal(last(conversation, 'question').answer, 'until');
-  assert.equal(last(conversation, 'ran').command, 'copy a b');
-  assert.equal(conversation.free, false);
-  assert.equal(await answers('Run dir and then https://noacg.studio', 'until'), 'done done');
+  await conversation.send(agent, 'Run dir and then copy a b', { auto: true });
+  assert.equal(last(conversation, 'question'), undefined);
+  assert.deepEqual([last(conversation, 'ran').count, last(conversation, 'ran').command], [2, 'dir\n\ncopy a b']);
+  await conversation.send(agent, 'Run dir and then https://noacg.studio', { auto: true });
   assert.deepEqual([last(conversation, 'ran').command, last(conversation, 'ran').web], ['https://noacg.studio', true]);
-  assert.equal(await answers('Run dir and then npx @noacg/cli@latest save x', 'until', 'refuse'), 'done refused');
-  assert.equal(last(conversation, 'question').untilDone, false);
-  const sent = conversation.send(agent, 'Run dir and then dir');
+  const sent = conversation.send(agent, 'Run dir and then unsure', { auto: true });
   await until(() => conversation.waiting.length);
-  conversation.answer(conversation.waiting[0].id, 'until');
-  conversation.askAgain();
-  await until(() => conversation.waiting.length);
+  assert.equal(last(conversation, 'question').command, 'unsure');
   conversation.answer(conversation.waiting[0].id, 'refuse');
   await sent;
+  assert.equal(last(conversation, 'agent').text, 'done refused');
+  // Back to asking, from the next command on.
+  const asks = conversation.send(agent, 'Run dir and then dir', { auto: false });
+  await until(() => conversation.waiting.length);
+  await conversation.useAuto(true);
+  conversation.answer(conversation.waiting[0].id, 'allow');
+  await asks;
+  assert.equal(conversation.entries.filter(({ type }) => type === 'question').length, 2);
+});
+
+for (const wrong of ['no-review', 'review-falls-back']) {
+  test(`without its own auto mode the agent asks, and never goes on in another mode: ${wrong}`, async () => {
+    const conversation = await talk(wrong);
+    const sent = conversation.send(agent, 'Run dir and then dir', { auto: true });
+    for (let i = 0; i < 2; i += 1) {
+      await until(() => conversation.waiting.length);
+      assert.equal(conversation.autoMissing, 'stand-in');
+      conversation.answer(conversation.waiting[0].id, 'allow');
+      await until(() => !conversation.waiting.length || i);
+    }
+    await sent;
+    assert.equal(last(conversation, 'agent').text, 'done done');
+  });
+}
+
+test('a paid key is asked about before anything is sent, and a yes is kept', async () => {
+  const kept = [];
+  const conversation = await talk('paid-key', { useKey: async ({ id }) => { kept.push(id); } });
+  const answer = async (pick) => {
+    const sent = conversation.send(agent, 'Hello');
+    await until(() => conversation.waiting.length);
+    assert.match(last(conversation, 'asked').text, /Every message then costs money/);
+    assert.equal(fs.existsSync(path.join(root, 'memory.json')), false);
+    conversation.answer(conversation.waiting[0].id, { yes: { picks: [pick] } });
+    await sent;
+  };
+  await answer(1);
+  assert.deepEqual([last(conversation, 'trouble').kind, kept], ['sign-in', []]);
+  assert.match(last(conversation, 'trouble').text, /^Nothing was sent\./);
+  await answer(0);
+  assert.equal(last(conversation, 'agent').text, 'OK');
+  await conversation.send(agent, 'Hello again');
+  assert.deepEqual([kept, conversation.entries.filter(({ type }) => type === 'asked').length], [['stand-in'], 2]);
+});
+
+test('a stop at a question of Creator ends it, and nothing is started', async () => {
+  let started = 0;
+  const conversation = await talk('', { brought: () => ({ text: 'This folder brings something', accept: async () => {} }), connect: () => { started += 1; } });
+  const sent = conversation.send(agent, 'Hello');
+  await until(() => conversation.waiting.length);
+  await conversation.stop();
+  await sent;
+  assert.deepEqual([started, conversation.waiting.length, last(conversation, 'done').end], [0, 0, 'stopped']);
 });
 
 test('a picture that the agent makes itself is no question and is shown, but is no look at the graphic', async () => {

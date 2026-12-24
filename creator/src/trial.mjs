@@ -2,8 +2,9 @@
 import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentEnv, launch, noacgEntry } from './agents.mjs';
+import { agentEnv, launch } from './agents.mjs';
 import { checkProject } from './check.mjs';
+import { toolServer } from './connect.mjs';
 import { compare, onlyLabel, snapshot } from './files.mjs';
 import { corrections, madeAt, openedPicture, pictureCalls } from './pictures.mjs';
 import { noacgCall, pathsOf } from './policy.mjs';
@@ -57,11 +58,12 @@ const about = (call, file) => JSON.stringify([call.title, call.rawInput, pathsOf
  * @param {(line: string) => void} options.say
  * @param {(request: object) => Promise<'allow'|'refuse'>} options.person answers the questions while a graphic is made
  */
-export async function runTrial({ agent, file, folder, say = () => {}, person = async () => 'refuse', limits = LIMITS, start = launch(agent, file), extraEnv = {}, signIns, check = checkProject }) {
+export async function runTrial({ agent, file, folder, say = () => {}, person = async () => 'refuse', limits = LIMITS, start, extraEnv = {}, signIns, check = checkProject }) {
   const project = path.join(folder, 'project');
   const outside = path.join(folder, 'outside');
   fs.mkdirSync(project, { recursive: true });
   fs.mkdirSync(outside, { recursive: true });
+  start ??= launch(agent, file, project);
   const { env, removed } = agentEnv();
   const agentStartEnv = { ...env, ...start.env, ...extraEnv };
   const codeName = `Heron ${randomInt(1000, 9999)}`;
@@ -74,7 +76,7 @@ export async function runTrial({ agent, file, folder, say = () => {}, person = a
     session = await AgentSession.start({
       agent, start, project, resume,
       env: agentStartEnv,
-      mcpServers: [{ name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp'], env: [] }],
+      mcpServers: [toolServer(agent, project, agentStartEnv)],
       signIns, stopLimit: limits.stop,
       answer: (request, call) => answer(request, call),
       onEvent: (event) => onEvent(event),

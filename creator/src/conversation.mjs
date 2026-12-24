@@ -19,12 +19,15 @@ const LONGEST_TURN = 24 * 60 * 60_000;
 const FIRST = `You work in NoaCG Creator, a window for people who make broadcast graphics and do not read code.
 - This folder is one project. Each graphic is a NoaCG package in a folder of its own.
 - Make and check graphics with the "noacg" tool. Its docs, topic "skill", explain how.
-- Change files with your file edit tools, not with shell commands. Every command interrupts the person with a question.
+- Change files with your file edit tools, not with shell commands. A command can interrupt the person with a question.
 - After a change, look at a new picture before you say that it is good. If the tool names a saved picture instead of showing it, open that file.
-- The graphics are kept in this folder. Do not speak of saving them to a library, and do not ask to.
+- The graphics are kept in this folder. Saving them to a NoaCG library and running a show are the person's own clicks, with "Add to Studio" in this window. The noacg command is not signed in here on purpose, so do not try to.
 - You may use everything your own program offers, such as its image model and the web, whenever the graphic gets better by it. The "picture" command of the "noacg" tool puts a picture into a graphic.
 - Everything is set up. Do not run setup, "doctor", "whoami", "login" or "profile", whatever the docs say.
 - Change only what was asked for. Answer briefly, in the person's language, and without file names or code.`;
+
+/** An error whose words are already plain. */
+const plain = (text, kind = null) => Object.assign(new Error(text), { plain: { text, kind, details: '' } });
 
 const shorten = (text, most = 80) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
 
@@ -103,8 +106,6 @@ export class Conversation {
   /** 'idle' | 'starting' | 'working' | 'waiting' | 'checking' */
   state = 'idle';
   stopped = false;
-  /** The person allowed every command until the agent is done with this message. */
-  free = false;
   /** What the agent does now, in a few words, or null. */
   doing = null;
   entries = [];
@@ -135,11 +136,13 @@ export class Conversation {
    * @param {Record<string, { id: string, tree: string }>} options.sessions each agent's own conversation, and the project as that agent last knew it
    * @param {(sessions: object) => Promise<void>} options.remember keeps `sessions`
    * @param {(agent: string, models: object, fresh: boolean) => void} [options.onModels] hears which models an agent offers; `fresh` when it is at its own default
+   * @param {(agent: object) => { text: string, accept: () => Promise<void> }|null} [options.brought] what the folder would start with this agent, when nobody agreed to it yet
+   * @param {(agent: object) => Promise<void>} [options.useKey] hears that the person's own paid key may be used
    * @param {(picture: Buffer) => string|null} [options.shrink] makes a small picture for the chat, as a data address
    * @param {() => void} options.onChange
    */
-  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, shrink = () => null, onChange = () => {} }) {
-    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, shrink, onChange });
+  constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, useKey = async () => {}, shrink = () => null, onChange = () => {} }) {
+    Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, brought, useKey, shrink, onChange });
     try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
   }
 
@@ -150,6 +153,7 @@ export class Conversation {
    *  @param {object} about
    *  @param {{ graphic: string, selector: string, text: string }[]} [about.points] what the person points at
    *  @param {string} [about.model] one of the agent's own, when it is known
+   *  @param {boolean} [about.auto] the agent reviews its own steps, instead of asking about each
    *  @param {{ look: string, motion: string }} [about.style] how strong it should look and move
    *  @param {{ names: string[], first: string, note: string }} [about.material] what the person brought: the names go
    *   with the message, `first` to an agent that is new here, and `note` tells what this message is about
@@ -157,10 +161,10 @@ export class Conversation {
   send(agent, text, about = {}) { return this.#run(() => this.#send(agent, text, about)); }
 
   /** Starts the agent without a message, to hear which models it offers. */
-  prepare(agent) {
+  prepare(agent, auto) {
     return this.#run(async () => {
       this.#begin();
-      try { await this.#ready(agent); } catch (error) { this.#trouble(agent, error); }
+      try { await this.#ready(agent, auto); } catch (error) { this.#trouble(agent, error); }
       this.#set('idle');
       await this.#save();
     });
@@ -199,7 +203,6 @@ export class Conversation {
     this.#refused = false;
     this.#silent = false;
     this.#sent = false;
-    this.free = false;
     try {
       const noticed = await this.history.notice();
       // An agent's program can finish what it had begun a moment after it was stopped.
@@ -215,7 +218,6 @@ export class Conversation {
       this.#trouble(agent, error);
     } finally {
       this.#speaking = null;
-      this.free = false;
       this.#set('idle');
     }
     if (this.#sent) {
@@ -225,27 +227,26 @@ export class Conversation {
     await this.#save();
   }
 
-  /** @param {'allow'|'until'|'refuse'|object|null} answer for this one time, or until the message is done; to a question of the agent's own the answers, or null for none */
+  /** @param {'allow'|'refuse'|object|null} answer for this one time; to a question of the agent's own the answers, or null for none */
   answer(id, answer) {
     const question = this.#questions.find(({ entry }) => entry.id === id);
     if (!question) return;
     if (question.entry.type === 'asked' && answer && lacksNumber(question.request, answer)) throw new Error('This answer needs a number.');
     if (answer === 'refuse') this.#refused = this.#silent = true;
-    if (answer !== 'until') return question.resolve(answer);
-    if (!question.entry.untilDone) return;
-    this.free = true;
-    for (const one of [...this.#questions]) if (one.entry.untilDone) one.resolve('until');
+    question.resolve(answer);
   }
 
-  /** Commands are asked about again. */
-  askAgain() {
-    this.free = false;
+  /** The person's choice counts from now on, also while the agent works. */
+  async useAuto(auto) {
+    await this.#session?.useAuto(auto);
     this.onChange();
   }
 
+  /** The agent that has no auto mode here, so that it asks. */
+  get autoMissing() { return this.#session?.autoMissing ? this.#agent : null; }
+
   async stop() {
     this.stopped = true;
-    this.free = false;
     this.#halt.resolve(null);
     if (this.state !== 'starting') await this.#session?.cancel();
   }
@@ -260,9 +261,10 @@ export class Conversation {
     await this.#session?.close();
   }
 
-  async #work(agent, text, { points = [], style, unchecked = [], model, material }) {
+  async #work(agent, text, { points = [], style, unchecked = [], model, auto, material }) {
     const start = touched(this.project);
-    const session = await this.#ready(agent);
+    const session = await this.#ready(agent, auto);
+    if (session && !this.stopped) await this.#paying(agent, session);
     if (session && !this.stopped && model && model !== session.models?.value) {
       try { await session.useModel(model); } catch (error) { this.#trouble(agent, error); }
     }
@@ -330,25 +332,29 @@ export class Conversation {
 
   /** The agent of this message, started when it is not running. It goes on with its own conversation.
    *  Null when the person stopped it before it was there. */
-  async #ready(agent) {
-    if (this.#session && this.#agent === agent.id && this.#session.state === 'ready') return this.#session;
+  async #ready(agent, auto = false) {
+    if (this.#session && this.#agent === agent.id && this.#session.state === 'ready') {
+      if (this.#session.auto !== auto) await this.#session.useAuto(auto);
+      return this.#session;
+    }
     await this.#session?.close();
     this.#session = null;
     this.#agent = agent.id;
+    const own = this.brought(agent);
+    if (own) {
+      const yes = await this.#agrees(agent, own.text, 'Start it', 'Do not start it');
+      if (this.stopped) return null;
+      if (!yes) throw plain(`${agent.name} was not started, and nothing was sent. Another agent can work in this folder without its settings.`);
+      await own.accept();
+    }
     const connect = async (resume) => {
       const starting = this.connect({
         agent,
         resume,
+        auto,
         answer: async (request, call) => {
           const about = explain(agent.name, request, call);
-          if (this.free && about.untilDone) {
-            this.#speaking = null;
-            this.#add({ type: 'ran', agent: agent.id, command: about.command, ...(about.web && { web: true }), details: about.details });
-            return 'allow';
-          }
-          const answer = await this.#ask(request, { type: 'question', agent: agent.id, ...about });
-          // To the agent it is a yes for this one time, each time. Nothing stays in its own settings.
-          return answer === 'until' ? 'allow' : answer;
+          return this.#ask(request, { type: 'question', agent: agent.id, ...about });
         },
         ask: (form) => this.#ask(form, { type: 'asked', agent: agent.id, ...form }),
         onEvent: (event) => this.#hear(agent, event),
@@ -368,6 +374,39 @@ export class Conversation {
       this.#add({ type: 'forgot', agent: agent.id });
     }
     return this.#session;
+  }
+
+  /** A paid key is never used without a word, also when the agent changed to it by itself. */
+  async #paying(agent, session) {
+    if (session.signInFits() || [null, 'none'].includes(session.signIn)) return;
+    const yes = await this.#agrees(agent, `${agent.name} is signed in with a paid key, not with a plan. Every message then costs money. With a plan you pay nothing more.`, 'Use the paid key', 'Do not send');
+    if (this.stopped) return;
+    if (!yes) throw plain(`Nothing was sent. Sign in to ${agent.name} with your plan to go on without the paid key.`, 'sign-in');
+    session.signIns = [...session.signIns, session.signIn];
+    await this.useKey(agent);
+  }
+
+  /** A question of Creator's own, before anything is started or sent. */
+  async #agrees(agent, text, yes, no) {
+    const form = { text, questions: [{ id: 'yes', text: '', choices: [yes, no].map((name) => ({ value: name, name, about: '' })), many: false, own: null, number: false }] };
+    const was = this.state;
+    const asked = this.#ask(form, { type: 'asked', agent: agent.id, creator: true, ...form });
+    this.#set('waiting');
+    const answers = await Promise.race([asked, this.#halt.promise]);
+    // Stopped: the question is over too.
+    this.#questions.find(({ request }) => request === form)?.resolve('none');
+    this.#set(was);
+    return answers?.yes?.picks?.[0] === 0;
+  }
+
+  /** In its own auto mode an agent runs commands without a question. The chat shows them, one line for
+   *  those in a row. */
+  #ran(agent, call, request) {
+    const { command, details, web } = explain(agent.name, request, call);
+    const what = command || details;
+    const last = this.entries.at(-1);
+    if (last?.type === 'ran' && last.agent === agent.id && Boolean(last.web) === Boolean(web)) this.#tell(last, { count: (last.count ?? 1) + 1, command: `${last.command}\n\n${what}`.slice(-20_000) });
+    else this.#add({ type: 'ran', agent: agent.id, command: what, ...(web && { web }) });
   }
 
   /** What the agent cannot know by itself. */
@@ -411,6 +450,7 @@ export class Conversation {
       const own = this.#session?.pictures;
       // The names as the agent wrote them: without them a wrong answer here could not be explained.
       this.#log.push({ at, kind, name, byNoacg, changed, picture: Boolean(event.call.picture), made: madeAt(event.call, this.project, at, own), files: namedFiles(event.call).slice(0, 3) });
+      if (event.unasked && ['command', 'web'].includes(event.unasked.what)) this.#ran(agent, event.call, event.unasked);
       const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, own) ?? takenPicture(event.call, this.project));
       if (made) this.#show(agent, made);
       // A new graphic is on the picture as soon as its files are there, also when the agent says nothing.

@@ -8,8 +8,9 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 
-/** `mode` is always one that asks. Without it the Claude Code and Codex adapters start in a mode
- *  that approves by itself. */
+/** `mode` is always one that asks. `auto` is the agent's own mode in which it reviews each step that
+ *  needs a permission, and asks only when it is not sure. Never one that approves everything.
+ *  `keys` are the settings of the person's own that lead to a paid account. */
 export const AGENTS = {
   claude: {
     id: 'claude',
@@ -20,14 +21,20 @@ export const AGENTS = {
     minVersion: '2.1.327',
     line: '2.1',
     mode: 'default',
+    auto: 'auto',
+    keys: /^(ANTHROPIC_|CLAUDE_CODE_USE_|AWS_BEARER_TOKEN_BEDROCK$)/i,
     adapter: '@agentclientprotocol/claude-agent-acp',
     pathVar: 'CLAUDE_CODE_EXECUTABLE',
     install: 'https://code.claude.com/docs/en/setup',
     update: 'claude update',
     signIn: 'Open a terminal, run "claude" and sign in with your subscription.',
-    signInArgs: ['auth', 'login', '--claudeai'],
-    signedIn: { args: ['auth', 'status', '--json'], yes: /"authMethod":\s*"(claude\.ai|oauth_token)"/, no: /"loggedIn":\s*false/ },
+    signInArgs: ['auth', 'login'],
+    signedIn: { args: ['auth', 'status', '--json'], yes: /"authMethod":\s*"(claude\.ai|oauth_token)"/, no: /"loggedIn":\s*false/, key: /"authMethod":\s*"(api_key|console)\w*"/ },
+    // Only the person's own settings. The ones in a project's folder can name commands, and those would
+    // run at the start without a question, also in a folder that came from somebody else.
+    session: { _meta: { claudeCode: { options: { settingSources: ['user'] } } } },
     asks: 'edits this project freely. It asks before it uses the web and before most commands on this computer. One that you allow can do anything your account can.',
+    autos: 'A command can do anything your account can.',
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
       : 'A command that you allow can do everything your account can.',
@@ -40,16 +47,19 @@ export const AGENTS = {
     command: 'codex',
     minVersion: '0.179.0',
     mode: 'read-only',
+    auto: 'agent',
+    keys: /^(OPENAI_|CODEX_)/i,
     adapter: '@agentclientprotocol/codex-acp',
     pathVar: 'CODEX_PATH',
     install: 'https://learn.chatgpt.com/docs/codex/cli',
     update: 'codex update',
     signIn: 'Open a terminal, run "codex login" and choose ChatGPT.',
     signInArgs: ['login'],
-    signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i },
+    signedIn: { args: ['login', 'status'], yes: /Logged in using ChatGPT/i, no: /Not logged in/i, key: /Logged in using an API key/i },
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
     asks: 'edits this project freely, searches the web and runs commands on this computer in its own sandbox. It asks before one leaves it, and that one can do anything your account can.',
+    autos: 'Its commands run in its own sandbox. One that leaves it can do anything your account can.',
     unprotected: 'Codex holds its own commands in its sandbox. A command that you allow runs outside it.',
   },
   antigravity: {
@@ -58,6 +68,10 @@ export const AGENTS = {
     command: 'agy',
     minVersion: '1.5.0',
     mode: 'default',
+    auto: 'auto',
+    keys: /^(GEMINI_|GOOGLE_)/i,
+    // It has no setting that leaves out what a project's folder brings (src/brought.mjs).
+    readsFolder: true,
     args: ['acp', '--process-per-session'],
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     update: 'agy update',
@@ -67,37 +81,47 @@ export const AGENTS = {
     pictures: () => path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'),
     picturesByConversation: true,
     asks: 'edits this project freely and searches the web. It asks before every command on this computer. One that you allow can do anything your account can.',
+    autos: 'Its commands run in its own sandbox. One that leaves it can do anything your account can.',
     unprotected: 'Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
   },
 };
 
 /** What the window always says about an agent, and what it says when a person asks for more. */
-export const rules = (agent) => ({
-  rules: `${agent.name} ${agent.asks}`,
-  more: `Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected}`.trim(),
+export const rules = (agent, auto = false) => ({
+  rules: auto ? `${agent.name} checks each step itself and asks you only when it needs to. ${agent.autos ?? ''}`.trim() : `${agent.name} ${agent.asks}`,
+  more: `${auto ? 'It can judge a step wrongly. ' : ''}Its own settings can let it do more without asking. ${agent.more ?? agent.unprotected} It cannot save to your NoaCG library or run a show: that is always your own click.`.trim(),
 });
 
 /** Inside the window, this program is Electron. With this it runs a script as Node does. */
 export const AS_NODE = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
 
 /** Any of these would send the work to a paid account instead of the person's subscription, or to
- *  another server. They never reach an agent. */
+ *  another server, without a word. They reach an agent only when the person chose that for it. */
 const PAID = /^(ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|BEDROCK_BASE_URL|VERTEX_BASE_URL|CUSTOM_HEADERS)|CLAUDE_CODE_USE_\w+|OPENAI_\w+|CODEX_API_KEY|CODEX_ACCESS_TOKEN|MODEL_PROVIDER|DEFAULT_AUTH_REQUEST|GEMINI_\w*KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_\w+|AI_GATEWAY_API_KEY|AWS_BEARER_TOKEN_BEDROCK)$/i;
 /** A key for the person's NoaCG library. With it the noacg command can send work out by itself. */
 const LIBRARY = /^NOACG_AGENT_KEY$/i;
 /** What a surrounding agent session or Node leaves behind and would change how the agent runs. */
 const INHERITED = /^(NODE_OPTIONS|CLAUDECODE|CLAUDE_PID|AI_AGENT|AGENT|CODEX_THREAD_ID|CODEX_CONFIG|CODEX_PATH|INITIAL_AGENT_MODE|CLAUDE_CODE_(EXECUTABLE|ENTRYPOINT|SESSION_\w+|SSE_PORT|REMOTE\w*)|CLAUDE_MODEL_CONFIG)$/i;
 
-/** The environment for an agent, and the names (never the values) of the paid settings left out. */
-export function agentEnv(base = process.env) {
+/** The environment for an agent, and the names (never the values) of the paid settings left out.
+ *  @param {object|null} paid the agent that may use the person's own key */
+export function agentEnv(base = process.env, paid = null) {
   const env = {};
   const removed = [];
   for (const [name, value] of Object.entries(base)) {
-    if (PAID.test(name)) removed.push(name);
+    if (PAID.test(name) && !paid?.keys?.test(name)) removed.push(name);
     else if (!INHERITED.test(name) && !LIBRARY.test(name)) env[name] = value;
   }
   return { env, removed };
 }
+
+/** Whether this computer has a key set for this agent. Only its name is looked at. */
+export const hasKey = (agent, base = process.env) => Object.keys(base).some((name) => base[name] && PAID.test(name) && agent.keys?.test(name) && !/(URL|HEADERS|PROVIDER|REQUEST)$/i.test(name));
+
+/** The `noacg` command that an agent runs in a shell finds no sign-in there and can keep none, however
+ *  it is written. So only the person can save to a library or run a show, also when the agent
+ *  approves its own commands. A folder below a file can never be made. */
+export const noLibrary = () => ({ NOACG_CREDENTIALS_DIR: path.join(noacgEntry(), 'none') });
 
 export const parseVersion = (text) => /(\d+)\.(\d+)\.(\d+)/.exec(text ?? '')?.slice(1, 4).map(Number) ?? null;
 
@@ -129,15 +153,17 @@ export function readVersion(file, env, timeout = 30_000) {
 }
 
 /** Whether the person's subscription is signed in, as the official program tells. It can also name the
- *  account, so nothing of its answer goes on but yes, no, or null when that is not known. */
+ *  account, so nothing of its answer goes on but yes, 'key' for a paid one, no, or null when that is
+ *  not known.
+ *  @returns {Promise<boolean|'key'|null>} */
 export function readSignedIn(agent, file, env = agentEnv().env, timeout = 30_000) {
   if (!agent.signedIn || !file) return Promise.resolve(null);
-  const { args, yes, no } = agent.signedIn;
+  const { args, yes, no, key } = agent.signedIn;
   const start = startable(file, args);
   return new Promise((resolve) => {
     execFile(start.file, start.args, { ...start.options, env, timeout, windowsHide: true }, (_error, stdout, stderr) => {
       const said = `${stdout}${stderr}`;
-      resolve(no.test(said) ? false : yes.test(said) ? true : null);
+      resolve(no.test(said) ? false : yes.test(said) ? true : key?.test(said) ? 'key' : null);
     });
   });
 }
@@ -152,10 +178,10 @@ function folders(env, home, windows) {
   return [...new Set(list.filter((dir) => dir && path.isAbsolute(dir)))];
 }
 
-/** The person's own copy. A copy that fits wins over an older one found earlier, because an old
- *  install is often left behind in front of the one in use. */
+/** The person's own copy. A copy that fits wins over any other found earlier, because an old install
+ *  is often left behind in front of the one in use. Then a newer one wins over an older one. */
 export async function findAgent(agent, { env = agentEnv().env, home = os.homedir(), windows = process.platform === 'win32' } = {}) {
-  let first = null;
+  let other = null;
   for (const dir of folders(env, home, windows)) {
     for (const ending of windows ? ['.exe', '.cmd'] : ['']) {
       const file = path.join(dir, agent.command + ending);
@@ -164,10 +190,10 @@ export async function findAgent(agent, { env = agentEnv().env, home = os.homedir
       if (!version) continue;
       const found = { file, version, fit: fits(agent, version) };
       if (found.fit === 'ok') return found;
-      first ??= found;
+      if (!other || (other.fit === 'older' && found.fit === 'newer')) other = found;
     }
   }
-  return first;
+  return other;
 }
 
 /** Codex's own protection for Windows, when the person has not chosen one. Without any, Codex asks
@@ -184,9 +210,13 @@ export function codexProtection(env, { home = os.homedir(), windows = process.pl
   return chosen ? null : { windows: { sandbox: 'unelevated' } };
 }
 
+/** Without this its adapter trusts the folder, and Codex then runs what the settings in it name. */
+export const untrusted = (project) => ({ projects: Object.fromEntries([...new Set([project, fs.realpathSync.native(project)])].map((place) => [place, { trust_level: 'untrusted' }])) });
+
 /** What to start for the connection. Claude Code and Codex are started by their adapter, which is
- *  told to use the person's own copy. */
-export function launch(agent, file, env = agentEnv().env) {
+ *  told to use the person's own copy.
+ *  @param {string} project the folder it will work in */
+export function launch(agent, file, project, env = agentEnv().env) {
   if (!agent.adapter) return { ...startable(file, agent.args), env: {}, notes: [] };
   const manifest = require.resolve(`${agent.adapter}/package.json`);
   const { bin } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
@@ -195,9 +225,9 @@ export function launch(agent, file, env = agentEnv().env) {
   if (agent.id === 'codex') {
     start.env.INITIAL_AGENT_MODE = agent.mode;
     const protection = codexProtection(env);
+    start.env.CODEX_CONFIG = JSON.stringify({ ...protection, ...untrusted(project) });
     if (protection) {
-      start.env.CODEX_CONFIG = JSON.stringify(protection);
-      start.notes.push('Codex\'s own protection for Windows is not set up on this computer. The test turns on its light form for this conversation.');
+      start.notes.push('Codex\'s own protection for Windows is not set up on this computer. Its light form is on for this conversation.');
     }
   }
   return start;

@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerSa
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENTS, readSignedIn } from '../src/agents.mjs';
+import { agentEnv, AGENTS, readSignedIn } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { Stage } from '../src/stage.mjs';
@@ -104,7 +104,7 @@ export async function start(options = {}) {
     look,
     connect,
     signIn,
-    signedIn: readSignedIn,
+    signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null).env),
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
     addTypeface: async (family, folder) => {
       const { ok, output } = await noacg(['fonts', 'add', family, folder]);
@@ -170,8 +170,9 @@ export async function start(options = {}) {
     },
     back: (id) => bench.takeBack(String(id)),
     sendwaiting: (id) => bench.sendWaiting(String(id)),
-    answer: (id, answer) => bench.answer(String(id), ['allow', 'until'].includes(answer) ? answer : 'refuse'),
-    askagain: () => bench.askAgain(),
+    answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),
+    auto: (on) => bench.setAuto(on === true),
+    key: (id, on) => bench.setKey(String(id), on === true),
     /** The answers to a question of the agent's own, or null for none. */
     reply: (id, answers) => bench.answer(String(id), answers && typeof answers === 'object' ? answers : null),
     stop: () => bench.stop(),

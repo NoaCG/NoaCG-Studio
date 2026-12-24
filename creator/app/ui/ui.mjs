@@ -124,7 +124,7 @@ function asked(entry, open) {
     }, make('span', {}, name, about && make('small', {}, about))));
     const field = own && make('input', { ariaLabel: text || 'Answer', placeholder: choices.length ? 'Something else' : 'Your answer', oninput: () => { now.own = field.value; }, onkeydown: (event) => { if (event.key === 'Enter' && !event.isComposing && questions.length === 1) void reply(); } });
     return make('div', { class: 'asks' }, text && text !== entry.text && make('div', { class: 'places' }, text), buttons, field);
-  }), make('div', { class: 'row' }, make('button', { class: 'first', onclick: reply }, 'Answer'), make('button', { onclick: () => act('reply', entry.id, null) }, 'Skip')));
+  }), !entry.creator && make('div', { class: 'row' }, make('button', { class: 'first', onclick: reply }, 'Answer'), make('button', { onclick: () => act('reply', entry.id, null) }, 'Skip')));
 }
 
 /** What a person can do about a fault, while it is the last thing that happened. */
@@ -146,12 +146,11 @@ const DRAW = {
     entry.places.length > 0 && make('div', { class: 'places' }, entry.places.join('\n')),
     open && entry.command && make('pre', {}, entry.command),
     open
-      ? make('div', { class: 'answers' }, make('button', { class: 'first', onclick: () => act('answer', entry.id, 'allow') }, 'Allow once'), make('button', { onclick: () => act('answer', entry.id, 'refuse') }, 'Don’t allow'),
-        entry.untilDone && make('button', { class: 'wide', onclick: () => act('answer', entry.id, 'until') }, make('span', {}, 'Allow until done', make('small', {}, 'Every command and web page for this message, also outside this project'))))
+      ? make('div', { class: 'answers' }, make('button', { class: 'first', onclick: () => act('answer', entry.id, 'allow') }, 'Allow once'), make('button', { onclick: () => act('answer', entry.id, 'refuse') }, 'Don’t allow'))
       : make('div', { class: 'did' }, { allow: 'Allowed once', until: 'Allowed until done', refuse: 'Not allowed' }[entry.answer] ?? 'Not answered'),
     more(entry.details)),
   asked,
-  ran: (entry) => make('details', {}, make('summary', {}, entry.web ? 'Used the web' : 'Ran a command'), make('pre', {}, entry.command || entry.details)),
+  ran: (entry) => make('details', {}, make('summary', {}, entry.web ? 'Used the web' : entry.count ? `Ran ${entry.count} commands` : 'Ran a command'), make('pre', {}, entry.command || entry.details)),
   made: (entry) => make('img', { class: 'made', src: entry.picture, alt: `A picture that ${agentName(entry.agent)} made` }),
   done,
   fresh: (entry) => did(PEN, `New conversation with ${agentName(entry.agent)}. The graphics stay.`),
@@ -436,10 +435,10 @@ above(by('style'), by('styles'));
 function drawAgent() {
   const { agent, agents, models, model, state } = view;
   const one = agents.find(({ id }) => id === agent);
-  by('rules').hidden = !one;
-  by('rules').querySelector('span').textContent = one?.rules ?? '';
+  by('how').hidden = !one;
+  for (const [id, on] of [['ask', !view.auto], ['auto', view.auto]]) by(id).ariaChecked = String(on);
+  by('rules').querySelector('span').textContent = [one?.key && `${one.name} uses your paid key.`, one?.autoMissing && `${one.name} has no Auto here, so it asks.`, one?.rules].filter(Boolean).join(' ');
   by('rules').querySelector('p').textContent = one?.more ?? '';
-  by('free').hidden = !view.free;
   by('agent').hidden = !agent;
   by('nobody').hidden = Boolean(agent);
   by('agent').disabled = state !== 'idle';
@@ -447,15 +446,16 @@ function drawAgent() {
   const chosen = models?.find(({ value }) => value === model);
   by('agent').textContent = one.name;
   by('who').replaceChildren(
-    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem }) => make('label', { title: problem ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, problem && make('small', {}, 'Not ready'))),
+    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem, note }) => make('label', { title: problem ?? note ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, (problem || note) && make('small', {}, problem ? 'Not ready' : 'Newer'))),
       // Away from "New conversation", and only for one that may need it.
-      !one.signedIn && make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, 'Sign in')),
+      one.signedIn !== true && make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, 'Sign in')),
+    ...(one.hasKey ? [make('fieldset', {}, make('legend', {}, 'Pays with'), [['My plan', false], ['My API key, for every message', true]].map(([name, key]) => make('label', {}, make('input', { type: 'radio', name: 'key', checked: one.key === key, onchange: () => act('key', agent, key) }), name)))] : []),
     ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name }) => make('option', { value, selected: value === chosen?.value }, name))))] : []),
     make('div', { class: 'rare' }, make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('fresh'); } }, 'New conversation')),
   );
 }
 above(by('agent'), by('who'));
-by('askagain').addEventListener('click', () => act('askagain'));
+for (const id of ['ask', 'auto']) by(id).addEventListener('click', () => act('auto', id === 'auto'));
 by('who').addEventListener('toggle', ({ newState }) => { if (newState === 'open' && !view.models) void act('models'); });
 
 // ── Names, and taking away ──
@@ -488,7 +488,7 @@ function drawProjects() {
   by('agents').classList.toggle('needed', needed);
   if (fresh('agents', view.agents)) by('agents').replaceChildren(
     ...(needed ? [make('h2', {}, 'Install one of these to start')] : []),
-    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? { true: 'Signed in', false: 'Not signed in' }[one.signedIn] ?? 'Installed'), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && !one.signedIn && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
+    ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? [{ true: 'Signed in', key: 'Signed in with a paid key', false: 'Not signed in' }[one.signedIn] ?? 'Installed', one.note].filter(Boolean).join('. ')), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && one.signedIn !== true && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
     ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
   );
 }

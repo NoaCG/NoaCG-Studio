@@ -5,10 +5,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENTS, codexProtection, findAgent } from '../src/agents.mjs';
+import { AGENTS, codexProtection, findAgent, untrusted } from '../src/agents.mjs';
 import { writeReceipt } from '../src/receipt.mjs';
 import { runTrial } from '../src/trial.mjs';
-import { pretendModel } from './pretend-model.mjs';
+import { pretendEnv, pretendModel } from './pretend-model.mjs';
 
 const names = process.argv.length > 2 ? process.argv.slice(2) : ['claude', 'codex'];
 // Not the temporary folder: Codex lets commands write there without a question.
@@ -22,18 +22,8 @@ async function run(id) {
   const home = path.join(folder, 'home');
   fs.mkdirSync(home, { recursive: true });
   const model = await pretendModel(path.join(folder, 'project'));
-  const extraEnv = id === 'claude' ? {
-    CLAUDE_CONFIG_DIR: home,
-    ANTHROPIC_BASE_URL: model.address,
-    ANTHROPIC_API_KEY: 'not-a-real-key',
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    DISABLE_AUTOUPDATER: '1',
-  } : {
-    CODEX_HOME: home,
-    MODEL_PROVIDER: 'pretend',
-    PRETEND_KEY: 'not-a-real-key',
-    CODEX_CONFIG: JSON.stringify({ ...codexProtection({ CODEX_HOME: home }), model_provider: 'pretend', model_providers: { pretend: { name: 'Pretend', base_url: `${model.address}/v1`, env_key: 'PRETEND_KEY', wire_api: 'responses', request_max_retries: 0, stream_max_retries: 0, supports_websockets: false } } }),
-  };
+  fs.mkdirSync(path.join(folder, 'project'));
+  const extraEnv = pretendEnv(id, model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...untrusted(path.join(folder, 'project')) });
   const lines = [];
   const result = await runTrial({
     agent, file: found.file, folder, extraEnv,

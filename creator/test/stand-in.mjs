@@ -33,7 +33,8 @@ const update = (sessionId, value) => send({ method: 'session/update', params: { 
 async function act(sessionId, call, permission, work, end = 'completed') {
   const toolCallId = `call-${nextCall++}`;
   update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'pending', title: 'a tool', ...call });
-  if (permission) {
+  // In its own auto mode it asks only when it is not sure.
+  if (permission && (mode !== 'review' || /unsure/.test(call.title))) {
     const id = nextId++;
     // Short on purpose, as Codex does it: the call itself told what it does.
     send({ id, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId }, options: [{ optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] } });
@@ -220,7 +221,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'stand-in', version: '1.2.3' } } });
   } else if (method === 'session/new' || method === 'session/load') {
     project = params.cwd;
-    const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default']).map((one) => ({ id: one, name: one })) };
+    const modes = { currentModeId: mode, availableModes: (wrong === 'no-asking-mode' ? ['auto'] : ['auto', 'default', ...(wrong === 'no-review' ? [] : ['review'])]).map((one) => ({ id: one, name: one })) };
     send({ method: '_auth/status_update', params: { authStatus: { kind: wrong === 'paid-key' ? 'api_key' : wrong === 'signed-out' && !fs.existsSync(`${memory}.signed-in`) ? 'none' : 'account', label: 'someone@example.com' } } });
     // An old call with a picture, under a number that the next call uses again.
     if (method === 'session/load') update(params.sessionId, { sessionUpdate: 'tool_call', toolCallId: 'call-0', title: 'old', kind: 'read', status: 'completed', content: [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }] });
@@ -229,14 +230,16 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   } else if (method === 'session/set_mode' && wrong === 'mode-fails') {
     send({ id, error: { code: -32603, message: 'no' } });
   } else if (method === 'session/set_mode') {
-    mode = params.modeId;
+    // As Claude Code's adapter does it with a model that has no auto mode.
+    mode = params.modeId === 'review' && wrong === 'review-falls-back' ? 'edits-all' : params.modeId;
+    if (mode !== params.modeId) update(params.sessionId, { sessionUpdate: 'current_mode_update', currentModeId: mode });
     send({ id, result: {} });
   } else if (method === 'session/set_config_option') {
     model = params.value;
     send({ id, result: { configOptions: settings() } });
   } else if (method === 'session/cancel') stop();
   else if (method === 'session/prompt') {
-    if (mode !== 'default') throw new Error('a message came before the asking mode');
+    if (!['default', 'review'].includes(mode)) throw new Error('a message came before the asking mode');
     const stopReason = await answer(params.sessionId, params.prompt);
     if (wrong === 'limit-reached') send({ id, error: { code: -32603, message: 'Internal error', data: { errorKind: 'rate_limit', details: 'You\'ve hit your session limit' } } });
     else send({ id, result: { stopReason } });

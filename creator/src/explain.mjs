@@ -2,7 +2,7 @@
 // is never repeated as if it were true. The whole call stays one click away.
 import { describe, plain } from './ask.mjs';
 import { openedPicture } from './pictures.mjs';
-import { commandOf, makesPicture, noacgCall, pathsOf, savesToLibrary, webCall } from './policy.mjs';
+import { commandOf, makesPicture, noacgCall, pathsOf, webCall } from './policy.mjs';
 
 /** What a command is known to do. Only a help: a command that fits none can still do anything. */
 const EFFECTS = [
@@ -10,7 +10,9 @@ const EFFECTS = [
   [/\b(npm|pnpm|yarn|pip3?|winget|choco|scoop|brew|apt(-get)?)\s+(i|install|add|ci)\b|\b(npx|uvx)\b|Install-(Module|Package)/i, 'install or fetch programs'],
   [/\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|ssh|scp|ftp)\b|https?:\/\//i, 'use the internet'],
   [/\bgit\s+push\b|\bgh\s/i, 'send work to GitHub'],
-  [/\bnoacg(\.cmd)?\s+(save|pack|login)\b/i, 'send work to a NoaCG library'],
+  [/noacg[^;&|]*\s(save|pack)\b/i, 'send work to a NoaCG library'],
+  [/noacg[^;&|]*\slogin\b/i, 'sign in to NoaCG'],
+  [/noacg[^;&|]*\soperate\b/i, 'run a show'],
   [/\b(sudo|runas|Set-ExecutionPolicy|reg(\.exe)?\s+(add|delete))\b/i, 'change settings of this computer'],
 ];
 
@@ -18,8 +20,7 @@ const EFFECTS = [
  * @param {string} name the agent, as the person knows it
  * @param {object} request from the session: what kind of call it is
  * @param {object} call everything the agent told about it
- * @returns {{ text: string, may: string[], places: string[], details: string, command?: string, web?: boolean, untilDone?: boolean }}
- *   `untilDone`: one yes may cover the other commands and web pages of the same message too
+ * @returns {{ text: string, may: string[], places: string[], details: string, command?: string, web?: boolean }}
  */
 export function explain(name, request, call) {
   const details = describe(request, call);
@@ -37,13 +38,12 @@ export function explain(name, request, call) {
     return {
       ...say('run a command on this computer', EFFECTS.filter(([sign]) => sign.test(command)).map(([, effect]) => effect)),
       command: command.split(/\r?\n/).map((line) => plain(line).replace(/\\(["\\])/g, '$1')).join('\n'),
-      untilDone: !savesToLibrary(JSON.stringify([raw, call.title])),
     };
   }
   if (request.what === 'web') {
     const { url, Url, query, Query } = raw;
     const where = webCall(call) === 'search' ? query ?? Query : url ?? Url;
-    return { ...say(webCall(call) === 'search' ? 'search the web' : 'open a web page'), command: typeof where === 'string' ? plain(where) : '', untilDone: true, web: true };
+    return { ...say(webCall(call) === 'search' ? 'search the web' : 'open a web page'), command: typeof where === 'string' ? plain(where) : '', web: true };
   }
   if (request.what === 'picture') return say('make a picture from one outside this project');
   return say('use a tool that Creator does not know');

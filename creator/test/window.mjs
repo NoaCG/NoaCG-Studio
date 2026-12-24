@@ -275,7 +275,11 @@ try {
   await see('1b style');
   await window.keyboard.press('Escape');
 
-  // What the agent may do is always there to read. It offers its models when its list is opened.
+  // Auto is on from the start. What the agent may do is always there to read, and one click changes it.
+  assert.match(await window.innerText('#rules'), /checks each step itself and asks you only when it needs to/);
+  await window.click('#ask');
+  await until(() => window.getAttribute('#ask', 'aria-checked'), 'true');
+  // It offers its models when its list is opened.
   assert.match(await window.innerText('#rules'), /edits this project freely and asks before every command on this computer/);
   await window.click('#rules summary');
   await window.waitForSelector('#rules p:has-text("Its own settings can let it do more")');

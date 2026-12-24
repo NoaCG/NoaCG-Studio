@@ -1,14 +1,9 @@
 // Starts a person's own agent for a project, with the NoaCG tools.
 import { spawn } from 'node:child_process';
-import { agentEnv, AS_NODE, findAgent, launch, noacgEntry } from './agents.mjs';
+import { agentEnv, AS_NODE, findAgent, hasKey, launch, noacgEntry, noLibrary } from './agents.mjs';
 import { AgentSession } from './session.mjs';
 
-const WHY_NOT = {
-  older: (agent, version) => `${agent.name} ${version} is too old for Creator. Update it: ${agent.update}`,
-  newer: (agent, version) => `${agent.name} ${version} is newer than Creator knows. Creator needs an update first.`,
-};
-
-/** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, help: string }>} */
+/** @returns {Promise<{ id: string, name: string, version: string|null, file: string|null, problem: string|null, note: string|null, hasKey: boolean, help: string }>} `note` is no reason not to use it */
 export async function look(agent) {
   const found = await findAgent(agent);
   return {
@@ -16,10 +11,15 @@ export async function look(agent) {
     name: agent.name,
     version: found?.version ?? null,
     file: found?.file ?? null,
-    problem: !found ? `${agent.name} is not installed` : found.fit === 'ok' ? null : WHY_NOT[found.fit](agent, found.version),
+    problem: !found ? `${agent.name} is not installed` : found.fit === 'older' ? `${agent.name} ${found.version} is too old for Creator. Update it: ${agent.update}` : null,
+    note: found?.fit === 'newer' ? `Version ${found.version} is newer than Creator was tried with. If something does not work, look for a new Creator.` : null,
+    hasKey: hasKey(agent),
     help: found ? '' : agent.install,
   };
 }
+
+/** Every kind of sign-in that an agent reports, with the paid ones. */
+const WITH_KEY = ['account', 'api_key', 'gateway', 'external'];
 
 /** The NoaCG tools for one project: they stay inside it, save to no library, and take in the pictures
  *  that the agent's own image model made. */
@@ -28,15 +28,19 @@ export const toolServer = (agent, project, env = process.env) => {
   return { name: 'noacg', command: process.execPath, args: [noacgEntry(), 'mcp', '--root', project, '--no-save', ...(pictures ? ['--pictures-from', pictures] : [])], env: Object.entries(AS_NODE).map(([name, value]) => ({ name, value })) };
 };
 
-export async function connect({ agent, project, resume, answer, ask, onEvent }) {
+/** @param {object} options
+ *  @param {boolean} [options.auto] the agent reviews its own steps
+ *  @param {boolean} [options.key] the person chose their own paid key for this agent */
+export async function connect({ agent, project, resume, auto, key, answer, ask, onEvent }) {
   const { file, problem, help } = await look(agent);
   if (problem) throw new Error([problem, help].filter(Boolean).join('. '));
-  const { env } = agentEnv();
-  const start = launch(agent, file, env);
+  const { env } = agentEnv(process.env, key ? agent : null);
+  const start = launch(agent, file, project, env);
   try {
     return await AgentSession.start({
-      agent, start, project, resume, answer, ask, onEvent,
-      env: { ...env, ...start.env },
+      agent, start, project, resume, auto, answer, ask, onEvent,
+      ...(key && { signIns: WITH_KEY }),
+      env: { ...env, ...start.env, ...noLibrary() },
       mcpServers: [toolServer(agent, project, env)],
     });
   } catch (error) {

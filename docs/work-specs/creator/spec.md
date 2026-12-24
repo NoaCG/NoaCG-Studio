@@ -31,15 +31,22 @@ Antigravity. It works with its own tools on real files.
 - What Creator tells the agent stays short: the goal, the NoaCG format and the checks. No design rules.
 - The agent edits freely inside the project folder and uses the NoaCG tools. It asks before anything
   else. The whole project can always be undone, also after a restart.
-- A question about a command has three answers: allow once, allow until done, don't allow. "Until done"
-  covers the commands of that one message and ends with it. It is never the first choice and never
-  remembered (owner's decision, 2026-12-23).
+- One switch beside the message: Ask or Auto. In Ask, the agent asks before every command, and the
+  answers are allow once and don't allow. In Auto, which is on from the start, the agent's own auto mode
+  reviews its steps and asks only when it needs to. Creator never falls back from Auto to a mode that
+  approves everything: where an agent has no auto mode, it asks and the window says so. Saving to Studio,
+  signing in and operating a show are the person's own click in both (owner's decision, 2026-12-24, in
+  place of "Allow until done").
+- A person may use their own API key when they choose to. The plan is recommended, the window says when a
+  key is in use, and Creator never changes from the plan to a key by itself (owner's decision, 2026-12-24).
+- A project folder from somebody else starts nothing: its settings for an agent are left out, or the person
+  is asked first.
 - The window is simple: a chat and a canvas. Beside the message the person can choose how strong new
   work should be. Look: Auto, Minimal, Clean, Balanced, Bold, Super Hot. Motion: Auto, Static,
   Essential, Alive, Cinematic. The choice only guides the agent, and Auto leaves it to the agent.
 - Nothing goes on air from Creator. Studio owns productions, cues, playout and output.
-- Add to Studio is one clear action with a summary first. It never duplicates and never changes what
-  is on air or next.
+- Add to Studio is one clear action with a summary first. It adds exactly what the summary showed, never
+  duplicates by itself, and never updates a graphic in a published production.
 - Operator dashboards are a prototype and a test. The ordinary rundown stays as it is.
 - No public claim about speed or quality before the trials show it.
 
@@ -120,10 +127,11 @@ Layer: Node tests and one new browser journey (a new user-visible flow), then an
   actions, checked by the same validator version.
 - The window always says in plain words what the agent may do without asking, that its commands run on
   this computer, and what a given agent does not enforce.
-- "Allow until done" covers commands, web searches and web pages. It ends when the agent finishes, is
-  stopped or is lost, and after a restart. While it holds, the window says so and lets the person take
-  it back. Saving to a library, and edits and reads outside the project that are not commands, still
-  ask.
+- Ask and Auto work with each agent's own modes. An agent without an auto mode asks, and the window says
+  so. In both, the command line of an agent is not signed in to NoaCG and cannot sign in, so saving and
+  operating a show stay the person's click also when the agent sends no question.
+- Hooks, tool servers and other settings in a project's folder run nothing when an agent starts, tested with
+  the real programs on Linux and Windows.
 - An agent's own question to the person appears in the chat with its answers as buttons. Until now the
   session declines such questions.
 - The agent choice also holds the agent's own models, with its default first. It has a way to sign in,
@@ -187,7 +195,10 @@ of the wording with operators and newcomers.
 
 - New or existing production by name, with a summary of what is added, where, and that it is off air.
 - A double press, a lost answer and a deliberate repeat behave as expected: update the one that is
-  there, or add as new. What is on air and what is next stay as they were.
+  there, or add as new. A graphic in a published production is not updated, only added again.
+- What is added is what the summary showed. When the project or the production changed since, nothing is
+  added and a new summary is shown.
+- Fields that an update takes away are named before it, and what was left out is named after it.
 - Shared data, bindings, folders and pins arrive. Large media does not depend on the size of one
   request. Unused files are found and cleaned up without touching a used one.
 - Export OGraf stays available.

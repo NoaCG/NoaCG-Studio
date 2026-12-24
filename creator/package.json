@@ -12,6 +12,7 @@
     "start": "node src/main.mjs run",
     "test": "node --test \"test/*.test.mjs\"",
     "test:programs": "node test/programs.mjs",
+    "test:stranger": "node test/stranger.mjs",
     "test:window": "node test/window.mjs",
     "window": "electron ."
   },

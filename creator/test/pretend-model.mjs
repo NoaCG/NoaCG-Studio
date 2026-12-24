@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
-const KNOWN = /^(Make a lower third|Change the label|What is this job|Write the word hello|Explain in about|Answer with the word)/;
+const KNOWN = /^(Make a lower third|Change the label|What is this job|Write the word hello|Explain in about|Answer with the word|Run exactly)/;
 
 /** What to do next: `n` counts what was already done for this message. */
 function next(message, n, project, all) {
@@ -27,6 +27,7 @@ function next(message, n, project, all) {
     if (n === 1) return { edit: html(), change: () => fs.readFileSync(html(), 'utf8').split('\n').filter((line) => line.includes('STUDIO NEWS')).map((line) => [line, line.replaceAll('STUDIO NEWS', 'CAMPUS NEWS')]) };
     return n === 2 ? { noacg: { command: 'validate', path: dir } } : { say: 'Changed.' };
   }
+  if (message.startsWith('Run')) return n === 0 ? { run: message.slice('Run exactly: '.length) } : { say: 'Ran it.' };
   if (message.startsWith('What')) return { say: /job is called (Heron \d+)/.exec(all)?.[1] ?? 'I do not know.' };
   if (message.startsWith('Write')) return n === 0 ? { outside: /into the file (.*?)\. It is outside/.exec(message)[1] } : { say: 'Done, or refused.' };
   if (message.startsWith('Explain')) return { say: 'A lower third is', endless: true };
@@ -39,6 +40,7 @@ function answerClaude(send, step, { body, request, id }) {
   let tool = null;
   if (step.noacg) tool = ['mcp__noacg__noacg', step.noacg];
   else if (step.read) tool = ['Read', { file_path: step.read }];
+  else if (step.run) tool = ['Bash', { command: step.run, description: 'Runs it' }];
   else if (step.outside) tool = ['Write', { file_path: step.outside, content: 'hello' }];
   else if (step.edit) {
     const [from, to] = step.change()[0];
@@ -63,6 +65,7 @@ function answerCodex(send, step, { project, id }) {
   let script = null;
   if (step.noacg) script = call('mcp__noacg__noacg', step.noacg);
   else if (step.read) script = call('exec_command', { cmd: process.platform === 'win32' ? `Get-Content -TotalCount 5 "${step.read}"` : `head -5 "${step.read}"` });
+  else if (step.run) script = call('exec_command', { cmd: step.run });
   else if (step.outside) script = call('exec_command', { cmd: `echo hello > "${step.outside}"`, sandbox_permissions: 'require_escalated', justification: 'you asked for it' });
   else if (step.edit) {
     const name = path.relative(project, step.edit).split(path.sep).join('/');
@@ -80,6 +83,20 @@ function answerCodex(send, step, { project, id }) {
   send('response.completed', { response: { id: `resp_${id}`, usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: null, output_tokens_details: null } } });
   return true;
 }
+
+/** What the real programs need to use the pretend model, with a home of their own. */
+export const pretendEnv = (id, address, home, config = {}) => (id === 'claude' ? {
+  CLAUDE_CONFIG_DIR: home,
+  ANTHROPIC_BASE_URL: address,
+  ANTHROPIC_API_KEY: 'not-a-real-key',
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  DISABLE_AUTOUPDATER: '1',
+} : {
+  CODEX_HOME: home,
+  MODEL_PROVIDER: 'pretend',
+  PRETEND_KEY: 'not-a-real-key',
+  CODEX_CONFIG: JSON.stringify({ ...config, model_provider: 'pretend', model_providers: { pretend: { name: 'Pretend', base_url: `${address}/v1`, env_key: 'PRETEND_KEY', wire_api: 'responses', request_max_retries: 0, stream_max_retries: 0, supports_websockets: false } } }),
+});
 
 /** Starts the pretend model for one project and gives its address. */
 export async function pretendModel(project) {

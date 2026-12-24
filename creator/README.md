@@ -9,6 +9,7 @@ npm ci --omit=optional   # without the copies of the agents that the adapters br
 node src/main.mjs check  # finds the agents and starts each one, sends no message
 node src/main.mjs run    # the whole test, uses your subscriptions, asks first
 npm test                 # against a stand-in agent, no account and no browser
+npm run test:stranger    # what a folder from somebody else may start, with the real programs
 npm run test:programs    # the real Claude Code and Codex programs with a pretend model, no account
 ```
 
@@ -101,7 +102,14 @@ where the cursor is, and sends nothing. Windows does this with Microsoft's own o
 - Codex can ask something and go on. An answer that comes after its turn would make its adapter start a
   turn by itself, outside of undo. So the session answers the form empty at once and sends the person's
   answer as the next message.
-- "Allow until done" is Creator's own: the agent hears "allow once" each time.
+- In Auto an agent reviews its own steps and sends no question for most of them, so nothing may depend on
+  Creator being asked. The agent's shell gets a `NOACG_CREDENTIALS_DIR` that can never hold a sign-in.
+- Claude Code can fall back from its auto mode to one that accepts every edit, and tells it only as a mode
+  change. The session sets the asking mode then, and the window says that this agent has no Auto here.
+- A project's folder can hold programs for an agent to start: hooks, tool servers, plugins. Claude Code
+  gets the person's own settings only, and Codex hears that the folder is not trusted. Antigravity has no
+  such choice, so the person is asked first. `npm run test:stranger` tries it with the real programs. Inside
+  another agent's session those programs leave out hooks, so the test makes a clean environment.
 - The graphic and its fields load again when files change, in any order. `app/frames.mjs` puts the graphic
   back on air when it was on air before.
 - On Windows, Codex asks before every command, even to read a project file, until its own protection

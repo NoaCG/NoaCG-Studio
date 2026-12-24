@@ -18,7 +18,7 @@ const WORDS = [
 ];
 const PLAIN = {
   limit: (name) => `The limit of your plan for ${name} is used up for now. The project is safe. Wait until the limit starts again, or go on with another agent.`,
-  'sign-in': (name, said) => (said.includes('(api_key)') ? `${name} is signed in with a paid key, not with your subscription. Nothing was sent.` : `${name} is not signed in with your subscription.`),
+  'sign-in': (name, said) => (said.includes('(api_key)') ? `${name} is signed in with a paid key now, not with your plan. Nothing was sent.` : `${name} is not signed in with your subscription.`),
   long: (name) => `This conversation has become too long for ${name}. Start a new one. The graphics stay.`,
   busy: (name) => `${name} is too busy at the moment. Try again in a minute.`,
   offline: (name) => `${name} cannot reach its servers. Check the internet connection.`,
@@ -26,6 +26,7 @@ const PLAIN = {
 
 /** @returns {{ kind: 'limit'|'sign-in'|'long'|'busy'|'offline'|null, text: string, details: string }} */
 export function plainly(name, error) {
+  if (error.plain) return error.plain;
   const data = error.data ?? {};
   const info = data.codexErrorInfo;
   const said = [error.message, typeof data === 'string' ? data : data.details ?? data.message, error.detail].filter(Boolean).join('\n');

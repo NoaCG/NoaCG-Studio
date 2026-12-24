@@ -37,6 +37,8 @@ export class AgentSession {
   /** The kind of sign-in the agent reported: 'account', 'api_key', 'none', ... or null. */
   signIn = null;
   mode = null;
+  /** The agent's own auto mode was wanted and is not to be had, so it asks. */
+  autoMissing = false;
   sessionId = null;
   agentVersion = null;
   text = '';
@@ -55,10 +57,13 @@ export class AgentSession {
   #replaying = false;
   #inTurn = false;
   #turns = 0;
+  /** The modes that the agent offers, or null when it did not say. */
+  #modes = null;
 
   /**
    * @param {object} options
-   * @param {{mode: string, name: string}} options.agent
+   * @param {{mode: string, auto?: string, name: string}} options.agent
+   * @param {boolean} [options.auto] use the agent's own auto mode when it has one
    * @param {{file: string, args: string[], options: object}} options.start
    * @param {string} options.project the folder the agent works in
    * @param {object[]} options.mcpServers
@@ -80,8 +85,8 @@ export class AgentSession {
     return session;
   }
 
-  constructor({ agent, project, answer, ask = null, signIns = ['account'], stopLimit = STOP_LIMIT, onEvent = () => {} }) {
-    Object.assign(this, { agent, project, answer, ask, signIns, stopLimit, onEvent });
+  constructor({ agent, project, auto = false, answer, ask = null, signIns = ['account'], stopLimit = STOP_LIMIT, onEvent = () => {} }) {
+    Object.assign(this, { agent, project, auto, answer, ask, signIns, stopLimit, onEvent });
   }
 
   async #open({ start, env, mcpServers, resume = null }) {
@@ -126,36 +131,54 @@ export class AgentSession {
     const back = can.loadSession ? acp.methods.agent.session.load : can.sessionCapabilities?.resume ? acp.methods.agent.session.resume : null;
     if (resume && !back) throw new Error(`${this.agent.name} cannot continue an earlier conversation`);
     this.#replaying = Boolean(resume);
-    const where = { cwd: this.project, mcpServers };
+    const where = { cwd: this.project, mcpServers, ...this.agent.session };
     const opened = resume
       ? await this.#ask(back, { ...where, sessionId: resume })
       : await this.#ask(acp.methods.agent.session.new, where);
     this.#replaying = false;
     this.sessionId = resume ?? opened.sessionId;
     this.models = modelsIn(opened?.configOptions);
-    await this.#useMode(opened?.modes, Boolean(resume));
+    this.mode = opened?.modes?.currentModeId ?? null;
+    this.#modes = opened?.modes?.availableModes?.map(({ id }) => id) ?? null;
+    // Only an agent that continues a conversation may leave its modes out.
+    if (this.#modes ? !this.#modes.includes(this.agent.mode) : !resume) throw new Error(`${this.agent.name} does not offer the mode "${this.agent.mode}", which asks first`);
+    await this.#useMode();
     // The report of the sign-in comes a moment after the start.
     for (let waited = 0; this.agent.adapter && this.signIn === null && waited < 15_000; waited += 250) await Promise.race([later(250), this.#lost]);
     this.#set('ready');
   }
 
-  /** Nothing is sent before the agent is known to ask. */
-  async #useMode(modes, resumed = false) {
-    this.mode = modes?.currentModeId ?? null;
-    if (this.mode === this.agent.mode) return;
-    // Only an agent that continues a conversation may leave its modes out.
-    if (modes ? !modes.availableModes?.some((mode) => mode.id === this.agent.mode) : !resumed) {
-      throw new Error(`${this.agent.name} does not offer the mode "${this.agent.mode}", which asks first`);
+  /** Nothing is sent before the agent is known to be in the wanted mode. Its auto mode depends on its
+   *  model, its version and the computer. Without it the agent asks, and never goes on in another one. */
+  async #useMode() {
+    const { mode: asks, auto } = this.agent;
+    if (this.auto && !this.autoMissing) {
+      if (auto && (!this.#modes || this.#modes.includes(auto))) await this.#setMode(auto).catch(() => {});
+      if (auto && this.mode === auto) return;
+      this.autoMissing = true;
+      this.onEvent({ type: 'automissing' });
     }
+    await this.#setMode(asks);
+    if (this.mode !== asks) throw new Error(`${this.agent.name} went on in the mode "${this.mode}" instead of "${asks}"`);
+  }
+
+  async #setMode(modeId) {
+    if (this.mode === modeId) return;
     // Set first, so that a different mode that the agent reports after this is not lost.
-    this.mode = this.agent.mode;
+    this.mode = modeId;
     try {
-      await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: this.agent.mode });
+      await this.#ask(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId });
     } catch (error) {
       this.mode = null;
       throw error;
     }
-    if (this.mode !== this.agent.mode) throw new Error(`${this.agent.name} went on in the mode "${this.mode}" instead of "${this.agent.mode}"`);
+  }
+
+  /** The person's choice counts at once, also while the agent works. */
+  async useAuto(auto) {
+    this.auto = auto;
+    this.autoMissing = false;
+    if (['ready', 'working', 'waiting'].includes(this.state)) await this.#useMode();
   }
 
   #ask(method, params, limit = START_LIMIT) {
@@ -217,7 +240,8 @@ export class AgentSession {
       this.onEvent({ type: 'text' });
     } else if (update.sessionUpdate === 'notice') {
       // Its program speaks, not the agent. Only a warning matters to the person, not that a phone is connected.
-      if (update.severity !== 'info') this.onEvent({ type: 'notice', text: [update.title, update.description].filter(Boolean).join('. ') });
+      // What it says about its modes is told by `autoMissing`.
+      if (update.severity !== 'info' && !/^auto mode unavailable/i.test(update.title ?? '')) this.onEvent({ type: 'notice', text: [update.title, update.description].filter(Boolean).join('. ') });
     } else if (update.sessionUpdate === 'current_mode_update') {
       this.mode = update.currentModeId;
     } else if (update.sessionUpdate === 'config_option_update') {
@@ -232,11 +256,9 @@ export class AgentSession {
       if (done && !call.done) {
         call.done = true;
         // An agent's own settings can allow things before this program hears of them.
-        if (!call.asked) {
-          const { what } = this.#decide(call);
-          this.unasked[what] = (this.unasked[what] ?? 0) + 1;
-        }
-        this.onEvent({ type: 'tool', call });
+        const rule = call.asked ? null : this.#decide(call);
+        if (rule) this.unasked[rule.what] = (this.unasked[rule.what] ?? 0) + 1;
+        this.onEvent({ type: 'tool', call, ...(rule && this.agent.auto && this.mode === this.agent.auto && { unasked: rule }) });
       }
     }
   }
@@ -307,6 +329,7 @@ export class AgentSession {
     if (!this.models?.choices.some((one) => one.value === value)) throw new Error(`${this.agent.name} does not offer this model any more. It goes on with "${this.models?.value ?? 'its own'}".`);
     const { configOptions } = await this.#ask(acp.methods.agent.session.setConfigOption, { sessionId: this.sessionId, configId: this.models.id, value });
     this.models = modelsIn(configOptions) ?? { ...this.models, value };
+    this.autoMissing = false;
   }
 
   /** The adapters always report the kind of sign-in. An agent without one cannot, and is only named. */
@@ -333,8 +356,8 @@ export class AgentSession {
   async #turn(text, limit, note) {
     if (this.state !== 'ready') throw new Error(`${this.agent.name} is ${this.state}, not ready`);
     if (!this.signInFits()) throw new Error(`${this.agent.name} is not using a subscription sign-in (${this.signIn ?? 'not reported'}). Nothing was sent.`);
-    // Checked again each time: an agent can change its own mode.
-    if (this.mode !== this.agent.mode) await this.#useMode({ currentModeId: this.mode, availableModes: [{ id: this.agent.mode }] });
+    // Checked again each time: an agent can change its own mode, and another model can lack one.
+    await this.#useMode();
     this.#inTurn = true;
     this.#turns += 1;
     this.text = '';
