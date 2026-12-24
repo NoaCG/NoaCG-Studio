@@ -43,8 +43,8 @@ __declspec(dllexport) DWORD WINAPI modMessage(UINT device, UINT message, DWORD_P
     case MODM_GETDEVCAPS: {
       MIDIOUTCAPSW caps;
       ZeroMemory(&caps, sizeof caps);
-      caps.wMid = MM_UNMAPPED;
-      caps.wPid = MM_PID_UNMAPPED;
+      caps.wMid = 0xFFFF; // no registered maker
+      caps.wPid = 0;
       caps.vDriverVersion = 0x0100;
       caps.wTechnology = MOD_MIDIPORT;
       caps.wChannelMask = 0xFFFF;
