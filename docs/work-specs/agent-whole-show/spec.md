@@ -40,7 +40,8 @@ Everything below is a derived choice.
   message, not a flag a sender must remember to check. A page opened before this shipped reads it as a cue
   from a newer version: it refuses the Take, and refuses to change, copy or remove the cue.
 - **L2, a person's test unlocks it.** The cue's editor shows the message and Send test. It saves what
-  is typed, then sends exactly the stored message once through the paired Bridge. It has a blocker of its
+  is typed, then sends exactly the stored message once through the paired Bridge. When that save fails, or
+  the production was left before it landed, nothing is sent. It has a blocker of its
   own: everything that would block the unlocked cue, but not the lock. When the Bridge answers that the
   message was sent, `sent` records it for `take` or `out`: the message and the address it went to. When
   every message the cue has is in `sent` and each still equals the stored message and the present address,
