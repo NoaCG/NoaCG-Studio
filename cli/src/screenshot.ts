@@ -26,6 +26,7 @@ import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from '
 import type { BridgeClient, BridgeTypeSummary, ControlButton, SpxTemplate } from './bridgeClient.js';
 import { mustBeInside } from './folderGuard.js';
 import { UsageError } from './output.js';
+import { readTexts, settledTexts, type TextRead } from './pictureText.js';
 import { readStandings, standingsProblem } from './standings.js';
 
 export interface ShotOptions {
@@ -313,6 +314,8 @@ export interface SequenceOptions extends ShotOptions {
   standings?: true | 'headings';
   /** Read the ticker category at the final shutter of a settled coverage render. */
   readTickerLabel?: boolean;
+  /** Read what each settled text is covered by: the stand-in pictures in `data`, by data URI. */
+  readTexts?: Record<string, string>;
   /** The data the Take airs (and every later update starts from). */
   data: Record<string, string>;
   /** The ops after the Take. A sequence that does not start with `take` gets one. */
@@ -369,6 +372,8 @@ export interface SequenceShot {
   standingsProblem?: string | null;
   /** One entry per visible label block, including a block left blank on screen. */
   tickerLabels?: string[];
+  /** The settled texts of the last frame, when `readTexts` asked for them. */
+  texts?: TextRead[];
   /** The frame: PNG, or JPEG when `compact` and over a background. */
   image: Uint8Array;
   /** The ops that ran, the Take included, as `describeOp` writes them. */
@@ -571,6 +576,23 @@ async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: R
   return { threw, carried: Boolean(payload), answered };
 }
 
+/** The longest a read waits for the pictures on the page, in real time. */
+const PICTURES_CAP_MS = 3000;
+
+/** Hold the read until every picture has loaded and what a press set moving has come to rest. A
+ *  transition that starts part way through a step is held where it is (`advance`), so a picture
+ *  can still be fading in at the settled frame, too faint to count as covering anything. */
+async function restWithPictures(page: Page): Promise<void> {
+  const loaded = page.evaluate(() => Promise.all(Array.from(document.images).map((img) => img.decode().catch(() => undefined))).then(() => undefined));
+  await Promise.race([loaded.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, PICTURES_CAP_MS))]);
+  await advance(page, 100);
+  for (let i = 0; i < 3; i++) {
+    const endsIn = await timelinesEndIn(page);
+    if (endsIn <= 0) return;
+    await advance(page, Math.min(Math.ceil(endsIn) + 40, SETTLE_CAP_MS));
+  }
+}
+
 /** The ops with the Take they start from. */
 const fromTake = (ops: FrameOp[]): FrameOp[] => (ops[0]?.kind === 'take' ? ops : [{ kind: 'take' }, ...ops]);
 
@@ -669,6 +691,14 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const image = strip[strip.length - 1].image;
   const sponsorStripProblem = opts.sponsorStrip ? await checkSponsorStrip(page, opts, opts.sponsorStrip, image) : undefined;
   const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, kept, strip, crops, tickerLabels, sponsorStripProblem };
+  if (opts.readTexts) {
+    await restWithPictures(page);
+    const before = await page.evaluate(readTexts, opts.readTexts);
+    await advance(page, 400);
+    shot.texts = settledTexts(before, await page.evaluate(readTexts, opts.readTexts));
+    await rasterPausedFrame(page);
+    shot.image = await capture(page, undefined, opts);
+  }
   if (opts.standings) {
     const hasTeam = data.f2.split('\n').some((line) => line.split('|')[0].trim());
     if (hasTeam) shot.standingsProblem = standingsProblem(data, await page.evaluate(readStandings), opts.standings === 'headings');

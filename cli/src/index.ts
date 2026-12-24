@@ -96,7 +96,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  and each event are shot once more at 10 s. Events are
                                  pressed from the settled Take; up to 5 Nexts are walked.
                                  Writes coverage.json beside them, and review.json: one verdict to
-                                 set per frame. --frames writes a frame per moment instead.
+                                 set per picture (standsFor names the states it is the frame of).
+                                 An image field is also tried with a wide and a tall picture: a
+                                 text it covers or pushes out is a Finding. --frames writes a frame per moment instead.
                                  --stress gives the long values to use: a JSON object of field id =
                                  value ({"f0": "A long question"}, plus "logo" and "background";
                                  an image field or logo takes a drawn stand-in, "bright: a crest"
@@ -105,7 +107,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   record <dir|zip> --out <record.json> [--review <review.json>] [--name N] [--folder F]
                                  Validate, then write the library record save would send, and the
                                  package zip beside it, without saving anything. --review refuses
-                                 unless every frame of the current coverage has its verdict.
+                                 unless every picture of the current coverage has its verdict.
   pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
                                  Several graphics as one package: --save sends it to your NoaCG Home to Install.
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",

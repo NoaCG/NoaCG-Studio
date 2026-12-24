@@ -7,13 +7,15 @@ container, a bench). The host names the folders; this file says how. Never run `
 1. Make the graphic with the loop (steps 1 to 4 of the skill) until `noacg validate` reports no
    errors and you would air it.
 2. `noacg coverage <graphic> --out <coverage folder>` writes the frames to look at, `coverage.json` (what each frame shows) and `review.json` (every frame, each with an empty
-   verdict). A `-strip` frame is one timeline (the Take, an action, Next, the update, Out, a
+   verdict). A picture that is exactly the same in several states is listed once, and `standsFor`
+   names them all: open it once and judge it as each of them. A `-strip` frame is one timeline (the Take, an action, Next, the update, Out, a
    second Take): its moments left to right and down, the time under each; the state an action, a
    step, the update or the second Take ends in is also a full frame of its own. Settled means the
    step's own timeline has ended. The long and empty values are also shot at the last step, and
    Out and the second Take start from there. Actions are pressed from the settled Take only: when
    one matters after a reveal, shoot it there with `screenshot --event`. When it ends with a `Finding:` (an
-   action the machine ignores, or one that shows no change on screen), fix the sources and run it
+   action the machine ignores, one that shows no change on screen, or a picture that covers a text
+   or pushes it out of the frame once an image field is filled), fix the sources and run it
    again before you review: a viewer sees nothing when the operator presses that button.
 3. Start with any `view-` frames at 640 × 360. Before zooming or checking the data, write down
    the leader and points, then the last two teams with positions and points, where applicable.

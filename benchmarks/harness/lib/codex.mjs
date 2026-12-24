@@ -63,7 +63,7 @@ export function inspectedFiles(work, calls, pictures) {
     if (review.digest !== pass.digest) continue;
     for (const { file, at, returned } of pictures) {
       if (!(at >= start && at < stop && at < end)) continue;
-      const hash = review.frames.find((f) => f.file === file)?.sha256;
+      const hash = review.frames.find((f) => f.file === file || f.standsFor?.some((c) => c.file === file))?.sha256;
       if (!hash || (at < start + pass.ms && returned !== hash)) continue;
       if ([folder, path.join(work, 'outputs', 'coverage')].every((dir) => {
         const image = path.join(dir, file);

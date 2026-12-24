@@ -180,11 +180,14 @@ export function framesOpened(review, reads, readsBack = []) {
   // A frame coverage drew again byte for byte for `sameSince` runs was that same picture when the
   // agent read it after the run that many back (a carried verdict without the count: after any).
   const back = (readsBack ?? []).map((r) => new Set(r.map(baseName)));
+  // One picture can be the frame of several states (`standsFor`), and an earlier coverage can have
+  // listed it under another of their names (`seenAs`): the look is at the picture, not the name.
+  const names = (v) => [v.file, ...(v.standsFor ?? [])].map(baseName);
   const sawSame = (v) => {
     const k = Number.isInteger(v.sameSince) && v.sameSince > 0 ? v.sameSince : v.carried ? Infinity : 0;
-    return k > 0 && back.length > 0 && back[Math.min(k, back.length - 1)].has(baseName(v.file));
+    return k > 0 && back.length > 0 && [...names(v), ...(v.seenAs ?? []).map(baseName)].some((name) => back[Math.min(k, back.length - 1)].has(name));
   };
   const files = (review.verdicts ?? []).map((v) => v.file);
-  const unopened = (review.verdicts ?? []).filter((v) => !read.has(baseName(v.file)) && !sawSame(v)).map((v) => v.file);
+  const unopened = (review.verdicts ?? []).filter((v) => !names(v).some((name) => read.has(name)) && !sawSame(v)).map((v) => v.file);
   return { reviewed: files.length, opened: files.length - unopened.length, unopened, all: files.length > 0 && unopened.length === 0, fixed: review.fixed ?? 0 };
 }

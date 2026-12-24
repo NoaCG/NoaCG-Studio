@@ -29,7 +29,8 @@ import { canonicalJson, sourceDigest } from '../dist/digest.js';
 import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MAX_UPDATES, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS, tickerLabelProblem } from '../dist/coverage.js';
 import { zipPathFor } from '../dist/commands/record.js';
 import { standingsProblem } from '../dist/standings.js';
-import { earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
+import { LOST_SHARE, pictureTextProblems, settledTexts } from '../dist/pictureText.js';
+import { copies, earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
 
 const exec = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -356,7 +357,8 @@ test('an image field with no picture of its own shows the test picture in the lo
   // A guest lower third's photo field starts empty, and coverage showed it empty in every frame.
   const fields = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Sam Reyes' }, { field: 'f1', ftype: 'filelist', title: 'Photo', value: '' }];
   const plan = coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1 });
-  assert.equal(plan.valueSets.long.f1, fixturePhoto());
+  assert.equal(plan.valueSets.long.f1, fixturePhoto('f1'));
+  assert.match(plan.notes.join(' '), /photo in Photo is coverage's own test picture/, 'and says whose picture that is');
   assert.equal(plan.valueSets.sample.f1, '', 'the sample is the package as authored');
   assert.equal(plan.valueSets.empty.f1, '', 'and the empty set shows the look without a picture');
   // A filelist for video stays empty, and so does a field the brief left empty on purpose.
@@ -369,7 +371,7 @@ test('an image field with no picture of its own shows the test picture in the lo
   const many = [{ ...fields[1], extension: `png${'\tgif'.repeat(40)}\tmp4` }, { field: 'f2', ftype: 'filelist', title: 'Logo', value: '', extension: `png${'\tgif'.repeat(40)}, .JPG` }];
   const long = coveragePlan({ fields: many, defaults: defaultsOf(many), buttons: [], stepCount: 1 });
   assert.equal(long.valueSets.long.f1, '', 'a list holding mp4 is not a picture field');
-  assert.equal(long.valueSets.long.f2, fixturePhoto(), 'a list of picture extensions is');
+  assert.equal(long.valueSets.long.f2, fixturePhoto('f2'), 'a list of picture extensions is');
 });
 
 test('a list is shot at its most items too, a decimal leader first (#1251)', () => {
@@ -515,7 +517,7 @@ test('a frame the last review closed and that looks the same keeps its verdict, 
   const [ha, hb] = ['a', 'b'].map((x) => x.repeat(64));
   const fix = 'fixed: the score no longer overlaps the crest';
   const last = { ...reviewed([]), frames: [{ file: a, verdict: 'ok', sha256: ha }, { file: b, verdict: ` ${fix} `, sha256: hb, sameSince: 2 }, { file: c, verdict: 'the title clips', sha256: 'not a hash' }] };
-  assert.deepEqual(earlierFrames(last), [{ file: a, sha256: ha, verdict: 'ok', sameSince: 0 }, { file: b, sha256: hb, verdict: fix, sameSince: 2 }, { file: c, sha256: null, verdict: '', sameSince: 0 }], 'an open verdict closes nothing, and only a real hash is a picture');
+  assert.deepEqual(earlierFrames(last), [{ file: a, sha256: ha, verdict: 'ok', sameSince: 0, seenAs: [a] }, { file: b, sha256: hb, verdict: fix, sameSince: 2, seenAs: [b] }, { file: c, sha256: null, verdict: '', sameSince: 0, seenAs: [c] }], 'an open verdict closes nothing, and only a real hash is a picture');
   assert.deepEqual(earlierFrames({ format: 'other', frames: [] }), []);
   assert.deepEqual(earlierFrames(null), []);
   // b is drawn as before and was closed then: carried, with the verdict that closed it, so a fix
@@ -527,6 +529,55 @@ test('a frame the last review closed and that looks the same keeps its verdict, 
   assert.deepEqual(reviewProblems({ review: handed, coverage: COVERAGE, digest: DIGEST }), [], 'a carried verdict closes its frame');
   assert.equal(reviewSummary(handed).fixed, 1, 'a carried fix is still counted as a fix');
   assert.deepEqual(reviewSummary(handed).verdicts.map((v) => [v.carried ?? false, v.sameSince ?? 0]), [[false, 0], [true, 3], [false, 1]], 'the record says which verdicts were carried and how long each picture had been the same');
+});
+
+// One picture drawn for several states (a press that leaves the frame as it was) cost a look for
+// each of them, and agents stopped before the end (#4053).
+test('a picture drawn twice byte for byte is listed once, with every state it stands for', () => {
+  const [ha, hb] = ['a', 'b'].map((x) => x.repeat(64));
+  const drawn = (hashes) => Object.entries(hashes).map(([file, sha256]) => ({ file, sha256, shows: `state of ${file}` }));
+  const frames = drawn({ 'sample.jpg': ha, 'goal.jpg': hb, 'pause.jpg': ha });
+  assert.deepEqual([...copies(frames)], [['pause.jpg', 'sample.jpg']]);
+  assert.deepEqual([...copies([{ file: 'x' }, { file: 'y' }])], [], 'a frame with no hash is never a copy');
+  const review = reviewFor(DIGEST, frames);
+  assert.deepEqual(review.frames, [
+    { file: 'sample.jpg', sha256: ha, standsFor: [{ file: 'sample.jpg', shows: 'state of sample.jpg' }, { file: 'pause.jpg', shows: 'state of pause.jpg' }], verdict: '' },
+    { file: 'goal.jpg', sha256: hb, verdict: '' },
+  ]);
+  const coverage = { digest: DIGEST, frames: [{ file: 'sample.jpg' }, { file: 'goal.jpg' }, { file: 'pause.jpg', sameAs: 'sample.jpg' }] };
+  const closed = (r) => ({ ...r, frames: r.frames.map((f) => ({ ...f, verdict: 'ok' })) });
+  assert.deepEqual(reviewProblems({ review: closed(review), coverage, digest: DIGEST }), [], 'one verdict closes both states');
+  assert.match(reviewProblems({ review, coverage }).join(), /2 frame\(s\) left open: sample\.jpg, goal\.jpg/);
+  // Only coverage says what is a copy: a frame the review drops by itself is still missing, and so
+  // is a copy of a frame that is no listed one.
+  assert.match(reviewProblems({ review: closed(review), coverage: { ...coverage, frames: coverage.frames.map(({ file }) => ({ file })) } }).join(), /no verdict for 1 frame\(s\): pause\.jpg/);
+  assert.match(reviewProblems({ review: closed(review), coverage: { ...coverage, frames: [...coverage.frames, { file: 'late.jpg', sameAs: 'gone.jpg' }, { file: 'loop.jpg', sameAs: 'loop.jpg' }] } }).join(), /no verdict for 2 frame\(s\): late\.jpg, loop\.jpg/);
+  assert.deepEqual(reviewSummary(closed(review)).verdicts[0], { file: 'sample.jpg', verdict: 'ok', standsFor: ['sample.jpg', 'pause.jpg'] });
+
+  // The next coverage. Every state drawn as it was closed: carried, also under another name.
+  const same = (hashes, last) => new Map(earlierFrames(last).filter((e) => hashes[e.file] === e.sha256).map((e) => [e.file, { verdict: e.verdict, sameSince: e.sameSince + 1, seenAs: e.seenAs }]));
+  const apart = { 'sample.jpg': 'c'.repeat(64), 'goal.jpg': hb, 'pause.jpg': ha };
+  const next = reviewFor(DIGEST, drawn(apart), same(apart, closed(review))).frames;
+  assert.deepEqual(next.map((f) => [f.file, f.verdict, f.seenAs]), [['sample.jpg', '', undefined], ['goal.jpg', 'ok', undefined], ['pause.jpg', 'ok', ['sample.jpg']]]);
+  // A goal that stopped drawing now looks like the sample. Nobody judged that, so it is open.
+  const dead = { 'sample.jpg': ha, 'goal.jpg': ha, 'pause.jpg': ha };
+  const [only, ...rest] = reviewFor(DIGEST, drawn(dead), same(dead, closed(review))).frames;
+  assert.equal(rest.length, 0);
+  assert.equal(only.verdict, '', 'a state that only now looks like this has no verdict to keep');
+  assert.equal(only.carried, undefined);
+});
+
+test('a stand-in picture that covers a text or pushes it out of the frame is a problem (#4054)', () => {
+  const read = (text, more = {}) => ({ text, outside: 0, covered: {}, x: 10, y: 10, ...more });
+  const title = 'Best Nordic Short';
+  assert.deepEqual(pictureTextProblems([read(title, { covered: { f4: 0.62, f5: 0.2 } })], null), [{ text: title, key: 'f4', share: 0.62 }]);
+  assert.deepEqual(pictureTextProblems([read(title, { covered: { f4: LOST_SHARE / 2 } })], null), [], 'a graze is not a loss');
+  assert.deepEqual(pictureTextProblems([read('AB', { covered: { f4: 1 } })], null), [], 'the initials a photo replaces');
+  const out = read(title, { outside: 0.5 });
+  assert.deepEqual(pictureTextProblems([out], [read(title)]), [{ text: title, share: 0.5 }]);
+  assert.deepEqual(pictureTextProblems([out], [out]), [], 'a text that is outside without a picture too is not the picture\'s doing');
+  assert.deepEqual(pictureTextProblems([read(title), out], [read(title), out]), [], 'the same words twice are told apart');
+  assert.deepEqual(settledTexts([read('News'), read(title)], [read('News', { x: 4 }), read(title)]).map((t) => t.text), [title], 'a crawl passes behind a logo by design');
 });
 
 test('record --review accepts a complete review of the current digest and refuses a missing, open, stale or foreign one', () => {

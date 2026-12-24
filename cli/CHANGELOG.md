@@ -12,6 +12,19 @@ internal names.
 
 ## Unreleased
 
+- `noacg coverage` lists a picture once when several states look exactly the same, and names every
+  state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
+  many buttons had the same picture to open again and again, and `noacg record --review` asked for a
+  verdict on each copy. One verdict now closes them all.
+
+- `noacg coverage` tries a real picture in every image field, once at 16:9 and once tall, after the
+  Take, at the last step and after each button. It names a text the picture covers or pushes out of
+  the frame. Before, an empty image field passed every check, and the first photo loaded could
+  cover a title.
+
+- The stand-in photo `noacg coverage` puts in an empty image field looks like a photograph: a
+  landscape, edge to edge. The old one, a dark figure in a light border, looked like a missing image.
+
 - `noacg coverage` ends its long test values on the sample's own last word. Before, a value could stop
   mid-sentence ("Got a question for the"), so a graphic that showed every word looked as if it had cut
   the text.

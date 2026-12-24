@@ -12,7 +12,7 @@ export const REVIEW_FORMAT = 'noacg-review-v1';
 export const REVIEW_FILE = 'review.json';
 
 /** What review.json says to whoever opens it. */
-export const REVIEW_HOW = 'Open each frame and set its verdict: "ok", or "fixed: <what>" for a frame you fixed and covered again. Anything else is open, and record --review refuses it. A frame marked carried looks exactly as it did when you closed it in the last review, and keeps that verdict.';
+export const REVIEW_HOW = 'Open each frame and set its verdict: "ok", or "fixed: <what>" for a frame you fixed and covered again. Anything else is open, and record --review refuses it. A frame with standsFor is one picture for all the states it names: open it once and judge it as each of them. A frame marked carried looks exactly as it did when you closed it in the last review, and keeps that verdict.';
 
 export interface ReviewFrame {
   file: string;
@@ -24,6 +24,16 @@ export interface ReviewFrame {
   carried?: boolean;
   /** How many coverage runs in a row before this one drew this same picture. */
   sameSince?: number;
+  /** Every state this one picture is the frame of, its own first, when coverage drew it more than
+   *  once byte for byte. The copies are not listed on their own. */
+  standsFor?: StoodFor[];
+  /** The other names earlier reviews listed this same picture under, for a host that counts looks. */
+  seenAs?: string[];
+}
+
+export interface StoodFor {
+  file: string;
+  shows: string;
 }
 
 export interface Review {
@@ -36,7 +46,8 @@ export interface Review {
 
 export interface CoverageManifest {
   digest?: string;
-  frames?: Array<{ file: string }>;
+  /** `sameAs`: the frame this one is a byte for byte copy of, which holds the verdict for both. */
+  frames?: Array<{ file: string; sameAs?: string }>;
   failures?: string[];
   tickerLabelProblems?: string[];
   sponsorStripProblems?: string[];
@@ -49,6 +60,20 @@ export interface CoverageManifest {
 export interface SameFrame {
   verdict: string;
   sameSince: number;
+  seenAs?: string[];
+}
+
+/** The frames whose picture an earlier frame already is, byte for byte: the copy's file, then the
+ *  file of the first. A frame with no hash is never a copy. */
+export function copies(frames: Array<{ file: string; sha256?: string | null }>): Map<string, string> {
+  const first = new Map<string, string>();
+  const of = new Map<string, string>();
+  for (const { file, sha256 } of frames) {
+    if (!sha256) continue;
+    if (first.has(sha256)) of.set(file, first.get(sha256)!);
+    else first.set(sha256, file);
+  }
+  return of;
 }
 
 /**
@@ -60,33 +85,48 @@ export interface SameFrame {
  * at that same picture after an earlier run. Each frame keeps its picture's sha256, when given,
  * for the next run to compare against.
  */
-export function reviewFor(digest: string, frames: Array<{ file: string; sha256?: string }>, same: ReadonlyMap<string, SameFrame> = new Map()): Review {
+export function reviewFor(digest: string, frames: Array<{ file: string; sha256?: string; shows?: string }>, same: ReadonlyMap<string, SameFrame> = new Map()): Review {
+  const copyOf = copies(frames);
   return {
     format: REVIEW_FORMAT,
     digest,
     coverage: 'coverage.json',
     how: REVIEW_HOW,
-    frames: frames.map((f) => {
-      const base = { file: f.file, ...(f.sha256 ? { sha256: f.sha256 } : {}) };
-      const s = same.get(f.file);
-      if (!s) return { ...base, verdict: '' };
-      return { ...base, verdict: s.verdict, ...(s.verdict ? { carried: true } : {}), sameSince: s.sameSince };
+    frames: frames.filter((f) => !copyOf.has(f.file)).map((f) => {
+      const all = [f, ...frames.filter((c) => copyOf.get(c.file) === f.file)];
+      const base = {
+        file: f.file,
+        ...(f.sha256 ? { sha256: f.sha256 } : {}),
+        ...(all.length > 1 ? { standsFor: all.map((c) => ({ file: c.file, shows: c.shows ?? '' })) } : {}),
+      };
+      // The old verdict was for the states the picture stood for then. A state that only now looks
+      // like this (a button that stopped drawing) was never judged, so the picture is open again.
+      const before = all.map((c) => same.get(c.file));
+      if (!before.every((s) => s !== undefined)) return { ...base, verdict: '' };
+      const verdict = before.every((s) => s.verdict) ? before[0].verdict : '';
+      const seenAs = [...new Set(before.flatMap((s) => s.seenAs ?? []))].filter((file) => !all.some((c) => c.file === file));
+      return { ...base, verdict, ...(verdict ? { carried: true } : {}), sameSince: Math.min(...before.map((s) => s.sameSince)), ...(seenAs.length ? { seenAs } : {}) };
     }),
   };
 }
 
 /** Each frame a review lists, with the sha256 of the picture it recorded, the verdict that closed
  *  it (`ok` or `fixed: <what>`; empty when open), and for how many coverage runs its picture had
- *  been the same; none for anything that is not a review. */
-export function earlierFrames(review: unknown): Array<{ file: string; sha256: string | null; verdict: string; sameSince: number }> {
+ *  been the same. A picture that stood for several frames is one entry for each of them. None for anything that is not a review. */
+export function earlierFrames(review: unknown): Array<{ file: string; sha256: string | null; verdict: string; sameSince: number; seenAs: string[] }> {
   const r = review as Partial<Review> | null;
   if (!r || typeof r !== 'object' || r.format !== REVIEW_FORMAT || !Array.isArray(r.frames)) return [];
-  return r.frames.filter((f) => typeof f?.file === 'string').map((f) => ({
-    file: f.file,
-    sha256: typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/.test(f.sha256) ? f.sha256 : null,
-    verdict: verdictState(f.verdict) === 'open' ? '' : String(f.verdict).trim(),
-    sameSince: Number.isInteger(f.sameSince) ? Number(f.sameSince) : 0,
-  }));
+  return r.frames.filter((f) => typeof f?.file === 'string').flatMap((f) => {
+    const stoodFor = Array.isArray(f.standsFor) ? f.standsFor.map((c) => c?.file).filter((file) => typeof file === 'string') : [];
+    const seenAs = Array.isArray(f.seenAs) ? f.seenAs.filter((file) => typeof file === 'string') : [];
+    return [...new Set([f.file, ...stoodFor])].map((file) => ({
+      file,
+      sha256: typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/.test(f.sha256) ? f.sha256 : null,
+      verdict: verdictState(f.verdict) === 'open' ? '' : String(f.verdict).trim(),
+      sameSince: Number.isInteger(f.sameSince) ? Number(f.sameSince) : 0,
+      seenAs: [...new Set([f.file, ...stoodFor, ...seenAs])],
+    }));
+  });
 }
 
 /** `ok`, `fixed: <what>`, or open (empty, or anything else: a note of a problem still there). */
@@ -119,7 +159,9 @@ export function reviewProblems({ review, coverage, digest }: { review: unknown; 
   if (r.digest !== coverage.digest) problems.push(`the review (${short(r.digest)}) is not of the coverage beside it (${short(coverage.digest)})`);
   if (digest && r.digest !== digest) problems.push(`stale: the review is of ${short(r.digest)}, the graphic is now ${short(digest)}. Run \`noacg coverage\` again and review its frames`);
   const verdicts = new Map(r.frames.map((f) => [f?.file, f?.verdict]));
-  const missing = coverage.frames.map((f) => f.file).filter((file) => !verdicts.has(file));
+  // A copy is judged by the verdict of the frame it copies, which has to be a listed one itself.
+  const originals = new Set(coverage.frames.filter((f) => !f.sameAs).map((f) => f.file));
+  const missing = coverage.frames.filter((f) => !(f.sameAs && originals.has(f.sameAs))).map((f) => f.file).filter((file) => !verdicts.has(file));
   if (missing.length) problems.push(`no verdict for ${missing.length} frame(s): ${listed(missing)}`);
   const made = new Set(coverage.frames.map((f) => f.file));
   const foreign = r.frames.map((f) => f?.file).filter((file) => !made.has(file));
@@ -132,5 +174,5 @@ export function reviewProblems({ review, coverage, digest }: { review: unknown; 
 /** What a record carries of the review it was handed in with. */
 export function reviewSummary(review: Review) {
   const count = (state: 'ok' | 'fixed') => review.frames.filter((f) => verdictState(f.verdict) === state).length;
-  return { digest: review.digest, frames: review.frames.length, ok: count('ok'), fixed: count('fixed'), verdicts: review.frames.map((f) => ({ file: f.file, verdict: f.verdict.trim(), ...(f.carried ? { carried: true } : {}), ...(f.sameSince ? { sameSince: f.sameSince } : {}) })) };
+  return { digest: review.digest, frames: review.frames.length, ok: count('ok'), fixed: count('fixed'), verdicts: review.frames.map((f) => ({ file: f.file, verdict: f.verdict.trim(), ...(f.carried ? { carried: true } : {}), ...(f.sameSince ? { sameSince: f.sameSince } : {}), ...(f.standsFor?.length ? { standsFor: f.standsFor.map((c) => c.file) } : {}), ...(f.seenAs?.length ? { seenAs: f.seenAs } : {}) })) };
 }
