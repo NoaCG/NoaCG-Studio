@@ -1736,6 +1736,11 @@ test('the default skill teaches fields and behaviour, with the worked patterns b
     ['a second state group', 'second state group'],
     ['a graphic ending its own timed state', "noacgDispatch('timerEnd')"],
     ['a timer arrow', '"trigger": "timer"'],
+    ['a clock that runs on off air', 'keeps counting off air'],
+    ['Out resetting every group', 'Out resets every state group'],
+    ['an event working off air', 'works off air too'],
+    ['an arrow from a state to itself', 'enters that state again'],
+    ['a reload starting from nothing', 'starts the page from nothing'],
     ['an action in every state', 'press in every state'],
   ]) assert.ok(patterns.includes(token), `§5e lost its pattern for ${name} ("${token}")`);
 });
@@ -1756,7 +1761,7 @@ test('every code block in contract §5e is code the contract-5e fixture runs', a
   const flat = (text) => text.replace(/\s+/g, ' ').trim();
 
   const blocks = [...patterns.matchAll(/```(\w+)\n([\s\S]*?)```/g)];
-  assert.equal(blocks.length, 7, '§5e changed its number of code blocks: pin the new one in fixtures/contract-5e too');
+  assert.equal(blocks.length, 10, '§5e changed its number of code blocks: pin the new one in fixtures/contract-5e too');
   for (const [, lang, body] of blocks) {
     if (lang === 'jsonc') {
       // A machine group, compared as data.
