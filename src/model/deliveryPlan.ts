@@ -22,6 +22,7 @@
 import type { SpxTemplate, TemplateType } from './types';
 import type { HandoverFolder, HandoverPin } from './productionHandover.js';
 import { hasDeliveredData } from './deliveredData.js';
+import { titleText } from './htmlText.js';
 import { addedToProduction, deliveredProduction, refusedOnExisting, showRows, type DeliveredCueRow, type ExistingProduction, type ProductionRequest } from './productionDelivery.js';
 
 export type Repeat = 'update' | 'add';
@@ -94,9 +95,12 @@ export interface DeliveryPlan {
   refused?: string;
 }
 
+/** The same name, also when it was saved before titles were decoded: "Tea &amp; cake". */
+const sameName = (saved: unknown, name: string): boolean => typeof saved === 'string' && (saved === name || titleText(saved) === name);
+
 /** Whether this pooled record is an earlier delivery of `g`: the same design, or its name. */
 export const deliveredBefore = (record: Pick<PooledRecord, 'name' | 'origin'>, g: PlannedGraphic): boolean =>
-  record.origin !== null && ((!!g.item && record.origin.item === g.item) || record.name === g.name);
+  record.origin !== null && ((!!g.item && record.origin.item === g.item) || sameName(record.name, g.name));
 
 /** The pool as the plan reads it: names, layers and the library link. */
 type PlannedShow = ExistingProduction & { graphics?: ReadonlyArray<{ name?: unknown; layer?: unknown; graphicId?: unknown }> };
@@ -133,7 +137,7 @@ export function planDelivery(input: {
     if (!there.length) {
       // A copy whose library record is not the caller's to read (deleted since, or a teammate's) may
       // be an earlier delivery: asked about by its name, and never updated.
-      const copy = pool.find((entry) => entry?.name === g.name && typeof entry.graphicId === 'string' && !input.records.some((r) => r.id === entry.graphicId));
+      const copy = pool.find((entry) => sameName(entry?.name, g.name) && typeof entry.graphicId === 'string' && !input.records.some((r) => r.id === entry.graphicId));
       if (!copy) return { name: g.name, action: 'add', poolName: g.name };
       const found = { name: g.name, same: false, poolName: g.name, ...(typeof copy.layer === 'number' ? { layer: copy.layer } : {}) };
       return repeat === undefined ? { ...found, action: 'ask' } : { ...found, action: 'blocked', reason: `The "${g.name}" in this production is not in your library, so it cannot be updated from here.` };

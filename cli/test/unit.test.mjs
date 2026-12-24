@@ -2917,3 +2917,14 @@ test('a deadline says what did not finish, not that the page it closed is gone',
   const waiting = new Promise((_, reject) => { closed = () => reject(new Error('Target page, context or browser has been closed')); });
   await assert.rejects(withTimeout(waiting, 10, 'the runtime bench', async () => closed()), /the runtime bench did not finish within/);
 });
+
+test('a refusal from the site is its sentence alone, and a crash keeps its stack (#4240)', async () => {
+  const { plainRefusal } = await import('../dist/bridgeClient.js');
+  const stack = '\n    at scaffold (http://localhost/src/bridge/bridgeApi.ts:245:10)\n    at async eval (eval at evaluate (:303:30), <anonymous>:6:21)';
+  const said = plainRefusal(new Error(`page.evaluate: Error: No such type.\nKnown types: a, b.${stack}`));
+  assert.equal(said.message, 'No such type.\nKnown types: a, b.');
+  for (const message of [`page.evaluate: TypeError: x is undefined${stack}`, 'page.evaluate: Target page, context or browser has been closed']) {
+    const crash = new Error(message);
+    assert.equal(plainRefusal(crash), crash);
+  }
+});

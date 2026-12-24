@@ -218,6 +218,33 @@ for (const [name, create] of builds) {
     assert.equal(rule.base('Score', 'a', undefined), '6', 'the third send is still due');
   });
 
+  test(`${name}: with no ids, an own older send logged after its newer one overtook it, until a later row`, () => {
+    const { rule, air, hear, send } = page(create, { byValue: true });
+    air.Score = { aired: { a: '1' }, cue: 'q1' };
+    const press = send('Score', { a: '4' });
+    rule.settle('Score', send('Score', { a: '2' }).entry, true);
+    hear('Score', { t: 'update', data: { a: '2' } });
+    assert.equal(rule.overtaken('Score', 'a'), false);
+    rule.settle('Score', press.entry, true);
+    hear('Score', { t: 'event', payload: { a: '4' } });
+    assert.equal(rule.overtaken('Score', 'a'), true);
+    hear('Score', { t: 'update', data: { a: '5' } });
+    assert.equal(rule.overtaken('Score', 'a'), false, "another screen's row since");
+    // In press order nothing is overtaken, nor when another screen's row came between.
+    for (const a of ['6', '7']) rule.settle('Score', send('Score', { a }).entry, true);
+    for (const a of ['6', '7', '6']) hear('Score', { t: 'update', data: { a } });
+    assert.equal(rule.overtaken('Score', 'a'), false);
+  });
+
+  test(`${name}: a figure for one cue is never another cue's base`, () => {
+    const { rule, air, send } = page(create, { byValue: true });
+    air.Score = { aired: { a: '5' }, cue: 'q2' };
+    send('Score', { a: '88' }).entry.cue = 'q1';
+    assert.equal(rule.base('Score', 'a', undefined, 'q2'), '5');
+    assert.equal(rule.base('Score', 'a', undefined, 'q1'), '88');
+    assert.equal(rule.base('Score', 'a', undefined), '88');
+  });
+
   test(`${name}: a figure heard as a number is the same figure as its text`, () => {
     const { rule, air, send } = page(create);
     air.Score = { aired: { a: '5' }, cue: 'q1' };
