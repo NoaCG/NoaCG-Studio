@@ -71,6 +71,7 @@ import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, is
 import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
+import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 import { behindMark, readVoteMark, type VoteMark } from './voteMark.ts';
 import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
 import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
@@ -228,6 +229,10 @@ export interface GraphicPage {
   /** What a Take or an Update of this cue may send for its live candidate, from the newest tree
    *  (control/selectionAir.ts `selectionTake`). */
   selectionFor: (cue: ShowCue, graphic: string) => SelectionTake;
+  /** The cue's connected fields that have nothing to show yet and would air the graphic's sample, with
+   *  the reason (control/unreadFields.ts, #4119), or null. A Take is refused; an Update leaves them
+   *  as air has them. Absent: this page has no connected fields. */
+  unreadFor?: (cue: ShowCue, graphic: string) => { reason: string; fields: readonly string[] } | null;
   /** What a Take or an Update of this cue sends for its typed data, from the newest tree, with the
    *  outputs' capability asked (model/ografTyped.ts `typedForSend`, `typedOutputsRefusal`; E1.2a).
    *  Absent: this page sends no typed data, and a cue carrying it is refused. */
@@ -327,6 +332,9 @@ export interface GraphicVerbIo {
   /** Whether this page's sends for a slug go in order per graphic (hostedControl.ts `sendsInOrder`).
    *  Absent, they do. */
   sendsInOrder?: (slug: string) => boolean;
+  /** A graphic's newest page of the log, oldest first, or null when it could not be read
+   *  (hostedControl.ts `readControlLog`). Absent, a page knows only the presses it was open for. */
+  graphicLog?: (slug: string, graphic: string) => Promise<readonly { graphic: string; msg: { t: string } }[] | null>;
   setTimeout: (run: () => void, ms: number) => unknown;
   clearTimeout: (timer: unknown) => void;
 }
@@ -963,16 +971,41 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** The graphics whose board the operator has moved on since its Take (Continue, an event): their
    *  figures are the operator's from then on, riding those presses (`figuresFor`), not the vote's. */
   const boardMoved = new Set<string>();
+  /** The graphics `boardMoved` answers for: this page saw a press of them, or read the log's. */
+  const boardKnown = new Set<string>();
   /** Fold commands that play or move a graphic into `stepAt` and `boardMoved`: this page's own as
    *  they leave, and another screen's (or tab's) as they are heard, so a page that sends a vote's
-   *  counts sees a Take or a Show result pressed anywhere. */
+   *  counts sees a Take or a Show result pressed anywhere. The log's status rows move nothing: an
+   *  output reports what it shows right after every Take, and that is not a press. */
   const trackSteps = (items: readonly { graphic: string; msg: { t: string } }[]) => {
     for (const { graphic, msg } of items) {
-      if (msg.t === 'update' || msg.t === 'cue') continue;
+      if (msg.t === 'update' || msg.t === 'cue' || msg.t === 'staged' || msg.t === 'live' || msg.t === 'ping') continue;
+      boardKnown.add(graphic);
       if (msg.t !== 'stop') stepAt.set(graphic, io.now());
       if (msg.t === 'play' || msg.t === 'stop') boardMoved.delete(graphic);
       else boardMoved.add(graphic);
     }
+  };
+  const boardReads = new Set<string>();
+  /** Whether this page knows who holds a graphic's figures. A page opened, or reloaded, onto a
+   *  production on air saw none of the presses before it, so it reads them once from the log
+   *  (#4096). A press seen meanwhile is newer than the read; a read that failed is asked again. */
+  const knowsBoard = (graphic: string): boolean => {
+    const slug = sender().published;
+    if (!slug || !io.graphicLog || boardKnown.has(graphic)) return true;
+    if (!boardReads.has(graphic)) {
+      boardReads.add(graphic);
+      void io.graphicLog(slug, graphic).catch(() => null).then((rows) => {
+        boardReads.delete(graphic);
+        if (!rows || boardKnown.has(graphic)) return;
+        trackSteps(rows);
+        // A full page with no press in it: the counts followed the vote if it holds any, and where
+        // it holds none the press before it is not known, so they stay the operator's.
+        if (!boardKnown.has(graphic) && rows.length >= CONTROL_TAIL_PAGE && !rows.some(({ msg }) => (msg as { vote?: unknown }).vote !== undefined)) boardMoved.add(graphic);
+        boardKnown.add(graphic);
+      });
+    }
+    return false;
   };
   /** Per graphic, the newest vote follow sent to it, by this page or heard from another screen. */
   const voteTop = new Map<string, VoteMark>();
@@ -1041,6 +1074,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // never airs B's prepared values, or A's (E7.1).
     const selection = p.selectionFor(cue, graphic);
     if (selection.status === 'refused') return { ok: false, note: `${cue.label}: ${selection.reason}` };
+    const unread = p.unreadFor?.(cue, graphic);
+    if (unread) return { ok: false, note: `${cue.label}: ${unread.reason}` };
     // Typed data is validated whole before anything is dispatched (E1.2a): refused, nothing goes.
     const kept = keptOf(graphic, cue);
     const typed = kept.typed(typedOf(p, cue, graphic));
@@ -1160,12 +1195,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * so it is never sent here. Quiet: a send that did not land says nothing, and the next reading
    * tries again. Never fewer votes than the layer was last sent for the same round, by this page or
    * another screen (`voteTop`), so a page that takes over sending does not step the counts back.
+   * And none until this page knows whether the board was moved before it opened (`knowsBoard`).
    */
   const followFigures = async (cueId: string, values: Record<string, string>, mark: VoteMark): Promise<boolean> => {
     const p = page();
     const graphic = layerOfCue(session.air.get().liveCue, cueId);
     if (!graphic || holding(graphic) !== cueId || boardMoved.has(graphic) || rule.outs(graphic).length > 0) return false;
-    if (behindTop(graphic, mark)) return false;
+    if (!knowsBoard(graphic) || behindTop(graphic, mark)) return false;
     const cue = p.cueById?.(cueId);
     if (!cue || typedSendRefusal(cue) || p.typedAiring?.(graphic)) return false;
     const keys = p.voteFigures?.(graphic) ?? [];
@@ -1213,8 +1249,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       s.note(`${editingCue.label}: ${typed.reason}`);
       return;
     }
+    const unread = p.unreadFor?.(editingCue, graphic);
+    // A typed envelope goes whole, so it cannot leave a field as air has it.
+    if (unread && typed.status === 'ok') {
+      s.note(`${editingCue.label}: ${unread.reason}`);
+      return;
+    }
     // Same overlay as Take: ✎ Update must not push a bound field back to its prepared value.
     const { data, typed: envelope } = sendData(p, editingCue, graphic, selection, typed, kept.values);
+    for (const field of unread?.fields ?? []) delete data[field];
     const appearance = kept.look(own, { data, ...envelope })?.appearance ?? own;
     const said = kept.note(typed.status !== 'ok');
     const captured = p.selectionAired(graphic, editingCue.id, selection);
@@ -1539,6 +1582,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const airValues = (p: GraphicPage, sel: VerbSelection, kept: Record<string, string> = {}): Record<string, string> => {
     if (!sel.airCue) return {};
     const values = { ...p.cueView(sel.airCue).values, ...kept };
+    // A bound field is the production tree's, as in a Take. With nothing in the tree it is left as air
+    // has it: its cue's own text is often the graphic's sample (#4119).
+    if (sel.selectedGraphic) {
+      for (const key of Object.keys(p.boundFields(sel.selectedGraphic))) delete values[key];
+      Object.assign(values, p.boundNow(sel.selectedGraphic));
+    }
     // The cue's own candidate fields, and every field the layer protects: a candidate's Take may
     // have reached the output while the marker still names this cue (E7.1).
     const fields = [...new Set([...p.candidateFields(sel.airCue), ...(sel.selectedGraphic ? p.airedCandidateFields(sel.selectedGraphic) : [])])];

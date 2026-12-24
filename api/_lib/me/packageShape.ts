@@ -10,11 +10,13 @@
 // from a file are one format. The guard answers "is this a pack of legal shape and size", and
 // narrows it to the keys the format names; anything else is dropped, never stored.
 
+import { deliveredDuration, DURATION_RULE } from '../../../src/model/cueLength.js';
 import { TEMPLATE_TYPE_LABELS, type TemplateType } from '../../../src/model/types.js';
 import { LICENCE_COPYRIGHT_MAX, LICENCE_TEXT_MAX } from '../../../src/model/googleFontLicence.js';
 import { SHAPE_LIMITS, shapeOrigin } from './graphicShape.js';
 import type { GraphicOrigin } from '../../../src/model/graphicDoc.js';
 import type { ProductionRequest } from '../../../src/model/productionDelivery.js';
+import { deliveredDataProblem, readDeliveredData, type BindableGraphic } from '../../../src/model/deliveredData.js';
 import { handoverProblem, readHandover, type Handover } from '../../../src/model/productionHandover.js';
 
 /** Caps a whole package adds on top of the per-graphic ones in SHAPE_LIMITS. The body itself is
@@ -48,6 +50,8 @@ export interface ShapedCue {
   label: string;
   values: Record<string, string>;
   note?: string;
+  /** Seconds on air, after which the graphic goes out by itself (src/model/cueLength.ts). */
+  duration?: number;
 }
 
 /** One graphic entry of the pack file, narrowed. */
@@ -116,7 +120,9 @@ export function shapeCue(raw: unknown, where: string, withGraphic: boolean): Sha
   if (raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > PACKAGE_LIMITS.cueNote)) {
     return `${where}: \`note\` must be a string of at most ${PACKAGE_LIMITS.cueNote} characters.`;
   }
-  const cue: ShapedCue = { label, values, ...(typeof raw.note === 'string' && raw.note ? { note: raw.note } : {}) };
+  const duration = raw.duration === undefined ? undefined : deliveredDuration(raw.duration);
+  if (duration === null) return `${where}: ${DURATION_RULE}`;
+  const cue: ShapedCue = { label, values, ...(typeof raw.note === 'string' && raw.note ? { note: raw.note } : {}), ...(duration !== undefined ? { duration } : {}) };
   if (withGraphic) {
     if (typeof raw.graphic !== 'string' || !raw.graphic.trim()) return `${where} must name the graphic it cues.`;
     cue.graphic = raw.graphic.trim();
@@ -356,9 +362,10 @@ export type ProductionShapeResult = { ok: true; request: ProductionRequest } | {
  * A set delivery's PRODUCTION destination (graphicSets.ts, docs/AGENT_SAVE.md §11): a name, each
  * graphic's layer in the set's order, and an ordered rundown naming the set's graphics - the same
  * limits as a package's, since it is the same production a package would install. `names` are the
- * set's graphic names in order; a production tells its graphics apart by name, so they must differ.
+ * set's graphics in order; a production tells its graphics apart by name, so they must differ.
  */
-export function productionRequestShape(raw: unknown, names: string[]): ProductionShapeResult {
+export function productionRequestShape(raw: unknown, graphics: readonly BindableGraphic[]): ProductionShapeResult {
+  const names = graphics.map((g) => g.name);
   if (!isRecord(raw)) return { ok: false, reason: '`production` must be an object with the production\'s `name`.' };
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   if (!name || name.length > SHAPE_LIMITS.name) return { ok: false, reason: `\`production.name\` must be 1-${SHAPE_LIMITS.name} characters.` };
@@ -378,15 +385,18 @@ export function productionRequestShape(raw: unknown, names: string[]): Productio
       const cue = shapeCue(c, `Production cue ${i + 1}`, true);
       if (typeof cue === 'string') return { ok: false, reason: cue };
       if (!names.includes(cue.graphic!)) return { ok: false, reason: `Production cue ${i + 1} points at "${cue.graphic}", which is not a graphic in this set.` };
-      cues.push({ graphic: cue.graphic!, label: cue.label, values: cue.values, ...(cue.note ? { note: cue.note } : {}) });
+      cues.push({ graphic: cue.graphic!, label: cue.label, values: cue.values, ...(cue.note ? { note: cue.note } : {}), ...(cue.duration !== undefined ? { duration: cue.duration } : {}) });
     }
   }
   if (raw.first !== undefined && typeof raw.first !== 'boolean') return { ok: false, reason: '`production.first` must be true or false.' };
   const handover = shapeHandover(raw, cues, names, 'production');
   if (typeof handover === 'string') return { ok: false, reason: handover };
-  // Only when true, and the handover only when given: a request without them hashes exactly as
+  const shared = readDeliveredData(raw);
+  const unbound = typeof shared === 'string' ? shared : deliveredDataProblem(shared, graphics);
+  if (typeof shared === 'string' || unbound) return { ok: false, reason: `\`production\`: ${unbound}` };
+  // Only when true, and the handover and shared data only when given: a request without them hashes exactly as
   // every request before they existed.
-  return { ok: true, request: { name, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}), ...(raw.first === true ? { first: true as const } : {}), ...handover } };
+  return { ok: true, request: { name, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}), ...(raw.first === true ? { first: true as const } : {}), ...handover, ...shared } };
 }
 
 /**

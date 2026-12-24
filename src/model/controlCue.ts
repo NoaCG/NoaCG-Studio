@@ -67,7 +67,41 @@ export interface HttpControlV1 {
   body?: string;
 }
 
-export type ControlRecord = OscControlV1 | HttpControlV1;
+/** What a MIDI cue sends: a channel message, or a MIDI Show Control command (`show`). */
+export const MIDI_TYPES = ['note-on', 'note-off', 'control', 'program', 'show'] as const;
+export type MidiType = (typeof MIDI_TYPES)[number];
+export const MIDI_SHOW_COMMANDS = ['go', 'stop', 'resume'] as const;
+export const MIDI_SHOW_FORMATS = ['lighting', 'sound', 'all'] as const;
+
+/** A MIDI Show Control command: which device ID (127 is all), and the cue and cue list it names;
+ *  without a cue number, Go is the desk's next cue. */
+export interface MidiShow {
+  device: string;
+  format: (typeof MIDI_SHOW_FORMATS)[number];
+  command: (typeof MIDI_SHOW_COMMANDS)[number];
+  cue: string;
+  list: string;
+}
+
+/** Version 1 of a MIDI cue's control record (issue #3151): one message to one MIDI output of the
+ *  Bridge's computer, sent by its `/midi`. Numbers are kept as typed and checked before a Take. A
+ *  build older than this one reads `kind: 'midi'` as a cue it cannot read, and keeps it unchanged. */
+export interface MidiControlV1 {
+  v: 1;
+  kind: 'midi';
+  /** The output's name on the Bridge's computer; '' while none is chosen. */
+  port: string;
+  type: MidiType;
+  /** 1 to 16. */
+  channel: string;
+  /** The message's data bytes: the note, controller or program, then the velocity or value. */
+  data1: string;
+  data2: string;
+  /** Read when `type` is `show`. */
+  show?: MidiShow;
+}
+
+export type ControlRecord = OscControlV1 | HttpControlV1 | MidiControlV1;
 
 /** One device an OSC cue can send to, saved with the production and shared by its team. */
 export interface OscDestination {
@@ -94,11 +128,23 @@ export function readControl(raw: unknown): ControlRecord | null {
     if (c.body !== undefined && typeof c.body !== 'string') return null;
     return c as unknown as HttpControlV1;
   }
+  if (c.v === 1 && c.kind === 'midi') {
+    if (!MIDI_TYPES.includes(c.type as MidiType)) return null;
+    if (![c.port, c.channel, c.data1, c.data2].every((t) => typeof t === 'string')) return null;
+    if (c.show === undefined ? c.type === 'show' : !isMidiShow(c.show)) return null;
+    return c as unknown as MidiControlV1;
+  }
   if (c.v !== 1 || c.kind !== 'osc') return null;
   if (typeof c.destinationId !== 'string' || typeof c.address !== 'string') return null;
   if (!Array.isArray(c.args) || !c.args.every(isArg)) return null;
   if (c.out !== undefined && !isMessage(c.out)) return null;
   return c as unknown as OscControlV1;
+}
+
+function isMidiShow(raw: unknown): raw is MidiShow {
+  if (!raw || typeof raw !== 'object') return false;
+  const s = raw as MidiShow;
+  return MIDI_SHOW_COMMANDS.includes(s.command) && MIDI_SHOW_FORMATS.includes(s.format) && [s.device, s.cue, s.list].every((t) => typeof t === 'string');
 }
 
 function isMessage(raw: unknown): raw is OscMessage {
@@ -107,8 +153,8 @@ function isMessage(raw: unknown): raw is OscMessage {
   return typeof m.address === 'string' && Array.isArray(m.args) && m.args.every(isArg);
 }
 
-/** The message this OSC cue sends when its folder goes out, or null when it has none. An HTTP cue
- *  has no On Out request. */
+/** The message this OSC cue sends when its folder goes out, or null when it has none. HTTP and
+ *  MIDI cues have none. */
 export function oscOutMessage(control: ControlRecord): OscMessage | null {
   return control.kind === 'osc' && control.out && control.out.address.trim() ? control.out : null;
 }
@@ -168,7 +214,7 @@ export function controlKeep(show: ControlRecordLike): ControlKept | null {
   return cues.size ? { cues, held, ids: new Set((show.cues ?? []).map((c) => c.id)) } : null;
 }
 
-export const CONTROL_KEPT = 'This production has OSC cues this version cannot change, so the edit was not saved.';
+export const CONTROL_KEPT = 'This production has device cues this version cannot change, so the edit was not saved.';
 
 /**
  * THE CONTROL GATE AT THE WRITE DOORS (docs/work-specs/osc-control-cues/spec.md D2, D4; the pattern
@@ -255,6 +301,53 @@ export function httpControlProblem(control: Pick<HttpControlV1, 'method' | 'url'
 /** The body a request sends: none for GET or an empty body. */
 export function httpBody(control: Pick<HttpControlV1, 'method' | 'body'>): string | undefined {
   return control.method !== 'GET' && control.body ? control.body : undefined;
+}
+
+/** A new MIDI cue's message: a full-velocity Note on for channel 1, no output chosen yet. */
+export function emptyMidiControl(): MidiControlV1 {
+  return { v: 1, kind: 'midi', port: '', type: 'note-on', channel: '1', data1: '60', data2: '127' };
+}
+
+/** A new Show Control command: Go, to every lighting device. */
+export function emptyMidiShow(): MidiShow {
+  return { device: '127', format: 'lighting', command: 'go', cue: '', list: '' };
+}
+
+/** What the two data bytes of a channel message are called; null for one it does not have. */
+export function midiDataNames(type: MidiType): [string, string | null] {
+  if (type === 'control') return ['Controller', 'Value'];
+  return type === 'program' ? ['Program', null] : ['Note', 'Velocity'];
+}
+
+/** The message this MIDI cue sends, as numbers, or why NoaCG Bridge would refuse it - checked before
+ *  a Take so a folder never sends its graphics and then fails on its MIDI cue. The same rules as
+ *  cli/src/playout/midiMessage.ts `encodeMidiMessage`. */
+export function midiMessage(control: MidiControlV1) {
+  let problem: string | null = null;
+  const whole = (text: string, from: number, to: number, what: string): number => {
+    const n = /^\d+$/.test(text.trim()) ? Number(text) : NaN;
+    if (!(n >= from && n <= to)) problem ??= `${what} is a whole number from ${from} to ${to}.`;
+    return n;
+  };
+  const cueNumber = (text: string, what: string): string => {
+    const t = text.trim();
+    if (t.length > 16 || !/^(\d+(\.\d+)*)?$/.test(t)) problem ??= `${what} is digits and points, for example 12.5.`;
+    return t;
+  };
+  const { type } = control;
+  if (type === 'show') {
+    const show = control.show ?? emptyMidiShow();
+    const message = { type, device: whole(show.device, 0, 127, 'The device ID'), format: show.format, command: show.command, cue: cueNumber(show.cue, 'The cue'), list: cueNumber(show.list, 'The cue list') };
+    if (message.list && !message.cue) problem ??= 'A cue list needs a cue number.';
+    return { problem, message };
+  }
+  const [first, second] = midiDataNames(type);
+  const channel = whole(control.channel, 1, 16, 'The channel');
+  const data1 = whole(control.data1, 0, 127, `The ${first.toLowerCase()}`);
+  if (type === 'program') return { problem, message: { type, channel, data1 } };
+  // A Note on with velocity 0 is a Note off by the MIDI standard.
+  const data2 = whole(control.data2, type === 'note-on' ? 1 : 0, 127, `The ${second!.toLowerCase()}`);
+  return { problem, message: { type, channel, data1, data2 } };
 }
 
 /** A new OSC cue's message: to `destinationId`, no address yet, no arguments. */

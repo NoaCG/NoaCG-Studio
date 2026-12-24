@@ -12,6 +12,35 @@ internal names.
 
 ## Unreleased
 
+- `noacg coverage` is about twice as fast on a graphic with many buttons, with the same pictures and
+  findings: a basketball scoreboard with 14 buttons takes 50 seconds instead of 114.
+
+- The graphic contract explains how to build a clock that counts up and keeps counting off air, with
+  an example. It also says that a press writes its values into the fields without calling `update()`,
+  and what a button's `add` and `remove` do to a list.
+
+- `noacg coverage` lists a picture once when several states look exactly the same, and names every
+  state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
+  many buttons had the same picture to open again and again, and `noacg record --review` asked for a
+  verdict on each copy. One verdict now closes them all.
+
+- `noacg coverage` draws the same motion at the same moments on every run. Before, a run could start
+  its clock a few milliseconds off, so a graphic you had not changed came back with new pictures of
+  its animations, and the verdicts you had given them were lost.
+
+- `noacg coverage` tries a real picture in every image field, once at 16:9 and once tall, after the
+  Take, at the last step and after each button. It names a text the picture covers or pushes out of
+  the frame. Before, an empty image field passed every check, and the first photo loaded could
+  cover a title.
+
+- The stand-in photo `noacg coverage` puts in an empty image field looks like a photograph: a
+  landscape, edge to edge. The old one, a dark figure in a light border, looked like a missing image.
+
+- A Bridge started with `noacg bridge` can send MIDI messages for MIDI cues, on Windows, macOS and
+  Linux. On macOS and Linux, a message the system refuses can still read as sent. It has not been
+  tried with a real MIDI device yet, and sending from Linux is untested. The MIDI driver is an
+  optional part of the install: without it everything else works.
+
 - `noacg coverage` ends its long test values on the sample's own last word. Before, a value could stop
   mid-sentence ("Got a question for the"), so a graphic that showed every word looked as if it had cut
   the text.
@@ -35,6 +64,25 @@ internal names.
   them on one page, side by side or on top of each other in the order you name them, back to front,
   so you see what goes together and what covers what. Each keeps its own controls and sliders, and an
   edit to one reloads only that one. One folder works as before.
+
+- You can see what a save would do before it does it. `noacg save ./strap --production "Evening news"
+  --plan` names the production, the layer each graphic gets, where the new cues go and how much of
+  your account's storage is used, and saves nothing.
+
+- Saving a graphic into a production that already has it no longer adds a second copy without a
+  word. The save stops and asks: `--update` gives the one that is there this version and keeps its
+  cues, `--again` adds it as a new graphic. A graphic that someone changed by hand in the studio is
+  not replaced, and a new version that reaches your other productions names them. If a script of yours relied on saving the same graphic twice, add `--again`.
+
+- A save can carry large pictures and video. What does not fit one delivery goes to your account's
+  storage first, in parts, and an upload that was interrupted goes on where it stopped. One graphic
+  still holds about 9 MB of pictures and video, and your account's storage limit still counts.
+
+- A rundown file can bring shared data along: values several graphics show, such as a score, and the
+  fields that follow them. `noacg docs skill` shows the format. It comes with a new production.
+
+- `noacg validate ./graphic --zip graphic.zip` writes the checked graphic as one file that any OGraf
+  renderer and NoaCG Studio both open.
 
 - The skill has two new recipes, in `noacg docs self-check`. One has your agent list what you asked
   for, test each part and repair it in at most two rounds, and say what is still wrong or not
@@ -229,16 +277,22 @@ internal names.
   questions no longer has to be typed or turned into JSON first: `noacg save ./guest --production
   "Friday show" --rundown guests.xlsx`. It takes one graphic and a `.csv`, `.tsv` or `.xlsx` whose
   first row names the graphic's fields; a quiz takes Question, Answer A, Answer B and Correct. A wrong
-  row refuses the whole file and says which row. A Duration column is refused, because timing is set
-  in the studio.
+  row refuses the whole file and says which row. A `Duration` column, in seconds, makes the graphic
+  go out by itself when the time is up. In a JSON rundown it is `"duration": 8` on the cue.
 
 - `noacg pack --save` against a NoaCG without accounts, such as one running on your own machine, now
   says plainly that nothing was sent. Before, it said the package may or may not have arrived. Nothing
   to do.
 
 - A spreadsheet given to `--rundown` reads right in more cases. A CSV that Excel saved without
-  UTF-8 keeps its accented letters, and an Excel cell holding an error such as `#DIV/0!` is left
-  empty and named, where the error used to become the cue's text.
+  UTF-8 keeps its accented letters, and a cell holding an Excel error such as `#DIV/0!`, in a workbook
+  or a CSV, is left empty and named, where the error used to become the cue's text.
+
+- Four more recipes for the graphic skill: `scoreboard`, `poll`, `winner` and `question-qr`. A
+  scoreboard gets a button that takes a point back, and Final and Reopen. A poll can close the vote,
+  show the result and call the winner. A winner graphic holds the name back until you press the
+  button. A question with a QR code can shrink to a corner and show that questions are closed. Your
+  agent reads the one it needs by itself, so there is nothing to do.
 
 ## 0.13.0 - 2026-12-12
 

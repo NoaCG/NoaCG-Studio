@@ -2981,6 +2981,43 @@ test('a tap only picks, Vote sends once and reads back, and a failed send leaves
   expect(await sent()).toEqual([1, 2, 0]);
 });
 
+// Rehearsal of a show on weak phones (audience-question-types AC-7): the page is read again every few
+// seconds, and neither a changed page nor a lost connection may take what a viewer is typing.
+test('a viewer keeps typing while the page changes, and a phone that loses its connection keeps the question', async ({ page }) => {
+  await phonePage(page);
+  await mount(page, {}, 'open');
+  const refresh = (change: Record<string, unknown>) =>
+    page.evaluate((change) => {
+      const w = window as unknown as { __view: Record<string, unknown> | null; __join: { refresh(): void } };
+      w.__view = { ...w.__view, ...change };
+      w.__join.refresh();
+    }, change);
+  const box = page.locator('#nj-body');
+  await box.focus();
+  await page.keyboard.type('Why do the ');
+  await refresh({ brand: { title: 'Election night' } });
+  await expect(page.locator('.nj-title')).toHaveText('Election night');
+  await expect(box, 'the keyboard stays up').toBeFocused();
+  await page.keyboard.type('trains stop?');
+  await expect(box).toHaveValue('Why do the trains stop?');
+
+  // Reads start to fail: the page keeps the question and the words, and only one that never loaded
+  // shows the closed page.
+  await page.evaluate(async () => {
+    const { mountJoinSurface } = await __noacgImport('/src/audience/joinSurface.ts');
+    const w = window as unknown as { __join: { refresh(): void } };
+    Object.defineProperty(w, '__view', { get: () => { throw new Error('offline'); } });
+    w.__join.refresh();
+    const fresh = document.body.appendChild(document.createElement('main'));
+    fresh.id = 'fresh';
+    const taken = async () => ({ ok: true, error: null });
+    mountJoinSurface(fresh, { load: async () => { throw new Error('offline'); }, submit: taken, vote: taken }, { poll: false });
+  });
+  await expect(page.locator('#fresh .nj-waiting')).toContainText('Not taking part right now.');
+  await expect(page.locator('#join .nj-prompt')).toHaveText('What should we ask the panel?');
+  await expect(page.locator('#join #nj-body')).toHaveValue('Why do the trains stop?');
+});
+
 test('the studio QR code decodes to the short link, as SVG and as PNG (AC-5)', async ({ page, browser }) => {
   const reader = await qrReader(browser);
   try {
@@ -3498,6 +3535,8 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await settleDurableWrites(ws);
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="House Q&A"]');
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  // The Playout page hears of the new cue from the other tab: "last" is it only once it is listed.
+  await expect(page.locator('.pd-cue')).toHaveCount(4);
   await page.locator('.pd-cue').last().click();
   await page.getByTestId('verb-take').click();
   await expect(program.locator('body')).toContainText('What about schools?');

@@ -63,7 +63,7 @@ const sel = (extra = {}) => ({
  * One session, one verbs module, a scripted page and wire. `wire` answers each send with a held
  * promise; `flushes` holds each save wait. `log` records every call in order.
  */
-function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, stepOutputs = null, ioWith = {} } = {}) {
+function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, unread = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, stepOutputs = null, ioWith = {} } = {}) {
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
@@ -137,6 +137,8 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     voteFigures: (graphic) => voteFigures[graphic] ?? [],
     // A cue's live candidate as control/selectionAir.ts would answer it (E7.1): none by default.
     selectionFor: (cue) => selections[cue.id] ?? { status: 'none' },
+    // Its connected fields with nothing to show yet, as control/unreadFields.ts would answer (#4119).
+    unreadFor: (cue) => unread[cue.id] ?? null,
     // What a typed cue sends (model/ografTyped.ts `typedForSend`, E1.2a): a page that sends none
     // has no `typedFor`, unless the test gives it answers.
     ...(typedSends ? { typedFor: (cue) => typedSends[cue.id] ?? { status: 'none' } } : {}),
@@ -2068,6 +2070,20 @@ test('a Take of a live candidate airs its resolved values over the cue and the t
   assert.equal(r.liveCue().Strap, 'a', 'the marker moved by then');
 });
 
+test('a cue whose connected field would air the graphic\'s sample is not taken, and an Update leaves that field as air has it (#4119)', async () => {
+  const unread = { a: { reason: 'Not ready: “Headline” has nothing from headlines.csv yet.', fields: ['f0'] } };
+  const r = rig({ unread });
+  await r.verbs.take(graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'typed' }));
+  assert.equal(r.sends.length, 0);
+  assert.deepEqual(r.notes, ['A: Not ready: “Headline” has nothing from headlines.csv yet.']);
+
+  const u = rig({ unread, liveCue: { Strap: 'a' } });
+  const cue = graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'typed' });
+  void u.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Strap', editingIsLive: true }));
+  await settle();
+  assert.deepEqual(u.sends[0].batches.flat().find((i) => i.msg.t === 'update').msg.data, { f1: 'typed' });
+});
+
 test('a Take of a candidate that is not ready sends nothing and says why; a failed send gives the capture back', async () => {
   const r = rig({ selections: { b: { status: 'refused', reason: 'Not ready: revision 4 has no district "D2", candidate 7.' } } });
   await r.verbs.take(graphicCue('b', 'Strap', { f0: 'prepared' }));
@@ -2146,6 +2162,14 @@ test('Snap and an event on an aired candidate send what its instance shows, neve
   assert.deepEqual(bare.sends[0].batches[0][1].msg.data, { f2: 'own' });
   bare.sends[0].answer.resolve({ ...noneLeft });
   await again;
+});
+
+test('Snap sends a connected field from the production data, and leaves one with nothing there as air has it (#4119)', async () => {
+  const airCue = graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'Sample name', f2: 'own' });
+  const r = rig({ liveCue: { Strap: 'a' }, bound: { Strap: { f0: 'file.s.f0', f1: 'file.s.f1' } }, tree: { Strap: { f0: 'Real headline' } } });
+  void r.verbs.snap(sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue }), null);
+  await settle();
+  assert.deepEqual(r.sends[0].batches[0][1].msg.data, { f0: 'Real headline', f2: 'own' });
 });
 
 test('Snap and an event on an ordinary cue leave alone the fields of a candidate whose Take is out on the layer (E7.1)', async () => {
@@ -4911,6 +4935,107 @@ test("a page that starts sending a vote's counts never sends fewer votes than th
   // Its own landed send counts too: an older reading of r2 after it is not sent.
   assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 0\nNo | 0' }, { round: 'r2', total: 0 }), false);
   assert.equal(r.sends.length, 2);
+});
+
+test("an output's own report after a Take leaves the vote's counts running, and does not delay them", async () => {
+  let clock = 10_000;
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, ioWith: { now: () => clock } });
+  r.page.cueById = () => cue;
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'play' } }], () => false);
+  clock += 2_000;
+  // What the log carries besides presses: the output's report, typing, a ping.
+  r.verbs.heard([
+    { graphic: 'Score', msg: { t: 'live', data: { f1: 'Yes | 0\nNo | 0' }, state: null } },
+    { graphic: 'Score', msg: { t: 'staged', data: { f1: 'Yes | 0\nNo | 0' } } },
+    { graphic: 'Score', msg: { t: 'ping', id: 'p1', at: 1 } },
+  ], () => false);
+  const going = r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, VOTE);
+  await settle();
+  assert.equal(r.sends.length, 1);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal(await going, true);
+  // Continue pressed on another screen still hands the figures to the operator.
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'next' } }], () => false);
+  clock += 60_000;
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 2\nNo | 0' }, VOTE), false);
+});
+
+test("a page opened after the board was moved leaves its figures to the operator, read from the log, and one that cannot read it waits (#4096)", async () => {
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const reads = [];
+  /** A page just opened onto a production on air: its own memory holds no press. */
+  const opened = () => {
+    let clock = 10_000;
+    const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, ioWith: { now: () => clock, graphicLog: (...of) => { const h = held(); reads.push({ of, answer: h }); return h.promise; } } });
+    r.page.cueById = () => cue;
+    const follow = async () => {
+      clock += 2_000;
+      const going = r.verbs.followFigures('v1', { f1: 'Yes | 2\nNo | 0' }, VOTE);
+      await settle();
+      r.sends.at(-1)?.answer.resolve({ ...noneLeft });
+      return going;
+    };
+    return { ...r, follow };
+  };
+  const row = (t) => ({ graphic: 'Score', msg: { t } });
+
+  // Show result was pressed since the Take: asked once, held meanwhile, and nothing sent after.
+  const moved = opened();
+  assert.equal(await moved.follow(), false, 'held while the log is read');
+  assert.equal(await moved.follow(), false);
+  assert.deepEqual(reads.map((q) => q.of), [['slug-1', 'Score']], 'one read at a time');
+  reads[0].answer.resolve([row('play'), row('cue'), row('event'), row('live'), row('update')]);
+  await settle();
+  assert.equal(await moved.follow(), false);
+  assert.equal(moved.sends.length, 0);
+  // The next Take hands them back, with nothing read again.
+  moved.verbs.heard([row('play')], () => false);
+  assert.equal(await moved.follow(), true);
+  assert.equal(reads.length, 1);
+
+  // Taken again after the result, the figures are the vote's.
+  const taken = opened();
+  await taken.follow();
+  reads[1].answer.resolve([row('event'), row('play'), row('cue')]);
+  await settle();
+  assert.equal(await taken.follow(), true);
+
+  // A read that failed says nothing of the board: held, and asked again.
+  const failed = opened();
+  await failed.follow();
+  reads[2].answer.resolve(null);
+  await settle();
+  assert.equal(await failed.follow(), false);
+  assert.equal(reads.length, 4);
+  // A press heard while that read is out is newer than what it answers.
+  failed.verbs.heard([row('next')], () => false);
+  reads[3].answer.resolve([row('play')]);
+  await settle();
+  assert.equal(await failed.follow(), false);
+  assert.equal(failed.sends.length, 0);
+
+  // A full page holds no press: the vote's own counts in it say they were following; other rows
+  // alone leave the press before them unknown, so the figures stay the operator's until a Take.
+  const counts = { graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 1\nNo | 0' }, vote: { round: 'r1', total: 1 } } };
+  const long = opened();
+  await long.follow();
+  reads[4].answer.resolve([counts, ...Array.from({ length: 499 }, () => row('update'))]);
+  await settle();
+  assert.equal(await long.follow(), true);
+  const busy = opened();
+  await busy.follow();
+  reads[5].answer.resolve(Array.from({ length: 500 }, () => row('update')));
+  await settle();
+  assert.equal(await busy.follow(), false);
+  busy.verbs.heard([row('play')], () => false);
+  assert.equal(await busy.follow(), true);
+  // A short page with no press is the whole log: nothing was moved.
+  const fresh = opened();
+  await fresh.follow();
+  reads[6].answer.resolve([row('update')]);
+  await settle();
+  assert.equal(await fresh.follow(), true);
 });
 
 test("a board moved or taken on another screen stops or restarts a vote's counts here, as this page's own press does (#3423 review)", async () => {

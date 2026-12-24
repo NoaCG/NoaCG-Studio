@@ -65,8 +65,9 @@ export function matchClockJs(prefix: string, opts: { target?: boolean } = {}): s
 // THE CLOCK'S TRUTH IS TWO NUMBERS, not one counter: a value and, while it runs, the instant
 // that value was true. Everything painted is derived from them, so nothing accumulates and
 // nothing is lost by a renderer that was not there when the clock started.
-var matchClockTimer = null;      // the 1-second repaint, or null while the clock is held
+var matchClockTimer = null;      // the next repaint, or null while the clock is held
 var matchClockBase = 0;          // the clock's value in seconds AT the origin below
+var matchClockPart = 0;          // ms already run of the second a HELD clock shows (#4112)
 var matchClockAt = null;         // epoch ms the base was true, or null while the clock is held
 var matchClockReady = false;     // true once the element has been read for its starting value
 
@@ -105,6 +106,13 @@ function matchClockOriginOf(text) {
   return isFinite(stamp) && stamp > 0 ? stamp : null;
 }
 
+// matchClockPartOf(): the ms a held value had already run of the second it shows, which the wire
+// writes where a running clock's origin goes ("1:05@p700/0:00/0:00"), or 0.
+function matchClockPartOf(text) {
+  var part = /@p(\\d{1,3})(\\/|$)/.exec(String(text == null ? '' : text));
+  return part ? parseInt(part[1], 10) : 0;
+}
+
 // matchClockPlain(): the value without its origin stamp — what a person reads, and what the
 // operator's own field holds. It is what a resend is judged against; see matchClockUpdate().
 function matchClockPlain(text) {
@@ -115,10 +123,11 @@ function matchClockPlain(text) {
 
 // matchClockValue(): what the clock reads RIGHT NOW. Held, that is the base; running, it is the
 // base plus (or minus) the seconds since the origin — recomputed from the wall clock every
-// time, which is what makes a throttled tab catch up instead of falling behind.
-function matchClockValue() {
+// time, which is what makes a throttled tab catch up instead of falling behind. "now" lets a
+// caller that needs the seconds and the part of one read both off the same instant.
+function matchClockValue(now) {
   if (matchClockAt === null) return matchClockBase;
-  var elapsed = Math.floor((Date.now() - matchClockAt) / 1000);
+  var elapsed = Math.floor(((now || Date.now()) - matchClockAt) / 1000);
   if (elapsed < 0) elapsed = 0;                            // a clock stamped in the future holds
   if (matchClockDown()) return Math.max(0, matchClockBase - elapsed);
   return matchClockBase + elapsed;
@@ -155,10 +164,19 @@ function paintMatchClock() {
 // tickMatchClock(): one REPAINT. It computes nothing and remembers nothing — the value comes
 // from the origin, so a missed or late tick costs a frame of freshness and never a second of
 // match time. A counting-down clock that has reached zero holds there for good; nothing below
-// zero is a valid time.
+// zero is a valid time. The next one is armed FIRST: a paint that throws (a design may wrap it)
+// costs that one repaint, never the clock.
 function tickMatchClock() {
+  armMatchClock();
   paintMatchClock();
   if (matchClockDown() && matchClockValue() === 0) stopMatchClock();
+}
+
+// armMatchClock(): the next repaint, as the shown second changes. A clock started again part-way
+// into a second would otherwise repaint late by that part, on every second until it stops.
+function armMatchClock() {
+  clearTimeout(matchClockTimer);
+  matchClockTimer = setTimeout(tickMatchClock, 1000 - ((Date.now() - matchClockAt) % 1000));
 }
 
 // startMatchClock(): run from where the clock STANDS. A restart after a stoppage must never
@@ -174,20 +192,25 @@ function startMatchClock() {
   if (!el) return;                                  // no clock on this design: never start a timer for it
   if (matchClockAt === null) {                      // held: anchor the value to this instant
     if (matchClockDown() && matchClockBase === 0) return;   // nothing left to run
-    matchClockAt = Date.now();
+    matchClockAt = Date.now() - matchClockPart;     // the second it was held in runs on, not over
   }
   if (matchClockTimer) return;                      // already repainting: starting twice is a no-op
-  matchClockTimer = setInterval(tickMatchClock, 1000);
+  armMatchClock();
   paintMatchClock();
 }
 
 // stopMatchClock(): hold the clock where it is. The value survives — a held clock is still the
 // match time, it just is not moving — so the derived value is BANKED into the base as the
-// origin is dropped.
+// origin is dropped, and with it the part of a second already run: a clock that dropped that part
+// lost half a second at every stoppage (#4112). It is rounded only where it is painted.
 function stopMatchClock() {
-  matchClockBase = matchClockValue();
+  if (matchClockAt !== null) {
+    var now = Date.now();
+    matchClockBase = matchClockValue(now);
+    matchClockPart = matchClockDown() && matchClockBase === 0 ? 0 : Math.max(0, now - matchClockAt) % 1000;
+  }
   matchClockAt = null;
-  if (matchClockTimer) { clearInterval(matchClockTimer); matchClockTimer = null; }
+  if (matchClockTimer) { clearTimeout(matchClockTimer); matchClockTimer = null; }
 }
 
 // resetMatchClock(): back to the period's own starting value, held. Reset is deliberately a
@@ -203,6 +226,7 @@ function resetMatchClock() {
   var el = matchClockEl();
   if (!el) return;
   matchClockBase = parseMatchClock(el.getAttribute('data-start') || '0');
+  matchClockPart = 0;
   matchClockAt = null;
   paintMatchClock();
 }
@@ -213,7 +237,8 @@ function resetMatchClock() {
 // TWO KINDS OF VALUE ARRIVE HERE, and they are told apart by the "@" origin stamp:
 //
 //   "47:12"                 a HELD time. The operator typed a correction, or the wire is
-//                           reporting a stopped clock. Adopt it as the base.
+//                           reporting a stopped clock ("47:12@p700/0:00/0:00", with the ms it
+//                           had run of that second). Adopt it as the base.
 //   "45:00@1755600000000"   a RUNNING clock: it read 45:00 at that instant. Adopt both, and
 //                           the derived value is right however long ago that was — which is
 //                           what makes a reopened browser source come back at the real match
@@ -257,14 +282,17 @@ ${opts.target ? TARGET_UPDATE : ''}  var incoming = String(value == null ? '' : 
   matchClockSent = incoming;
   var wasRunning = matchClockAt !== null;
   matchClockBase = parseMatchClock(incoming);
+  matchClockPart = matchClockPartOf(incoming);
   // A stamp says when the value was true. A plain value is true NOW: held if the clock was held,
   // and re-anchored to this instant if it was running — the operator's typed correction, which
-  // must correct the clock without stopping it.
+  // must correct the clock without stopping it. A held value's part is left out here: the machine's
+  // own stop follows a frame later, and that frame could carry the clock into the next second.
   matchClockAt = stamp !== null ? stamp : (wasRunning ? Date.now() : null);
   matchClockReady = true;
   // A stamped value arriving at a held clock means the wire says it is running (a recovery, or a
-  // start this document did not see). Repaint on the same second everyone else does.
-  if (matchClockAt !== null && !matchClockTimer) matchClockTimer = setInterval(tickMatchClock, 1000);
+  // start this document did not see), and a new origin moves the instant the second changes.
+  // Repaint on the same second everyone else does.
+  if (matchClockAt !== null) armMatchClock();
   // The raw wire text is what setFieldValue just wrote, so a stamped value would sit on air as
   // "45:00@1755600000000" until the next repaint. Paint the real time back now.
   paintMatchClock();
@@ -308,6 +336,58 @@ function markFinal() {
   if (root) { root.classList.add('${prefix}-final'); root.classList.remove('${prefix}-break'); }
 }
 
+// A TAKE DOES NOT STOP OR RESET THE CLOCK (#4164). It runs on through an Out and a second Take, but
+// play() rests every machine group at its initial state: the buttons then said "at period start"
+// over a running clock, with Stop and Reset refused. So the clock's group goes straight to the state
+// that is true: running, or stopped when it is held anywhere but at its start. The state's own look
+// plays, its sound does not. A clock the entrance itself starts is left to it.
+function matchClockAfterTake() {
+  initMatchClock();
+  var el = matchClockEl();
+  var entrance = (NOACG_ANIM.steps[0] && NOACG_ANIM.steps[0].calls) || [];
+  function calls(list, name) {
+    return (list || []).some(function (c) { return c.call === name; });
+  }
+  if (!el || calls(entrance, 'startMatchClock') || calls(entrance, 'resetMatchClock')) return;
+  var atStart = matchClockBase === parseMatchClock(el.getAttribute('data-start') || '0') && matchClockPart === 0;
+  if (matchClockAt === null && atStart) return;
+  var needs = matchClockAt !== null ? 'startMatchClock' : 'stopMatchClock';
+  noacgMachine.groups.slice(1).forEach(function (group) {
+    var state = group.states.filter(function (s) { return s.timeline && calls(s.timeline.calls, needs); })[0];
+    if (!state || noacgCurrent[group.id] === state.id) return;
+    noacgCurrent[group.id] = state.id;
+    var tl = noacgEnterTimeline(group, state.id);
+    if (tl) noacgGroupTl[group.id] = tl;
+    if (typeof noacgAdoptCueTracks === 'function') noacgAdoptCueTracks(tl);
+    noacgArmTimer(group, state.id, tl);
+  });
+}
+// matchClockSettlePress(): a press acts on the clock a frame after it lands. An output catching up
+// gets Stop, Out and Take in one go, and the Take would read a clock that Stop has yet to hold. So
+// what the groups have started and not yet run is run first, before an Out or a Take drops it.
+function matchClockSettlePress() {
+  noacgMachine.groups.slice(1).forEach(function (group) {
+    var tl = noacgGroupTl[group.id];
+    if (tl && tl.time() === 0) tl.progress(1);
+  });
+}
+if (typeof noacgMachinePlay === 'function') {
+  var matchClockMachineStop = noacgMachineStop;
+  noacgMachineStop = function () {
+    matchClockSettlePress();
+    return matchClockMachineStop();
+  };
+  var matchClockMachinePlay = noacgMachinePlay;
+  noacgMachinePlay = function () {
+    matchClockSettlePress();
+    var entrance = matchClockMachinePlay();
+    matchClockAfterTake();
+    // The board is live and in play again, so the interval and full-time looks go too.
+    if (typeof paintMatchState === 'function') paintMatchState();
+    return entrance;
+  };
+}
+
 // Seed the clock once the elements exist. This file loads in <head> in an exported package,
 // so the DOM may not be parsed yet (the shared/clock.ts guard pattern).
 if (document.readyState === 'loading') {
@@ -331,7 +411,7 @@ function formatMatchClock(total) {
 const TARGET_UPDATE = `  // A FIXED INSTANT: its data-start is its whole truth, so nothing written here moves it. It
   // repaints on the same second as every other output, as an arriving stamp always started it.
   initMatchClock();
-  if (matchClockAt !== null && !matchClockTimer) matchClockTimer = setInterval(tickMatchClock, 1000);
+  if (matchClockAt !== null && !matchClockTimer) armMatchClock();
   paintMatchClock();
   return;
 `;

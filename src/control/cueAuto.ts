@@ -15,62 +15,18 @@
 // Times are epoch milliseconds on whatever clock the caller keeps. The unpublished page uses its
 // own; nothing here reads one.
 
-import type { CueAuto, CueEnd, ShowCue } from '../model/shows';
+import type { CueAuto, CueEnd } from '../model/shows';
 import { clockText, FINAL_S } from './serverState.ts';
-import { preparedCue } from '../model/productionData.ts';
-import { isGraphicCue } from '../model/controlCue.ts';
+import { nextGraphicCue, playsOut, readAuto, takesNext } from '../model/cueEnd.ts';
+import { AFTER_MAX_S, AFTER_MIN_S, cleanAfter } from '../model/cueLength.ts';
 
 /** An end action more than this late is MISSED and never runs (§2.5, the owner's point 2). */
 export const LATE_LIMIT_MS = 5_000;
 /** How long a Take waits for an output to say it holds the cue before the Take is the anchor. */
 export const AIR_WAIT_MS = 3_000;
-/** The shortest and longest length a cue may be timed for, in seconds. */
-export const AFTER_MIN_S = 0.5;
-export const AFTER_MAX_S = 86_400;
+export { AFTER_MAX_S, AFTER_MIN_S, cleanAfter };
 
-/** A typed length as the record keeps it: seconds to one decimal, in range, or null when it is not
- *  a length at all. */
-export function cleanAfter(seconds: number): number | null {
-  if (!Number.isFinite(seconds)) return null;
-  const tenth = Math.round(seconds * 10) / 10;
-  if (tenth < AFTER_MIN_S || tenth > AFTER_MAX_S) return null;
-  return tenth;
-}
-
-/** A cue's timed end as the engine counts it, or null for a manual cue (or a record an older or
- *  newer build wrote that this build cannot read as one). */
-export function readAuto(cue: Pick<ShowCue, 'auto' | 'source'>): CueAuto | null {
-  const a = cue.auto;
-  if (!a || !isGraphicCue(cue)) return null;
-  const after = typeof a.after === 'number' ? cleanAfter(a.after) : null;
-  if (after === null || (a.then !== 'out' && a.then !== 'next' && a.then !== 'out-next')) return null;
-  return { after, then: a.then };
-}
-
-/** Whether an end action takes the next cue. */
-export function takesNext(then: CueEnd): boolean {
-  return then !== 'out';
-}
-
-/** Whether an end action plays the timed cue's own layer off. */
-export function playsOut(then: CueEnd): boolean {
-  return then !== 'next';
-}
-
-/**
- * THE CUE `Next cue` WILL TAKE (§2.0): the first GRAPHIC cue after this one in the rundown's order,
- * looking past server cues the way a clip's Play next looks past graphics. Null when there is none,
- * which is also the last cue's case. Resolved when the cue is armed, so reordering after the Take
- * does not change it. A next cue showing a live candidate is null too: a timed end takes it with
- * no candidate check, here or on the server, so it is never taken that way (E7.1). Nor is one carrying
- * typed data (E1.1), which would air as its native strings.
- */
-export function nextGraphicCue(cues: readonly Pick<ShowCue, 'id' | 'source' | 'selection' | 'typed'>[], cueId: string): string | null {
-  const at = cues.findIndex((c) => c.id === cueId);
-  if (at < 0) return null;
-  const next = cues.slice(at + 1).find(isGraphicCue);
-  return next && preparedCue(next) ? next.id : null;
-}
+export { nextGraphicCue, playsOut, readAuto, takesNext };
 
 /** One lane's countdown. */
 export type LaneArm = {

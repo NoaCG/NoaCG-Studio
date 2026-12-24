@@ -559,6 +559,15 @@ test('a renderer that is gone is an answer; silence, a server error and a wrong 
     assert.deepEqual([(await place()).read, (await place()).instance], [true, undefined]);
   }));
 
+test('a take to a renderer that is not connected says so, and nothing was sent', () =>
+  withBridge(async ({ server, act }) => {
+    server.fault('clear', { status: 404, body: { error: 'Renderer not found' } });
+    const { error } = await act('take', { item: graphic, data: {} });
+    assert.equal(error.code, 'not-found');
+    assert.equal(error.cleared, undefined);
+    assert.match(error.detail, /not connected .* nothing was sent/);
+  }));
+
 test('a renderer that lost its connection for a moment comes back with the take still known', () =>
   withBridge(async ({ server, call, act, take, place }) => {
     const { instance } = await take();

@@ -11,7 +11,7 @@
 // covers: src/control/sheetSource.ts
 // covers: src/control/feedSource.ts
 // covers: src/control/{fileSource,fileHandles}.ts
-// covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers,cueDraft}.ts
+// covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers,cueDraft,unreadFields}.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from './_create';
@@ -1546,6 +1546,8 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
   await expect(page.getByTestId('cue-bound-f0')).toContainText('Sheet: News desk');
   await expect(page.getByTestId('cue-bound-f0').locator('input')).toHaveValue('Ann Lee');
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('Chief Editor');
+  // Its rundown row reads what a Take would air, never the cue's own old text (#4123).
+  await expect(cues.nth(0).locator('.pd-cue-sum')).toHaveText('Ann Lee · Chief Editor');
   await openDataPanel(page);
   await expect(page.getByTestId(`source-line-${sourceId}`)).toContainText(/Sheet: News desk · checked \d+ s ago/);
 
@@ -1561,6 +1563,11 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
   await expect(program.locator('#f0')).toHaveText('Ann Lee');
   tab.csv = 'Name,Value\nName,Bo Chen\nRole,Chief Editor\n';
   await expect(program.locator('#f0')).toHaveText('Bo Chen', { timeout: 15_000 });
+  // The row follows it, and the find knows the guest by the name on air.
+  await expect(cues.nth(0).locator('.pd-cue-sum')).toHaveText('Bo Chen · Chief Editor');
+  await page.getByTestId('rundown-find').fill('bo chen');
+  await expect(page.getByTestId('rundown-find-match')).toHaveCount(1);
+  await page.getByTestId('rundown-find').fill('');
 
   // ── A display rename keeps the connection. ──
   review = await reuseSource(page);
@@ -1917,6 +1924,49 @@ async function saveLocalFile(page: Page, text: string): Promise<void> {
   }, text);
 }
 
+// A TEAMMATE'S BROWSER (#4119): the link travels with the production, the file and its values do not.
+// The graphic's own sample must not air in their place.
+test('a linked file this browser never read: the cue is not taken with the sample, and goes once the file is read', async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubFilePicker(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'Not My File');
+  await saveLocalFile(page, 'Name;Value\nName;Ann Lee\nRole;Editor\n');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  const preview = page.frameLocator('iframe[title="Cue preview"]');
+  const sample = (await preview.locator('#f0').textContent())?.trim();
+  expect(sample, 'the design ships a sample name').toBeTruthy();
+  await page.getByTestId('cue-connect').click();
+  await page.getByTestId('cue-connect-menu').getByTestId('cue-connect-file-pick').click();
+  await expect(preview.locator('#f0')).toHaveText('Ann Lee', { timeout: 12_000 });
+  await settleDurableWrites(page);
+
+  // The other computer: the same production, no handle (the stub's never outlives a reload), and
+  // none of the values this browser had read, nor its record of having written them.
+  await page.addInitScript((id) => {
+    if (sessionStorage.getItem('e2e-other-computer')) return;
+    sessionStorage.setItem('e2e-other-computer', '1');
+    const trees = JSON.parse(localStorage.getItem('spx-gfx-production-data') ?? '{}');
+    delete trees[id];
+    localStorage.setItem('spx-gfx-production-data', JSON.stringify(trees));
+    for (const key of Object.keys(localStorage)) if (key.startsWith('spx-gfx-sheet-reader:')) localStorage.removeItem(key);
+  }, showId);
+  await page.reload();
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await expect(page.getByTestId('cue-unread')).toHaveText('Not ready: “Name” has nothing from results.csv yet.');
+  await expect(preview.locator('#f0')).toHaveText('');
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
+  await page.keyboard.press('Space');
+  await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+
+  // The file chosen here: its values arrive, and the same cue goes with them.
+  await page.getByTestId('cue-connected-line').getByTestId('source-file-ask').click();
+  await expect(preview.locator('#f0')).toHaveText('Ann Lee', { timeout: 12_000 });
+  await expect(page.getByTestId('cue-unread')).toHaveCount(0);
+  await page.getByTestId('verb-take').click();
+  await expect(page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]').locator('#f0')).toHaveText('Ann Lee');
+});
+
 test('a local file connects with one pick, a saved change reaches PROGRAM with no press, and Allow or Choose is one click (#2184)', async ({ page }) => {
   test.setTimeout(120_000);
   await stubFilePicker(page);
@@ -1947,6 +1997,10 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   await saveLocalFile(page, 'Name;Value\nName;Cy Dale\nRole;Editor\n');
   await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
   expect(await stage.getAttribute('data-plays')).toBe(plays);
+  // A formula that failed holds its field and marks the cue, never airs (#4121).
+  await saveLocalFile(page, 'Name;Value\nName;#DIV/0!\nRole;Editor\n');
+  await expect(page.getByTestId('cue-data-mark')).toHaveAttribute('aria-label', 'Data problem: results.csv', { timeout: 12_000 });
+  await expect(card.locator('body')).toContainText('Cy Dale');
 
   // Chrome asks again: the line says so with one click, the value holds, and Allow reads on.
   await page.evaluate(() => localStorage.setItem('e2e-file-permission', 'prompt'));
