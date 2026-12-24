@@ -401,6 +401,7 @@ const SEQUENCE_DEADLINE_MS = 90_000;
 
 /** Time enough for one frame, in which a dispatched event reaches the machine. */
 const FIRST_FRAME_MS = 20;
+const SLICE_MS = 100;
 
 async function machineState(page: Page): Promise<MachineState | null> {
   return page.evaluate(() => {
@@ -418,14 +419,17 @@ async function machineState(page: Page): Promise<MachineState | null> {
  *  GSAP, and the same amount for the CSS animations and transitions, which that clock does not
  *  drive. Those are HELD (paused by us) between advances and moved by hand, so real time spent
  *  in round trips never reaches them. One that starts during a step joins the held set at its end,
- *  from its beginning, so a step stops first after one frame: that is where a press lands, and
- *  the fade it starts then runs through the rest of the step. */
+ *  from its beginning. So a step stops first after one frame, where a press lands, and then every
+ *  100 ms for two seconds, where a timer starts the next fade: each then runs for the rest of it. */
 async function advance(page: Page, ms: number): Promise<void> {
-  if (ms > FIRST_FRAME_MS) {
-    await advance(page, FIRST_FRAME_MS);
-    ms -= FIRST_FRAME_MS;
+  for (let at = 0; at < ms; ) {
+    const slice = Math.min(ms - at, at === 0 ? FIRST_FRAME_MS : at < 2000 ? SLICE_MS : Infinity);
+    await step(page, slice);
+    at += slice;
   }
-  if (ms <= 0) return;
+}
+
+async function step(page: Page, ms: number): Promise<void> {
   // step = 0 holds what is running now (an op may just have started it); then, after the clock
   // has run, every held animation moves by the step and any that started during it is held.
   const hold = (step: number) =>
@@ -437,8 +441,9 @@ async function advance(page: Page, ms: number): Promise<void> {
       for (const a of all) {
         if (a.playState === 'running') {
           a.pause();
-          // What real time ran before this hold is no part of the run's own time.
-          if (a instanceof CSSTransition || a instanceof CSSAnimation) a.currentTime = 0;
+          // What real time a new one ran before this hold is no part of the run's own time.
+          const css = a instanceof CSSTransition || a instanceof CSSAnimation;
+          if (css && !held.has(a) && typeof a.currentTime === 'number') a.currentTime = 0;
           held.add(a);
         }
       }

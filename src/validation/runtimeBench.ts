@@ -1541,25 +1541,23 @@ export async function benchTemplateRuntime(
     recordLayout(occlusionIssues(win, stressLeaves, exempt, doubled), doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the
-    // list, and the pass above then judged a frame with no rows. Where the sample numbers show
-    // something that frame did not, the doubled text is judged with those as well.
+    // list, and the pass above then judged a frame with no rows. The doubled text is judged with
+    // the sample numbers too; the recorder merges what both passes find.
     if (template.fields.some((f) => f.ftype === 'number')) {
       const samples = benchValues(template, 'default');
       const text = benchValues(template, 'stress');
       for (const f of template.fields) if (f.ftype === 'number') text[f.field] = samples[f.field];
-      const canvas = new DOMRect(0, 0, width, height);
-      const shown = visibleLeaves(win, exempt, canvas);
       call('update', JSON.stringify(text));
       await wait(160);
-      // The bench speeds up GSAP only. A CSS fade between the two frames would show both at once.
-      for (const a of win.document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+      // The bench speeds up GSAP only, and a CSS fade between the two frames would show both at
+      // once. Only the fades: an animation still in its delay can be the graphic's own way off air.
+      const Fade = (win as unknown as { CSSTransition: typeof CSSTransition }).CSSTransition;
+      for (const a of win.document.getAnimations()) if (a instanceof Fade) a.finish();
       const leaves = collectLeaves(win);
-      if (goneSince(visibleLeaves(win, exempt, canvas), shown).length > 0) {
-        const sampled = `${doubled}, with every number at its sample`;
-        recordLayout(overlapIssues(leaves, exempt, sampled), sampled, 'bench-stress');
-        recordLayout(overflowIssues(leaves, exempt, win, { width, height }, sampled), sampled, 'bench-stress');
-        recordLayout(occlusionIssues(win, leaves, exempt, sampled), sampled, 'bench-stress');
-      }
+      const sampled = `${doubled}, with every number at its sample`;
+      recordLayout(overlapIssues(leaves, exempt, sampled), sampled, 'bench-stress');
+      recordLayout(overflowIssues(leaves, exempt, win, { width, height }, sampled), sampled, 'bench-stress');
+      recordLayout(occlusionIssues(win, leaves, exempt, sampled), sampled, 'bench-stress');
     }
 
     // Let any trailing async errors arrive before we detach.
