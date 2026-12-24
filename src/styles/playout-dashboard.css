@@ -1349,6 +1349,8 @@ span.pd-mv-name { cursor: default; }
    surface says it. Amber, not red: this is a state to act on, not a fault. */
 .pd-actions-help { margin: 2px 0 8px; font-size: 11px; line-height: 1.5; }
 .pd-unsent-note { color: var(--accent); font-weight: 600; }
+.pd-locked-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px 8px; color: var(--accent); }
+.pd-locked-message { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 /* …and the one note on this surface that IS a fault: a value the graphic could not fit. */
 .pd-over-note { color: var(--danger); font-weight: 600; }
 .pd-verb.pd-unsent { border-color: var(--accent); color: var(--text); position: relative; }

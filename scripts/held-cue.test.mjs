@@ -11,8 +11,8 @@ import { join } from 'node:path';
 import './lib/tsResolve.mjs';
 
 const { readControl, readLocked, controlReadOnly, controlKeep, controlFrozen, CONTROL_KEPT } = await import('../src/model/controlCue.ts');
-const { holdControl, openedCue, notTested, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
-const { controlBlocker, testBlocker, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
+const { allowedBy, holdControl, openedCue, seenNow, stillLocked, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
+const { controlBlocker, controlDetails, testBlocker, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
 const { oscRequest, hasOscOut } = await import('../src/control/oscSend.ts');
 const { httpTake } = await import('../src/control/httpSend.ts');
 const { midiTake } = await import('../src/control/midiSend.ts');
@@ -41,7 +41,7 @@ test('no sender gets a message out of a locked cue, whatever its kind', async ()
     const c = locked('L', message);
     assert.equal(readControl(c.control), null);
     assert.equal(controlReadOnly(c), true, 'what a build from before the lock sees: a cue it cannot read');
-    assert.equal(controlBlocker(c, [desk], true), notTested('L'));
+    assert.equal(controlBlocker(c, [desk], true), stillLocked('L'));
     assert.equal(oscRequest(c, [desk], 'x').ok, false);
     assert.equal(oscRequest(c, [desk], 'x', 'out').ok, false);
     assert.equal(hasOscOut(c), false);
@@ -60,12 +60,12 @@ test('the modules that send never name the reader of locked cues', () => {
 
 test('an All together folder with a locked cue refuses the whole Take and names it', () => {
   const plan = togetherPlan([locked('Lights')], { items: [], addressOf: () => '', graphicOf: () => null, ability: null, controlBlockerOf: (c) => controlBlocker(c, [desk], true) });
-  assert.match(JSON.stringify(plan), /Lights has not been tested/);
+  assert.match(JSON.stringify(plan), /Lights is locked until you test it or allow it/);
 });
 
 test('each place a Take is judged refuses it: the Take, a direct shortcut and a folder step', () => {
   const ctx = { controlBlocker: (c) => controlBlocker(c, [desk], true) };
-  for (const judge of [takeBlockerFor, stepBlocker, (c) => directBlocker(c, ctx, {})]) assert.equal(judge(locked('L'), ctx), notTested('L'));
+  for (const judge of [takeBlockerFor, stepBlocker, (c) => directBlocker(c, ctx, {})]) assert.equal(judge(locked('L'), ctx), stillLocked('L'));
 });
 
 test('the message reaches a sender only through readControl', () => {
@@ -193,4 +193,42 @@ test('the writers of the store: an edit stays locked, and only the recorded test
   assert.deepEqual(of('C'), holdControl({ ...companion, address: '10.0.0.5:8000' }));
   assert.deepEqual(of('P'), { ...companion, address: '10.0.0.5:8000' });
   assert.equal(m.updateShowCueChecked(made.id, 'C', { label: 'Camera' }).error, null);
+});
+
+test('the list of locked cues shows every part of each message and where it goes (L8)', () => {
+  const details = (message, d = [desk]) => controlDetails(message, d);
+  assert.deepEqual(details(osc({ out })), [
+    { when: 'Take', to: 'Lighting desk 192.168.1.40:8830', what: '/cue/go "5"' },
+    { when: 'On Out', to: 'Lighting desk 192.168.1.40:8830', what: '/cue/release' },
+  ]);
+  assert.equal(details(osc(), [])[0].to, 'no destination');
+  assert.deepEqual(details({ ...http, body: '{"go":\n1}' }), [{ when: 'Take', to: http.url, what: 'POST\n{"go":\n1}' }]);
+  assert.deepEqual(details(midi), [{ when: 'Take', to: 'Desk', what: 'Note on, 60, 127, channel 1' }]);
+  assert.equal(details({ v: 1, kind: 'midi', port: 'Desk', type: 'show', channel: '1', data1: '0', data2: '0', show: { device: '127', format: 'sound', command: 'go', cue: '12', list: '3' } })[0].what, 'Show Control, Go, cue 12, list 3, device 127, sound');
+  assert.deepEqual(details(companion), [{ when: 'Take', to: 'Companion 127.0.0.1:8000', what: '"Cam 1", on Cams, button 1/0/0' }]);
+});
+
+test('allowing opens the message that was shown, at the address that was shown, and no other (L8)', () => {
+  const held = holdControl(osc({ out }));
+  const [seen] = seenNow([cue('A', osc()), cue('L', held)], [desk]);
+  assert.equal(seen.cueId, 'L');
+  assert.deepEqual(allowedBy(held, seen, [desk]), osc({ out }), 'both messages at once');
+  assert.equal(allowedBy(holdControl(osc({ out, address: '/other' })), seen, [desk]), null);
+  assert.equal(allowedBy(held, seen, [{ ...desk, host: '10.0.0.9' }]), null);
+  assert.equal(allowedBy(osc({ out }), seen, [desk]), null, 'a cue already open');
+});
+
+test('one press allows the chosen cues, or none when one of them changed (L8)', async () => {
+  const m = await import('../src/model/shows.ts');
+  const { show: made } = m.createShowNamedChecked('Allowed');
+  assert.equal(m.upsertShows([{ ...structuredClone(made), oscDestinations: [desk], cues: [locked('A', osc({ out })), locked('B', http), locked('C', midi)] }]), null);
+  const now = () => m.loadShows().find((s) => s.id === made.id);
+  const of = (id) => now().cues.find((c) => c.id === id).control;
+  const seen = seenNow(now().cues, now().oscDestinations).map(({ cueId, message, to }) => ({ cueId, message, to }));
+  assert.equal(m.setCueControl(made.id, 'B', { ...http, url: 'http://192.168.1.50/api/other' }).error, null);
+  assert.match(m.allowLockedCues(made.id, seen).error, /none was allowed/);
+  assert.ok(readLocked(of('A')), 'nothing of a refused press is kept');
+  const again = seenNow(now().cues, now().oscDestinations).filter((s) => s.cueId !== 'C');
+  assert.equal(m.allowLockedCues(made.id, again).error, null);
+  assert.deepEqual([of('A'), of('B').url, readLocked(of('C')) !== null], [osc({ out }), 'http://192.168.1.50/api/other', true]);
 });

@@ -2,8 +2,9 @@
 //
 // A device cue that came with a delivery arrives locked: its message sits inside a `held` record that
 // no sender can read (./controlCue.ts `readLocked`), so nothing it does can reach a desk or a mixer. A
-// person opens the cue and presses Send test. Once every message the cue has was sent as it stands,
-// to the address it has now, the message takes the record's place and the cue is an ordinary one.
+// person opens the cue and presses Send test, or allows it in the list of locked cues, which shows every
+// message whole. Once every message the cue has was sent as it stands, to the address it has now, or was
+// allowed as it stands, the message takes the record's place and the cue is an ordinary one.
 //
 // Pure, so Node runs it (scripts/held-cue.test.mjs). NOT for the modules that send: they take a
 // message from `readControl` alone.
@@ -19,7 +20,7 @@ export const holdControl = (message: ControlRecord): HeldControlV1 => ({ v: 1, k
 export const shownControl = (raw: unknown): ControlRecord | null => readControl(raw) ?? readLocked(raw)?.message ?? null;
 
 /** Why a locked cue is not sent. */
-export const notTested = (label: string): string => `${label} has not been tested. Open it and press Send test.`;
+export const stillLocked = (label: string): string => `${label} is locked until you test it or allow it.`;
 
 /** A locked cue as its editor, its row and its test see it, with its message in the open; any other cue
  *  as it is. NEVER handed to a Take. */
@@ -67,3 +68,22 @@ export interface HeldTestSent {
   message: ControlRecord;
   to?: string;
 }
+
+/** A locked cue as a person saw it in the list of locked cues: its message, and where it would go. */
+export interface SeenCue extends HeldTestSent {
+  cueId: string;
+}
+
+/** The locked cues of a rundown as they are now, for the list a person reads before allowing them. */
+export function seenNow<T extends { id: string; control?: unknown }>(cues: readonly T[] | undefined, destinations: readonly OscDestination[] | undefined): (SeenCue & { cue: T; destinations: readonly OscDestination[] | undefined })[] {
+  return (cues ?? []).flatMap((cue) => {
+    const held = readLocked(cue.control);
+    return held ? [{ cueId: cue.id, message: held.message, to: testAddress(held.message, destinations), cue, destinations }] : [];
+  });
+}
+
+/** The message of a locked cue a person has allowed, or null when it is no longer what they saw. */
+export const allowedBy = (raw: unknown, seen: HeldTestSent, destinations: readonly OscDestination[] | undefined): ControlRecord | null => {
+  const held = readLocked(raw);
+  return held && plain(held.message) === plain(seen.message) && testAddress(held.message, destinations) === seen.to ? held.message : null;
+};

@@ -33,6 +33,7 @@ import {
   setCueAlsoInScene,
   setShowObsScenes,
   setFolderPlayback,
+  allowLockedCues,
   recordCueTest,
   setCueDelay,
   setCueAuto,
@@ -133,6 +134,7 @@ import { webLockLead } from '../../control/webLockLead';
 import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch, writeBridge, type BridgeWatch, type BridgeWatchIo } from '../../control/bridgeWatch';
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
+import LockedCuesDialog from './LockedCuesDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { hiddenObsCues } from '../../control/obsTally';
 import { obsCueMaySend, obsCueRefusal, obsSetUp } from '../../control/obsCues';
@@ -396,7 +398,7 @@ import { companionControlOf, companionTake, companionWarning } from '../../contr
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
 import { controlBlocker, testBlocker } from '../../control/controlSend';
-import { notTested, openedCue, testAddress, testsNeeded } from '../../model/heldCue';
+import { openedCue, stillLocked, testAddress, testsNeeded } from '../../model/heldCue';
 import OscCueEditor from './OscCueEditor';
 import CompanionCueEditor from './CompanionCueEditor';
 import HttpCueEditor from './HttpCueEditor';
@@ -977,6 +979,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  `playoutSettingsRev`, which re-reads the settings for the connection poll below. */
   const [playoutSettingsOpen, setPlayoutSettingsOpen] = useState(false);
   const [normalizeOpen, setNormalizeOpen] = useState(false);
+  const [lockedOpen, setLockedOpen] = useState(false);
   const [playoutSettingsRev, setPlayoutSettingsRev] = useState(0);
   const [vmixMediaRev, setVmixMediaRev] = useState(vmixMediaFolderRevision);
   /** Whether a Bridge is paired and a server named - what the header's Playout control shows
@@ -1052,9 +1055,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  so a page mounted again in its place keeps its own presses. */
   const sessionStop = useMemo(() => stopOf(session), [session]);
   /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
-  /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
   /** The locked cues whose Send test is under way. */
   const testing = useRef(new Set<string>());
+  /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
@@ -4587,7 +4590,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     onScreen?.flush();
     const record = stored?.cues?.find((c) => c.id === cue.id) ?? cue;
     // A locked cue goes on as its record, which no sender reads: its editor's open view is for its test.
-    if (readLocked(record.control)) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: notTested(record.label) }));
+    if (readLocked(record.control)) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: stillLocked(record.label) }));
     const now = onScreen?.cue ?? record;
     if (which === 'take') takenAs.current.set(cue.id, now);
     return sendMessage(now, label, which, stored?.oscDestinations ?? show?.oscDestinations);
@@ -6926,7 +6929,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             message in the open, and only its Send test sends it. */}
         {deviceCueLocked && (
           <p className="pd-unsent-note" data-testid="cue-locked">
-            Locked until you test it. Send test sends it to the real device once{deviceCueLocked.length > 1 ? ', and Send On Out test its On Out' : ''}.
+            Locked until you test it or allow it. Send test sends it to the real device once{deviceCueLocked.length > 1 ? ', and Send On Out test its On Out' : ''}.
           </p>
         )}
 
@@ -7088,6 +7091,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
               }
             : null
         }
+        reviewLocked={() => setLockedOpen(true)}
         moveRundown={moveRundown}
         toggleFolder={toggleFolder}
         setRundownNote={setRundownNote}
@@ -7109,6 +7113,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           onCopy={copy}
           onClose={() => setLinksOpen(false)}
         />
+        </PanelBoundary>
+      )}
+      {lockedOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
+          <LockedCuesDialog
+            show={show}
+            allow={(seen) => writeRundown(() => allowLockedCues(show.id, seen), seen.length === 1 ? 'Allow cue' : 'Allow cues', 'The cues are still locked')}
+            onClose={() => setLockedOpen(false)}
+          />
         </PanelBoundary>
       )}
       {normalizeOpen && (

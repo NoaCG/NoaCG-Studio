@@ -21,7 +21,8 @@ room at the first Take, or at the first Take of a folder that holds it.
 
 - An agent prepares the graphics, the rundown, the data, the connections, the light and sound cues and
   the video and audio of a show.
-- Equipment cues arrive locked until a person has tested each of them once.
+- Equipment cues arrive locked until a person has tested them, or has seen every message in one list and
+  allowed them together. Approving is done once, not for each press.
 - Nothing an agent prepares reaches lights, sound or a mixer before that. The lock is built before any
   door through which an agent can make such a cue.
 - Mixers are controlled through Bitfocus Companion, not by integrations of our own.
@@ -52,18 +53,24 @@ Everything below is a derived choice.
   desk got a new address in the middle of a show would be the greater harm. A teammate's address that
   arrives by a merge at the same moment is the same case.
 - **L4, every other way to send refuses it by name.** Take, a direct shortcut, a folder, Companion, the
-  local relay and an agent's own press (agent-operation R6) answer: "<label> has not been tested. Open it
-  and press Send test." An All together folder with a locked cue refuses the whole Take before anything is
+  local relay and an agent's own press (agent-operation R6) answer: "<label> is locked until you
+  test it or allow it." An All together folder with a locked cue refuses the whole Take before anything is
   sent, and One by one stops before it, as both do today for a cue without a destination.
 - **L5, a locked cue is otherwise an ordinary row.** It can be renamed, moved, put in a folder, duplicated,
   copied, edited and deleted. A copy is locked. A separate reader, `readLocked`, gives the message to the write
   gate, the editor, the row's summary and the test, and to nothing else. The gate (`controlFrozen`) lets
-  one writer turn a locked cue into an ordinary one, the unlock of L2.
+  two writers turn a locked cue into an ordinary one, the unlock of L2 and the approval of L8.
 - **L6, undo.** Undoing the step in which a test unlocked a cue locks it again, and redo unlocks it, since
   the test did happen. While the cue owes its On Out, or its Take is on its way, that undo is refused: locked, it could not send
   it. A teammate's undo is not seen here; the Out then says that the cue is locked and its On Out was not sent.
 - **L7, a delivery cannot ask for an unlocked one.** The server builds the record and always writes `held`.
   A request that carries a `held`, `sent` or `control` key is refused.
+- **L8, a person can allow them together.** A line over the rundown says how many cues are locked and opens a
+  list of them: each message whole, Take and On Out, with its device and address, and each with a tick that
+  can be taken off. One press allows the ticked ones, in one undoable write that sends nothing. The list is
+  what it was when it opened. The write compares each message and address with what was shown, and when one
+  differs it allows none and the list is drawn again. A cue that could not be sent at all, such as one whose
+  device has no address, cannot be ticked. Anything a later delivery adds or changes is locked again.
 
 What the lock does not claim. "Sent" means the Bridge handed the message over (osc-control-cues D9); the
 person looks at the desk. An agent that clicks in the person's own browser is that signed-in person and
