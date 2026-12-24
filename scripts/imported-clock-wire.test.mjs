@@ -40,6 +40,9 @@ const SPECS = [
 /** A scorebug drawn as one piece of artwork: two names, two figures and the match time. */
 const SCORE_CLOCK = readFileSync(root('e2e/fixtures/jev-svg/dev/score-clock-1.svg'), 'utf8');
 
+/** The house scorebug as saved before #3196: only its play and result groups stop the clock. */
+const SAVED_SCOREBUG = JSON.parse(readFileSync(root('e2e/fixtures/scorebug-before-3196.json'), 'utf8'));
+
 /** How long the second output's rows take to reach it: long enough that a clock anchored to its
  *  own arrival would read a different second from the first output for most of every second. */
 const LAG = 700;
@@ -48,8 +51,9 @@ const LAG = 700;
 const SETUP = (driven) => {
   const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_IMPORTED: I, NOACG_CONTRACT: C, NOACG_WIRE: W, NOACG_CATALOG: K } = window;
 
-  /** The imported score+clock in `mode`, or the house scorebug for `native`. */
+  /** The imported score+clock in `mode`, the house scorebug for `native`, or a saved graphic itself. */
   window.__graphic = (markup, mode) => {
+    if (typeof mode === 'object') return mode;
     if (mode === 'native') return K.variantById('sb05').create({});
     const draft = window.__importDraft(R.importSvgMarkup(markup));
     const row = draft.svgFields.find((f) => f.on && f.clock);
@@ -61,7 +65,7 @@ const SETUP = (driven) => {
 
   /** One production: a server clock, its log, and the outputs following it. */
   window.__production = (template) => {
-    const spec = W.clockSpecFromHtml(template.html);
+    const spec = W.clockSpecFromHtml(template.html, template.js);
     const field = spec.field;
     const prod = { wall: 1800000000000, log: [], outputs: [], spec, template };
     const iso = (t) => new Date(t).toISOString();
@@ -107,6 +111,7 @@ const SETUP = (driven) => {
         w.noacgEventAt = W.rowInstant(row.created_at, w.Date.now());
         w.noacgDispatch(msg.event, msg.payload);
       }
+      if (effect?.stop) w.noacgDispatch(effect.stop);
       if (effect?.when === 'after') write(effect.value);
       out.seen = row.seq;
     };
@@ -218,6 +223,27 @@ const NAMES = ({ markup }) => {
   return names;
 };
 
+/** Runs in the browser: the holds read off the saved scorebug, as it is and with its code changed. */
+const HOLDS = ({ html, js }) => {
+  const read = (from, to) => {
+    if (!js.includes(from)) throw new Error(`the saved scorebug has no ${from}`);
+    return window.NOACG_WIRE.clockSpecFromHtml(html, js.replace(from, to)).holds ?? null;
+  };
+  const arrow = (from, to, event) => `{ "from": "${from}", "to": "${to}", "trigger": "operator", "event": "${event}" }`;
+  const reset = arrow('running', 'armed', 'clockReset');
+  const resume = arrow('interval', 'inPlay', 'resumePlay');
+  return {
+    asSaved: read(reset, reset),
+    runsThroughInterval: read(js.match(/function markBreak\(\)\s*\{\s*stopMatchClock\(\);/)[0], 'function markBreak() {'),
+    finalResets: read(reset, `${reset}, ${reset.replace('clockReset', 'final')}`),
+    // A group whose Stop only changes its look: an event into that look leaves the clock running.
+    stopsOnlyALook: read(resume, `${resume}, ${arrow('inPlay', 'paused', 'clockStop')}, ${arrow('inPlay', 'paused', 'injury')}`),
+    // Stop leads out of the interval, so the Stop sent with a hold would undo the press.
+    stopLeavesInterval: read(resume, `${resume}, ${arrow('interval', 'inPlay', 'clockStop')}`),
+    broken: read('"transitions": []', '"transitions": 5'),
+  };
+};
+
 /** Long enough for any state's transition, and its calls, to have run. */
 const SETTLE = 1500;
 
@@ -247,7 +273,28 @@ const runs = await withBundledPage(SPECS, async (page) => {
       ['report', 'B'], ['reload', 'B'], ['wait', 300], ['read', 'B reloaded after the reset'],
     ]);
   };
+  /** A half ended by `press` while the clock runs (#4114), then everything that used to put the pause on
+   *  air: a score, a reload and the next Start. */
+  const paused = (mode, press) => run(mode, [
+    ['lag', 'B', LAG],
+    ['take'], ['wait', 1500], ['event', 'clockStart'], ['wait', 60000],
+    ['event', press], ['wait', SETTLE], ['read', 'pressed'],
+    ['wait', 900000], ['update'], ['wait', 2000], ['read', 'a score 15 minutes later'],
+    ['report', 'B'], ['reload', 'B'], ['wait', 300], ['read', 'B reloaded'],
+    ['event', press], ['wait', SETTLE], ['read', 'pressed again while held'],
+    ['event', 'clockStart'], ['wait', 5000], ['read', 'started again'],
+    // No Resume in between: a scorebug saved before #3196 drops this second press itself.
+    ['event', press], ['wait', 30000], ['read', 'pressed a second time'],
+    ['update'], ['wait', SETTLE], ['read', 'a score after the second press'],
+  ]);
   return {
+    pauses: {
+      'a scorebug, Interval': await paused('native', 'interval'),
+      'a scorebug, Full time': await paused('native', 'final'),
+      'a scorebug saved before #3196, Interval': await paused(SAVED_SCOREBUG, 'interval'),
+      'a scorebug saved before #3196, Full time': await paused(SAVED_SCOREBUG, 'final'),
+    },
+    holds: await page.evaluate(HOLDS, SAVED_SCOREBUG),
     names: await page.evaluate(NAMES, { markup: SCORE_CLOCK }),
     native: await started('native'),
     up: await started('count-up'),
@@ -334,6 +381,38 @@ test('the wire knows each clock by the verbs its machine answers to, and a nativ
     assert.equal(spec.startsOnTake, mode === 'duration');
   }
 });
+
+test('only an event that always stops the clock holds it, and code nobody can read holds nothing (#4114)', () => {
+  assert.deepEqual(runs.holds, {
+    asSaved: ['final', 'interval'],
+    runsThroughInterval: ['final'],
+    finalResets: ['interval'],
+    stopsOnlyALook: ['final', 'interval'],
+    stopLeavesInterval: ['final'],
+    broken: null,
+  });
+});
+
+for (const [name, r] of Object.entries(runs.pauses)) {
+  test(`${name}: the clock keeps the time of the press through a score, a reload and the next Start (#4114)`, () => {
+    assert.deepEqual(r.spec.holds, ['final', 'interval']);
+    for (const label of ['pressed', 'a score 15 minutes later', 'B reloaded', 'pressed again while held']) {
+      const reading = at(r, label);
+      agree(reading, label);
+      assert.equal(reading.A.value, '1:00', label);
+      assert.ok(clockHeld(reading.A.held), `${label}: held on the wire, ${reading.A.held}`);
+    }
+    const again = at(r, 'started again');
+    agree(again, 'started again');
+    assert.ok(secs(again.A.value) >= 64 && secs(again.A.value) <= 66, again.A.value);
+    for (const label of ['pressed a second time', 'a score after the second press']) {
+      const reading = at(r, label);
+      agree(reading, label);
+      assert.ok(secs(reading.A.value) >= 64 && secs(reading.A.value) <= 66, `${label}: ${reading.A.value}`);
+      assert.ok(clockHeld(reading.A.held), `${label}: held on the wire, ${reading.A.held}`);
+    }
+  });
+}
 
 for (const [name, mode] of [['an imported count-up', 'up'], ['a native scorebug', 'native']]) {
   test(`${name}: Start stamps the server's time, so two outputs a ${LAG} ms hop apart read the same second; Pause and Reset bank it (W2)`, () => {
