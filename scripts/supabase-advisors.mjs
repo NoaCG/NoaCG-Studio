@@ -232,7 +232,9 @@ const ACCEPTED_CLASSES = {
     'join slug, checks the kill switch, and stores one upvote per phone on an approved question of ' +
     'that production\'s open round, under a burst cap. audience_set_upvotes and ' +
     'audience_question_upvotes (0173) are the control-slug door of audience_go_live: one sets a ' +
-    'round\'s Upvotes switch, the other answers message ids and counts, never a device token.',
+    'round\'s Upvotes switch, the other answers message ids and counts, never a device token. ' +
+    'audience_changes (0185) is audience_list, the same door and columns, answering only the messages ' +
+    'that changed since a time and how many there are.',
   authenticated_security_definer_function_executable:
     'Signed-in callers reaching the same control and entitlement helpers. The definer rights ' +
     'are what let a policy read a table the caller cannot. The community_pack_* functions (0079, ' +
@@ -259,6 +261,7 @@ const ACCEPTED_CLASSES = {
     'audience_go_live, audience_stop and audience_clear_results (0111) are the anon control-slug ' +
     'doors above, reached by a signed-in operator; audience_submit and audience_vote (0111) are the ' +
     'join-slug phone doors, reached by a viewer who happens to be signed in. ' +
+    'audience_changes (0185) is the anon control-slug read of the same name, reached by a signed-in operator. ' +
     'Live-publishing phase 7 (0119, 0120, designs/G4.md): team_production_patch and ' +
     'team_production_units_set repeat team_production_save\'s own checks (signed in, not suspended, a ' +
     'member of the production\'s team, compare-and-swap on the token), because clients have no update ' +
