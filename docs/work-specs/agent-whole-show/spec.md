@@ -56,12 +56,11 @@ Everything below is a derived choice.
   and press Send test." An All together folder with a locked cue refuses the whole Take before anything is
   sent, and One by one stops before it, as both do today for a cue without a destination.
 - **L5, a locked cue is otherwise an ordinary row.** It can be renamed, moved, put in a folder, duplicated,
-  copied, edited and deleted. A copy is locked. A separate reader, `readHeld`, gives the message to the write
+  copied, edited and deleted. A copy is locked. A separate reader, `readLocked`, gives the message to the write
   gate, the editor, the row's summary and the test, and to nothing else. The gate (`controlFrozen`) lets
   one writer turn a locked cue into an ordinary one, the unlock of L2.
-- **L6, a test is not an edit.** Undo and redo never lock or unlock a cue that is in the show: a cue whose
-  message is the same before and after keeps the lock it has now. An undo that brings back an earlier message
-  brings back the lock it had then.
+- **L6, undo.** Undoing the step in which a test unlocked a cue locks it again, and redo unlocks it, since
+  the test did happen. While the cue owes its On Out, that undo is refused: locked, it could not send it.
 - **L7, a delivery cannot ask for an unlocked one.** The server builds the record and always writes `held`.
   A request that carries a `held`, `sent` or `control` key is refused.
 
@@ -189,7 +188,7 @@ pretend equipment for users (phase 2 builds it for them; here it is used in test
 
 Take, direct shortcut, each folder mode, step, Companion and the relay each refuse with the sentence of L4,
 and a real UDP listener receives nothing. A test fails when a sending module
-reads a control record in any other way than `readControl`, or names `readHeld`. Layer: Node tests beside `scripts/control-cue.test.mjs` and `scripts/osc-send.test.mjs`;
+reads a control record in any other way than `readControl`, or names `readLocked`. Layer: Node tests beside `scripts/control-cue.test.mjs` and `scripts/osc-send.test.mjs`;
 the listener count in the production page's existing OSC journey.
 
 ### AC-2: A person's test sends once and unlocks
@@ -262,7 +261,7 @@ The desktop app's part of phase 1 lands separately, after the owner's own yes.
 ## Phase notes
 
 Second opinion on these rules before building, 24 December 2026: agree with corrections. Taken in: `sent`
-holds what was sent and where (L2), one unlocking writer and a reader of its own (L5), a test outside undo
-(L6), a kind of its own for a wanted file (C1), the sheet paths and the unused sheet (D2), the device without
+holds what was sent and where (L2), one unlocking writer and a reader of its own (L5), undo while an On Out
+is owed (L6), a kind of its own for a wanted file (C1), the sheet paths and the unused sheet (D2), the device without
 an address (E1), the row limit (P6), what an older page does (AC-4). Answered another way: an address changed
-by a person at the same moment as an unlock does not lock the cue again (L3).
+by a person at the same moment as an unlock, or before a redo of it, does not lock the cue again (L3).

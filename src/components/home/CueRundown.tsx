@@ -75,7 +75,7 @@ import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { keptWrite } from '../../model/keptWrite';
-import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
+import { isControlCue, isGraphicCue, readLocked } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
@@ -1338,6 +1338,7 @@ export default function CueRundown({
                   LOADING
                 </span>
               )}
+              {oscCue && readLocked(cue.control) && <span className="pd-tag osc-warn" title="Nothing sends this cue until its Send test has been pressed." data-testid="cue-not-tested">NOT TESTED</span>}
               {companionWarns && <span className="pd-tag osc-warn" title={companionWarns.title} data-testid="cue-companion-warning">{companionWarns.text}</span>}
               {oscCue && oscTags(oscMarks[cue.id], oscOwed.has(cue.id)).map((t) => (
                 <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={t.title} data-testid={t.testid}>

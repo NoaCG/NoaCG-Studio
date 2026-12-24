@@ -1,0 +1,141 @@
+// guards: src/model/heldCue.ts, src/model/controlCue.ts, src/control/controlSend.ts
+//
+// LOCKED DEVICE CUES (docs/work-specs/agent-whole-show/spec.md L1-L6, AC-1 to AC-4), run in Node. A cue
+// that came with a delivery holds its message in a record no sender reads; a person's test of exactly
+// that message, to exactly that address, is what turns it into an ordinary cue.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const { readControl, readLocked, controlReadOnly, controlKeep, controlFrozen, CONTROL_KEPT } = await import('../src/model/controlCue.ts');
+const { holdControl, openedCue, notTested, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
+const { controlBlocker, testBlocker, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
+const { oscRequest, hasOscOut } = await import('../src/control/oscSend.ts');
+const { httpTake } = await import('../src/control/httpSend.ts');
+const { midiTake } = await import('../src/control/midiSend.ts');
+const { companionTake, companionPlaces } = await import('../src/control/companionSend.ts');
+const { togetherPlan } = await import('../src/control/serverPlayout.ts');
+const { copyClip, pasteCopies } = await import('../src/model/cueClipboard.ts');
+const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+const { liveRundownRefusal, replaceRundown, rundownSlice } = await import('../src/model/rundownHistory.ts');
+const { throughMisfit } = await import('../src/model/showFolders.ts');
+
+const osc = (extra = {}) => ({ v: 1, kind: 'osc', destinationId: 'desk', address: '/cue/go', args: [{ type: 's', value: '5' }], ...extra });
+const http = { v: 1, kind: 'http', method: 'POST', url: 'http://192.168.1.50/api/go' };
+const midi = { v: 1, kind: 'midi', port: 'Desk', type: 'note-on', channel: '1', data1: '60', data2: '127' };
+const companion = { v: 1, kind: 'companion', address: '127.0.0.1:8000', page: 1, row: 0, column: 0, name: 'Cam 1', pageName: 'Cams' };
+const out = { address: '/cue/release', args: [] };
+const desk = { id: 'desk', name: 'Lighting desk', host: '192.168.1.40', port: 8830 };
+const cue = (id, control) => ({ id, sourceId: '', source: 'control', label: id, values: {}, control });
+const locked = (id, message = osc()) => cue(id, holdControl(message));
+const show = (cues, extra = {}) => ({ id: 's', name: 'S', version: 2, graphics: [], cues, folders: [], playoutItems: [], oscDestinations: [desk], updatedAt: '2026-01-01T00:00:00.000Z', ...extra });
+const sentTo = (message, d = [desk]) => ({ message, to: testAddress(message, d) });
+
+test('no sender gets a message out of a locked cue, whatever its kind', async () => {
+  const never = { sendId: () => 'x', send: () => assert.fail('nothing may leave') };
+  for (const message of [osc({ out }), http, midi, companion]) {
+    const c = locked('L', message);
+    assert.equal(readControl(c.control), null);
+    assert.equal(controlReadOnly(c), true, 'what a build from before the lock sees: a cue it cannot read');
+    assert.equal(controlBlocker(c, [desk], true), notTested('L'));
+    assert.equal(oscRequest(c, [desk], 'x').ok, false);
+    assert.equal(oscRequest(c, [desk], 'x', 'out').ok, false);
+    assert.equal(hasOscOut(c), false);
+    for (const take of [httpTake, midiTake, companionTake]) assert.equal((await take(c, 'Take', 'take', never)).ok, false);
+    assert.deepEqual(companionPlaces([c]), {}, 'nor is its button asked about');
+  }
+});
+
+test('the modules that send never name the reader of locked cues', () => {
+  const dir = new URL('../src/control/', import.meta.url).pathname;
+  const senders = readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'controlSend.ts');
+  assert.ok(senders.length > 50);
+  const naming = senders.filter((f) => /readLocked|openedCue|shownControl|heldCue/.test(readFileSync(join(dir, f), 'utf8')));
+  assert.deepEqual(naming, []);
+});
+
+test('an All together folder with a locked cue refuses the whole Take and names it', () => {
+  const plan = togetherPlan([locked('Lights')], { items: [], addressOf: () => '', graphicOf: () => null, ability: null, controlBlockerOf: (c) => controlBlocker(c, [desk], true) });
+  assert.match(JSON.stringify(plan), /Lights has not been tested/);
+});
+
+test('its row and its test read the message in the open', () => {
+  assert.equal(controlRowSummary(locked('L'), [desk]), 'Lighting desk  /cue/go  "5"');
+  assert.equal(controlKindName(locked('L', midi)), 'MIDI cue');
+  assert.equal(throughMisfit(locked('L', http), []), 'an HTTP cue');
+  assert.equal(testBlocker(locked('L'), [desk], true), null);
+  assert.equal(testBlocker(locked('L'), [{ ...desk, host: '' }], true), 'Lighting desk has no address yet.');
+  assert.match(testBlocker(locked('L'), [desk], false), /Connect NoaCG Bridge/);
+  const plain = cue('P', osc());
+  assert.equal(openedCue(plain), plain);
+});
+
+test('a test unlocks the cue it tested, and an On Out needs its own', () => {
+  assert.deepEqual(unlockedBy(holdControl(http), 'take', { message: http }, []), http);
+  const both = osc({ out });
+  const half = unlockedBy(holdControl(both), 'take', sentTo(both), [desk]);
+  assert.deepEqual(testsLeft(half, [desk]), ['out']);
+  assert.deepEqual(readLocked(half), half);
+  assert.deepEqual(unlockedBy(half, 'out', sentTo(both), [desk]), both);
+});
+
+test('a message or an address changed since the press stays locked', () => {
+  const held = holdControl(osc());
+  assert.equal(unlockedBy(held, 'take', sentTo(osc({ address: '/other' })), [desk]), null);
+  assert.equal(unlockedBy(held, 'take', sentTo(osc()), [{ ...desk, host: '10.0.0.9' }]), null);
+  assert.equal(unlockedBy(held, 'take', sentTo(osc()), []), null, 'its destination is gone');
+  // Take tested at the old address, by whichever build changed it, does not count for the new one.
+  const both = osc({ out });
+  const half = unlockedBy(holdControl(both), 'take', sentTo(both), [desk]);
+  const moved = [{ ...desk, port: 9000 }];
+  const after = unlockedBy(half, 'out', sentTo(both, moved), moved);
+  assert.deepEqual(testsLeft(after, moved), ['take']);
+});
+
+test('the write gate: a locked cue is an ordinary row, and only its own message comes out', () => {
+  const before = show([locked('L'), locked('M', http)]);
+  const kept = controlKeep(before);
+  const after = (cues) => show(cues);
+  assert.equal(controlFrozen(kept, after([{ ...locked('L'), label: 'New', folderId: 'f' }, locked('M', http)])), null, 'renamed and moved');
+  assert.equal(controlFrozen(kept, after([locked('M', http)])), null, 'deleted');
+  assert.equal(controlFrozen(kept, after([locked('L'), locked('M', http), locked('copy')])), null, 'copied, still locked');
+  assert.equal(controlFrozen(kept, after([locked('L'), locked('M', http), cue('copy', osc())])), CONTROL_KEPT, 'never copied open');
+  assert.equal(controlFrozen(kept, after([cue('L', osc()), locked('M', http)])), CONTROL_KEPT, 'never opened by the way');
+  const write = (control) => new Map([['L', JSON.stringify(control)]]);
+  assert.equal(controlFrozen(kept, after([cue('L', osc()), locked('M', http)]), undefined, write(osc())), null);
+  assert.equal(controlFrozen(kept, after([cue('L', http), locked('M', http)]), undefined, write(http)), CONTROL_KEPT, 'nor with another message');
+  const later = { v: 2, kind: 'held', message: osc() };
+  assert.equal(controlFrozen(controlKeep(show([cue('X', later)])), after([])), CONTROL_KEPT, 'a later version is read-only as before');
+});
+
+test('copy and paste keep the lock', () => {
+  const rec = show([locked('L')]);
+  let n = 0;
+  const pasted = pasteCopies(rec, copyClip(rec, ['L']), { after: 'L' }, () => `n${++n}`);
+  assert.deepEqual(pasted.cues.map((c) => c.control), [holdControl(osc()), holdControl(osc())]);
+});
+
+test('undo of the unlock locks again, redo unlocks, and an owed On Out refuses it', () => {
+  const was = show([locked('L')]);
+  const now = show([cue('L', osc())]);
+  const back = replaceRundown(now, rundownSlice(now), rundownSlice(was));
+  assert.equal(back.refused, null);
+  assert.deepEqual(back.show.cues[0].control, holdControl(osc()));
+  assert.deepEqual(replaceRundown(back.show, rundownSlice(back.show), rundownSlice(now)).show.cues[0].control, osc());
+  const live = { cues: new Set(), sources: new Set(), folders: new Set(), unidentifiedServer: false };
+  assert.equal(liveRundownRefusal(rundownSlice(now), rundownSlice(was), live), null);
+  assert.match(liveRundownRefusal(rundownSlice(now), rundownSlice(was), { ...live, owesOut: new Set(['L']) }), /On Out/);
+});
+
+test('a merge never opens a message nobody tested', () => {
+  const base = show([locked('L')]);
+  const ours = show([cue('L', osc())], { updatedAt: '2026-01-02T00:00:00.000Z' });
+  const theirs = show([locked('L', osc({ address: '/edited' }))], { updatedAt: '2026-01-03T00:00:00.000Z' });
+  for (const [a, b] of [[ours, theirs], [theirs, ours]]) {
+    const { control } = mergeTeamShow(base, a, b).doc.cues[0];
+    const open = readControl(control);
+    assert.ok(open === null || open.address === '/cue/go', JSON.stringify(control));
+  }
+});

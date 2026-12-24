@@ -33,6 +33,7 @@ import {
   setCueAlsoInScene,
   setShowObsScenes,
   setFolderPlayback,
+  recordCueTest,
   setCueDelay,
   setCueAuto,
   type PlayoutItem,
@@ -387,12 +388,13 @@ import { epochTag, readRun, withoutRun, type RunReport } from '../../control/run
 import { gatherBridgeFacts } from '../../control/prepareBridge';
 import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
-import { isControlCue, isGraphicCue, isServerCue } from '../../model/controlCue.ts';
+import { isControlCue, isGraphicCue, isServerCue, readControl, readLocked } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
 import { companionControlOf, companionTake } from '../../control/companionSend';
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
-import { controlBlocker } from '../../control/controlSend';
+import { controlBlocker, testBlocker } from '../../control/controlSend';
+import { notTested, openedCue, testAddress, testsNeeded } from '../../model/heldCue';
 import OscCueEditor from './OscCueEditor';
 import CompanionCueEditor from './CompanionCueEditor';
 import HttpCueEditor from './HttpCueEditor';
@@ -4338,6 +4340,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Its place in the rundown, 1-based - the only thing that tells two cues of the same graphic
    *  apart, since they share a name and a tally. 0 when there is no cue to name. */
   const editingCueNo = editingCue ? cues.findIndex((c) => c.id === editingCue.id) + 1 : 0;
+  /** The cue as a device cue's editor shows it: a locked one with its message in the open, and the tests
+   *  it needs (model/heldCue.ts). */
+  const deviceCue = editingCue ? openedCue(editingCue) : null;
+  const editingHeld = readLocked(editingCue?.control);
+  const deviceCueLocked = editingHeld && testsNeeded(editingHeld.message);
   /**
    * UNSENT CHANGES on the cue that is on air (acceptance pass, 2026-08-06: "there needs to be
    * an alert when something changes and you need to send that update - I had problems with my
@@ -4561,18 +4568,42 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // Take blurs nothing, and must send what the operator sees.
     const onScreen = oscPending.current?.(cue.id) ?? null;
     onScreen?.flush();
-    const now = onScreen?.cue ?? stored?.cues?.find((c) => c.id === cue.id) ?? cue;
+    const record = stored?.cues?.find((c) => c.id === cue.id) ?? cue;
+    // A locked cue goes on as its record, which no sender reads: its editor's open view is for its test.
+    if (readLocked(record.control)) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: notTested(record.label) }));
+    const now = onScreen?.cue ?? record;
     if (which === 'take') takenAs.current.set(cue.id, now);
-    return oscMarks.send(cue.id, which, async () => {
+    return sendMessage(now, label, which, stored?.oscDestinations ?? show?.oscDestinations);
+  };
+  /** One message of a device cue, sent once, whatever its kind, and marked on its row. */
+  const sendMessage = (now: ShowCue, label: string, which: 'take' | 'out', destinations: Show['oscDestinations']) =>
+    oscMarks.send(now.id, which, async (): Promise<{ ok: boolean; note: string; uncertain?: true }> => {
       // An HTTP cue (issue #3151): one request through the Bridge (control/httpSend.ts).
       if (httpControlOf(now)) return httpTake(now, label, which, { sendId: nextSendId, send: (request) => sendHttp(loadPlayoutSettings(), request) });
       if (midiControlOf(now)) return midiTake(now, label, which, { sendId: nextSendId, send: (request) => sendMidi(loadPlayoutSettings(), request) });
       if (companionControlOf(now)) return companionTake(now, label, which, { sendId: nextSendId, send: (request) => pressCompanion(loadPlayoutSettings(), request) });
-      const built = oscRequest(now, stored?.oscDestinations ?? show?.oscDestinations, nextSendId(now.id), which);
+      const built = oscRequest(now, destinations, nextSendId(now.id), which);
       if (!built.ok) return { ok: false, note: `${label} was not sent: ${built.reason}` };
       const outcome = await sendOsc(loadPlayoutSettings(), built.request);
       return { ok: outcome.state === 'sent', note: oscNote(now.label, built.destination.name, outcome, which), ...(outcome.state === 'uncertain' ? { uncertain: true as const } : {}) };
     });
+  /** SEND TEST (docs/work-specs/agent-whole-show/spec.md L2, L3). An ordinary cue's is one more send. A
+   *  locked cue's is the one way its message leaves: what the editor shows, once, and when the Bridge says
+   *  it was sent the test is written, which unlocks the cue if it is still what was sent. */
+  const sendTest = async (cue: ShowCue, which: 'take' | 'out' = 'take'): Promise<void> => {
+    const stored = loadShows().find((s) => s.id === id);
+    const record = stored?.cues?.find((c) => c.id === cue.id);
+    if (!stored || !record || !readLocked(record.control)) return void controlSend(cue, 'Send test', which);
+    const onScreen = oscPending.current?.(cue.id) ?? null;
+    onScreen?.flush();
+    const now = onScreen?.cue ?? openedCue(record);
+    const message = readControl(now.control);
+    const blocked = testBlocker(now, stored.oscDestinations, bridgePaired(loadPlayoutSettings()));
+    if (!message || blocked) return setNote(`Send test was not sent: ${blocked ?? notTested(record.label)}`);
+    const test = structuredClone({ message, to: testAddress(message, stored.oscDestinations) });
+    const { ok, note } = await sendMessage({ ...now, control: test.message }, 'Send test', which, stored.oscDestinations);
+    setNote(note);
+    if (ok) await writeRundown(() => recordCueTest(stored.id, record.id, which, test), 'Test cue', 'The cue is still locked');
   };
   /** What a sent OSC cue owes, judged on the cue as its Take sent it (`takenAs`), so an On Out
    *  typed a moment before the press counts though its save may not have landed yet. */
@@ -4965,7 +4996,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const liveIds = new Set([...Object.values(liveCueRef.current).filter((cue): cue is string => !!cue), ...Object.values(ownership.onAir).flatMap(item => [item.cueId, ...(item.ograf?.also ?? [])])]);
     const sources = new Set(expected.cues.filter(c => liveIds.has(c.id)).map(c => c.sourceId));
     for (const itemId of Object.keys(ownership.onAir)) sources.add(itemId);
-    return liveRundownRefusal(expected, replacement, { cues: liveIds, sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), unidentifiedServer: ownership.unidentified.length > 0 });
+    return liveRundownRefusal(expected, replacement, { cues: liveIds, sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), owesOut: new Set(folderPlayout.owedOuts.get().keys()), unidentifiedServer: ownership.unidentified.length > 0 });
   };
   /** The TAKE button, which IS the key: with a folder held its face, state and title are the
    *  folder's, from the same decision SPACE runs. */
@@ -6855,49 +6886,57 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           )}</DraftView>
         )}
 
+        {/* A device cue nobody has tested (docs/work-specs/agent-whole-show/spec.md L2): its editor holds the
+            message in the open, and only its Send test sends it. */}
+        {deviceCueLocked && (
+          <p className="pd-unsent-note" data-testid="cue-locked">
+            Locked until you test it. Send test sends it to the real device once{deviceCueLocked.length > 1 ? ', and Send On Out test its On Out' : ''}.
+          </p>
+        )}
+
         {/* An HTTP cue: one request to a device, never on air (home/HttpCueEditor). */}
-        {editingCue && httpControlOf(editingCue) && (
+        {deviceCue && httpControlOf(deviceCue) && (
           <HttpCueEditor
-            key={editingCue.id}
+            key={deviceCue.id}
             show={show}
-            cue={editingCue}
+            cue={deviceCue}
             cueNo={editingCueNo}
-            takeBlocked={takeBlockerFor(editingCue)}
+            takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue) => void controlSend(cue, 'Send test')}
+            onSendTest={(cue) => void sendTest(cue)}
             writeRundown={writeRundown}
             pendingRef={oscPending}
           />
         )}
 
         {/* A MIDI cue: one message to a device, never on air (home/MidiCueEditor). */}
-        {editingCue && midiControlOf(editingCue) && (
+        {deviceCue && midiControlOf(deviceCue) && (
           <MidiCueEditor
-            key={editingCue.id}
+            key={deviceCue.id}
             show={show}
-            cue={editingCue}
+            cue={deviceCue}
             cueNo={editingCueNo}
-            takeBlocked={takeBlockerFor(editingCue)}
+            takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue) => void controlSend(cue, 'Send test')}
+            onSendTest={(cue) => void sendTest(cue)}
             writeRundown={writeRundown}
             pendingRef={oscPending}
           />
         )}
 
         {/* A Companion cue: one button of Bitfocus Companion, never on air (home/CompanionCueEditor). */}
-        {editingCue && companionControlOf(editingCue) && (
+        {deviceCue && companionControlOf(deviceCue) && (
           <CompanionCueEditor
-            key={editingCue.id}
+            key={deviceCue.id}
             show={show}
-            cue={editingCue}
+            cue={deviceCue}
             cueNo={editingCueNo}
-            takeBlocked={takeBlockerFor(editingCue)}
+            takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue) => void controlSend(cue, 'Send test')}
+            onSendTest={(cue) => void sendTest(cue)}
             writeRundown={writeRundown}
             pendingRef={oscPending}
           />
@@ -6905,17 +6944,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
 
         {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
             cannot read shows there read-only. */}
-        {editingCue && isControlCue(editingCue) && !httpControlOf(editingCue) && !midiControlOf(editingCue) && !companionControlOf(editingCue) && (
+        {deviceCue && isControlCue(deviceCue) && !httpControlOf(deviceCue) && !midiControlOf(deviceCue) && !companionControlOf(deviceCue) && (
           <OscCueEditor
-            key={editingCue.id}
+            key={deviceCue.id}
             show={show}
-            cue={editingCue}
+            cue={deviceCue}
             cueNo={editingCueNo}
             setShows={setShows}
-            takeBlocked={takeBlockerFor(editingCue)}
+            takeBlocked={deviceCueLocked ? testBlocker(deviceCue, show.oscDestinations, bridgePaired(playoutSettings)) : takeBlockerFor(deviceCue)}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
-            onSendTest={(cue, which) => void controlSend(cue, 'Send test', which)}
+            onSendTest={(cue, which) => void sendTest(cue, which)}
             setNote={setNote}
             writeRundown={writeRundown}
             pendingRef={oscPending}

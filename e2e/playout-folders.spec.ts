@@ -2,6 +2,7 @@
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
 // covers: src/components/home/OscCueEditor.tsx, src/control/oscSend.ts, src/model/controlCue.ts
+// covers: src/model/heldCue.ts
 // covers: src/components/home/HttpCueEditor.tsx, src/control/httpSend.ts, src/control/controlSend.ts
 // covers: src/components/home/MidiCueEditor.tsx, src/control/midiSend.ts
 // covers: src/components/home/CompanionCueEditor.tsx, src/components/home/useCompanionLook.ts, src/control/companionSend.ts
@@ -3042,6 +3043,64 @@ test('an OSC cue is made from + Add, sends once per Take and Send test, and noth
   await selectCue(page, 'Lights: winner');
   await page.waitForTimeout(300);
   expect(fake.osc).toHaveLength(5);
+});
+
+test('a delivered device cue is locked until a person has tested each of its messages', async ({ page }) => {
+  // docs/work-specs/agent-whole-show/spec.md AC-1 and AC-2: no Take sends it, its own Send test does.
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc'] });
+  const showId = await production(page);
+  await evaluateInPage(page, async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = structuredClone(m.loadShows().find((s) => s.id === id)!);
+    const message = { v: 1, kind: 'osc', destinationId: 'desk', address: '/cue/go', args: [], out: { address: '/cue/release', args: [] } };
+    show.oscDestinations = [{ id: 'desk', name: 'Lighting desk', host: '192.168.1.40', port: 8830 }];
+    show.folders = [{ id: 'moment', name: 'Moment', mode: 'together' }];
+    show.cues = [...show.cues!.map((c) => ({ ...c, folderId: 'moment' })), { id: 'lights', sourceId: '', source: 'control', label: 'Lights', values: {}, folderId: 'moment', control: { v: 1, kind: 'held', message } } as never];
+    m.upsertShow(show);
+    await commitDurableWrites();
+  }, showId);
+  await page.reload();
+  const row = cue(page, 'Lights');
+  await expect(row.getByTestId('cue-not-tested')).toHaveText('NOT TESTED');
+  await expect(row).toContainText('Lighting desk  /cue/go');
+
+  await holdFolder(page, 'Moment');
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
+  await selectCue(page, 'Lights');
+  const editor = page.getByTestId('osc-cue-editor');
+  await expect(page.getByTestId('cue-locked')).toBeVisible();
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+
+  // An edit is allowed and leaves it locked; one of two tests is not enough.
+  await editor.getByTestId('osc-address').fill('/cue/go/2');
+  await editor.getByTestId('osc-address').press('Tab');
+  await expect(row).toContainText('/cue/go/2');
+  expect(fake.osc, 'nothing but its Send test sends a locked cue').toHaveLength(0);
+  await editor.getByTestId('osc-send-test').click();
+  await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/cue/go/2']);
+  await expect(row.getByTestId('cue-osc-sent')).toBeVisible();
+  await expect(row.getByTestId('cue-not-tested')).toBeVisible();
+  await editor.getByTestId('osc-send-out-test').click();
+  await expect(row.getByTestId('cue-not-tested')).toHaveCount(0);
+  await expect(page.getByTestId('cue-locked')).toHaveCount(0);
+
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/cue/go/2', '/cue/release', '/cue/go/2']);
+  // Undoing the test locks the cue again, but not while its On Out is owed.
+  await expect(row.getByTestId('cue-osc-owed')).toBeVisible();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(row.getByTestId('cue-not-tested')).toHaveCount(0);
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => fake.osc.length).toBe(4);
+  await parkFocusOffControls(page);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(row.getByTestId('cue-not-tested')).toBeVisible();
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
 });
 
 test('an HTTP cue is made from + Add, sends the exact request on Take, and a device error is shown, not swallowed', async ({ page }) => {

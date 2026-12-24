@@ -1,0 +1,65 @@
+// LOCKED DEVICE CUES (docs/work-specs/agent-whole-show/spec.md L1-L6).
+//
+// A device cue that came with a delivery arrives locked: its message sits inside a `held` record that
+// no sender can read (./controlCue.ts `readLocked`), so nothing it does can reach a desk or a mixer. A
+// person opens the cue and presses Send test. Once every message the cue has was sent as it stands,
+// to the address it has now, the message takes the record's place and the cue is an ordinary one.
+//
+// Pure, so Node runs it (scripts/held-cue.test.mjs). NOT for the modules that send: they take a
+// message from `readControl` alone.
+
+import { oscOutMessage, readControl, readLocked, type ControlRecord, type HeldControlV1, type OscDestination } from './controlCue.ts';
+
+export type ControlVerb = 'take' | 'out';
+
+/** `message`, locked. */
+export const holdControl = (message: ControlRecord): HeldControlV1 => ({ v: 1, kind: 'held', message });
+
+/** The message of a control cue, locked or not, or null: what is shown and edited, never what is sent. */
+export const shownControl = (raw: unknown): ControlRecord | null => readControl(raw) ?? readLocked(raw)?.message ?? null;
+
+/** Why a locked cue is not sent. */
+export const notTested = (label: string): string => `${label} has not been tested. Open it and press Send test.`;
+
+/** A locked cue as its editor, its row and its test see it, with its message in the open; any other cue
+ *  as it is. NEVER handed to a Take. */
+export function openedCue<T extends { control?: unknown }>(cue: T): T {
+  const held = readLocked(cue.control);
+  return held ? { ...cue, control: held.message } : cue;
+}
+
+/** Where a message goes when the message itself does not say: an OSC destination's address now. */
+export function testAddress(message: ControlRecord, destinations: readonly OscDestination[] | undefined): string | undefined {
+  if (message.kind !== 'osc') return undefined;
+  const d = destinations?.find((x) => x.id === message.destinationId);
+  return d ? `${d.host.trim()}:${d.port}` : undefined;
+}
+
+/** The tests a cue with this message needs, in order. */
+export const testsNeeded = (message: ControlRecord): ControlVerb[] => (oscOutMessage(message) ? ['take', 'out'] : ['take']);
+
+/** The tests a locked cue still needs: one counts only when what was sent is what the cue holds now, and
+ *  it went where the cue sends now. */
+export function testsLeft(held: HeldControlV1, destinations: readonly OscDestination[] | undefined): ControlVerb[] {
+  const message = JSON.stringify(held.message);
+  const to = testAddress(held.message, destinations);
+  return testsNeeded(held.message).filter((which) => {
+    const test = held.sent?.[which];
+    return !test || JSON.stringify(test.message) !== message || test.to !== to;
+  });
+}
+
+/** What a locked cue's record becomes after `test` of it was sent: its message when that was the last
+ *  test it needed, else the record with the test in it. Null when the cue is no longer what was tested. */
+export function unlockedBy(held: HeldControlV1, which: ControlVerb, test: HeldTestSent, destinations: readonly OscDestination[] | undefined): ControlRecord | HeldControlV1 | null {
+  const next: HeldControlV1 = { ...held, sent: { ...held.sent, [which]: { message: test.message, ...(test.to !== undefined ? { to: test.to } : {}) } } };
+  const left = testsLeft(next, destinations);
+  if (left.includes(which)) return null;
+  return left.length ? next : held.message;
+}
+
+/** What a test sent, taken before it left. */
+export interface HeldTestSent {
+  message: ControlRecord;
+  to?: string;
+}

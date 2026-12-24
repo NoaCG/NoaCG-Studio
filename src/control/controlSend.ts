@@ -4,6 +4,8 @@
 // read-only.
 
 import type { OscDestination } from '../model/controlCue.ts';
+import { readLocked } from '../model/controlCue.ts';
+import { notTested, openedCue } from '../model/heldCue.ts';
 import type { ShowCue } from '../model/shows';
 import { companionBlocker, companionControlOf, companionRowSummary } from './companionSend.ts';
 import { httpBlocker, httpControlOf, httpRowSummary } from './httpSend.ts';
@@ -12,20 +14,27 @@ import { oscBlocker, oscRowSummary } from './oscSend.ts';
 
 /** Why a control cue of any kind cannot be taken now, or null. */
 export function controlBlocker(cue: Pick<ShowCue, 'label' | 'source' | 'control'>, destinations: readonly OscDestination[] | undefined, paired: boolean): string | null {
+  if (readLocked(cue.control)) return notTested(cue.label);
   if (companionControlOf(cue)) return companionBlocker(cue, paired);
   if (midiControlOf(cue)) return midiBlocker(cue, paired);
   return httpControlOf(cue) ? httpBlocker(cue, paired) : oscBlocker(cue, destinations, paired);
 }
 
+/** Why a locked cue's Send test cannot be sent now, or null: what would block the cue once unlocked. */
+export const testBlocker = (cue: Pick<ShowCue, 'label' | 'source' | 'control'>, destinations: readonly OscDestination[] | undefined, paired: boolean): string | null =>
+  controlBlocker(openedCue(cue), destinations, paired);
+
 /** The rundown row's dim summary for a control cue of any kind. */
-export function controlRowSummary(cue: Pick<ShowCue, 'source' | 'control'>, destinations: readonly OscDestination[] | undefined): string {
+export function controlRowSummary(row: Pick<ShowCue, 'source' | 'control'>, destinations: readonly OscDestination[] | undefined): string {
+  const cue = openedCue(row);
   if (companionControlOf(cue)) return companionRowSummary(cue);
   if (midiControlOf(cue)) return midiRowSummary(cue);
   return httpControlOf(cue) ? httpRowSummary(cue) : oscRowSummary(cue, destinations);
 }
 
 /** What a control cue is called on its rundown row. */
-export function controlKindName(cue: Pick<ShowCue, 'source' | 'control'>): string {
+export function controlKindName(row: Pick<ShowCue, 'source' | 'control'>): string {
+  const cue = openedCue(row);
   if (companionControlOf(cue)) return 'Companion cue';
   if (midiControlOf(cue)) return 'MIDI cue';
   return httpControlOf(cue) ? 'HTTP cue' : 'OSC cue';

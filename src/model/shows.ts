@@ -78,7 +78,8 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, type ControlRecord, type HeldControlV1, type OscDestination } from './controlCue.ts';
+import { holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent } from './heldCue.ts';
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
@@ -108,7 +109,7 @@ export interface ShowCue {
   /** ADDITIVE OPTIONAL, its own `v` (docs/work-specs/osc-control-cues/spec.md D2). A control cue's
    *  message, read only through ./controlCue.ts `readControl`; one this build cannot read makes the
    *  cue read-only (`controlReadOnly`). Every other write keeps it byte for byte. */
-  control?: ControlRecord | { v?: unknown; [later: string]: unknown };
+  control?: ControlRecord | HeldControlV1 | { v?: unknown; [later: string]: unknown };
   /** ADDITIVE OPTIONAL. How long after an All together folder's Take this cue goes, in ms (0 to
    *  10000), so a lighting cue can land with a graphic's animation. Read only through
    *  ./showFolders.ts `togetherDelayMs`; a graphic or OSC cue in an All together folder honours it,
@@ -1737,19 +1738,21 @@ export function addMidiCue(showId: string, after?: string, into?: string): { sho
  *  production's last such cue presses. */
 export function addCompanionCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
   const addresses = (loadShows().find((s) => s.id === showId)?.cues ?? []).flatMap((c) => {
-    const control = readControl(c.control);
+    const control = shownControl(c.control);
     return control?.kind === 'companion' ? [control.address] : [];
   });
   return addControlCue(showId, 'Companion cue', emptyCompanionControl(addresses[addresses.length - 1]), after, into);
 }
 
 /** Move Companion: every cue of the production that presses a button of the Companion at `from` presses
- *  the same button at `to`, in one write. */
+ *  the same button at `to`, in one write. A locked one stays locked. */
 export function setCompanionAddress(showId: string, from: string, to: string): { shows: Show[]; error: string | null } {
-  const moved = new Map<string, ControlRecord>();
+  const moved = new Map<string, ControlRecord | HeldControlV1>();
   for (const cue of loadShows().find((s) => s.id === showId)?.cues ?? []) {
-    const control = readControl(cue.control);
-    if (control?.kind === 'companion' && control.address === from) moved.set(cue.id, { ...control, address: to });
+    const control = shownControl(cue.control);
+    if (control?.kind !== 'companion' || control.address !== from) continue;
+    const next = { ...control, address: to };
+    moved.set(cue.id, readLocked(cue.control) ? holdControl(next) : next);
   }
   return patchShowChecked(showId, (show) => {
     for (const cue of show.cues ?? []) if (moved.has(cue.id)) cue.control = structuredClone(moved.get(cue.id)!);
@@ -1757,8 +1760,8 @@ export function setCompanionAddress(showId: string, from: string, to: string): {
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([...moved].map(([id, control]) => [id, JSON.stringify(control)])));
 }
 
-/** Replace a control cue's message (OSC, HTTP, MIDI or Companion) with `control`, as the editor holds it. Refused for
- *  a cue this build cannot read, and for anything that is not a control record it reads. */
+/** Replace a control cue's message (OSC, HTTP, MIDI or Companion) with `control`, as the editor holds it. A locked
+ *  cue stays locked, its tests forgotten. Refused for a cue this build cannot read, and for anything that is not a control record it reads. */
 export function setCueControl<C extends ControlRecord>(
   showId: string,
   cueId: string,
@@ -1769,19 +1772,42 @@ export function setCueControl<C extends ControlRecord>(
   kind?: C['kind'],
 ): { shows: Show[]; error: string | null } {
   let control: ControlRecord;
+  const stored = loadShows().find((s) => s.id === showId)?.cues?.find((c) => c.id === cueId)?.control;
+  const locked = !!readLocked(stored);
   if (typeof change === 'function') {
-    const current = readControl(loadShows().find((s) => s.id === showId)?.cues?.find((c) => c.id === cueId)?.control);
+    const current = shownControl(stored);
     if (!current) return { shows: loadShows(), error: 'This cue is no longer in the production.' };
     if (kind && current.kind !== kind) return { shows: loadShows(), error: 'This cue changed kind, so the edit was not saved.' };
     control = change(current as C);
   } else control = change;
   const read = readControl(control);
   if (!read) return { shows: loadShows(), error: 'This cue’s message could not be read.' };
-  const bytes = JSON.stringify(read);
+  const bytes = JSON.stringify(locked ? holdControl(read) : read);
   return patchShowChecked(showId, (show) => {
     const cue = show.cues?.find((c) => c.id === cueId);
     if (!cue || !isControlCue(cue)) return 'This cue is no longer in the production.';
-    if (controlReadOnly(cue)) return CONTROL_KEPT;
+    if (controlReadOnly(cue) && !readLocked(cue.control)) return CONTROL_KEPT;
+    if (!!readLocked(cue.control) !== locked) return 'This cue was just tested or changed elsewhere, so the edit was not saved.';
+    cue.control = JSON.parse(bytes) as ControlRecord;
+    return true;
+  }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, bytes]]));
+}
+
+/** A locked cue's `which` message was sent by its Send test: note it, and unlock the cue when that was
+ *  the last test it needed (./heldCue.ts). `test` is what left, so a cue changed since stays locked. The
+ *  ONE write that unlocks. */
+export function recordCueTest(showId: string, cueId: string, which: ControlVerb, test: HeldTestSent): { shows: Show[]; error: string | null } {
+  const after = (show: Show | undefined) => {
+    const held = readLocked(show?.cues?.find((c) => c.id === cueId)?.control);
+    return held && unlockedBy(held, which, test, show?.oscDestinations);
+  };
+  const next = after(loadShows().find((s) => s.id === showId));
+  const changed = 'The cue changed while it was being tested, so it stays locked. Test it again.';
+  if (!next) return { shows: loadShows(), error: changed };
+  const bytes = JSON.stringify(next);
+  return patchShowChecked(showId, (show) => {
+    const cue = show.cues?.find((c) => c.id === cueId);
+    if (!cue || JSON.stringify(after(show)) !== bytes) return changed;
     cue.control = JSON.parse(bytes) as ControlRecord;
     return true;
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, bytes]]));
