@@ -369,6 +369,8 @@ interface Reset {
   /** A shared value it replaced had a press of this page still out, so nobody can say what it was. */
   unknown?: true;
   tried?: true;
+  /** The cue has been read holding its figures: any other figure there since is a newer edit. */
+  written?: true;
   /** The reset it took the place of, which stands again if this one is refused. */
   before: Reset | null;
 }
@@ -1798,6 +1800,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         // Pressed twice: it replaced nothing, so Undo of it brings back what the first one replaced.
         reset.values = before.values;
         reset.unknown = before.unknown;
+        reset.written = before.written;
       }
     }
     const landed = presses.length > 0 ? pressBound(p, presses) : null;
@@ -1894,7 +1897,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (boundOut.size > 0 && last.values.some(({ path }) => path)) return changed();
       const holds = holding(graphic);
       if (holds === false) return say(changedNote(graphic));
-      const { values, tried } = last;
+      const { values, tried, written } = last;
       const bound = p.boundFields(graphic);
       if (values.some(({ path }) => path) && !p.boundReady()) return refused('The production data is not read yet.');
       lastReset = null;
@@ -1906,7 +1909,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const is = (value: string | undefined) => value === set || (tried === true && value === was);
         if (path) return is(shared[key]);
         // The press's own write into the cue may still be on its way: the cue then reads as it did.
-        const kept = [set, was, ...cue].includes(saved?.[key]);
+        const kept = (written ? [set] : [set, was, ...cue]).includes(saved?.[key]);
         return live ? kept && is(baseOf(graphic, key, saved?.[key])) : saved?.[key] === set;
       };
       if (!values.every(stands)) return changed();
@@ -1941,6 +1944,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       .then(() => (lastReset?.values?.some(({ path }) => path) ? Promise.allSettled([...boundOut].map(({ landed }) => landed)) : undefined))
       .then(() => afterPress(graphic, run))
       .then(outcomeOf);
+  };
+  const cuesRead: GraphicVerbs['cuesRead'] = (cues) => {
+    corrections.read(cues);
+    for (const reset of [lastReset, lastReset?.before]) {
+      const values = reset && cues.find((cue) => cue.id === reset.cueId)?.values;
+      if (values && reset.values?.every(({ key, path, set }) => path || values[key] === set)) reset.written = true;
+    }
   };
   const resetNow = (): Reset | null => (lastReset && io.now() - lastReset.at <= RESET_UNDO_MS ? lastReset : null);
 
@@ -2026,5 +2036,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, cuesRead: corrections.read, airedFirst, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, cuesRead, airedFirst, cuesEdited, looksEdited };
 }

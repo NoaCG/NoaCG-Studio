@@ -5556,6 +5556,19 @@ test('unpublished, a card taken again after it cleared itself, or after an Out, 
     assert.equal(r.sends.length, 1);
   });
 
+  test('a correction saved after New game reached the cue is never written over, even one that reads as the cue did before', async () => {
+    for (const read of [false, true]) {
+      const r = board({ saved: { a1: { home: '8', away: '2' } } });
+      await press(r, NEW_GAME);
+      if (read) r.verbs.cuesRead([graphicCue('a1', 'Score', { home: '0', away: '0' })]);
+      const undoing = r.verbs.undoReset();
+      await settle();
+      assert.equal(r.sends.length, read ? 1 : 2);
+      if (!read) r.sends[1].answer.resolve({ ...noneLeft });
+      assert.equal((await undoing).outcome, read ? 'refused' : 'accepted');
+    }
+  });
+
   test('an Undo that got no answer can be pressed again though this page already shows its scores', async () => {
     const r = board();
     await press(r, NEW_GAME);
