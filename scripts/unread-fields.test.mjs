@@ -43,10 +43,11 @@ test('typed OGraf data goes by the defaults its graphic declares', () => {
     { key: 'rows', required: false, node: node({ type: 'array', default: ['One'] }) },
     { key: 'plain', required: false, node: node({}) },
   ] }) };
-  const of = (values) => unreadFields({ bound: { name: 'a.n', side: 'a.s', rows: 'a.r' }, tree: {}, values, samples: () => typedSamples(declared) }).map((f) => f.label);
+  const of = (values, tree = {}) => unreadFields({ typed: true, bound: { name: 'a.n', side: 'a.s', rows: 'a.r' }, tree, values, samples: () => typedSamples(declared) }).map((f) => f.label);
   assert.deepEqual(of({ name: 'Jane Doe', side: 'left', rows: ['One'] }), ['Name', 'rows']);
   assert.deepEqual(of({ name: 'Aino', rows: ['One', 'Two'] }), []);
   assert.deepEqual(of({ name: null, rows: [] }), [], 'a null goes as null, never as the default');
+  assert.deepEqual(of({ rows: ['One'] }, { a: { n: null, r: [{ name: 'Visitors', score: 7 }] } }), [], 'a list of objects and a null are values, sent as they are');
   assert.deepEqual(typedSamples({ status: 'absent' }), []);
 });
 

@@ -51,10 +51,13 @@ export function unreadFields(o: {
   tree: JsonObject;
   values: Readonly<Record<string, JsonValue>>;
   samples: () => readonly SampleField[];
+  /** Typed OGraf data sends any value that is there as it is, an object included; native fields send
+   *  only what reads as text. */
+  typed?: boolean;
 }): SampleField[] {
   const empty = Object.keys(o.bound ?? {}).filter((key) => {
     const value = getPath(o.tree, o.bound![key]);
-    return value === undefined || value === null || (typeof value === 'object' && formatValue(value) === null);
+    return o.typed ? value === undefined : formatValue(value) === null;
   });
   if (empty.length === 0) return [];
   const same = (a: JsonValue, b: JsonValue) => (typeof a === 'object' || typeof b === 'object' ? JSON.stringify(a) === JSON.stringify(b) : String(a) === String(b));
