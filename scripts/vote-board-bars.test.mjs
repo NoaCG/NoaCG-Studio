@@ -225,19 +225,22 @@ const TWO_COLUMN_QUIZ = (name) => {
 };
 const LONG_ANSWER = '88 miles per hour and the year 1955, in November, on a Saturday';
 
-/** Runs in the browser: take the board with a long answer on A and B, and say how each sits: its
- *  lines, its type size, and its painted box in the artwork's units. */
-const LONG_ANSWERS = async ({ markup, words }) => {
+/** Runs in the browser: take the board with `words` on A and B only, and say how each sits: its
+ *  lines, its type size, and its painted box in the artwork's units. Then pick A and measure the
+ *  whole board again, as a font that arrives late does, and say it all once more. */
+const ANSWERS_SIT = async ({ markup, words }) => {
   const draft = window.__importDraft(window.NOACG_SVG.importSvgMarkup(markup));
   const template = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: window.NOACG_DRAFT.svgDesignOptions(draft) });
   const w = await window.__mountDesign(template);
   const answers = template.fields.filter((f) => /^Answer [AB]$/.test(f.title));
-  w.update(JSON.stringify(Object.fromEntries(answers.map((f) => [f.field, words]))));
+  const empty = template.fields.filter((f) => /^Answer [CD]$/.test(f.title));
+  w.update(JSON.stringify(Object.fromEntries([...answers.map((f) => [f.field, words]), ...empty.map((f) => [f.field, ''])])));
   w.play();
   w.__advance(4000);
   const toArt = w.document.querySelector('.imported-design-art').getScreenCTM().inverse();
   const rows = Object.keys(draft.svgBehaviour?.rows?.[0] ?? {}).includes('row');
-  const lines = answers.map((f) => {
+  const showing = () => [...w.document.querySelectorAll('.imported-design-look.imported-design-on')].map((el) => el.dataset.name).sort().join(', ');
+  const sits = () => answers.map((f) => {
     const el = w.document.getElementById(f.field);
     const r = el.getBoundingClientRect();
     return {
@@ -249,8 +252,16 @@ const LONG_ANSWERS = async ({ markup, words }) => {
       bottom: Math.round(r.bottom * toArt.d + toArt.f),
     };
   });
+  const lines = sits();
+  w.update(JSON.stringify({ [template.fields.find((f) => f.title === 'Selected answer').field]: 'A' }));
+  w.noacgDispatch('select');
+  w.__advance(2000);
+  const picked = showing();
+  w.refitSvgText();
+  w.__advance(500);
+  const again = { lines: sits(), showing: showing() };
   document.getElementById('fx')?.remove();
-  return { rows, lines };
+  return { rows, lines, picked, again };
 };
 
 /** Groups that must NOT be bound whole, each around a live text: a vote's bar (scaling it would
@@ -292,8 +303,9 @@ const runs = await withBundledPage(SPECS, async (page) => {
     figmaScore: await page.evaluate(LABELS_AND_RECIPE, { markup: FIGMA_SCOREBOARD }),
     twoAnswers: await page.evaluate(QUIZ_ROWS, { markup: LETTERED_QUIZ, filled: 'AB' }),
     fourAnswers: await page.evaluate(QUIZ_ROWS, { markup: LETTERED_QUIZ, filled: 'ABCD' }),
-    longOnRows: await page.evaluate(LONG_ANSWERS, { markup: TWO_COLUMN_QUIZ('Answer row'), words: LONG_ANSWER }),
-    longOnPanels: await page.evaluate(LONG_ANSWERS, { markup: TWO_COLUMN_QUIZ('Panel'), words: LONG_ANSWER }),
+    longOnRows: await page.evaluate(ANSWERS_SIT, { markup: TWO_COLUMN_QUIZ('Answer row'), words: LONG_ANSWER }),
+    longOnPanels: await page.evaluate(ANSWERS_SIT, { markup: TWO_COLUMN_QUIZ('Panel'), words: LONG_ANSWER }),
+    shortOnRows: await page.evaluate(ANSWERS_SIT, { markup: TWO_COLUMN_QUIZ('Answer row'), words: 'Yes' }),
     chipPicks: await page.evaluate(BOUND, { markup: CHIP_QUIZ, role: 'answer.selected' }),
     bar: await page.evaluate(BOUND, { markup: PARTS.bar, role: 'bar' }),
     plate: await page.evaluate(BOUND, { markup: PARTS.plate, role: 'plate' }),
@@ -366,6 +378,14 @@ test('a long answer wraps inside its row plate, exactly as on a board whose plat
     assert.ok(l.left >= plate && l.right <= plate + 780 && l.top >= 420 && l.bottom <= 560, `answer ${KEYS[i]} stays in its plate: ${JSON.stringify(l)}`);
   });
   assert.deepEqual(runs.longOnRows.lines, runs.longOnPanels.lines);
+});
+
+test('a short answer stays where it was drawn, and a new measurement during a pick changes nothing', () => {
+  assert.deepEqual(runs.shortOnRows.lines.map((l) => [l.lines, l.size, l.left]), [[1, 38, 250], [1, 38, 1070]]);
+  for (const run of [runs.longOnRows, runs.shortOnRows]) {
+    assert.equal(run.picked, 'Answer row A, Answer row B, Selected A', 'the rows in use and the pick show, C and D do not');
+    assert.deepEqual(run.again, { lines: run.lines, showing: run.picked });
+  }
 });
 
 test('a group read by its own name never takes a row from the layer named for it', () => {
