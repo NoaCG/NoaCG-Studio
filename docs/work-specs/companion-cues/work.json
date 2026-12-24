@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "1b17211640f1284e88ed1aaedee6cda23a6d08b066872f6e732c49bfc46dbd5f",
+  "specSha256": "e21f8a6f02bbc5086b975cfef51428f0e6b8a78f4312d4f2307c4d25bb1d8971",
   "authority": { "status": "agreed", "source": "owner's choice on 2026-12-24 to build the Companion cue (issue #4218)" },
   "review": null
 }
