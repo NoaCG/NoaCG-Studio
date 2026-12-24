@@ -1567,10 +1567,19 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
   await a.locator('#cue-c2').click();
   await a.locator('#v-take').click();
   await expect(b.locator('#cue-c2')).toHaveClass(/on-air/);
+  // Before it has read its own Take back it also presses Update on the cue it left: those values
+  // reach the log after the Take, and are not the new cue's.
+  await a.locator('#cue-c1').click();
+  await a.locator('#v-update').click();
+  await expect.poll(lastWhole).toMatchObject({ f0: 'ONE' });
   read();
   await expect(a.locator('#cue-c2')).toHaveClass(/on-air/);
-  await a.locator('#cue-c1').click();
   await expect(field(a, 'F1')).toHaveValue(String(score + 1));
+  await a.locator('#cue-c2').click();
+  await a.waitForTimeout(300);
+  await expect(field(a, 'F0')).toHaveValue('TWO');
+  await a.locator('#v-retake').click();
+  await expect.poll(lastWhole).toMatchObject({ f0: 'TWO', f1: '5' });
 
   // A goal the relay took and never answered: the log has it, so the cue keeps it past the window.
   await take(a, 'c1');

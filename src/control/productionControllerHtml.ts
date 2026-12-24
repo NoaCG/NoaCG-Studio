@@ -992,11 +992,13 @@ function noteCues(items) {
 }
 // Into the ledger, one entry per program row that gives figures, as the log shows them back one row
 // at a time: a clock's two rows in one send hold different times. Its stops are noted to settle with
-// the answer. The send's own press number is its first row's; stamp is its last.
+// the answer. The send's own press number is its first row's; stamp is its last. Each entry keeps the
+// cue it was sent for: the one its whole value set names, else the layer's.
 function noteSent(items) {
   var stamp = rule.stamp();
   var entries = [];
   var stops = [];
+  var cues = {};
   items.forEach(function (it) {
     if (it.stream === 'preview' || !it.msg) return;
     if (it.msg.t === 'stop') stops.push({ graphic: it.graphic, stamp: entries.length ? stamp + 1 : stamp });
@@ -1005,7 +1007,10 @@ function noteSent(items) {
     var f = {};
     for (var k in data) f[k] = String(data[k]);
     if (entries.length) stamp = rule.stamp();
-    entries.push({ graphic: it.graphic, entry: rule.book(it.graphic, stamp, f) });
+    if (it.msg.cue) cues[it.graphic] = it.msg.cue;
+    var entry = rule.book(it.graphic, stamp, f);
+    entry.cue = cues[it.graphic] || layerCue(it.graphic);
+    entries.push({ graphic: it.graphic, entry: entry });
   });
   return { stamp: stamp, entries: entries, stops: stops };
 }
@@ -1641,7 +1646,7 @@ function applyRow(row) {
   if (bootLog) bootLog.live.push(row);
   airMoved = true;
   // The last this row leaves of the cue on the layer: an Out clears its values, a Take replaces them.
-  if (row.stream !== 'preview' && (m.t === 'stop' || (m.t === 'update' && m.cue && m.cue !== pgmLive[row.graphic]))) followAir(row.graphic, true);
+  if (row.stream !== 'preview' && (m.t === 'stop' || (m.t === 'update' && m.cue && m.cue !== pgmLive[row.graphic]))) followAir(row.graphic);
   noteRow(row);
   followClock(row);
   if (m.t !== 'cue') {
@@ -1692,9 +1697,8 @@ function recoverAir() {
 }
 // THE CUE ON AIR FOLLOWS AIR (#4153, #4169): what air holds goes into the cue, whichever page sent
 // it, so this page's next Take or ✎ Update sends that and never an older copy. A field typed here
-// and not sent yet stays as typed. What this page has sent counts before the log shows it back
-// (rule.base). Once this page's Take of another cue is out, the cue it replaces is left alone but for
-// the last read of what air held for it (last), from the log. An imported clock's field is the time the cue
+// and not sent yet stays as typed. What this page has sent for the cue counts before the log shows it
+// back (rule.base); what it sent for another cue there never does. An imported clock's field is the time the cue
 // last sent: the wire holds the rest (withClocks). A cue off air keeps the values it has: the
 // prepared ones on a page just opened, as the log also holds earlier shows.
 var airMoved = false;   // a row was heard or a send answered since the cues last followed
@@ -1703,11 +1707,9 @@ function followEvery() {
   airMoved = false;
   for (var g in pgmLive) followAir(g);
 }
-function followAir(g, last) {
+function followAir(g) {
   var cue = cueById(pgmLive[g]);
-  var due = rule.cueDue(g);
-  var leaving = !!due && !!cue && due !== cue.id;
-  if (bootLog || !cue || (leaving && !last) || (airedFor[g] && airedFor[g] !== cue.id)) return;
+  if (bootLog || !cue || (airedFor[g] && airedFor[g] !== cue.id)) return;
   var clock = (graphicByName(g) || {}).clock;
   var plain = function (k, value) {
     if (!clock || !clock.events || k !== clock.field) return value;
@@ -1722,7 +1724,7 @@ function followAir(g, last) {
   var kept = {};
   for (var k in aired) {
     if (clock && clock.events && clock.fixedInstant && k === clock.field) continue;
-    var value = plain(k, leaving ? aired[k] : rule.base(g, k, aired[k]));
+    var value = plain(k, rule.base(g, k, aired[k], cue.id));
     // What was typed is on air, and nothing of this page's is still out to replace it.
     if (typed[k] && String(draft[k]) === value && value === plain(k, aired[k])) delete typed[k];
     if (typed[k] || value === values[k]) continue;

@@ -44,7 +44,7 @@ export type LivePressIo = {
 };
 
 /** One send's figures on one graphic in the ledger. */
-export type LedgerEntry = { stamp: number; figures: Record<string, string>; landed: boolean; past: Set<string> };
+export type LedgerEntry = { stamp: number; figures: Record<string, string>; landed: boolean; past: Set<string>; /** The cue it was sent for, where the page says. */ cue?: string | null };
 
 /** A command heard back from the log, as the ledger reads it. */
 export type HeardItem = { graphic: string; msg: { t: string; oid?: unknown; data?: unknown; payload?: unknown } };
@@ -71,8 +71,9 @@ export type LivePress = {
   own: (graphics: readonly string[], apply: () => void) => void;
   /** Settle what air's record did since last read. */
   account: (graphic: string) => void;
-  /** What a moved field counts from (`fallback` when neither the ledger nor air holds it). */
-  base: (graphic: string, key: string, fallback: string | undefined) => string | undefined;
+  /** What a moved field counts from (`fallback` when neither the ledger nor air holds it). With
+   *  `cue`, only this page's sends for that cue count before air's record. */
+  base: (graphic: string, key: string, fallback: string | undefined, cue?: string) => string | undefined;
   /** The figures no send pressed after `stamp` replaced: what a late answer may still write. */
   unreplaced: (graphic: string, figures: Record<string, string>, stamp: number) => Record<string, string>;
   /** Capture the cue a live press acts on; `still()` asks again after a wait and calls `refused`
@@ -222,9 +223,9 @@ export function createLivePress(io: LivePressIo): LivePress {
     const was = seen.get(graphic) || airNow(graphic);
     seen.set(graphic, { aired: was.aired, cue });
   };
-  const base = (graphic: string, key: string, fallback: string | undefined) => {
+  const base = (graphic: string, key: string, fallback: string | undefined, cue?: string) => {
     account(graphic);
-    const carrying = entries(graphic).filter((e) => has(e.figures, key));
+    const carrying = entries(graphic).filter((e) => has(e.figures, key) && (cue === undefined || e.cue === cue));
     const last = carrying[carrying.length - 1];
     if (last && !(last.landed && last.past.has(key))) return last.figures[key];
     const aired = io.air(graphic).aired;
