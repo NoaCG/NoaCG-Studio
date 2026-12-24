@@ -27,6 +27,9 @@
 // is settled at the end, whichever side each list came from, and a settle is reported as `gathered`:
 // nothing of either side was replaced by it, so it is never one of the `lost` fields.
 //
+// DATA CONNECTIONS MERGE PER GRAPHIC AND FIELD (`mergeBindings`, #4219): two people who connect two
+// graphics at once keep both, and a source stays for as long as a merged connection follows it.
+//
 // STOPPED SHEET READERS MERGE BY NAME (`ownReaderStops`, data-sources C6). Each name holds a graphic
 // whose output may still run its own reader, so a stop either side added is kept, and one goes only
 // when a side cleared it and the other still had it as in `base`. A binding the merge leaves on a
@@ -38,7 +41,7 @@
 
 import type { Show, ShowCue } from './shows';
 import { CUE_SETTINGS, cueFieldsKey, cueTakenWhole, cueTextKey, sameValue } from './rundownHistory.ts';
-import { selectedFields, selectionReadOnly } from './productionData.ts';
+import { collectionFields, selectedFields, selectionReadOnly, sourceIdOf, sourceInUse, type ProductionBindings } from './productionData.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { settleOgrafCues } from './ografItem.ts';
 import { settleFolders } from './showFolders.ts';
@@ -56,7 +59,6 @@ const FIELD_LABEL: Record<string, string> = {
   playoutItems: 'the playout items',
   oscDestinations: 'the OSC destinations',
   data: 'the production data',
-  bindings: 'the field bindings',
   sources: 'the data sources',
   profile: 'the control panel layout',
   look: 'the look',
@@ -144,12 +146,12 @@ interface LostCue {
   parts: string[];
 }
 
-/** More cues than this in one merge are counted, not listed. */
-const NAMED_CUES = 3;
+/** More cues or graphics than this in one merge are counted, not listed. */
+const NAMED = 3;
 
 /** The lost cues as the notice names them: `“Title” in the cue “Anna”` (#4125). */
 function lostCues(lost: readonly LostCue[], graphics: Show['graphics']): string[] {
-  if (lost.length > NAMED_CUES) return [`${lost.length} cues in the rundown`];
+  if (lost.length > NAMED) return [`${lost.length} cues in the rundown`];
   return lost.map(({ cue, parts }) => {
     const fields = graphics?.find((g) => g.id === cue.sourceId)?.template?.fields ?? [];
     const names = parts.map((part) => {
@@ -458,7 +460,7 @@ export function mergeTeamShow(
   const mergeOneCue = (was: Item, our: Item, their: Item) => mergeCue(was, our, their, oneText.has(their.id), airedFirst.get(theirs.id));
   const keys = new Set([...Object.keys(b), ...Object.keys(o), ...Object.keys(t)]);
   for (const key of keys) {
-    if (IGNORED.has(key)) continue;
+    if (IGNORED.has(key) || key === 'bindings') continue; // The connections need the merged sources.
     if (same(o[key], b[key])) continue; // Our side did not touch it: theirs, already in `doc`.
     if (key === 'resultCues' || key === 'voteCues' || key === 'hostPicks') {
       // Question by question (interaction phase 3, S12): staging Q1 here and Q2 there keeps both.
@@ -534,10 +536,11 @@ export function mergeTeamShow(
   if (merged.cues) merged.cues = merged.cues.map(cue => ({ ...cue }));
   scrubAudienceCues(merged);
   settleOgrafCues(merged, [...(ours.playoutItems ?? []), ...(theirs.playoutItems ?? [])]);
-  const dropped = dropBindingsOnPreparedFields(doc as unknown as Show);
-  if ((dropBindingsOnStoppedReaders(doc as unknown as Show) || dropped) && !lost.includes(FIELD_LABEL.bindings)) {
-    lost.push(FIELD_LABEL.bindings);
-  }
+  const unconnected = new Set([
+    ...mergeBindings(merged, base, ours, theirs), ...dropBindingsOnOwnedFields(merged), ...dropBindingsOnStoppedReaders(merged),
+  ]);
+  if (settleSources(merged, base, ours, theirs) && !lost.includes(FIELD_LABEL.sources)) lost.push(FIELD_LABEL.sources);
+  lost.push(...lostConnections([...unconnected]));
   doc.updatedAt = at;
   const appliedDrafts = [...applied.values()].flatMap(draft => {
     const after = cueTextKey(merged, draft.cueId);
@@ -651,36 +654,107 @@ function mergeStops(base: unknown, ours: unknown, theirs: unknown): string[] {
   return [...new Set([...t, ...o])].filter((name) => (o.has(name) && t.has(name)) || !b.has(name));
 }
 
-/** A binding on a graphic whose stopped reader may still run on the published output: dropped,
- *  whichever side made it (`ownReaderStops`, read only while published). True when one went. */
-function dropBindingsOnStoppedReaders(doc: Show): boolean {
-  const stops = doc.hostedSlug ? (doc.ownReaderStops ?? []) : [];
-  if (!doc.bindings || !stops.some((name) => doc.bindings![name])) return false;
-  const bindings = Object.fromEntries(Object.entries(doc.bindings).filter(([graphic]) => !stops.includes(graphic)));
+/** The graphics whose connections went to the other side, as the notice names them. */
+function lostConnections(graphics: readonly string[]): string[] {
+  if (graphics.length > NAMED) return [`the data connections of ${graphics.length} graphics`];
+  return graphics.map((name) => `the data connection of “${name}”`);
+}
+
+function setBindings(doc: Show, bindings: ProductionBindings): void {
   if (Object.keys(bindings).length > 0) doc.bindings = bindings;
   else delete doc.bindings;
-  return true;
 }
 
 /**
- * A PREPARED CUE OWNS ITS VALUES (docs/work-specs/audience-flow/spec.md AC-6). Each side checked
- * the rule on its own copy (`preparedMessageField` in model/shows.ts), but one side's prepared cue
- * and the other's binding on the field it filled merge as two unrelated fields. The binding is the
- * one live route into the approved text, so it goes, whichever side made it. True when one went.
+ * THE CONNECTIONS, FIELD BY FIELD (#4219): each field one side connected, moved or disconnected takes
+ * that side's path. Both sides changing one field differently is a collision, and then theirs stands
+ * for the whole graphic: it was connected as one set, and a graphic filled from two systems nobody
+ * paired would show a wrong mix on air. A connection of ours to a source whose settings went to
+ * theirs goes with those settings, which may not hold what it reads. Returns the graphics we lost.
  */
-function dropBindingsOnPreparedFields(doc: Show): boolean {
-  if (!doc.bindings) return false;
-  let dropped = false;
-  const bindings: NonNullable<Show['bindings']> = {};
-  for (const [graphic, fields] of Object.entries(doc.bindings)) {
+function mergeBindings(doc: Show, base: Show, ours: Show, theirs: Show): string[] {
+  const [b, o, t] = [base, ours, theirs].map((side) => side.bindings ?? {});
+  const configIn = (side: Show, id: string | null) => side.sources?.find((source) => source.id === id)?.config;
+  const settingsLost = (path: string | undefined) => {
+    const id = sourceIdOf(path);
+    const [mine, kept] = [configIn(ours, id), configIn(doc, id)];
+    return kept !== undefined && !same(mine, kept) && !same(mine, configIn(base, id));
+  };
+  let out = t;
+  const lost: string[] = [];
+  for (const graphic of new Set([...Object.keys(b), ...Object.keys(o)])) {
+    const [was, mine, stored] = [b[graphic] ?? {}, o[graphic] ?? {}, t[graphic] ?? {}];
+    const changed = [...new Set([...Object.keys(was), ...Object.keys(mine)])]
+      .filter((field) => mine[field] !== was[field] && mine[field] !== stored[field]);
+    if (!changed.length) continue;
+    if (changed.some((field) => stored[field] !== was[field] || settingsLost(mine[field]))) {
+      lost.push(graphic);
+      continue;
+    }
+    const fields = { ...stored };
+    for (const field of changed) {
+      if (mine[field] === undefined) delete fields[field];
+      else fields[field] = mine[field];
+    }
+    out = { ...out, [graphic]: fields };
+    if (!Object.keys(fields).length) delete out[graphic];
+  }
+  if (out !== t) setBindings(doc, out);
+  return lost;
+}
+
+/**
+ * A source goes with its last connection (shows.ts `pruneSources`), and each side judged that on its
+ * own copy. One side dropping a source the other just connected another graphic to gets it back; one
+ * whose last connections went on two sides goes. True when a removal we asked for did not stand.
+ */
+function settleSources(doc: Show, base: Show, ours: Show, theirs: Show): boolean {
+  const all = doc.sources ?? [];
+  const sources = all.filter((source) => sourceInUse(doc, source)
+    || ![ours, theirs].every((side) => side.sources?.some((s) => s.id === source.id && sourceInUse(side, s))));
+  const has = (list: Show['sources'], id: string) => !!list?.some((source) => source.id === id);
+  let kept = false;
+  for (const id of new Set(Object.values(doc.bindings ?? {}).flatMap((fields) => Object.values(fields)).map(sourceIdOf))) {
+    if (id === null || has(sources, id)) continue;
+    const source = [...(theirs.sources ?? []), ...(ours.sources ?? [])].find((s) => s.id === id);
+    if (!source) continue;
+    sources.push(source);
+    if (source.kind === 'external' && source.registered && has(base.sources, id) && !has(ours.sources, id)) kept = true;
+  }
+  if (sources.length !== all.length || sources.some((source, i) => source !== all[i])) {
+    if (sources.length > 0) doc.sources = sources;
+    else delete doc.sources;
+  }
+  return kept;
+}
+
+/** A binding on a graphic whose stopped reader may still run on the published output: dropped,
+ *  whichever side made it (`ownReaderStops`, read only while published). Returns those graphics. */
+function dropBindingsOnStoppedReaders(doc: Show): string[] {
+  const stops = doc.hostedSlug ? (doc.ownReaderStops ?? []) : [];
+  const dropped = stops.filter((name) => doc.bindings?.[name]);
+  if (dropped.length) setBindings(doc, Object.fromEntries(Object.entries(doc.bindings!).filter(([graphic]) => !stops.includes(graphic))));
+  return dropped;
+}
+
+/**
+ * A PREPARED CUE OWNS ITS VALUES (docs/work-specs/audience-flow/spec.md AC-6), and so does a cue that
+ * shows a live candidate. Each side checked the rule on its own copy (`applyBindings` in
+ * model/shows.ts), but one side's cue or recipe and the other's binding on the field it fills merge
+ * as two unrelated fields. The binding is the one live route into that text, so it goes, whichever
+ * side made it. Returns the graphics that lost one.
+ */
+function dropBindingsOnOwnedFields(doc: Show): string[] {
+  const dropped: string[] = [];
+  const bindings: ProductionBindings = {};
+  for (const [graphic, fields] of Object.entries(doc.bindings ?? {})) {
     const ids = new Set(doc.graphics.filter((g) => g.name === graphic).map((g) => g.id));
-    const prepared = new Set((doc.cues ?? []).filter((c) => ids.has(c.sourceId)).flatMap((c) => c.stagedFrom?.fields ?? []));
-    const kept = Object.fromEntries(Object.entries(fields).filter(([field]) => !prepared.has(field)));
-    if (Object.keys(kept).length !== Object.keys(fields).length) dropped = true;
+    const owned = collectionFields(doc.collections, graphic);
+    for (const cue of doc.cues ?? []) if (ids.has(cue.sourceId)) cue.stagedFrom?.fields.forEach((field) => owned.add(field));
+    const kept = Object.fromEntries(Object.entries(fields).filter(([field]) => !owned.has(field)));
+    if (Object.keys(kept).length !== Object.keys(fields).length) dropped.push(graphic);
     if (Object.keys(kept).length > 0) bindings[graphic] = kept;
   }
-  if (!dropped) return false;
-  if (Object.keys(bindings).length > 0) doc.bindings = bindings;
-  else delete doc.bindings;
-  return true;
+  if (dropped.length) setBindings(doc, bindings);
+  return dropped;
 }
