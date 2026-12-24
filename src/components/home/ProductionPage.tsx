@@ -4639,7 +4639,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       if (!ok) return;
       // Typed since the press: saved before the test is written, so the cue it changed stays locked.
       oscPending.current?.(cue.id)?.flush();
-      await writeRundown(() => recordCueTest(now.stored.id, cue.id, which, test), 'Test cue', 'The cue is still locked');
+      await writeRundown(() => recordCueTest(now.stored.id, cue.id, which, test), 'Test cue', 'The test was not saved');
     } finally {
       testing.current.delete(cue.id);
     }
@@ -7136,7 +7136,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         <PanelBoundary name="dialog" note={DIALOG_FAULT}>
           <LockedCuesDialog
             show={show}
-            allow={(seen) => writeRundown(() => allowLockedCues(show.id, seen), seen.length === 1 ? 'Allow cue' : 'Allow cues', 'The cues are still locked')}
+            allow={(seen) => writeRundown(() => allowLockedCues(show.id, seen), seen.length === 1 ? 'Allow cue' : 'Allow cues', 'Allowing the cues was not saved')}
             onClose={() => setLockedOpen(false)}
           />
         </PanelBoundary>

@@ -50,7 +50,11 @@ export function midiRowSummary(cue: Pick<ShowCue, 'source' | 'control'>): string
 export function midiDetails(m: MidiControlV1): string {
   if (m.type === 'show') {
     const { command, cue, list, device, format } = m.show!;
-    return ['Show Control', MIDI_COMMAND_NAMES[command], cue ? `cue ${cue}` : 'the next cue', list && `list ${list}`, `device ${device}`, format].filter(Boolean).join(', ');
+    return [
+      'Show Control', MIDI_COMMAND_NAMES[command],
+      cue.trim() ? `cue ${cue.trim()}` : command === 'go' ? 'next cue' : 'no cue named', list.trim() && `list ${list.trim()}`,
+      device.trim() === '127' ? 'every device' : `device ${device.trim()}`, format === 'all' ? 'all types' : format,
+    ].filter(Boolean).join(', ');
   }
   return [MIDI_TYPE_NAMES[m.type], m.data1, midiDataNames(m.type)[1] && m.data2, `channel ${m.channel}`].filter(Boolean).join(', ');
 }

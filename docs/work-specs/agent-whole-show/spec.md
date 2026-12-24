@@ -39,7 +39,7 @@ Everything below is a derived choice.
   `httpRequest`, `midiTake`, `companionTake`) finds nothing to send. The lock is the absence of a readable
   message, not a flag a sender must remember to check. A page opened before this shipped reads it as a cue
   from a newer version: it refuses the Take, and refuses to change, copy or remove the cue.
-- **L2, only a person's test unlocks it.** The cue's editor shows the message and Send test. It saves what
+- **L2, a person's test unlocks it.** The cue's editor shows the message and Send test. It saves what
   is typed, then sends exactly the stored message once through the paired Bridge. It has a blocker of its
   own: everything that would block the unlocked cue, but not the lock. When the Bridge answers that the
   message was sent, `sent` records it for `take` or `out`: the message and the address it went to. When
@@ -69,7 +69,8 @@ Everything below is a derived choice.
   list of them: each message whole, Take and On Out, with its device and address, and each with a tick that
   can be taken off. One press allows the ticked ones, in one undoable write that sends nothing. The list is
   what it was when it opened. The write compares each message and address with what was shown, and when one
-  differs it allows none and the list is drawn again. A cue that could not be sent at all, such as one whose
+  differs it allows none, and the list is drawn again with the changed cues unticked. An HTTP address is shown
+  as the browser reads it, and a character that cannot be seen is written out as its code. A cue that could not be sent at all, such as one whose
   device has no address, cannot be ticked. Anything a later delivery adds or changes is locked again.
 
 What the lock does not claim. "Sent" means the Bridge handed the message over (osc-control-cues D9); the
