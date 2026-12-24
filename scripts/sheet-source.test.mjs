@@ -357,7 +357,7 @@ test('a read that never answers is cut at 10 s and counts as missed', async () =
 });
 
 test('an exception inside a read is a missed read: the values hold, the line says so, three are stale, and the next good read writes (#4068)', async () => {
-  for (const where of ['read', 'project', 'connected']) {
+  for (const where of ['read', 'project', 'connected', 'write']) {
     const b = browser();
     const source = { value: 'one' };
     /** A page of this browser whose reads throw at `where` while `broken`. */
@@ -387,6 +387,7 @@ test('an exception inside a read is a missed read: the values hold, the line say
         },
         paused: () => false,
         write: async (patch) => {
+          at('write');
           p.writes.push(patch);
           return true;
         },
@@ -429,7 +430,7 @@ test('an exception inside a read is a missed read: the values hold, the line say
   }
 });
 
-test('an exception around a read, or in what is told about it, never ends the reading (#4068)', async () => {
+test('an exception after the write (the message inbox) neither ends the reading nor keeps it from another page (#4068)', async () => {
   const b = browser();
   let broken = true;
   const a = tab(b, 'A', {
@@ -445,7 +446,16 @@ test('an exception around a read, or in what is told about it, never ends the re
   await b.clock.advance(SHEET_READ_MS);
   assert.deepEqual(a.writes.at(-1), { sheet: { s1: { lines: 'three' } } });
   assert.equal(a.status().state, 'ok');
+
+  broken = true;
+  await b.clock.advance(SHEET_READ_MS);
+  const fed = [];
+  const other = tab(b, 'B', { inbox: (rows) => fed.push(rows) });
+  await b.clock.advance(0);
+  assert.equal(other.reader.holds(), true);
+  assert.equal(fed.length, 1);
   a.reader.stop();
+  other.reader.stop();
 });
 
 test('a missing keyed row holds its value and is reported; an explicit empty Value clears', async () => {

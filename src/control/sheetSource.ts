@@ -956,7 +956,7 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
       turned = { next: { ...held, status: missedStatus(held.status, FAULT, io.now(), 'this') }, writes: {} };
     }
     const { next, writes } = turned;
-    const kept = await door.settle(answer.claim, writes, next).catch(() => false);
+    const kept = await door.settle(answer.claim, writes, next);
     if (stopped) return;
     if (!kept) {
       // Handed over, disconnected or let go meanwhile: claim again at the next read, and show the
@@ -969,8 +969,13 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
     // new owner's newer read took out.
     if (result.ok && 'rows' in result && o.inbox) o.inbox(result.rows.map((r) => Object.freeze([...r])));
     report(next.status);
+    if (result === FAULT) {
+      // Not at once, however late the read was: the lease let go must reach the published row first.
+      schedule(renew);
+      handOver();
+      return;
+    }
     schedule(Math.max(0, started + renew - io.now()));
-    if (result === FAULT) handOver();
   };
 
   schedule(0);
