@@ -852,6 +852,8 @@ test('a note taken off air in another log does not hide what is on air in this o
   await ctl.locator('.cue', { hasText: 'Kick-off' }).click();
   await ctl.locator('#v-take').click();
   await expect(board).toHaveCSS('opacity', '1', { timeout: 10_000 });
+  // The board can be drawn before the controller reads its own Take back; a press before that Takes again.
+  await expect(ctl.locator('#v-take')).toContainText('TAKE OFF', { timeout: 10_000 });
   await ctl.locator('#v-take').click();
   await expect(board).toHaveCSS('opacity', '0', { timeout: 10_000 });
   const note = () => air.evaluate(() => JSON.parse(localStorage.getItem('noacg.relay.baseline.House Match Board.program') ?? '{}') as { cursor: number; from: number });
