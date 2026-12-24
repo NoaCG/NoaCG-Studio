@@ -18,7 +18,7 @@ import {
   moveLiveCue,
   programItems,
   rememberAired,
-  bootPoses,
+  reportedPoses,
   restoreItems,
   seedFromResolve,
   seedOffAirClocks,
@@ -728,9 +728,8 @@ test('after this page applied a command, a stage is rebuilt from what was aired 
 });
 
 test('at boot, a graphic no output has reported plays in, never snapping to the idle monitor (#4124)', () => {
-  const idle = { groups: { main: 'off' } };
   const on = { groups: { main: 'on' } };
-  const states = { lt: idle, score: on, bug: idle };
+  // `lt` is on air by the log alone; `bug` was reported before it had a pose.
   const air = {
     ...NO_AIR,
     liveCue: { lt: 'c1', score: 'c2', bug: 'c3' },
@@ -738,12 +737,20 @@ test('at boot, a graphic no output has reported plays in, never snapping to the 
     reports: { score: { data: { f1: '2' }, state: on }, bug: { data: { f0: 'LIVE' } } },
     bootReplay: [],
   };
-  const { items } = restoreItems(air, bootPoses(air, states), NO_CLOCKS);
+  const { items } = restoreItems(air, reportedPoses(air.reports), NO_CLOCKS);
   const kinds = (graphic) => items.filter((i) => i.graphic === graphic).map((i) => i.msg.t);
   assert.deepEqual(kinds('lt'), ['update', 'play', 'update']);
   assert.deepEqual(kinds('score'), ['update', 'snap', 'update'], 'a reported graphic snaps to where it stands');
   assert.deepEqual(kinds('bug'), ['update', 'play', 'update'], 'a report with no pose is no pose');
-  assert.deepEqual(bootPoses({ ...air, reports: null }, states), {});
+});
+
+test('a graphic updated while the boot read was out still snaps to the pose the read answered with', () => {
+  const at = airAtRequest(NO_AIR);
+  const updated = claimAndApply(NO_AIR, [update('lt', { f0: 'NEW' })], createAppliedOnce(), NO_CLOCKS, T).air;
+  const answer = { liveCue: { lt: 'c1' }, live: { lt: { data: { f0: 'OLD' }, state: { groups: { main: 'step2' } } } } };
+  const seeded = seedFromResolve(withReports(updated, answer.live), answer, [], at, [], NO_CLOCKS);
+  const { items } = restoreItems(seeded, reportedPoses(answer.live), NO_CLOCKS, seeded.bootLive);
+  assert.deepEqual(items.find((i) => i.msg.t === 'snap')?.msg.snap, { main: 'step2' });
 });
 
 test('a boot replay that carries the entrance needs no play of its own; off-air layers are not rebuilt', () => {

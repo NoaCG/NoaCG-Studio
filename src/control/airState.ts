@@ -533,12 +533,14 @@ export function seedOffAirClocks(
 }
 
 /**
- * THE POSES THE BOOT'S REBUILD MAY SNAP TO (#4124): only a graphic a renderer has reported on air
- * has one. Without a report, the pose at hand is this page's own monitor, idle since before the
- * Take, and snapping to its "off" left PROGRAM black: that graphic plays in instead.
+ * THE POSES THE BOOT'S REBUILD MAY SNAP TO (#4124): what renderers reported, as the resolve read it.
+ * Never this page's own monitor, idle since before the Take: snapping to its "off" left PROGRAM
+ * black while the graphic was on air. A graphic with no reported pose plays in.
  */
-export function bootPoses<T>(air: AirPart, machineStates: Readonly<Record<string, T>>): Record<string, T> {
-  return Object.fromEntries(Object.entries(machineStates).filter(([graphic]) => !!air.reports?.[graphic]?.state?.groups));
+export function reportedPoses(live: LiveReportMap): Record<string, NonNullable<NonNullable<LiveReportMap[string]>['state']>> {
+  const poses: ReturnType<typeof reportedPoses> = {};
+  for (const [graphic, report] of Object.entries(live)) if (report?.state?.groups) poses[graphic] = report.state;
+  return poses;
 }
 
 /**
