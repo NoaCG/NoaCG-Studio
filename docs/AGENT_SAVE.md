@@ -681,7 +681,7 @@ with its `label` and `note`, and `devices` beside the cues names what the OSC ro
   "cues": [
     { "label": "Lights up", "osc": { "device": "Lighting desk", "address": "/cue/go", "args": ["main", 5, { "f": 0.5 }], "out": { "address": "/cue/off" } } },
     { "label": "Sting", "midi": { "type": "note-on", "channel": 1, "data1": 60, "data2": 127 } },
-    { "label": "Desk go", "midi": { "type": "show", "show": { "command": "go", "cue": 12.5, "list": 1 } } },
+    { "label": "Desk go", "midi": { "type": "show", "show": { "command": "go", "cue": "12.5", "list": "1" } } },
     { "label": "Door", "http": { "method": "POST", "url": "http://10.0.0.5/open", "body": "" } },
     { "label": "Wide shot", "companion": { "address": "192.168.1.20:8000", "page": 1, "row": 0, "column": 2, "name": "Wide", "pageName": "Cameras" } },
     { "label": "Sponsor film", "clip": { "name": "Sponsor film, 20 s", "kind": "clip" } },
@@ -697,6 +697,7 @@ with its `label` and `note`, and `devices` beside the cues names what the OSC ro
   real one from their playout server. No file travels.
 - **An OSC argument** is a text, a whole number, or `{ "f": 0.5 }` for a decimal. A device without `host` is made
   without an address, and its cues wait until a person fills it in. The port is 8000 unless given.
+- **A MIDI message** names its `channel`; a `show` cue number with a point is a text, since 12.10 is not 12.1.
 - **A Companion button** is named by its place, its text and its page's name, as `noacg companion` lists them.
   Leave the text out only with `"anyName": true`, for a button whose text changes by itself.
 - **Checked as the studio checks them**, each fault naming its row, before anything is written
