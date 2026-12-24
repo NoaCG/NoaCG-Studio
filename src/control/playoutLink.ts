@@ -625,8 +625,12 @@ async function callBridge(
   timeoutMs: number | undefined,
   token?: string,
   replyMode?: 'vmix' | 'obs',
+  leave?: AbortSignal,
 ): Promise<Call> {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  leave?.addEventListener('abort', cancel, { once: true });
+  if (leave?.aborted) cancel();
   const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
   try {
     // A POST carries a JSON content type (and usually an Authorization header), and either
@@ -675,6 +679,7 @@ async function callBridge(
     return { networkError: e instanceof Error ? e.message : String(e) };
   } finally {
     clearTimeout(timer);
+    leave?.removeEventListener('abort', cancel);
   }
 }
 
@@ -997,6 +1002,42 @@ async function askBridge(
   if (!features.includes(feature)) return { missing: true };
   const asked = await ownRoute(settings, path, body);
   return 'body' in asked ? { body: asked.body, features } : asked;
+}
+
+/** A data-file route's answer, or why the Bridge gave none, in a source line's own two parts. */
+export type DataFileAnswer = { body: Pick<BridgeReply, 'file' | 'bytes' | 'cancelled' | 'problem'> } | { refused: { error: string; fix: string } };
+
+/** Longer than the Bridge's own four seconds for a disk that does not answer. */
+const DATA_FILE_TIMEOUT_MS = 6000;
+
+/** Whether this browser's Bridge can open a file window and read what is chosen there. Asked only
+ *  of a paired one, so nobody else meets the browser's local network prompt. */
+export async function bridgeReadsFiles(): Promise<boolean> {
+  const settings = loadPlayoutSettings();
+  return bridgePaired(settings) && (await probeBridge(settings.agentUrl)).features.includes('data-file');
+}
+
+/** One of the Bridge's data-file routes (docs/BRIDGE.md, "A production's data file"). The file
+ *  window stays open for as long as the person takes; `leave` closes it. */
+export async function askDataFile(
+  route: 'choose' | 'read' | 'forget', ref: { production: string; source: string }, extra: Record<string, unknown> = {}, leave?: AbortSignal,
+): Promise<DataFileAnswer> {
+  const settings = loadPlayoutSettings();
+  if (!bridgePaired(settings)) return { refused: { error: 'NoaCG Bridge is not connected in this browser', fix: 'Connect it in Playout settings to go on reading the file.' } };
+  const call = await callBridge(settings.agentUrl, `/data-file/${route}`, { ...ref, ...extra }, route === 'choose' ? undefined : DATA_FILE_TIMEOUT_MS, settings.agentToken, undefined, leave);
+  if (!('http' in call)) {
+    // A Bridge that refuses this site looks to the page like none at all: its presence tells them apart.
+    const { unreachable } = await probeBridge(settings.agentUrl);
+    if (unreachable?.state === 'permission') return { refused: { error: 'the browser does not let NoaCG reach NoaCG Bridge', fix: unreachable.detail } };
+    if (unreachable) return { refused: { error: 'NoaCG Bridge is not running', fix: 'Start NoaCG Bridge to go on reading it.' } };
+    if ('timedOut' in call) return { refused: { error: 'NoaCG Bridge did not answer in time', fix: 'Reading carries on by itself.' } };
+    return { refused: { error: 'NoaCG Bridge does not allow this site', fix: `Restart NoaCG Bridge with --origin ${window.location.origin}.` } };
+  }
+  const { http, body } = call;
+  if (body.ok) return { body };
+  if (http === 401) return { refused: { error: 'NoaCG Bridge does not know this browser', fix: 'Pair it again from the link in the Bridge’s window.' } };
+  if (http === 400 || http === 404) return { refused: { error: 'this NoaCG Bridge cannot read files', fix: 'Download the current NoaCG Bridge.' } };
+  return { refused: { error: 'NoaCG Bridge refused to read the file', fix: body.error?.detail ?? 'Start NoaCG Bridge again.' } };
 }
 
 /** What a paired Bridge remembers (null when this browser is not paired): its servers (null from a

@@ -676,7 +676,19 @@ var svgGrowTravel = [];
 // How much each shape shared by plates that fit their text has been stretched this pass (svgStretchShared).
 var svgGrowStretch = [];
 
+// THE PLATFORM'S OWN BADGE for a moment the design did not draw (behaviourRuntime.ts noacgDefaultEl,
+// "Locked in") is pinned to the artwork's corner: no growth moves it and it bounds none. Read as a
+// layer of the design, it stood past a plate's edge at the frame's margin and left the plate no room,
+// so a grown answer shrank back while the badge showed (#4254). So it is off while the layout is
+// read and grown. A default drawn on a ROW is named with its row's key ("answer.correct/A") and
+// stays: it travels with that row.
 function growSvgLayout() {
+  var badges = [].slice.call(document.querySelectorAll('.__PREFIX__-art .__PREFIX__-on[data-noacg-default]:not([data-noacg-default*="/"])'));
+  badges.forEach(function (badge) { badge.classList.remove('__PREFIX__-on'); });
+  svgGrowDesign();
+  badges.forEach(function (badge) { badge.classList.add('__PREFIX__-on'); });
+}
+function svgGrowDesign() {
   svgLayoutRest();
   // WHO TRAVELS, AND WHICH LINES ARE INSIDE - read for EVERY rule while the artwork is still at
   // rest, before any of them has moved. A panel that both widens and wraps carries TWO rows on
