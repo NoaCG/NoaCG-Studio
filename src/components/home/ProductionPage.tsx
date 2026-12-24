@@ -49,6 +49,7 @@ import { folderMode } from '../../model/showFolders';
 import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
 import { canAuthorAccount, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
 import { keptWrite } from '../../model/keptWrite';
+import { answerFromAir } from '../../model/teamShowMerge';
 import { TeamProductionEdits } from './useDeferredEdits';
 import { uuid } from '../../model/id';
 import { accountCasparDefault, cueColor, destinationUrl, graphicsRouteColor, readOutputSetup, routeColor, wantsAccountOutputDefault, withCasparSwitch, withPlayoutSystem } from '../../model/outputSetup';
@@ -3705,6 +3706,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const verbs = useMemo(() => createGraphicVerbs(session, GRAPHIC_VERB_IO, () => verbSender.current!, () => verbPage.current!), [session]);
   heardMarkers.current = (items, applied) => verbs.heard(items, applied);
   useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
+  // Two people's saves of one field: the figure pressed last stands (#4187).
+  useEffect(() => answerFromAir(id, verbs.airedFirst), [id, verbs]);
   rundownEdited.current = verbs.cuesEdited;
 
   /** A RUNNING VOTE'S COUNTS FOLLOW IT (control/resultFollow.ts, #3423), read here rather than on

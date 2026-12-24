@@ -75,6 +75,7 @@ import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 import { behindMark, readVoteMark, type VoteMark } from './voteMark.ts';
 import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
 import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
+import type { AiredFirst } from '../model/teamShowMerge';
 import type { PressDone } from './panelActions';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { crossSceneLayerMates, crossSceneRefusal } from './sceneLayers.ts';
@@ -386,6 +387,9 @@ export interface GraphicVerbs {
   lookStands: (graphic: string) => () => boolean;
   /** This page's cues moved: a correction whose save arrived is no longer held (./airCorrections.ts). */
   cuesRead: (cues: readonly ShowCue[]) => void;
+  /** Which of two values both sides of a save gave a cue's field is the newer by the presses on air
+   *  (model/teamShowMerge.ts `AiredFirst`). */
+  airedFirst: AiredFirst;
   /** This page changed its record other than by typing in the draft (place and size, a typed form,
    *  Undo): what changed is its own, and never held as another page has it on air. */
   cuesEdited: (before: EditedRundown, after: EditedRundown) => void;
@@ -756,7 +760,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
 
   // ── The one sender. ONE place a verb's commands go somewhere: the wire when published, the local
   // PROGRAM monitor always, so the two can never drift into two behaviours. ──
-  /** `moved`: the figures a live event moves on its graphic, which its payload may not carry. */
+  /** `moved`: the figures a live event or a ± press moves on its graphic; an event's payload may not carry them. */
   /** `stillSending`: called when a batch of the send is still going as the old 4 s window ends. */
   /** `pressedAt`: when the press was made, for a verb that waited before sending (`takeSent`). */
   /** `late`: a marker of this send that got no answer, on that graphic, was heard committed. */
@@ -1371,7 +1375,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       let sent: Sent;
       let saved: Promise<unknown> | undefined;
       try {
-        sent = await sendWith(s, [[{ graphic, msg: { t: 'update', data: { [fieldKey]: next } } }]], 'Update');
+        sent = await sendWith(s, [[{ graphic, msg: { t: 'update', data: { [fieldKey]: next } } }]], 'Update', false, { [fieldKey]: next });
       } finally {
         saved = saveAfter(p);
       }
@@ -1821,6 +1825,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return result;
   };
 
+  const airedFirst: AiredFirst = (cueId, field, base, ours, theirs) => {
+    const graphic = layerOfCue(session.air.get().liveCue, cueId);
+    if (!graphic || page().voteFigures?.(graphic).includes(field) || !(field in cuesOwn(graphic, cueId, { [field]: ours }))) return null;
+    return corrections.newer(graphic, cueId, field, base, ours, theirs);
+  };
   const cuesEdited: GraphicVerbs['cuesEdited'] = (before, after) => {
     for (const { id, keys } of editedParts(before, after)) corrections.edited(id, keys);
   };
@@ -1828,5 +1837,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     for (const cue of cues) if (isGraphicCue(cue)) corrections.edited(cue.id, [STYLE]);
   };
 
-  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out, cuesRead: corrections.read, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, take, press, update, followFigures, bump, next, step, out, outGraphic, takeOff, allOut, event, snap, sendLook, heard, lookStands, markersOut: markers.out, cuesRead: corrections.read, airedFirst, cuesEdited, looksEdited };
 }
