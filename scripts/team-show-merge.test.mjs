@@ -367,6 +367,56 @@ test('one connector set up again on both sides: our connection goes with our set
   assert.deepEqual(doc.sources, theirs.sources);
   assert.deepEqual(doc.bindings, theirs.bindings);
   assert.deepEqual(lost, ['the data sources', 'the data connection of “House Strap”']);
+  // A field connected to our settings while the save was out goes the same way.
+  const later = { ...ours, bindings: { ...ours.bindings, 'House Live': { f1: 'external.e1.team', f2: 'external.e1.place' } } };
+  assert.deepEqual(mergedTwice(base, ours, theirs, later).doc.bindings, theirs.bindings);
+});
+
+// AN EDIT MADE WHILE THE REFUSED SAVE WAS OUT is merged on top of the first result.
+const mergedTwice = (base, sent, theirs, now) => {
+  const first = mergeTeamShow(base, sent, theirs, AT);
+  return mergeTeamShow(sent, now, first.doc, AT, [], [], first.textLost, first.connectionsLost);
+};
+
+test('a field connected while the save was out follows our graphic to its new name, never theirs', () => {
+  const mine = { id: 'ben', name: 'Lower third', layer: 21 };
+  const theirs = show([{ id: 'anna', name: 'Lower third', layer: 20 }], { bindings: { 'Lower third': { f0: 'api.anna' } } });
+  for (const bindings of [{ 'Lower third': { f0: 'api.ben' } }, undefined]) {
+    const sent = show([mine], bindings ? { bindings } : {});
+    const now = show([mine], { bindings: { 'Lower third': { ...bindings?.['Lower third'], f1: 'api.title' } } });
+    const { doc, lost } = mergedTwice(show([]), sent, theirs, now);
+    assert.deepEqual(doc.bindings, { 'Lower third': { f0: 'api.anna' }, 'Lower third 2': { ...bindings?.['Lower third'], f1: 'api.title' } });
+    assert.deepEqual(lost, []);
+  }
+});
+
+test('a graphic whose connections went to theirs takes no more of ours while the save was out', () => {
+  const theirs = show([live], { bindings: { 'House Live': { f0: 'api.home' } } });
+  const sent = show([live], { bindings: { 'House Live': { f0: 'sheet.s1.a' } }, sources: [sheetOf('s1')] });
+  const now = { ...sent, bindings: { 'House Live': { f0: 'sheet.s1.a', f1: 'sheet.s1.b' } } };
+  const { doc, lost } = mergedTwice(show([live]), sent, theirs, now);
+  assert.deepEqual(doc.bindings, theirs.bindings);
+  assert.equal(doc.sources, undefined); // Nothing follows our file any more.
+  assert.deepEqual(lost, ['the data connection of “House Live”']);
+});
+
+test('a connector we set up again and connected stays when they disconnected its last field, with no loss', () => {
+  const agent = (endpoint) => ({ id: 'e1', kind: 'external', label: 'Results', config: { v: 1, configRevision: 1, endpoint } });
+  const base = show([live, strap], { sources: [agent('x')], bindings: { 'House Live': { f0: 'external.e1.a' } } });
+  const ours = show([live, strap], { sources: [agent('y')], bindings: { ...base.bindings, 'House Strap': { f0: 'external.e1.b' } } });
+  const { doc, lost } = mergeTeamShow(base, ours, show([live, strap]), AT);
+  assert.deepEqual(doc.sources, [agent('y')]);
+  assert.deepEqual(doc.bindings, { 'House Strap': { f0: 'external.e1.b' } });
+  assert.deepEqual(lost, []);
+});
+
+test('our live candidate recipe moves with our renamed graphic and leaves their connection alone', () => {
+  const recipe = { v: 1, id: 'r', sourceId: 'e1', schemaRevision: 1, graphic: 'Lower third', from: 'items', key: ['id'], fields: { f0: { from: 'name' } } };
+  const theirs = show([{ id: 'anna', name: 'Lower third', layer: 20 }], { bindings: { 'Lower third': { f0: 'api.anna' } } });
+  const { doc, lost } = mergeTeamShow(show([]), show([{ id: 'ben', name: 'Lower third', layer: 20 }], { collections: [recipe] }), theirs, AT);
+  assert.deepEqual(doc.bindings, theirs.bindings);
+  assert.equal(doc.collections[0].graphic, 'Lower third 2');
+  assert.deepEqual(lost, []);
 });
 
 test('our connection on a field their live candidate recipe fills is dropped and reported', () => {

@@ -28,7 +28,7 @@
 // nothing of either side was replaced by it, so it is never one of the `lost` fields.
 //
 // DATA CONNECTIONS MERGE PER GRAPHIC AND FIELD (`mergeBindings`, #4219): two people who connect two
-// graphics at once keep both, and a source stays for as long as a merged connection follows it.
+// graphics at once keep both, with the sources those connections follow.
 //
 // STOPPED SHEET READERS MERGE BY NAME (`ownReaderStops`, data-sources C6). Each name holds a graphic
 // whose output may still run its own reader, so a stop either side added is kept, and one goes only
@@ -80,7 +80,15 @@ export interface TeamShowMerge {
   /** Cues whose name and values went to the other side: a further merge of the same save keeps them
    *  so (`textLost` in), or text typed after it was sent would stand beside the teammate's. */
   textLost: string[];
+  /** Connections that went to the other side, for a further merge of the same save likewise. */
+  connectionsLost: ConnectionsLost;
   appliedDrafts?: AppliedTeamCueDraft[];
+}
+
+/** The graphics whose connections, and the sources whose settings, went to the other side. */
+export interface ConnectionsLost {
+  graphics: string[];
+  sources: string[];
 }
 
 /** Before and after text of a native cue draft that passed the local write checks. */
@@ -404,28 +412,42 @@ function separateNewLayers(merged: Item[], base: unknown, theirs: unknown): Item
  * graphics by name, so one name can stand for only one of them. As with layers, theirs keeps its
  * name and the one WE added takes the next free one ("Lower third 2"), the name its add would have
  * picked had it seen theirs (model/poolIdentity.ts `poolPlacement`). It is done to our document
- * BEFORE the merge, so the fields keyed by that name (the bindings) move with it and never land on
- * theirs.
+ * BEFORE the merge, so the fields keyed by that name (the bindings and a live candidate recipe) move
+ * with it and never land on theirs. An edit made while that save was out still holds the old name on
+ * both our sides, so there the stored name is taken over for the same graphic.
  */
-function renameOurNewGraphics(base: Show, ours: Show, theirs: Show): Show {
-  const inBase = new Set(base.graphics.map((g) => g.id));
-  const inTheirs = new Set(theirs.graphics.map((g) => g.id));
+function renameOurGraphics(base: Show, ours: Show, theirs: Show): [Show, Show] {
+  const inBase = new Map(base.graphics.map((g) => [g.id, g]));
+  const inTheirs = new Map(theirs.graphics.map((g) => [g.id, g]));
   const ourNew = (g: { id: string }) => !inBase.has(g.id) && !inTheirs.has(g.id);
   const used = new Set([...theirs.graphics, ...ours.graphics.filter((g) => !ourNew(g))].map((g) => g.name));
-  const renamed = new Map<string, string>();
+  const added = new Map<string, string>(), stored = new Map<string, string>();
   const graphics = ours.graphics.map((g) => {
-    if (!ourNew(g)) return g;
+    if (!ourNew(g)) {
+      const now = inTheirs.get(g.id)?.name;
+      if (now !== undefined && now !== g.name && inBase.get(g.id)?.name === g.name) stored.set(g.name, now);
+      return g;
+    }
     const free = freeName(used, g.name);
     used.add(free);
     if (free === g.name) return g;
-    renamed.set(g.name, free);
+    added.set(g.name, free);
     return { ...g, name: free, ...(g.template ? { template: { ...g.template, name: free } } : {}) };
   });
-  if (!renamed.size) return ours;
-  // A name the base already bound belonged to a graphic before ours, so only a new one moves.
-  const bindings = ours.bindings && Object.fromEntries(Object.entries(ours.bindings).map(([name, fields]) =>
-    [renamed.has(name) && !base.bindings?.[name] ? renamed.get(name)! : name, fields]));
-  return { ...ours, graphics, ...(bindings ? { bindings } : {}) };
+  if (!added.size && !stored.size) return [base, ours];
+  const recipes = new Set((base.collections ?? []).map((recipe) => recipe.id));
+  const moved = (side: Show): Show => ({
+    ...side,
+    // A name the base already bound belonged to a graphic before ours, so only a new one moves.
+    ...(side.bindings ? { bindings: Object.fromEntries(Object.entries(side.bindings).map(([name, fields]) =>
+      [stored.get(name) ?? (base.bindings?.[name] ? name : added.get(name) ?? name), fields])) } : {}),
+    ...(side.collections ? { collections: side.collections.map((recipe) => {
+      const name = recipe.graphic as string;
+      const next = stored.get(name) ?? (recipes.has(recipe.id) ? undefined : added.get(name));
+      return next === undefined ? recipe : { ...recipe, graphic: next };
+    }) } : {}),
+  });
+  return [stored.size ? moved(base) : base, { ...moved(ours), graphics }];
 }
 
 /**
@@ -433,15 +455,15 @@ function renameOurNewGraphics(base: Show, ours: Show, theirs: Show): Show {
  * `updatedAt`, so the merged record reads as the newest edit it is.
  */
 export function mergeTeamShow(
-  base: Show, mine: Show, theirs: Show, at: string,
+  start: Show, mine: Show, theirs: Show, at: string,
   drafts: readonly TeamCueDraftText[] = [], inherited: readonly AppliedTeamCueDraft[] = [],
-  textLost: readonly string[] = [],
+  textLost: readonly string[] = [], given: ConnectionsLost = { graphics: [], sources: [] },
 ): TeamShowMerge {
   const draftIds = new Set(drafts.filter(({ cueId, before, after }) =>
     before !== after && cueTextKey(theirs, cueId) === before && cueTextKey(mine, cueId) === after
-    && cueTextKey(base, cueId) !== null,
+    && cueTextKey(start, cueId) !== null,
   ).map(draft => draft.cueId));
-  const baselines = new Map(base.cues?.filter(cue => draftIds.has(cue.id)).map(cue => [cue.id, cue]));
+  const baselines = new Map(start.cues?.filter(cue => draftIds.has(cue.id)).map(cue => [cue.id, cue]));
   const draftCues = new Map(mine.cues?.filter(cue => draftIds.has(cue.id)).map(cue => [cue.id, cue]));
   const local = draftCues.size ? {
     ...mine,
@@ -450,11 +472,13 @@ export function mergeTeamShow(
       return baseline ? overlayCueText(cue, baseline) : cue;
     }),
   } : mine;
-  const ours = renameOurNewGraphics(base, local, theirs);
+  const [base, ours] = renameOurGraphics(start, local, theirs);
   const doc: Record<string, unknown> = { ...theirs };
   const lost: string[] = [];
   /** Cues this side lost a change on, by id, named once the whole record is merged. */
   const cueLosses = new Map<string, LostCue>();
+  /** Sources this side lost a change on, by id. */
+  const sourceLosses = new Set<string>();
   const b = base as unknown as Record<string, unknown>;
   const o = ours as unknown as Record<string, unknown>;
   const t = theirs as unknown as Record<string, unknown>;
@@ -491,7 +515,8 @@ export function mergeTeamShow(
       if (key === 'cues') {
         for (const { item, parts } of items.lost) cueLosses.set(item.id, { cue: item as unknown as ShowCue, parts });
         if (items.reordered) lost.push('the order of the rundown');
-      } else if (items.lost.length > 0 || items.reordered) lost.push(FIELD_LABEL[key] ?? key);
+      } else if (key === 'sources') for (const { item } of items.lost) sourceLosses.add(item.id);
+      else if (items.lost.length > 0 || items.reordered) lost.push(FIELD_LABEL[key] ?? key);
       continue;
     }
     lost.push(FIELD_LABEL[key] ?? key); // Theirs stands; `doc` already holds it.
@@ -538,10 +563,10 @@ export function mergeTeamShow(
   if (merged.cues) merged.cues = merged.cues.map(cue => ({ ...cue }));
   scrubAudienceCues(merged);
   settleOgrafCues(merged, [...(ours.playoutItems ?? []), ...(theirs.playoutItems ?? [])]);
-  const unconnected = new Set([
-    ...mergeBindings(merged, base, ours, theirs), ...dropBindingsOnOwnedFields(merged), ...dropBindingsOnStoppedReaders(merged),
-  ]);
-  if (settleSources(merged, base, ours, theirs) && !lost.includes(FIELD_LABEL.sources)) lost.push(FIELD_LABEL.sources);
+  const connectionsLost = mergeBindings(merged, base, ours, theirs, given);
+  const unconnected = new Set([...connectionsLost.graphics, ...dropBindingsOnOwnedFields(merged), ...dropBindingsOnStoppedReaders(merged)]);
+  settleSources(merged, base, ours, theirs, sourceLosses);
+  if (sourceLosses.size) lost.push(FIELD_LABEL.sources);
   lost.push(...lostConnections([...unconnected]));
   doc.updatedAt = at;
   const appliedDrafts = [...applied.values()].flatMap(draft => {
@@ -549,7 +574,7 @@ export function mergeTeamShow(
     return after === null ? [] : [{ ...draft, after }];
   });
   const textGone = [...cueLosses].filter(([, { parts }]) => parts.some((part) => part === 'label' || part.startsWith(VALUE)));
-  return { doc: merged, lost, gathered: settled.changed, textLost: textGone.map(([id]) => id), ...(appliedDrafts.length ? { appliedDrafts } : {}) };
+  return { doc: merged, lost, gathered: settled.changed, textLost: textGone.map(([id]) => id), connectionsLost, ...(appliedDrafts.length ? { appliedDrafts } : {}) };
 }
 
 /** A cue whose text now holds both sides' edits answers to the merged record, as a checked draft does:
@@ -672,16 +697,16 @@ function setBindings(doc: Show, bindings: ProductionBindings): void {
  * that side's path. Both sides changing one field differently is a collision, and then theirs stands
  * for the whole graphic: it was connected as one set, and a graphic filled from two systems nobody
  * paired would show a wrong mix on air. A connection of ours to a source whose settings went to
- * theirs goes with those settings, which may not hold what it reads. Returns the graphics we lost.
+ * theirs goes with those settings, which may not hold what it reads. `given` is what an earlier
+ * merge of the same save already gave to theirs: more of the same goes there too.
  */
-function mergeBindings(doc: Show, base: Show, ours: Show, theirs: Show): string[] {
+function mergeBindings(doc: Show, base: Show, ours: Show, theirs: Show, given: ConnectionsLost): ConnectionsLost {
   const [b, o, t] = [base, ours, theirs].map((side) => side.bindings ?? {});
-  const configIn = (side: Show, id: string | null) => side.sources?.find((source) => source.id === id)?.config;
-  const settingsLost = (path: string | undefined) => {
-    const id = sourceIdOf(path);
-    const [mine, kept] = [configIn(ours, id), configIn(doc, id)];
-    return kept !== undefined && !same(mine, kept) && !same(mine, configIn(base, id));
-  };
+  const configIn = (side: Show, id: string) => side.sources?.find((source) => source.id === id)?.config;
+  const settingsLost = (ours.sources ?? []).filter(({ id, config }) => {
+    const kept = configIn(doc, id);
+    return kept !== undefined && !same(config, kept) && (given.sources.includes(id) || !same(config, configIn(base, id)));
+  }).map((source) => source.id);
   let out = t;
   const lost: string[] = [];
   for (const graphic of new Set([...Object.keys(b), ...Object.keys(o)])) {
@@ -689,7 +714,8 @@ function mergeBindings(doc: Show, base: Show, ours: Show, theirs: Show): string[
     const changed = [...new Set([...Object.keys(was), ...Object.keys(mine)])]
       .filter((field) => mine[field] !== was[field] && mine[field] !== stored[field]);
     if (!changed.length) continue;
-    if (changed.some((field) => stored[field] !== was[field] || settingsLost(mine[field]))) {
+    if (given.graphics.includes(graphic)
+      || changed.some((field) => stored[field] !== was[field] || settingsLost.includes(sourceIdOf(mine[field]) ?? ''))) {
       lost.push(graphic);
       continue;
     }
@@ -702,32 +728,30 @@ function mergeBindings(doc: Show, base: Show, ours: Show, theirs: Show): string[
     if (!Object.keys(fields).length) delete out[graphic];
   }
   if (out !== t) setBindings(doc, out);
-  return lost;
+  return { graphics: lost, sources: settingsLost };
 }
 
 /**
  * A source goes with its last connection (shows.ts `pruneSources`), and each side judged that on its
  * own copy. One side dropping a source the other just connected another graphic to gets it back; one
- * whose last connections went on two sides goes. True when a removal we asked for did not stand.
+ * the merge left without any connection goes. `losses` ends as the sources our change did not stand on.
  */
-function settleSources(doc: Show, base: Show, ours: Show, theirs: Show): boolean {
+function settleSources(doc: Show, base: Show, ours: Show, theirs: Show, losses: Set<string>): void {
+  const find = (side: Show, id: string) => side.sources?.find((source) => source.id === id);
   const all = doc.sources ?? [];
   const sources = all.filter((source) => sourceInUse(doc, source)
-    || ![ours, theirs].every((side) => side.sources?.some((s) => s.id === source.id && sourceInUse(side, s))));
-  const has = (list: Show['sources'], id: string) => !!list?.some((source) => source.id === id);
-  let kept = false;
+    || [ours, theirs].some((side) => { const held = find(side, source.id); return !!held && !sourceInUse(side, held); }));
   for (const id of new Set(Object.values(doc.bindings ?? {}).flatMap((fields) => Object.values(fields)).map(sourceIdOf))) {
-    if (id === null || has(sources, id)) continue;
-    const source = [...(theirs.sources ?? []), ...(ours.sources ?? [])].find((s) => s.id === id);
+    if (id === null || sources.some((source) => source.id === id)) continue;
+    const mine = find(ours, id), source = find(theirs, id) ?? mine;
     if (!source) continue;
     sources.push(source);
-    if (source.kind === 'external' && source.registered && has(base.sources, id) && !has(ours.sources, id)) kept = true;
+    if (source === mine) losses.delete(id); // They dropped it, and our change to it stands after all.
+    else if (source.kind === 'external' && source.registered && find(base, id)) losses.add(id); // We removed it by hand.
   }
-  if (sources.length !== all.length || sources.some((source, i) => source !== all[i])) {
-    if (sources.length > 0) doc.sources = sources;
-    else delete doc.sources;
-  }
-  return kept;
+  if (sources.length === all.length && sources.every((source, i) => source === all[i])) return;
+  if (sources.length > 0) doc.sources = sources;
+  else delete doc.sources;
 }
 
 /** A binding on a graphic whose stopped reader may still run on the published output: dropped,
@@ -752,7 +776,7 @@ function dropBindingsOnOwnedFields(doc: Show): string[] {
   for (const [graphic, fields] of Object.entries(doc.bindings ?? {})) {
     const ids = new Set(doc.graphics.filter((g) => g.name === graphic).map((g) => g.id));
     const owned = collectionFields(doc.collections, graphic);
-    for (const cue of doc.cues ?? []) if (ids.has(cue.sourceId)) cue.stagedFrom?.fields.forEach((field) => owned.add(field));
+    for (const cue of doc.cues ?? []) if (ids.has(cue.sourceId)) cue.stagedFrom?.fields?.forEach((field) => owned.add(field));
     const kept = Object.fromEntries(Object.entries(fields).filter(([field]) => !owned.has(field)));
     if (Object.keys(kept).length !== Object.keys(fields).length) dropped.push(graphic);
     if (Object.keys(kept).length > 0) bindings[graphic] = kept;
