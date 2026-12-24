@@ -74,7 +74,7 @@ the plan until this comparison.
 
 ## Pictures by the agent itself
 
-Checked on 2026-12-23. An earlier version of this page said that no subscription covers them. That was
+Checked on 2026-12-23, and tried in Creator on Windows on 2026-12-24. An earlier version of this page said that no subscription covers them. That was
 wrong.
 
 | Agent | Own image model | On the subscription |
@@ -84,14 +84,20 @@ wrong.
 | Claude Code | None in its [list of tools](https://code.claude.com/docs/en/tools-reference) | It draws vector art and graphics in code, and can use pictures that the person adds |
 
 After the limit, both companies can use credits that the person bought. That is a setting of the person's
-own account, and Creator does not change it. Not tried yet with a real account in Creator.
+own account, and Creator does not change it.
+
+In the trial Codex and Antigravity each made a picture that went into the graphic. Codex's came in without
+a question and showed in the chat. Antigravity keeps its pictures in
+`~/.gemini/antigravity-cli/brain/<conversation>/`, which Creator did not know, so it asked to run one
+command that copies the file, and the chat did not show the picture. Claude Code said that it has no
+picture tool of its own.
 
 `noacg picture` puts such a picture into a package without a question (pull request 4043, not on main
 yet). One save holds about 2.7 MB of pictures, and a full-size PNG from an image model can be larger.
 Phase 6 has to bring it into Studio all the same, or make it smaller first without a visible loss.
 
-None of the three returns a picture split into layers. The first try with a real account uses a
-photo-like brief, and notes whether a flat picture under live text was enough. Vector art that an agent
+None of the three returns a picture split into layers. The trial does not say whether a flat picture
+under live text was enough. The photo-like brief in phase 4 has to answer that. Vector art that an agent
 draws can show in a browser and still be refused by the import, so the agent runs `noacg validate` on it.
 
 ## Drawings in layers

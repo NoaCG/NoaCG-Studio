@@ -241,8 +241,8 @@ Each phase adds here what the next one must allow for.
 **AC-1 holds**, on the evidence in [the receipt](evidence/ac-1-real-agents.md): Claude Code and Codex 9
 of 9, Antigravity 8 of 9 as recorded and 9 of 9 after a reading of its saved conversation. The owner
 took the reading as the result and asked to go on. The fault was in the test's own count. The repaired
-count is proven without an agent. Its first real run is still to come, with the first use of
-Antigravity in phase 3 at the latest.
+count is proven without an agent. In its first real runs, on 2026-12-24, the window still said
+that Antigravity had not looked after its last change, although it had (see phase 3).
 
 For phase 3:
 
@@ -271,6 +271,29 @@ The window is in `creator/app/`, everything it can do without a look in `creator
 The owner chose the layout "chat and one large picture". AC-3 is **not** met yet: the walk with a
 stand-in agent (`npm run test:window`) covers it except for the real agents and the owner's own try.
 
+**The trial on Windows 10 (2026-12-24, commit e15765942)** had all three real agents. Each made a first
+and a second graphic, and Stop and a new message worked with each. Undo and redo, a color, size and
+typeface by hand, templates, a spreadsheet with a refresh, a logo and a drawing worked too. After "Don't
+allow" no file was written outside the project by Codex and Claude Code. AC-3 still does not hold.
+Against its criteria:
+
+- Antigravity looked at its pictures after its last change, and the window said twice that it had not.
+- No system message was seen while the window was in the background. The cause is not proven.
+- After "Don't allow" Antigravity ends without a word, and the window does not say so either.
+- A message sent right after Stop, during the check, waits until the person sends it once more.
+- Antigravity's own picture needed a question, see [the feature list](features.md).
+- "Ask me questions first" gave a plain list with Claude Code, without buttons.
+- What the window says about asking is not exact. Codex and Antigravity search the web without a
+  question, and Claude Code runs some harmless commands without one. The wording has to follow what each
+  agent really does.
+- An agent also sees the connections that the person set up in its own program.
+
+Not tried with real agents or a real computer: sign-in and Transcribe, "Allow until done" with Codex, a
+waiting message, another model and a fresh conversation with every agent, a drawing or a spreadsheet with
+Codex and Antigravity, dragging files in, the motion of the Cinematic look, several parts pointed at in
+one message, a used-up plan limit, a clean computer, macOS, and Add to Studio, which came after this
+version. The owner's own walk is also still to come.
+
 For the phases after it:
 
 - The window frames the pages of the shared preview, the graphic and its generated control panel, and
@@ -288,7 +311,8 @@ For the phases after it:
 
 In `creator/src/own.mjs` and the files it names, and `creator/app/material.mjs` with
 `creator/app/ui/material.mjs` for the window. AC-5 is **not** met yet: the walk with a stand-in agent
-covers it, except for a real agent, dictation on a real Windows and macOS, and the owner's walk.
+covers it, and Claude Code made graphics from a logo, a spreadsheet and a drawing on Windows (2026-12-24).
+Still to come: the other two agents, dictation on a real Windows and macOS, and the owner's walk.
 
 - Material is ordinary files in the project's folder `material`. The agent hears with the message what
   each new file is for. An example picture may be looked at and never copied.
