@@ -22,6 +22,13 @@ internal names.
 - A `--rundown` file with a key that means nothing, such as a misspelt `folders`, is refused by name.
   Before, it was left out without a word.
 
+- A graphic whose page title holds a character that HTML spells out, such as `&`, gets the right name.
+  `noacg validate` made `tea_amp_cake.html` from the title `Tea &amp; cake`, and the control panel and
+  the preview showed `&amp;`. Now they say "Tea & cake" and the files are `tea_cake.html` and
+  `tea_cake.ograf.json`. The next validate renames a package that has the old names, and its OGraf id
+  with them, so point OBS or your renderer at the new file. A name with a dollar amount, such as
+  "Win $100", is also written into the title as you typed it.
+
 - `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
   column and names that a Companion cue needs. An agent can use it to pick the right button when it
   prepares a show. It never presses one.
@@ -52,6 +59,9 @@ internal names.
 
 - The scoreboard recipe says what a press of -1 at 0 followed by two goals reads: 2 with the lower
   limit, 1 without it.
+
+- When NoaCG turns a request down, such as a neutral start for a type that has none, you get its
+  sentence alone. Before, it came with a stack trace from inside the site.
 
 ## 0.14.0 - 2026-12-24
 
