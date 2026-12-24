@@ -3785,7 +3785,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         tally: (roundId) => messages.tally(roundId),
         show: () => latestShow.current ?? null,
         onAir: (cueId) => layerOfCue(session.air.get().liveCue, cueId),
-        airKnown: () => !hostedSlugRef.current || session.air.get().bootLive !== null,
+        airing: (cueId) => {
+          const { liveCue, aired } = session.air.get();
+          const graphic = layerOfCue(liveCue, cueId);
+          return (graphic && aired[graphic]) || null;
+        },
         airs: () => !verbSender.current?.published || lead.sends(),
         air: (cueId, values, mark) => verbs.followFigures(cueId, values, mark),
         read: lead.look,
