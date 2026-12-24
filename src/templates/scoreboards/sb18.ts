@@ -97,8 +97,11 @@ ${colourHolderHtml('f5', '#002868')}
 }
 
 /* …and "90+4'" stays on one line, never past the share the kind bar may take. */
-${clipOneLineCss('.scoreboard-minute', 260)}
-.scoreboard-minute { vertical-align: top; }  /* a clipped box sits on its bottom edge: keep it where the text was */
+.scoreboard-mask > .scoreboard-minute {
+  max-width: calc(260px * var(--scale));  /* longer words shrink instead of squeezing the names */
+  white-space: nowrap;             /* one line (the shorthand, for older engines) */
+  text-wrap: nowrap;               /* one line (the longhand that beats the mask's balance) */
+}
 
 /* The kind bar — a vertical accent block carrying the event word, and the flag marker. */
 .scoreboard-accent {
