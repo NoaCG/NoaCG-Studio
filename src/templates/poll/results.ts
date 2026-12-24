@@ -19,7 +19,7 @@
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { NUMERIC_FIGURES } from '../shared/numerals';
-import { definePollVariant } from './shared';
+import { definePollVariant, pollCuesHtml } from './shared';
 import { DATA_SOURCE_CLASS } from '../shared/base';
 import { QUIZ_CORRECT_TITLE, QUIZ_RIGHT_TITLE } from '../../model/quizCues';
 import { RATING_LABEL_JOIN, ratingAverage } from '../../model/questions';
@@ -308,8 +308,7 @@ function html(layout: ResultLayout, placement: ResultPlacement, lines: { sample:
       <!-- The accent edge - the house amber bar. -->
       <div class="poll-accent"></div>
       <div class="poll-head">
-        <!-- The badge: the operator's word for this moment; it leaves when voting closes. -->
-        <div class="poll-cue"><span id="f3" class="poll-cue-text">${lines[3]?.sample || sample.cue}</span></div>
+${pollCuesHtml(lines[3]?.sample || sample.cue, '        ')}
         <!-- The question - slides up from behind this overflow mask on entrance. -->
         <div class="poll-mask"><span id="f0">${lines[0]?.sample || sample.question}</span></div>
         <!-- The count line: how many voted. Plain operator text. -->
@@ -363,10 +362,10 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
 }
 
 /* The badge - the house mono label. */
-.poll-cue {
+.poll-cue, .poll-closed {
   display: inline-block;
   margin-bottom: calc(12px * var(--scale));
-  will-change: transform, opacity; /* it leaves when voting closes */
+  will-change: transform, opacity; /* the two trade places when voting closes */
 }
 .poll-cue-text {
   font-family: var(--font-label);
@@ -375,6 +374,11 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
   letter-spacing: var(--label-tracking);
   text-transform: uppercase;
   color: var(--label-color);
+}
+
+/* The closed label - the accent taken out: nothing is live any more. */
+.poll-closed .poll-cue-text {
+  color: var(--text-color);        /* still read at a glance, no longer a call to act */
 }
 
 /* The question - the loudest words on the board. */

@@ -139,12 +139,12 @@ test('the production controller: preview shows the cue without airing it, Take a
   const zip = await JSZip.loadAsync(b64, { base64: true });
   const files = new Map<string, string>();
   for (const n of Object.keys(zip.files)) {
-    if (!zip.files[n].dir && /\.(html|json)$/.test(n)) {
+    if (!zip.files[n].dir && /\.(html|json|md)$/.test(n)) {
       files.set(n.replace(/^controller_show\//, ''), await zip.file(n)!.async('string'));
     }
   }
   expect([...files.keys()]).toContain('controller.html');
-  const manifest = JSON.parse(files.get('payload.json')!) as { graphics: { file: string }[] };
+  const manifest = JSON.parse(files.get('payload.json')!) as { graphics: { file: string; source: string }[] };
   const graphicFile = manifest.graphics[0].file;
   expect([...files.keys()]).toContain(graphicFile);
 
@@ -155,7 +155,19 @@ test('the production controller: preview shows the cue without airing it, Take a
   // NOT autoplay; it waits for the log.
   const air = await context.newPage();
   await routeOrigin(air, origin, serve);
-  await air.goto(`${origin}/${graphicFile}?stream=program`, { waitUntil: 'load' });
+  // The address is the one the package's own guide gives (#4154).
+  const { source } = manifest.graphics[0];
+  expect(source).toBe(`${graphicFile}?stream=program`);
+  expect(files.get('GETTING-ON-AIR.md')).toContain(`http://localhost:8787/${source}`);
+  expect(files.get('README.md')).toContain('?stream=program');
+  // No text in the package, the graphic's own folder included, gives one that airs it by itself.
+  for (const [name, text] of files) {
+    if (name.endsWith('payload.json')) for (const g of (JSON.parse(text) as typeof manifest).graphics) expect(g.source, name).toMatch(/\?stream=program$/);
+    if (!name.endsWith('.md')) continue;
+    for (const [url] of text.matchAll(/(?:http:\/\/localhost|file:\/\/\/)\S*\.html[^\s`]*/g)) expect(url, name).toMatch(/\?stream=program$|controlpanel\.html$/);
+    expect(text, name).not.toContain('Tick **Local file**');
+  }
+  await air.goto(`${origin}/${source}`, { waitUntil: 'load' });
   await air.waitForTimeout(600);
   expect(await air.locator('.lower-third').evaluate((el) => getComputedStyle(el).opacity)).toBe('0');
 
