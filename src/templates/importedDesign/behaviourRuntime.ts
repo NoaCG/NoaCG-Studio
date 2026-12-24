@@ -1575,7 +1575,7 @@ function noacgRepaintWith(reason) {
     }
   }
   noacgDrawSnapped = false;
-${withGrowth ? `  noacgFitPlates(seen, lit);
+${withGrowth ? `  noacgFitPlates(seen, lit, draws);
 ` : ''}${withAwards ? `  // The entries this repaint answered are spent: the next state repaint pops only for its own.
   if (reason === 'state') noacgEntered = {};
 ` : ''}  for (var t in seen) {
@@ -2107,24 +2107,28 @@ function noacgReadoutInk(el, plates) {
   }
 }
 
-${withGrowth ? `// noacgFitPlates(seen, lit): a row's own plate (data-noacg-at-rest) comes or goes with this
+${withGrowth ? `// noacgFitPlates(seen, lit, draws): a row's own plate (data-noacg-at-rest) comes or goes with this
 // repaint, and update() fitted the text before it: a plate that is off measures nothing, so it did
 // not grow for its text, or grew into the place of one about to show, until the next update (#4193).
-// So the text is fitted again with the plates as they will stand, BEFORE any of them is shown: an
-// entrance scales a plate as it appears, and a scaled plate measures wrong.
-function noacgFitPlates(seen, lit) {
-  var turned = [];
+// So the text is measured and fitted again with every look as it will stand, BEFORE any is shown:
+// an entrance scales a look as it appears, and a scaled plate measures wrong. The other looks are
+// in it because one with text of its own would ask for a fit of its own, before the plates are on.
+function noacgFitPlates(seen, lit, draws) {
+  var turned = [], plates = false;
   for (var t in seen) {
-    if (!Object.prototype.hasOwnProperty.call(seen, t)) continue;
+    if (!Object.prototype.hasOwnProperty.call(seen, t) || draws[t]) continue;
     var slash = t.indexOf('/');
-    noacgRoleEls(slash === -1 ? t : t.slice(0, slash), slash === -1 ? null : t.slice(slash + 1)).forEach(function (el) {
-      if (el.hasAttribute('data-noacg-at-rest') && el.classList.contains('${LOOK_ON_CLASS}') !== !!lit[t]) turned.push(el);
-    });
+    var els = noacgRoleEls(slash === -1 ? t : t.slice(0, slash), slash === -1 ? null : t.slice(slash + 1));
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].classList.contains('${LOOK_ON_CLASS}') === !!lit[t] || turned.indexOf(els[i]) !== -1) continue;
+      turned.push(els[i]);
+      if (els[i].hasAttribute('data-noacg-at-rest')) plates = true;
+    }
   }
-  if (!turned.length || typeof growSvgLayout !== 'function' || typeof fitSvgText !== 'function') return;
-  turned.forEach(function (el) { el.classList.toggle('${LOOK_ON_CLASS}'); });
-  fitSvgText();
-  turned.forEach(function (el) { el.classList.toggle('${LOOK_ON_CLASS}'); });
+  if (!plates || typeof growSvgLayout !== 'function' || typeof refitSvgText !== 'function') return;
+  for (var on = 0; on < turned.length; on++) turned[on].classList.toggle('${LOOK_ON_CLASS}');
+  refitSvgText();
+  for (var off = 0; off < turned.length; off++) turned[off].classList.toggle('${LOOK_ON_CLASS}');
 }
 
 ` : ''}// noacgRepaint(): a STATE was entered - named by every recipe state's timeline. Snap replays
