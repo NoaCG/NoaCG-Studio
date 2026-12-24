@@ -11,7 +11,8 @@
 --
 -- WHO SEES WHAT DOES NOT CHANGE. The function is SECURITY INVOKER: the policies of 0053, 0054 and
 -- 0126 still decide every row it answers. The filters below only repeat what those policies ask
--- for, so they can hide nothing the plain selects showed.
+-- for today, so they hide nothing the plain selects show. A policy that lets more people read one of
+-- these tables must widen the filter here in the same migration.
 --
 -- A show on air: a new name that no open page calls. Open pages keep the three selects.
 -- Revert: drop function public.team_overview().

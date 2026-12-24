@@ -31,6 +31,15 @@ test('it answers the columns and the order of the page\'s own selects', async ()
   }
 });
 
+test('every list is found through the caller\'s own memberships, never by scanning the table', () => {
+  // Without these the policies are asked about every row again, which is what #4318 is.
+  const own = String.raw`any \(\(select ids from mine\)::uuid\[\]\)`;
+  assert.match(code, new RegExp(String.raw`from public\.teams t\s+where t\.id = ${own} or t\.owner_id = \(select auth\.uid\(\)\)\)`));
+  assert.match(code, new RegExp(String.raw`from public\.team_members m\s+where m\.team_id = ${own}\)`));
+  assert.match(code, new RegExp(String.raw`from public\.team_productions p\s+where p\.team_id = ${own}\)`));
+  assert.match(code, /from public\.team_members m\s+where m\.user_id = \(select auth\.uid\(\)\)\s+\)/);
+});
+
 test('one new name: it passes the live-path gate', () => {
   const classified = classifyMigration('0192', 'team_overview', sql);
   assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
