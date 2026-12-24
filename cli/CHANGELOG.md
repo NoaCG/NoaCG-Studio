@@ -12,6 +12,13 @@ internal names.
 
 ## Unreleased
 
+- A -1 button can stop at 0. Put `"min": { "f1": 0 }` beside `adjust` in the button's
+  `machine.controls` entry, and neither the button nor the - beside the number goes lower.
+  `noacg inspect` says so on the button's line. Graphics without `min` work as before.
+
+- A frame of a +1 or -1 button's press counts a half point: 2.5 becomes 3.5, as in NoaCG Studio.
+  Before, it showed 3.
+
 - `noacg coverage` is about twice as fast on a graphic with many buttons, with the same pictures and
   findings: a basketball scoreboard with 14 buttons takes 50 seconds instead of 114.
 

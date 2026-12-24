@@ -94,7 +94,7 @@ function clockValueAt(raw, down, now) {
 // hosted dashboard and an exported page gets the same clock (#1887). An imported clock's value
 // carries its length and what the cue last SENT after its origin ("0:18@/0:30/0:25": held at 0:18,
 // length 0:30, last sent 0:25; the origin slot is a number when it runs, "out" when an Out held
-// it, "0" for a time corrected while it runs until its row stamps it). Pinned equal to the TS by
+// it, "0z..." for a time corrected while it runs until its row stamps it). Pinned equal to the TS by
 // scripts/clock-page-wire.test.mjs. The stamp here is the press's own instant: this page is the
 // only sender its graphics have.
 
@@ -113,7 +113,7 @@ function clockSlotValue(time, origin, length, sent) {
 }
 
 // clockAfterUpdate(): the clock field's value after an Update carrying "incoming". A resend never
-// erases an origin; a correction while it runs is marked "0" for its row to stamp.
+// erases an origin; a correction while it runs is marked "0z<when it would reach zero>" for its row.
 function clockAfterUpdate(held, incoming) {
   if (clockOrigin(incoming) !== null) return incoming;
   if (clockSlots(incoming)) return incoming;
@@ -123,13 +123,13 @@ function clockAfterUpdate(held, incoming) {
     if (read.slot === 'out') return clockSlotValue(time, 'out', time, time);
     if (time === read.sent) return held;
     if (time === read.time && clockOrigin(held) === null) return clockSlotValue(read.time, read.slot, read.length, time);
-    return clockSlotValue(time, clockOrigin(held) === null ? '' : '0', read.length, time);
+    return clockSlotValue(time, clockOrigin(held) === null ? '' : '0z' + (clockOrigin(held) + clockSeconds(held) * 1000), read.length, time);
   }
   if (held == null || clockOrigin(held) === null) return incoming;
   return clockPlain(held) === clockPlain(incoming) ? held : incoming;
 }
 
-// clockRowStep(): what one row does to the clock, { value, when } or null, with { stop } for a hold. "held" is the clock
+// clockRowStep(): what one row does to the clock, { value, when } or null, with { press } for a Stop or Start the graphic also gets. "held" is the clock
 // field's value on the wire (the design's seed when nothing was sent), "at" the row's instant.
 function clockRowStep(clock, msg, held, at) {
   return clockSlottedStep(clock, msg, held == null ? clock.seed : held, at);
@@ -157,7 +157,16 @@ function clockSlottedStep(clock, msg, from, at) {
     if (!clock.startsOnTake || offAir) return null;
     return { value: clockSlotValue(clockValueAt(from, true, at), 'out', length, sent), when: 'after' };
   }
-  if (msg.t === 'update') return read && read.slot === '0' ? { value: clockSlotValue(time, at, length, sent), when: 'after' } : null;
+  if (msg.t === 'update') {
+    var mark = read ? /^0(?:z(\\d+))?$/.exec(read.slot) : null;
+    if (!mark) return null;
+    // A countdown that had run out has stopped: the time typed waits for Start (#4175).
+    if (clock.countsDown && mark[1] && at >= Number(mark[1])) return { value: clockSlotValue(time, '', length, sent), when: 'after', press: events.stop };
+    var corrected = { value: clockSlotValue(time, at, length, sent), when: 'after' };
+    // This output may have seen it run out before the row came, and would refuse the next Stop.
+    if (clock.countsDown) corrected.press = events.start;
+    return corrected;
+  }
   // The second it stands in is kept through the stop and runs on at the start (#4112).
   var part = clockPartAt(from, clock.countsDown, at);
   if (msg.event === events.start) return { value: clockSlotValue(clockValueAt(from, clock.countsDown, at), at - part, length, sent), when: 'before' };
@@ -166,7 +175,7 @@ function clockSlottedStep(clock, msg, from, at) {
   if (msg.event === events.stop || holds) {
     var stopped = { value: clockSlotValue(clockValueAt(from, clock.countsDown, at), offAir ? 'out' : part ? 'p' + part : '', length, sent), when: 'after' };
     // The graphic's own Stop, sent between the row and the value: it may have dropped the press.
-    if (holds) stopped.stop = events.stop;
+    if (holds) stopped.press = events.stop;
     return stopped;
   }
   if (msg.event === events.reset) return { value: clockSlotValue(length, offAir ? 'out' : '', length, sent), when: 'after' };

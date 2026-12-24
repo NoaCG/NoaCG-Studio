@@ -9,6 +9,7 @@ import type { SpxField } from '../model/types';
 import type { FieldDescriptor, FieldKind } from '../model/fieldModel';
 import type { TypedActionCall, TypedFollowMark, TypedValues } from '../model/ografTyped';
 import type { VoteMark } from './voteMark';
+import type { SelfClearSpecs } from './selfClear';
 import type { OgrafStepOp } from './ografSteps';
 import { parseAnimData } from '../blocks/animData';
 import { canonicalPath, deriveMachine, machineControls, walkEntry, type ControlButton } from '../blocks/animMachine';
@@ -18,6 +19,7 @@ import { readPublishedProfile } from '../model/profile';
 import { splitBoundWrites, type PressVerb, type TreeWrite } from '../model/productionData';
 import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
+import { adjustedValue } from './adjustedValue.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
 /** Map an SPX ftype to a control kind. The non-data ftypes carry no control at all.
@@ -93,16 +95,20 @@ export function eventButtons(js: string): ControlButton[] {
   return machine ? machineControls(upgradeControls(machine, js)) : [];
 }
 
-/** A number field's value moved by a delta — the ONE arithmetic behind every "+1" a control
- *  surface performs (the ± live-number steppers and an event's `adjust`). Anything that does
- *  not read as an integer counts from 0, so an empty score box bumps to 1, not to NaN. */
-export function adjustedValue(current: string | number | undefined, delta: number): string {
-  return String((parseInt(String(current ?? ''), 10) || 0) + delta);
+export { adjustedValue };
+
+/** The descriptors with each number's `pressMin`: the lowest `min` any of the graphic's own buttons
+ *  declares for it, a +1 included, so a board with no -1 button can still stop the − beside its score. */
+export function withPressMins(descriptors: FieldDescriptor[], buttons: readonly ControlButton[]): FieldDescriptor[] {
+  return descriptors.map((d) => {
+    const mins = buttons.flatMap((b) => (b.min && d.key in b.min ? [b.min[d.key]] : []));
+    return mins.length > 0 ? { ...d, pressMin: Math.min(...mins) } : d;
+  });
 }
 
 /** The members of the payload family a button may carry - `payload` aside, which rides a field
  *  as it reads and moves nothing. */
-type MovingButton = Pick<ControlButton, 'adjust' | 'set' | 'add' | 'remove'>;
+type MovingButton = Pick<ControlButton, 'adjust' | 'min' | 'set' | 'add' | 'remove'>;
 
 /**
  * The field values a button's press carries — THE one rule every surface that fires an event
@@ -115,6 +121,7 @@ type MovingButton = Pick<ControlButton, 'adjust' | 'set' | 'add' | 'remove'>;
  * - `adjust` fields ride at their current value MOVED by the declared delta (a goal's +1 on
  *   that side's score) - the write rides the event and is applied only if the machine accepts
  *   it, never as a bare update that the guard could not refuse.
+ *   A press that lowers stops at the button's `min` for that field, when it declares one.
  * - `set` fields ride at the figure the control DECLARES (a score board's "New game" putting
  *   every score back to 0). It reads nothing from the surface, which is what lets a reset exist
  *   at all: neither of the two above can say "make it this".
@@ -142,7 +149,7 @@ export function eventPayload(
     if (value !== undefined) payload[key] = String(value);
   }
   for (const [key, delta] of Object.entries(button.adjust ?? {})) {
-    payload[key] = adjustedValue(valueOf(key), delta);
+    payload[key] = adjustedValue(valueOf(key), delta, button.min?.[key]);
   }
   for (const [key, value] of Object.entries(button.set ?? {})) payload[key] = value;
   for (const [key, source] of Object.entries(button.add ?? {})) {
@@ -608,6 +615,23 @@ function machineOf(js: string): ReturnType<typeof deriveMachine> | null {
   if (machineCache.size >= 32) machineCache.delete(machineCache.keys().next().value as string);
   machineCache.set(js, machine);
   return machine;
+}
+
+/**
+ * THE GRAPHICS THAT CAN TAKE THEMSELVES OFF (./selfClear.ts): the author drew an arrow, on a timer
+ * or on a press, from the main group to its exit or back to off. A match event card clears after
+ * seven seconds, and its Clear card is a Continue that ends it. Per graphic, the main group and the
+ * state it rests in off air. Only Out ends any other graphic, so it is not in the map.
+ */
+export function selfClearing(graphics: Iterable<{ key: string; js: string }>): SelfClearSpecs {
+  const out = new Map<string, { group: string; off: string }>();
+  for (const { key, js } of graphics) {
+    const main = machineOf(js)?.groups[0];
+    if (!main) continue;
+    const exit = main.defaultPath?.[main.defaultPath.length - 1];
+    if (main.transitions.some((t) => t.trigger !== 'lifecycle' && t.from !== main.initial && (t.to === main.initial || t.to === exit))) out.set(key, { group: main.id, off: main.initial });
+  }
+  return out;
 }
 
 /**

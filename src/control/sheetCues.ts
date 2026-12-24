@@ -5,9 +5,10 @@
 // Pure, so scripts/cue-sheet.test.mjs runs it in Node.
 
 import { isImageAsset } from '../assets/assetUtils';
+import type { FieldDescriptor } from '../model/fieldModel';
 import type { SpxTemplate } from '../model/types';
-import { readCueSheet, sheetFields } from './cueSheet';
-import { quizCueValues, quizFields, readQuizSheet, readSheetFile, type SheetFile } from './quizSheet';
+import { cellError, cellValue, readCueSheet, sheetFields } from './cueSheet';
+import { emptyAnswersHide, norm, quizCueValues, quizFields, readQuizSheet, readSheetFile, type QuizFields, type QuizSheet, type SheetFile } from './quizSheet';
 import type { NoValueCell } from './sheetSource';
 
 /** One cue a row makes: only the values the file sets, to lay over the cue or the graphic's defaults. */
@@ -21,23 +22,56 @@ export interface RowCue {
 /** `note` names the cells that had no value and were left empty (./quizSheet.ts `readSheetFile`). */
 export type GraphicSheet = { ok: true; cues: RowCue[]; ignored: string[]; note?: string } | { ok: false; error: string };
 
+type SheetTemplate = Pick<SpxTemplate, 'fields' | 'foreign' | 'assets'> & { js?: string };
+
 /** The file's rows as cues of this graphic, or the first thing wrong with it. */
-export function readGraphicSheet(rows: readonly (readonly string[])[], template: Pick<SpxTemplate, 'fields' | 'foreign' | 'assets'>, noValue?: readonly NoValueCell[]): GraphicSheet {
+export function readGraphicSheet(rows: readonly (readonly string[])[], template: SheetTemplate, noValue?: readonly NoValueCell[]): GraphicSheet {
+  const fields = sheetFields(template);
+  const images = template.assets.map((a) => a.path).filter(isImageAsset);
   const quiz = quizFields(template);
   if (quiz) {
-    const sheet = readQuizSheet(rows, quiz, noValue);
-    if (!sheet.ok) return sheet;
-    return {
-      ok: true,
-      cues: sheet.questions.map((q, i) => ({ label: `${i + 1}. ${q.question}`, values: quizCueValues({}, quiz, q), ...(q.duration === undefined ? {} : { duration: q.duration }) })),
-      ignored: sheet.ignored,
-    };
+    const board = { ...quiz, fewer: emptyAnswersHide(template.js ?? '', quiz) };
+    const sheet = readQuizSheet(rows, board, noValue);
+    return sheet.ok ? quizCues(rows, sheet, board, fields, images) : sheet;
   }
-  const fields = sheetFields(template);
   if (!fields.length) return { ok: false, error: 'This graphic has no fields a file can fill.' };
-  const sheet = readCueSheet(rows, fields, template.assets.map((a) => a.path).filter(isImageAsset));
+  const sheet = readCueSheet(rows, fields, images);
   if (!sheet.ok) return sheet;
   return { ok: true, cues: sheet.cues.map(({ row: _row, ...cue }) => cue), ignored: sheet.ignored };
+}
+
+/** The questions as cues, with the board's OTHER fields (a round, a prize) filled by the columns
+ *  the quiz reader left that carry their title, as a file does on any other graphic. */
+function quizCues(
+  rows: readonly (readonly string[])[],
+  sheet: Extract<QuizSheet, { ok: true }>,
+  quiz: QuizFields,
+  fields: readonly FieldDescriptor[],
+  images: readonly string[],
+): GraphicSheet {
+  const own = new Set([quiz.question, ...quiz.answers, quiz.correct, quiz.count, ...quiz.clear]);
+  const head = sheet.ignored.length ? rows.find((r) => r.some((c) => c.trim() !== '')) ?? [] : [];
+  const columns = head.flatMap((cell, at) => {
+    const name = cell.trim();
+    const named = sheet.ignored.includes(name) ? fields.filter((d) => !own.has(d.key) && norm(d.label) === norm(name)) : [];
+    // Two fields of one title: a column cannot say which it fills, so it stays ignored.
+    return named.length === 1 ? [{ name, at, field: named[0] }] : [];
+  });
+  const twice = columns.find((c, i) => columns.slice(0, i).some((other) => other.field === c.field));
+  if (twice) return { ok: false, error: `The header row has ${twice.name} twice.` };
+
+  const cues: RowCue[] = [];
+  for (const [i, q] of sheet.questions.entries()) {
+    const values = quizCueValues({}, quiz, q);
+    for (const { name, at, field } of columns) {
+      const cell = (rows[q.row - 1][at] ?? '').trim();
+      const value = cellValue(field, cell, images);
+      if (value === null) return { ok: false, error: cellError(q.row, name, cell) };
+      if (value !== undefined) values[field.key] = value;
+    }
+    cues.push({ label: `${i + 1}. ${q.question}`, values, ...(q.duration === undefined ? {} : { duration: q.duration }) });
+  }
+  return { ok: true, cues, ignored: sheet.ignored.filter((name) => !columns.some((c) => c.name === name)) };
 }
 
 /** A sheet's answer with its file's note: a refused row may be refused because of such a cell. */

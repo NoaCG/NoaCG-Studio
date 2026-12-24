@@ -43,6 +43,8 @@ import {
 } from './matchClockWire.ts';
 import { airedAfter, heldFirst, holdAfter, reportedTypedAir, rowsPastHold, type AiredMap, type ReplayItem } from './outputRecovery.ts';
 import { appearanceEquals, lookAfter, reportedLook, type AppliedAppearance, type AppliedLooks } from './cueAdjust.ts';
+import { oidOf } from './commandRoads.ts';
+import { judgeSelfClear, markerKnown } from './selfClear.ts';
 import { typedValuesOf, type TypedValues } from '../model/ografTyped.ts';
 
 /** The clocks each graphic's published markup carries, by the name the wire uses. A graphic
@@ -87,12 +89,13 @@ export function heldClockData(
  *  moved, as the page's own setter always counted it (`seedFromResolve` reads the count). A Take's
  *  write names the layers it only puts a cue on (`took`) and is counted against them alone; any
  *  other write may have taken a layer off, maybe one this page did not know was on, and counts
- *  against every layer. */
+ *  against every layer. A write that comes after the graphic took itself off (a late answer) does
+ *  not put it back on (./selfClear.ts). */
 export function moveLiveCue(air: AirPart, next: LiveCueMap | ((map: LiveCueMap) => LiveCueMap), took?: readonly string[]): AirPart {
   const liveCue = typeof next === 'function' ? next(air.liveCue) : next;
   const moves = air.moves + 1;
-  if (!took) return { ...air, liveCue, moves, clearedAt: moves };
-  return { ...air, liveCue, moves, tookAt: { ...air.tookAt, ...Object.fromEntries(took.map((graphic) => [graphic, moves])) } };
+  if (!took) return judgeSelfClear({ ...air, liveCue, moves, clearedAt: moves });
+  return judgeSelfClear({ ...air, liveCue, moves, tookAt: { ...air.tookAt, ...Object.fromEntries(took.map((graphic) => [graphic, moves])) } });
 }
 
 /** A TAKE THAT CARRIED A PLACE HINT (live-publishing W1, ./cueAdjust.ts `PlaceHint`): the outputs
@@ -268,7 +271,7 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     }
     clocks = { ...clocks, [item.graphic]: effect.value };
     const clockItem: ControlSendItem = { graphic: item.graphic, msg: { t: 'update', data: { [clock.field]: effect.value } } };
-    if (effect.stop) out.push(staged, { graphic: item.graphic, msg: { t: 'event', event: effect.stop } }, clockItem);
+    if (effect.press) out.push(staged, { graphic: item.graphic, msg: { t: 'event', event: effect.press } }, clockItem);
     else around(staged, clockItem, effect.when);
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, out };
@@ -294,7 +297,7 @@ export function claimAndApply(
   for (const item of items) {
     if (!applied.claim(item.msg)) continue;
     const msg = item.msg;
-    if (msg.t === 'cue') next = moveLiveCue(next, (m) => withLiveCue(m, item.graphic, msg.cue), msg.cue ? [item.graphic] : undefined);
+    if (msg.t === 'cue') next = moveLiveCue(markerKnown(next, item.graphic, oidOf(msg)), (m) => withLiveCue(m, item.graphic, msg.cue), msg.cue ? [item.graphic] : undefined);
     else if (msg.t !== 'staged' && msg.t !== 'live' && msg.t !== 'ping') program.push({ graphic: item.graphic, msg });
   }
   // A marker never touches what was aired, so the commands are remembered together, in order.

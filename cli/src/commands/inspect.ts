@@ -19,7 +19,7 @@ const labelOf = (descriptors: BridgeInspection['descriptors']) => (key: string) 
 export function buttonDoes(b: BridgeInspection['buttons'][number], label: (key: string) => string): string {
   const moved = new Set([...Object.keys(b.adjust ?? {}), ...Object.keys(b.set ?? {}), ...Object.keys(b.add ?? {}), ...Object.keys(b.remove ?? {})]);
   const words = [
-    ...Object.entries(b.adjust ?? {}).map(([k, d]) => `${label(k)} ${d > 0 ? '+' : ''}${d}`),
+    ...Object.entries(b.adjust ?? {}).map(([k, d]) => `${label(k)} ${d > 0 ? '+' : ''}${d}${d > 0 || b.min?.[k] === undefined ? '' : `, stops at ${b.min[k]}`}`),
     ...Object.entries(b.set ?? {}).map(([k, v]) => `${label(k)} to ${v || '(empty)'}`),
     ...Object.entries(b.add ?? {}).map(([k, src]) => `${label(src)} into ${label(k)}`),
     ...Object.entries(b.remove ?? {}).map(([k, src]) => `${label(src)} out of ${label(k)}`),
