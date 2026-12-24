@@ -203,7 +203,7 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
   production only: `"data": { "match": { "home": 0 } }`, and which field follows which value,
   `"bindings": { "Scorebug": { "f1": "match.home" }, "Result": { "f0": "match.home" } }`.
 - Lights, sound, a mixer, a clip or a Google Sheet in the same show: read `references/show.md`. Such cues
-  arrive locked, and only the user can test or allow them.
+  arrive locked, and testing or allowing them is the user's part, never yours.
 - `--layer 10` puts the first graphic on playout layer 10 and counts up (back to front, so list
   full-frame backgrounds first and bugs and tickers last), or give each one: `--layer 10,12,20`.
 - `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
