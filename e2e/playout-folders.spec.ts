@@ -1,7 +1,7 @@
 // covers: src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
-// covers: src/components/home/OscCueEditor.tsx, src/control/oscSend.ts, src/model/controlCue.ts
+// covers: src/components/home/{OscCueEditor,LockedCuesDialog}.tsx, src/control/oscSend.ts, src/model/controlCue.ts
 // covers: src/model/heldCue.ts
 // covers: src/components/home/HttpCueEditor.tsx, src/control/httpSend.ts, src/control/controlSend.ts
 // covers: src/components/home/MidiCueEditor.tsx, src/control/midiSend.ts
@@ -3063,7 +3063,7 @@ test('a delivered device cue is locked until a person has tested each of its mes
   }, showId);
   await page.reload();
   const row = cue(page, 'Lights');
-  await expect(row.getByTestId('cue-not-tested')).toHaveText('NOT TESTED');
+  await expect(row.getByTestId('cue-lock')).toHaveText('LOCKED');
   await expect(row).toContainText('Lighting desk  /cue/go');
 
   await holdFolder(page, 'Moment');
@@ -3083,9 +3083,9 @@ test('a delivered device cue is locked until a person has tested each of its mes
   await editor.getByTestId('osc-send-test').click();
   await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/cue/go/2']);
   await expect(row.getByTestId('cue-osc-sent')).toBeVisible();
-  await expect(row.getByTestId('cue-not-tested')).toBeVisible();
+  await expect(row.getByTestId('cue-lock')).toBeVisible();
   await editor.getByTestId('osc-send-out-test').click();
-  await expect(row.getByTestId('cue-not-tested')).toHaveCount(0);
+  await expect(row.getByTestId('cue-lock')).toHaveCount(0);
   await expect(page.getByTestId('cue-locked')).toHaveCount(0);
 
   await page.getByTestId('verb-take').click();
@@ -3094,13 +3094,25 @@ test('a delivered device cue is locked until a person has tested each of its mes
   await expect(row.getByTestId('cue-osc-owed')).toBeVisible();
   await parkFocusOffControls(page);
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(row.getByTestId('cue-not-tested')).toHaveCount(0);
+  await expect(row.getByTestId('cue-lock')).toHaveCount(0);
   await page.getByTestId('verb-out').click();
   await expect.poll(() => fake.osc.length).toBe(4);
   await parkFocusOffControls(page);
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(row.getByTestId('cue-not-tested')).toBeVisible();
+  await expect(row.getByTestId('cue-lock')).toBeVisible();
   await expect(page.getByTestId('verb-take')).toBeDisabled();
+
+  // Or the person reads every locked message in one list and allows them together, which sends nothing.
+  await page.getByTestId('locked-review').click();
+  await expect(page.getByTestId('locked-cue')).toContainText('Take: Lighting desk 192.168.1.40:8830');
+  await expect(page.getByTestId('locked-cue')).toContainText('/cue/go/2');
+  await expect(page.getByTestId('locked-cue')).toContainText('/cue/release');
+  await page.getByTestId('locked-cues-allow').click();
+  await expect(page.getByTestId('locked-cues')).toHaveCount(0);
+  await expect(row.getByTestId('cue-lock')).toHaveCount(0);
+  await expect(page.getByTestId('locked-line')).toHaveCount(0);
+  await expect(page.getByTestId('verb-take')).toBeEnabled();
+  expect(fake.osc).toHaveLength(4);
 });
 
 test('an HTTP cue is made from + Add, sends the exact request on Take, and a device error is shown, not swallowed', async ({ page }) => {
@@ -3250,7 +3262,6 @@ test('a Companion cue is made by picking a button, presses it once on Take, and 
   await page.getByTestId('verb-take').click();
   await expect(row.getByTestId('cue-osc-refused')).toHaveAttribute('title', /now “Camera 1”, not “Logo off”/);
   expect(fake.companion).toHaveLength(1);
-  await editor.getByTestId('companion-refresh').click();
   await editor.getByTestId('companion-use-now').click();
   await expect(row.getByTestId('cue-companion-warning')).toHaveCount(0);
 

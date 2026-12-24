@@ -79,7 +79,7 @@ import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
-import { holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent } from './heldCue.ts';
+import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
@@ -1794,8 +1794,8 @@ export function setCueControl<C extends ControlRecord>(
 }
 
 /** A locked cue's `which` message was sent by its Send test: note it, and unlock the cue when that was
- *  the last test it needed (./heldCue.ts). `test` is what left, so a cue changed since stays locked. The
- *  ONE write that unlocks. */
+ *  the last test it needed (./heldCue.ts). `test` is what left, so a cue changed since stays locked.
+ *  This and `allowLockedCues` are the only writes that unlock. */
 export function recordCueTest(showId: string, cueId: string, which: ControlVerb, test: HeldTestSent): { shows: Show[]; error: string | null } {
   const after = (show: Show | undefined) => {
     const held = readLocked(show?.cues?.find((c) => c.id === cueId)?.control);
@@ -1811,6 +1811,30 @@ export function recordCueTest(showId: string, cueId: string, which: ControlVerb,
     cue.control = JSON.parse(bytes) as ControlRecord;
     return true;
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, bytes]]));
+}
+
+/** THE LOCKED CUES A PERSON ALLOWED (docs/work-specs/agent-whole-show/spec.md L8), as one write: each
+ *  becomes an ordinary cue. `seen` is what the list showed; one that is no longer that, or goes somewhere
+ *  else by now, refuses the whole press, so nobody allows a message they did not read. */
+export function allowLockedCues(showId: string, seen: readonly SeenCue[]): { shows: Show[]; error: string | null } {
+  const changed = 'A locked cue changed while you were reading, so none was allowed.';
+  const shows = loadShows();
+  const now = shows.find((s) => s.id === showId);
+  const bytes = new Map<string, string>();
+  for (const s of seen) {
+    const message = allowedBy(now?.cues?.find((c) => c.id === s.cueId)?.control, s, now?.oscDestinations);
+    if (!message) return { shows, error: changed };
+    bytes.set(s.cueId, JSON.stringify(message));
+  }
+  return patchShowChecked(showId, (show) => {
+    for (const s of seen) {
+      const cue = show.cues?.find((c) => c.id === s.cueId);
+      const message = allowedBy(cue?.control, s, show.oscDestinations);
+      if (!cue || !message || JSON.stringify(message) !== bytes.get(s.cueId)) return changed;
+      cue.control = message;
+    }
+    return seen.length > 0;
+  }, false, undefined, undefined, undefined, undefined, undefined, bytes);
 }
 
 /** Add or change one of the production's OSC destinations, by id. */

@@ -46,6 +46,15 @@ export function midiRowSummary(cue: Pick<ShowCue, 'source' | 'control'>): string
   return [port, `${MIDI_TYPE_NAMES[control.type]} ${control.data1}`, midiDataNames(control.type)[1] && control.data2, `ch ${control.channel}`].filter(Boolean).join('  ');
 }
 
+/** Every part of a MIDI message in words, its output aside (control/controlSend.ts `controlDetails`). */
+export function midiDetails(m: MidiControlV1): string {
+  if (m.type === 'show') {
+    const { command, cue, list, device, format } = m.show!;
+    return ['Show Control', MIDI_COMMAND_NAMES[command], cue ? `cue ${cue}` : 'the next cue', list && `list ${list}`, `device ${device}`, format].filter(Boolean).join(', ');
+  }
+  return [MIDI_TYPE_NAMES[m.type], m.data1, midiDataNames(m.type)[1] && m.data2, `channel ${m.channel}`].filter(Boolean).join(', ');
+}
+
 /** One press of a MIDI cue, carried out: one message under a fresh send id, sent once through
  *  `io.send` (the page's `sendMidi`), and what came back as the row's mark reads it. A MIDI cue has
  *  no On Out message. `label` names the press (Take, Send test). */

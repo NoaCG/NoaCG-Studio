@@ -8,8 +8,7 @@
 import { sceneCuesOf } from '../model/obsScenes';
 import type { Show, ShowCue } from '../model/shows';
 import type { ObsPosition } from './obsSceneRows';
-import type { AirPart } from './playoutSession';
-import { airMark, type HeldJoin } from './sceneJoin';
+import { airMark, type HeldJoin, type MarkedAir } from './sceneJoin';
 
 /** One command of a Ready: a Take of a base graphic that is off, or an Out of an on-demand one that is on. */
 export interface ReadyStep {
@@ -165,7 +164,7 @@ export function sceneReadyViews(input: {
   published: readonly { id: string; graphics: readonly string[] }[] | null;
   productionPublished: boolean;
   positions: ReadonlyMap<string, ObsPosition | null>;
-  air: Pick<AirPart, 'liveCue' | 'tookAt'>;
+  air: MarkedAir;
   held?: readonly HeldJoin[];
 }): Map<string, ReadyView> {
   const carried = new Map(input.scenes.map((scene) => [scene.id, readyGraphics(scene, input.published, input.productionPublished)] as const));

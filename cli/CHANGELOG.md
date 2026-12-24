@@ -12,6 +12,10 @@ internal names.
 
 ## Unreleased
 
+- `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
+  column and names that a Companion cue needs. An agent can use it to pick the right button when it
+  prepares a show. It never presses one.
+
 - `noacg coverage` is about twice as fast on a graphic with many buttons, with the same pictures and
   findings: a basketball scoreboard with 14 buttons takes 50 seconds instead of 114.
 
