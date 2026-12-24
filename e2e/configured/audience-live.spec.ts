@@ -788,6 +788,14 @@ test.describe(() => {
     await shot('1-open-question');
     await phone.locator('#nj-author').fill('Ana');
     await phone.locator('#nj-body').fill('Sent from a phone on the walk');
+    // A read that finds no connection leaves the question and the words where they are
+    // (audience-question-types AC-7).
+    const lost = phone.waitForEvent('requestfailed', { predicate: (r) => r.url().includes('audience_join_by_slug'), timeout: 20_000 });
+    await phoneContext.setOffline(true);
+    await lost;
+    await phoneContext.setOffline(false);
+    await expect(phone.locator('#join .nj-prompt')).toHaveText('What should we ask on the walk?');
+    await expect(phone.locator('#nj-body')).toHaveValue('Sent from a phone on the walk');
     await phone.locator('#join .nj-send').tap();
     await expect(phone.locator('#join .nj-mine')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
     await shot('2-open-sent');
