@@ -75,7 +75,7 @@ the output page, unchanged here. A file a person chose for a clip plays at its T
 
 - **C1, a clip arrives as a place to fill.** An agent cannot know the files on the studio's server, or which
   of CasparCG, vMix and OBS plays them. A delivered clip is
-  `control: { v: 1, kind: 'wanted', file: 'clip' | 'sound' | 'still', name }`: a row that says which file is
+  `control: { v: 1, kind: 'wanted', file: 'clip' | 'sound', name }`: a row that says which file is
   wanted. It sends nothing and cannot be taken: "<label> has no file yet. Choose one."
 - **C2, choosing the file makes the cue.** The row's editor opens the picker that adds a server file today.
   The chosen file turns that row into an ordinary server cue in the same place, with its label, note and

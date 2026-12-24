@@ -3,7 +3,7 @@
 // covers: src/components/home/CueEditor.tsx
 // covers: src/components/{editorFoundation/EditorFoundation,save/{SaveControls,SaveDialogs}}.tsx
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts, src/control/obsCues.ts, src/control/obsTally.ts
-// covers: src/control/bridgeWatch.ts
+// covers: src/control/bridgeWatch.ts, src/components/home/WantedFileEditor.tsx
 // focus
 //
 // NOACG BRIDGE (docs/BRIDGE.md). The browser half is one file, and the two surfaces it grows are
@@ -357,6 +357,40 @@ async function pickerFile(page: Page, name: string) {
   }
   return page.locator(`[data-testid="picker-row"][data-name="${name}"]`);
 }
+
+test('a row that waits for its clip becomes that clip when a file is chosen', async ({ page }) => {
+  // docs/work-specs/agent-whole-show/spec.md C1 and C2.
+  await seedSettings(page);
+  await fakeBridge(page, PLAYS_EVERYTHING);
+  await productionPage(page);
+  await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = structuredClone(m.loadShows().find((s) => s.name === 'Evening News')!);
+    show.cues = [{ id: 'sting', sourceId: '', source: 'control', label: 'Sting', note: 'After the titles', values: {}, control: { v: 1, kind: 'wanted', file: 'clip', name: 'Opening sting, 10 seconds' } } as never, ...show.cues!];
+    m.upsertShow(show);
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  await settleDurableWrites(page);
+  await page.reload();
+  const row = page.locator('.pd-cue').first();
+  await expect(row).toContainText('Opening sting, 10 seconds');
+  await row.getByTestId('select-cue').click();
+  await expect(page.getByTestId('wanted-file-editor')).toContainText('Opening sting, 10 seconds');
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
+  if (process.env.NOACG_SHOT) await page.screenshot({ path: `${process.env.NOACG_SHOT}-wanted.png` });
+
+  await page.getByTestId('wanted-file-choose').click();
+  await (await pickerFile(page, 'GIORNO')).getByTestId('picker-add').click();
+  await expect(page.getByTestId('playout-picker')).toHaveCount(0);
+  await expect(page.getByTestId('playout-cue-editor')).toBeVisible();
+  await expect(row).toContainText('Sting');
+  await expect(row).toContainText('GIORNO');
+  await expect(page.getByTestId('verb-take')).toBeEnabled();
+  // One undoable write: the row waits for its file again.
+  await parkFocusOffControls(page);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByTestId('wanted-file-editor')).toBeVisible();
+});
 
 test('the CasparCG file action explains unavailable setup in both add surfaces', async ({ page }) => {
   await fakeBridge(page);

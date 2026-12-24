@@ -1927,7 +1927,8 @@ export function fillWantedFile(
     cue.values = seedPlayoutValues(entry);
     delete cue.control;
     delete cue.delayMs;
-    return true;
+    const folder = show.folders?.find((f) => f.id === cue.folderId);
+    return (folder && folderMode(folder) === 'through' && throughRefusal(cue, show.playoutItems ?? [], show.cues?.filter((c) => c !== cue && c.folderId === folder.id))) || true;
   }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, 'null']]));
 }
 

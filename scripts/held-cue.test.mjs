@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import './lib/tsResolve.mjs';
 
 const { readControl, readLocked, controlReadOnly, controlKeep, controlFrozen, CONTROL_KEPT } = await import('../src/model/controlCue.ts');
-const { holdControl, openedCue, notTested, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
+const { holdControl, noFileYet, openedCue, notTested, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
 const { controlBlocker, testBlocker, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
 const { oscRequest, hasOscOut } = await import('../src/control/oscSend.ts');
 const { httpTake } = await import('../src/control/httpSend.ts');
@@ -193,4 +193,35 @@ test('the writers of the store: an edit stays locked, and only the recorded test
   assert.deepEqual(of('C'), holdControl({ ...companion, address: '10.0.0.5:8000' }));
   assert.deepEqual(of('P'), { ...companion, address: '10.0.0.5:8000' });
   assert.equal(m.updateShowCueChecked(made.id, 'C', { label: 'Camera' }).error, null);
+});
+
+const wants = (id, file = 'clip', extra = {}) => ({ ...cue(id, { v: 1, kind: 'wanted', file, name: 'Opening sting, 10 seconds' }), ...extra });
+
+test('a wanted clip says what it waits for and cannot be taken (C1)', () => {
+  const c = wants('Sting');
+  assert.equal(controlBlocker(c, [desk], true), noFileYet('Sting'));
+  assert.equal(testBlocker(c, [desk], true) !== null, true);
+  assert.equal(controlRowSummary(c, [desk]), 'Opening sting, 10 seconds');
+  assert.equal(controlKindName(c), 'Video, no file yet');
+  assert.equal(controlKindName(wants('Bed', 'sound')), 'Audio, no file yet');
+  assert.match(throughMisfit(c, []), /without its file/);
+  const keep = controlKeep(show([c, cue('X')]));
+  assert.equal(controlFrozen(keep, show([{ ...c, label: 'Opener' }, cue('X')])), null, 'renamed as any row');
+  assert.equal(controlFrozen(keep, show([cue('X')])), null, 'and removed as any row');
+});
+
+test('the chosen file turns the row into an ordinary cue in the same place (C2)', async () => {
+  const m = await import('../src/model/shows.ts');
+  const { show: made } = m.createShowNamedChecked('Clips');
+  const row = wants('Sting', 'clip', { note: 'After the titles', folderId: 'f' });
+  assert.equal(m.upsertShows([{ ...structuredClone(made), folders: [{ id: 'f', name: 'Open' }], cues: [{ ...cue('A', osc()), folderId: 'f' }, row, { ...cue('B', osc()), folderId: 'f' }] }]), null);
+  const file = { adapter: 'casparcg', kind: 'media', mediaKind: 'movie', name: 'NEWS/STING', channel: 1 };
+  assert.equal(m.fillWantedFile(made.id, 'Sting', file).error, null);
+  const now = m.loadShows().find((s) => s.id === made.id);
+  assert.deepEqual(now.cues.map((c) => c.id), ['A', 'Sting', 'B']);
+  const filled = now.cues[1];
+  assert.deepEqual([filled.label, filled.note, filled.folderId, filled.control], ['Sting', 'After the titles', 'f', undefined]);
+  assert.equal(now.playoutItems.find((i) => i.id === filled.sourceId).name, 'NEWS/STING');
+  assert.match(m.fillWantedFile(made.id, 'Sting', file).error, /no longer waits/);
+  assert.match(m.fillWantedFile(made.id, 'A', file).error, /no longer waits/, 'no other cue is turned into a clip');
 });
