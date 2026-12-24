@@ -1148,6 +1148,12 @@ test.describe('five accounts at once', () => {
           .toEqual(last),
       ),
     );
+    // The last message's cue is often still owed when its window closes, and the production page then
+    // takes it over and saves it: about 3 s on a busy runner, where a single read came first (#4071).
+    // Kept under the 15 s poll: a takeover that has to wait for that poll is a fault (#3092).
+    await expect
+      .poll(async () => (await serverState(s)).labels, { timeout: 10_000, message: "every message's cue is in the team's record" })
+      .toEqual(expect.arrayContaining(report.messages.map((m) => m.body)));
     const state = await serverState(s);
     for (const label of [...s.takes, s.score]) expect(state.cues[label], `${label}, which nobody writes, keeps its text`).toBe(before.cues[label]);
     for (const m of report.messages) expect(state.labels, `a cue from "${m.body}"`).toContain(m.body);
