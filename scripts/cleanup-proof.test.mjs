@@ -82,7 +82,7 @@ const running = (over = {}) => ({
 });
 const add = (...clients) => running({ clients: [...running().clients, ...clients] });
 const fn = (name, gone = true) => ({ kind: 'function', name, gone });
-const cleanup = (over = {}) => ({ since: short(SINCE), takes: [fn('control_old')], bodies: new Map([['the database function control_new', 'select 1']]), ...over });
+const cleanup = (over = {}) => ({ since: short(SINCE), takes: [fn('control_old')], bodies: new Map([['the database function control_new', { sql: 'select 1' }]]), ...over });
 const prove = (over = {}, run = running(), serving = { commit: LATER }) => cleanupProof(cleanup(over), { repo, running: run, serving });
 /** The proof held it by `check` alone; returns what it said. */
 const heldBy = (check, problems) => {
@@ -104,8 +104,8 @@ test('check 1 alone: code or a database function that stays still names what goe
   } finally {
     write('src/output/row.ts', 'export {};\n');
   }
-  assert.match(heldBy(CHECKS.now, prove({ bodies: new Map([['the database function control_new', 'perform public.control_old(1);']]) })), /the database function control_new/);
-  assert.deepEqual(prove({ bodies: new Map([['the database function control_new', '-- was control_old\nselect control_older();']]) }), [], 'a comment or a longer name is not a use');
+  assert.match(heldBy(CHECKS.now, prove({ bodies: new Map([['the database function control_new', { sql: 'perform public.control_old(1);' }]]) })), /the database function control_new/);
+  assert.deepEqual(prove({ bodies: new Map([['the database function control_new', { sql: '-- was control_old\nselect control_older();' }]]) }), [], 'a comment or a longer name is not a use');
   assert.match(heldBy(CHECKS.now, prove({ takes: null })), /cannot be read/);
   // Graphics exported in summer 2026 still call it from a playout machine, and no source has to say so.
   assert.match(heldBy(CHECKS.now, prove({ takes: [fn('control_tail')] })), /control_tail in graphics exported/);
@@ -256,6 +256,10 @@ test('what a file removes is read in the names a client could use', () => {
   const kept = [...bodies.keys()].join('\n');
   assert.match(kept, /^the database function control_send_seq\(/m);
   assert.doesNotMatch(kept, /control_output_seen\(/);
+  // A policy runs with the caller's rights, so what the caller loses, the policy loses.
+  const lost = (sql) => sourceProblems({ ...cleanupOf(V, file(sql)), since: SINCE }, { ...repo, checkout: () => ({ read: () => null, list: () => [] }) }, { history: false }).map((p) => p.why).join('\n');
+  assert.match(lost('revoke execute on function public.is_suspended() from authenticated;'), /is_suspended in .*the policy /);
+  assert.equal(lost('revoke execute on function public.control_clients_prune() from service_role;'), '', 'a scheduled job runs as its owner');
   // A scheduled job calls a function from outside any other's body, and so may a function the file adds.
   const named = (sql) => sourceProblems({ ...cleanupOf(V, file(sql)), since: SINCE }, repo, { history: false }).map((p) => p.why).join('\n');
   const prune = 'drop function public.control_clients_prune();';

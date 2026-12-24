@@ -1597,7 +1597,7 @@ export function liveKindNeeds(statements, before, { all = false } = {}) {
     if (!isFunction(name)) continue;
     const was = before.functions.get(name) ?? new Set();
     const is = after.functions.get(name) ?? new Set();
-    for (const sig of was) if (!is.has(sig)) need(name, 'cleanup', `removes ${name}(${sig}), which old clients may call`, [{ kind: 'function', name, gone: !is.size }]);
+    for (const sig of was) if (!is.has(sig)) need(name, 'cleanup', `removes ${name}(${sig}), which old clients may call`, [{ kind: 'function', name, gone: !is.size, ...(is.size && { overload: true }) }]);
     if (!was.size) { if (is.size) need(name, 'add', `a new function ${name}`); continue; }
     for (const sig of is) {
       if (!was.has(sig)) need(name, 'change', `${name}(${sig}) beside the existing ${name}: an old client's named-argument call may become ambiguous (PGRST203)`);
@@ -1674,15 +1674,17 @@ export function liveKindNeeds(statements, before, { all = false } = {}) {
 /** A file that takes something away from a live client, by its header or by what it does. */
 export const isCleanup = (m) => Boolean(m.livePath?.kind === 'cleanup' || m.livePath?.needs?.some((n) => n.kind === 'cleanup'));
 
-/** The SQL a replayed state would still run by itself, by what holds it. */
+/** The SQL a replayed state still runs, by what holds it, for namedInDatabase. */
 const databaseCode = (state) => new Map([
-  ...[...state.bodies].map(([name, sql]) => [`the database function ${name}`, sql]),
-  ...[...state.jobs].map(([name, sql]) => [`the scheduled job ${name}`, sql]),
+  ...[...state.bodies].map(([name, sql]) => [`the database function ${name}`, { sql, caller: !/\bsecurity\s+definer\b/i.test(sql) }]),
+  ...[...state.jobs].map(([name, sql]) => [`the scheduled job ${name}`, { sql, caller: false }]),
+  ...[...state.policies].map(([key, { code }]) => [`the policy ${key.split('|')[1]} on ${key.split('|')[0]}`, { sql: code, caller: true, on: key.split('|')[0] }]),
+  ...[...state.views].map(([name, sql]) => [`the view ${name}`, { sql, caller: /\bsecurity_invoker\b/i.test(sql), on: name }]),
 ]);
 
 /**
  * What the dependency proof asks about: `{ since, takes, bodies }`, `bodies` being the database
- * functions and scheduled jobs that are there once the file has applied. `takes` is null when part of the file runs a
+ * functions, policies, views and scheduled jobs that are there once the file has applied. `takes` is null when part of the file runs a
  * change nothing here can read.
  */
 export function cleanupOf(version, text) {

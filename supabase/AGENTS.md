@@ -298,7 +298,9 @@ A page stays open for days, so a function no source calls any more can still be 
 live-safe spec), and names each check that holds it:
 
 - **build, now**: no shipped source (`src`, `api`, `cli/src`, `companion-module/src`) names what the
-  file removes, and no database function or scheduled job that stays does.
+  file removes, and no database function or scheduled job that stays does. For a
+  revoke or another narrowing, only database code that runs with the caller's rights counts: a policy,
+  or a function that is not `security definer`.
 - **build, history**: the `unused since` commit is on `main`, and neither it nor any commit built on it
   since, inside merged branches too, names it.
 - **runtime, registry**: every client `control_running_clients` lists for the last 14 days runs that

@@ -106,14 +106,17 @@ function programNames(tree, dir, takes) {
   return takes.filter((t) => named.has(t));
 }
 
-/** `bodies` (what it is -> SQL) of the database functions and scheduled jobs that stay: a dropped
- *  table or function one of them names would fail when it runs, and Postgres does not refuse it. */
+/** `bodies` (what it is -> `{ sql, caller, on }`) of the database code that stays: a dropped table or
+ *  function it names fails when it runs, and Postgres does not refuse the drop. What only loses
+ *  something matters to code that runs with the caller's rights (`caller`: a policy, a function
+ *  that is not `security definer`), except a policy `on` that very table; a lost overload to all. */
 function namedInDatabase(bodies, takes) {
   const found = [];
   const word = (text, name) => new RegExp(`(?<![\\w$])${name}(?![\\w$])`, 'i').test(text);
-  for (const item of takes.filter((t) => t.gone && t.kind !== 'topic')) {
-    for (const [where, body] of bodies) {
-      const text = body.replace(/--[^\n]*/g, ' ');
+  for (const item of takes.filter((t) => t.kind !== 'topic')) {
+    for (const [where, { sql, caller, on }] of bodies) {
+      if (!item.gone && !item.overload && (!caller || on === item.name)) continue;
+      const text = sql.replace(/--[^\n]*/g, ' ');
       if (word(text, item.name) && (item.kind !== 'column' || word(text, item.table))) found.push({ item, where });
     }
   }
