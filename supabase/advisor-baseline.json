@@ -1183,6 +1183,16 @@
       "level": "INFO",
       "detail": "Table \\`public.template_admin\\` has RLS enabled, but no policies exist"
     },
+    "rls_enabled_no_policy_public_unused_files": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.unused_files\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_unused_files_check": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.unused_files_check\\` has RLS enabled, but no policies exist"
+    },
     "rls_enabled_no_policy_public_usage_daily": {
       "name": "rls_enabled_no_policy",
       "level": "INFO",

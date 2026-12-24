@@ -392,7 +392,6 @@ src/docs/ *    the PUBLIC docs page's stylesheet and its one progressive module 
                is docs.html at the root; the AGENTS.md here is the contract for both)
 scripts/       admin.mjs (roles), agent-review.mjs (agent graphics users let us review),
                admin-report.sql (read-only operations brief),
-               unused-files.sql (read-only list of stored files no record names),
                dev-port + port-registry (the per-worktree RESERVATION), the catalog quality gates,
                ai-compare + ai-bench (both SPEND TOKENS), render-smoke, worktree-activity (who else
                is in flight), merge-order (which branch should land FIRST), hooks/

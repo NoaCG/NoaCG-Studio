@@ -205,7 +205,7 @@ export interface AssetRefusal {
   /**
    * True when the same bytes will be refused every time, so the caller can fail fast instead of
    * re-sending them. Only the per-file limit qualifies: a quota refusal depends on how much the
-   * account is holding right now, which changes as soon as anything is deleted.
+   * account is holding right now, which changes as deleted graphics' files go (migration 0181).
    */
   permanent: boolean;
 }
@@ -234,7 +234,7 @@ export function classifyAssetRefusal(error: unknown): AssetRefusal | null {
   if (code === '403' || /row-level security/i.test(text)) {
     return {
       reason: 'this account is out of cloud storage',
-      fix: 'Delete graphics you no longer need from the cloud, then try again.',
+      fix: 'Delete graphics you no longer need. Their files free up space after about 30 days.',
       permanent: false,
     };
   }
