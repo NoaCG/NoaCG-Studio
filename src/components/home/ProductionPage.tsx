@@ -399,7 +399,7 @@ import { companionControlOf, companionTake, companionWarning } from '../../contr
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
 import { controlBlocker, testBlocker } from '../../control/controlSend';
-import { openedCue, stillLocked, testAddress, testsNeeded } from '../../model/heldCue';
+import { noFileYet, openedCue, stillLocked, testAddress, testsNeeded } from '../../model/heldCue';
 import OscCueEditor from './OscCueEditor';
 import WantedFileEditor from './WantedFileEditor';
 import CompanionCueEditor from './CompanionCueEditor';
@@ -4594,6 +4594,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const record = stored?.cues?.find((c) => c.id === cue.id) ?? cue;
     // A locked cue goes on as its record, which no sender reads: its editor's open view is for its test.
     if (readLocked(record.control)) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: stillLocked(record.label) }));
+    if (readWanted(record.control)) return { ok: false, note: `${label} was not sent: ${noFileYet(record.label)}` };
     const now = onScreen?.cue ?? record;
     if (which === 'take') takenAs.current.set(cue.id, now);
     return sendMessage(now, label, which, stored?.oscDestinations ?? show?.oscDestinations);
