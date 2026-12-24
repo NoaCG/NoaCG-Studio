@@ -1149,7 +1149,11 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   await ctl.reload({ waitUntil: 'load' });
   await expect.poll(() => asked, 'the lost read is asked again').toBe(2);
   await expect(ctl.locator('#live-line')).toHaveText('');
+  // » Next pressed meanwhile waits for the read, and is still a step of the board on air.
+  let from = rows.length;
+  await ctl.keyboard.press('n');
   answer();
+  await expect.poll(() => program(from, 'Bug').map((m) => m.t)).toEqual(['next']);
   await expect(ctl.locator('#live-line')).toContainText('on air: ● ', { timeout: 10_000 });
   await expect(cueRow(ctl, 'Ben')).toHaveClass(/on-air/);
   await expect(cueRow(ctl, 'Kick off')).toHaveClass(/on-air/);
@@ -1162,7 +1166,7 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   await expect(ctl.locator('.field', { hasText: 'Score A' }).locator('input')).toHaveValue('89');
   await plus(ctl).click();
   await expect(bug.locator('#f1')).toHaveText('90', { timeout: 10_000 });
-  let from = rows.length;
+  from = rows.length;
   await ctl.locator('#v-retake').click();
   await expect.poll(() => program(from, 'Bug').map((m) => m.t)).toEqual(['update', 'play', 'cue']);
   expect(program(from, 'Bug')[0].data).toMatchObject({ f1: '90', f3: '84', f5: running });
@@ -1179,6 +1183,14 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   await second.locator('#v-allout').click();
   await expect.poll(() => shown(bug, '.scoreboard')).toBe('0');
   await expect.poll(() => shown(strap, '.lower-third')).toBe('0');
+  await expect(second.locator('#live-line')).toHaveText('○ nothing on air');
+
+  // The per-graphic panel's Stop carries no cue row: a page opened after it does not say on air.
+  await cueRow(second, 'Ben').click();
+  await second.locator('#v-take').click();
+  await expect(cueRow(second, 'Ben')).toHaveClass(/on-air/);
+  await second.evaluate(async () => { await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ graphic: 'Strap', stream: 'program', msg: { t: 'stop' } }) }); });
+  await second.reload({ waitUntil: 'load' });
   await expect(second.locator('#live-line')).toHaveText('○ nothing on air');
   for (const p of [ctl, second, ...outputs]) await p.close();
 });

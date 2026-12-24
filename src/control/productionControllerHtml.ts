@@ -890,6 +890,13 @@ function foldAir(into, row) {
     if (m.cue) map[row.graphic] = m.cue;
     else delete map[row.graphic];
   }
+  // The per-graphic panel plays and stops with no cue row. For the record a boot read builds, a
+  // graphic stopped and not played since is off air, whatever cue it last had.
+  if (into.stopped) {
+    var key = (preview ? 'pvw|' : 'pgm|') + row.graphic;
+    if (m.t === 'stop') into.stopped[key] = true;
+    else if (m.t === 'play' || m.t === 'cue') delete into.stopped[key];
+  }
   if (preview) return;
   if (m.t === 'stop') into.aired[row.graphic] = {};
   var data = programData(m);
@@ -1360,7 +1367,7 @@ function paintStack() {
   stackBlocks.forEach(function (b) {
     var cue = cueById(pgmLive[b.g.name]);
     b.el.className = 'live-block' + (sel && sel.graphic === b.g.name ? ' selected' : '');
-    b.cueEl.textContent = cue ? cue.label : 'not on air';
+    b.cueEl.textContent = cue ? cue.label : bootLog ? '' : 'not on air';
     var steps = b.el.querySelectorAll('button.step');
     for (var i = 0; i < steps.length; i++) steps[i].disabled = !cue;
   });
@@ -1417,7 +1424,7 @@ function paintPins() {
     p.el.className = 'pin-chip' + (live ? ' live' : '');
     if (live) p.el.setAttribute('data-live', 'true');
     else p.el.removeAttribute('data-live');
-    p.dot.setAttribute('aria-label', live ? 'On air' : 'Off air');
+    p.dot.setAttribute('aria-label', live ? 'On air' : bootLog ? '' : 'Off air');
     p.out.disabled = !live;
   });
 }
@@ -1464,9 +1471,11 @@ function nextLive() {
   // In its turn, as a live press goes. A Take or an Out here while it waits, or another cue there
   // from another page, ends it: it was a step of the showing before.
   var still = rule.claim(cue.graphic, false);
+  // Pressed before the boot read said what is on air, it knows no other cue to compare with.
+  var early = !bootRead;
   var acts = layerCue(cue.graphic);
   inTurn(cue.graphic, function () { return false; }, function () {
-    if (!still() || layerCue(cue.graphic) !== acts) { feedChanged(cue.graphic); return Promise.resolve(); }
+    if (!still() || (!early && layerCue(cue.graphic) !== acts)) { feedChanged(cue.graphic); return Promise.resolve(); }
     feed('» Next: ' + cue.graphic);
     return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }], undefined, {});
   });
@@ -1588,7 +1597,7 @@ function applyRow(row) {
 // sent, and each imported clock. The poll follows from the head meanwhile, so a slow read holds no
 // live row back; the rows it brought are folded in after the ones read here. A read that failed is
 // not a short log: it goes on from where it stopped until it has reached the head. ──
-var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {} }, live: [] };
+var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, stopped: {} }, live: [] };
 function readBoot(after, head) {
   relayLogWalk(after, function (row) {
     followClock(row);
@@ -1608,7 +1617,9 @@ function recoverAir() {
     for (var part in air) {
       for (var old in air[part]) delete air[part][old];
       // The log outlives an export: a graphic this package no longer has is on no output of it.
-      for (var name in boot.air[part]) if (graphicByName(name)) air[part][name] = boot.air[part][name];
+      for (var name in boot.air[part]) {
+        if (graphicByName(name) && !has(boot.air.stopped, part + '|' + name)) air[part][name] = boot.air[part][name];
+      }
     }
   });
   for (var g in pgmLive) keepAired(cueById(pgmLive[g]));
