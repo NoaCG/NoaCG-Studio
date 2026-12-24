@@ -11,8 +11,8 @@
 //     checks out, merges, builds and resets, so a feature branch parked there breaks landing in
 //     both directions, silently.
 //  2. Commit messages follow the house rules (`root/write-commit-message-outside-developer-reading`
-//     and `root/work-feature-branch-own-worktree-made`): no Co-Authored-By trailers, no
-//     AI/agent/chat-session language, no internal plan codenames.
+//     and `root/work-feature-branch-own-worktree-made`): no Co-Authored-By or
+//     Claude-Session trailers, no AI/agent/chat-session language, no internal plan codenames.
 //  3. Commits never include dist/ or the generated .claude/launch.json.
 //  3b. Nobody polls the job queue in the foreground.
 //  4. The e2e suites only start when (a) no OTHER checkout of this repo is already running one -
@@ -166,10 +166,10 @@ if (isCommit) {
     if (frozen) deny(frozenMessage({ ...frozen, what: 'commit' }));
   }
 
-  // Never allowed, no escape hatch: agent co-author trailers and generated-with footers.
-  if (/co-authored-by/i.test(commitText) || /🤖/u.test(commitText)) {
+  // Never allowed, no escape hatch: agent co-author and session trailers, and generated-with footers.
+  if (/co-authored-by|claude-session\s*[:=]/i.test(commitText) || /🤖/u.test(commitText)) {
     deny(
-      'Blocked: commit messages in this repo never carry Co-Authored-By trailers or ' +
+      'Blocked: commit messages in this repo never carry Co-Authored-By or Claude-Session trailers, or ' +
         '"Generated with" footers (`root/work-feature-branch-own-worktree-made`). Rewrite the ' +
         'message without them.',
     );

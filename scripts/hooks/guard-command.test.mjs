@@ -59,7 +59,7 @@ test('naming specs or enqueueing is not refused as a whole-suite run', () => {
 });
 
 test('a command that prints a .env file is refused, and points at the configured test accounts (#1281)', () => {
-  for (const command of ['cat .env', 'Get-Content .env.local', 'printenv']) {
+  for (const command of ['cat .env', 'Get-Content .env.local', 'printenv', 'cat <<EOF\n$(cat .env)\nEOF', 'bash <<< "cat .env"']) {
     const run = runHook(GUARD, bash(command));
     assert.equal(run.status, 2, `${command} was allowed`);
     assert.match(run.message, /\.github\/workflows\/configured-suite\.yml/);
@@ -87,8 +87,18 @@ test('the trailer and dash checks read the commit message, not text written befo
   assert.match(refused.message, /never carry Co-Authored-By/);
   const report = `cat > notes.md <<'EOF'\nThe hook refuses ${trailer} and — in messages.\nEOF\ngit commit -m "Add the notes"`;
   const allowed = runHook(GUARD, bash(report));
-  assert.doesNotMatch(allowed.message, /Co-Authored-By trailers|em-dash/, allowed.message);
+  assert.doesNotMatch(allowed.message, /Co-Authored-By or|em-dash/, allowed.message);
   // A message written to a file in the same command and committed with -F is still the message.
+  // A link to the session that wrote the commit is refused the same way (#3981).
+  for (const command of [
+    'git commit -m "Fix the parser\n\nClaude-Session: https://example.test/s/1"',
+    "git commit -F - <<'EOF'\nFix the parser\n\nClaude-Session: https://example.test/s/1\nEOF",
+    'git commit -m "Fix the parser" --trailer "Claude-Session=https://example.test/s/1"',
+  ]) {
+    const run = runHook(GUARD, bash(command));
+    assert.equal(run.status, 2, `${command} was allowed`);
+    assert.match(run.message, /Claude-Session trailers/);
+  }
   const viaFile = `cat > msg.txt <<'EOF'\nFix the parser\n\n${trailer}\nEOF\ngit commit -F msg.txt`;
   assert.equal(runHook(GUARD, bash(viaFile)).status, 2, 'a trailer written to the -F file was allowed');
 });

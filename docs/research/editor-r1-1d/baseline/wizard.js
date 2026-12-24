@@ -3485,8 +3485,6 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
   // which is SVG's own default and exactly where Illustrator puts it, since Illustrator writes
   // the position in the element's TRANSFORM instead. Left off, a tspan continues from wherever
   // the previous one ended and the wrap paints a staircase running out of the panel.
-  var x = el.getAttribute('x');
-  if (x === null) x = '0';
   var breaks = lines.breaks || {};
   el.textContent = '';
   for (var i = 0; i < lines.length; i++) {
@@ -3494,7 +3492,7 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
     // not a network reference, but the export gate scans emitted code for URLs and cannot tell
     // the two apart - and it is right not to try (pillar 3: emitted code reaches no network).
     var t = document.createElementNS(el.namespaceURI, 'tspan');
-    t.setAttribute('x', x);
+    svgStartLine(el, t, i);
     // THE FIRST LINE CARRIES THE BLOCK'S RISE. A wrapped block is painted downward from the
     // drawn baseline, so a block the designer centred in its box slides down as it gains lines
     // and stops being centred. Lifting the first line by the lines it gained puts the block back
@@ -3506,13 +3504,31 @@ function svgPaintLines(el, lines, size, lineHeight, room) {
     // box's middle (svgSnapY). The rise keeps a growing block where it was composed; the snap
     // says where "composed" is, and the two are one number by the time they reach the dy.
     var rise = i === 0 ? svgSnapY(room) - svgRise(room, lines.length) * size * lh : size * lh;
-    t.setAttribute('dy', rise.toFixed(2));
+    t.setAttribute('dy', (rise + (i === 0 ? svgOwnDy(el) : 0)).toFixed(2));
     // MARKED AS OURS, so svgFitValue can read the value back with its spaces intact - and with
     // an operator's breaks, on the lines that start at one.
     t.setAttribute('data-noacg-line', breaks[i] ? 'break' : '');
     t.textContent = lines[i];
     el.appendChild(t);
   }
+}
+
+/** Where painted line `i` starts: the text's own x, which SVG reads as 0 where a layer has none. A
+ *  part of a text (a bound tspan) with no x of its own follows what stands before it, so its first
+ *  line is given none, and the next ones start at the x of the whole text (#778). */
+function svgStartLine(el, line, i) {
+  var x = el.getAttribute('x');
+  if (x === null && el.tagName.toLowerCase() === 'tspan') {
+    if (i === 0) return;
+    x = el.closest('text').getAttribute('x');
+  }
+  line.setAttribute('x', x === null ? '0' : x);
+}
+
+/** The text's own dy in its units. A line's dy REPLACES it, so the first line carries it too. */
+function svgOwnDy(el) {
+  var list = el.dy && el.dy.baseVal;
+  return list && list.numberOfItems ? list.getItem(0).value : 0;
 }
 
 /** HOW FAR A BLOCK OF n LINES HAS TO RISE to stay where it was composed. A block grows downward
@@ -3538,12 +3554,10 @@ function svgRise(room, lines) {
  *  translation, so it cannot change the size or the line count it was measured against, and one
  *  pass is therefore exact rather than the start of an iteration.
  *
- *  Only a block that is already painted as marked lines can carry it, because the correction
- *  rides the first line's dy. A line drawn EXACTLY on its box's middle is painted as plain text
- *  (svgPaintLines, so a graphic that neither wraps nor snaps stays byte-identical to the artwork
- *  the designer exported) and keeps its drift when a value shrinks it - under two units on the
- *  boards measured, and the alternative is spending a text node on every single-line graphic in
- *  the catalog. */
+ *  The correction rides the first line's dy. A line drawn exactly on its box's middle is painted as
+ *  plain text (svgPaintLines, so a graphic that neither wraps nor snaps stays byte-identical to the
+ *  artwork the designer exported) and has none, so once a value has shrunk it, its text moves into
+ *  one marked line (#778): it stood up to 6 units low before. At its drawn size it stays plain. */
 function svgRecentre(el, room) {
   var align = room && room.align;
   if (!align || align.v !== 'middle' || align.boxCy == null || !el.getBBox) return;
@@ -3551,10 +3565,24 @@ function svgRecentre(el, room) {
   var marked = el.querySelectorAll('tspan[data-noacg-line]');
   if (room.held && marked.length > 1) return;
   var first = marked[0];
-  if (!first) return;
+  if (!first && !(parseFloat(getComputedStyle(el).fontSize) < svgFitSizes[el.id] - 0.01)) return;
   var bb = el.getBBox();
   var off = align.boxCy - (bb.y + bb.height / 2);
   if (Math.abs(off) < 0.5) return;
+  if (!first) {
+    first = document.createElementNS(el.namespaceURI, 'tspan');
+    svgStartLine(el, first, 0);
+    first.setAttribute('dy', String(svgOwnDy(el)));
+    first.setAttribute('data-noacg-line', '');
+    first.textContent = el.textContent;
+    // A squeeze is set on the lines of a block (svgSqueeze), so it moves in with the text.
+    ['textLength', 'lengthAdjust'].forEach(function (name) {
+      if (el.hasAttribute(name)) first.setAttribute(name, el.getAttribute(name));
+      el.removeAttribute(name);
+    });
+    el.textContent = '';
+    el.appendChild(first);
+  }
   first.setAttribute('dy', ((parseFloat(first.getAttribute('dy')) || 0) + off).toFixed(2));
 }
 

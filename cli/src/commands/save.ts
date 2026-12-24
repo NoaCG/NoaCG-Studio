@@ -86,8 +86,6 @@ export interface SaveOutcome {
   graphics?: SavedGraphic[];
   /** The production the same delivery made, when one was asked for - or added to (`added`). */
   production?: { id: string; name: string; url: string; added?: true };
-  /** Shared data came with the new production. */
-  sharedData?: true;
   /** With a production: how the operator takes it to air, for the player when it was named. */
   nextSteps?: OnAirSteps;
   /** The operation the delivery went under; the same command again resumes it. */
@@ -410,7 +408,6 @@ async function deliverSet({ origin, key, log }: Session, prepared: Prepared[], o
     ...(graphics.length === 1 ? { id: graphics[0].id, url: graphics[0].url, name: graphics[0].name } : {}),
     graphics,
     ...(sent.production ? { production: sent.production } : {}),
-    ...(opts.production?.bindings ? { sharedData: true as const } : {}),
     operationId,
     replayed: Boolean(sent.replayed),
     receipt: sent.receipt,
@@ -585,15 +582,11 @@ export function describeSave(outcome: SaveOutcome): string[] {
   if (outcome.brief) lines.push(outcome.brief === 'kept' ? 'The brief was kept for review: this account allows NoaCG to use its data to improve NoaCG.' : 'The brief was not kept for review.');
   // The steps are the operator's: the save itself publishes and airs nothing.
   if (outcome.nextSteps) lines.push(...describeOnAir(outcome.nextSteps), 'The production link opens it ready to run; nothing is published or on air until the operator does that.');
-  if (outcome.sharedData) lines.push(AFTER_PUBLISH);
   // Said as it is: the save takes nothing to air, but a published production's open page puts a new
   // graphic on its outputs, ready to Take, as it does for one the operator adds by hand.
   if (production?.added) lines.push('Nothing was taken or put on air. If the production is published and open, the new cues are ready on its outputs for the operator to Take.');
   return lines;
 }
-
-/** The first publish does not carry the shared values (docs/AGENT_SAVE.md §13). */
-const AFTER_PUBLISH = 'After the first publish, press Reset to seed on the Data page once to send the shared values to the outputs.';
 
 /** What a save would do, in the order a person asks it: where, what of it, and is it on air. */
 export function describePlan(plan: DeliveryPlan): string[] {
@@ -622,7 +615,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
   lines.push(...notDone(plan));
   if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);
   if (plan.pins.length) lines.push(`${count(plan.pins.length, 'pin')}: ${plan.pins.map((p) => `"${'cue' in p ? p.cue : p.folder}"`).join(', ')}`);
-  if (plan.bound) lines.push(`Shared data fills ${count(plan.bound.fields, 'field')} on ${count(plan.bound.graphics, 'graphic')}.`, AFTER_PUBLISH);
+  if (plan.bound) lines.push(`Shared data fills ${count(plan.bound.fields, 'field')} on ${count(plan.bound.graphics, 'graphic')}.`);
   if (plan.storage) {
     const { used, limit, adds } = plan.storage;
     const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);

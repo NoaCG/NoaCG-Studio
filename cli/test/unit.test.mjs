@@ -1729,7 +1729,7 @@ test('a rundown file carries shared data to save, sends the field ids it is chec
   assert.throws(() => refuseSharedData(rundown, '--rundown show.json'), /a package cannot carry them/);
   const outcome = await savePackages(inputs, { bench: false, plan: true, production: { name: 'Match', ...rundown } }, fakeBridge, () => undefined);
   assert.deepEqual(d.seen.plans[0].graphics[0].fields, []);
-  assert.match(describeSave(outcome).join('\n'), /Shared data fills 1 field on 1 graphic\.\nAfter the first publish, .*\nStorage: 10\.0 of 50\.0 MB used, and this adds at most 45\.0 MB\. That does not fit/);
+  assert.match(describeSave(outcome).join('\n'), /Shared data fills 1 field on 1 graphic\.\nStorage: 10\.0 of 50\.0 MB used, and this adds at most 45\.0 MB\. That does not fit/);
   await fs.writeFile(file, JSON.stringify({ cues: [], data: [1] }));
   await assert.rejects(readRundown(file), /"data" must be an object/);
 });

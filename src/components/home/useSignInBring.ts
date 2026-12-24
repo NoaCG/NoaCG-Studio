@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { commitDurableKey, readBringSlot, writeBringSlot } from '../../model/durableStore';
 import { loadShows, setCueAdjust, setGraphicAdjust, setRundownColor, setShowLook, setShowLookApplied, setShowLoudnessTarget, setShowOutputSetup, type Show } from '../../model/shows';
+import { loadLiveData, saveLiveData } from '../../model/productionState';
 import { readAdjust, type AdjustPatch } from '../../model/adjust';
 import { buildPack, installPack, parsePack } from '../../packs/graphicsPack';
 import { BRING_KEY, bringFor, bringSettings, readBringStash, type BringNote, type BringSettings } from './bringOnSignIn';
@@ -21,7 +22,7 @@ export async function prepareBring(show: Show, publish: boolean, flush: () => Pr
     const current = loadShows().find((s) => s.id === show.id) ?? show;
     const token = crypto.randomUUID();
     const pack = JSON.stringify(await buildPack(current));
-    await writeBringSlot(JSON.stringify({ token, pack, settings: bringSettings(current) }));
+    await writeBringSlot(JSON.stringify({ token, pack, settings: { ...bringSettings(current), liveData: loadLiveData(current.id, current.data) } }));
     const note: BringNote = { id: current.id, token, publish };
     sessionStorage.setItem(BRING_KEY, JSON.stringify(note));
     return null;
@@ -49,6 +50,7 @@ async function applySettings(made: Show, settings: BringSettings): Promise<boole
   else if (settings.look) setShowLook(showId, settings.look);
   if (settings.loudnessTarget !== undefined) setShowLoudnessTarget(showId, settings.loudnessTarget);
   for (const [key, color] of Object.entries(settings.rundownColors ?? {})) setRundownColor(showId, key, color);
+  if (settings.liveData) saveLiveData(showId, settings.liveData);
   for (const [name, raw] of Object.entries(settings.graphicAdjust ?? {})) {
     const graphic = made.graphics.find((g) => g.name === name);
     const patch = adjustPatch(raw);

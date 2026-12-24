@@ -660,8 +660,7 @@ Sheet in its own code, are refused by name before anything is written (`src/mode
 As folders and pins, they come with a new production only, and the request hashes as before without
 them. An unpublished production that a browser has not opened yet starts from its seed: a Take carries the
 values, and nothing already on an output is sent them until somebody changes one. The first
-publish does not send those values: until someone changes or resets the data, a linked field on a
-published output keeps what its cue holds, as for every production made in the studio.
+publish carries them to the outputs, as for every production made in the studio.
 
 ### Large files: `POST /api/me/media`
 

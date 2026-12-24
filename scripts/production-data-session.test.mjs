@@ -139,6 +139,52 @@ test('unpublished: a seed nobody has changed yet is held and never sent; a chang
   assert.deepEqual(reset.sent.map((s) => s.batches[0][0].msg.data), [{ f1: '3', f2: '2' }], 'Reset to seed sends them all');
 });
 
+test('the page\'s own first publish starts from the tree it sent; any other published start is empty', async () => {
+  const t = setup({ local: { 'prod-1': { home: 1 } } });
+  t.data.published(null);
+  t.data.startedWith('slug-a', { home: 1 });
+  t.data.published('slug-a');
+  const { liveData, dataKey, treeRead } = t.session.data.get();
+  assert.deepEqual([liveData, dataKey, treeRead], [{ home: 1 }, undefined, false], 'a Take before the read carries it');
+  dispatchNow(t, bindings);
+  assert.equal(t.sent.length, 0, 'the server has it, so nothing is dispatched');
+  t.answers.keys[0].resolve('key');
+  await flush();
+  t.answers.fetches[0].resolve({ data: { home: 2 }, bindings: {} });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { home: 2 }, 'the server\'s answer replaces it');
+  t.data.published('slug-a');
+  assert.deepEqual(t.session.data.get().liveData, {}, 'used once');
+  assert.equal(t.calls.patched.length, 0, 'nothing changed during the publish');
+  t.data.startedWith('slug-b', { home: 9 });
+  t.data.published('slug-c');
+  assert.deepEqual(t.session.data.get().liveData, {}, 'never for another address');
+});
+
+test('an edit made while the first publish was running is held, shown and sent once the key reads', async () => {
+  const t = setup({ local: { 'prod-1': { home: 1, away: 0 } } });
+  t.data.published(null);
+  const sent = t.session.data.get().liveData;
+  t.data.pressBound([{ path: 'home', by: 1 }]);
+  void t.data.applySourcePatch({ sheet: { s1: { lines: 'Newer line' } } });
+  t.data.startedWith('slug-a', sent);
+  t.data.published('slug-a');
+  assert.deepEqual(t.session.data.get().liveData, { home: 2, away: 0, sheet: { s1: { lines: 'Newer line' } } });
+  t.answers.keys[0].resolve('key');
+  await flush();
+  assert.deepEqual(t.calls.patched.map((c) => c.slice(0, 2)), [['key', { home: 2 }]], 'only what a person changed since: a source is its reader\'s to send');
+});
+
+test('unpublished: a field connected to an untouched seed is sent, and only that field', () => {
+  const seed = { home: 3, away: 2 };
+  const t = setup({ local: { 'prod-1': seed } });
+  t.io.startsFrom = (tree) => tree === seed;
+  t.data.published(null);
+  dispatchNow(t, { bug: { f1: 'home' } });
+  dispatchNow(t, { bug: { f1: 'home', f2: 'away' } });
+  assert.deepEqual(t.sent.map((s) => s.batches[0][0].msg.data), [{ f2: '2' }]);
+});
+
 test('unpublished: the local tree seeds, its changes dispatch once each, and only the changes', () => {
   const t = setup({ local: { 'prod-1': { home: 1, away: 0 } } });
   t.data.published(null);
