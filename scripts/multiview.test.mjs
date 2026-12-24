@@ -316,3 +316,30 @@ test('a stage still being built takes nothing: its commands count as missed, and
   send(item('Bug', 'event'));
   assert.deepEqual([poses.fresh(state), steps()], [{}, []], 'an event is not a step: the graphic plays in');
 });
+
+test('the answer to what is on air ends the steps missed before the question, and only those (#4135)', () => {
+  const item = (graphic, t) => ({ graphic, msg: { t } });
+  const state = { Bug: { groups: { main: 'line3' } } };
+  const poses = poseClock();
+  const send = (...items) => poses.missed(outdatedPoses(items, false), items);
+  const steps = () => (poses.steps().get('Bug') ?? []).map((i) => i.msg.t);
+  // Another publication: what was missed under the last one is over, and the answer's pose stands.
+  send(item('Bug', 'play'), item('Bug', 'next'));
+  poses.asked();
+  assert.deepEqual(steps(), []);
+  poses.reported('Bug', true);
+  assert.deepEqual(poses.fresh(state), state);
+  // A Next heard while the answer was on its way comes after the pose in it.
+  poses.asked();
+  send(item('Bug', 'next'));
+  poses.reported('Bug', true);
+  assert.deepEqual([poses.fresh(state), steps()], [state, ['next']]);
+  // An entrance heard meanwhile leaves the answer's pose the older one.
+  poses.asked();
+  send(item('Bug', 'play'));
+  poses.reported('Bug', true);
+  assert.deepEqual(poses.fresh(state), {});
+  // The monitor's own word is the newest there is.
+  poses.reported('Bug');
+  assert.deepEqual(poses.fresh(state), state);
+});

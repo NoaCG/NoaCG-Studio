@@ -454,6 +454,59 @@ test('unpublished and published again on an open page: PROGRAM shows what a team
   await expect(plays).toHaveAttribute('data-plays', '1');
 });
 
+test('published again, a scene card is rebuilt once, from the new answer, never first from what it held before (#4135)', async ({ page }) => {
+  test.setTimeout(90_000);
+  let answer: Record<string, unknown> = {};
+  let answered = 0;
+  await publishedPage(page, (rpc, fixture) => {
+    if (rpc !== 'control_show_resolve') return null;
+    answered += 1;
+    return { status: 200, body: { ...(fixture as object), ...answer } };
+  });
+  const publish = (slug: string | undefined) =>
+    page.evaluate(async (to) => {
+      const { loadShows, setShowHostedSlug } = await __noacgImport('/src/model/shows.ts');
+      setShowHostedSlug(loadShows()[0].id, to);
+    }, slug);
+  // The rundown's one graphic becomes an OBS scene of its own, and the published output carries it.
+  const seeded = await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
+    const { stampPayload } = await __noacgImport('/src/control/payloadVersion.ts');
+    const show = m.loadShows()[0];
+    const cue = show.cues![0].id;
+    const { folderId, error } = m.addFolderFromSelection(show.id, [cue], 'Desk');
+    if (!folderId) throw new Error(error ?? 'no folder');
+    m.setFolderObsScene(show.id, folderId, true);
+    m.setShowObsScenes(show.id, true);
+    const output = await buildOutputPayload(m.loadShows()[0]);
+    output.ver = await stampPayload(output, null);
+    return { cue, output };
+  });
+  answer = { output: seeded.output };
+  await publish(undefined);
+  let before = answered;
+  await publish('status-slug');
+  await expect.poll(() => answered).toBeGreaterThan(before);
+  const stage = page.getByTestId('mv-card').first().getByTestId('mv-stage');
+  await expect(stage).toHaveAttribute('data-plays', '0');
+
+  // Unpublished the card has no stage, so a Take reaches none.
+  await publish(undefined);
+  await expect(stage).toHaveCount(0);
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+
+  answer = { ...answer, live_cue: { v: 2, layers: { 'Guest Strap': { cue: seeded.cue } } } };
+  before = answered;
+  await publish('status-slug');
+  await expect.poll(() => answered).toBeGreaterThan(before);
+  await expect(stage).toHaveAttribute('data-plays', '1');
+  // The page's paced reads of its session have passed: no second rebuild was waiting.
+  await page.waitForTimeout(1_000);
+  await expect(stage).toHaveAttribute('data-plays', '1');
+});
+
 test('a press made before the resolve answers is not sent by row id (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
   const outage = { status: 503, body: { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.', details: null, hint: null } };

@@ -329,8 +329,11 @@ export function outdatedPoses(items: readonly { graphic: string; msg: { t: strin
  * #4135), or a graphic on its fourth line would come back on its first.
  */
 export interface PoseClock {
-  /** A renderer said where this graphic stands. */
-  reported: (graphic: string) => void;
+  /** The page asks what is on air: every command before now is in the answer, so no step waits. */
+  asked: () => void;
+  /** A renderer said where this graphic stands. `answer`: the report came with the answer to `asked`,
+   *  so a command missed since the question is newer than it and still counts. */
+  reported: (graphic: string, answer?: boolean) => void;
   /** Commands for these graphics reached no stage (`deliverItems`): `items`, theirs among others'.
    *  A rebuild's own are no new command and are left out. */
   missed: (graphics: Iterable<string>, items?: readonly ReplayItem[]) => void;
@@ -342,13 +345,19 @@ export interface PoseClock {
 
 export function poseClock(): PoseClock {
   let tick = 0;
+  let askedAt = 0;
   const reportedAt = new Map<string, number>();
   const missedAt = new Map<string, number>();
   const steps = new Map<string, ReplayItem[]>();
   return {
-    reported: (graphic) => {
+    asked: () => {
+      askedAt = ++tick;
+      steps.clear();
+    },
+    reported: (graphic, answer = false) => {
+      if (answer && (missedAt.get(graphic) ?? 0) > askedAt) return;
       reportedAt.set(graphic, ++tick);
-      steps.delete(graphic);
+      if (!answer) steps.delete(graphic);
     },
     missed: (graphics, items = []) => {
       for (const graphic of graphics) {

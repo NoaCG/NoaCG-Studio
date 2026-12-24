@@ -1347,10 +1347,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  rebuilt after a command it never drew does not snap to the pose from before it. */
   const [poses] = useState(poseClock);
   const noteMachineState = useCallback(
-    (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => {
+    (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[], answer = false) => {
       // Any answer after a send reflects it: the graphic takes its messages in order.
       markWaits.answered(graphic);
-      poses.reported(graphic);
+      poses.reported(graphic, answer);
       setMachineStates((m) => {
         if (JSON.stringify(m[graphic] ?? null) === JSON.stringify(state)) return m;
         return { ...m, [graphic]: state };
@@ -1368,6 +1368,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const hostedSlug = show?.hostedSlug ?? null;
+  /** The boot's rebuild of what is on air has run (the `bootLive` effect below), for the publication
+   *  this page follows: the next one's cards wait for theirs again. */
+  const bootRebuilt = useRef(false);
+  // As the publication goes, not as the next one starts: its cards are drawn before its wire asks.
+  useEffect(() => () => void (bootRebuilt.current = false), [hostedSlug]);
   // Another production, or the same one published or unpublished: the last answer was not its.
   useEffect(() => {
     setSendOwed(false);
@@ -3095,11 +3100,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // through `wirePage`, set every render; it writes the `air` and `log` parts itself. ──
   const wirePage = useRef<SessionWirePage | null>(null);
   wirePage.current = {
-    resolveWaiting: setResolveWaiting,
+    resolveWaiting: (waiting) => {
+      // The request failed and is asked again: the next answer holds what was sent before it.
+      if (waiting) poses.asked();
+      setResolveWaiting(waiting);
+    },
     // The page is reused when the route moves to another production: the previous show's answer
     // must not decide this one's road while the round trip is in flight. Graphic keys are
     // per-production layer names and collide freely.
     starting: () => {
+      poses.asked();
       fastEventGraphicsRef.current = new Set();
       publishedSchemas.reset();
     },
@@ -3138,11 +3148,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           .finally(() => setTypedFollowTurn((n) => n + 1));
       }
       bootPoses.current = reportedPoses(resolved.live);
+      // A seed skipped for an Out pressed meanwhile (`seedFromResolve`) rebuilds nothing: no card waits for it.
+      if (session.air.get().bootLive === recoveredRef.current) bootRebuilt.current = true;
       // Seed each graphic's machine state from its last published report — the page may be
       // opening onto a production another operator drove mid-sequence.
       for (const [graphic, report] of Object.entries(resolved.live)) {
         if (report && typeof report === 'object' && 'state' in report) {
-          noteMachineState(graphic, (report as { state?: { groups?: Record<string, string> } | null }).state ?? null);
+          noteMachineState(graphic, (report as { state?: { groups?: Record<string, string> } | null }).state ?? null, undefined, true);
           noteOutputOgraf(graphic, (report as { state?: unknown }).state);
         }
       }
@@ -3240,8 +3252,6 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   );
   /** The poses the boot's rebuild snaps to, from the wire's answer (the `bootLive` effect below). */
   const bootPoses = useRef<ReturnType<typeof reportedPoses>>({});
-  /** The boot's rebuild of what is on air has run (the `bootLive` effect below). */
-  const bootRebuilt = useRef(false);
   /** A multiview card's stage is new (first drawn, or back in view): its own on-air graphics are
    *  rebuilt into it and nowhere else, as PROGRAM's are into a fresh PROGRAM. */
   const restoreCard = useCallback(
@@ -3283,8 +3293,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     recoveredRef.current = bootLive;
     bootRebuilt.current = true;
     if (!Object.values(bootLive).some(Boolean)) return;
-    restoreProgram(bootLive, undefined, bootPoses.current);
-  }, [bootLive, restoreProgram]);
+    restoreProgram(bootLive, undefined, poses.fresh(bootPoses.current), poses.steps());
+  }, [bootLive, restoreProgram, poses]);
 
   // The header clock ticks on its own — the heartbeat poll above is every 30 s, far too slow
   // for a running timer.
