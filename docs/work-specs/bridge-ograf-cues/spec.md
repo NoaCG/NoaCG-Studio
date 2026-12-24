@@ -330,7 +330,10 @@ a channel and a layer. It was not run inside CasparCG. What it changed:
   renderer did, with All out off meanwhile.
 - PROGRAM names what is up on a server instead of "Nothing on air".
 - A long place name leaves the cue's name its room in the row.
-- A Take to a renderer that is not connected says so in words, from the next Bridge release.
+- A Take to a renderer that is not connected says so in words, from NoaCG Bridge 0.17.1.
+- **A cue may move while its lost graphic can still come back** (#4108): its old place is read for the same
+  two minutes, and the graphic found there lights All out. The move is not refused, because an operator
+  whose renderer died needs a working one.
 
 What two Bridges cannot know: an Out from the other one is not seen (D5), so the row there keeps ON AIR; and
 a graphic taken off stays loaded on the server, so the other says "Loaded, may be on air" until its own Out

@@ -375,6 +375,18 @@ test('a whole match through the monitor: the start stamps BEFORE, a plain resend
   assert.equal(air.clocks.score, '10:00@/10:00/4:30', 'off air keeps the clock, as the renderer does (#1889)');
 });
 
+test('Interval on the monitor stops the graphic itself before it banks the time (#4114)', () => {
+  const specs = { clocks: new Map([['score', { ...MATCH, holds: ['final', 'interval'] }]]), pairs: new Map() };
+  const start = programItems(NO_AIR, [{ graphic: 'score', msg: { t: 'event', event: 'clockStart' }, created_at: at(0) }], specs, T);
+  const half = programItems(start.air, [{ graphic: 'score', msg: { t: 'event', event: 'interval' }, created_at: at(4) }], specs, T);
+  assert.deepEqual(half.out.map((i) => i.msg), [
+    { t: 'event', event: 'interval' },
+    { t: 'event', event: 'clockStop' },
+    { t: 'update', data: { f5: '6:00@/10:00/10:00' } },
+  ]);
+  assert.equal(half.air.clocks.score, '6:00@/10:00/10:00');
+});
+
 /** An imported duration (jev-svg-import row 9): its own verbs, started by the Take. */
 const DURATION = {
   field: 'f2', countsDown: true, seed: '12:08', resetTo: '12:08',

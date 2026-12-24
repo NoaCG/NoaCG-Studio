@@ -54,11 +54,11 @@ export interface ClockSpecs {
 
 /** Read the clocks off each graphic's markup, keyed by the name the wire uses. Both PROGRAM
  *  monitors build their specs here, so they read the same clocks off the same markup. */
-export function clockSpecsFrom(graphics: Iterable<{ key: string; html: string }>): ClockSpecs {
+export function clockSpecsFrom(graphics: Iterable<{ key: string; html: string; js: string }>): ClockSpecs {
   const clocks = new Map<string, ClockSpec>();
   const pairs = new Map<string, SpeakingClockPair>();
   for (const g of graphics) {
-    const clock = clockSpecFromHtml(g.html);
+    const clock = clockSpecFromHtml(g.html, g.js);
     if (clock) clocks.set(g.key, clock);
     const pair = speakingClocksFromHtml(g.html);
     if (pair) pairs.set(g.key, pair);
@@ -267,7 +267,9 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
       continue;
     }
     clocks = { ...clocks, [item.graphic]: effect.value };
-    around(staged, { graphic: item.graphic, msg: { t: 'update', data: { [clock.field]: effect.value } } }, effect.when);
+    const clockItem: ControlSendItem = { graphic: item.graphic, msg: { t: 'update', data: { [clock.field]: effect.value } } };
+    if (effect.stop) out.push(staged, { graphic: item.graphic, msg: { t: 'event', event: effect.stop } }, clockItem);
+    else around(staged, clockItem, effect.when);
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, out };
 }
