@@ -400,6 +400,7 @@ test('a production request it cannot build is refused before any write', async (
   }
   assert.match(await refused({ name: 'x', oscDestinations: [] }), /has no `oscDestinations`/);
   assert.match(await refused({ name: 'x', devices: [{ name: 'Desk', host: 'a b' }] }), /Device "Desk"/);
+  assert.match(await refused({ name: 'x', sheets: [{ name: 'Results', link: 'https://example.com', shape: 'values' }] }), /Sheet "Results"/);
   assert.match(await refused({ name: 'x', layers: [0] }), /layers/);
   assert.match(await refused({ name: 'x', layers: [20, 21, 22, 23] }), /layers/);
   assert.match(await refused({ name: 'x' }, threeRecords(['Strap', 'Strap', 'Clock'])), /both named "Strap"/);
