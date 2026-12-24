@@ -4606,6 +4606,32 @@ test('a Re-take of older text on another page is not a correction: Update puts t
   assert.deepEqual(r.notes, []);
 });
 
+test('a live button\'s figure from another page is kept, back to an earlier one too; what its event only read is not (#4168)', async () => {
+  const goal = correctedRig();
+  goal.page.eventMoves = (graphic, event) => (graphic === 'Strap' && event === 'goalA' ? ['f1'] : []);
+  const air = (values) => goal.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { ...parts.air.aired.Strap, ...values } } } }));
+  // Another page scores, takes the goal back, and both of its saves arrive here.
+  goal.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '1' } } }]);
+  goal.cue.values = { f0: 'Older', f1: '1' };
+  goal.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '0' } } }]);
+  goal.cue.values = { f0: 'Older', f1: '0' };
+  // Scored again, with a field its event only reads: that page's older copy of this cue's text.
+  goal.draft.c1 = { f0: 'Mine' };
+  let updating = goal.update();
+  await settle();
+  goal.sends[0].answer.resolve({ ...noneLeft });
+  await updating;
+  goal.cue.values = { f0: 'Mine', f1: '0' };
+  air({ f0: 'Mine' });
+  goal.hear([{ graphic: 'Strap', msg: { t: 'event', event: 'goalA', payload: { f1: '1', f0: 'Older' } } }]);
+  air({ f0: 'Older', f1: '1' });
+  updating = goal.update();
+  await settle();
+  assert.deepEqual(figuresSent(goal)[1], { f0: 'Mine', f1: '1' });
+  goal.sends[1].answer.resolve({ ...noneLeft });
+  await updating;
+});
+
 test('typing goes through the draft: a refused Update keeps its claim on what was typed, over a correction heard since (#3990)', async () => {
   const r = correctedRig();
   r.page.savedValues = () => ({ f0: 'Older', f1: 'Host' });

@@ -344,7 +344,7 @@ import { actionButtonFor } from './CueActions';
 import LiveControls, { type LiveBlockView } from './LiveControls';
 import PinStrip from './PinStrip';
 import { folderPlayRefusal, pinChips, TAKE_STILL_OUT, type PinChip } from '../../control/pinChips';
-import { liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
+import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
 import { pressesUnsettled, reportingLinks, switchQuestion, switchRefusal, type SwitchFacts } from '../../control/dockPick';
@@ -4778,6 +4778,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     boundFields,
     voteFigures: (graphic) => resultFigureFields(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []),
+    eventMoves: (graphic, event) => {
+      const machine = poolMachines.get(graphic);
+      return machine ? eventMoves(machine.buttons.filter((b) => b.event === event), machine) : [];
+    },
     selectionFor: (cue, graphic) => selectionTake(cue, graphic, selectionFacts()),
     // After the wait: a typed form's edit it landed is in the record, newer than this render's cue.
     typedFor: (cue, graphic) => {
