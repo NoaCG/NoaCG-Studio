@@ -3922,7 +3922,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (recordGone && dockLost) dockLost(id);
   }, [recordGone, dockLost, id]);
 
-  const companionLooks = useCompanionLook(cues, loadPlayoutSettings());
+  const companionLooks = useCompanionLook(cues, linkSettings);
 
   // A rundown with MIDI cues has the Bridge start its MIDI process now, so the first Take rarely
   // waits for it (control/playoutLink.ts `readMidiPorts`). A rundown without one asks nothing.
