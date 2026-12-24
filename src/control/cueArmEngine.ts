@@ -57,6 +57,7 @@ import { clearCueItems, takeCueItems } from './cueItems.ts';
 import { withPeersOff } from './ografOutcome.ts';
 import { leftAlone, reachedOutput, withLiveCue } from './liveCue.ts';
 import { isGraphicCue } from '../model/controlCue.ts';
+import { notTakenNote } from './offOutputs.ts';
 
 /** The shortest timer the engine sets, in ms. */
 const MIN_TIMER_MS = 15;
@@ -83,6 +84,9 @@ export interface CueArmPage {
   /** The cue as the operator currently sees it, draft over record. */
   cueView: (cue: ShowCue) => { values: Record<string, string> };
   withBoundValues: (graphic: string, values: Record<string, string>) => Record<string, string>;
+  /** Published: why the outputs cannot play this graphic yet, as this page knows it, or null. A timed
+   *  end does not take it, as a press does not (./graphicVerbs.ts `VerbSender.offOutputs`, #4120). */
+  offOutputs?: (graphic: string) => string | null;
   /** What a Take of the cue carries for place and size, and what settles it once the outputs have
    *  it, as a pressed Take does (./graphicVerbs.ts `GraphicPage`): with the place hint, a cue not
    *  measured yet airs on time and the output resolves its preset. Absent, none. */
@@ -171,8 +175,10 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     // Nor one carrying typed OGraf data (E1.2a): its native strings are not its data.
     const named = arm.next ? p.cues.find((c) => c.id === arm.next && isGraphicCue(c)) : undefined;
     const candidate = named?.selection !== undefined || named?.typed !== undefined ? named : undefined;
-    const next = candidate ? undefined : named;
-    const nextGraphic = next ? p.graphicOf(next) : null;
+    const namedGraphic = named && !candidate ? p.graphicOf(named) : null;
+    const off = namedGraphic && p.published ? (p.offOutputs?.(namedGraphic) ?? null) : null;
+    const next = candidate || off ? undefined : named;
+    const nextGraphic = next ? namedGraphic : null;
     /** The next cue's Take left with its preset still to resolve: the page settles it too. */
     let settlePlace: ((latest: () => boolean) => void) | undefined;
     if (next && nextGraphic) {
@@ -192,7 +198,8 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     }
     const words = `Auto ${END_WORDS[arm.then]}`;
     if (candidate) p.note(candidate.selection !== undefined ? `${candidate.label} shows a live candidate, so a timed end does not take it.` : `${candidate.label} has typed data, so a timed end does not take it.`);
-    const gone = !!arm.next && !candidate && !(next && nextGraphic);
+    if (named && off) p.note(notTakenNote(named.label, off));
+    const gone = !!arm.next && !candidate && !off && !(next && nextGraphic);
     // Published, the server's fire row says "Auto Out sent" on every page; this one only adds what
     // went wrong here.
     if (!items.length) {

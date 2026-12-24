@@ -241,6 +241,14 @@ test.describe(() => {
       }, showId);
       await expect(page.getByTestId('production-publish-changes'), 'the design edit waits for Publish changes').toBeVisible({ timeout: 20_000 });
 
+      // The write that puts it there is held, so the Take below is pressed before the outputs have it.
+      let letAddGo!: () => void;
+      const addMayGo = new Promise<void>((resolve) => (letAddGo = resolve));
+      await context.route('**/rest/v1/control_shows?*', async (route) => {
+        if (route.request().method() === 'PATCH') await addMayGo;
+        await route.continue();
+      });
+
       await join.getByTestId('join-card-add').click();
       const builtIns = join.getByTestId('join-choose-board');
       await expect(builtIns).toHaveText(['House Join Card', 'Join QR Code']);
@@ -261,16 +269,29 @@ test.describe(() => {
         return cue ? { label: cue.label, graphic: show.graphics.find((g) => g.id === cue.sourceId)!.name } : null;
       }, showId);
       expect(joinCue, 'the playout page holds the Join card cue').not.toBeNull();
+      // A TAKE PRESSED TOO EARLY IS NOT SENT (#4120): the outputs would drop it, so nothing may read
+      // ON AIR and the page says it was not taken.
+      const joinRow = page.getByTestId('select-cue').filter({ hasText: joinCue!.label }).first();
+      const note = page.getByTestId('production-note').filter({ hasText: 'was not taken: it is not on the outputs yet' });
+      await expect(page.getByTestId('cue-off-outputs')).toHaveCount(1);
+      await joinRow.click();
+      await page.getByTestId('verb-take').click();
+      await expect(note).toBeVisible();
+      await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+      letAddGo();
       await expect.poll(async () => Object.keys((await storedStamp())?.g ?? {}).sort(), { timeout: 60_000 }).toEqual([edited, joinCue!.graphic].sort());
       const after = (await storedStamp())!;
       expect(after.g[edited], 'the pending design edit did not go out').toBe(before!.g[edited]);
       expect(after.n).toBe(before!.n + 1);
       // AC-4: the rundown's mark leaves once the outputs have it; the edit still waits.
       await expect(page.getByTestId('cue-off-outputs')).toHaveCount(0, { timeout: 30_000 });
+      await expect(note, 'the line goes with the mark').toHaveCount(0);
+      await context.unroute('**/rest/v1/control_shows?*');
+      expect(await air.locator('body').getAttribute('data-plays'), 'the early Take never airs late').toBe('0');
       await expect(page.getByTestId('production-publish-changes')).toBeVisible();
       // Take it: it plays on the output that was open before it existed, with no reload.
       await expect.poll(async () => (await readyOf(air))?.v?.n ?? 0, { timeout: 60_000 }).toBe(after.n);
-      await page.getByTestId('select-cue').filter({ hasText: joinCue!.label }).first().click();
+      await joinRow.click();
       await page.getByTestId('verb-take').click();
       await expect(air.locator(`iframe[title="${joinCue!.graphic}"]:not([data-prepared])`)).toHaveCount(1, { timeout: 30_000 });
       await expect.poll(() => air.locator('body').getAttribute('data-plays'), { timeout: 30_000 }).toBe('1');

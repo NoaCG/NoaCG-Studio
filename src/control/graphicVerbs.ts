@@ -78,6 +78,7 @@ import type { PressDone } from './panelActions';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { crossSceneLayerMates, crossSceneRefusal } from './sceneLayers.ts';
 import type { DockOutcome } from './dockPress.ts';
+import { notTakenNote } from './offOutputs.ts';
 
 /** What one send came to: landed, with what it left alone, or the note line's sentence.
  *  `uncertain`: the server did not answer, so it may still commit; `stale`: the server refused it
@@ -151,10 +152,11 @@ export interface VerbSender {
   owed: (owed: boolean) => void;
   loggedAt: (at: number) => void;
   noOutput: () => void;
-  /** A graphic the published payload does not carry: what its Take waits for, said on the page
-   *  instead of failing quietly on the outputs (live-production-reliability P2, AC-4). Null: the
-   *  outputs have it, or it is not known. */
-  offOutputs?: (graphic: string) => string | null;
+  /** Why a graphic cannot play on the outputs yet: the published payload does not carry it, so its
+   *  Take is not sent (live-production-reliability P2 AC-4, #4120). Null at once when this page knows
+   *  no such reason, so an ordinary Take never waits; else an answer read from the server first,
+   *  bounded, and null when the outputs have it after all. */
+  offOutputs?: (graphic: string) => Promise<string | null> | null;
   /** The note line: a sentence, or a fold over the one shown (a landed send settling a debt). */
   note: (next: string | ((shown: string | null) => string | null)) => void;
   /** The stop generation the press was made in (hostedControl.ts `sendStopGeneration`), stamped
@@ -1031,6 +1033,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     });
   };
   const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number): Promise<GraphicTake> => {
+    // A graphic the outputs do not have yet is not taken (#4120): they would drop it while every page
+    // read ON AIR. The page's own note says so, and the press is made again once they have it.
+    const missing = s.published ? (s.offOutputs?.(graphic) ?? null) : null;
+    if (missing) {
+      const outs = outsSent.get(graphic);
+      const why = await missing;
+      if (why) return { ok: false, note: notTakenNote(cue.label, why) };
+      // They have it after all; an Out pressed during the read stands.
+      if (outsSent.get(graphic) !== outs) return { ok: false, note: REPLACED_NOTE, replaced: true };
+    }
     await typedFirst(p, cue);
     // From memory (W1): the page answers at once, with a place hint when its box is not of these
     // values. A page without `takeAppearanceOf` answers through `appearanceOf`.
@@ -1081,7 +1093,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const captured = [{ g: graphic, c: p.selectionAired(graphic, cue.id, selection, true) }, ...peers.map((g) => ({ g, c: p.selectionAired(g, '', { status: 'none' }, true) }))];
     const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
     const lateTake = (g: string) => captured.find((x) => x.g === g)?.c.late?.();
-    const sending = sendWith(s, withPeersOff(peers, take), label, false, undefined, undefined, waited ? pressedAt : undefined, lateTake);
+    const sending = sendWith(s, withPeersOff(peers, take), label, false, undefined, undefined, waited || missing ? pressedAt : undefined, lateTake);
     if (waited) {
       takesOut.set(graphic, (takesOut.get(graphic) ?? 0) + 1);
       void sending.finally(() => {
@@ -1103,8 +1115,6 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const named = namedOnce(label, cue.label);
     const said = kept.note(typed.status !== 'ok');
     if (said) s.note(said);
-    const off = s.published ? s.offOutputs?.(graphic) : null;
-    if (off) s.note(`${cue.label} is not on the outputs yet. ${off}`);
     if (p.answersOnOutput?.(graphic)) return { ok: true, unconfirmed: true, note: `${named} sent to the outputs` };
     return { ok: true, note: `✓ ${named}` };
   };

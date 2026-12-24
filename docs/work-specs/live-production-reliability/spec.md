@@ -168,9 +168,13 @@ be added holds back the others added with it, so nothing goes out half and the r
 every design edit of one, still waits for Publish changes. The new cues carry the appearance and
 Adjust records a press's publish would measure for them.
 
-AC-4: such a cue wears NOT ON OUTPUTS in the rundown, its tooltip saying what it waits for, and a
-Take of it says so in the page's note line ("Join is not on the outputs yet. It is being added to
-the outputs now."). The status reads amber "Adding Join" meanwhile.
+AC-4: such a cue wears NOT ON OUTPUTS in the rundown, its tooltip saying what it waits for, and the
+status reads amber "Adding Join" meanwhile. Its Take is not sent (#4120): the outputs would drop it
+while every page read ON AIR. The note line says so ("Join was not taken: it is not on the outputs
+yet. It is being added now. Take it again in a few seconds.") and goes once the outputs have it. A
+timed end does not take such a cue either; its Out still runs. A graphic never goes up late by
+itself. The page asks the server before it refuses, since a teammate's page may have added it
+(`src/control/offOutputs.ts`).
 
 AC-3: `e2e/configured/audience-live.spec.ts` adds the Join card with an output open and a design
 edit of the published Hairline pending, waits for the stored stamp to name the card with Hairline's

@@ -766,24 +766,58 @@ test('two Takes on one layer answered out of order: the later press stands', asy
   assert.deepEqual(r.liveCue(), { Strap: 'c2' });
 });
 
-test('a Take of a graphic the outputs do not have yet says so on the page, once; one they have says nothing (live-production-reliability P2, AC-4)', async () => {
-  const r = rig();
-  r.sender.offOutputs = (graphic) => (graphic === 'Score' ? 'It is being added to the outputs now.' : null);
+test('a Take of a graphic the outputs do not have yet is not sent, marks nothing and says so (#4120)', async () => {
+  const r = rig({ fast: true });
+  const reads = [];
+  r.sender.offOutputs = (graphic) => {
+    if (graphic !== 'Score') return null;
+    reads.push(held());
+    return reads.at(-1).promise;
+  };
   const taking = r.verbs.take(graphicCue('j1', 'Score'));
   await settle();
-  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal(r.sends.length, 0, 'nothing leaves before the outputs are asked about');
+  reads[0].resolve('It is being added now.');
   await taking;
-  assert.deepEqual(r.notes, ['J1 is not on the outputs yet. It is being added to the outputs now.']);
-  const other = r.verbs.take(graphicCue('s1', 'Strap'));
+  assert.equal(r.sends.length, 0);
+  assert.deepEqual(r.liveCue(), {}, 'it never reads as on air');
+  assert.equal(r.log.filter(([k]) => k === 'clearMisses' || k === 'noteStep' || k === 'aired').length, 0);
+  assert.deepEqual(r.notes, ['J1 was not taken: it is not on the outputs yet. It is being added now.']);
+
+  // The page was behind: the server says the outputs have it, so the press goes.
+  const again = r.verbs.take(graphicCue('j1', 'Score'));
   await settle();
-  r.sends.at(-1).answer.resolve({ ...noneLeft });
-  await other;
+  reads[1].resolve(null);
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await again;
+  assert.deepEqual(r.liveCue(), { Score: 'j1' });
+
+  // A graphic they have never waits.
+  void r.verbs.take(graphicCue('s1', 'Strap'));
+  await settle();
+  assert.equal(r.sends.length, 2);
   assert.equal(r.notes.length, 1);
-  // Unpublished, PROGRAM is the only air: nothing to say.
+
+  // Unpublished, PROGRAM is the only air: nothing is asked.
   const local = rig({ published: null });
-  local.sender.offOutputs = () => 'Publish changes to play it.';
+  local.sender.offOutputs = () => Promise.resolve('Publish changes to play it.');
   await local.verbs.take(graphicCue('j1', 'Score'));
   assert.deepEqual(local.notes, []);
+  assert.deepEqual(local.liveCue(), { Score: 'j1' });
+});
+
+test('an Out pressed while a Take asks what the outputs have stands: the Take does not follow it', async () => {
+  const r = rig({ liveCue: { Score: 'old' } });
+  const read = held();
+  r.sender.offOutputs = () => read.promise;
+  const taking = r.verbs.take(graphicCue('j1', 'Score'));
+  await settle();
+  void r.verbs.outGraphic('Score');
+  await settle();
+  read.resolve(null);
+  await taking;
+  assert.deepEqual(r.sends.map((s) => s.batches.flat().map((i) => i.msg.t).join('+')), ['stop+cue']);
 });
 
 test('a failed Take marks nothing, forgets no misses, notes no step and says why once', async () => {
