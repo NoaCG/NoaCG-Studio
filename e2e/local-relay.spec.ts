@@ -1195,6 +1195,55 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   for (const p of [ctl, second, ...outputs]) await p.close();
 });
 
+// ── THE RELAY STOPS MID-SHOW (#4155) ──
+test('the exported controller says that its relay stopped and which presses are not confirmed, and carries on when it is back (#4155)', async ({ page, context }) => {
+  await page.goto('/');
+  const controller = await page.evaluate(async () => {
+    const { emitGraphic } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { renderProductionControllerHtml } = await __noacgImport('/src/control/productionControllerHtml.ts');
+    const strap = { name: 'Strap', fields: [{ field: 'f0', ftype: 'textfield' as const, title: 'Name', value: 'Anna' }], js: '', assets: [], html: '<div id="f0">Anna</div>' };
+    return renderProductionControllerHtml({
+      show: 'Relay show', width: 1920, height: 1080,
+      graphics: [{ ...emitGraphic(strap, null), file: 'g0.html', layer: 1 }],
+      cues: [{ id: 'c1', label: 'Anna', graphic: 'Strap', values: { f0: 'Anna' }, note: '' }],
+    });
+  });
+  const files = new Map([['controller.html', controller], ['g0.html', '<p>g</p>']]);
+  const relay = relayServe(files);
+  let stopped = false;
+  let hung = false;
+  const origin = 'http://stopped-relay.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, (route) => (stopped ? route.abort() : hung ? new Promise<void>(() => {}) : relay.serve(route)));
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  const mode = ctl.locator('#mode');
+  const last = ctl.locator('#feed-last');
+  await expect(mode).toHaveText('● SHOW');
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#cue-c1')).toHaveClass(/on-air/);
+
+  stopped = true;
+  await expect(mode).toHaveText('○ RELAY NOT ANSWERING');
+  const before = relay.rows.length;
+  await ctl.locator('#v-retake').click();
+  await expect(last).toContainText('NOT CONFIRMED, check the output: ⟳ Take: Anna · Strap');
+
+  // Back with the same log: SHOW again, the cue still on air, and the lost press stays lost.
+  stopped = false;
+  await expect(mode).toHaveText('● SHOW');
+  await expect(last).toContainText('The relay is answering again');
+  await expect(ctl.locator('#cue-c1')).toHaveClass(/on-air/);
+  expect(relay.rows.length).toBe(before);
+
+  // A relay that takes the connection and never answers (a suspended process) counts as well.
+  hung = true;
+  await ctl.locator('#v-out').click();
+  await expect(mode).toHaveText('○ RELAY NOT ANSWERING', { timeout: 10_000 });
+  await expect(last).toContainText('NOT CONFIRMED, check the output: ■ Out: Strap', { timeout: 10_000 });
+  await ctl.unrouteAll({ behavior: 'ignoreErrors' });
+  await ctl.close();
+});
+
 // ── THE EXPORTED PAGES' IMPORTED CLOCK (#1887) ──────────────────────────────────────────────
 //
 // The standalone control panel and the production controller carry the wire's clock decision
