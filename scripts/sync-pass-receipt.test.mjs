@@ -429,20 +429,40 @@ test('a session that expires during another pass of the retrying tab gives the t
 });
 
 function lookup() {
-  const sync = deferred(), window = new EventTarget(), timers = [];
-  let doc = null;
+  const sync = deferred(), teams = deferred(), window = new EventTarget(), timers = [];
+  let doc = null, teamReads = 0;
   const api = load('graphicWhenSynced', {
     './config': { isBackendConfigured: () => true }, './auth': { getAccessToken: async () => 'session' },
     './syncController': { syncNow: () => sync.promise, getSyncState: () => ({ phase: 'syncing' }) },
+    './teamProductions': { refreshTeams: () => { teamReads += 1; return teams.promise; } },
     '../model/library': { graphicById: () => doc }, '../model/shows': { loadShows: () => doc ? [doc] : [] },
   }, window, timers);
-  return { api, sync, timers, arrive() { doc = { id: 'wanted' }; window.dispatchEvent(new Event('spx-data-changed')); } };
+  return { api, sync, teams, timers, teamReads: () => teamReads, arrive() { doc = { id: 'wanted' }; window.dispatchEvent(new Event('spx-data-changed')); } };
 }
 
 test('an absent record uses the completed receipt while the global phase is already syncing', async () => {
   const h = lookup(), answer = h.api.productionWhenSynced('wanted');
-  await tick(); h.sync.resolve({ completed: true });
+  await tick(); h.sync.resolve({ completed: true }); h.teams.resolve();
   assert.equal((await answer).status, 'unknown');
+});
+
+test('a production is called absent only after the teams were asked again (#4126)', async () => {
+  const h = lookup(); let settled = false;
+  const answer = h.api.productionWhenSynced('wanted').then(value => { settled = true; return value; });
+  await tick(); assert.equal(h.teamReads(), 1);
+  h.sync.resolve({ completed: true });
+  await tick(); assert.equal(settled, false, 'a colleague may have shared it a moment ago');
+  h.arrive(); h.teams.resolve();
+  assert.equal((await answer).status, 'found');
+
+  // A team read that fails does not hold the page, and a graphic link asks no team.
+  const failed = lookup(), missing = failed.api.productionWhenSynced('wanted');
+  await tick(); failed.sync.resolve({ completed: true }); failed.teams.reject(new Error('unavailable'));
+  assert.equal((await missing).status, 'unknown');
+  const graphic = lookup(), gone = graphic.api.graphicWhenSynced('wanted');
+  await tick(); graphic.sync.resolve({ completed: true });
+  assert.equal((await gone).status, 'unknown');
+  assert.equal(graphic.teamReads(), 0);
 });
 
 for (const outcome of ['skipped', 'thrown']) test(`a ${outcome} pass keeps listening instead of declaring absence`, async () => {

@@ -419,10 +419,10 @@ export interface FeedShowSource {
 }
 
 /**
- * A LOCAL FILE source (issue #2184): a CSV or .xlsx file on the operator's computer, linked in
+ * A LOCAL FILE source (issue #2184): a CSV, .xlsx or .txt file on the operator's computer, linked in
  * Chrome's file picker and re-read while the production page is open (control/fileSource.ts). The
  * record holds only the file's name, format and shape; the handle that reads it is this browser's,
- * kept in its IndexedDB under the source's id (control/fileHandles.ts), so another computer asks
+ * kept in its IndexedDB (control/fileHandles.ts), so another computer asks
  * for the file again. Its paths are `file.<id>.…`. The server tick never reads it.
  */
 export interface FileShowSource {
@@ -430,8 +430,14 @@ export interface FileShowSource {
   kind: 'file';
   label: string;
   config: {
+    /** The file's name; for a chosen sheet the file and the sheet, which no page may take for a
+     *  file's name (control/fileSource.ts `fileChoice`). */
     name: string;
-    format: 'csv' | 'xlsx';
+    /** The file's own name, when `name` is not it. */
+    file?: string;
+    format: 'csv' | 'xlsx' | 'text';
+    /** The workbook's sheet, by name. Absent on a source saved before one could be chosen: the first. */
+    sheet?: string;
     shape: SheetShowSource['config']['shape'];
   };
   paused?: boolean;
