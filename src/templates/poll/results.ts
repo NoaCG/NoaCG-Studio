@@ -19,6 +19,7 @@
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { NUMERIC_FIGURES } from '../shared/numerals';
+import { CLAMP_TRIM_CSS } from '../shared/revealMask';
 import { definePollVariant, pollCuesHtml } from './shared';
 import { DATA_SOURCE_CLASS } from '../shared/base';
 import { QUIZ_CORRECT_TITLE, QUIZ_RIGHT_TITLE } from '../../model/quizCues';
@@ -403,7 +404,6 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
 /* An option's name: two lines at most, then an ellipsis - a long name never pushes the board
    out of its stage or a figure off its row. */
 .poll-row-label {
-  min-width: 0;
   font-size: calc(${t.label}px * var(--scale) * var(--type-scale));
   font-weight: 500;
   line-height: 1.2;
@@ -412,7 +412,7 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow: hidden;
+${CLAMP_TRIM_CSS}
 }
 
 /* The figures - the share, the count, or both. */

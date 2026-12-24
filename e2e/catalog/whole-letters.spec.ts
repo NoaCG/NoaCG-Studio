@@ -23,16 +23,19 @@ const MAY_CUT: Record<string, string> = {
   card83: 'Stacked Words - three poster rows locked together: a whole ring lands on the row above',
 };
 
+/** The boxes credits roll through: they cut a line at both ends of the ride on purpose. */
+const ROLL_WINDOW = '.credits, .credits-box';
+
 test(`no design cuts the ring of Å or the tail of g${SCOPE_NOTE}`, async ({ page }) => {
   test.setTimeout(240_000);
   await toApp(page);
-  const result = await page.evaluate(async ({ only, word, slack }: { only: string[] | null; word: string; slack: number }) => {
+  const result = await page.evaluate(async ({ only, word, slack, roll }: { only: string[] | null; word: string; slack: number; roll: string }) => {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const { clipBoxFor } = await __noacgImport('/src/validation/runtimeBench.ts');
     const queue = Object.values(CATALOG).flat().filter((v) => v && (!only || only.includes(v.id)));
     const measured: string[] = [];
-    const cuts: { id: string; line: string; top: number; bottom: number }[] = [];
+    const cuts: { id: string; line: string; by: string; top: number; bottom: number }[] = [];
     let lines = 0;
 
     const worker = async () => {
@@ -59,9 +62,12 @@ test(`no design cuts the ring of Å or the tail of g${SCOPE_NOTE}`, async ({ pag
           if (!el.getClientRects().length || cs.writingMode !== 'horizontal-tb') continue;
           let top = -Infinity;
           let bottom = Infinity;
+          let by = '';
           for (let box: HTMLElement | null = el; box && box !== doc.body; box = box.parentElement) {
+            if (box.matches(roll)) continue;
             const s = win.getComputedStyle(box);
             const r = box.getBoundingClientRect();
+            const before = [top, bottom];
             if (s.overflowY !== 'visible') {
               const room = s.overflowY === 'clip' ? parseFloat(s.getPropertyValue('overflow-clip-margin')) || 0 : 0;
               top = Math.max(top, r.top - room);
@@ -69,6 +75,7 @@ test(`no design cuts the ring of Å or the tail of g${SCOPE_NOTE}`, async ({ pag
             }
             const clip = clipBoxFor(box, s, r);
             if (clip) { top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom); }
+            if (top > before[0] || bottom < before[1]) by = box === el ? 'itself' : String(box.className);
           }
           const mark = doc.createElement('span');
           mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
@@ -84,7 +91,7 @@ test(`no design cuts the ring of Å or the tail of g${SCOPE_NOTE}`, async ({ pag
             bottom: over(baseline + ink.actualBoundingBoxDescent - bottom),
           };
           lines += 1;
-          if (cut.top > slack || cut.bottom > slack) cuts.push({ id: variant.id, line: el.id || String(el.className), ...cut });
+          if (cut.top > slack || cut.bottom > slack) cuts.push({ id: variant.id, line: el.id || String(el.className), by, ...cut });
         }
         measured.push(variant.id);
       }
@@ -92,7 +99,7 @@ test(`no design cuts the ring of Å or the tail of g${SCOPE_NOTE}`, async ({ pag
     };
     await Promise.all([worker(), worker(), worker()]);
     return { measured, cuts, lines };
-  }, { only: ONLY_DESIGNS, word: WORD, slack: SLACK });
+  }, { only: ONLY_DESIGNS, word: WORD, slack: SLACK, roll: ROLL_WINDOW });
 
   // Never vacuous: a selector that stopped matching would otherwise pass with nothing measured.
   if (!ONLY_DESIGNS) {
