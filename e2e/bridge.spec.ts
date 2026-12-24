@@ -762,13 +762,15 @@ test('a pack file becomes the folder that goes on air without an account, and no
       cues: [
         { graphic: 'Guest strap', label: 'Аня', values: { f0: 'Anna' } },
         { graphic: 'Guest strap', label: 'Боря', values: { f0: 'Boris' } },
+        { graphic: 'Guest strap', label: 'Guest', values: { f0: 'Carl' } },
+        { graphic: 'Guest strap', label: 'Guest', values: { f0: 'Dina' } },
       ],
     };
     const library = await __noacgImport('/src/model/library.ts');
     const shows = await __noacgImport('/src/model/shows.ts');
     const first = await b.overlayPackage(JSON.stringify(pack));
-    // Written again with a cue in front, the others are still the same cues.
-    const again = await b.overlayPackage(JSON.stringify({ ...pack, cues: [{ ...pack.cues[0], label: 'Вера' }, ...pack.cues] }));
+    // Written again with one cue more and the order turned around, the others are still the same cues.
+    const again = await b.overlayPackage(JSON.stringify({ ...pack, cues: [{ graphic: 'Guest strap', label: 'Вера', values: { f0: 'Vera' } }, ...pack.cues].reverse() }));
     return { zip: first.zipBase64, again: again.zipBase64, graphics: library.loadGraphics().length, shows: shows.loadShows().length };
   });
   expect(made).toMatchObject({ graphics: 0, shows: 0 });
@@ -781,11 +783,11 @@ test('a pack file becomes the folder that goes on air without an account, and no
   ]);
   // The operator page finds what is on air by a cue's id after a restart (relay log), so the ids stay.
   const cueIds = async (from: JSZip) =>
-    Object.fromEntries([...(await from.file('talk/controller.html')!.async('string')).matchAll(/"id":"(cue\/[^"]+)","label":"([^"]+)"/g)].map((m) => [m[2], m[1]]));
+    Object.fromEntries([...(await from.file('talk/controller.html')!.async('string')).matchAll(/"id":"(cue\/[^"]+)".*?"f0":"([^"]+)"/g)].map((m) => [m[2], m[1]]));
   const before = await cueIds(zip);
   const after = await cueIds(await JSZip.loadAsync(made.again, { base64: true }));
-  expect(Object.keys(before)).toEqual(['Аня', 'Боря']);
-  expect(Object.keys(after)).toEqual(['Вера', 'Аня', 'Боря']);
+  expect(Object.keys(before)).toEqual(['Anna', 'Boris', 'Carl', 'Dina']);
+  expect(Object.keys(after)).toEqual(['Dina', 'Carl', 'Boris', 'Anna', 'Vera']);
   expect(after).toMatchObject(before);
-  expect(new Set(Object.values(after)).size).toBe(3);
+  expect(new Set(Object.values(after)).size).toBe(5);
 });

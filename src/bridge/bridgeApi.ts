@@ -15,6 +15,7 @@
 // it does not speak with an upgrade message rather than half-working - the pack format's posture,
 // because a human can act on it.
 
+import { contentHash } from '../model/contentHash';
 import JSZip from 'jszip';
 import { parseAnimData } from '../blocks/animData';
 import { spxSteps } from '../blocks/animMachine';
@@ -674,11 +675,15 @@ export function packEntry(template: SpxTemplate, opts: { name?: string; layer?: 
  *  finds what is on air by them after a restart, so a show written again must keep them. */
 function withStableCueIds(show: Show): Show {
   const names = new Map(show.graphics.map((g) => [g.id, g.name]));
+  const cues = show.cues ?? [];
+  // Exact, whatever the script it is written in: two cues must never share or swap an id.
+  const called = (cue: (typeof cues)[number]) => [names.get(cue.sourceId), cue.label].map((part) => encodeURIComponent(part ?? '')).join('/');
   const taken = new Map<string, number>();
   let json = JSON.stringify(show);
-  for (const cue of show.cues ?? []) {
-    // Exact, whatever the script it is written in: two cues must never share or swap an id.
-    const key = [names.get(cue.sourceId), cue.label].map((part) => encodeURIComponent(part ?? '')).join('/');
+  for (const cue of cues) {
+    // Cues that share a name are told apart by their values, so their order may change.
+    const shared = cues.some((other) => other !== cue && called(other) === called(cue));
+    const key = shared ? `${called(cue)}/${contentHash(JSON.stringify(cue.values))}` : called(cue);
     const n = (taken.get(key) ?? 0) + 1;
     taken.set(key, n);
     json = json.split(JSON.stringify(cue.id)).join(JSON.stringify(`cue/${key}/${n}`));
