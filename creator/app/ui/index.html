@@ -21,6 +21,7 @@
   <section id="earlier" aria-label="From an earlier test version" hidden><h2>From an earlier test version</h2><ul></ul></section>
   <button id="folder">Open a folder</button>
   <section id="agents" aria-label="Agents"></section>
+  <button id="toprivacy" class="quiet">Privacy</button>
 </main>
 <main id="work" hidden>
   <section id="chat" aria-label="Chat">
@@ -74,6 +75,18 @@
   <p id="saved" role="status"></p>
 </div>
 <dialog id="kits" aria-label="Templates"></dialog>
+<dialog id="privacy" aria-label="Privacy">
+  <form method="dialog" class="row"><h2>Privacy</h2><span class="space"></span><button class="quiet">Close</button></form>
+  <h3>What leaves this computer</h3>
+  <p>Your messages go to the company behind the agent you chose: Anthropic for Claude Code, OpenAI for Codex, Google for Antigravity. So do the files that the agent reads, what you add to a message, and pictures of your graphics. It happens under your own agreement with that company, and your settings there decide what it keeps.</p>
+  <p>An agent can also read other files on this computer and look things up on the web when it needs to.</p>
+  <p>Creator talks to noacg.studio for the pictures of the templates and when you open Add to Studio. A graphic goes there only when you press the button that adds it. A Google Sheet, or a typeface that you choose, is read from Google.</p>
+  <p>Creator collects no statistics and stores no passwords or keys. The agents and the NoaCG tool keep their own sign-ins.</p>
+  <h3>What stays on this computer</h3>
+  <p>Your graphics are ordinary files in the folder of the project. Creator keeps the chat and the steps of undo in a folder of its own, and the undo of one project takes up to about 2 GB.</p>
+  <p>Taking a project off the list deletes nothing. To remove a project, delete its folder. To remove every chat and all undo, close Creator and delete the folder below. Each agent also keeps its own record of the conversations, in its own folder.</p>
+  <p><button type="button" id="datafolder">Show Creator's folder</button></p>
+</dialog>
 <script type="module" src="ui.mjs"></script>
 </body>
 </html>

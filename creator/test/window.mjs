@@ -71,6 +71,14 @@ async function press(selector) {
   await window.mouse.click(box.x + at[0] * box.width / at[2], box.y + at[1] * box.width / at[2]);
 }
 
+/** Pastes or drops a file into the window. */
+const hand = (kind, name, type, content) => window.evaluate(([kind, name, type, content]) => {
+  const data = new DataTransfer();
+  data.items.add(new File([content], name, { type }));
+  const [Event, where, key] = kind === 'paste' ? [ClipboardEvent, '#message', 'clipboardData'] : [DragEvent, '#canvas', 'dataTransfer'];
+  document.querySelector(where).dispatchEvent(new Event(kind, { bubbles: true, cancelable: true, [key]: data }));
+}, [kind, name, type, content]);
+
 /** "Add to Studio" shows what will happen before it does it. Studio's answers are made up. */
 async function studio() {
   const added = path.join(root, 'studio.json');
@@ -122,12 +130,6 @@ async function studio() {
 async function own() {
   await window.click('#strip button:has-text("Strap")');
   // A logo is pasted, a picture dropped, and a table chosen with the button.
-  const hand = (kind, name, type, content) => window.evaluate(([kind, name, type, content]) => {
-    const data = new DataTransfer();
-    data.items.add(new File([content], name, { type }));
-    const [Event, where, key] = kind === 'paste' ? [ClipboardEvent, '#message', 'clipboardData'] : [DragEvent, '#canvas', 'dataTransfer'];
-    document.querySelector(where).dispatchEvent(new Event(kind, { bubbles: true, cancelable: true, [key]: data }));
-  }, [kind, name, type, content]);
   await hand('paste', 'Club logo.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"/>');
   await window.waitForSelector('#given:has-text("Club logo.svg")');
   assert.equal(await window.inputValue('#given select'), 'logo');
@@ -169,6 +171,12 @@ async function own() {
   await window.click('#strip button:has-text("Reporter")');
   await window.fill('#message', 'Not sent yet');
   await window.click('#home');
+  await window.waitForSelector('#toprivacy');
+  await window.click('#toprivacy');
+  await window.waitForSelector('#privacy:has-text("What leaves this computer")');
+  await see('9b privacy');
+  await window.keyboard.press('Escape');
+  await until(() => window.isVisible('#privacy'), false);
   await until(() => window.innerText('#goback'), 'Back to Evening news');
   await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
   await see('6b back');
@@ -450,6 +458,26 @@ try {
   await until(async () => (await view()).undo, 'Name: Name & strap');
   await window.click('#undo');
   await window.waitForSelector('#strip button:has-text("Strap")');
+
+  // A file that is taken out of the message is deleted only when the person says so.
+  const given = window.locator('#given');
+  await hand('drop', 'Spare.png', 'image/png', 'x');
+  await window.waitForSelector('#given:has-text("Spare.png")');
+  await window.click('#given [aria-label="Take Spare.png out of the message"]');
+  await window.waitForSelector('#given:has-text("Spare.png stays in the project.")');
+  // A brand of somebody else is shown before it counts.
+  const brand = path.join(project, 'material', 'brand.md');
+  const had = fs.existsSync(brand) ? fs.readFileSync(brand) : null;
+  fs.writeFileSync(brand, 'Only red. Always loud.');
+  await given.locator('button:has-text("Delete it")').click();
+  await until(async () => fs.existsSync(path.join(project, 'material', 'Spare.png')), false);
+  await given.locator('summary').click();
+  await window.waitForSelector('#given pre:has-text("Always loud")');
+  await see('4e brand');
+  await given.locator('button:has-text("Follow it")').click();
+  await window.waitForSelector('#given .given:has-text("brand.md")');
+  await window.click('#given [aria-label="Take brand.md out of the message"]');
+  if (had) fs.writeFileSync(brand, had); else fs.rmSync(brand);
 
   // A folder that nobody can show is there with its name, and a click asks for its repair.
   for (const page of ['one.html', 'two.html']) { fs.mkdirSync(path.join(project, 'clock'), { recursive: true }); fs.writeFileSync(path.join(project, 'clock', page), '<p>'); }

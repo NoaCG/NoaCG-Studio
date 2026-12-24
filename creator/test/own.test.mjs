@@ -334,10 +334,53 @@ test('a removed graphic is forgotten by the tables', async () => {
   assert.equal((await bench.own.rows(two)).table, 'players.csv');
 });
 
+test('a file that is taken out of the message stays until the person deletes it, and undo brings it back', async () => {
+  const [one, two] = await graphics();
+  await bench.own.add([file('players.csv', CSV), file('Logo.png', 'a')]);
+  await bench.own.follow(one, 'players.csv');
+  bench.own.drop('Logo.png');
+  assert.equal((await bench.view()).dropped.name, 'Logo.png');
+  await bench.own.erase('players.csv');
+  assert.ok(has('material', 'players.csv'), 'only what was just taken out can be deleted');
+  bench.own.drop('players.csv');
+  assert.deepEqual((await bench.view()).dropped, { name: 'players.csv', label: 'players.csv' });
+  await bench.own.erase('players.csv');
+  assert.deepEqual([has('material', 'players.csv'), await bench.own.rows(one), (await bench.view()).dropped], [false, null, null]);
+  assert.equal((await bench.view()).undo, 'Deleted players.csv');
+  await bench.undo();
+  assert.deepEqual([has('material', 'players.csv'), (await bench.own.rows(one)).table, await bench.own.rows(two)], [true, 'players.csv', null]);
+  bench.own.drop('Logo.png');
+  await bench.send('Hello');
+  assert.equal((await bench.view()).dropped, null, 'a message goes on without it');
+});
+
+test('a brand that came with the folder is followed only after the person took it', async () => {
+  const brand = path.join(project, 'material', 'brand.md');
+  fs.mkdirSync(path.dirname(brand), { recursive: true });
+  fs.writeFileSync(brand, 'Blue');
+  assert.equal((await bench.view()).brand, 'Blue');
+  await bench.send('Hello');
+  assert.match(heard(), /has not agreed to it\. Do not follow it/);
+  assert.doesNotMatch(heard(), /follow that file|read it first/);
+  // It became another one while the person read it.
+  fs.writeFileSync(brand, 'Green');
+  await bench.own.takeBrand('Blue');
+  assert.equal((await bench.view()).brand, 'Green');
+  await bench.own.takeBrand('Green');
+  assert.equal((await bench.view()).brand, null);
+  fs.rmSync(path.join(root, 'memory.json'));
+  await bench.send('Hello');
+  assert.match(heard(), /own brand\. Follow it in every graphic/);
+  assert.doesNotMatch(heard(), /has not agreed/);
+  fs.writeFileSync(brand, 'Someone else');
+  assert.equal((await bench.view()).brand, 'Someone else');
+});
+
 test('a brand that the person brings is named to the agent', async () => {
   await bench.own.add([file('brand.md', 'Red')]);
   await bench.send('Hello');
   assert.match(heard(), /"material\/brand\.md" is the person's own brand/);
+  assert.equal((await bench.view()).brand, null);
 });
 
 test('an earlier project that cannot be opened leaves nothing behind', async () => {

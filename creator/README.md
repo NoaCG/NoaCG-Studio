@@ -63,6 +63,10 @@ needs except the agents.
 | `src/form.mjs` | An agent's own question to the person, and the answer in its form |
 | `src/trouble.mjs` | What went wrong with an agent, in plain words |
 | `src/connect.mjs` | Finds a person's own agent and starts it with the NoaCG tools |
+| `src/looks.mjs` | Which graphic the agent saw a picture of |
+| `src/programs.mjs` | Ends every program that an agent left running |
+| `src/brought.mjs` | The settings in a project's folder that would start programs with an agent |
+| `src/studio.mjs` | Plans a save to Studio and adds exactly what was shown |
 | `src/stage.mjs` | The previews of a project's graphics |
 | `src/handedit.mjs` | A text, typeface or size written into a graphic's files, and nothing else |
 | `src/own.mjs` | What a person brings, for the window: files, tables, templates, earlier projects |

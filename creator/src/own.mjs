@@ -1,21 +1,25 @@
 // What a person brings to the open project, and what that does: files beside the message, tables that
 // fill graphics, graphics from templates and packages, and projects from earlier test versions. Every
 // change in the project is a step of undo through src/workbench.mjs.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setValues, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
-import { bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, kindOf, LINKS, materialNote, usesOf } from './material.mjs';
+import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, kindOf, LINKS, materialNote, NOT_YET, usesOf } from './material.mjs';
 import { KITS, maker, oldProjects, readPackage, write } from './starts.mjs';
 import { changedValues, fill, fromCsv, graphicAbout, placeOf, readLinks, readTable, sheetLink, toCsv, valuesFrom } from './tables.mjs';
 
+/** A person agrees only to a brand that the window can show to its end. */
+const SHOWN = 50_000;
 const canRead = (source) => Boolean(source?.file || source?.sheet);
 const list = (names) => new Intl.ListFormat('en').format(names);
 
 export class Own {
   #left = new Map(); // by project
   #given = [];
+  #dropped = null; // taken out of the message just now, and still in the project
   #ask = false;
   #busy = null;
   #old = null;
@@ -33,11 +37,13 @@ export class Own {
 
   async view(project) {
     if (!project) return { busy: this.#busy, old: await this.#earlier() };
-    const [tables, given] = await Promise.all([this.#tables(project), this.#there(project)]);
+    const [tables, given, dropped, brand] = await Promise.all([this.#tables(project), this.#there(project), this.#there(project, this.#dropped ? [this.#dropped] : []), this.brand(project)]);
     return {
       busy: this.#busy,
       ask: this.#ask,
       given: given.map(({ name, label = name, use }) => ({ name, label, ...(use && { use, uses: usesOf(name) }) })),
+      dropped: dropped.map(({ name, label = name }) => ({ name, label }))[0] ?? null,
+      brand: brand && !brand.agreed ? brand.text.slice(0, SHOWN) : null,
       tables,
       // The page asks again for the rows when this changes.
       links: tables.length ? await this.#text(project, LINKS) : '',
@@ -54,6 +60,7 @@ export class Own {
 
   #clear() {
     this.#given = [];
+    this.#dropped = null;
     this.#ask = false;
   }
 
@@ -76,6 +83,7 @@ export class Own {
         await this.bench.step(`Added ${name}`, async ({ project }) => {
           const one = await tried(() => bring(project.folder, file));
           if (one) this.#give(one);
+          if (one?.name === BRAND) await this.agree(project);
           return [];
         });
       }
@@ -98,9 +106,54 @@ export class Own {
     this.bench.onChange();
   }
 
-  /** Takes something out of the message. It stays in the project, where undo takes it away. */
+  /** Takes something out of the message. It stays in the project, and the window says so. */
   drop(name) {
+    this.#dropped = this.#given.find((one) => one.name === name) ?? null;
     this.#given = this.#given.filter((one) => one.name !== name);
+    this.bench.onChange();
+  }
+
+  /** Deletes the file that was just taken out of the message. Undo brings it back. */
+  async erase(name) {
+    if (this.#dropped?.name !== name) return;
+    const { label = name } = this.#dropped;
+    this.#dropped = null;
+    await this.bench.step(`Deleted ${label}`, async ({ project }) => {
+      await fs.rm(path.join(await folderIn(project.folder), name), { force: true, maxRetries: 5 });
+      const links = await this.#links(project);
+      const followers = Object.keys(links).filter((graphic) => links[graphic].table === name);
+      for (const graphic of followers) delete links[graphic];
+      if (followers.length) await this.#keepLinks(project, links);
+      return [];
+    });
+  }
+
+  // ── The brand ──
+
+  /** @returns {Promise<{ text: string, mark: string, agreed: boolean }|null>} `agreed` when the person or an agent here wrote it, or the person took it */
+  async brand({ folder, brands = [] }) {
+    if (!(await brought(folder)).some(({ name }) => name === BRAND)) return null;
+    const text = await fs.readFile(path.join(folder, FOLDER, BRAND), 'utf8').catch(() => null);
+    if (text === null) return null;
+    const mark = createHash('sha256').update(text).digest('hex');
+    return { text, mark, agreed: brands.includes(mark) };
+  }
+
+  /** The brand file as it is now is the person's own. */
+  async agree(project = this.bench.project) {
+    const brand = await this.brand(project);
+    if (brand && !brand.agreed) await this.bench.remember({ brands: [...project.brands ?? [], brand.mark].slice(-50) });
+    return brand;
+  }
+
+  /** The person takes the brand that came with the folder, and the next message tells the agent.
+   *  @param {string} text what the window showed of it */
+  async takeBrand(text) {
+    const brand = await this.brand(this.bench.project);
+    if (brand?.text.length > SHOWN) return this.bench.say('This file is too long for a brand. Make it shorter first.');
+    if (brand?.text !== text) return this.bench.onChange();
+    await this.agree();
+    this.#give({ name: BRAND, kind: 'document' });
     this.bench.onChange();
   }
 
@@ -115,12 +168,12 @@ export class Own {
     const [given, ask] = [this.#given, this.#ask];
     this.#clear();
     const all = await brought(project.folder);
-    const there = await this.#there(project, given);
+    const [there, brand] = [await this.#there(project, given), await this.brand(project)];
     return {
       given, ask,
       names: there.map(({ name, label = name }) => label),
-      first: materialNote(all),
-      note: [givenNote(there), ask && INTERVIEW].filter(Boolean).join('\n\n') || null,
+      first: materialNote(all, brand?.agreed),
+      note: [givenNote(there), brand && !brand.agreed && NOT_YET, ask && INTERVIEW].filter(Boolean).join('\n\n') || null,
     };
   }
 
@@ -137,6 +190,7 @@ export class Own {
   }
 
   #give(one) {
+    this.#dropped = null;
     this.#given = [...this.#given.filter(({ name }) => name !== one.name), one];
   }
 

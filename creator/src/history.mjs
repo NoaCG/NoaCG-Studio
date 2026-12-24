@@ -7,8 +7,10 @@ import path from 'node:path';
 
 /** Git has a history of its own, and the systems write the others by themselves. */
 const NOT_OURS = new Set(['.git', '.ds_store', 'thumbs.db', 'desktop.ini']);
-/** A file on its way into the project. One that is still there was left by a stop in the middle. */
+/** A file on its way into the project. Creator removes only those that it noted as its own. */
 const ARRIVING = '.noacg-creator-';
+/** How much disk space the undo of one project may take. */
+const MOST = 2 * 1024 ** 3;
 /** Windows refuses while another program has the file open, and a virus scanner opens each new one.
  *  On a busy computer that takes seconds. */
 const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY']);
@@ -81,21 +83,26 @@ export class History {
   #pending = null;
   #seen = new Map();
   #busy = false;
+  /** The start of the names of the files on their way in. */
+  #arriving = `${ARRIVING}${randomBytes(8).toString('hex')}-`;
+  #ours = new Set([this.#arriving]);
+  /** What came into the store since it was last tidied. */
+  #grown = 0;
 
   /**
    * @param {string} project the folder with the graphics
    * @param {string} store Creator's own folder for this project, outside of it
-   * @param {{ keep?: number }} options how many steps to keep
+   * @param {{ keep?: number, most?: number }} options how many steps to keep, and in how many bytes
    */
-  static async open(project, store, { keep = 200 } = {}) {
-    const history = new History(await fs.realpath(project), store, keep);
+  static async open(project, store, { keep = 200, most = MOST } = {}) {
+    const history = new History(await fs.realpath(project), store, keep, most);
     await fs.mkdir(path.join(store, 'objects'), { recursive: true });
     await history.#load();
     return history;
   }
 
-  constructor(project, store, keep) {
-    Object.assign(this, { project, store, keep });
+  constructor(project, store, keep, most) {
+    Object.assign(this, { project, store, keep, most });
   }
 
   /** @returns {{ label: string, by: string, at: string, now: boolean, added: string[], removed: string[], changed: string[] }[]} oldest first */
@@ -171,7 +178,8 @@ export class History {
       await this.#keep({ label: 'Start', by: 'start' }, { first: true });
     } else if (this.#pending?.kind === 'move') {
       // Stopped in the middle of an undo: finish it. A file that someone changed since stays as it is.
-      const { to } = this.#pending;
+      const { to, arriving } = this.#pending;
+      if (arriving?.startsWith(ARRIVING)) this.#ours.add(arriving);
       await this.#apply(await this.#tree(this.#at), await this.#tree(to), true);
       this.#at = to;
       await this.#save();
@@ -205,6 +213,7 @@ export class History {
     this.#steps = [...this.#steps.slice(0, this.#at + (into ? 0 : 1)), step].slice(-this.keep);
     this.#at = this.#steps.length - 1;
     await this.#save();
+    if (this.#grown > this.most / 10) await this.#tidy().catch(() => {});
     return this.steps[this.#at];
   }
 
@@ -214,7 +223,7 @@ export class History {
     if (noticed || to < 0 || to >= this.#steps.length) return { moved: false, noticed, step: null };
     const [here, there] = [await this.#tree(this.#at), await this.#tree(to)];
     await this.#whole(there);
-    await this.#save({ kind: 'move', to });
+    await this.#save({ kind: 'move', to, arriving: this.#arriving });
     try {
       await this.#apply(here, there);
     } catch (error) {
@@ -257,7 +266,7 @@ export class History {
   async #put(name, is, goal) {
     await this.#insideStill(name);
     const place = this.#place(name);
-    const arriving = path.join(path.dirname(place), `${ARRIVING}${randomBytes(6).toString('hex')}`);
+    const arriving = path.join(path.dirname(place), `${this.#arriving}${randomBytes(6).toString('hex')}`);
     try {
       if (goal.link !== undefined) await fs.symlink(goal.link, arriving, goal.dir ? 'junction' : 'file');
       else if ((await copy(this.#object(goal.hash), arriving)).hash !== goal.hash) throw new Error(`Creator's own copy of ${name} is damaged`);
@@ -304,7 +313,7 @@ export class History {
     for (const entry of await fs.readdir(this.#place(folder), { withFileTypes: true })) {
       const name = folder ? `${folder}/${entry.name}` : entry.name;
       if (NOT_OURS.has(entry.name.toLowerCase())) continue;
-      if (entry.name.startsWith(ARRIVING)) await fs.rm(this.#place(name), { force: true });
+      if (!entry.isDirectory() && [...this.#ours].some((ours) => entry.name.startsWith(ours))) await fs.rm(this.#place(name), { force: true });
       else if (entry.isSymbolicLink()) {
         const at = this.#place(name);
         const dir = await fs.stat(at).then((target) => target.isDirectory(), () => false);
@@ -329,6 +338,7 @@ export class History {
       if (!await this.#has(file)) {
         await fs.mkdir(path.dirname(this.#object(file.hash)), { recursive: true });
         await patiently(() => fs.rename(arriving, this.#object(file.hash)));
+        this.#grown += file.size;
       }
       const newest = stat.mtimeNs > stat.ctimeNs ? stat.mtimeNs : stat.ctimeNs;
       if (BigInt(Date.now()) * 1_000_000n - newest > TOO_FRESH) this.#seen.set(name, file);
@@ -369,13 +379,28 @@ export class History {
     await writeWhole(path.join(this.store, 'history.json'), JSON.stringify({ version: 1, at: this.#at, pending, steps: this.#steps }));
   }
 
-  /** Removes copies that no step needs any more. */
+  /** Lets go of the oldest steps when they take too much space, and removes copies that no step needs
+   *  any more. The project as it is now and the step before it always stay. */
   async #tidy() {
     const needed = new Set();
-    for (const [at, { tree }] of this.#steps.entries()) {
+    let size = 0;
+    let first = this.#steps.length;
+    while (first > 0) {
+      const { tree } = this.#steps[first - 1];
+      const files = [...(await this.#tree(first - 1)).files.values()].filter(({ hash }) => hash && !needed.has(hash));
+      const more = [...new Map(files.map((file) => [file.hash, file.size])).values()].reduce((sum, one) => sum + one, 0);
+      if (first - 1 < this.#at - 1 && size + more > this.most) break;
+      first -= 1;
+      size += more;
       needed.add(tree);
-      for (const file of (await this.#tree(at)).files.values()) if (file.hash) needed.add(file.hash);
+      for (const { hash } of files) needed.add(hash);
     }
+    if (first > 0) {
+      this.#steps = this.#steps.slice(first);
+      this.#at -= first;
+      await this.#save(this.#pending);
+    }
+    this.#grown = 0;
     const objects = path.join(this.store, 'objects');
     for (const entry of await fs.readdir(objects, { withFileTypes: true, recursive: true })) {
       if (!entry.isFile()) continue;

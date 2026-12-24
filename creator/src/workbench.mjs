@@ -389,8 +389,11 @@ export class Workbench {
       if (this.#gone(open)) return void (waited || await this.#keep(open, message));
       if (waited) await this.remember({ later: project.later.filter((one) => one !== message) });
       if (project.agent !== agent.id) await this.remember({ agent: agent.id });
+      const brand = await this.own.brand(project);
       await talk.send(agent, text, { points, style: project.style, unchecked: [...this.#owed], model: this.#model(), auto: this.#choices.auto, material });
       if (this.#open !== open) return;
+      // What the agent wrote down is the person's. One that they did not agree to stays so.
+      if (!brand || brand.agreed) await this.own.agree(project);
       const { type: last, checks = [], end } = talk.entries.findLast(({ type }) => type === 'done' || type === 'person') ?? {};
       // An answer is the best proof. Antigravity's program does not tell it in another way.
       if (end === 'end_turn' && this.#signedIn[agent.id] !== 'key') this.#knowSignedIn(agent.id, true);

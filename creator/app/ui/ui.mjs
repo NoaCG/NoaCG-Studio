@@ -611,6 +611,8 @@ by('nobody').addEventListener('click', () => act('close'));
 by('home').addEventListener('click', () => act('close'));
 by('goback').addEventListener('click', goBack);
 by('folder').addEventListener('click', () => act('folder'));
+by('toprivacy').addEventListener('click', () => by('privacy').showModal());
+by('datafolder').addEventListener('click', () => act('datafolder'));
 by('new').addEventListener('submit', (event) => { event.preventDefault(); const name = by('name').value; by('name').value = ''; void act('create', name); });
 /** Studio's keys. The space bar plays, and takes off what is on air. */
 const KEYS = { ' ': 'Play', r: 'Play', u: 'Update', n: 'Next', 0: 'Stop' };

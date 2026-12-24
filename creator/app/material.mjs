@@ -53,6 +53,8 @@ export function materialActions({ bench, window, start = dictation(Menu) }) {
       sheet: (text) => own.sheet(String(text)),
       use: (name, use) => own.use(String(name), String(use)),
       drop: (name) => own.drop(String(name)),
+      erase: (name) => own.erase(String(name)),
+      brand: (text) => own.takeBrand(String(text)),
       ask: (on) => own.ask(on === true),
       rows: (graphic) => own.rows(String(graphic)),
       follow: (graphic, table) => own.follow(String(graphic), table === null ? null : String(table)),

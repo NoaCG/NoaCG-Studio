@@ -69,6 +69,7 @@ Where every idea for Creator stands, with the reasons for what is left out, is i
 - **Hand edits live in Creator's window.** The preview page stays play, tune and point
   ([graphic creator in Claude Code](../graphic-creator-in-claude-code/spec.md), non-goals).
 - **Creator keeps its own copies for undo**: every file, whatever its size, outside the project.
+  The undo of one project takes about 2 GB at most: the oldest steps go first, and the last one always stays.
 - **Dashboards arrange existing cues, folders and pins**
   ([show control](../show-control-surfaces/spec.md)). No board system beside them.
 
@@ -378,6 +379,9 @@ Still to come: the other two agents, dictation on a real Windows and macOS, and 
 - Material is ordinary files in the project's folder `material`. The agent hears with the message what
   each new file is for. An example picture may be looked at and never copied.
 - A brand is a short text that the agent keeps in `material/brand.md` and follows in every graphic.
+  One that came with a folder counts only after the person read it and pressed "Follow it".
+- A file taken out of a message stays in the project. The window says so and offers to delete it.
+- The list of projects has a page about privacy: what leaves the computer and what stays on it.
 - A graphic follows one table through `material/data.json`, which an agent can write too. The table fills
   the values that the graphic starts with. It is no live connection: that stays Studio's work.
 - Rows are matched by a column that tells them apart. A row that is gone or doubled changes nothing, and

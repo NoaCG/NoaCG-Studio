@@ -147,12 +147,13 @@ test('Creator stopped during an undo: the next start finishes it and keeps newer
   // As if it stopped after the first file, and someone wrote another file since.
   put('strap/index.html', '<b>Maya</b>');
   put('opening/index.html', 'by hand since');
-  put('strap/.noacg-creator-0011', 'half a file');
-  fs.writeFileSync(path.join(store, 'history.json'), JSON.stringify({ ...kept(), pending: { kind: 'move', to: 0 } }));
+  put('strap/.noacg-creator-aa11-0011', 'half a file');
+  put('strap/.noacg-creator-notes', 'not of Creator');
+  fs.writeFileSync(path.join(store, 'history.json'), JSON.stringify({ ...kept(), pending: { kind: 'move', to: 0, arriving: '.noacg-creator-aa11-' } }));
   const next = await History.open(project, store);
   assert.equal(read('strap/index.html'), '<b>Maya</b>');
   assert.equal(read('opening/index.html'), 'by hand since');
-  assert.deepEqual([fs.existsSync(at('extra.txt')), fs.readdirSync(at('strap')).sort()], [false, ['css', 'index.html']]);
+  assert.deepEqual([fs.existsSync(at('extra.txt')), fs.readdirSync(at('strap')).sort()], [false, ['.noacg-creator-notes', 'css', 'index.html']]);
   assert.deepEqual(next.noticed.changed, ['opening/index.html']);
   await next.undo();
   assert.equal(read('opening/index.html'), '<h1>Campus News</h1>');
@@ -280,6 +281,30 @@ test('only the newest steps are kept, and copies that nothing needs go', async (
   await history.undo();
   await history.undo();
   assert.equal(read('strap/index.html'), 'version 3');
+});
+
+test('undo takes only so much space: the oldest steps go, and one step back is always there', async () => {
+  const history = await History.open(project, store, { most: 5000 });
+  for (const text of ['1', '2', '3', '4', '5']) await turn(history, text, () => put('strap/film.mp4', text.repeat(2000)));
+  assert.deepEqual(history.steps.map(({ label }) => label), ['4', '5']);
+  await turn(history, 'Large', () => put('strap/film.mp4', 'x'.repeat(20000)));
+  assert.deepEqual(history.steps.map(({ label, now }) => [label, now]), [['5', false], ['Large', true]]);
+  await history.undo();
+  assert.equal(read('strap/film.mp4'), '5'.repeat(2000));
+  // What can still be done again is not let go of.
+  const next = await History.open(project, store, { most: 5000 });
+  assert.deepEqual(next.steps.map(({ label }) => label), ['5', 'Large']);
+  await next.redo();
+  assert.equal(read('strap/film.mp4').length, 20000);
+});
+
+test('a folder or a file that only looks like one of Creator is left alone', async () => {
+  put('.noacg-creator-old/index.html', 'mine');
+  put('.noacg-creator-plan.txt', 'mine too');
+  const history = await History.open(project, store);
+  await turn(history, 'Agent', () => put('strap/index.html', 'new'));
+  await history.undo();
+  assert.deepEqual([read('.noacg-creator-old/index.html'), read('.noacg-creator-plan.txt')], ['mine', 'mine too']);
 });
 
 const places = () => new Projects({ data: path.join(root, 'data'), documents: path.join(root, 'home', 'NoaCG Creator'), home: path.join(root, 'home') });
