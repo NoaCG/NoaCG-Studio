@@ -32,7 +32,7 @@ import type { FieldDescriptor } from '../model/fieldModel';
 import { newGraphicDoc, type GraphicDocBase, type GraphicOrigin } from '../model/graphicDoc';
 import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
 import { importZipTemplate, type ImportedTemplateResult } from '../model/importTemplate';
-import { replaceDefinitionInHtml } from '../model/spxDefinition';
+import { definitionUnreadable, replaceDefinitionInHtml } from '../model/spxDefinition';
 import type { SpxTemplate } from '../model/types';
 import { paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
 import { packGraphicEntry, type PackGraphicFile } from '../packs/graphicsPack';
@@ -410,8 +410,14 @@ export interface NormalizeResult {
  * Whenever the region is data-shaped afterwards, the SPX `steps` is re-derived from it and a
  * rewrite is reported in `stepsRewritten`: an agent that adds a waypoint by hand never has to
  * keep that number itself.
+ *
+ * A definition that is there but cannot be read stays as the author wrote it. Rewriting it put an
+ * empty field list in its place, and the check then passed on a graphic with no fields.
  */
 export function normalize(template: SpxTemplate): NormalizeResult {
+  if (definitionUnreadable(template.html)) {
+    return { template, converted: false, dataRegion: Boolean(parseAnimData(template.js)), note: 'Nothing was changed, because the SPXGCTemplateDefinition could not be read.' };
+  }
   const result = normalizeRegion(template);
   const data = result.dataRegion ? parseAnimData(result.template.js) : null;
   if (!data) return result;
