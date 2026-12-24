@@ -436,6 +436,9 @@ is its own graphic type so the derived machine/timeline stays the standard linea
     panel holds one 44px line and three 24px ones), so the ladder re-asks on every pass, and a
     block that does not fit loses a LINE rather than printing through the layer below it. A name
     with a role under it can never wrap; a question alone on a board wraps as it shrinks.
+  - **THE SIZE IS THE LARGEST THAT HOLDS THE VALUE** (#778), to a fiftieth. The steps down are
+    coarse and used to be the answer, so a question aired at 27 px in a box that held it at 31. The
+    gap between the size that fitted and the last one that did not is now halved until it closes.
   - **THE ROOM DOWNWARD KEEPS THE DESIGNER'S OWN GAPS** (owner walk 2026-08-29: "the panel
     doesn't have a safe space"). Sideways a line already stopped one drawn left-inset short of
     its bound; downwards there was NO margin rule at all, so a wrapped block ran to the panel's
@@ -458,7 +461,8 @@ is its own graphic type so the derived machine/timeline stays the standard linea
     own default, and exactly where Illustrator puts it, since Illustrator writes the position in
     the element's TRANSFORM. Left off, the second tspan continues from where the first ended and
     the wrap paints a staircase running out of the panel - on every Illustrator export, which is
-    most of them.
+    most of them. A bound PART of a text with no `x` is the exception (#778): its first line follows
+    what stands before it, and the next ones start at the `x` of the whole text.
   - **A wrapped value is READ BACK as the words it was made from** (`svgFitValue`). The painted
     lines are marked (`data-noacg-line`) and joined with a space; `textContent` concatenates tspans
     with nothing between them, so the second pass - the one `document.fonts.ready` fires - used to
@@ -610,6 +614,8 @@ is its own graphic type so the derived machine/timeline stays the standard linea
   the reporting floor or the box may get taller (`lineCanWrap`), and a reimport carries a matched
   line's wrap, alignment and nudge. Pinned by `scripts/svg-step-proposal.test.mjs`, the cases added
   to `scripts/svg-loose-room.test.mjs`, and the corpus file `student-unboxed-live-strap.svg`.
+  A path or polygon whose drawing ends before the line starts, on the line's own rows, is not a
+  shape it sits on (#778): a route's bent rail has a rectangle reaching far past the rail.
 - **Animation:** the standard marked ANIMATION region animating the wrapper (entrance/exit
   presets work day one; the timeline dock reads the CODE as always). Phase 2: per-layer stagger -
   top-level named `<g>`s offered as animation units.

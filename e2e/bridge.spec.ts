@@ -26,6 +26,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
+import { clockRowEffect } from '../src/control/matchClockWire';
 
 // The /bridge page (docs/AGENT_CLI.md): the platform's own scaffold / validate / bench / package
 // functions on `window.noacgBridge`, for the `noacg` CLI and MCP server to drive. Offline, like
@@ -54,6 +55,8 @@ type Bridge = {
   exportPackage(t: Template, o?: unknown): Promise<Uint8Array>;
   readPackage(b: Uint8Array, n: string): Promise<{ kind: string; imported: { template: Template; noacg: { type: string | null; stale: boolean } | null } | null; ograf: { errors: string[]; noacg: { type: string; source?: unknown } | null; stale: boolean } | null }>;
   inspect(i: unknown): { descriptors: unknown[]; buttons: unknown[] };
+  timesCues(): true;
+  sheetCues(t: Template, b: Uint8Array, n: string, o?: { timed?: boolean }): Promise<{ ok: boolean; cues?: { label: string; duration?: number }[]; error?: string }>;
 };
 type Template = { name: string; type: string; html: string; css: string; js: string; fields: { field: string; ftype: string }[]; settings: Record<string, string> };
 declare global {
@@ -85,6 +88,20 @@ test('hello speaks bridge v1 and the registry summary reads the types', async ({
   expect((result.scoreboard?.fields ?? []).length).toBe(4);
   expect((result.scoreboard?.events ?? []).length).toBeGreaterThan(0);
   expect(result.neutralCount).toBeGreaterThanOrEqual(20);
+});
+
+test('a spreadsheet\'s Duration comes back with its cue, and is refused to a caller that would drop it', async ({ page }) => {
+  await toBridge(page);
+  const read = await page.evaluate(async () => {
+    const b = window.noacgBridge;
+    const { template } = await b.scaffold({ fields: [{ label: 'Name', kind: 'text', value: '' }], name: 'Guest' });
+    const bytes = new TextEncoder().encode('Name,Duration\nAnna,8\nBo,\n');
+    return { can: b.timesCues(), timed: await b.sheetCues(template, bytes, 'guests.csv', { timed: true }), old: await b.sheetCues(template, bytes, 'guests.csv') };
+  });
+  expect(read.can).toBe(true);
+  expect(read.timed.error).toBeUndefined();
+  expect(read.timed.cues?.map((c) => [c.label, c.duration ?? null])).toEqual([['Anna', 8], ['Bo', null]]);
+  expect(read.old.error).toContain('cannot set Duration');
 });
 
 test('the three scaffold paths validate clean with every field id in the markup', async ({ page }) => {
@@ -492,7 +509,7 @@ test('the operator surface of a scaffold is derived from its fields and machine'
 });
 
 
-// CONTRACT §5e, RUN. The contract says each of its five behaviour patterns "ran in one package that
+// CONTRACT §5e, RUN. The contract says each of its six behaviour patterns "ran in one package that
 // validates clean (0 errors, 0 warnings, the bench walking every arrow) and was then driven press by
 // press". cli/test/fixtures/contract-5e holds that package's hand-written parts, and
 // cli/test/unit.test.mjs holds the contract's code blocks to them line for line. This test builds
@@ -507,7 +524,7 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
   await toBridge(page);
   const checked = await page.evaluate(async (p) => {
     const b = window.noacgBridge;
-    // `noacg scaffold --fields "Title:text=Match point,Place:text=,Points:number=0,Seconds:hidden=30,Result word:hidden=FINAL"`
+    // `noacg scaffold --fields "Title:text=Match point,Place:text=,Points:number=0,Seconds:hidden=30,Result word:hidden=FINAL,Time spoken:hidden=0:00"`
     const { template: scaffold } = await b.scaffold({
       name: 'Behaviour patterns',
       fields: [
@@ -516,6 +533,7 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
         { label: 'Points', kind: 'number', value: '0' },
         { label: 'Seconds', kind: 'hidden', value: '30' },
         { label: 'Result word', kind: 'hidden', value: 'FINAL' },
+        { label: 'Time spoken', kind: 'hidden', value: '0:00' },
       ],
     });
     const swap = (text: string, from: string | RegExp, to: string) => {
@@ -525,13 +543,15 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
     };
     // The markup: the scaffold's graphic root, from its opening tag to the close after the last holder.
     const open = scaffold.html.lastIndexOf('\n', scaffold.html.indexOf('<div class="graphic">')) + 1;
-    const close = scaffold.html.indexOf('</div>', scaffold.html.indexOf('FINAL</div>') + 'FINAL</div>'.length) + '</div>\n'.length;
+    const close = scaffold.html.indexOf('</div>', scaffold.html.indexOf('0:00</div>') + '0:00</div>'.length) + '</div>\n'.length;
     if (open <= 0 || close <= open) throw new Error('the scaffold no longer has its graphic root');
-    const html = scaffold.html.slice(0, open) + p.html + scaffold.html.slice(close);
+    // The clock (f5) is drawn, so its field becomes a text field and keeps its number.
+    const html = swap(scaffold.html.slice(0, open) + p.html + scaffold.html.slice(close), /("field":\s*"f5",\s*"ftype":\s*)"hidden"/, '$1"textfield"');
+    const fields = scaffold.fields.map((f) => (f.field === 'f5' ? { ...f, ftype: 'textfield' } : f));
     const css = swap(scaffold.css, '.graphic-logo {', `${p.css}.graphic-logo {`);
     // The runtime: update() ends by collapsing and repainting, the parts go after the marked
     // region, and the machine and the two lifecycle calls go into the animation data.
-    let js = swap(scaffold.js, /(if \(typeof fitPlacedText === 'function'\) fitPlacedText\(\);\n)\}/, "$1  collapseEmptyLines();\n  paintResultWord();\n}");
+    let js = swap(scaffold.js, /(if \(typeof fitPlacedText === 'function'\) fitPlacedText\(\);\n)\}/, "$1  if (fields.f5 !== undefined) readClock(fields.f5);\n  collapseEmptyLines();\n  paintResultWord();\n}");
     const at = /var NOACG_ANIM = (\{[\s\S]*?\n\});\n/.exec(js);
     if (!at) throw new Error('the scaffold no longer has a NOACG_ANIM block');
     const anim = JSON.parse(at[1]);
@@ -540,7 +560,7 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
     anim.machine = p.anim.machine;
     js = `${js.slice(0, at.index)}var NOACG_ANIM = ${JSON.stringify(anim, null, 2)};\n${js.slice(at.index + at[0].length)}`;
     js = `${js.replace(/\n*$/, '\n\n')}${p.js}`;
-    const template = b.normalize({ ...scaffold, html, css, js }).template;
+    const template = b.normalize({ ...scaffold, html, css, js, fields }).template;
 
     const v = await b.validate(template, { bench: true });
     const i = b.inspect({ template }) as { buttons: { event: string; adjust?: Record<string, number> }[] };
@@ -549,16 +569,19 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
     frame.id = 'contract-5e';
     frame.style.cssText = 'width:1920px;height:1080px;border:0';
     const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
+    // What NoaCG's own output reads off this markup, to keep the clock over a reload.
+    const { clockSpecFromHtml } = await __noacgImport('/src/control/matchClockWire.ts');
     frame.srcdoc = (b as unknown as { compose(t: Template, s: string): string }).compose(template, 'off');
     document.body.appendChild(frame);
     await loaded;
     return {
       ok: v.ok,
       errors: v.merged.errors.map((e) => `${e.rule}: ${e.message}`),
-      warnings: v.merged.warnings.map((w) => w.rule),
+      warnings: v.merged.warnings.map((w) => w.rule + ': ' + (w as { message?: string }).message),
       benchSkipped: v.benchSkipped,
       readiness: v.readiness.filter((r) => r.state !== 'pass').map((r) => `${r.id}: ${r.state}`),
       goal: i.buttons.find((button) => button.event === 'goal')?.adjust,
+      clock: clockSpecFromHtml(template.html),
     };
   }, parts);
   expect(checked.errors).toEqual([]);
@@ -611,14 +634,14 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
   await call('noacgDispatch', 'finish');
   await call('noacgDispatch', 'goal', { f2: '1' });
   await expect(g.locator('#f2')).toHaveText('1');
-  expect(await groups()).toEqual({ main: 'onair', result: 'final', timer: 'running', score: 'idle' });
+  expect(await groups()).toEqual({ main: 'onair', result: 'final', timer: 'running', score: 'idle', clock: 'held' });
 
   // Take puts every group back to its initial, and the first step's call clears what they left.
   await call('stop');
   await call('play');
   await expect(timer).toHaveCSS('opacity', '0');
   await expect(status).toHaveText('');
-  expect(await groups()).toEqual({ main: 'onair', result: 'live', timer: 'idle', score: 'idle' });
+  expect(await groups()).toEqual({ main: 'onair', result: 'live', timer: 'idle', score: 'idle', clock: 'held' });
 
   // 4. The graphic ends its own timed state: at zero its code sends timerEnd, and the timer arrow
   //    then takes the group back to idle.
@@ -627,4 +650,90 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
   await expect.poll(async () => (await groups()).timer).toBe('done');
   await expect(g.locator('.graphic-timer-left')).toHaveText('0');
   await expect.poll(async () => (await groups()).timer).toBe('idle');
+
+  // 6. A clock that counts up and keeps counting off air, with the four runtime rules it rests on
+  //    (#4055). `shown` reads the clock in seconds.
+  const clock = g.locator('.graphic-clock');
+  const shown = async () => {
+    const [m, s] = (await clock.innerText()).split(':').map(Number);
+    return m * 60 + s;
+  };
+  // Out resets every group at the press; the clock itself runs on, because it is no state.
+  await call('noacgDispatch', 'clockStart');
+  await expect.poll(shown).toBeGreaterThanOrEqual(1);
+  expect((await groups()).clock).toBe('running');
+  await call('stop');
+  expect(await groups()).toEqual({ main: 'off', result: 'live', timer: 'idle', score: 'idle', clock: 'held' });
+  const atOut = await shown();
+  await expect.poll(shown).toBeGreaterThan(atOut);
+  // The cue's own plain time, resent by the next Take, is no correction.
+  await update({ f5: '0:00' });
+  await call('play');
+  expect((await groups()).clock).toBe('held');
+  expect(await shown()).toBeGreaterThan(atOut);
+  // An operator event works off air: Stop is pressed there and the clock holds.
+  await call('stop');
+  // An arrow from a state to itself enters it again: the group already reads "held", and the press
+  // still runs that state's call.
+  expect((await groups()).clock).toBe('held');
+  await call('noacgDispatch', 'clockStop');
+  await expect.poll(async () => {
+    const before = await shown();
+    await page.waitForTimeout(1200);
+    return (await shown()) - before;
+  }).toBe(0);
+  await call('noacgDispatch', 'clockReset');
+  await expect(clock).toHaveText('0:00');
+  await expect.poll(async () => (await groups()).clock).toBe('held');
+  // Part seconds add up over many short runs: only the paint rounds (#4111).
+  // The snap drops the held state's own call, which may still be waiting for its first tick.
+  await call('noacgSnap', null);
+  const ran = await page.evaluate(async () => {
+    const w = (document.getElementById('contract-5e') as HTMLIFrameElement).contentWindow as unknown as Record<string, () => void>;
+    let total = 0;
+    for (let i = 0; i < 8; i++) {
+      const from = Date.now();
+      w.startClock();
+      await new Promise((r) => setTimeout(r, 400));
+      w.holdClock();
+      total += (Date.now() - from) / 1000;
+    }
+    return total;
+  });
+  expect(Math.abs((await shown()) - ran)).toBeLessThanOrEqual(1.05);
+  // A time typed while it is held stays, and Start counts on from it.
+  await update({ f5: '1:05' });
+  await expect(clock).toHaveText('1:05');
+
+  // A renderer that reloads starts the page from nothing.
+  await call('noacgDispatch', 'clockStart');
+  await expect.poll(shown).toBeGreaterThan(65);
+  await page.evaluate(async () => {
+    const frame = document.getElementById('contract-5e') as HTMLIFrameElement;
+    const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
+    frame.srcdoc = frame.srcdoc.toString();
+    await loaded;
+  });
+  await expect(clock).toHaveText('0:00');
+  expect(await groups()).toEqual({ main: 'off', result: 'live', timer: 'idle', score: 'idle', clock: 'held' });
+  // NoaCG's output finds the clock in the markup and sends the time with the instant it was
+  // started, so the page counts on from there, before and after the snap to the last states.
+  expect(checked.clock).toMatchObject({ field: 'f5', countsDown: false, seed: '0:00', resetTo: '0:00' });
+  const started = clockRowEffect(
+    { msg: { t: 'event', event: 'clockStart' }, created_at: new Date(Date.now() - 20_000).toISOString() },
+    checked.clock!, '1:05', Date.now(),
+  );
+  expect(started?.when).toBe('before');
+  await update({ f5: started!.value });
+  await call('noacgSnap', { main: 'onair', clock: 'running' });
+  expect(await shown()).toBeGreaterThanOrEqual(85);
+  expect(await shown()).toBeLessThan(110);
+  // The cue's typed time, resent, does not pull the restored clock back; a Stop holds it.
+  await update({ f5: '1:05' });
+  expect(await shown()).toBeGreaterThanOrEqual(85);
+  const stopped = clockRowEffect({ msg: { t: 'event', event: 'clockStop' } }, checked.clock!, started!.value, Date.now());
+  await update({ f5: stopped!.value });
+  const held = await shown();
+  await page.waitForTimeout(1200);
+  expect(await shown()).toBe(held);
 });

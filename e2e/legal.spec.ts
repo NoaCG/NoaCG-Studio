@@ -42,7 +42,10 @@ test('the policy explains the improve-NoaCG setting before anything is collected
   await expect(policy).toContainText('Only those reviewers see your request and graphic, through the service providers in section 5');
   await expect(policy).toContainText('deleted after 12 months');
   await expect(policy).toContainText('Turning it off stops collection at once');
-  await expect(page.locator('.legal-updated')).toHaveText('Last updated: December 19, 2026');
+  await expect(page.locator('.legal-updated')).toHaveText('Last updated: December 24, 2026');
+  // Sharing one graphic is a choice of its own (AC-6).
+  await expect(policy).toContainText('NoaCG then keeps a copy of that graphic as it is at that moment');
+  await expect(policy).toContainText('When you stop sharing it in your library, NoaCG\'s copy, your note and reviewer notes about it are deleted at once.');
 });
 
 test('the policy discloses the optional ad conversion and private publication measurement', async ({ page }) => {

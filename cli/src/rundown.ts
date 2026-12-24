@@ -1,7 +1,8 @@
 // THE PREPARED RUNDOWN an agent hands over with its graphics (`--rundown <file.json>` on save,
 // pack, validate and inspect, and the MCP verbs' `rundown`): a list of cues, or
 // `{ cues, folders?, pins? }` to hand the operator folders and pins as well
-// (docs/work-specs/show-control-surfaces/spec.md AC-6, cli/src/handover.ts).
+// (docs/work-specs/show-control-surfaces/spec.md AC-6, cli/src/handover.ts), and for `save`
+// `{ ..., data?, bindings? }`: values several graphics share and the fields that follow them.
 //
 // Save and pack also take a SPREADSHEET (.csv, .tsv, .xlsx) for their one graphic: a cue per row,
 // read by the deployment's own import (src/control/sheetCues.ts) once the graphic is.
@@ -18,9 +19,14 @@ export interface RundownCue {
   label: string;
   values?: Record<string, string>;
   note?: string;
+  /** Seconds on air, after which the graphic goes out by itself. */
+  duration?: number;
 }
 
-/** Check a rundown: a list of { graphic, label, values?, note? }. `source` names where it came
+/** The studio's range (src/model/cueLength.ts), which the CLI cannot import; the door checks it again. */
+const isDuration = (v: unknown): v is number => typeof v === 'number' && v >= 0.5 && v <= 86_400;
+
+/** Check a rundown: a list of { graphic, label, values?, note?, duration? }. `source` names where it came
  *  from in the refusal (`--rundown cues.json`, or the MCP argument). */
 function rundownFrom(raw: unknown, source: string): RundownCue[] {
   if (!Array.isArray(raw)) throw new UsageError(`${source}: expected a JSON array of cues.`);
@@ -31,11 +37,13 @@ function rundownFrom(raw: unknown, source: string): RundownCue[] {
     }
     const values = cue.values && typeof cue.values === 'object' ? (cue.values as Record<string, unknown>) : {};
     if (Object.values(values).some((v) => typeof v !== 'string')) throw new UsageError(`${source} cue ${i + 1}: "values" must all be strings.`);
+    if (cue.duration !== undefined && !isDuration(cue.duration)) throw new UsageError(`${source} cue ${i + 1}: "duration" must be a number of seconds from 0.5 to 86400.`);
     return {
       graphic: cue.graphic,
       label: cue.label.trim(),
       ...(Object.keys(values).length ? { values: values as Record<string, string> } : {}),
       ...(typeof cue.note === 'string' && cue.note ? { note: cue.note } : {}),
+      ...(cue.duration !== undefined ? { duration: cue.duration } : {}),
     };
   });
 }
@@ -49,19 +57,43 @@ function handoverFrom(raw: { folders?: unknown; pins?: unknown }, source: string
   return read;
 }
 
-/** A rundown's cues, with the folders and pins it hands over when it is the object form. */
-export interface RundownInput extends Handover {
+/** Shared values and what follows them, as the file gives them. The deployment resolves every graphic,
+ *  field and path before it writes anything (src/model/deliveredData.ts), so only the shape is read
+ *  here. */
+export interface SharedData {
+  data?: Record<string, unknown>;
+  bindings?: Record<string, Record<string, string>>;
+}
+
+function sharedFrom(raw: { data?: unknown; bindings?: unknown }, source: string): SharedData {
+  const object = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  for (const key of ['data', 'bindings'] as const) {
+    if (raw[key] !== undefined && !object(raw[key])) throw new UsageError(`${source}: "${key}" must be an object.`);
+  }
+  return {
+    ...(raw.data ? { data: raw.data as SharedData['data'] } : {}),
+    ...(raw.bindings ? { bindings: raw.bindings as SharedData['bindings'] } : {}),
+  };
+}
+
+/** A package waits on Home as cues, folders and pins: shared data has no place in it yet. */
+export function refuseSharedData(rundown: SharedData | undefined, source: string): void {
+  if (rundown?.data || rundown?.bindings) throw new UsageError(`${source}: "data" and "bindings" come with a production made by save, and a package cannot carry them.`);
+}
+
+/** A rundown's cues, with the folders, pins and shared data it hands over when it is the object form. */
+export interface RundownInput extends Handover, SharedData {
   cues: RundownCue[];
 }
 
-/** Check a rundown as given: a list of cues, or `{ cues, folders?, pins? }` to hand folders and
- *  pins over with them (show-control-surfaces AC-6). `source` names where it came from in the
+/** Check a rundown as given: a list of cues, or `{ cues, folders?, pins?, data?, bindings? }` to hand
+ *  those over with them (show-control-surfaces AC-6). `source` names where it came from in the
  *  refusal (`--rundown`, or the MCP argument). */
 export function rundownInput(raw: unknown, source: string): RundownInput {
   if (Array.isArray(raw)) return { cues: rundownFrom(raw, source) };
-  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...] }.`);
-  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown };
-  return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source) };
+  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...], "data"?: {...}, "bindings"?: {...} }.`);
+  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown; data?: unknown; bindings?: unknown };
+  return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source), ...sharedFrom(object, source) };
 }
 
 /** A rundown given as a spreadsheet, unread: its columns mean nothing without the graphic. */
@@ -87,8 +119,9 @@ export async function readDeliveryRundown(file: string, packages: number): Promi
 export async function cuesFromSheet(sheet: RundownSheet, graphic: string, template: SpxTemplate, bridge: BridgeClient, log: (line: string) => void): Promise<RundownCue[] | string> {
   const read = await bridge.sheetCues(template, sheet.bytes, sheet.fileName);
   if (!read.ok) return `${sheet.fileName}: ${read.error}`;
-  log(`${sheet.fileName}: ${read.cues.length} cue${read.cues.length === 1 ? '' : 's'}.${read.ignored.length ? ` Ignored column${read.ignored.length === 1 ? '' : 's'}: ${read.ignored.join(', ')}.` : ''}`);
-  return read.cues.map((c) => ({ graphic, label: c.label, values: c.values }));
+  const timed = read.cues.filter((c) => c.duration !== undefined).length;
+  log(`${sheet.fileName}: ${read.cues.length} cue${read.cues.length === 1 ? '' : 's'}${timed ? `, ${timed} with a Duration` : ''}.${read.ignored.length ? ` Ignored column${read.ignored.length === 1 ? '' : 's'}: ${read.ignored.join(', ')}.` : ''}${read.note ? ` ${read.note}` : ''}`);
+  return read.cues.map((c) => ({ graphic, label: c.label, values: c.values, ...(c.duration !== undefined ? { duration: c.duration } : {}) }));
 }
 
 /** Read and check a rundown file (`--rundown <file.json>`), in either form `rundownInput` takes. */
@@ -120,7 +153,7 @@ export function rundownProblem(rundown: RundownInput, alongside: readonly string
 /** The rundown as `noacg inspect --rundown` prints it: its rows, then its folders and pins. */
 export function describeRundown(rundown: RundownInput): string {
   const lines = [`Rundown (${rundown.cues.length})`];
-  rundown.cues.forEach((c, i) => lines.push(`  ${i + 1}. ${c.label}  (${c.graphic})`));
+  rundown.cues.forEach((c, i) => lines.push(`  ${i + 1}. ${c.label}  (${c.graphic})${c.duration === undefined ? '' : `, out after ${c.duration} s`}`));
   const folders = rundown.folders ?? [];
   lines.push('', `Folders (${folders.length})`);
   if (!folders.length) lines.push('  (none)');
@@ -129,5 +162,7 @@ export function describeRundown(rundown: RundownInput): string {
   lines.push('', `Pins (${pins.length})`);
   if (!pins.length) lines.push('  (none)');
   pins.forEach((p, i) => lines.push(`  ${i + 1}. ${'cue' in p ? `cue "${p.cue}"` : `folder "${p.folder}"`}`));
+  const bound = Object.entries(rundown.bindings ?? {}).flatMap(([graphic, fields]) => Object.entries(fields).map(([field, path]) => `  ${graphic} ${field} follows ${path}`));
+  if (bound.length) lines.push('', `Shared data (${bound.length})`, ...bound);
   return lines.join('\n');
 }

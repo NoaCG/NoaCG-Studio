@@ -11,9 +11,10 @@
 // what lets the local rehearsal provider drive it with no backend at all.
 //
 // WHAT IT MAY SHOW is the capability discipline made visible: the production's name, the
-// operator's prompt, the open round's question and options, and THIS device's own submissions.
-// Never a tally (the reveal is a graphic, on air, at the operator's moment), never the answer
-// key, never anybody else's words.
+// operator's prompt, the open round's question and options, THIS device's own submissions, and, for
+// a live Questions and answers, the questions the operator approved. Never a tally or an upvote count
+// (the reveal is a graphic, on air, at the operator's moment), never the answer key, never anybody
+// else's words before the operator approved them, and never who wrote them.
 
 import { bundledFaceRules, FONTS } from '../model/fonts';
 import { css, joinColours, type Rgb } from './joinColours';
@@ -29,6 +30,8 @@ export interface JoinSurfaceClient {
   vote(roundId: string, option: number, revision: number): Promise<SubmitResult>;
   /** This phone's nickname for the quiz leaderboard (AC-8). Absent: the page offers no field. */
   nickname?(name: string): Promise<SubmitResult>;
+  /** This phone's one upvote on an approved question (AC-5). Absent: the page offers none. */
+  upvote?(questionId: string): Promise<SubmitResult>;
 }
 
 export interface JoinSurfaceOptions {
@@ -114,6 +117,13 @@ const CSS = `
 .nj-note.bad { color:var(--nj-accent-text); }
 .nj-mine { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
 .nj-mine li { font-size:14px; line-height:1.45; color:var(--nj-card-muted); border-left:2px solid var(--nj-accent-line); padding-left:10px; }
+/* The approved questions of a Questions and answers: the words, and the upvote under a thumb. */
+.nj-questions { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+.nj-questions li { display:flex; align-items:center; gap:12px; }
+.nj-questions li > span { flex:1 1 auto; min-width:0; font-size:16px; line-height:1.4; white-space:pre-line; }
+.nj-up { flex:none; width:52px; min-height:44px; font:inherit; font-size:18px; color:inherit; background:transparent;
+  border:1px solid var(--nj-edge); border-radius:10px; cursor:pointer; }
+.nj-up[aria-pressed=true] { background:var(--nj-accent); color:var(--nj-on-accent); border-color:var(--nj-accent-line); cursor:default; }
 .nj-waiting { text-align:center; padding:26px 10px; color:var(--nj-muted); font-size:16px; line-height:1.5; }
 /* The host page (src/audience/hostView.ts): read at arm's length, so the note and the answer are
    the largest words on it, and the note's edge is the accent so it is found at a glance. */
@@ -243,7 +253,12 @@ export function mountJoinSurface(
   // or its revision moves on, so a pick never carries over to a question it was not made for.
   let pick: { round: string; revision: number; option: number } | null = null;
   let timer = 0;
-  // Kept across renders so a re-poll mid-typing never clears what someone is writing.
+  // What the last read gave, as text (`load`).
+  let read = '';
+  // The cards a viewer types into, each made once and kept across renders (`settle`), so a re-read
+  // mid-typing takes neither the words nor the keyboard. `sync` brings one up to date.
+  type Fields = { card: HTMLElement; sync: () => void };
+  const cards: Partial<Record<'compose' | 'word' | 'nickname', Fields>> = {};
   const draft = { author: '', body: '', word: '', nickname: null as string | null };
 
   const pollMs = options.pollMs ?? 5_000;
@@ -274,27 +289,54 @@ export function mountJoinSurface(
     return logo.img;
   };
 
+  // The nodes of the page being built, in order (`settle` puts them on screen).
+  let page: HTMLElement[] = [];
+
   const render = () => {
     if (destroyed) return;
-    root.textContent = '';
+    page = [];
     applyBrand(root, view?.brand);
+    build();
+    settle();
+  };
 
+  /** Put the page just built on screen. A node still in it that is already there is never taken out:
+   *  a field that leaves the document loses the focus, and with it the phone's keyboard. */
+  const settle = () => {
+    let at = root.firstChild;
+    const clearTo = (end: ChildNode | null) => {
+      while (at && at !== end) {
+        const next = at.nextSibling;
+        at.remove();
+        at = next;
+      }
+    };
+    for (const node of page) {
+      if (node.parentNode === root) {
+        clearTo(node);
+        at = node.nextSibling;
+      } else root.insertBefore(node, at);
+    }
+    clearTo(null);
+  };
+
+  const build = () => {
     if (!view) {
-      root.appendChild(el('p', 'nj-waiting', 'Loading…'));
+      page.push(el('p', 'nj-waiting', 'Loading…'));
       return;
     }
     // An unknown or withdrawn join link says the same thing as a closed one. The URL is a
     // capability: "no such production" and "not right now" must be indistinguishable.
     const brand = view.brand;
     const logo = logoNode(logoUrl(brand?.logo));
-    if (logo) root.appendChild(logo);
+    if (logo) page.push(logo);
     // The page's title: the operator's, else the production's name (interaction spec, Join).
     const name = pageWords(brand?.title, JOIN_PAGE_LIMITS.title) || view.productionName || 'This production';
-    root.appendChild(el('p', 'nj-title', name));
+    page.push(el('p', 'nj-title', name));
 
     const { state } = view;
     if (!state.open) {
-      root.appendChild(el('p', 'nj-waiting', pageWords(brand?.waiting, JOIN_PAGE_LIMITS.waiting) || JOIN_WAITING_DEFAULT));
+      page.push(el('p', 'nj-waiting', pageWords(brand?.waiting, JOIN_PAGE_LIMITS.waiting) || JOIN_WAITING_DEFAULT));
       renderNickname();
       // A send refused because the question closed says so here too (R14).
       renderNote();
@@ -302,17 +344,21 @@ export function mountJoinSurface(
       return;
     }
 
-    root.appendChild(el('p', 'nj-prompt', state.prompt || defaultPrompt(state.mode)));
+    page.push(el('p', 'nj-prompt', state.prompt || defaultPrompt(state.mode)));
 
     // What is live decides the input: an Open question takes a sentence, a Word one a word, a
     // Multiple choice one a tap. Nothing else can be sent, because every send names the live round.
-    if (state.round?.kind === 'open') renderCompose();
-    else if (state.round?.kind === 'word') renderWord();
+    if (state.round?.kind === 'open') {
+      renderCompose();
+      // Said beside the send box, not under a long list of questions.
+      if (state.questions) renderNote();
+      renderQuestions();
+    } else if (state.round?.kind === 'word') renderWord();
     else if (state.round) renderRound();
-    else root.appendChild(el('p', 'nj-waiting', 'Standing by.'));
+    else page.push(el('p', 'nj-waiting', 'Standing by.'));
 
     renderNickname();
-    renderNote();
+    if (!state.questions) renderNote();
     renderMine();
   };
 
@@ -320,12 +366,18 @@ export function mountJoinSurface(
     if (!note) return;
     const p = el('p', `nj-note${note.bad ? ' bad' : ''}`, note.text);
     p.setAttribute('role', 'status');
-    root.appendChild(p);
+    page.push(p);
   };
 
-  const renderCompose = () => {
+  const putFields = ({ card, sync }: Fields) => {
+    sync();
+    page.push(card);
+  };
+
+  const renderCompose = () => putFields((cards.compose ??= composeCard()));
+
+  const composeCard = (): Fields => {
     const card = el('div', 'nj-card');
-    const round = view?.state.round;
 
     // Labels are wired to their fields with for/id rather than merely sitting above them: on a
     // phone the label is the biggest thing near a small box, and tapping it has to focus.
@@ -336,7 +388,6 @@ export function mountJoinSurface(
     nameInput.id = 'nj-author';
     nameInput.type = 'text';
     nameInput.maxLength = AUDIENCE_LIMITS.author;
-    nameInput.value = draft.author;
     nameInput.autocomplete = 'off';
     nameInput.addEventListener('input', () => {
       draft.author = nameInput.value;
@@ -344,13 +395,11 @@ export function mountJoinSurface(
     nameField.append(nameLabel, nameInput);
 
     const bodyField = el('div', 'nj-field');
-    const bodyLabel = el('label', 'nj-label', 'Your answer');
+    const bodyLabel = el('label', 'nj-label');
     bodyLabel.htmlFor = 'nj-body';
     const bodyInput = el('textarea');
     bodyInput.id = 'nj-body';
     bodyInput.maxLength = AUDIENCE_LIMITS.body;
-    bodyInput.value = draft.body;
-    bodyInput.placeholder = 'Type your answer';
     const count = el('p', 'nj-count');
     bodyField.append(bodyLabel, bodyInput, count);
 
@@ -358,7 +407,10 @@ export function mountJoinSurface(
     send.type = 'button';
 
     const sync = () => {
-      draft.body = bodyInput.value;
+      const asks = view?.state.questions !== undefined;
+      bodyLabel.textContent = asks ? 'Your question' : 'Your answer';
+      bodyInput.placeholder = asks ? 'Type your question' : 'Type your answer';
+      if (bodyInput.value !== draft.body) bodyInput.value = draft.body;
       const left = AUDIENCE_LIMITS.body - bodyInput.value.length;
       // The counter appears only once it is news. "500 characters left" over an empty box is a
       // limit nobody is near, printed where the next thing to read should be.
@@ -366,14 +418,63 @@ export function mountJoinSurface(
       count.classList.toggle('over', left < 40);
       send.disabled = busy || bodyInput.value.trim().length === 0;
     };
-    bodyInput.addEventListener('input', sync);
+    bodyInput.addEventListener('input', () => {
+      draft.body = bodyInput.value;
+      sync();
+    });
     send.addEventListener('click', () => {
+      const round = view?.state.round;
       if (round) void sendNow(nameInput.value, bodyInput.value, { roundId: round.id, revision: round.revision });
     });
 
     card.append(nameField, bodyField, send);
-    root.appendChild(card);
-    sync();
+    return { card, sync };
+  };
+
+  /** A Questions and answers' approved questions, each with this phone's one upvote while upvotes are
+   *  on. The counts are never here: the result belongs to the graphic on air. */
+  const renderQuestions = () => {
+    const questions = view?.state.questions ?? [];
+    if (!questions.length) return;
+    const card = el('div', 'nj-card');
+    card.setAttribute('data-testid', 'nj-questions');
+    card.appendChild(el('p', 'nj-label', 'Questions'));
+    const list = el('ul', 'nj-questions');
+    for (const q of questions) {
+      const item = el('li');
+      item.appendChild(el('span', undefined, q.body));
+      if (view?.state.round?.upvotes === true) {
+        const up = el('button', 'nj-up', '▲');
+        up.type = 'button';
+        up.setAttribute('aria-label', q.upvoted ? `Upvoted: ${q.body}` : `Upvote: ${q.body}`);
+        up.setAttribute('aria-pressed', String(q.upvoted));
+        up.disabled = busy || q.upvoted;
+        up.addEventListener('click', () => void upvoteNow(q.id));
+        item.appendChild(up);
+      }
+      list.appendChild(item);
+    }
+    card.appendChild(list);
+    page.push(card);
+  };
+
+  const upvoteNow = async (questionId: string) => {
+    if (busy || !client.upvote) return;
+    busy = true;
+    note = null;
+    render();
+    let result: SubmitResult;
+    try {
+      result = await client.upvote(questionId);
+    } catch {
+      result = { ok: false, error: NOT_SENT };
+    } finally {
+      busy = false;
+    }
+    // Counted, the pressed button says so once the re-read below lands; only a refusal needs words.
+    if (!result.ok) note = { text: result.error ?? 'That could not be sent right now.', bad: true };
+    await load();
+    render();
   };
 
   /** A Word question: one word of at most WORD_MAX characters, once (W2, W3). After it is in, the
@@ -382,13 +483,18 @@ export function mountJoinSurface(
   const renderWord = () => {
     const round = view?.state.round;
     if (!round) return;
-    const card = el('div', 'nj-card');
     const sent = view?.mine.find((m) => m.roundId === round.id);
     if (sent) {
+      const card = el('div', 'nj-card');
       card.append(el('p', 'nj-label', 'Your word'), el('p', 'nj-word', sent.body));
-      root.appendChild(card);
+      page.push(card);
       return;
     }
+    putFields((cards.word ??= wordCard()));
+  };
+
+  const wordCard = (): Fields => {
+    const card = el('div', 'nj-card');
     const field = el('div', 'nj-field');
     const label = el('label', 'nj-label', 'Your word');
     label.htmlFor = 'nj-word';
@@ -396,7 +502,6 @@ export function mountJoinSurface(
     input.id = 'nj-word';
     input.type = 'text';
     input.maxLength = WORD_MAX * 2; // UTF-16 units; the count below is in characters
-    input.value = draft.word;
     input.autocomplete = 'off';
     input.setAttribute('autocapitalize', 'off');
     input.placeholder = 'One word';
@@ -405,7 +510,7 @@ export function mountJoinSurface(
     const send = el('button', 'nj-send', 'Send');
     send.type = 'button';
     const sync = () => {
-      draft.word = input.value;
+      if (input.value !== draft.word) input.value = draft.word;
       const typed = input.value.trim();
       const length = Array.from(typed).length;
       // Said only once it is news: a space inside, or past the limit.
@@ -414,8 +519,13 @@ export function mountJoinSurface(
       count.classList.toggle('over', typed.length > 0 && cleanWord(typed) === null);
       send.disabled = busy || cleanWord(typed) === null;
     };
-    input.addEventListener('input', sync);
+    input.addEventListener('input', () => {
+      draft.word = input.value;
+      sync();
+    });
     send.addEventListener('click', () => {
+      const round = view?.state.round;
+      if (!round) return;
       const word = cleanWord(input.value);
       if (!word) {
         note = { text: WORD_REFUSED, bad: true };
@@ -425,8 +535,7 @@ export function mountJoinSurface(
       void sendNow('', word, { roundId: round.id, revision: round.revision }, true);
     });
     card.append(field, send);
-    root.appendChild(card);
-    sync();
+    return { card, sync };
   };
 
   const renderRound = () => {
@@ -499,14 +608,16 @@ export function mountJoinSurface(
       mine.setAttribute('data-testid', 'nj-voted');
       card.appendChild(mine);
     }
-    root.appendChild(card);
+    page.push(card);
   };
 
   /** The quiz leaderboard's nickname (AC-8): once the production asks for one. It goes to the team
    *  like a message and shows on the leaderboard only once they approve it. */
   const renderNickname = () => {
-    if (!view?.state.nicknames || !client.nickname) return;
-    const sent = view.mine.filter((m) => m.nickname).pop()?.body ?? '';
+    if (view?.state.nicknames && client.nickname) putFields((cards.nickname ??= nicknameCard()));
+  };
+
+  const nicknameCard = (): Fields => {
     const card = el('div', 'nj-card');
     card.setAttribute('data-testid', 'nj-nickname');
     const field = el('div', 'nj-field');
@@ -517,20 +628,23 @@ export function mountJoinSurface(
     input.type = 'text';
     input.maxLength = NICKNAME_MAX * 2; // UTF-16 units; the send counts characters
     input.autocomplete = 'off';
-    input.value = draft.nickname ?? sent;
     field.append(label, input);
     const save = el('button', 'nj-send', 'Save');
     save.type = 'button';
     const sync = () => {
-      draft.nickname = input.value;
+      const sent = view?.mine.filter((m) => m.nickname).pop()?.body ?? '';
+      const shown = draft.nickname ?? sent;
+      if (input.value !== shown) input.value = shown;
       const typed = cleanNickname(input.value);
       save.disabled = busy || typed === null || typed === sent;
     };
-    input.addEventListener('input', sync);
+    input.addEventListener('input', () => {
+      draft.nickname = input.value;
+      sync();
+    });
     save.addEventListener('click', () => void nameNow(input.value));
     card.append(field, save);
-    root.appendChild(card);
-    sync();
+    return { card, sync };
   };
 
   const nameNow = async (name: string) => {
@@ -564,7 +678,7 @@ export function mountJoinSurface(
     const list = el('ul', 'nj-mine');
     for (const item of items) list.appendChild(el('li', undefined, item.body));
     card.appendChild(list);
-    root.appendChild(card);
+    page.push(card);
   };
 
   const defaultPrompt = (mode: JoinView['state']['mode']): string =>
@@ -574,12 +688,22 @@ export function mountJoinSurface(
     try {
       const next = await client.load();
       if (destroyed) return;
+      // Nothing new, nothing redrawn: a button replaced under a thumb would lose its tap.
+      // Compared as text: a preview may hand over the same object with new values in it.
+      const text = JSON.stringify(next);
+      const same = text === read;
+      read = text;
       view = next;
-      if (note && !note.bad && note.round !== (view.state.round?.id ?? undefined)) note = null;
-      render();
+      const stale = note && !note.bad && note.round !== (view.state.round?.id ?? undefined);
+      if (stale) note = null;
+      if (!same || stale) render();
     } catch {
       // A failed poll is not an event a viewer needs told about: the next one is five seconds
-      // away, and the page keeps showing the last thing that was true.
+      // away, and the page keeps showing the last thing that was true. Before there is one, it
+      // says the page is closed and updates by itself.
+      if (view || destroyed) return;
+      view = { productionName: '', state: { open: false, mode: 'waiting', round: null, prompt: '' }, brand: null, mine: [], myVote: null };
+      render();
     }
   };
 

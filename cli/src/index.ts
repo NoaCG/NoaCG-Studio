@@ -52,11 +52,12 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   fonts add "<family>" <dir>     Download a Google Fonts family into the package's fonts/ with its licence
                                  text, and add its @font-face rules to template.css. A family whose open
                                  licence cannot be checked is refused and nothing is written.
-  scaffold --type <id> [--design <id>|neutral] [--name N] [--set key=value]... --out <dir>
-  scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>
+  scaffold --type <id> [--design <id>|neutral] [--name N] [--font <id>] [--set key=value]... --out <dir>
+  scaffold --fields "Label:kind[=value],..." [--name N] [--font <id>] --out <dir>
                                  Kinds: text lines number color select toggle image hidden.
                                  A select lists its options: "Pick:select=|A|B" (leading | = none).
                                  A comma inside a value is written \\, ("Role:text=Chair\\, Board").
+                                 --font takes an id from noacg fonts.
   scaffold --svg <file.svg> [--as <type>] [--fill] [--name N] --out <dir>
                                  Your artwork as it is: layer names, then the drawing itself, decide
                                  fields and behaviour; prints the mapping. --as says what it is
@@ -64,6 +65,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   picture <file> <dir>           Copy a picture you made into the graphic's images/ folder and print the
                                  path to use. PNG, JPEG, WebP or GIF; never replaces a file.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
+                                 [--zip <file.zip>], the checked package as one file: an OGraf Graphic
+                                 for any OGraf renderer, and a NoaCG package.
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.
@@ -94,24 +97,30 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  A graphic with steps is also shot at its last step with long and
                                  empty values, and Out and the second Take start there. Settled is
                                  1.5 s, or later when the GSAP or CSS animation the press started
-                                 runs longer (up to 9 s); timers are not waited for. Events are
+                                 runs longer (up to 9 s); timers are not waited for. The Take
+                                 and each event are shot once more at 10 s. Events are
                                  pressed from the settled Take; up to 5 Nexts are walked.
                                  Writes coverage.json beside them, and review.json: one verdict to
-                                 set per frame. --frames writes a frame per moment instead.
+                                 set per picture (standsFor names the states it is the frame of).
+                                 An image field is also tried with a wide and a tall picture: a
+                                 text it covers or pushes out is a Finding. --frames writes a frame per moment instead.
                                  --stress gives the long values to use: a JSON object of field id =
-                                 value ({"f0": "A long question"}, plus "logo" and "background"),
+                                 value ({"f0": "A long question"}, plus "logo" and "background";
+                                 an image field or logo takes a drawn stand-in, "bright: a crest"
+                                 or "dark: a crest", never a file),
                                  or a brief holding one as "stress".
   record <dir|zip> --out <record.json> [--review <review.json>] [--name N] [--folder F]
                                  Validate, then write the library record save would send, and the
                                  package zip beside it, without saving anything. --review refuses
-                                 unless every frame of the current coverage has its verdict.
+                                 unless every picture of the current coverage has its verdict.
   pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
                                  Several graphics as one package: --save sends it to your NoaCG Home to Install.
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
                                  or {"folder": name}]} to hand the operator folders and pins as well.
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
-                                 its first row naming the graphic's fields by their labels.
+                                 its first row naming the graphic's fields by their labels. A cue's
+                                 "duration", or a Duration column, is its seconds on air, then Out.
   docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|design-notes]
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
@@ -124,12 +133,16 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  favourite copies one into a new folder to adapt and save as new.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
+                       [--plan] [--update | --again]
                        [--player obs|vmix|browser|casparcg]]
                                  Validate, then put the graphics in your NoaCG library in one
                                  delivery; the same command again resumes it, never a second copy.
                                  --production also makes a production of them, ready to open,
                                  and says how to take it to air in --player. --rundown as for pack:
                                  folders and pins come with a new production.
+                                 --plan says what the save would do there, and saves nothing.
+                                 A graphic saved into it before is never added twice unasked:
+                                 --update brings it to this version, --again adds it as new.
                                  --brief-file: what the user asked for, kept for review only when
                                  whoami says the account allows it.
   status <id>                    What a save or pack --save delivered, and whether it is there now.

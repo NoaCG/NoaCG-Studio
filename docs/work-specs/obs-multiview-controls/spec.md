@@ -96,10 +96,27 @@ typed. The block keeps its height, so no Take or Out moves when another cue is p
 ## Later, in this order
 
 1. Pins and live numbers from the production's own dashboard, with no second pin editor.
-2. Faster OBS marks. A scene link reports what OBS tells it, held to three reports in 30 seconds per
-   link, so a mark can be some seconds late when scenes alternate quickly. Every link in one OBS
-   hears every cut, so first try combining their reports. A Bridge reading and a remote relay are
-   for the case where that is measured and not enough.
+
+## Faster OBS marks (owner, 2026-12-23: "Fix it now")
+
+On a real OBS, nine cuts in 15.5 s left wrong or double Program marks for up to 15 s, because a
+scene link had only its three Presence calls in 30 s to report with. The same calls carry its word
+that it ran a command, so a Take after quick cuts could read "did not confirm". Combining the links'
+reports only stretches that limit, so a cut has a road of its own.
+
+- F1. A scene link hands every change of where OBS has it to the server, which broadcasts it to the
+  pages on the production's live topic. The database stays the only broadcaster (migration 0171).
+- F2. Presence carries the same position in its ordinary turn, at most one call in 10 s, and no
+  longer goes ahead of a confirmation. A page that joins later or misses a broadcast reads it there.
+- F3. Within one load of a link, its latest change wins, so a late or repeated message never moves a
+  mark back. A reloaded link starts again.
+- F4. A send that fails, a broadcast the server could not write, and a server without the function
+  fall back to an urgent Presence call, which F1 replaces. So does an open operator page from before
+  the broadcast, for as long as it is open.
+- F5. Nothing here changes what is on air, the log or how a command is sent.
+
+- [ ] AC-8. In a signed-in browser with two scene links, nine cuts 1.7 s apart each move the Program
+  mark to the right scene, and off the other, within 3 s.
 
 ## Non-goals
 

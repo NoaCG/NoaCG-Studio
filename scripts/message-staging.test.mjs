@@ -218,6 +218,15 @@ test("a prepared message never keeps the card's sample Answer or Source; an answ
   assert.deepEqual(state.show.cues.find((c) => c.id === made.cueId).stagedFrom.fields, ['f1', 'f3']);
 });
 
+test("a message filled into a cue never keeps the previous question's upvotes (audience-question-types AC-6)", async () => {
+  const lower = { id: 'g-up', name: 'Upvoted', template: { fields: [{ field: 'f0', title: 'Question', value: 'Sample' }, { field: 'f1', title: 'Upvotes', value: '48' }] } };
+  const base = show([lower]);
+  base.cues.push({ id: 'shown', sourceId: 'g-up', label: 'Q', values: { f0: 'Earlier question', f1: '12' } });
+  const { state, deps } = harness(base);
+  assert.equal((await stageMessage(state.show, candidate('q1'), { graphicId: 'g-up', cueId: 'shown' }, deps)).ok, true);
+  assert.deepEqual(state.show.cues.find((c) => c.id === 'shown').values, { f0: 'How did you prepare?', f1: '' });
+});
+
 test('a prepare never overwrites a sample cue edited elsewhere after the pick read it: a new cue holds the message (#2996)', async () => {
   const seeded = () => ({ id: 'seeded', sourceId: 'g-qa', label: 'House Q&A', values: Object.fromEntries(qa.template.fields.map((x) => [x.field, x.value])) });
   const theirs = { label: 'Their cue', values: { f1: 'Their question', f3: 'Ana' } };
@@ -774,22 +783,33 @@ test('the audience backend interface has no method that airs anything', async ()
   assert.ok(backend, 'AudienceBackend is where this test expects it');
   assert.ok(phone, 'JoinAudience is where this test expects it');
   const body = backend[1] + phone[1];
-  const methods = [...body.matchAll(/^\s+(\w+)\(/gm)].map((m) => m[1]).sort();
+  // Optional methods count too: a provider without one is still an interface that names it.
+  const methods = [...body.matchAll(/^\s+(\w+)\??\(/gm)].map((m) => m[1]).sort();
   assert.deepEqual(methods, [
     'addCandidates',
+    'askNicknames',
+    'chatVotes',
     'clearResults',
     'getState',
     'goLive',
     'joinView',
     'list',
+    'nickname',
+    // Questions and answers (audience-question-types AC-5, 0173): how many phones upvoted each
+    // question (a read), and the Upvotes switch and a phone's upvote, which reach phones only.
+    'questionUpvotes',
     // The quiz leaderboard's read (0159): approved nicknames and their points, nothing written.
     'quizPoints',
+    'readPage',
     'rounds',
+    'setPage',
+    'setUpvotes',
     'settleImported',
     'stop',
     'submit',
     'tally',
     'update',
+    'upvote',
     'vote',
     // A round's votes for the CSV (live-production-reliability P1 AC-3, 0127): a read.
     'votes',

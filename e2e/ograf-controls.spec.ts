@@ -347,6 +347,9 @@ test('a typed cue on air follows a bound number the tree moves, as a number, wit
   await page.getByTestId('verb-take').click();
   const shown = program(page).locator('#v');
   await expect(shown).toHaveText('f0=string:"Anna" f1=number:2', { timeout: 20_000 });
+  // Its rundown row reads the values the Take carried, the bound one from the tree (#4123).
+  const words = page.getByTestId('cue-list').locator('.pd-cue-sum').first();
+  await expect(words).toHaveText('Anna · 2');
 
   // A source moves the bound number (the tree, written from another tab as a reader does): it airs
   // by itself, typed, as fast as a native cue's dispatch, with no ✎ Update.
@@ -358,6 +361,7 @@ test('a typed cue on air follows a bound number the tree moves, as a number, wit
     saveLiveData(id, { match: { score: 5 } });
   }, showId);
   await expect(shown).toHaveText('f0=string:"Anna" f1=number:5', { timeout: 3_000 });
+  await expect(words).toHaveText('Anna · 5');
   await source.evaluate(async (id) => {
     const { saveLiveData } = await __noacgImport('/src/model/productionState.ts');
     saveLiveData(id, { match: { score: 7 } });

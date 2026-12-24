@@ -2,8 +2,8 @@
 // Q&A card, the chat highlight, the moderator's question queue, and the community or prayer
 // request. Family-consistent with the rest of the package (docs/DESIGN_LANGUAGE.md §8).
 //
-// Twenty-six designs: five forms in four style families each, the two Join cards, the one
-// word cloud, the one answer wall and the two leaderboards. Every one of them is fully usable by
+// Twenty-eight designs: five forms in four style families each, the two Join cards, the one
+// word cloud, the one answer wall, the two leaderboards and the two question boards with upvotes. Every one of them is fully usable by
 // hand: an operator types the message, the name and the source into ordinary SPX fields. No
 // chat integration exists, and none is assumed.
 
@@ -17,6 +17,7 @@ import { jc01, jc02 } from './joinCard';
 import { wc01 } from './wordCloud';
 import { ow01 } from './answerWall';
 import { lb01, lb02 } from './leaderboard';
+import { uq01, uq02 } from './topQuestions';
 
 export const AUDIENCE: TemplateVariant[] = [
   // Viewer questions — the workhorse.
@@ -37,6 +38,8 @@ export const AUDIENCE: TemplateVariant[] = [
   ow01,
   // The leaderboard: a quiz's points, top five as a lower third and top ten on a full board.
   lb01, lb02,
+  // A Questions and answers: one question with its upvotes, and the top five on a full board.
+  uq01, uq02,
 ];
 
 export function audienceById(id: string): TemplateVariant | undefined {

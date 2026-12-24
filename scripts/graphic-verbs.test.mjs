@@ -67,6 +67,8 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
+  /** What the sender was told is leaving, and how many sends had gone by then. */
+  const left = [];
   const flushes = [];
   const draft = {};
   const resolved = {};
@@ -96,6 +98,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     showId: 'show-1',
     here: (batch) => log.push(['here', batch.map((i) => i.msg.t).join('+')]),
     logSent: (items) => log.push(['logSent', items.length]),
+    leaving: (items) => left.push({ items, before: sends.length }),
     armSpecFor: (cueId) => (cueId === 'timed' ? { auto: { then: 'out', after: 2.5 }, next: null } : null),
     // The fast road: this page's monitor and marker move at the press (airState.ts `claimAndApply`).
     applyHere: (items) =>
@@ -232,7 +235,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     return press(view, ...rest);
   };
   const verbs = { ...created, event: seeded(created.event), bump: seeded(created.bump), snap: seeded(created.snap) };
-  return { setOwed: (n) => (owedCount = n), setReplacedSince: (v) => (replacedSince = v), timers, inFlight, state, session, verbs, log, sends, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
+  return { setOwed: (n) => (owedCount = n), setReplacedSince: (v) => (replacedSince = v), timers, inFlight, state, session, verbs, log, sends, left, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
 }
 
 // ── The sender ──────────────────────────────────────────────────────────────────────────────────
@@ -965,6 +968,35 @@ test('All out stops the folders first, cuts each server cue in turn, clears the 
   assert.deepEqual(r.log.filter(([k]) => k === 'landed'), [['landed', 'Strap', ''], ['landed', 'Score', '']], 'each Out settles its press');
   assert.deepEqual(r.log.filter(([k]) => k === 'headsStillOn' || k === 'clearing').slice(-2), [['headsStillOn', 'slug-1', 'Strap,Score', 5000], ['clearing', false]]);
   assert.deepEqual(r.notes, ['bridge: All out did not clear Score']);
+});
+
+test('All out clears the OGraf places at once and never waits for them; one that does not clear is said when it answers (#790)', async () => {
+  const r = rig({ liveCue: { Strap: 'c1' } });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  r.page.livePlayoutLayers = [{ cue: serverCue('v1') }];
+  const out = held();
+  r.page.playoutVerb = (cue) => {
+    r.log.push(['playoutVerb', cue.id]);
+    return out.promise;
+  };
+  const places = held();
+  r.page.clearOgraf = () => {
+    r.log.push(['clearOgraf']);
+    return places.promise;
+  };
+  const clearing = r.verbs.allOut();
+  assert.deepEqual(r.log, [['stopFolders'], ['clearOgraf'], ['playoutVerb', 'v1']], 'both go in the press itself');
+  out.resolve(true);
+  await settle();
+  assert.equal(r.sends[0].allOut, true, 'the NoaCG graphics clear with the OGraf server still silent');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await clearing;
+  assert.deepEqual(r.liveCue(), {});
+  assert.deepEqual(r.notes, []);
+  places.resolve(['Studio A · Layer 1 did not clear: No answer.']);
+  await settle();
+  assert.equal(r.notes.length, 1);
+  assert.match(r.notes[0], /Studio A · Layer 1 did not clear: No answer/);
 });
 
 test('All out answered with a graphic pressed again keeps that graphic up; a failed All out says it through the Bridge and stops Clearing…', async () => {
@@ -1796,6 +1828,10 @@ test('E1.2a: Take and Update of a typed cue send its envelope beside empty nativ
     { graphic: 'Score', msg: { t: 'update', data: {}, typed } },
     { graphic: 'Score', msg: { t: 'play' } },
   ]);
+  // Told to the page before the send, with the id it travels with (#4021: the tab keeps it).
+  const oid = r.sends[0].batches[0][0].msg.oid;
+  assert.equal(typeof oid, 'string');
+  assert.deepEqual(r.left.map(({ items, before }) => [items[0].msg.oid, before]), [[oid, 0]]);
   r.sends[0].answer.resolve({ ...noneLeft });
   await settle();
   const live = sel({ selectedCue: cue, selectedGraphic: 'Score', selectedLayerLive: true, editingCue: cue, editingIsLive: true });
@@ -4875,6 +4911,107 @@ test("a page that starts sending a vote's counts never sends fewer votes than th
   // Its own landed send counts too: an older reading of r2 after it is not sent.
   assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 0\nNo | 0' }, { round: 'r2', total: 0 }), false);
   assert.equal(r.sends.length, 2);
+});
+
+test("an output's own report after a Take leaves the vote's counts running, and does not delay them", async () => {
+  let clock = 10_000;
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, ioWith: { now: () => clock } });
+  r.page.cueById = () => cue;
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'play' } }], () => false);
+  clock += 2_000;
+  // What the log carries besides presses: the output's report, typing, a ping.
+  r.verbs.heard([
+    { graphic: 'Score', msg: { t: 'live', data: { f1: 'Yes | 0\nNo | 0' }, state: null } },
+    { graphic: 'Score', msg: { t: 'staged', data: { f1: 'Yes | 0\nNo | 0' } } },
+    { graphic: 'Score', msg: { t: 'ping', id: 'p1', at: 1 } },
+  ], () => false);
+  const going = r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, VOTE);
+  await settle();
+  assert.equal(r.sends.length, 1);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal(await going, true);
+  // Continue pressed on another screen still hands the figures to the operator.
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'next' } }], () => false);
+  clock += 60_000;
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 2\nNo | 0' }, VOTE), false);
+});
+
+test("a page opened after the board was moved leaves its figures to the operator, read from the log, and one that cannot read it waits (#4096)", async () => {
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const reads = [];
+  /** A page just opened onto a production on air: its own memory holds no press. */
+  const opened = () => {
+    let clock = 10_000;
+    const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, ioWith: { now: () => clock, graphicLog: (...of) => { const h = held(); reads.push({ of, answer: h }); return h.promise; } } });
+    r.page.cueById = () => cue;
+    const follow = async () => {
+      clock += 2_000;
+      const going = r.verbs.followFigures('v1', { f1: 'Yes | 2\nNo | 0' }, VOTE);
+      await settle();
+      r.sends.at(-1)?.answer.resolve({ ...noneLeft });
+      return going;
+    };
+    return { ...r, follow };
+  };
+  const row = (t) => ({ graphic: 'Score', msg: { t } });
+
+  // Show result was pressed since the Take: asked once, held meanwhile, and nothing sent after.
+  const moved = opened();
+  assert.equal(await moved.follow(), false, 'held while the log is read');
+  assert.equal(await moved.follow(), false);
+  assert.deepEqual(reads.map((q) => q.of), [['slug-1', 'Score']], 'one read at a time');
+  reads[0].answer.resolve([row('play'), row('cue'), row('event'), row('live'), row('update')]);
+  await settle();
+  assert.equal(await moved.follow(), false);
+  assert.equal(moved.sends.length, 0);
+  // The next Take hands them back, with nothing read again.
+  moved.verbs.heard([row('play')], () => false);
+  assert.equal(await moved.follow(), true);
+  assert.equal(reads.length, 1);
+
+  // Taken again after the result, the figures are the vote's.
+  const taken = opened();
+  await taken.follow();
+  reads[1].answer.resolve([row('event'), row('play'), row('cue')]);
+  await settle();
+  assert.equal(await taken.follow(), true);
+
+  // A read that failed says nothing of the board: held, and asked again.
+  const failed = opened();
+  await failed.follow();
+  reads[2].answer.resolve(null);
+  await settle();
+  assert.equal(await failed.follow(), false);
+  assert.equal(reads.length, 4);
+  // A press heard while that read is out is newer than what it answers.
+  failed.verbs.heard([row('next')], () => false);
+  reads[3].answer.resolve([row('play')]);
+  await settle();
+  assert.equal(await failed.follow(), false);
+  assert.equal(failed.sends.length, 0);
+
+  // A full page holds no press: the vote's own counts in it say they were following; other rows
+  // alone leave the press before them unknown, so the figures stay the operator's until a Take.
+  const counts = { graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 1\nNo | 0' }, vote: { round: 'r1', total: 1 } } };
+  const long = opened();
+  await long.follow();
+  reads[4].answer.resolve([counts, ...Array.from({ length: 499 }, () => row('update'))]);
+  await settle();
+  assert.equal(await long.follow(), true);
+  const busy = opened();
+  await busy.follow();
+  reads[5].answer.resolve(Array.from({ length: 500 }, () => row('update')));
+  await settle();
+  assert.equal(await busy.follow(), false);
+  busy.verbs.heard([row('play')], () => false);
+  assert.equal(await busy.follow(), true);
+  // A short page with no press is the whole log: nothing was moved.
+  const fresh = opened();
+  await fresh.follow();
+  reads[6].answer.resolve([row('update')]);
+  await settle();
+  assert.equal(await fresh.follow(), true);
 });
 
 test("a board moved or taken on another screen stops or restarts a vote's counts here, as this page's own press does (#3423 review)", async () => {

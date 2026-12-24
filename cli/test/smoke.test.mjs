@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
+import JSZip from 'jszip';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -143,8 +144,12 @@ test('scaffold -> validate -> inspect -> screenshot on a neutral scoreboard', { 
   const once = await fs.readdir(pkg);
   assert.deepEqual(once.filter((f) => f.endsWith('.ograf.json')), ['football_scoreboard.ograf.json'], `manifests after validate: ${once.join(', ')}`);
   assert.deepEqual(once.filter((f) => f.endsWith('.html') && f !== 'controlpanel.html'), ['football_scoreboard.html'], `html after validate: ${once.join(', ')}`);
-  const again = await run(['validate', pkg, '--json', '--no-bench']);
+  const zip = path.join(dir, 'football.zip');
+  const again = await run(['validate', pkg, '--json', '--no-bench', '--zip', zip]);
   assert.equal(again.code, 0, again.stderr);
+  // The one file to hand over is what the folder holds: an OGraf Graphic and the sources in one.
+  const handed = Object.keys((await JSZip.loadAsync(await fs.readFile(zip))).files).filter((f) => !f.endsWith('/')).map((f) => f.slice(f.indexOf('/') + 1));
+  for (const f of ['football_scoreboard.ograf.json', 'graphic.mjs', 'football_scoreboard.html', 'controlpanel.html']) assert.ok(handed.includes(f), `missing ${f} in ${handed.join(', ')}`);
   assert.deepEqual(JSON.parse(again.stdout).sourceChanges, [], 'a second validate must be a no-op on the sources');
   assert.deepEqual((await fs.readdir(pkg)).sort(), once.sort(), 'a second validate must not add or remove files');
 
@@ -157,6 +162,20 @@ test('scaffold -> validate -> inspect -> screenshot on a neutral scoreboard', { 
   assert.equal(sh.code, 0, sh.stderr);
   const stat = await fs.stat(png);
   assert.ok(stat.size > 1024, `png too small: ${stat.size}`);
+});
+
+test('validate given the folder above a graphic names the graphic and writes nothing there', { skip }, async () => {
+  const above = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-above-'));
+  try {
+    await run(['scaffold', '--fields', 'Title:text=Hello', '--name', 'Strap', '--out', path.join(above, 'strap')]);
+    const v = await run(['validate', above]);
+    assert.equal(v.code, 2);
+    assert.ok(v.stderr.includes(`Validate ${path.join(above, 'strap')} instead.`), v.stderr);
+    assert.deepEqual(await fs.readdir(above), ['strap']);
+    assert.equal((await run(['validate', path.join(above, 'strap'), '--no-bench'])).code, 0);
+  } finally {
+    await fs.rm(above, { recursive: true, force: true });
+  }
 });
 
 test('a typeless graphic from a field list validates', { skip }, async () => {

@@ -199,6 +199,122 @@
             "event": "goal"
           }
         ]
+      },
+      {
+        "id": "clock",
+        "initial": "held",
+        "states": [
+          {
+            "id": "held",
+            "name": "Clock held",
+            "timeline": {
+              "name": "Clock held",
+              "duration": 0.1,
+              "ease": "none",
+              "calls": [
+                {
+                  "time": 0,
+                  "call": "holdClock"
+                }
+              ],
+              "layers": {}
+            }
+          },
+          {
+            "id": "running",
+            "name": "Clock running",
+            "timeline": {
+              "name": "Clock running",
+              "duration": 0.1,
+              "ease": "none",
+              "calls": [
+                {
+                  "time": 0,
+                  "call": "startClock"
+                }
+              ],
+              "layers": {}
+            }
+          },
+          {
+            "id": "zero",
+            "name": "Clock at zero",
+            "timeline": {
+              "name": "Clock at zero",
+              "duration": 0.1,
+              "ease": "none",
+              "calls": [
+                {
+                  "time": 0,
+                  "call": "clearClock"
+                }
+              ],
+              "layers": {}
+            }
+          }
+        ],
+        "transitions": [
+          {
+            "from": "held",
+            "to": "running",
+            "trigger": "operator",
+            "event": "clockStart"
+          },
+          {
+            "from": "held",
+            "to": "held",
+            "trigger": "operator",
+            "event": "clockStop"
+          },
+          {
+            "from": "held",
+            "to": "zero",
+            "trigger": "operator",
+            "event": "clockReset"
+          },
+          {
+            "from": "running",
+            "to": "running",
+            "trigger": "operator",
+            "event": "clockStart"
+          },
+          {
+            "from": "running",
+            "to": "held",
+            "trigger": "operator",
+            "event": "clockStop"
+          },
+          {
+            "from": "running",
+            "to": "zero",
+            "trigger": "operator",
+            "event": "clockReset"
+          },
+          {
+            "from": "zero",
+            "to": "running",
+            "trigger": "operator",
+            "event": "clockStart"
+          },
+          {
+            "from": "zero",
+            "to": "held",
+            "trigger": "operator",
+            "event": "clockStop"
+          },
+          {
+            "from": "zero",
+            "to": "zero",
+            "trigger": "operator",
+            "event": "clockReset"
+          },
+          {
+            "from": "zero",
+            "to": "held",
+            "trigger": "timer",
+            "after": 0.1
+          }
+        ]
       }
     ],
     "controls": [
@@ -233,6 +349,24 @@
         "label": "End timer",
         "section": "Timer",
         "order": 2
+      },
+      {
+        "event": "clockStart",
+        "label": "Start clock",
+        "section": "Clock",
+        "order": 1
+      },
+      {
+        "event": "clockStop",
+        "label": "Stop clock",
+        "section": "Clock",
+        "order": 2
+      },
+      {
+        "event": "clockReset",
+        "label": "Clock to 0:00",
+        "section": "Clock",
+        "order": 3
       }
     ]
   }

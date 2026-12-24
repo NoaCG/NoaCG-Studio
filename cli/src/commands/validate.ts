@@ -63,12 +63,24 @@ export function describeNormalize(n: Pick<NormalizeResult, 'converted' | 'dataRe
   return lines;
 }
 
+const isSourceHtml = (name: string): boolean => /\.html?$/i.test(name) && !/^controlpanel\.html$/i.test(name);
+
+/** Refuse to regenerate into a folder that is not the package itself. The importer finds a package
+ *  in a subfolder too, so `validate .` in the folder above one left a second copy of it there. */
+export async function mustBePackageFolder(dir: string): Promise<void> {
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  if (entries.some((e) => isSourceHtml(e.name))) return;
+  const below = await Promise.all(entries.map(async (e) => ((await fs.readdir(path.join(dir, e.name)).catch(() => [] as string[])).some(isSourceHtml) ? e.name : '')));
+  const found = below.filter(Boolean).map((name) => path.join(dir, name));
+  throw new UsageError(`${dir} is not a graphic's own folder: no .html lies directly in it.${found.length ? ` Validate ${found.join(' or ')} instead.` : ''}`);
+}
+
 /** The editable sources as they are on disk (null where a file is missing), read BEFORE
  *  normalizing so the rewrite can be reported afterwards. */
 export async function sourcesOf(dir: string, template: SpxTemplate): Promise<Record<string, string | null>> {
   const read = async (p: string) => fs.readFile(path.join(dir, p), 'utf8').catch(() => null);
   const entries = await fs.readdir(dir).catch(() => [] as string[]);
-  const html = entries.find((n) => /\.html?$/i.test(n) && !/^controlpanel\.html$/i.test(n)) ?? `${template.name}.html`;
+  const html = entries.find(isSourceHtml) ?? `${template.name}.html`;
   return { [html]: await read(html), 'css/template.css': await read('css/template.css'), 'js/template.js': await read('js/template.js') };
 }
 
@@ -84,7 +96,7 @@ export async function regenerateInPlace(
   dir: string,
   template: SpxTemplate,
   opts: { thumbnail?: Thumbnail; before: Record<string, string | null>; normalized: Pick<NormalizeResult, 'converted' | 'stepsRewritten'> },
-): Promise<string[]> {
+): Promise<{ changes: string[]; zip: Uint8Array }> {
   let thumbnail = opts.thumbnail;
   // A validate without screenshots keeps the thumbnail an earlier one wrote: the manifest's
   // `thumbnails` points at thumbnail.png, and regenerating without it would drop the entry
@@ -112,7 +124,7 @@ export async function regenerateInPlace(
   for (const [file, text] of Object.entries(after)) {
     if (opts.before[file] !== null && opts.before[file] !== undefined && text !== opts.before[file]) changes.push(`${file} (${why(file)})`);
   }
-  return changes;
+  return { changes, zip };
 }
 
 /** What `validate --rundown` says of the rundown, and its part of the --json result. `alongside`
@@ -152,7 +164,8 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
   const houseContract = flagBool(args, 'house-contract', true);
   const shotsDir = flagString(args, 'screenshots');
   const background = await resolveBackground(flagString(args, 'background'));
-  refuseBareFlags(args, ['screenshots', 'background']);
+  const zipFile = flagString(args, 'zip');
+  refuseBareFlags(args, ['screenshots', 'background', 'zip']);
   if (background && !shotsDir) throw new UsageError('--background goes with --screenshots <dir>.');
   // BEFORE the package is read: a frames folder inside the package has to be marked while the
   // folder is still being zipped, or the last run's frames go in as the graphic's assets.
@@ -172,6 +185,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
 
     // ── A third-party OGraf Graphic ───────────────────────────────────────────
     if (!pkg.imported) {
+      if (zipFile) throw new UsageError('--zip writes a NoaCG graphic as a package, and this is an OGraf Graphic made elsewhere: it is one already.');
       const read = pkg.ograf!;
       out.log(`${input}: a third-party OGraf Graphic (${String(read.manifest.id ?? '?')}) - manifest conformance + host bench`);
       const files = await packageEntries(bytes);
@@ -197,6 +211,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     }
 
     // ── A NoaCG / SPX package ─────────────────────────────────────────────────
+    if (isDirectory) await mustBePackageFolder(path.resolve(input));
     const before = isDirectory ? await sourcesOf(path.resolve(input), pkg.imported.template) : {};
     const normalized = await bridge.normalize(pkg.imported.template);
     const template = normalized.template;
@@ -231,9 +246,14 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       if (shot.failure) report.screenshotsFailed = shot.failure;
     }
 
-    const changes = isDirectory
+    const { changes, zip } = isDirectory
       ? await regenerateInPlace(bridge, path.resolve(input), template, { thumbnail, before, normalized })
-      : [];
+      : { changes: [], zip: zipFile ? await bridge.exportPackage(template, thumbnail ? { thumbnail } : {}) : undefined };
+    // The package as one file to hand over: the same bytes the folder now holds, and only when it passed.
+    if (zipFile && zip && validation.ok && !rundownFailed) {
+      await fs.writeFile(path.resolve(zipFile), zip);
+      report.zip = path.resolve(zipFile);
+    }
     if (isDirectory) {
       report.regenerated = true;
       report.sourceChanges = changes;
@@ -254,6 +274,7 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       out.say(`Regenerated the package in ${path.resolve(input)}${pkg.imported.noacg?.stale ? ': the OGraf files now match your edited sources' : ''}.`);
       for (const c of changes) out.say(`  changed: ${c}`);
     }
+    if (zipFile) out.say(report.zip ? `Package: ${report.zip as string}, an OGraf Graphic and a NoaCG package in one.` : 'Package: not written, because the graphic did not pass.');
     // Findings come first (exit 1); frames that could not be shot are otherwise an IO failure (exit
     // 2), said after the report it kept.
     if (!validation.ok || rundownFailed) return EXIT_FINDINGS;

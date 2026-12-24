@@ -493,13 +493,16 @@ Routes, all JSON:
 | `POST /studio` | yes | 0.8.0: `{ target, studio }` -> `servers`: the setup kept on that server's entry, its place in the list unchanged. Refused for a server the Bridge never connected to; contacts no server |
 | `POST /pair-link` | yes | 0.8.0: `{}` -> `{ code, expiresIn }`, one more one-time pairing code for another browser, which the page puts in a link on its own origin; a route with no target |
 | `POST /list` | yes | `{ target, kind }` -> the library of that kind (`TLS` / `CLS`), and for OGraf the `renderers` it can play on |
+| `POST /graphic` | yes | 0.16.0: `{ target, name }` -> `manifest`, an OGraf graphic's own definition |
 | `POST /thumbnail` | yes | `{ target, name }` -> a clip's PNG, base64 (`THUMBNAIL RETRIEVE`) |
 | `POST /channels` | yes | 0.8.1: `{ target }` -> `channels`, each `{ channel, mode }` as the server reports it (a bare `INFO`); touches no layer |
-| `POST /state` | yes | `{ target, channel }` -> what each layer of the channel holds, one `SlotState` per layer (`INFO <channel>`); not logged, since it runs twice a second |
+| `POST /state` | yes | `{ target, channel }` -> what each layer of the channel holds, one `SlotState` per layer (`INFO <channel>`); not logged, since it runs twice a second. For OGraf, from 0.16.0: `{ target, slots }` -> `places` (below) |
 | `POST /act` | yes | `{ target, action }` -> one action, one or more commands; the reply carries the slot's `generation`, the Bridge's `session`, for a take or a sequence its `instance`, and a `warning` when a later command of the action was refused after the first went through |
 | `POST /amcp` | yes | one raw line, the terminal's route |
 | `POST /osc` | yes | From 0.13.0: `{ sendId, host, port, address, args }` -> `{ sent: { to, bytes } }`, one OSC message as one UDP datagram; no target, no adapter. A repeated `sendId` answers the first outcome with `repeat: true` and sends nothing. Destinations: loopback, private, link-local and 100.64/10 IPv4 unicast; public only with `--allow-public-osc`; broadcast, multicast and `0.0.0.0` never (`docs/work-specs/osc-control-cues/spec.md` D6, D7) |
 | `POST /http` | yes | From 0.15.0: `{ sendId, method, url, body? }` -> `{ sent: { to, status } }`, one HTTP request for an HTTP cue (issue #3151); no target, no adapter. `method` is GET, POST, PUT, PATCH or DELETE; no body on GET; URL http or https, at most 2048 characters, no user name or password; body at most 8192 bytes, sent as `application/json` when it reads as a JSON object or list, else `text/plain`. The host is resolved once and the request goes to that checked address (the OSC destination rule, plus `169.254.169.254` refused; public only with `--allow-public-osc`); no redirect is followed. A 2xx answer is `sent`; any other status is an error with hop `target`, code `refused` and the status line as `raw`. Nothing connected is `unreachable` (not sent); a connection that opened and then gave no answer within 3 s is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC and HTTP sends share one rate limit. Loopback is allowed, so a cue can reach a program's web API on this computer directly (vMix's included), outside the Bridge's vMix checks |
+| `POST /midi` | yes | From 0.17.0: `{ sendId, port, message }` -> `{ sent: { to, bytes } }`, one MIDI message for a MIDI cue (issue #3151); no target, no adapter. `port` is a name from `/midi/ports`. `message` is `{ type: 'note-on' \| 'note-off' \| 'control', channel, data1, data2 }`, `{ type: 'program', channel, data1 }`, or a MIDI Show Control command `{ type: 'show', device, format, command, cue, list }`; channel 1 to 16, data 0 to 127. `sent` means the MIDI driver took it: MIDI has no receipt. An output that is missing, busy or refuses it is `refused` (not sent); a driver that took the message and did not answer is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC, HTTP and MIDI sends share one rate limit. Listed as `midi` only by a Bridge that carries a MIDI driver for its system |
+| `POST /midi/ports` | yes | From 0.17.0: `{}` -> `{ ports }`, the MIDI outputs of the Bridge's computer now, by name |
 
 **Two lists, two questions** (0.4.2, `CLIP_PLAYBACK_PLAN.md` §6.9). `features` on `/health` is what
 this Bridge build understands; it names no server, so it says nothing about one. `capabilities` on
@@ -539,7 +542,8 @@ one nobody reads stops trying after ten minutes.
 An error names its hop: `{ hop: 'agent' | 'target', code, detail, raw? }` with `code` one of
 `no-media-scanner`, `refused`, `unreachable`, `not-found`, `unsupported`, `usage`, `uncertain`.
 `uncertain` means the command was sent and no clear answer came back, so it may have happened:
-look at the output before repeating it. The Bridge never retries one.
+look at the output before repeating it. The Bridge never retries one. From an OGraf server any 5xx to a
+command is `uncertain` but 550, the graphic's own error.
 
 **The OGraf adapter** (`adapters/ograf.ts`) speaks the EBU OGraf Server API, with every route and
 body taken from the pinned OpenAPI (`ebu/ograf` at `c821671`, `v1/specification/open-api/server-api.yaml`).
@@ -556,6 +560,8 @@ the error says so. Paths below are under that root:
 | next | the target read, then `POST .../playAction` (`params: { delta: 1 }`) |
 | out | the target read, then `POST .../stopAction` (`params: {}`); nothing loaded is already out |
 | clear (All out) | `PUT .../clear` (filter: the render target) |
+| `/graphic` | `GET /graphics/{id}`: the manifest, as `graphic` or `manifest` |
+| `/state` | `GET /renderers/{id}/target?renderTarget=<json>` for each place |
 
 `...` is `/renderers/{rendererId}/target/graphicInstance`. A renderer reports only the render
 targets in use, so the `targets` of an idle one come from its schema: one per value, where that is
@@ -563,17 +569,46 @@ a single list to pick from. A take of a graphic the server does not have is refu
 anything is cleared, so what is on air stays; that look has 1.5 s of its own. The cue's data goes
 as the JSON types the graphic's manifest declares; a Bridge that does so lists the `ograf-types`
 feature, and one that does not sends every value as text. Data that is no object is refused before
-anything is sent. The adapter keeps nothing: a take
-replaces what the render target holds, the way a CasparCG take replaces its layer, and later verbs
-read the target for its graphic instance rather than remembering an id, so a Bridge restart or a
-second controller strands nothing; update, next and out act on whatever graphic the target holds,
-as they would on a CasparCG layer. Each verb gets one 7 s budget for all its requests, so the
+anything is sent. A take replaces what the render target holds, the way a CasparCG take replaces its
+layer. Each verb gets one 7 s budget for all its requests, so the
 Bridge answers, uncertain if need be, before the page stops waiting. A `200` is the graphic accepting the call, never its animation
 finishing; a `200` whose `statusCode` is not 2xx is the graphic refusing, and a `200` with no
 `statusCode` is `uncertain`. A take that loads and then does not play says so. The standard has no
 upload route, so the adapter plays what is already on the server, and a vendor's private upload
 endpoint is not treated as the standard. `media`, `url`, `pause` and `resume` are refused before
 anything is sent.
+
+**What the Bridge knows of an OGraf place** (feature `ograf-cues`, 0.16.0,
+`docs/work-specs/bridge-ograf-cues/spec.md`). The server says which graphic instances a place has
+LOADED, never which one shows, so the Bridge remembers the instance each take loaded there, its step
+and whether it was stopped, and `/state` answers both side by side:
+
+- `{ target, slots }`, at most 50 slots, answers `places`: each slot asked for, then every other place
+  where this Bridge still holds a take on that server. A place has `read`, `graphics` (everything
+  loaded there), `generation` and, while the Bridge's own instance is still there, `instance`,
+  `graphic`, `cueId`, `step`, `ended`, `stopped` and `unconfirmed` (a play that failed, or a play, next
+  or out with no clear answer).
+- The take is forgotten once a place reads without its instance. A 404 for a renderer or a place reads
+  as nothing there but forgets nothing: ograf-server answers it as soon as a renderer page loses its
+  connection, while the page still shows the graphic and comes back with the same instance. Update, next
+  and out are then `not-found`, and nothing was sent. Silence, a server error or an address where
+  `GET /` is a 404 too is `read: false` with an `error`. A reading gives up after 1.5 s.
+- `update` and `next` go to the instance the Bridge loaded or nowhere (`not-found`). `next` is refused
+  for a graphic that was stopped or has ended, or was sent an `out` with no clear answer, since it would put it back on air. `out` stops that
+  instance; when the Bridge holds none, as after a restart, it stops the graphic its `item` names. When
+  the place cannot be read, `out` is sent anyway, and with no instance to name it clears that one
+  graphic from the place. All three may carry `expectedInstance`, and send nothing when the Bridge holds
+  another.
+- An instance id is compared together with its graphic's id: ograf-server numbers instances again from 0
+  when its renderer page reloads.
+- `step` is the graphic's own `currentStep`, left out when it named none or one it cannot have, and for
+  good when it did not name 0 for its first (ograf-server answers 1 for a graphic that said nothing) or
+  its first play had no clear answer.
+  With none named, only a `next` on the last step of a fixed `stepCount`, by the count of presses, is the
+  end; after a later play with no clear answer nothing is counted until it names a step.
+- A failed `take` says how far it came: `cleared` once the place was emptied, and `loaded` once the
+  graphic was loaded. A failed `/act` on an OGraf place carries its `generation` and `session` too.
+  `next` moves the generation there, because the reading carries the step.
 
 **Why `/health` answers any origin.** A cross-origin refusal is *opaque* to the page that made
 it: JavaScript cannot tell "403, wrong origin" from "nothing is listening there". A Bridge that
@@ -1133,6 +1168,36 @@ same recipe for the CLI tests. `--measure <file> [--in s] [--out s]` prints the 
 uses, for checking a recording in the studio.
 
 
+### The MIDI driver inside the exe
+
+MIDI outputs need native code: the prebuilt driver of `@julusian/midi` (MIT, with RtMidi inside, also
+MIT), 350 KB for Windows. `build-bridge-exe.mjs` adds it as a single-executable asset with both
+licences, and its proof has the exe unpack it, load it and read the build machine's outputs. At run
+time (`cli/src/playout/midiWorker.ts`) it is written to
+`%LOCALAPPDATA%\NoaCG\Bridge\midi\<checksum>\` with the licences beside it and re-checked before
+every load. From npm it is an optional dependency, so a system without a prebuilt driver installs the
+CLI as before and its Bridge does not list `midi`.
+
+**It never runs in the Bridge's own process.** A fault in native code, or in a device's driver under
+it, would stop the Bridge and with it a show's clips. The first MIDI request starts a second process
+(the exe again, with `--midi-worker`), the only one that loads the driver. A press waits at
+most a second for it to start, then sends nothing and says so. A process that takes a message and does
+not answer within a second is stopped, as is one stuck at its start, and a later press starts another. A Bridge
+nobody sends MIDI through never starts it. A port is closed two seconds after its last message,
+because most Windows MIDI drivers let one program in at a time.
+
+**Outputs are found by name.** Two of the same name are told apart by their order (`UM-ONE`,
+`UM-ONE (2)`), so unplugging the first gives its name to the second.
+
+**`sent` says less on macOS and Linux.** There the driver only prints a failed send to its error output,
+so a message the system refused can still read as sent. On Windows the driver reports it.
+
+Checked by `.github/workflows/midi-proof.yml`: every kind of message, byte for byte, as a MIDI output
+receives it - from the Windows exe through Windows' own MIDI system to a test driver, and from the npm
+Bridge on macOS to a virtual port - two outputs of one name, and an exe whose driver cannot load. Not
+checked: a real MIDI device, a virtual cable such as loopMIDI, a desk's answer to Show Control, and a
+send on Linux.
+
 ### The server's media folder and the audio jobs
 
 `/media-folder` keeps, per remembered CasparCG server, the folder this computer reads the server's
@@ -1309,9 +1374,10 @@ Stated plainly, because this doc's whole purpose is to not overstate.
 - **OGraf, the rest of it.** The protocol and `adapters/ograf.ts` landed on 2026-09-26 (§3a),
   proved request by request against a fake server (`e2e/bridge-ograf.spec.ts`), and since
   2026-12-23 on a pinned SuperFly.tv `ograf-server` with its renderer page in a browser
-  (`scripts/ograf-bridge-check.mjs`). Still to come: a playout target of kind OGraf in Settings,
-  a cue's "Plays on" pick of renderer and render target built from the renderer's schema, and
-  the same round with the renderer page in CasparCG's HTML producer
+  (`scripts/ograf-bridge-check.mjs`). The Bridge half of its cues is in 0.16.0 (§3a), and the page's
+  settings, picker and cues are live, run from the page against that server on 2026-12-24
+  (`docs/work-specs/bridge-ograf-cues/spec.md`, "Phase notes, the real round"). Still to come: the same
+  round with the renderer page in CasparCG's HTML producer
   ([issue #790](https://github.com/NoaCG/NoaCG-Studio/issues/790)).
 - **Not part of this**: uploading or syncing files to the server's folders. AMCP has no upload;
   that is a helper on the server box or a share the Bridge writes to, a separate design.

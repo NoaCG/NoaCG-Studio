@@ -40,24 +40,29 @@ const holds = (folder: string, target: string): boolean => {
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
+/** The real path of `named`, or what it will be: the real path of the nearest part that exists, and the rest. */
+async function realOrPlanned(named: string): Promise<string> {
+  for (let at = named; ; at = path.dirname(at)) {
+    const real = await fs.realpath(at).catch(() => null);
+    if (real) return path.join(real, path.relative(at, named));
+    if (at === path.dirname(at)) return named;
+  }
+}
+
 /** Let `noacg picture` read from `dirs` too. One that is not there yet is fine, since an image tool
  *  may make its folder with its first picture: where it will be is settled now, so a link put in
  *  its place later leads nowhere. A mistyped one looks the same, so `note` says it is missing. `~` is
  *  the home folder, which a program that starts this server without a shell leaves as it is. */
 export async function picturesFrom(dirs: string[], note: (line: string) => void): Promise<string[]> {
-  pictureFolders = await Promise.all(
-    dirs.map(async (dir) => {
-      const named = path.resolve(dir.replace(/^~(?=$|[\\/])/, os.homedir()));
-      const stat = await fs.stat(named).catch(() => null);
-      if (stat && !stat.isDirectory()) throw new UsageError(`--pictures-from ${dir}: not a folder.`);
-      if (!stat) note(`--pictures-from ${dir}: ${named} is not there yet; pictures are read from it once it is.`);
-      for (let at = named; ; at = path.dirname(at)) {
-        const real = await fs.realpath(at).catch(() => null);
-        if (real) return { named, real: path.join(real, path.relative(at, named)) };
-        if (at === path.dirname(at)) return { named, real: named };
-      }
-    }),
-  );
+  // One by one, so the notes come in the order the folders were named.
+  pictureFolders = [];
+  for (const dir of dirs) {
+    const named = path.resolve(dir.replace(/^~(?=$|[\\/])/, os.homedir()));
+    const stat = await fs.stat(named).catch(() => null);
+    if (stat && !stat.isDirectory()) throw new UsageError(`--pictures-from ${dir}: not a folder.`);
+    if (!stat) note(`--pictures-from ${dir}: ${named} is not there yet; pictures are read from it once it is.`);
+    pictureFolders.push({ named, real: await realOrPlanned(named) });
+  }
   return pictureFolders.map((f) => f.real);
 }
 

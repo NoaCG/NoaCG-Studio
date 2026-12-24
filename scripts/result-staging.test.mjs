@@ -24,7 +24,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { planResultCue, readResultCues } = await import('../src/model/resultCues.ts');
+const { mapResultCue, planResultCue, voteCueIds, voteCueKey, writeOtherVoteCues } = await import('../src/model/resultCues.ts');
 const { fitsVote, isRatingRound, pollFieldMap, rememberedResultTarget, resultDestinationOf, resultCueSaysOpen, roundsToFinalise, resultDestinations, stageResults, tallyValues, RESULT_BOARDS } = await import('../src/control/resultStaging.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { GRAPHIC_LANGUAGES, graphicLanguage, languageChoice, setGraphicLanguage, voteCountLine } = await import('../src/control/voteCountWords.ts');
@@ -58,7 +58,8 @@ function store(initial) {
       cue = { id: `cue-${++n}`, sourceId: g.id, label: opts.label, values };
       show.cues.push(cue);
     }
-    show.resultCues = { ...readResultCues(show.resultCues), [questionId]: cue.id };
+    mapResultCue(show, questionId, cue.id, opts.target);
+    writeOtherVoteCues(show, questionId, cue.id, (fields, html) => opts.valuesFor(fields, html, show), opts.target);
     if (opts.chosen && show.graphics.some((x) => x.id === opts.chosen && takes(x.template.fields))) show[opts.target ?? 'resultTarget'] = opts.chosen;
     s.record = show;
     s.writes++;
@@ -187,18 +188,121 @@ test('a deleted cue or a graphic without the fields gets a new cue with a note (
   assert.deepEqual(t.record.cues.find((c) => c.id === 'c-strap').values, {});
 });
 
-test('Change then a pick moves the result to a new cue; the old one stays (S16)', async () => {
+test('Change then a pick moves the result to a new cue; the old one stays and follows too (S16, #4093)', async () => {
   const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
   const first = await press(s);
   const moved = await press(s, { chosen: 'g-b' });
   assert.equal(moved.kind, 'added');
-  assert.match(moved.message, /stays in the rundown/);
+  assert.match(moved.message, /stays in the rundown and follows the vote too/);
   assert.equal(s.record.cues.length, 2);
   assert.equal(s.record.resultCues.q1, moved.cueId);
   assert.ok(s.record.cues.some((c) => c.id === first.cueId));
   // Picking the graphic the cue is already on is not a move.
   const same = await press(s, { chosen: 'g-b' });
   assert.equal(same.kind, 'updated');
+  // Both are the question's, the picked one first; back to the first graphic adds no third cue.
+  assert.deepEqual(voteCueIds(s.record, 'q1'), [moved.cueId, first.cueId]);
+  const back = await press(s, { chosen: 'g-a' });
+  assert.equal(back.kind, 'updated');
+  assert.equal(back.cueId, first.cueId);
+  assert.equal(s.record.cues.length, 2);
+  assert.deepEqual(s.record.resultCues, { q1: first.cueId });
+});
+
+test('a vote on two graphics has its final counts written on both, whichever is still there (#4093)', async () => {
+  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
+  const lower = await press(s);
+  const full = await press(s, { chosen: 'g-b' });
+  const value = (id, field) => s.record.cues.find((c) => c.id === id).values[field];
+  assert.equal(resultCueSaysOpen(s.record, 'q1'), true);
+  await press(s, { tally: tally(4, 1), closed: true, closeOnly: true });
+  for (const id of [lower.cueId, full.cueId]) assert.equal(value(id, 'f2'), '5 votes · voting closed');
+  assert.equal(resultCueSaysOpen(s.record, 'q1'), false);
+  // Either one left saying open asks for the closing write.
+  s.record.cues.find((c) => c.id === lower.cueId).values = { f2: '1 vote · voting open' };
+  assert.equal(resultCueSaysOpen(s.record, 'q1'), true);
+  // The one the next press goes to is deleted: Stop still finalises the other, and adds none.
+  s.record.cues = s.record.cues.filter((c) => c.id !== full.cueId);
+  const closed = await press(s, { tally: tally(6, 1), closed: true, closeOnly: true });
+  assert.equal(closed.kind, 'updated');
+  assert.equal(value(lower.cueId, 'f2'), '7 votes · voting closed');
+  assert.equal(s.record.cues.length, 1);
+});
+
+test('a word cloud, an answer or a board of questions keeps one cue: Change leaves the old one unlinked', () => {
+  const show = { graphics: [], cues: [{ id: 'a' }, { id: 'b' }], resultCues: { w1: 'a' } };
+  for (const target of ['wordTarget', 'messageTarget', 'wallTarget', 'questionTarget', 'questionBoardTarget']) {
+    const record = structuredClone(show);
+    mapResultCue(record, 'w1', 'b', target);
+    assert.deepEqual([record.resultCues, record.voteCues], [{ w1: 'b' }, undefined]);
+  }
+});
+
+test('a press keeps the Question an operator shortened on another graphic, and rewords one they did not (#4093)', async () => {
+  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
+  const lower = (await press(s)).cueId;
+  const cue = (id) => s.record.cues.find((c) => c.id === id);
+  cue(lower).values.f0 = 'Winner?';
+  const full = (await press(s, { chosen: 'g-b' })).cueId;
+  await press(s, { tally: tally(4, 1), closed: true, closeOnly: true });
+  assert.deepEqual([cue(lower).values.f0, cue(lower).values.f1], ['Winner?', 'Home | 4\nAway | 1']);
+  assert.equal(cue(full).values.f0, 'Who wins?');
+  // Untouched on both, a reworded question reaches both.
+  cue(lower).values.f0 = 'Who wins?';
+  await press(s, { round: { ...round, question: 'Who takes it?' } });
+  assert.deepEqual([cue(lower).values.f0, cue(full).values.f0], ['Who takes it?', 'Who takes it?']);
+  // Corrected first, then Change: the cue it leaves is corrected in the same press.
+  await press(s, { chosen: 'g-a', round: { ...round, question: 'Who wins it?' } });
+  assert.deepEqual([cue(lower).values.f0, cue(full).values.f0], ['Who wins it?', 'Who wins it?']);
+});
+
+test('a shortened Question is kept under each title a vote board may give it', async () => {
+  for (const title of ['Poll question', 'Prompt']) {
+    const own = board('g-a');
+    own.template.fields.find((x) => x.title === 'Question').title = title;
+    const s = store({ id: 's', graphics: [own, board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
+    const lower = (await press(s)).cueId;
+    const cue = s.record.cues.find((c) => c.id === lower);
+    cue.values.f0 = 'Winner?';
+    await press(s, { chosen: 'g-b' });
+    await press(s, { tally: tally(4, 1), closed: true, closeOnly: true });
+    const after = s.record.cues.find((c) => c.id === lower).values;
+    assert.deepEqual([after.f0, after.f1], ['Winner?', 'Home | 4\nAway | 1'], title);
+  }
+});
+
+test('another cue that no longer takes the result is left alone, and never asks for a closing write again (#4093)', async () => {
+  const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
+  const first = (await press(s)).cueId;
+  const second = (await press(s, { chosen: 'g-b' })).cueId;
+  // Typed data keeps its bytes: the write would be refused whole if it touched them.
+  const cue = s.record.cues.find((c) => c.id === first);
+  cue.typed = { v: 9 };
+  const before = structuredClone(cue);
+  await press(s, { closed: true, closeOnly: true });
+  assert.deepEqual(s.record.cues.find((c) => c.id === first), before);
+  assert.equal(resultCueSaysOpen(s.record, 'q1'), false);
+  // Without typed data, on a graphic that became a quiz's board, the same.
+  delete s.record.cues.find((c) => c.id === first).typed;
+  assert.equal(resultCueSaysOpen(s.record, 'q1'), true);
+  s.record.graphics.find((g) => g.id === 'g-a').template.fields.push(f('f8', 'Correct answer'));
+  assert.equal(resultCueSaysOpen(s.record, 'q1'), false);
+  // The current one gone, an ordinary press goes to the cue that is left.
+  s.record.graphics.find((g) => g.id === 'g-a').template.fields.pop();
+  s.record.cues = s.record.cues.filter((c) => c.id !== second);
+  assert.equal(resultDestinationOf(s.record, 'q1').graphicId, 'g-a');
+  assert.equal((await press(s)).cueId, first);
+});
+
+test('two operators pressing Change at once lose none of the vote\u2019s cues in the merge (#4093)', () => {
+  const cues = ['a', 'b', 'c'].map((id) => ({ id, sourceId: `g-${id}`, label: id, values: {} }));
+  const base = { id: 's', name: 'S', graphics: [], cues, resultCues: { q1: 'b' }, voteCues: { [voteCueKey('q1', 'a')]: '', [voteCueKey('q1', 'b')]: '' } };
+  const [ours, theirs] = ['a', 'c'].map((id) => {
+    const record = structuredClone(base);
+    mapResultCue(record, 'q1', id);
+    return record;
+  });
+  for (const [mine, other] of [[ours, theirs], [theirs, ours]]) assert.deepEqual(voteCueIds(mergeTeamShow(base, mine, other, 'z').doc, 'q1').sort(), ['a', 'b', 'c']);
 });
 
 test('a catalog board picked under S5 adopts its seeded cue as the result cue', async () => {
@@ -535,6 +639,16 @@ const quizQ = (extra = {}) => ({ id: 'q1', type: 'quiz', text: 'Largest planet?'
 const quizShow = (graphics, question = quizQ()) => ({ id: 's', graphics, cues: [], questions: [question] });
 const quizPress = (s, input = {}) =>
   stageResults(s.record, { questionId: 'q1', round: quizRound, tally: quizTally, closed: true, liveFigures: false, label: 'Vote: Largest planet?', ...input }, s.deps);
+
+test('a shortened Question is kept on an answer board that also has a Prompt', async () => {
+  const own = answerBoard('g-a');
+  own.template.fields.push(f('f9', 'Prompt'));
+  const s = store(quizShow([own, quizBoard('g-b')]));
+  const first = (await quizPress(s, { chosen: 'g-a' })).cueId;
+  s.record.cues.find((c) => c.id === first).values.f0 = 'Largest?';
+  await quizPress(s, { chosen: 'g-b' });
+  assert.equal(s.record.cues.find((c) => c.id === first).values.f0, 'Largest?');
+});
 
 test('a quiz result carries no answer until its closed count is revealed, read from the record written (AC-3)', async () => {
   const s = store(quizShow([quizBoard('g-quiz')]));

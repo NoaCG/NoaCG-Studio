@@ -71,6 +71,7 @@ import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, is
 import { layerOfCue, leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
+import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 import { behindMark, readVoteMark, type VoteMark } from './voteMark.ts';
 import { SHARED_NOT_MOVED, changedNote, correctionKeptNote, correctionReplacedNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
 import { canonicalJson, put, typedReadOnly, typedSendRefusal, typedValuesOf, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
@@ -133,6 +134,8 @@ export interface VerbSender {
   armSpecFor: (cueId: string) => ArmSpec | null;
   /** Published: apply a command here first, minted id and all (`applyCommand`). */
   applyHere: Parameters<GraphicVerbIo['sendControlVerbs']>[0]['applyHere'];
+  /** Published: these are about to leave, every typed one with its id (control/typedFollow.ts). */
+  leaving?: (items: readonly ControlSendItem[]) => void;
   fastEvent: (graphic: string) => boolean;
   /** Which Takes and Updates the row's server time stamps (hostedControl.ts `serverInstant`). */
   serverInstant?: (item: ControlSendItem) => boolean;
@@ -288,6 +291,9 @@ export interface GraphicPage {
   /** Stop every folder's Take and send what On Out messages they owe; answers the failures. */
   stopFolders: () => Promise<string[]> | void;
   outUnnamed: () => Promise<void>;
+  /** Clear this rundown's places on an OGraf server, all at once (control/ografVerbs.ts `clearOgraf`):
+   *  each that did not clear, in words. Never waited for: one clear there may take 7 s. */
+  clearOgraf?: () => Promise<string[]>;
   /** All out's fallback sentence through the Bridge (the publish flow's). */
   clearThroughBridge: (note: string) => Promise<string>;
   clearing: (on: boolean) => void;
@@ -322,6 +328,9 @@ export interface GraphicVerbIo {
   /** Whether this page's sends for a slug go in order per graphic (hostedControl.ts `sendsInOrder`).
    *  Absent, they do. */
   sendsInOrder?: (slug: string) => boolean;
+  /** A graphic's newest page of the log, oldest first, or null when it could not be read
+   *  (hostedControl.ts `readControlLog`). Absent, a page knows only the presses it was open for. */
+  graphicLog?: (slug: string, graphic: string) => Promise<readonly { graphic: string; msg: { t: string } }[] | null>;
   setTimeout: (run: () => void, ms: number) => unknown;
   clearTimeout: (timer: unknown) => void;
 }
@@ -821,6 +830,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
             rule.mine(oid, item.graphic, stamp);
             return { ...item, msg: { ...item.msg, oid } };
           }
+          // A typed command's id is kept by the tab before it leaves (`leaving`).
+          if (item.msg.t === 'update' && item.msg.typed !== undefined && !oidOf(item.msg)) return { ...item, msg: { ...item.msg, oid: mintOid() } };
           if (item.msg.t !== 'cue' || !item.msg.cue || item.msg.auto || item.msg.direct) return item;
           const spec = p.armSpecFor(item.msg.cue);
           return spec ? { ...item, msg: { ...item.msg, auto: markerAuto(spec) } } : item;
@@ -834,6 +845,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Booked here, with nothing left that could throw before the answer settles them.
     markers.press(pressed);
     try {
+      p.leaving?.(marked.flat());
       // BOTH ROADS, from this one press (control/commandRoads.ts): `applyHere` moves this page's own
       // monitor in zero hops, and the minted id is what makes doing both safe. Several batches are
       // ONE press: numbered and based together, now.
@@ -955,16 +967,41 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** The graphics whose board the operator has moved on since its Take (Continue, an event): their
    *  figures are the operator's from then on, riding those presses (`figuresFor`), not the vote's. */
   const boardMoved = new Set<string>();
+  /** The graphics `boardMoved` answers for: this page saw a press of them, or read the log's. */
+  const boardKnown = new Set<string>();
   /** Fold commands that play or move a graphic into `stepAt` and `boardMoved`: this page's own as
    *  they leave, and another screen's (or tab's) as they are heard, so a page that sends a vote's
-   *  counts sees a Take or a Show result pressed anywhere. */
+   *  counts sees a Take or a Show result pressed anywhere. The log's status rows move nothing: an
+   *  output reports what it shows right after every Take, and that is not a press. */
   const trackSteps = (items: readonly { graphic: string; msg: { t: string } }[]) => {
     for (const { graphic, msg } of items) {
-      if (msg.t === 'update' || msg.t === 'cue') continue;
+      if (msg.t === 'update' || msg.t === 'cue' || msg.t === 'staged' || msg.t === 'live' || msg.t === 'ping') continue;
+      boardKnown.add(graphic);
       if (msg.t !== 'stop') stepAt.set(graphic, io.now());
       if (msg.t === 'play' || msg.t === 'stop') boardMoved.delete(graphic);
       else boardMoved.add(graphic);
     }
+  };
+  const boardReads = new Set<string>();
+  /** Whether this page knows who holds a graphic's figures. A page opened, or reloaded, onto a
+   *  production on air saw none of the presses before it, so it reads them once from the log
+   *  (#4096). A press seen meanwhile is newer than the read; a read that failed is asked again. */
+  const knowsBoard = (graphic: string): boolean => {
+    const slug = sender().published;
+    if (!slug || !io.graphicLog || boardKnown.has(graphic)) return true;
+    if (!boardReads.has(graphic)) {
+      boardReads.add(graphic);
+      void io.graphicLog(slug, graphic).catch(() => null).then((rows) => {
+        boardReads.delete(graphic);
+        if (!rows || boardKnown.has(graphic)) return;
+        trackSteps(rows);
+        // A full page with no press in it: the counts followed the vote if it holds any, and where
+        // it holds none the press before it is not known, so they stay the operator's.
+        if (!boardKnown.has(graphic) && rows.length >= CONTROL_TAIL_PAGE && !rows.some(({ msg }) => (msg as { vote?: unknown }).vote !== undefined)) boardMoved.add(graphic);
+        boardKnown.add(graphic);
+      });
+    }
+    return false;
   };
   /** Per graphic, the newest vote follow sent to it, by this page or heard from another screen. */
   const voteTop = new Map<string, VoteMark>();
@@ -1152,12 +1189,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * so it is never sent here. Quiet: a send that did not land says nothing, and the next reading
    * tries again. Never fewer votes than the layer was last sent for the same round, by this page or
    * another screen (`voteTop`), so a page that takes over sending does not step the counts back.
+   * And none until this page knows whether the board was moved before it opened (`knowsBoard`).
    */
   const followFigures = async (cueId: string, values: Record<string, string>, mark: VoteMark): Promise<boolean> => {
     const p = page();
     const graphic = layerOfCue(session.air.get().liveCue, cueId);
     if (!graphic || holding(graphic) !== cueId || boardMoved.has(graphic) || rule.outs(graphic).length > 0) return false;
-    if (behindTop(graphic, mark)) return false;
+    if (!knowsBoard(graphic) || behindTop(graphic, mark)) return false;
     const cue = p.cueById?.(cueId);
     if (!cue || typedSendRefusal(cue) || p.typedAiring?.(graphic)) return false;
     const keys = p.voteFigures?.(graphic) ?? [];
@@ -1443,6 +1481,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // A folder's Take still being sent sends nothing more, and what of it lands after is cut too:
     // nothing airs after the panic control. Every One-by-one folder starts again from its first cue.
     const oscOuts = p.stopFolders();
+    const ografCleared = p.clearOgraf?.();
+    let ografFailures: string[] = [];
+    let graphicSaid = '';
     // The panic control cuts, as it always did, whatever fade out a clip is set to.
     const cutFailures: string[] = [];
     let lastCutNote = '';
@@ -1461,11 +1502,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     let unloaded = '';
     // The On Out messages go alongside the clears; their failures are only waited for to be said.
     const report = async (graphicFailure?: string) => {
+      if (graphicFailure) graphicSaid = graphicFailure;
       const oscFailures = (await oscOuts) ?? [];
-      const said = [...cutFailures, ...oscFailures, graphicFailure].filter(Boolean).join(' ');
+      const said = [...cutFailures, ...oscFailures, ...ografFailures, graphicSaid].filter(Boolean).join(' ');
       const note = (said && unloaded ? `${said.replace(/\.?$/, '.')} ${unloaded}` : said || unloaded) || lastCutNote;
       if (note) (server?.report ?? s.note)(note);
     };
+    void ografCleared?.then((failures) => {
+      ografFailures = failures;
+      if (failures.length) return report();
+    });
     await p.outUnnamed();
     // WHAT THE SERVER SAYS IS ON, not only what this page believes (AC-13): a graphic whose cue
     // marker went missing, or one a renderer kept across a republish, is cleared too.

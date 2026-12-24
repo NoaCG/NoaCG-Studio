@@ -21,14 +21,16 @@ import { joinCards, joinLinkField } from '../model/joinCues';
 import { wordCloudFields } from '../model/wordCloud';
 import { freeName } from '../model/poolIdentity';
 import { messageDestinations, MESSAGE_CARDS, takesMessages } from './messageStaging';
+import { mappedCueIds } from '../model/resultCues.ts';
 import { drawsScores, fitsResult, QUIZ_BOARDS, resultDestinations, RESULT_BOARDS, type VoteKind } from './resultStaging';
 import { WORD_CLOUDS, wordDestinations } from './wordStaging';
 import { ANSWER_WALLS, wallDestinations, wallFields } from './answerStaging';
+import { boardFields, QUESTION_BOARDS, QUESTION_STRIPS, takesQuestion } from './questionStaging';
 import { leaderboardDestinations, takesLeaderboard } from './leaderboardStaging';
 
 type Field = { field: string; title?: string };
 
-export type PickerKind = 'join' | 'results' | 'message' | 'words' | 'wall' | 'leaderboard';
+export type PickerKind = 'join' | 'results' | 'message' | 'words' | 'wall' | 'leaderboard' | 'question' | 'questions';
 
 /** The catalog's quiz leaderboards (AC-8): a top five lower third and a top ten full board. */
 export const LEADERBOARD_BOARDS: readonly { id: string; name: string }[] = [
@@ -84,14 +86,17 @@ export function fitsPicker(kind: PickerKind, fields: readonly Field[], vote: Vot
   if (kind === 'message') return takesMessages(fields);
   if (kind === 'wall') return wallFields(fields) !== null;
   if (kind === 'leaderboard') return takesLeaderboard(fields);
+  if (kind === 'question') return takesQuestion(fields);
+  if (kind === 'questions') return boardFields(fields) !== null;
   return wordCloudFields(fields) !== null;
 }
 
-const VERB: Record<PickerKind, string> = { join: 'Join card on', results: 'Results on', message: 'Prepare on', words: 'Word cloud on', wall: 'Answer wall on', leaderboard: 'Leaderboard on' };
+const VERB: Record<PickerKind, string> = { join: 'Join card on', results: 'Results on', message: 'Prepare on', words: 'Word cloud on', wall: 'Answer wall on', leaderboard: 'Leaderboard on', question: 'Question on', questions: 'Top questions on' };
 const FROM: Record<PickerGroup, string> = { production: 'in this production', saved: 'saved design', 'built-in': 'built-in' };
 
 /** The production's own graphics the feature can use, as staging names them. */
 function productionDesigns(show: Pick<Show, 'graphics' | 'bindings' | 'messageTarget'>, kind: PickerKind, vote: VoteFit): { id: string; name: string }[] {
+  if (kind === 'question' || kind === 'questions') return show.graphics.filter((g) => fitsPicker(kind, g.template.fields ?? [])).map(({ id, name }) => ({ id, name }));
   const pool =
     kind === 'join'
       ? joinCards(show)
@@ -122,6 +127,8 @@ function builtIns(kind: PickerKind, vote: VoteFit): { id: string; name: string }
   if (kind === 'message') return MESSAGE_CARDS.map((name) => ({ id: name, name }));
   if (kind === 'wall') return [...ANSWER_WALLS];
   if (kind === 'leaderboard') return [...LEADERBOARD_BOARDS];
+  if (kind === 'question') return [...QUESTION_STRIPS];
+  if (kind === 'questions') return [...QUESTION_BOARDS];
   return [...WORD_CLOUDS];
 }
 
@@ -186,7 +193,7 @@ export function savedCopyPlan(show: Pick<Show, 'graphics'>, saved: Pick<SavedDes
  * ago, or one a failed save left behind, is filled rather than left blank beside a second cue.
  */
 export function seededCue(
-  show: Pick<Show, 'cues' | 'resultCues'>,
+  show: Pick<Show, 'cues' | 'resultCues' | 'voteCues'>,
   graphicId: string,
   seed: Record<string, string>,
   name?: string,
@@ -194,7 +201,7 @@ export function seededCue(
   const cues = (show.cues ?? []).filter((c) => c.sourceId === graphicId);
   if (cues.length !== 1) return null;
   const [cue] = cues;
-  if (Object.values(show.resultCues ?? {}).includes(cue.id)) return null;
+  if (mappedCueIds(show).has(cue.id)) return null;
   return untouchedSeed(cue as ShowCue & Record<string, unknown>, name ?? cue.label, seed) ? cue.id : null;
 }
 
@@ -204,7 +211,7 @@ type Seed = (fields: Show['graphics'][number]['template']['fields']) => Record<s
  *  pick adds records that cue's id (`pickSeed`), so a cue the operator made later, identical as it
  *  may be, is never taken for it. A saved design's copy from before that record is matched as
  *  before: its one untouched cue. */
-function pickSample(show: Pick<Show, 'cues' | 'resultCues'>, g: Show['graphics'][number], seed: Seed): string | null {
+function pickSample(show: Pick<Show, 'cues' | 'resultCues' | 'voteCues'>, g: Show['graphics'][number], seed: Seed): string | null {
   const cue = seededCue(show, g.id, seed(g.template.fields), g.name);
   return !g.pickSeed || cue === g.pickSeed.cue ? cue : null;
 }
@@ -218,7 +225,7 @@ function pickSample(show: Pick<Show, 'cues' | 'resultCues'>, g: Show['graphics']
  * one. `seed` is model/shows.ts `seedValues`, handed in so this stays Node-importable.
  */
 export function copySeededCue(
-  show: Pick<Show, 'graphics' | 'cues' | 'resultCues'>,
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues'>,
   graphicId: string | null | undefined,
   seed: Seed,
 ): string | null | undefined {
@@ -232,7 +239,7 @@ export function copySeededCue(
  * graphic beside it. Null when there is none, and then the built-in is added as before.
  */
 export function catalogLeftover(
-  show: Pick<Show, 'graphics' | 'cues' | 'resultCues'>,
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues'>,
   catalogId: string,
   seed: Seed,
 ): { graphicId: string; cueId: string } | null {

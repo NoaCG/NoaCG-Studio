@@ -16,7 +16,9 @@
 import type { CueAuto } from '../model/shows';
 import type { SpxTemplate } from '../model/types';
 import { AFTER_MAX_S, AFTER_MIN_S, cleanAfter } from './cueAuto';
-import { FILE_MAX_BYTES, fileFormatOf, parseCsvFile, parseXlsx, type FileLike } from './fileSource.js';
+import { CUT_FILE, decodeText } from '../model/decodeText.js';
+import { cellNames, type NoValueCell } from './sheetSource.js';
+import { FILE_MAX_BYTES, fileFormatOf, parseXlsx, readCsvFile, type FileLike } from './fileSource.js';
 
 /** The most cues one file adds: a show's worth, and a bound on what one write puts in the rundown. */
 export const SHEET_MAX_ROWS = 200;
@@ -112,9 +114,10 @@ const lettersText = (n: number) => {
  * and sets a question's seconds on air. Any other column is ignored and reported. With NO header each row is the question, then its answers, then the
  * correct letter in its last filled cell, so a fixed-width export and a ragged one read alike.
  *
- * `rows[i]` is spreadsheet row i + 1; blank rows are skipped and keep the numbering.
+ * `rows[i]` is spreadsheet row i + 1; blank rows are skipped and keep the numbering. `noValue` names
+ * the empty cells that hold an error, which may have been the correct letter.
  */
-export function readQuizSheet(rows: readonly (readonly string[])[], fields: QuizFields): QuizSheet {
+export function readQuizSheet(rows: readonly (readonly string[])[], fields: QuizFields, noValue: readonly NoValueCell[] = []): QuizSheet {
   const max = fields.answers.length;
   const min = fields.count ? 2 : max;
   const filled = rows.map((cells, i) => ({ row: i + 1, cells: cells.map((c) => c.trim()) })).filter((r) => r.cells.some((c) => c !== ''));
@@ -159,10 +162,11 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
     } else {
       // The row's last filled cell is the correct answer, as a LETTER. Each row's own extent, not
       // the file's: an .xlsx pads every row to the widest. A letter only, so a row whose key was
-      // left out (its last answer now in the key's place) is refused rather than read.
+      // left out (its last answer now in the key's place) is refused rather than read. So is one
+      // whose key holds an error.
       const end = cells.reduce((at, c, i) => (c !== '' ? i + 1 : at), 0);
       question = cells[0];
-      correct = end > 1 ? cells[end - 1] : '';
+      correct = end > 1 && !noValue.some((c) => c.row === row - 1 && c.col >= end) ? cells[end - 1] : '';
       slots = cells.slice(1, Math.max(1, end - 1));
       if (correct && !/^[a-z]$/i.test(correct)) {
         return { ok: false, error: `Row ${row}: without a header row the last cell is the correct answer, as a letter ${lettersText(Math.max(2, Math.min(slots.length, max)))}.` };
@@ -194,17 +198,20 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
 }
 
 /** A spreadsheet file, as much of it as a read uses. */
-export type SheetFile = Pick<FileLike, 'name' | 'size' | 'text' | 'arrayBuffer'>;
+export type SheetFile = Pick<FileLike, 'name' | 'size' | 'arrayBuffer'>;
 
-/** Read a chosen file's cells: CSV (or TSV) and .xlsx, as a file source reads them. */
-export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: string[][] } | { ok: false; error: string }> {
+/** Read a chosen file's cells: CSV (or TSV) and .xlsx, as a file source reads them. `note` names the
+ *  cells that hold an error, or a formula saved without its result: they are read as empty. */
+export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: string[][]; noValue?: NoValueCell[]; note?: string } | { ok: false; error: string }> {
   const format = fileFormatOf(file.name);
   if (!format) return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
   if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1_000_000} MB.` };
   try {
-    if (format === 'csv') return { ok: true, rows: parseCsvFile(await file.text()) };
-    const read = await parseXlsx(await file.arrayBuffer());
-    return read.ok ? { ok: true, rows: read.rows } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
+    const bytes = await file.arrayBuffer();
+    const text = format === 'csv' ? decodeText(bytes) : '';
+    if (text === null) return { ok: false, error: CUT_FILE };
+    const read = format === 'csv' ? readCsvFile(text) : await parseXlsx(bytes);
+    return read.ok ? { ok: true, rows: read.rows, ...(read.noValue ? { noValue: read.noValue, note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {}) } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
   } catch {
     // A damaged workbook part, or a file changed or removed since it was chosen.
     return { ok: false, error: 'That file could not be read. Save it again as .xlsx or CSV.' };

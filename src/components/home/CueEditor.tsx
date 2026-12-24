@@ -33,6 +33,7 @@ import {
   type SheetLink,
   type SheetRead,
   type SourceStatusStore,
+  type NoValueCell,
 } from '../../control/sheetSource';
 import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../../control/feedSource';
 import { fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
@@ -201,7 +202,7 @@ function CueConnectedLine({ source, store, onDisconnect }: { source: ShowSource;
 type ConnectRead =
   | { link: SheetLink; rows: string[][] }
   | { feed: string; rows: string[][] }
-  | { file: { name: string; format: FileFormat; handle: FileHandleLike }; rows: string[][] }
+  | { file: { name: string; format: FileFormat; handle: FileHandleLike }; rows: string[][]; noValue?: NoValueCell[] }
   | { api: true }
   | { json: string; sample: unknown; via?: 'agent' | 'hosted' }
   /** `agent`: a new address only an agent may be able to read, offered for registration. */
@@ -279,7 +280,7 @@ function CueConnectReview({
   const shape = reuse?.kind === 'sheet' || reuse?.kind === 'file' ? reuse.config.shape : sheetShapeFor(poolGraphic);
   const id = reuse?.id ?? sourceId;
   const rows = read && 'rows' in read ? read.rows : null;
-  const content = rows ? sheetContent(shape, rows) : null;
+  const content = rows ? sheetContent(shape, rows, read && 'noValue' in read ? read.noValue : undefined) : null;
   const api = Boolean(read && 'api' in read);
   const json = read && 'json' in read ? read : null;
   const fields = descriptors.filter((d) => d.kind !== 'image');
@@ -484,12 +485,12 @@ function CueConnectReview({
   const close = onClose;
   /** Read a tab, or a feed's headlines through NoaCG's feed route (control/feedSource.ts), for
    *  the review; an older read, or one arriving after the review closed, lands nowhere. */
-  const readInto = async (go: () => Promise<SheetRead>, as: (rows: string[][]) => ConnectRead) => {
+  const readInto = async (go: () => Promise<SheetRead>, as: (rows: string[][], noValue?: NoValueCell[]) => ConnectRead) => {
     const no = beginRead();
     const answer = await go();
     if (no !== readNo.current) return;
     setReading(false);
-    setRead(answer.ok ? as(answer.rows) : { error: answer.error, fix: answer.fix });
+    setRead(answer.ok ? as(answer.rows, answer.noValue) : { error: answer.error, fix: answer.fix });
   };
   const readTab = (link: SheetLink) =>
     readInto(() => readSheet((url, init) => fetch(url, init), link, AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows) => ({ link, rows }));
@@ -498,7 +499,7 @@ function CueConnectReview({
   /** Read a local file through its handle (control/fileSource.ts), for the review: the reader's own
    *  read, so the review shows exactly what the reader will write. */
   const readFile = (file: { name: string; format: FileFormat; handle: FileHandleLike }) =>
-    readInto(() => fileRead({ handle: async () => file.handle, format: file.format }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows) => ({ file, rows }));
+    readInto(() => fileRead({ handle: async () => file.handle, format: file.format, once: true }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows, noValue) => ({ file, rows, noValue }));
   /** A linked file picked again from Use existing content: this browser's handle, with Chrome's
    *  permission asked on this click when a reload took it away. */
   const reuseFile = async (source: { id: string; config: { name: string; format: FileFormat } }) => {

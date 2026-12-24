@@ -26,6 +26,7 @@ import path from 'node:path';
 import { ApiError, explainFailure, resolveKey, savePackageToHome, shareCommunityPack } from '../auth.js';
 import { deliverAndConfirm, describeReceipt, type DeliveryReceipt } from '../receipt.js';
 import { BridgeClient, type BridgeValidation, type SpxTemplate } from '../bridgeClient.js';
+import { durationProblem } from '../cueDuration.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { readPackageInput } from '../workspace.js';
@@ -33,7 +34,7 @@ import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
 import { handoverProblem, type Handover } from '../handover.js';
-import { cuesFromSheet, readDeliveryRundown, type RundownCue, type RundownSheet } from '../rundown.js';
+import { cuesFromSheet, readDeliveryRundown, refuseSharedData, type RundownCue, type RundownSheet } from '../rundown.js';
 
 export interface PackOptions {
   name: string;
@@ -161,6 +162,8 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   if (stray) return { ...base, reason: 'bad-rundown', error: `The rundown cues "${stray.graphic}", which is not one of: ${names.map((n) => `"${n}"`).join(', ')}.` };
   const handover = handoverProblem(opts, opts.rundown, names);
   if (handover) return { ...base, reason: 'bad-rundown', error: handover };
+  const untimed = await durationProblem(opts.rundown, bridge);
+  if (untimed) return { ...base, reason: 'bad-rundown', error: `Not packed - ${untimed}` };
 
   const pack = {
     format: 'noacg-pack',
@@ -313,6 +316,7 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
   const rundownFile = flagString(args, 'rundown');
   const given = rundownFile ? await readDeliveryRundown(rundownFile, inputs.length) : undefined;
   const { cues: rundown, ...handover } = given && 'rundown' in given ? given.rundown : { cues: undefined };
+  refuseSharedData(handover, `--rundown ${rundownFile}`);
   // Everything a share needs is the user's own words, so it is refused before any browser starts.
   const problem = share ? shareProblem(share, save, name) : null;
   if (problem) throw new UsageError(problem);

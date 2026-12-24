@@ -668,9 +668,16 @@ export function graphicDoc(
   });
 }
 
-/** A spreadsheet's rows as this graphic's cues, read as the studio's own import reads the file. */
-export function sheetCues(template: SpxTemplate, bytes: Uint8Array<ArrayBuffer>, fileName: string): Promise<GraphicSheet> {
-  return deliveredSheetCues(template, new File([bytes], fileName));
+/** A spreadsheet's rows as this graphic's cues, read as the studio's own import reads the file.
+ *  `timed`: the caller carries a cue's Duration (control/sheetCues.ts). */
+export function sheetCues(template: SpxTemplate, bytes: Uint8Array<ArrayBuffer>, fileName: string, opts: { timed?: boolean } = {}): Promise<GraphicSheet> {
+  return deliveredSheetCues(template, new File([bytes], fileName), opts.timed);
+}
+
+/** That this deployment keeps a delivered cue's `duration`: its doors and Install are of this build. One
+ *  from before has no such function, and would drop the timing without a word. */
+export function timesCues(): true {
+  return true;
 }
 
 // ── Community packs (docs/work-specs/community-packs/spec.md AC-12) ──────────
@@ -709,6 +716,7 @@ export const bridgeApi = {
   packEntry,
   graphicDoc,
   sheetCues,
+  timesCues,
   communityCheck,
   ografHost,
   hostTagFor,

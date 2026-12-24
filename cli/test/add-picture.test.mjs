@@ -79,10 +79,11 @@ test('pictures in folders under images/ count: a save carries them too', async (
   assert.equal((await addPicture(await put('sky.png', PNG), pkg)).imagesBytes, PNG.length + 1000);
 });
 
-test('the answer names the limits, and says when images/ is past one save', async () => {
+test('the answer names the limits, and says when images/ is past what validate takes', async () => {
   const small = describePicture({ path: 'images/a.png', bytes: 1_200_000, imagesBytes: 1_200_000 });
-  assert.match(small, /^images\/a\.png \(from css\/template\.css: \.\.\/images\/a\.png\)\n1\.2 MB; .*One save carries about 2\.7 MB.*at most 9\.4 MB in 24 files\.$/);
-  assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 2_800_000 }), /Too large to save as it is/);
+  assert.match(small, /^images\/a\.png \(from css\/template\.css: \.\.\/images\/a\.png\)\n1\.2 MB; .* one graphic may come to 9\.4 MB, in 24 files\.$/);
+  assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 9_300_000 }), /24 files\.$/);
+  assert.match(describePicture({ path: 'images/a.png', bytes: 1, imagesBytes: 9_500_000 }), /Too large as it is/);
   const huge = await put('huge.png', PNG);
   await fs.truncate(huge, 10_000_000);
   await assert.rejects(addPicture(huge, pkg), /huge\.png is 10\.0 MB; .* 9\.4 MB/);

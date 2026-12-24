@@ -420,8 +420,8 @@ export async function writeSyncBase(key: string, json: string | null): Promise<v
   await idbWrite(db, [[physical(SYNC_BASE_PREFIX + key), json]]);
 }
 
-/** THE ONE PRODUCTION A SIGN-IN BRINGS ALONG (components/home/useSignInBring.ts, #2948): its
- *  package, written while the signed-out library is loaded and read back on the account's, so the
+/** THE ONE PRODUCTION A SIGN-IN BRINGS ALONG (components/home/useSignInBring.ts, #2948):
+ *  written while the signed-out library is loaded and read back on the account's, so the
  *  key is the plain one in every library. One slot, so an abandoned bring never piles up; the tab's
  *  note names the token that must match. Never in the mirror, never synced. */
 const BRING_SLOT = '__bring-v1';

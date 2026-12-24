@@ -13,7 +13,9 @@ import { keptWrite } from '../../model/keptWrite';
 import GraphicThumb from './GraphicThumb';
 import ProductionPicker from './ProductionPicker';
 import RowMenu, { type RowMenuItem } from './RowMenu';
-import { IconControl, IconCopy, IconDownload, IconFolder, IconPencil, IconStar, IconTrash, IconTv } from '../icons';
+import ShareWithNoacgDialog from './ShareWithNoacgDialog';
+import { useAuthState } from '../auth/useAuthState';
+import { IconControl, IconCopy, IconDownload, IconFolder, IconPencil, IconStar, IconTrash, IconTv, IconUpload } from '../icons';
 import { FAVOURITE_NOTE_MAX, favouriteOf, loadProfile, removeFavourite, setFavourite } from '../../model/accountProfile';
 import { useAccountProfile } from '../profile/useAccountProfile';
 import { useDeferredEdits } from './useDeferredEdits';
@@ -115,6 +117,8 @@ export default function GraphicRow({
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(g.name);
   const [deleteArmed, setDeleteArmed] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const { backendConfigured, status: authStatus } = useAuthState();
   // FAVOURITE (docs/work-specs/account-style-profile/spec.md AC-1): a star in the account profile
   // with an optional one-line note the user's agent reads beside it. Starring opens the note.
   const favourite = favouriteOf(useAccountProfile().profile, g.id);
@@ -211,6 +215,9 @@ export default function GraphicRow({
       : { label: 'Add to favourites', icon: <IconStar />, onClick: () => { setFavourite(g.id); setNoting(true); }, testid: 'favourite-graphic' },
     { label: 'Rename', icon: <IconPencil />, onClick: () => { setName(g.name); setRenaming(true); }, testid: 'rename-graphic' },
     { label: 'Duplicate', icon: <IconCopy />, onClick: () => { duplicateGraphic(g.id); onChanged(); }, testid: 'duplicate-graphic' },
+    ...(backendConfigured && authStatus === 'signed-in'
+      ? [{ label: 'Share with NoaCG…', icon: <IconUpload />, onClick: () => setSharing(true), testid: 'share-graphic-noacg' }]
+      : []),
     {
       label: deleteArmed ? 'Delete? (click to confirm)' : 'Delete',
       icon: <IconTrash />,
@@ -233,6 +240,7 @@ export default function GraphicRow({
   ];
 
   return (
+    <>
     <div
       className={`lib-row lib-row--${view}${onToggleSelect ? ' selectable' : ''}${selected ? ' selected' : ''}`}
       data-testid={`graphic-row-${g.id}`}
@@ -411,5 +419,7 @@ export default function GraphicRow({
       </div>
       <RowMenu items={menu} />
     </div>
+    {sharing && <ShareWithNoacgDialog graphic={g} onClose={() => setSharing(false)} />}
+    </>
   );
 }
