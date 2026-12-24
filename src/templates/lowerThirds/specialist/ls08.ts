@@ -98,14 +98,16 @@ ${slot(o, 3, 'lower-third-extra', '          ')}
 .lower-third-number {
   display: block;                   /* so the width bound and the ellipsis apply */
   max-width: calc(160px * var(--scale));  /* the block's inner width — the measured cap */
-  white-space: nowrap;              /* a number stays on one line… */
-  overflow: hidden;                 /* …and a too-long one is clipped… */
+  overflow: hidden;                 /* a too-long one is clipped… */
   text-overflow: ellipsis;          /* …with an honest ellipsis */
   font-size: calc(78px * var(--scale) * var(--type-scale));  /* larger than the name, on purpose */
   line-height: 0.9;                 /* figures have no descenders — tighten to centre them */
   letter-spacing: 0;                /* tracking on a two-digit number just unbalances it */
   ${TABULAR_FIGURES}
   color: var(--accent-ink);         /* the family's ink for text ON accent */
+}
+.lower-third-mask > .lower-third-number {
+  white-space: nowrap;              /* one line only — named through the mask to outrank its text-wrap */
 }
 
 /* The text stack, centred against the block. */
