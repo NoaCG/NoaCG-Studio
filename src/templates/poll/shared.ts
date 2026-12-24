@@ -311,6 +311,7 @@ function play() {
   gsap.killTweensOf('*');          // stop any animation that is still running
   pollResetBoard();                // a replay never starts on the previous poll's result
   pollRebuild();                   // fresh rows and fresh shares
+  if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them
   buildInTimeline();
 }
 
