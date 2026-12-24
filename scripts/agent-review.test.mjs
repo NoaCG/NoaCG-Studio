@@ -82,6 +82,7 @@ test('the list says what an item is and what waits, and never its content', () =
   const item = { id: 'i', createdAt: saved, types: ['lower-third', 'deleted'], outcomes: { g: { firstAiredAt: saved } }, feedback: 2, unanswered: 1, brief: 'SECRET' };
   assert.equal(listLine(item), 'i  2026-12-01 10:00 UTC  lower-third, deleted, aired, feedback 2 (1 without a change)');
   assert.equal(listLine({ ...item, outcomes: {}, feedback: 0, unanswered: 0 }), 'i  2026-12-01 10:00 UTC  lower-third, deleted, no feedback');
+  assert.equal(listLine({ ...item, types: ['bug'], shared: true, outcomes: {}, feedback: 0 }), 'i  2026-12-01 10:00 UTC  bug, shared by its owner, no feedback');
 });
 
 test('feedback has both verdicts and a note that fits', () => {

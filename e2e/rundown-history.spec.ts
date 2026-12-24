@@ -319,6 +319,88 @@ test('a held team draft keeps its text when a teammate changes that cue’s acce
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+/** A teammate's version of the first cue, saved on the server. */
+const teammateValues = (state: { doc: Show | null }, id: string, values: Record<string, string>) => {
+  state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === id ? { ...c, values: { ...c.values, ...values } } : c)) };
+};
+const serverValues = (state: { doc: Show | null }, id: string) => state.doc?.cues?.find(c => c.id === id)?.values;
+
+test('a teammate changing another field of the cue being typed keeps both, at every moment of the save (#4125)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await select(page, 'Alpha');
+  const [first, second] = [page.getByTestId('cue-field-f0'), page.getByTestId('cue-field-f1')];
+  // Before the idle save: the page adopts the teammate's version while the text is unsent.
+  await first.fill('Typed one');
+  teammateValues(state, ids.cues[0], { f1: 'Kicker one' }); advance();
+  await page.evaluate(async ({ id, doc }) => {
+    const teamShows = await __noacgImport('/src/model/teamShows.ts');
+    teamShows.applyServerTeamShows([{ ...teamShows.loadTeamShows().find(s => s.id === id)!, cues: doc.cues }], new Set());
+  }, { id: ids.show, doc: state.doc });
+  await expect(second).toHaveValue('Kicker one');
+  await expect(first).toHaveValue('Typed one');
+  await expect.poll(() => serverValues(state, ids.cues[0]), { timeout: 15_000 }).toMatchObject({ f0: 'Typed one', f1: 'Kicker one' });
+
+  // While the save is out, with typing that goes on: its save waits behind the held one.
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const calls = state.calls;
+  try {
+    await first.fill('Typed two');
+    await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
+    await first.fill('Typed two and on');
+    await page.waitForTimeout(400);
+    teammateValues(state, ids.cues[0], { f1: 'Kicker two' }); advance();
+  } finally { release(); }
+  await expect.poll(() => serverValues(state, ids.cues[0]), { timeout: 15_000 }).toMatchObject({ f0: 'Typed two and on', f1: 'Kicker two' });
+  await expect(first).toHaveValue('Typed two and on');
+  await expect(second).toHaveValue('Kicker two');
+  await expect(page.getByTestId('cue-unsent')).toBeEmpty();
+  // Nothing is left over the record: a later change by the teammate shows.
+  await settleDurableWrites(page);
+  await expect.poll(() => page.evaluate(async id => (await __noacgImport('/src/backend/teamProductions.ts')).getTeamState().saving[id] ?? null, ids.show)).toBeNull();
+  teammateValues(state, ids.cues[0], { f0: 'Theirs' }); advance();
+  await page.evaluate(async () => { await (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams(); });
+  await expect(first).toHaveValue('Theirs');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('typing never goes on over a cue a teammate just filled from a message (#4125)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await select(page, 'Alpha');
+  await page.getByTestId('cue-field-f0').fill('Mine');
+  teammateValues(state, ids.cues[0], { f1: 'A message' });
+  state.doc!.cues!.find(c => c.id === ids.cues[0])!.stagedFrom = { candidateId: 'm1', fields: ['f1'], at: '2026-10-06T00:00:00.000Z' };
+  advance();
+  const theirs = structuredClone(serverValues(state, ids.cues[0]));
+  await page.evaluate(async ({ id, doc }) => {
+    const teamShows = await __noacgImport('/src/model/teamShows.ts');
+    teamShows.applyServerTeamShows([{ ...teamShows.loadTeamShows().find(s => s.id === id)!, cues: doc.cues }], new Set());
+  }, { id: ids.show, doc: state.doc });
+  await expect(page.getByTestId('rundown-note')).toContainText('What you typed in “Alpha” was not kept.');
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue(theirs!.f0);
+  expect(serverValues(state, ids.cues[0])).toEqual(theirs);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a teammate changing the same field wins, and the notice names the cue and the field (#4125)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await select(page, 'Alpha');
+  const first = page.getByTestId('cue-field-f0');
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const calls = state.calls;
+  try {
+    await first.fill('Mine');
+    await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
+    teammateValues(state, ids.cues[0], { f0: 'Theirs' }); advance();
+  } finally { release(); }
+  await expect(first).toHaveValue('Theirs', { timeout: 15_000 });
+  const title = await page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!.graphics[0].template.fields.find(f => f.field === 'f0')!.title, ids.show);
+  await expect(page.getByText(`Your change to “${title}” in the cue “Alpha” was replaced by theirs.`)).toBeVisible();
+  await expect(page.getByTestId('rundown-note')).toContainText('What you typed in “Alpha” was not kept.');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('a queued draft checks its own cue after the editor moves to another cue (#2572, D3)', async ({ page }) => {
   const { ids, state, advance } = await teamBackend(page);
   const input = page.getByTestId('cue-label');
@@ -866,7 +948,9 @@ test('ordinary cue writes back to the sent draft text revoke draft-only merge au
       shows.updateShowCueChecked(ids.show, ids.cues[0], { label: 'Sent draft' });
     }, ids);
     await settleDurableWrites(page);
-    state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === ids.cues[0] ? { ...c, accentColor: '#6600CC' } : c)) };
+    // The saved entry a cue was made from is not merged apart from its text, so their cue stands whole
+    // unless the draft's own proof keeps its text.
+    state.doc = { ...state.doc!, cues: state.doc!.cues!.map(c => (c.id === ids.cues[0] ? { ...c, entryId: 'entry-2' } : c)) };
     advance();
   } finally { release(); }
   await expect.poll(() => state.calls).toBeGreaterThan(calls + 1);
@@ -874,7 +958,7 @@ test('ordinary cue writes back to the sent draft text revoke draft-only merge au
     const team = await __noacgImport('/src/backend/teamProductions.ts');
     return team.getTeamState().saving[id] ?? null;
   }, ids.show)).toBeNull();
-  expect(state.doc?.cues?.find(c => c.id === ids.cues[0])).toMatchObject({ label: 'Alpha', accentColor: '#6600CC' });
+  expect(state.doc?.cues?.find(c => c.id === ids.cues[0])).toMatchObject({ label: 'Alpha', entryId: 'entry-2' });
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
