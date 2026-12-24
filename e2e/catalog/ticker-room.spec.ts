@@ -6,6 +6,7 @@ import { SCOPE_NOTE, categoryOutOfScope } from '../_catalogScope';
 
 test(`lower thirds stay clear of the tickers of every family that has them${SCOPE_NOTE}`, async ({ page }) => {
   test.skip(categoryOutOfScope('lower-third') && categoryOutOfScope('ticker'), 'nothing that stacks is in scope');
+  test.setTimeout(180_000);
   await toApp(page);
   const rows = await page.evaluate(async () => {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
@@ -15,7 +16,7 @@ test(`lower thirds stay clear of the tickers of every family that has them${SCOP
     const designs = (['ticker', 'lower-third'] as const).flatMap((category) => CATALOG[category]
       .filter((v) => families.has(v.styleTag) && v.defaultZone.startsWith('bottom')));
     const jobs = [[1920, 1080], [1080, 1920]].flatMap(([width, height]) => designs.map((v) => ({ v, width, height })));
-    return Promise.all(jobs.map(async ({ v, width, height }) => {
+    const measure = async ({ v, width, height }: (typeof jobs)[number]) => {
       const frame = document.createElement('iframe');
       frame.style.cssText = `position:fixed;left:-5000px;top:0;border:0;width:${width}px;height:${height}px`;
       const resolution = { width, height, label: `${width}x${height}` };
@@ -29,7 +30,10 @@ test(`lower thirds stay clear of the tickers of every family that has them${SCOP
       const box = doc.querySelector(`.${v.category}`)!.getBoundingClientRect();
       frame.remove();
       return { id: v.id, category: v.category, frame: `${width}x${height}`, height, top: box.top, bottom: box.bottom };
-    }));
+    };
+    const rows: Awaited<ReturnType<typeof measure>>[] = [];
+    for (let i = 0; i < jobs.length; i += 12) rows.push(...await Promise.all(jobs.slice(i, i + 12).map(measure)));
+    return rows;
   });
 
   for (const frame of new Set(rows.map((r) => r.frame))) {
