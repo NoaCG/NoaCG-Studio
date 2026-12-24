@@ -33,6 +33,7 @@ import {
   setCueAlsoInScene,
   setShowObsScenes,
   setFolderPlayback,
+  fillWantedFile,
   allowLockedCues,
   recordCueTest,
   setCueDelay,
@@ -369,6 +370,7 @@ import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
+import { AgentBar, AgentRecordDialog, useAgentPass } from './AgentBar';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
 import { declaredForeign, graphicControls, panelGraphic, runCapability, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
@@ -395,14 +397,15 @@ import { epochTag, readRun, withoutRun, type RunReport } from '../../control/run
 import { gatherBridgeFacts } from '../../control/prepareBridge';
 import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
-import { isControlCue, isGraphicCue, isServerCue, readLocked } from '../../model/controlCue.ts';
+import { isControlCue, isGraphicCue, isServerCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
 import { companionControlOf, companionTake, companionWarning } from '../../control/companionSend';
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
-import { controlBlocker, testBlocker } from '../../control/controlSend';
-import { openedCue, stillLocked, testAddress, testsNeeded } from '../../model/heldCue';
+import { controlBlocker, neverSent, testBlocker } from '../../control/controlSend';
+import { openedCue, testAddress, testsNeeded } from '../../model/heldCue';
 import OscCueEditor from './OscCueEditor';
+import WantedFileEditor from './WantedFileEditor';
 import CompanionCueEditor from './CompanionCueEditor';
 import HttpCueEditor from './HttpCueEditor';
 import { useCompanionLook } from './useCompanionLook';
@@ -1057,6 +1060,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Ends every press this session still sends when the session ends (#2655 R3): one per session,
    *  so a page mounted again in its place keeps its own presses. */
   const sessionStop = useMemo(() => stopOf(session), [session]);
+  /** Opens the server's file list for a cue that waits for its file (home/CueRundown). */
+  const fillingRef = useRef<((cue: ShowCue) => void) | null>(null);
   /** The Send tests of locked cues, and the saves they wait for (control/heldTest.ts). */
   const [lockedTests] = useState(heldTests);
   /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
@@ -2223,9 +2228,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const { flush: flushCueDraft, cancel: cancelDraft } = cueDraft;
   /** A typed form's edit still settling (home/TypedForm, E2.1) lands with the draft: every verb's
    *  wait covers it, a key or a panel's Take as much as a click that blurred the box. */
-  const typedFlushers = useRef(new Set<() => void>());
-  const registerTypedFlush = useCallback((flush: () => void) => {
-    typedFlushers.current.add(flush);
+  const typedFlushers = useRef(new Map<() => void, () => boolean>());
+  const registerTypedFlush = useCallback((flush: () => void, typing: () => boolean) => {
+    typedFlushers.current.set(flush, typing);
     return () => void typedFlushers.current.delete(flush);
   }, []);
   /** The typed form's writes still landing through the rundown's history, awaited by the same wait,
@@ -2234,7 +2239,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const typedWrites = useRef<Promise<unknown>>(Promise.resolve());
   const typedSaves = useRef(createTypedSaves());
   const flushDraft = useCallback(() => {
-    for (const flush of typedFlushers.current) flush();
+    for (const flush of typedFlushers.current.keys()) flush();
     // Started at once, as before: a caller cancels the draft right after asking (`selectCue`).
     const native = flushCueDraft();
     return typedWrites.current.then(() => native);
@@ -3802,7 +3807,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         tally: (roundId) => messages.tally(roundId),
         show: () => latestShow.current ?? null,
         onAir: (cueId) => layerOfCue(session.air.get().liveCue, cueId),
-        airKnown: () => !hostedSlugRef.current || session.air.get().bootLive !== null,
+        airing: (cueId) => {
+          const { liveCue, aired } = session.air.get();
+          const graphic = layerOfCue(liveCue, cueId);
+          return (graphic && aired[graphic]) || null;
+        },
         airs: () => !verbSender.current?.published || lead.sends(),
         air: (cueId, values, mark) => verbs.followFigures(cueId, values, mark),
         read: lead.look,
@@ -3904,6 +3913,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // hears that part directly; it publishes only when a key would show a difference.
   const panel = usePanelAnswer({ slug: operate ? null : hostedSlug, where: 'production', label: dock ? 'Live dock' : 'Production page', runs: PRODUCTION_PANEL_VERBS, auto: true });
   const [panelOpen, setPanelOpen] = useState(false);
+  // An agent rehearses this production (home/AgentBar.tsx): fed below, as the panel is.
+  const agentPass = useAgentPass({
+    production: id,
+    enabled: !!show && !dock && !operate && !hostedSlug && backendConfigured && authStatus === 'signed-in',
+    looks: !sub,
+  });
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const audienceInbox = useAudienceInbox(show);
   // While answering, the panel also hears the timing part, after the whole fold: a reading moves
   // timing and then ownership, and a state pairing the two halves must never go out. What moves
@@ -4099,6 +4115,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return of;
       },
       // REHEARSAL ENDS AT THE FIRST PUBLISH: the live map and PROGRAM stay this page's.
+      beforePublish: agentPass.beforePublish,
       onDataStarted: dataSession.startedWith,
       shownData: () => {
         const data = session.data.get();
@@ -4615,8 +4632,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const onScreen = oscPending.current?.(cue.id) ?? null;
     onScreen?.flush();
     const record = stored?.cues?.find((c) => c.id === cue.id) ?? cue;
-    // A locked cue goes on as its record, which no sender reads: its editor's open view is for its test.
-    if (readLocked(record.control)) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: stillLocked(record.label) }));
+    // Judged on its record as stored: a locked cue's editor shows its message in the open for its test.
+    const never = neverSent(record);
+    if (never) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: `${label} was not sent: ${never}` }));
     const now = onScreen?.cue ?? record;
     if (which === 'take') takenAs.current.set(cue.id, now);
     return sendMessage(now, label, which, stored?.oscDestinations ?? show?.oscDestinations);
@@ -4782,7 +4800,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // what each sends, waits on and reads after the wait. ✎ Update sends the cue's whole value set;
   // ± bumps one number field on air (a bound field moves the production tree instead).
   const takeCue = verbs.take;
-  const updateLive = () => verbs.update(view);
+  const updateLive = async () => { await verbs.update(view); };
   const bumpLive = (fieldKey: string, delta: number) => verbs.bump(view, fieldKey, delta);
   /** An imported package's step row, from what the outputs last said of it. */
   const stepsOf = (graphic: string, sel: VerbSelection): OgrafStepsView | null => {
@@ -5539,6 +5557,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     (text) => logHere([(id) => noteEntry(id, text)]),
     panelOffer(),
   );
+  // What an agent's press may touch: graphics, by the verbs themselves, and never a dispatch that also
+  // reaches the Bridge or a device (control/agentOperate.ts). Air is the session's, read at the press.
+  agentPass.feed(() => ({
+    published: !!verbSender.current?.published,
+    cues: cuesRef.current,
+    liveCue: session.air.get().liveCue,
+    graphicOf: cueGraphicName,
+    typing: (cueId) => {
+      // A typed form's settling edit would be saved by any Take, so it holds them all for that moment.
+      if ([...typedFlushers.current.values()].some((typing) => typing())) return true;
+      const draft = session.draft.get();
+      return draft?.cueId === cueId && Object.keys(draft.values).length > 0;
+    },
+    offer: panelOffer(),
+    allOutKeeps: sceneGraphicNames(show),
+    verbs,
+  }));
 
   /** LIVE ACTIONS FIRST (docs/research/control-surfaces-review-2026-10-02 slice 4; owner,
    *  2026-10-02: "live actions before setup"). A graphic that declares ⚡ actions is OPERATED
@@ -6307,7 +6342,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       allOutClearing={clearing}
       panel={panel}
       onPanel={() => setPanelOpen(true)}
-      panelDialog={panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
+      agentBar={<AgentBar pass={agentPass} />}
+      onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
+      panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
       onPlayoutSettings={playoutSystemOn ? () => setPlayoutSettingsOpen(true) : undefined}
       onNormalize={casparOn ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
@@ -7013,9 +7050,21 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           />
         )}
 
+        {/* A cue that waits for its clip or sound file (home/WantedFileEditor). */}
+        {editingCue && readWanted(editingCue.control) && (
+          <WantedFileEditor
+            key={editingCue.id}
+            show={show}
+            cue={editingCue}
+            cueNo={editingCueNo}
+            canChoose={vmixOn ? vmixMediaReady : casparOn && playoutConfigured(playoutSettings)}
+            onChoose={() => fillingRef.current?.(editingCue)}
+            writeRundown={writeRundown}
+          />
+        )}
         {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
             cannot read shows there read-only. */}
-        {deviceCue && isControlCue(deviceCue) && !httpControlOf(deviceCue) && !midiControlOf(deviceCue) && !companionControlOf(deviceCue) && (
+        {deviceCue && isControlCue(deviceCue) && !readWanted(deviceCue.control) && !httpControlOf(deviceCue) && !midiControlOf(deviceCue) && !companionControlOf(deviceCue) && (
           <OscCueEditor
             key={deviceCue.id}
             show={show}
@@ -7108,6 +7157,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         newEmptyFolder={newEmptyFolder}
         duplicateCues={duplicateCues}
         importSheet={importSheet}
+        fillingRef={fillingRef}
+        fillFile={(cueId, item, output) => writeRundown(() => fillWantedFile(show.id, cueId, item, { output }), 'Choose file', 'The file was not chosen')}
         takeOutOfFolders={takeOutOfFolders}
         removeFolder={removeFolderOf}
         obsScenes={

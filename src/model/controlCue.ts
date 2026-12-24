@@ -194,6 +194,23 @@ export function readLocked(raw: unknown): HeldControlV1 | null {
   return c as unknown as HeldControlV1;
 }
 
+/** A WANTED FILE's record (docs/work-specs/agent-whole-show/spec.md C1): a delivered show names the clip or
+ *  sound it needs, and a person chooses which file of the playout server that is. It sends nothing;
+ *  `readControl` never reads it. */
+export interface WantedFileV1 {
+  v: 1;
+  kind: 'wanted';
+  file: 'clip' | 'sound';
+  /** What the file is, in the words of whoever prepared the show. */
+  name: string;
+}
+
+export function readWanted(raw: unknown): WantedFileV1 | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Record<string, unknown>;
+  return c.v === 1 && c.kind === 'wanted' && (c.file === 'clip' || c.file === 'sound') && typeof c.name === 'string' ? (c as unknown as WantedFileV1) : null;
+}
+
 function isMidiShow(raw: unknown): raw is MidiShow {
   if (!raw || typeof raw !== 'object') return false;
   const s = raw as MidiShow;
@@ -255,8 +272,8 @@ export interface ControlKept {
 
 type ControlRecordLike = { cues?: readonly ({ id: string; source?: unknown; control?: unknown })[] };
 
-/** A control cue of a later version: neither a message nor a locked one this build reads. */
-const unreadable = (cue: { source?: unknown; control?: unknown }): boolean => controlReadOnly(cue) && !readLocked(cue.control);
+/** A control cue of a later version: neither a message, a locked one nor a wanted file this build reads. */
+const unreadable = (cue: { source?: unknown; control?: unknown }): boolean => controlReadOnly(cue) && !readLocked(cue.control) && !readWanted(cue.control);
 
 export function controlKeep(show: ControlRecordLike): ControlKept | null {
   const cues: ControlKept['cues'] = new Map();
@@ -311,6 +328,8 @@ export function controlFrozen(
   for (const cue of after.cues ?? []) {
     if (cue.control === undefined && !isControlCue(cue)) continue;
     if (before?.cues.has(cue.id) || restored.has(cue.id) || write.has(cue.id)) continue;
+    // A pasted row that waits for its file, its original filled since: it holds no message.
+    if (!before?.ids.has(cue.id) && readWanted(cue.control)) continue;
     if (before?.ids.has(cue.id) || unreadable(cue) || !before?.held.has(JSON.stringify(cue.control ?? null))) return CONTROL_KEPT;
   }
   return null;
