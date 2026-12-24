@@ -204,8 +204,10 @@ export class AgentSession {
   #know(told) {
     if (!this.#calls.has(told.toolCallId)) this.#calls.set(told.toolCallId, { began: Date.now(), turn: this.#turns });
     const call = Object.assign(this.#calls.get(told.toolCallId), Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)));
-    // Kept: what an agent tells at the end of a call can leave out what the call was.
-    call.args ??= noacgCall(call);
+    // Kept: what an agent tells at the end of a call can leave out what the call was. Claude Code tells
+    // of a call before it has written what it asks for.
+    const args = noacgCall(call);
+    if (args && (!call.args || Object.keys(args).length)) call.args = args;
     call.byNoacg = Boolean(call.args);
     return call;
   }

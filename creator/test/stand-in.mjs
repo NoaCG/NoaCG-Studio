@@ -33,7 +33,9 @@ const update = (sessionId, value) => send({ method: 'session/update', params: { 
 
 async function act(sessionId, call, permission, work, end = 'completed') {
   const toolCallId = `call-${nextCall++}`;
-  update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'pending', title: 'a tool', ...call });
+  // Claude Code tells of a call before it has written what it asks for.
+  update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'pending', title: 'a tool', ...call, ...(call._meta?.claudeCode && { rawInput: {} }) });
+  if (call._meta?.claudeCode) update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, _meta: call._meta, rawInput: call.rawInput });
   // In its own auto mode it asks only when it is not sure.
   if (permission && (mode !== 'review' || /unsure/.test(call.title))) {
     const id = nextId++;
@@ -174,6 +176,9 @@ async function answer(sessionId, prompt) {
     if (!text.includes('old')) fs.writeFileSync(picture, 'new');
     await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'screenshot', path: address(path.join(project, 'lower-third')) } } }, false, () => []);
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: encodeURI(picture) } }, false, OPENS['opens-text'][0]);
+  } else if (/^Look the way of Claude Code/.test(text)) {
+    await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);
+    await act(sessionId, { kind: 'other', name: 'mcp__noacg__noacg', title: 'noacg: noacg', _meta: { claudeCode: { toolName: 'mcp__noacg__noacg' } }, rawInput: { command: 'screenshot', path: './lower-third' } }, text.includes('asks'), () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);
   } else if (/^Look at something else/.test(text)) {
     // Changes two graphics and sees one of them, and pictures that show neither.
     await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);

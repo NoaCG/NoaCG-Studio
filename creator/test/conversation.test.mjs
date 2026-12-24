@@ -400,6 +400,13 @@ test('only a picture that the NoaCG tool made of a graphic is a look at that gra
   assert.deepEqual(last(conversation, 'done').looks, { 'lower-third': 'after', opening: 'after' });
 });
 
+test('a look counts also when the agent tells of the call before it says what it asks for', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Look the way of Claude Code, asks');
+  assert.equal(last(conversation, 'done').looks['lower-third'], 'after');
+  assert.equal(conversation.entries.filter(({ type }) => type === 'question').length, 0, 'the NoaCG tool needs no yes');
+});
+
 test('files are found under the names that an agent gives them', async () => {
   const conversation = await talk();
   for (const [message, looked] of [['Look under other names', 'after'], ['Look under other names, old', 'before'], ['Look under other names, unknown, old', 'before']]) {
