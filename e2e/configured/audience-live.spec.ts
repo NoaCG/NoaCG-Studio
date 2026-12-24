@@ -16,7 +16,7 @@ import { build, preview } from 'vite';
 import { appCleanUrl } from '../../scripts/app-clean-url.mjs';
 import { qrReader } from '../_qr';
 import { publishProduction } from '../_publish';
-import { test, expect, type Browser } from '@playwright/test';
+import { test, expect, type Browser, type Locator } from '@playwright/test';
 import { openProductionWithCurrent } from '../_create';
 import { createGraphicInEditor, haveCreds, readyOf, settleSync, signIn, wipeMyGraphics, unpublishForCleanup } from './_helpers';
 import { openWorkspace } from '../_workspace';
@@ -781,6 +781,11 @@ test.describe(() => {
     const nothingOnAir = () => expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
     // Program holds one frame per layer: each check reads its own graphic's frame.
     const program = (title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
+    // A card just added reaches the outputs some seconds later, and is not taken before (#4120).
+    const takeAdded = async (cue: Locator) => {
+      await expect(cue.getByTestId('cue-off-outputs')).toHaveCount(0, { timeout: 30_000 });
+      await page.getByTestId('verb-take').click();
+    };
 
     const messages = await openWorkspace(page, 'audience');
     // The link a phone camera reads, from the QR code's pixels.
@@ -854,8 +859,9 @@ test.describe(() => {
     await expect(answerCue).toHaveCount(1, { timeout: 20_000 });
     await answerCue.click();
     await nothingOnAir();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(answerCue);
     await expect(program('House Q&A').locator('body')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
+    await expect(air.frameLocator('iframe[title="House Q&A"]:not([data-prepared])').locator('body')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
     // Taken, the message reaches the host page by itself (AC-2); Clear takes the note away (AC-5).
     await expect(presenter.getByTestId('host-item')).toContainText('Sent from a phone on the walk', { timeout: 5_000 });
     await testInfo.attach('host-page', { body: await presenter.screenshot(), contentType: 'image/png' });
@@ -909,7 +915,7 @@ test.describe(() => {
     const voteCue = page.locator('.pd-cue', { hasText: 'Vote —' });
     await expect(voteCue).toHaveCount(1, { timeout: 20_000 });
     await voteCue.click();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(voteCue);
     await expect(program('Result Donut Lower').locator('body')).toContainText('Who wins the walk?', { timeout: 20_000 });
     await expect(program('Result Donut Lower').locator('body')).toContainText('Away');
     // The donut's legend carries both options, under the question the room voted on.
@@ -977,7 +983,7 @@ test.describe(() => {
     const wordCue = page.locator('.pd-cue', { hasText: 'Words:' });
     await expect(wordCue).toHaveCount(1, { timeout: 20_000 });
     await wordCue.click();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(wordCue);
     await expect(program('House Word Cloud').locator('.audience-word')).toHaveText(['Sparkling'], { timeout: 20_000 });
     await testInfo.attach('program-word-cloud', { body: await page.getByTestId('program-stage').screenshot(), contentType: 'image/png' });
     // Hidden after the press on a published production: off the cue at once, and the note says the
