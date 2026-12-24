@@ -324,6 +324,18 @@ internal names.
 - The `Text:` lines of `noacg validate` say that 120 characters is the longest text measured. They
   used to say "longer text takes more rows", which nothing had tried.
 
+- `noacg screenshot <package> --panel --out panel.png` shows the control panel the operator will
+  use, after the Take and any `--event` you give. You see how the buttons are grouped, which ones are
+  greyed out at that moment, and the numbers a press moved. `--state off` shows it before the Take.
+
+- `noacg screenshot --state stress --data f0=...` keeps the long test text in the other fields. It
+  used to drop all of it and show the short sample.
+
+- A picture field given a path outside the package, such as `file:///home/me/still.jpg`, is now named
+  with what to do instead. Before, the frame showed a broken picture and nothing said why.
+
+- "Survives text twice as long" says that only the last part of each line in a list was tried.
+
 ## 0.13.0 - 2026-12-12
 
 `noacg preview <dir>` is new: it shows the graphic playing on a local page while you or your

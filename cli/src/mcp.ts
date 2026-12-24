@@ -36,7 +36,7 @@ import { describeNormalize, describeValidation, mustBePackageFolder, regenerateI
 import { insideRoot, stayInside } from './folderGuard.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, flagBool, parseArgs, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
-import { describePresses, describeSequence, describeShotFailure, describeUnpressed, describeUnreached, isImageFile, mimeTypeOf, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootPresses, shootValidateFrames, type ArgNames, type PressedShots, type Thumbnail, type ValidateFrames } from './screenshot.js';
+import { describePresses, describeSequence, describeShotFailure, describeUnpressed, describeUnreached, isImageFile, mimeTypeOf, missingPictures, parseDuration, resolveBackground, shoot, shootDesigns, shootEvents, shootPresses, shootValidateFrames, stillData, type ArgNames, type PressedShots, type Thumbnail, type ValidateFrames } from './screenshot.js';
 import { isEmptyDir, packageEntries, readPackageInput, unzipTo } from './workspace.js';
 
 /** The verbs the tool speaks - the authoring verbs of the terminal, in the order the loop uses
@@ -341,17 +341,20 @@ async function screenshot(input: Input): Promise<Result> {
   const frame = { background, backgroundArg: MCP_ARGS.background, compact: true };
   // Explicit values win over a state only when there are some; an empty `data` is no request.
   const data = input.data && Object.keys(input.data).length ? input.data : null;
+  const pictures = missingPictures(t, data ?? {});
+  const said: Content = pictures.length ? text(pictures.join('\n')) : [];
   if (!sequence) {
-    const still = await shoot(b.bench, b.origin, await b.compose(t, data ?? input.state ?? 'onair'), undefined, { ...frame, width: t.resolution.width, height: t.resolution.height });
-    return { content: [image(still)] };
+    const still = await shoot(b.bench, b.origin, await b.compose(t, await stillData(b, t, input.state ?? 'onair', data)), undefined, { ...frame, width: t.resolution.width, height: t.resolution.height });
+    return { content: [...said, image(still)] };
   }
   if (input.screenshots) {
     const shot = await shootPresses(b, t, { ...frame, state: input.state === 'stress' ? 'stress' : 'onair', values: data, events, args: MCP_ARGS, until: Date.now() + MCP_LIMITS.walkMs });
-    return pressesContent(shot);
+    const pressed = pressesContent(shot);
+    return { ...pressed, content: [...said, ...pressed.content] };
   }
   // A sequence: Take with the state's data (and `data` over it), then the events, as an operator.
   const shot = await shootEvents(b, t, { ...frame, state: input.state === 'stress' ? 'stress' : 'onair', values: data, events, atMs, args: MCP_ARGS });
-  const lines = [`${shot.ran.join(' > ')}, then ${shot.atMs} ms.`, ...describeSequence(shot)];
+  const lines = [...pictures, `${shot.ran.join(' > ')}, then ${shot.atMs} ms.`, ...describeSequence(shot)];
   return { content: [...text(lines.join('\n')), image(shot.image)] };
 }
 

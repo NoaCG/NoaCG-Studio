@@ -606,6 +606,24 @@ async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: R
   return { threw, carried: Boolean(payload), answered };
 }
 
+/** A picture value the render cannot show, one line each: a graphic reaches the files of its own
+ *  package and the web, never a path on this computer, and the frame only shows a broken picture. */
+export function missingPictures(template: SpxTemplate, values: Record<string, string>): string[] {
+  const inPackage = new Set(template.assets.map((a) => a.path));
+  return template.fields.flatMap((f) => {
+    const value = (values[f.field] ?? '').trim();
+    if (f.ftype !== 'filelist' || !value || /^(data:|blob:|https?:)/i.test(value) || inPackage.has(value.replace(/^\.\//, ''))) return [];
+    return [`${f.field}: ${short(value, 80)} is not a file in the package, so nothing is drawn. Put the picture in the package's images/ folder and give images/<name>.`];
+  });
+}
+
+/** What a single frame airs. Own values go over the long ones, as they do in a sequence. They used
+ *  to replace them all, so a stress frame with one value set quietly showed the short sample text. */
+export async function stillData(bridge: BridgeClient, template: SpxTemplate, state: 'off' | 'onair' | 'stress', values: Record<string, string> | null): Promise<typeof state | Record<string, string>> {
+  if (!values) return state;
+  return state === 'stress' ? { ...(await bridge.stateData(template, 'stress')), ...values } : values;
+}
+
 /** The longest a read waits for the pictures on the page, in real time. */
 const PICTURES_CAP_MS = 3000;
 

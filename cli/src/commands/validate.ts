@@ -23,13 +23,16 @@ import { markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, 
 import { readRundown, rundownProblem, type RundownInput } from '../rundown.js';
 
 const STATE_WORD: Record<string, string> = { pass: 'PASS', warn: 'WARN', fail: 'FAIL', untested: 'UNTESTED' };
+/** How far the long-text check goes. Said beside its verdict: sessions read the bare PASS as "a long
+ *  time or title anywhere in a list line fits", and only its last part had been tried (#769). */
+const STRESS_REACH = ' (in a list, the last part of each line)';
 
 export function describeValidation(v: BridgeValidation): string {
   const lines: string[] = [];
   lines.push(`${v.ok ? 'OK' : 'FAIL'} - ${v.merged.errors.length} error(s), ${v.merged.warnings.length} warning(s)`);
   if (v.text) lines.push(v.text);
   lines.push('');
-  lines.push(`Readiness: ${v.readiness.map((r) => `${r.label} ${STATE_WORD[r.state] ?? r.state}`).join(' · ')}`);
+  lines.push(`Readiness: ${v.readiness.map((r) => `${r.label}${r.id === 'stress' ? STRESS_REACH : ''} ${STATE_WORD[r.state] ?? r.state}`).join(' · ')}`);
   lines.push(`Engines:   ${v.engineHeadline}`);
   // The headline names the engines, not the cause: an agent told "needs Chromium 87" had to guess
   // which line raised it (issue #769). Each feature once, with where it was found.

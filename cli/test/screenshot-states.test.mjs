@@ -183,6 +183,36 @@ test('--screenshots writes a frame per press, tells a refused press from one tha
   }
 });
 
+test('--panel shows the control panel after the presses, with what is greyed and what the count is (#769)', { skip }, async () => {
+  const out = path.join(dir, 'panel.png');
+  const shoot = async (...flags) => {
+    const r = await run(['screenshot', fixture, '--panel', ...flags, '--out', out, '--json']);
+    assert.equal(r.code, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const before = await shoot('--state', 'off');
+  assert.deepEqual(before.events, []);
+  assert.ok(before.greyed.includes('Reveal'), 'Reveal needs the graphic on air');
+  const after = await shoot('--data', 'f2=5', '--event', 'addPoint', '--event', 'addPoint', '--event', 'hideTimer');
+  assert.deepEqual(after.events, ['take', 'addPoint', 'addPoint', 'hideTimer']);
+  assert.ok(!after.greyed.includes('Reveal'), 'and on air it can be pressed');
+  assert.equal(after.numbers.f2, '7', 'the panel counts from the value typed in it');
+  assert.match(after.notes.join(), /hideTimer was greyed out/, 'a press an operator could not make is said');
+  assert.ok(decodePng(await fs.readFile(out)).height > 400, 'the whole panel');
+});
+
+test('own values keep the long text in the other fields of a stress frame, and a picture outside the package is named (#769)', async () => {
+  const { missingPictures, stillData } = await import('../dist/screenshot.js');
+  const bridge = { stateData: async () => ({ f0: 'long long', f1: '188' }) };
+  assert.deepEqual(await stillData(bridge, {}, 'stress', { f1: '3' }), { f0: 'long long', f1: '3' });
+  assert.deepEqual(await stillData(bridge, {}, 'onair', { f1: '3' }), { f1: '3' });
+  assert.equal(await stillData(bridge, {}, 'stress', null), 'stress');
+  const template = { assets: [{ path: 'images/a.jpg', data: '' }], fields: ['f0', 'f1', 'f2', 'f3'].map((field) => ({ field, ftype: 'filelist' })) };
+  const said = missingPictures(template, { f0: 'file:///tmp/a.jpg', f1: './images/a.jpg', f2: 'https://example.com/a.jpg', f3: '' });
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^f0: file:\/\/\/tmp\/a\.jpg is not a file in the package/);
+});
+
 test('backgrounds: transparent, a colour, an image, the checker and the video plate', { skip }, async () => {
   const corner = (png) => decodePng(png).at(1900, 20);
   assert.equal(corner((await shot('bg-none', '--event', 'reveal')).png)[3], 0, 'transparent stays alpha 0');
