@@ -49,8 +49,13 @@ for ($p = $Port; $p -lt ($Port + 40); $p++) {
 if ($null -eq $listener) { Write-Host 'No free port between 8787 and 8826.'; exit 1 }
 
 Write-Host "NoaCG local relay v1 -- http://localhost:$Port/"
-Write-Host 'Point OBS/vMix browser sources at the graphics on this address; keep this window open.'
-Write-Host 'Ctrl+C stops it.'
+Write-Host 'Keep this window open. Ctrl+C stops it.'
+# The address each graphic is loaded at, from the package's manifest.
+Write-Host 'Load the graphics in OBS or vMix at exactly these addresses:'
+try {
+  $payload = [IO.File]::ReadAllText((Join-Path $root 'payload.json')) | ConvertFrom-Json
+  foreach ($g in $payload.graphics) { Write-Host "  http://localhost:$Port/$($g.source)" }
+} catch { }
 
 # Open the operator page: the production CONTROLLER when the package has one, else the
 # aggregated show panel, else the single graphic's panel.

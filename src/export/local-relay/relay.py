@@ -167,6 +167,15 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({'head': HEAD})
 
 
+def sources():
+    """The address part each graphic is loaded at in OBS or vMix, from the package's manifest."""
+    try:
+        with open(os.path.join(ROOT, 'payload.json'), 'r', encoding='utf-8') as f:
+            return [str(g['source']) for g in json.load(f)['graphics']]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
     server = None
@@ -181,8 +190,11 @@ def main():
         print('No free port between 8787 and 8826.')
         sys.exit(1)
     print('NoaCG local relay v1 -- http://localhost:%d/' % port)
-    print('Point OBS/vMix browser sources at the graphics on this address; keep this window open.')
-    print('Ctrl+C stops it.')
+    print('Keep this window open. Ctrl+C stops it.')
+    print('Load the graphics in OBS or vMix at exactly these addresses:')
+    for source in sources():
+        print('  http://localhost:%d/%s' % (port, source))
+    sys.stdout.flush()
     if os.path.exists(os.path.join(ROOT, PANEL)):
         webbrowser.open('http://localhost:%d/%s' % (port, PANEL))
     try:

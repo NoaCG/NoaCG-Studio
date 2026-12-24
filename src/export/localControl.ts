@@ -16,7 +16,17 @@ import relayPy from './local-relay/relay.py?raw';
 export interface LocalControlPayload {
   v: 1;
   show: { name: string };
-  graphics: { name: string; file: string; layer: number }[];
+  graphics: PackagedSource[];
+}
+
+export interface PackagedSource {
+  name: string;
+  file: string;
+  layer: number;
+  /** What an OBS or vMix source loads, relative to the relay's address: the file, plus
+   *  `?stream=program` when it must wait for the controller. The guide and the launcher's window
+   *  both print this, so an operator never meets an address that airs a graphic by itself. */
+  source: string;
 }
 
 const LAUNCHER_CMD = `@echo off

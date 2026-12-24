@@ -318,6 +318,8 @@ longer move it.
   http://localhost:<port>/, opens the panel, and relays commands into a graphic loaded by
   OBS or vMix. Point the browser source at the graphic ON that address, not at the file on
   disk. Fully offline. Details in GETTING-ON-AIR.md.
+- To keep the graphic off air until you press Play on the panel, add ?stream=program to that
+  address: http://localhost:<port>/${name}.html?stream=program.
 - Operating from inside OBS: Docks → Custom Browser Docks, and give the dock the panel's
   address on the launcher, http://localhost:<port>/controlpanel.html.
 - Without the launcher the panel still pairs over a same-origin browser channel (both pages
@@ -388,7 +390,7 @@ export const htmlOverlayTarget: ExportTarget = {
     addLocalControlBundle(root, {
       v: 1,
       show: { name: template.name },
-      graphics: [{ name: template.name, file: `${name}.html`, layer: Number(template.settings.playlayer) || 1 }],
+      graphics: [{ name: template.name, file: `${name}.html`, layer: Number(template.settings.playlayer) || 1, source: `${name}.html` }],
     });
     return zip;
   },
