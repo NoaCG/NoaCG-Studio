@@ -2794,6 +2794,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             fetch: (url, init) => fetch(url, init),
             readLease: readSheetLease,
             writeLease: writeSheetLease,
+            reportError: (error) => queueMicrotask(() => { throw error; }),
             // Published, the lease lives on the row, shared with the other pages and the tick.
             door: hostedSlug
               ? publishedLeaseDoor({
