@@ -45,7 +45,7 @@ import { armFirstPaint, firstPaintMs } from './_dock';
 import { evaluateInPage } from './_evaluate';
 import { fakeBridge, fakeVmix, seedSettings } from './_fakeBridge';
 import { holdKeyRepeats, parkFocusOffControls } from './_keys';
-import { armStorageFailure, fillStorage, freeStorage } from './_storage';
+import { armStorageFailure, fillStorage, freeStorage, refuseNextProductionSave } from './_storage';
 
 /** What a spec lays out through the record's own writers before the page loads: more graphics
  *  (each a copy of Hairline under its own name, with its own cue), cue settings by label, and folders
@@ -3080,6 +3080,14 @@ test('a delivered device cue is locked until a person has tested each of its mes
   await editor.getByTestId('osc-address').press('Tab');
   await expect(row).toContainText('/cue/go/2');
   expect(fake.osc, 'nothing but its Send test sends a locked cue').toHaveLength(0);
+  // An edit that was not saved is not tested: the message from before it is not what was typed.
+  await settleDurableWrites(page);
+  await refuseNextProductionSave(page);
+  await editor.getByTestId('osc-address').fill('/cue/go/lost');
+  await editor.getByTestId('osc-send-test').click();
+  await expect(row).toContainText('/cue/go/2');
+  await expect(page.getByText('Send test was not sent: the change to this cue was not saved.')).toBeVisible();
+  expect(fake.osc).toHaveLength(0);
   await editor.getByTestId('osc-send-test').click();
   await expect.poll(() => fake.osc.map((o) => o.address)).toEqual(['/cue/go/2']);
   await expect(row.getByTestId('cue-osc-sent')).toBeVisible();

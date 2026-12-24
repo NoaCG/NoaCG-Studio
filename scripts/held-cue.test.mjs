@@ -21,6 +21,7 @@ const { directBlocker, stepBlocker, takeBlockerFor } = await import('../src/cont
 const { togetherPlan } = await import('../src/control/serverPlayout.ts');
 const { copyClip, pasteCopies } = await import('../src/model/cueClipboard.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+const { heldTests, TEST_NOT_SAVED } = await import('../src/control/heldTest.ts');
 const { liveRundownRefusal, replaceRundown, rundownSlice } = await import('../src/model/rundownHistory.ts');
 const { throughMisfit } = await import('../src/model/showFolders.ts');
 
@@ -237,4 +238,89 @@ test('one press allows the chosen cues, or none when one of them changed (L8)', 
   const again = seenNow(now().cues, now().oscDestinations).filter((s) => s.cueId !== 'C');
   assert.equal(m.allowLockedCues(made.id, again).error, null);
   assert.deepEqual([of('A'), of('B').url, readLocked(of('C')) !== null], [osc({ out }), 'http://192.168.1.50/api/other', true]);
+});
+
+/** A page with one locked cue `L`, whose every wait the test ends by hand. */
+function testPage() {
+  const page = { alive: true, control: holdControl(osc()), sent: [], recorded: [], notes: [], settle: Promise.resolve(), answer: Promise.resolve({ ok: true, note: 'Sent' }) };
+  const io = {
+    locked: () => {
+      const held = readLocked(page.control);
+      return held && {
+        blocked: () => null,
+        send: () => (page.sent.push(held.message), page.answer),
+        record: async () => void page.recorded.push(held.message),
+      };
+    },
+    flush: () => {},
+    settled: () => page.settle,
+    alive: () => page.alive,
+    note: (text) => void page.notes.push(text),
+  };
+  return { page, io, tests: heldTests() };
+}
+const deferred = () => {
+  let end;
+  const promise = new Promise((resolve) => (end = resolve));
+  return { promise, end };
+};
+
+test('Send test sends what was saved, once, and records what it sent (L2)', async () => {
+  const { page, io, tests } = testPage();
+  const save = deferred();
+  tests.saving('L', save.promise);
+  const press = tests.run('L', io);
+  assert.equal(await tests.run('L', io), true, 'a second press while the first is out does nothing');
+  assert.deepEqual(page.sent, [], 'it waits for the save');
+  page.control = holdControl(osc({ address: '/typed' }));
+  save.end(true);
+  assert.equal(await press, true);
+  assert.deepEqual(page.sent, [osc({ address: '/typed' })]);
+  assert.deepEqual(page.recorded, [osc({ address: '/typed' })]);
+  page.control = osc();
+  assert.equal(await tests.run('L', io), false, 'an ordinary cue is an ordinary send');
+  assert.equal(page.sent.length, 1);
+});
+
+test('Send test sends nothing when the edit before it was not saved (L2)', async () => {
+  const { page, io, tests } = testPage();
+  const save = deferred();
+  tests.saving('L', save.promise);
+  tests.saving('other', Promise.resolve(false));
+  const press = tests.run('L', io);
+  save.end(false);
+  await press;
+  assert.deepEqual([page.sent, page.recorded, page.notes], [[], [], [TEST_NOT_SAVED]]);
+  await tests.run('L', io);
+  assert.equal(page.sent.length, 1, 'the next press sends what is stored, which is what is shown by then');
+  // The save starts when the box is left, so it can fail before the press arrives.
+  await tests.saving('L', Promise.resolve(false));
+  await new Promise((resolve) => setTimeout(resolve));
+  await tests.run('L', io);
+  assert.deepEqual([page.sent.length, page.notes.at(-1)], [1, TEST_NOT_SAVED]);
+  await tests.saving('L', Promise.resolve(false));
+  await tests.saving('L', Promise.resolve(true));
+  await tests.run('L', io);
+  assert.equal(page.sent.length, 2, 'a later save that landed is what is sent');
+});
+
+test('Send test sends nothing once the production was left, and opens nothing after it (L2)', async () => {
+  const { page, io, tests } = testPage();
+  const slow = deferred();
+  page.settle = slow.promise;
+  const press = tests.run('L', io);
+  page.alive = false;
+  slow.end();
+  await press;
+  assert.deepEqual([page.sent, page.notes], [[], []]);
+  page.alive = true;
+  const answer = deferred();
+  page.answer = answer.promise;
+  const sent = tests.run('L', io);
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.equal(page.sent.length, 1);
+  page.alive = false;
+  answer.end({ ok: true, note: 'Sent' });
+  await sent;
+  assert.deepEqual(page.recorded, []);
 });
