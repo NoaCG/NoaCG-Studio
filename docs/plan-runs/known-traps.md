@@ -122,6 +122,8 @@ Other CI and landing scripts and changes to a state rule are still Risky whereve
   attempt, and nothing else (3 is running or superseded: a run cancelled while pending never
   passes; reconcile your newer run's record). A failed attempt stays failing after a re-run; after a runner death the
   coordinator decides with a written reason. `--recover` re-dispatches at most once per record.
+  It reads dispatch runs only: the push and scheduled runs on `main` are not in it. So for a commit
+  already on `main` a pass here can stand beside a failed landing run; read that run instead.
 - The full suite is four shards and takes about 12 minutes; the PR selection packs one local
   stack per ten measured minutes. Wait for either in a background job, so a cloud machine is not
   reclaimed; if your container restarts, start that wait again.

@@ -35,8 +35,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  TIERS, ageAlarms, applySlowdown, planBreaches, assessTiers, carryBreaches, costBreaches, detectSlowdown, exceptionStatus,
-  expiringSoon, phaseClock, phasesFromLedger, pooledTiming, prClock, queueClock, reportCadence, sustained, tableFreshness, tierOfJob, weeklyMarkdown,
+  TIERS, ageAlarms, applySlowdown, planBreaches, assessTiers, carryBreaches, costBreaches, detectSlowdown, envelopeBreach, exceptionStatus,
+  expiringSoon, inRepeatedHour, phaseClock, phasesFromLedger, pooledTiming, prClock, queueClock, reportCadence, sustained, tableFreshness, tierOfJob, weeklyMarkdown,
 } from './growth-controls.mjs';
 import { knownCoversOnDisk } from './e2e-capacity.mjs';
 import { CONFIGURED_HEADERS, SPEC_HEADERS } from './e2e-lists.mjs';
@@ -55,11 +55,13 @@ import { sleepSync, withRetries } from './gh-retry.mjs';
 
 /** A bounded reader over `gh api`: it counts calls (retries included) and refuses past its budget. */
 export function makeReader(budget, run = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 << 20, windowsHide: true }), { sleep = sleepSync } = {}) {
-  const reader = { calls: 0, failures: 0, retries: 0, exhausted: false };
+  const reader = { calls: 0, failures: 0, retries: 0, exhausted: false, held: 0, reserved: 0 };
   // A retry is a call against the budget too: the budget protects the token's hourly limit.
   const retried = withRetries(run, { sleep, onAttempt: () => { if (reader.calls >= budget) { reader.exhausted = true; return false; } reader.calls += 1; reader.retries += 1; return true; } });
   reader.get = (route) => {
     if (reader.calls >= budget) { reader.exhausted = true; return null; }
+    // Calls kept for a later kind of read (`reserved`): this one goes unmade, and its caller says so.
+    if (reader.calls >= budget - reader.reserved) { reader.held += 1; return null; }
     reader.calls += 1;
     try { return JSON.parse(retried(['api', '-X', 'GET', route])); } catch { reader.failures += 1; return null; }
   };
@@ -158,7 +160,7 @@ export function buildReport({ ceilings, runs, days, windowEnd, now, previous = n
   const priced = priceRuns(runs, { days });
   // An incomplete run list makes every tier partial BEFORE anything is judged from it.
   if (!listComplete) for (const t of TIERS) Object.assign(priced.tiers[t], { evidence: 'partial', lowerBound: true, why: 'the run list was cut short' });
-  let measurement = { source: 'weekly growth report', windowStart: new Date(Date.parse(windowEnd) - days * DAY).toISOString().slice(0, 10), windowEnd: windowEnd.slice(0, 10), landings: priced.landings, tiers: {}, jobs: priced.jobs };
+  let measurement = { source: 'weekly growth report', windowStart: new Date(Date.parse(windowEnd) - days * DAY).toISOString().slice(0, 10), windowEnd: windowEnd.slice(0, 10), measuredTo: windowEnd, landings: priced.landings, tiers: {}, jobs: priced.jobs };
   for (const t of TIERS) measurement.tiers[t] = Object.fromEntries(Object.entries(priced.tiers[t]).filter(([k]) => !k.startsWith('total')));
   const series = seriesOf(runs);
   const slowdowns = {};
@@ -200,6 +202,7 @@ export function buildReport({ ceilings, runs, days, windowEnd, now, previous = n
   });
   const current = [
     ...costBreaches(assessment),
+    ...envelopeBreach(aggregate, ceilings),
     ...timing.filter((t) => t.sustained).map((t) => ({ key: `latency:${t.measure}`, kind: 'latency', subject: t.measure, detail: `${t.measure} pooled p50 ${t.pooled.p50} / p90 ${t.pooled.p90} over p50 ${t.ceiling.p50} / p90 ${t.ceiling.p90} two adequately sampled weeks running` })),
     ...ageAlarms(openItems, ceilings, now),
     ...(table.stale ? [{ key: 'table:stale', kind: 'table', subject: 'e2e-durations', detail: table.reason }] : []),
@@ -216,7 +219,8 @@ export function buildReport({ ceilings, runs, days, windowEnd, now, previous = n
   const confirmed = (b) => {
     const [kind, subject] = b.key.split(':');
     if (kind === 'cost') { const share = assessment.tiers[subject]?.share; return measurement.tiers[subject]?.evidence === 'complete' && Number.isFinite(share) && share <= 1; }
-    if (kind === 'latency') { const t = timing.find((x) => x.measure === subject); return Boolean(timingComplete && t?.adequate && !t.above); }
+    if (kind === 'latency') { const t = timing.find((x) => x.measure === subject); return Boolean((subject === 'phase' ? clocksRead : timingComplete) && t?.adequate && !t.above); }
+    if (kind === 'envelope') return TIERS.every((t) => measurement.tiers[t]?.evidence === 'complete') && envelopeBreach(aggregate, ceilings).length === 0;
     // An age item: its read was complete (open PRs from GitHub, phases from a clocks file that was read).
     if (kind === 'age') return b.category === 'phase' ? clocksRead : openComplete;
     // Re-derived in full from files every week: the table's date, the exception ledger, this
@@ -263,12 +267,26 @@ export function listRuns(reader, from, to) {
   return { runs, complete };
 }
 
+/**
+ * A job's start and end. In the hour GitHub's clock repeats, its stamps can read an hour late, so
+ * there they come from its first and last step, whose times are the runner's own.
+ */
+export function jobTimes(j) {
+  const steps = (j.steps ?? []).filter((x) => x.started_at && x.completed_at);
+  const from = steps.map((x) => x.started_at).sort()[0];
+  const to = steps.map((x) => x.completed_at).sort().at(-1);
+  return {
+    started_at: j.started_at && inRepeatedHour(j.started_at) ? from ?? j.started_at : j.started_at,
+    completed_at: j.completed_at && inRepeatedHour(j.completed_at) ? to ?? j.completed_at : j.completed_at,
+  };
+}
+
 export function readJobs(reader, run) {
   const jobs = [];
   for (let page = 1; page <= 3; page++) {
     const body = reader.get(`repos/${REPO}/actions/runs/${run.id}/jobs?filter=all&per_page=100&page=${page}`);
     if (!body) return null;
-    jobs.push(...(body.jobs ?? []).map((j) => ({ name: j.name, status: j.status, started_at: j.started_at, completed_at: j.completed_at, attempt: j.run_attempt ?? 1 })));
+    jobs.push(...(body.jobs ?? []).map((j) => ({ name: j.name, status: j.status, ...jobTimes(j), attempt: j.run_attempt ?? 1 })));
     if ((body.jobs ?? []).length < 100) return { jobs, complete: true };
   }
   // Still full at the last permitted page: later jobs went unread, so the run is a lower bound.
@@ -311,28 +329,54 @@ function openItems(reader, now, carried = {}) {
   return { items, pending, complete: complete && prs.length < 100, unread: prs.length < 100 ? unread : null };
 }
 
+/** A commit's first passing review stamps, every page of its statuses read; null when they could not all be. */
+function reviewStamps(reader, sha) {
+  const stamps = [];
+  // The first stamp can sit past the first hundred.
+  for (let page = 1; page <= 5; page++) {
+    const statuses = reader.get(`repos/${REPO}/commits/${sha}/statuses?per_page=100&page=${page}`);
+    if (!statuses) return null;
+    for (const st of statuses) if (st.context === 'noacg/reviewed' && st.state === 'success') stamps.push({ at: st.created_at, head: sha });
+    if (statuses.length < 100) return stamps;
+  }
+  return null;
+}
+
+/**
+ * The heads a rewritten PR had before: each pull request run of its branch since it opened names
+ * the head it tested, and a commit's stamps stay readable after the branch leaves it. Null when
+ * the runs could not all be read.
+ */
+function earlierHeads(reader, pr) {
+  const body = reader.get(`repos/${REPO}/actions/runs?event=pull_request&branch=${encodeURIComponent(pr.head?.ref ?? '')}&created=${encodeURIComponent(`>=${pr.created_at}`)}&per_page=100`);
+  if (!Array.isArray(body?.workflow_runs) || !(body.total_count <= body.workflow_runs.length)) return null;
+  return [...new Set(body.workflow_runs.map((r) => r.head_sha))];
+}
+
 /**
  * One PR's ready clock from the stamps on its commits, never later than a start an earlier read
  * already saw (`carried`). A rewritten head can drop the commit that carried the first stamp: then,
- * with no carried start, the clock is unknown and the read incomplete, so it neither raises a late
- * alarm nor clears an existing one.
+ * with no carried start, the stamps are read from the heads its runs tested; if those show none
+ * either, the clock is unknown and the read incomplete, so it neither raises a late alarm nor
+ * clears an existing one.
  */
 function readyClock(reader, pr, now, { forcePushed = false, carried = null, mergedAt = null } = {}) {
   const commits = reader.get(`repos/${REPO}/pulls/${pr.number}/commits?per_page=100`);
   let known = Array.isArray(commits) && commits.length < 100;
   const stamps = carried ? [{ at: carried }] : [];
-  for (const c of known ? commits : []) {
-    // Every page of a commit's statuses: the first stamp can sit past the first hundred.
-    for (let page = 1; page <= 5; page++) {
-      const statuses = reader.get(`repos/${REPO}/commits/${c.sha}/statuses?per_page=100&page=${page}`);
-      if (!statuses) { known = false; break; }
-      for (const st of statuses) if (st.context === 'noacg/reviewed' && st.state === 'success') stamps.push({ at: st.created_at, head: c.sha });
-      if (statuses.length < 100) break;
-      if (page === 5) known = false;
-    }
-    if (!known) break;
+  const read = new Set();
+  const readAll = (shas) => shas.every((sha) => {
+    if (read.has(sha)) return true;
+    read.add(sha);
+    const got = reviewStamps(reader, sha);
+    stamps.push(...(got ?? []));
+    return got !== null;
+  });
+  known = known && readAll(commits.map((c) => c.sha));
+  if (known && forcePushed && !carried) {
+    const heads = earlierHeads(reader, pr);
+    known = heads !== null && readAll(heads) && stamps.length > 0;
   }
-  if (forcePushed && !carried) known = false;
   if (!known) return { complete: false, clock: { start: null, source: 'unknown', state: mergedAt ? 'finished' : 'unfinished', minutes: null } };
   return { complete: true, clock: prClock({ stamps, openedAt: pr.created_at, mergedAt, now: mergedAt ?? now }) };
 }
@@ -380,6 +424,8 @@ export function finishedPrs(reader, from, to, limit, carried = {}) {
   const unknown = [];
   for (const i of spread(merged.length, limit)) {
     const pr = merged[i];
+    // Merged in the hour GitHub's clock repeats: the time is off by an hour or not, so it is no sample.
+    if (inRepeatedHour(pr.merged_at)) { unknown.push(`#${pr.number}`); continue; }
     const category = categoryOf(pr.head?.ref);
     const events = reader.get(`repos/${REPO}/issues/${pr.number}/timeline?per_page=100`);
     const timelineRead = Array.isArray(events) && events.length < 100;
@@ -388,11 +434,11 @@ export function finishedPrs(reader, from, to, limit, carried = {}) {
     const ready = read.clock;
     // Never stamped is a measurement (unknown, reported); a failed or rewritten read is not complete.
     if (!read.complete) complete = false;
-    if (ready.source === 'unknown') unknown.push(`#${pr.number}`);
+    if (ready.source === 'unknown' || inRepeatedHour(ready.start)) unknown.push(`#${pr.number}`);
     else samples.push({ measure: 'prReady', id: `#${pr.number}`, category, value: ready.minutes, finishedAt: pr.merged_at, source: ready.source });
     if (!timelineRead) { complete = false; continue; }
     const queued = events.filter((e) => e.event === 'added_to_merge_queue').map((e) => e.created_at);
-    if (queued.length) samples.push({ measure: 'queue', id: `#${pr.number}`, category, value: queueClock({ queued, mergedAt: pr.merged_at, now: pr.merged_at }).minutes, finishedAt: pr.merged_at, source: 'timeline' });
+    if (queued.length && !inRepeatedHour([...queued].sort()[0])) samples.push({ measure: 'queue', id: `#${pr.number}`, category, value: queueClock({ queued, mergedAt: pr.merged_at, now: pr.merged_at }).minutes, finishedAt: pr.merged_at, source: 'timeline' });
   }
   return { samples, unknown, merged: merged.length, complete };
 }
@@ -461,6 +507,9 @@ export function sampleJobs(reader, runs, budget) {
   return { strata, keys };
 }
 
+/** The share of a collection's calls that only job reads may spend. */
+const JOB_CALL_SHARE = 0.4;
+
 export function collect({ days = 7, budget = 550, now = new Date().toISOString(), previous = null, clocksFile = null, ledgerFile = null, ceilings, attempt = 1, firstTryAt = null }) {
   const reader = makeReader(budget);
   const to = Date.parse(now) - 6 * 3_600_000;
@@ -469,15 +518,18 @@ export function collect({ days = 7, budget = 550, now = new Date().toISOString()
   // Runs still queued or running at collection stay in their stratum, unsampled: their cost is
   // unknown, so the tiers they touch are partial and cannot establish recovery.
   const runs = listed.runs;
+  // Jobs are the cost evidence every tier is judged on, so clocks never take the calls kept for them.
+  reader.reserved = Math.floor(budget * JOB_CALL_SHARE);
   const open = openItems(reader, now, previous?.openStarts ?? {});
   // About a third of the budget for finished PRs' clocks (about five reads each), the rest for jobs.
   const done = finishedPrs(reader, from, to, Math.max(5, Math.floor(budget / 15)), previous?.openStarts ?? {});
+  reader.reserved = 0;
   const { strata, keys } = sampleJobs(reader, runs, budget);
   const clocks = readClocks(clocksFile, now, ledgerFile);
   const table = JSON.parse(readFileSync(path.join(ROOT, 'scripts', 'e2e-durations.json'), 'utf8'));
   const unfinished = runs.filter((r) => r.status !== 'completed').length;
   const sampled = runs.filter((r) => r.jobs).length;
-  const collection = `${reader.calls} API call(s) of ${budget}, ${runs.length - unfinished} completed run(s) in ${keys.length} strata, ${sampled} sampled, ${unfinished} still running at the window end${reader.exhausted ? ', BUDGET EXHAUSTED' : ''}${listed.complete ? '' : ', RUN LIST INCOMPLETE'}${reader.failures ? `, ${reader.failures} failed read(s)` : ''}${reader.retries ? `, ${reader.retries} transient error(s) retried` : ''}`;
+  const collection = `${reader.calls} API call(s) of ${budget}, ${runs.length - unfinished} completed run(s) in ${keys.length} strata, ${sampled} sampled, ${unfinished} still running at the window end${reader.exhausted ? ', BUDGET EXHAUSTED' : ''}${reader.held ? `, ${reader.held} clock read(s) not made to keep calls for jobs` : ''}${listed.complete ? '' : ', RUN LIST INCOMPLETE'}${reader.failures ? `, ${reader.failures} failed read(s)` : ''}${reader.retries ? `, ${reader.retries} transient error(s) retried` : ''}`;
   // The quarantine's open incidents, counted in this report (ci07): a store it cannot read is 'unread'.
   let quarantine;
   try {
@@ -635,7 +687,7 @@ export function fetchLatest(out, gh = withRetries(ghRun), restart = null, before
 /** Whether a report's every tier is completely measured (age aside). Pure. */
 export function reportComplete(report) {
   const tiers = report?.measurement?.tiers;
-  return Boolean(tiers) && TIERS.every((t) => tiers[t]?.evidence === 'complete' && Number.isFinite(tiers[t]?.perLanding));
+  return Boolean(tiers) && TIERS.every((t) => tiers[t]?.evidence === 'complete' && Number.isFinite(tiers[t]?.perLanding) && Number.isFinite(tiers[t]?.perDay));
 }
 
 /** A report's state and why, from what it records. Pure. */
