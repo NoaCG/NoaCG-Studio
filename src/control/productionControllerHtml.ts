@@ -1699,9 +1699,9 @@ function recoverAir() {
 // it, so this page's next Take or ✎ Update sends that and never an older copy. A field typed here
 // and not sent yet stays as typed. What this page has sent for the cue counts before the log shows it
 // back (rule.base); what it sent for another cue there never does, and neither does its own older
-// press that reached the log after its newer send of the field (rule.overtaken). An imported clock's field is the time the cue
-// last sent: the wire holds the rest (withClocks). A cue off air keeps the values it has: the
-// prepared ones on a page just opened, as the log also holds earlier shows.
+// press that reached the log after its newer send of the field (rule.overtaken). An imported clock's
+// field is the time the cue last sent: the wire holds the rest (withClocks). A cue off air keeps the
+// values it has: the prepared ones on a page just opened, as the log also holds earlier shows.
 var airMoved = false;   // a row was heard or a send answered since the cues last followed
 function followEvery() {
   if (bootLog) return;

@@ -308,7 +308,8 @@ Deleting it is one action (`deleteShowProfile`) and restores the generated panel
   (`followAir`, #4169): what another window sends is in it by the next poll, except a field typed
   here and not sent yet, so its next Take or ✎ Update sends the newer figure. The whole value set a
   page sends names its cue (`msg.cue`), so a Take read halfway is not taken for the cue it replaces.
-  Two limits: a press made before the next poll has not read the other window's yet, and a window
+  Two limits: a press made before the next poll has not read the other window's yet (a ± then lands
+  on the cue the other window just took, and that cue keeps the figure, as air does), and a window
   left open from a package exported before this does not name its cue. Pinned by local-relay.spec.ts.
 - **What is pinned offline, and what is not.** The receiver blocks are generated JS talking to
   two addresses, so both halves' boot discipline is driven in-spec: `local-relay.spec.ts` (the
