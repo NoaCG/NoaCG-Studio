@@ -2,7 +2,7 @@
 // covers: supabase/migrations/0141_usernames.sql, src/backend/username.ts, src/backend/usernameRules.ts, src/components/auth/UsernameItem.tsx
 // covers: supabase/migrations/0157_improvement_consent.sql, src/backend/improvementConsent.ts
 // covers: supabase/migrations/0175_agent_review_outcomes.sql
-// covers: supabase/migrations/0176_agent_review_feedback.sql
+// covers: supabase/migrations/0176_agent_review_feedback.sql, supabase/migrations/0177_agent_review_sample.sql
 // covers: supabase/migrations/0155_profile_kind.sql, src/model/accountProfile.ts, src/components/profile/{ProfileSettings,useAccountProfile}.{ts,tsx}, src/components/home/GraphicRow.tsx
 
 import { test, expect, type Page } from '@playwright/test';
@@ -373,6 +373,31 @@ test.describe('improve-NoaCG setting', () => {
       expect(must(await admin.from('documents').select('id').eq('id', graphic))).toHaveLength(1);
     } finally {
       await admin.from('admin_users').delete().eq('user_id', ids.a);
+    }
+  });
+
+  // AC-7: up to 20 items of the month before, with the graphic types taking turns, drawn once. The rows
+  // sit in March 2001, where no real item can be.
+  test('the monthly sample takes 20 items spread across the graphic types', async () => {
+    const types = [...Array.from({ length: 60 }, () => 'lower-third'), 'ticker', 'bug', 'scoreboard', 'clock'];
+    const graphics = types.map((type) => ({ id: crypto.randomUUID(), type }));
+    expect((await admin.from('improvement_consent').insert({ user_id: ids.b, allowed: true })).error).toBeNull();
+    expect((await admin.from('documents').insert(graphics.map(({ id, type }) => ({ id, user_id: ids.b, kind: 'graphic', name: type, body: { id, name: type, type } })))).error).toBeNull();
+    expect((await admin.from('agent_review_items').insert(graphics.map(({ id }) => ({ user_id: ids.b, operation_id: crypto.randomUUID(), document_ids: [id], brief: 'a graphic', created_at: '2001-03-10T00:00:00Z' })))).error).toBeNull();
+    const draw = async () => (await admin.rpc('agent_review_sample', { p_now: '2001-04-01T04:20:00Z' })).data;
+    expect(await draw()).toBe(20);
+    expect(await draw(), 'a month is drawn once').toBe(0);
+
+    await admin.from('admin_users').insert({ user_id: ids.a, role: 'support' });
+    try {
+      const { data, error } = await admin.rpc('agent_review_sampled', { p_reviewer: ids.a });
+      expect(error).toBeNull();
+      const drawn = (data as Array<{ createdAt: string; types: string[] }>).filter((row) => row.createdAt.startsWith('2001-03'));
+      expect(drawn).toHaveLength(20);
+      expect(drawn.map((row) => row.types[0]).filter((type) => type !== 'lower-third').sort()).toEqual(['bug', 'clock', 'scoreboard', 'ticker']);
+    } finally {
+      await admin.from('admin_users').delete().eq('user_id', ids.a);
+      await admin.from('improvement_consent').insert({ user_id: ids.b, allowed: false });
     }
   });
 
