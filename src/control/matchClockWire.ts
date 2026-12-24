@@ -102,10 +102,11 @@ export function clockSpecFromHtml(html: string, js = ''): ClockSpec | null {
   } catch {
     return null;
   }
-  const el = [...doc.body.querySelectorAll<HTMLElement>('[class]')].find((node) =>
-    [...node.classList].some((c) => c.endsWith('-clock')),
+  // One with no field id is not on the wire: a readout, or the box a clock sits in (#4115).
+  const el = [...doc.body.querySelectorAll<HTMLElement>('[class][id]')].find((node) =>
+    node.id !== '' && [...node.classList].some((c) => c.endsWith('-clock')),
   );
-  if (!el || !el.id) return null;                  // a readout with no field id is not on the wire
+  if (!el) return null;
   const dataStart = el.getAttribute('data-start');
   const countsDown = el.getAttribute('data-count') === 'down';
   const spec: ClockSpec = {

@@ -297,6 +297,8 @@ that property, and pins that every script named by the `build:vercel` line is on
 list - add a check there without naming it here and changing that check stops triggering the
 build that runs it. `docs/` is denied with named exceptions (`DEPLOYED_DOCS`): the Template Library's folder,
 which the build turns into the SVG downloads and zips, and the coverage matrix its page reads.
+A dated What's new note builds too, so it is live once its own landing is green, and so does
+`ROADMAP.md`, which changes exactly when the public roadmap does (`npm run check:roadmap`).
 
 **The drift alarm reads the same list.** `deploy-verify.yml`'s drift check asks
 `--last-affecting` for the newest deploy-affecting commit at or before matured `main`, and
