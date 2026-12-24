@@ -6,7 +6,7 @@ const bundle = await rolldown({ input: new URL('../src/export/fieldReference.ts'
 const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
 await bundle.close();
 const { fieldReferenceMd, fieldTableMd, showFieldReferenceMd } = await import(`data:text/javascript;base64,${Buffer.from(output[0].code).toString('base64')}`);
-const template = { name: 'Authored receiving graphic', fields: [
+const template = { name: 'Authored receiving graphic', html: '', fields: [
   { field: 'f0', title: 'Heading', ftype: 'textfield', value: 'Harbour' },
   { field: 'f5', title: 'Logo', ftype: 'filelist', value: 'images/harbour.svg' },
 ], settings: { steps: '2' } };
@@ -87,4 +87,11 @@ test('the examples sit in code blocks while the table keeps its cell escaping', 
   assert.match(md, /\| `f2` \| Footer \| text \| _\(empty\)_ \|/);
   assert.match(md, /\n {4}\{"f0": /);
   assert.match(md, /\n {4}<templateData>\n {6}<componentData id="f0">/);
+});
+
+test('a field that follows a CSV file says so, except where nothing reads the file (#4324)', () => {
+  const follows = { ...template, html: '<meta name="noacg-data-file" content="results.csv" data-rows="f1">' };
+  assert.match(fieldTableMd(follows), /`f1` follows the file `results\.csv`/);
+  assert.doesNotMatch(fieldTableMd(follows, { noDataFile: true }), /results\.csv/);
+  assert.doesNotMatch(fieldTableMd(template), /follows the file/);
 });
