@@ -118,6 +118,17 @@ test('two stages in one run directory: each tallies alone, over the whole set, a
   assert.equal(ranIn(runDir, 'short-quick-poll.baseline'), false);
 });
 
+test('the intensity set is three short prompts, each plain, turned down and turned up', () => {
+  const ids = setBriefs('intensity').map((b) => b.id);
+  assert.equal(ids.length, 9);
+  for (const id of ids.filter((i) => i.endsWith('-plain'))) {
+    const stem = id.slice(0, -'plain'.length);
+    assert.ok(ids.includes(`${stem}subtle`) && ids.includes(`${stem}impressive`), `${id} has no quieter or stronger pair`);
+  }
+  const short = setBriefs('short').map((b) => b.prompt);
+  for (const b of setBriefs('intensity').filter((x) => x.id.endsWith('-plain'))) assert.ok(short.includes(b.prompt), `${b.id} is not the short set's prompt`);
+});
+
 test('the tuning set is the harness\'s 15 long library briefs, and a stage resumes only as it started', () => {
   const tuning = setBriefs('tuning');
   assert.equal(tuning.length, 15, 'the OGraf brief stays out, as in the harness');

@@ -12,7 +12,8 @@ import type { SpxTemplate } from '../model/types';
 import type { ValidationIssue } from './validateTemplate';
 import { composeDocument } from '../preview/composeDocument';
 import { benchValues } from './stressValues';
-import { clipBoxFor, clipReaches, collectLeaves, dynamicsRoots, ellipsized, isExempt, isVisible, labelFor, numericLike, paintedAncestor } from './runtimeBench';
+import { clipBoxFor } from './clipBox';
+import { clipReaches, collectLeaves, dynamicsRoots, ellipsized, isExempt, isVisible, labelFor, numericLike, paintedAncestor } from './runtimeBench';
 
 type Limit = 'cut' | 'shortened' | 'off screen' | 'past its panel' | 'too small' | 'on other text' | 'gone' | 'over its limit';
 

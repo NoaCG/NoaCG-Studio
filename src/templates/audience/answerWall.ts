@@ -6,6 +6,7 @@
 // (audienceRuntime.ts `audienceWallPaint`), at most twelve, the grid and the type size following
 // how many there are; empty Answer cards draws no wall.
 
+import { CLAMP_TRIM_CSS, ONE_LINE_TRIM_CSS } from '../shared/revealMask';
 import { paletteById, type ResolvedOptions, type TemplateVariant } from '../../model/wizard';
 import { kickerCss, labelFace, panelCss } from './familyCss';
 import { defineAudienceVariant, formLines, WALL_FORM } from './shared';
@@ -66,7 +67,7 @@ const WALL_CSS = `/* The question is a heading over the wall; the wall is a fixe
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;
   line-clamp: 5;
-  overflow: hidden;
+${CLAMP_TRIM_CSS}
   font-size: calc(30px * var(--scale) * var(--type-scale));
   line-height: 1.25;
   color: var(--text-color);
@@ -79,7 +80,7 @@ const WALL_CSS = `/* The question is a heading over the wall; the wall is a fixe
 .audience-card-name {
   -webkit-line-clamp: 1;
   line-clamp: 1;
-  overflow: hidden;
+${ONE_LINE_TRIM_CSS}
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: calc(22px * var(--scale) * var(--type-scale));

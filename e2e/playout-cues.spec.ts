@@ -1027,6 +1027,9 @@ test('Normalize all sets every clip to the production target in one undo step, a
   expect(await storedLevels(page)).toEqual([null, -6]);
 
   await page.getByTestId('production-setup').click();
+  // No agent without an account to allow it (docs/work-specs/agent-operation, AC-7).
+  await expect(page.getByTestId('setup-agents')).toHaveCount(0);
+  await expect(page.getByTestId('agent-bar')).toHaveCount(0);
   await page.getByTestId('setup-normalize').click();
   const dialog = page.getByTestId('normalize-all');
   await expect(dialog).toContainText('2 clip and audio cues. Not yet checked on a real server.');
