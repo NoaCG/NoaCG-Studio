@@ -8,6 +8,8 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { quietRpcBody } from './_quietLog';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { installDoor } from './_door';
@@ -712,4 +714,81 @@ test('a countdown on air goes on through a reload of the output, and a held one 
   await expect.poll(left, { timeout: 30_000 }).toBe(held);
   await page.waitForTimeout(1_200);
   expect(await left(), 'still held').toBe(held);
+});
+
+// THE OPERATOR'S OWN PAGE rebuilds PROGRAM from the outputs' report when it reloads, on a road of its
+// own (control/airState.ts `restoreItems`): PROGRAM must read what the outputs show.
+test('a reloaded operator page shows a countdown in PROGRAM as the outputs report it: running, held and run out', async ({ page }) => {
+  let row: Record<string, unknown> = {};
+  await page.route('**/src/backend/config.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONFIG_MODULE }));
+  await page.route(`${BACKEND}/**`, (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    const path = new URL(route.request().url()).pathname;
+    const body = path.endsWith('/rpc/control_show_resolve') ? JSON.stringify(row)
+      : path.endsWith('/rpc/control_send_seq') ? JSON.stringify({ ok: true, epoch: null, head: { graphics: {} }, skipped: [] })
+      : quietRpcBody(path);
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body });
+  });
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
+  await awaitDurableReady(page);
+  const show = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { createShowNamed, addGraphicToShow, setShowHostedSlug, setShowOutputSlug, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { buildOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
+    const { stampPayload } = await __noacgImport('/src/control/payloadVersion.ts');
+    const { doc } = createGraphic(variantById('gt01')!.create({}), { name: 'Kick-off' });
+    const { id } = createShowNamed('Match Night');
+    addGraphicToShow(id, doc!.template, { graphicId: doc!.id });
+    setShowHostedSlug(id, 'count-slug');
+    setShowOutputSlug(id, 'count-output');
+    const current = loadShows().find((s) => s.id === id)!;
+    const output = await buildOutputPayload(current);
+    output.ver = await stampPayload(output, null);
+    return { id, title: current.name, output, cue: current.cues[0].id, key: output.graphics[0].key, data: current.cues[0].values as Record<string, string> };
+  });
+  await settleDurableWrites(page);
+  row = { id: show.id, title: show.title, output: show.output, live: {}, staged: {}, last_event_id: 0 };
+
+  await page.goto(`/app#/production/${show.id}`);
+  const program = page.frameLocator('[data-testid="program-stage"] iframe');
+  const digits = program.locator('.game-timer-clock');
+  const left = async () => {
+    const [m, s] = ((await digits.textContent({ timeout: 1_000 }).catch(() => '')) ?? '').trim().split(':').map(Number);
+    return m * 60 + s;
+  };
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(left, { timeout: 20_000 }).toBeGreaterThan(60);
+  const full = await left();
+  const groups = await digits.evaluate(() => (window as unknown as { noacgMachineState: () => { groups: Record<string, string> } }).noacgMachineState().groups);
+
+  /** The page opened again, with `count` as the outputs last reported it. */
+  const reopened = async (count: Record<string, unknown> | null) => {
+    row = { ...row, live: { [show.key]: { data: show.data, state: { groups, ...(count ? { count } : {}) }, event: 0 } }, live_cue: { v: 2, layers: { [show.key]: { cue: show.cue } } } };
+    await page.reload();
+    await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+    await expect(digits).toBeVisible({ timeout: 20_000 });
+  };
+  const count = { d: 0, l: 0, a: 0, h: false, f: null };
+
+  await reopened({ ...count, s: 'run', d: Date.now() + 100_000 });
+  await expect.poll(left, { timeout: 20_000 }).toBeLessThanOrEqual(100);
+  const seen = await left();
+  expect(seen, 'and it lost only the time that passed').toBeGreaterThan(40);
+  await expect.poll(left, { timeout: 5_000, message: 'it runs on' }).toBeLessThan(seen);
+
+  await reopened({ ...count, s: 'held', l: 77 });
+  await expect.poll(left, { timeout: 20_000 }).toBe(77);
+  await page.waitForTimeout(1_200);
+  expect(await left(), 'still held').toBe(77);
+
+  await reopened({ ...count, s: 'out' });
+  await expect.poll(left, { timeout: 20_000 }).toBe(0);
+  await page.waitForTimeout(1_200);
+  expect(await left(), 'a count that ran out does not start again').toBe(0);
+
+  await reopened(null);
+  await expect.poll(left, { timeout: 20_000 }).toBeGreaterThan(full - 60);
 });
