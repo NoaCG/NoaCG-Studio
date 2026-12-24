@@ -288,6 +288,13 @@ Deleting it is one action (`deleteShowProfile`) and restores the generated panel
   was reset), is ignored and the old full walk runs. It is a CACHE of the log and never a
   substitute: every row after the bound is still read and replayed, so a stale baseline costs
   nothing.
+- **The exported controller recovers from the same log** (`productionControllerHtml.ts` `readBoot`,
+  #4153). It reads the whole log once when it opens, so a reload or a second window stands where a
+  window open all along would: the cue on each layer, and for a cue on air the values air was last
+  sent, which its next Take sends again. It says nothing about air until that read is whole, and a
+  failed or silent read goes on from where it stopped. A cue off air starts from its prepared
+  values, because the log also holds earlier shows; one left on air keeps what aired, even when a
+  corrected package was unpacked over the old one. Pinned by local-relay.spec.ts.
 - **What is pinned offline, and what is not.** The receiver blocks are generated JS talking to
   two addresses, so both halves' boot discipline is driven in-spec: `local-relay.spec.ts` (the
   local half, one request of each kind dropped on purpose, and the bound), `hosted-control.spec.ts`

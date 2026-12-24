@@ -19,6 +19,13 @@ internal names.
 - A frame of a +1 or -1 button's press counts a half point: 2.5 becomes 3.5, as in NoaCG Studio.
   Before, it showed 3.
 
+- `noacg coverage` is about twice as fast on a graphic with many buttons, with the same pictures and
+  findings: a basketball scoreboard with 14 buttons takes 50 seconds instead of 114.
+
+- The graphic contract explains how to build a clock that counts up and keeps counting off air, with
+  an example. It also says that a press writes its values into the fields without calling `update()`,
+  and what a button's `add` and `remove` do to a list.
+
 - `noacg coverage` lists a picture once when several states look exactly the same, and names every
   state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
   many buttons had the same picture to open again and again, and `noacg record --review` asked for a
@@ -64,6 +71,25 @@ internal names.
   them on one page, side by side or on top of each other in the order you name them, back to front,
   so you see what goes together and what covers what. Each keeps its own controls and sliders, and an
   edit to one reloads only that one. One folder works as before.
+
+- You can see what a save would do before it does it. `noacg save ./strap --production "Evening news"
+  --plan` names the production, the layer each graphic gets, where the new cues go and how much of
+  your account's storage is used, and saves nothing.
+
+- Saving a graphic into a production that already has it no longer adds a second copy without a
+  word. The save stops and asks: `--update` gives the one that is there this version and keeps its
+  cues, `--again` adds it as a new graphic. A graphic that someone changed by hand in the studio is
+  not replaced, and a new version that reaches your other productions names them. If a script of yours relied on saving the same graphic twice, add `--again`.
+
+- A save can carry large pictures and video. What does not fit one delivery goes to your account's
+  storage first, in parts, and an upload that was interrupted goes on where it stopped. One graphic
+  still holds about 9 MB of pictures and video, and your account's storage limit still counts.
+
+- A rundown file can bring shared data along: values several graphics show, such as a score, and the
+  fields that follow them. `noacg docs skill` shows the format. It comes with a new production.
+
+- `noacg validate ./graphic --zip graphic.zip` writes the checked graphic as one file that any OGraf
+  renderer and NoaCG Studio both open.
 
 - The skill has two new recipes, in `noacg docs self-check`. One has your agent list what you asked
   for, test each part and repair it in at most two rounds, and say what is still wrong or not

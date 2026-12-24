@@ -501,7 +501,8 @@ var W = ${payload.width}, H = ${payload.height};
 var relayOk = false;
 var cursor = 0;
 // A PRESS DURING THE BOOT READ WAITS FOR IT (#2074). Booted at the log's head, the page reads the
-// whole log to learn where each imported clock stands (followClock). A press made before that read
+// whole log to learn what is on air, with which values, and where each imported clock stands
+// (readBoot). A press made before that read
 // is done would work from the design's starting clock, so it is held, in order, with its own
 // instant, and sent as soon as the read is done, or after 5 s if a read hangs. A live press is held
 // whole (pressGate) and works out its figures at its turn, so each counts from the one before it.
@@ -880,6 +881,31 @@ function feed(text) {
 ${LIVE_PRESS_PAGE_JS}
 ${ACTION_BUTTONS_PAGE_JS}
 var airedVals = {};  // graphic -> field -> value, from the program rows of the log
+// What the log says of the streams, as one record: the two tallies and air's values.
+var air = { pgm: pgmLive, pvw: pvwLive, aired: airedVals };
+// One log row into such a record: the live one, or the one the boot read builds (readBoot).
+function foldAir(into, row) {
+  var m = row.msg || {};
+  var preview = row.stream === 'preview';
+  if (m.t === 'cue') {
+    var map = preview ? into.pvw : into.pgm;
+    if (m.cue) map[row.graphic] = m.cue;
+    else delete map[row.graphic];
+  }
+  // The per-graphic panel plays and stops with no cue row. For the record a boot read builds, a
+  // graphic stopped and not played since is off air, whatever cue it last had.
+  if (into.stopped) {
+    var key = (preview ? 'pvw|' : 'pgm|') + row.graphic;
+    if (m.t === 'stop') into.stopped[key] = true;
+    else if (m.t === 'play' || m.t === 'cue') delete into.stopped[key];
+  }
+  if (preview) return;
+  if (m.t === 'stop') into.aired[row.graphic] = {};
+  var data = programData(m);
+  if (!data) return;
+  var aired = into.aired[row.graphic] || (into.aired[row.graphic] = {});
+  for (var k in data) aired[k] = String(data[k]);
+}
 var SENT_HOLD_MS = 7000; // a send's whole window and an attempt's time, as graphicVerbs.ts waits
 // The cue the layer holds, or will once this page's own Take or Out there is back; null for none.
 function layerCue(g) {
@@ -930,18 +956,11 @@ function settleSent(noted, cues, ok) {
   if (ok) noted.stops.forEach(function (g) { rule.stopped(g, noted.stamp); });
   cues.forEach(function (drop) { if (ok) setTimeout(drop, SENT_HOLD_MS); else drop(); });
 }
-// A program row from the log: what it takes past is the rule's, then air's record moves.
-function noteAired(row) {
-  var m = row.msg;
-  if (row.stream === 'preview' || !m) return;
-  var commit = rule.hear([{ graphic: row.graphic, msg: m }]);
-  var data = programData(m);
-  if (m.t === 'stop') airedVals[row.graphic] = {};
-  if (data) {
-    var aired = airedVals[row.graphic] || (airedVals[row.graphic] = {});
-    for (var k in data) aired[k] = String(data[k]);
-  }
-  commit();
+// A row from the log: what a program row takes past is the rule's, then the record moves.
+function noteRow(row) {
+  var commit = row.stream !== 'preview' && row.msg ? rule.hear([{ graphic: row.graphic, msg: row.msg }]) : null;
+  foldAir(air, row);
+  if (commit) commit();
 }
 // A program cue row from the log: this page's own Take or Out there, and every older one, is back.
 function noteCue(row) {
@@ -1000,6 +1019,8 @@ function pressLive(g, cue, build, offAir) {
   var due = rule.cueDue(g.name);
   var taking = due === cue.id;
   var live = pgmLive[g.name] === cue.id || taking;
+  // Pressed before the boot read said what is on air: asked again at its turn.
+  var early = !bootRead;
   if (!live && !(offAir && !pgmLive[g.name] && due === undefined)) { feed('Nothing sent: ' + cue.label + ' is not on air.'); return; }
   if (!relayOk) return;
   var wholeAtPress = wholeSeq;
@@ -1010,6 +1031,7 @@ function pressLive(g, cue, build, offAir) {
   // the Out before a Take clears what a figure counts from.
   var unsettled = function () { return live && (taking || holding(g.name) === false); };
   inTurn(g.name, unsettled, function () {
+    if (early && pgmLive[g.name] === cue.id) live = true;
     // This page's Take or ✎ Update of the cue sent since the press, if any.
     var since = wholeSince(cue, wholeAtPress);
     if (!still() || (live ? holding(g.name) !== cue.id : !!pgmLive[g.name] || since)) { feedChanged(g.name); return Promise.resolve(); }
@@ -1346,7 +1368,7 @@ function paintStack() {
   stackBlocks.forEach(function (b) {
     var cue = cueById(pgmLive[b.g.name]);
     b.el.className = 'live-block' + (sel && sel.graphic === b.g.name ? ' selected' : '');
-    b.cueEl.textContent = cue ? cue.label : 'not on air';
+    b.cueEl.textContent = cue ? cue.label : bootLog ? '' : 'not on air';
     var steps = b.el.querySelectorAll('button.step');
     for (var i = 0; i < steps.length; i++) steps[i].disabled = !cue;
   });
@@ -1403,7 +1425,7 @@ function paintPins() {
     p.el.className = 'pin-chip' + (live ? ' live' : '');
     if (live) p.el.setAttribute('data-live', 'true');
     else p.el.removeAttribute('data-live');
-    p.dot.setAttribute('aria-label', live ? 'On air' : 'Off air');
+    p.dot.setAttribute('aria-label', live ? 'On air' : bootLog ? '' : 'Off air');
     p.out.disabled = !live;
   });
 }
@@ -1450,9 +1472,11 @@ function nextLive() {
   // In its turn, as a live press goes. A Take or an Out here while it waits, or another cue there
   // from another page, ends it: it was a step of the showing before.
   var still = rule.claim(cue.graphic, false);
+  // Pressed before the boot read said what is on air, it knows no other cue to compare with.
+  var early = !bootRead;
   var acts = layerCue(cue.graphic);
   inTurn(cue.graphic, function () { return false; }, function () {
-    if (!still() || layerCue(cue.graphic) !== acts) { feedChanged(cue.graphic); return Promise.resolve(); }
+    if (!still() || (!early && layerCue(cue.graphic) !== acts)) { feedChanged(cue.graphic); return Promise.resolve(); }
     feed('» Next: ' + cue.graphic);
     return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }], undefined, {});
   });
@@ -1554,20 +1578,77 @@ document.addEventListener('keydown', function (e) {
 });
 
 // ── The log follow: the tally comes from the LOG (never assumed locally), so a second
-// controller window agrees with this one. Boot at the head — recovery is a re-take. ──
+// controller window agrees with this one. ──
 function applyRow(row) {
   var m = row.msg || {};
-  noteAired(row);
+  if (bootLog) bootLog.live.push(row);
+  noteRow(row);
   followClock(row);
   if (m.t !== 'cue') {
     if (m.t === 'update' || m.t === 'event') paintStack();
     return;
   }
-  var map = row.stream === 'preview' ? pvwLive : pgmLive;
-  if (m.cue) map[row.graphic] = m.cue;
-  else delete map[row.graphic];
-  if (map === pgmLive) noteCue(row);
+  if (row.stream !== 'preview') noteCue(row);
   paint();
+}
+
+// ── WHAT IS ON AIR WHEN THIS PAGE OPENS. A reload, or a second window, in the middle of a show
+// finds the graphics on air: the outputs follow the log, not this page. So the page reads the whole
+// log once and stands where one open all along would: the cue on each layer, the values air was last
+// sent, and each imported clock. The poll follows from the head meanwhile, so a slow read holds no
+// live row back; the rows it brought are folded in after the ones read here. A read that failed is
+// not a short log: it goes on from where it stopped until it has reached the head. ──
+var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, stopped: {} }, live: [] };
+function readBoot(after, head) {
+  relayLogWalk(after, function (row) {
+    followClock(row);
+    bootLog.at = row.id;
+    foldAir(bootLog.air, row);
+  }, function (at) {
+    if (at < head) { setTimeout(function () { readBoot(at, head); }, 1000); return; }
+    recoverAir();
+    finishBootRead();
+  });
+}
+function recoverAir() {
+  var boot = bootLog;
+  bootLog = null;
+  boot.live.forEach(function (row) { if (row.id > boot.at) foldAir(boot.air, row); });
+  rule.own(PAYLOAD.graphics.map(function (g) { return g.name; }), function () {
+    for (var part in air) {
+      for (var old in air[part]) delete air[part][old];
+      // The log outlives an export: a graphic this package no longer has is on no output of it.
+      for (var name in boot.air[part]) {
+        if (graphicByName(name) && !has(boot.air.stopped, part + '|' + name)) air[part][name] = boot.air[part][name];
+      }
+    }
+  });
+  for (var g in pgmLive) keepAired(cueById(pgmLive[g]));
+  paint();
+}
+// The values air holds into the cue on air there, as the presses that sent them left them, so its
+// next Take or ✎ Update sends them and never the prepared ones. A field typed here since stays as
+// typed. An imported clock's field is the time the cue last sent: the wire holds the rest (withClocks).
+// A cue off air starts from its prepared values: the log also holds earlier shows.
+function keepAired(cue) {
+  if (!cue) return;
+  var clock = (graphicByName(cue.graphic) || {}).clock;
+  var aired = airedVals[cue.graphic] || {};
+  var draft = drafts[cue.id] || (drafts[cue.id] = {});
+  var wrote = pressWrote[cue.id] || (pressWrote[cue.id] = {});
+  var values = cueValues(cue);
+  var kept = {};
+  for (var k in aired) {
+    var value = aired[k];
+    if (clock && clock.events && k === clock.field) {
+      if (clock.fixedInstant) continue;
+      var slots = clockSlots(value);
+      value = slots ? slots.sent : clockPlain(value);
+    }
+    if (has(draft, k) || value === values[k]) continue;
+    kept[k] = draft[k] = wrote[k] = value;
+  }
+  if (editorCueId === cue.id) repaintFields(cue, kept);
 }
 // One read at a time: a slow answer beside a second read would apply the same rows twice. A read
 // with no answer after 5 s is given up, and an answer that still comes is not used.
@@ -1639,11 +1720,12 @@ function paint() {
   document.getElementById('pvw-label').textContent = pvwNames.length
     ? pvwNames.join(' · ')
     : (spaceMode === 'preview-then-take' ? ${jsonForScript(PREVIEW_EMPTY_LABEL)} : (sel ? sel.label : ''));
-  document.getElementById('pgm-label').textContent = pgmNames.length ? pgmNames.join(' · ') : 'nothing on air';
+  // Nothing is claimed about air until the log has been read.
+  document.getElementById('pgm-label').textContent = pgmNames.length ? pgmNames.join(' · ') : bootLog ? '' : 'nothing on air';
   document.getElementById('pgm-layer').textContent = pgmLayer === null ? '' : 'L' + pgmLayer;
   document.getElementById('live-line').innerHTML = pgmNames.length
     ? 'on air: <b>● ' + esc(pgmNames.join(' · ')) + '</b>'
-    : '○ nothing on air';
+    : bootLog ? '' : '○ nothing on air';
   document.getElementById('v-allout').disabled = pgmNames.length === 0;
   // The toggle's faces, painted from the same decision the key runs.
   var selLive = !!(sel && pgmLive[sel.graphic] === sel.id);
@@ -1952,9 +2034,7 @@ fetch('/relay/ping')
     if (!d || !d.ok) throw new Error('no relay');
     relayOk = true;
     cursor = d.head || 0;
-    // Booted at the head, the page still learns where each imported clock stands (followClock),
-    // from the whole log.
-    relayLogWalk(0, followClock, finishBootRead);
+    readBoot(0, cursor);
     setTimeout(finishBootRead, 5000);
     var mode = document.getElementById('mode');
     mode.textContent = '● SHOW';
