@@ -20,9 +20,10 @@ const pageOf = (project) => (/^https?:\/\//.test(project?.page) ? project.page :
 export function studioActions({ bench, scratch, onChange, open, where, studio = new Studio({ scratch }), command = noacg }) {
   /** Whether the installed `noacg` can say what a save would do. Without that the button is not there. */
   let able = false;
+  void studio.clear?.();
   void command(['--help']).then(({ output }) => { able = output.includes('--plan'); if (able) onChange(); });
-  /** The last plan the person saw. What it left out, the add leaves out too. */
-  let seen = null;
+  /** The project that the last plan was made for. */
+  let planned = null;
   let page = null;
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => bench.graphic(String(name)).folder;
@@ -33,10 +34,11 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
     production: String(production).trim(),
     ...(repeat === 'update' || repeat === 'add' ? { repeat } : {}),
   });
-  const write = async (name, args) => {
+  const write = async (name, graphics, args) => {
     const file = await where(name);
     if (!file) return false;
-    const { ok, output } = await command(args(file));
+    // On a copy: the command also renews files of a package, and that would be a change without an undo.
+    const { ok, output } = await studio.onCopy(bench.project.folder, graphics, (folders) => command(args(file, folders)));
     if (!ok) throw new Error(`It could not be written. ${output.split('\n')[0]}`);
     return path.basename(file);
   };
@@ -58,20 +60,16 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
       }),
       /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add' }} asked */
       plan: async (asked) => {
-        const one = what(asked);
-        const { id } = bench.project;
-        seen = null;
-        const plan = await studio.plan(one);
-        seen = { one, id, leftOut: plan.leftOut };
-        return plan;
+        planned = bench.project.id;
+        return studio.plan(what(asked));
       },
-      /** What was planned, and only that: anything else has to be planned first. */
-      addtostudio: async () => {
-        if (!seen || seen.id !== bench.project?.id) throw new Error('Look at what will be added first.');
-        const { one, id, leftOut } = seen;
-        const result = await studio.add({ ...one, leftOut });
+      /** What was planned, and only that: anything else has to be planned first.
+       *  @param {string} plan the id of the plan that the person sees */
+      addtostudio: async (plan) => {
+        const id = planned;
+        if (!id || id !== bench.project?.id) throw new Error('Look at what will be added first.');
+        const result = await studio.add(String(plan));
         if (result.ok) {
-          seen = null;
           const went = { production: result.production, page: result.url };
           // It takes a while, and another project can be open by now.
           await (bench.project?.id === id ? bench.remember(went) : bench.projects.update(id, went));
@@ -82,9 +80,9 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
       /** The production where the graphics of this project went last. */
       openstudio: () => (pageOf(bench.project) ? open(pageOf(bench.project)) : undefined),
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
-      ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, (file) => ['validate', folderOf(graphic), '--zip', file]),
+      ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
       /** All the graphics in one file for NoaCG Studio. */
-      pack: () => write(`${bench.project.name}.json`, (file) => ['pack', ...bench.graphics.map(({ name }) => bench.graphic(name).folder), '--name', bench.project.name, '--out', file]),
+      pack: () => write(`${bench.project.name}.json`, bench.graphics.map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
     },
   };
 }

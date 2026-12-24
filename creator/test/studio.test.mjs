@@ -4,72 +4,210 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { ADDED, moved, readRundown, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
+import { ADDED, CHANGED, moved, readRundown, RUNDOWN, Studio, writeRundown } from '../src/studio.mjs';
 
-let root; let asked; let answers;
-beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-studio-')); asked = []; answers = []; });
+let root; let project; let asked; let answers;
+const page = (...fields) => `<script>window.SPXGCTemplateDefinition = ${JSON.stringify({ description: 'x', DataFields: fields.map((field) => ({ field, ftype: 'textfield', title: field })) })};</script>`;
+const put = (name, text) => { fs.mkdirSync(path.dirname(path.join(project, name)), { recursive: true }); fs.writeFileSync(path.join(project, name), text); };
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'creator-studio-')); asked = []; answers = [];
+  project = path.join(root, 'Evening');
+  for (const name of ['strap', 'clock']) { put(`${name}/index.html`, page('f0')); put(`${name}/.git/x`, 'not a part of it'); }
+});
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const studio = () => new Studio({
+/** What `noacg` is asked, with the places in the copy named as in the project, and what it finds there. */
+const studio = (say = () => answers.shift()) => new Studio({
   scratch: path.join(root, 'scratch'),
   answer: async (args) => {
     const at = args.indexOf('--rundown');
-    asked.push({ args: at < 0 ? args : args.toSpliced(at, 2), rundown: at < 0 ? null : JSON.parse(fs.readFileSync(args[at + 1], 'utf8')) });
-    return answers.shift();
+    const folders = args.filter((one) => one.startsWith(root) && one !== args[at + 1]);
+    const one = {
+      args: (at < 0 ? args : args.toSpliced(at, 2)).map((arg) => (folders.includes(arg) ? path.basename(arg) : arg)),
+      rundown: at < 0 ? null : JSON.parse(fs.readFileSync(args[at + 1], 'utf8')),
+      pages: folders.map((folder) => fs.readFileSync(path.join(folder, 'index.html'), 'utf8')),
+      hidden: folders.flatMap((folder) => fs.readdirSync(folder)).filter((name) => name.startsWith('.')),
+      folders,
+    };
+    asked.push(one);
+    return say(one, asked.length);
   },
 });
-const what = { graphics: ['strap', 'clock'], production: 'News' };
+const left = () => fs.readdirSync(path.join(root, 'scratch'));
+const what = () => ({ project, graphics: ['strap', 'clock'], production: 'News' });
 const RUN = { cues: [{ graphic: 'Strap', label: 'Anna' }, { graphic: 'Clock', label: 'Clock' }], folders: [{ name: 'Guests', cues: ['Anna'] }], pins: [{ cue: 'Clock' }], data: { a: 1 }, bindings: { Strap: { f0: 'a' } } };
+const both = (action) => ['Strap', 'Clock'].map((name) => ({ name, poolName: name, action }));
+const NEW = { ok: true, plan: { production: { isNew: true, name: 'News' }, graphics: both('add') } };
+const THERE = { ok: true, plan: { production: { id: 'p1', isNew: false, name: 'News' }, graphics: both('update') } };
+const SAVED = { ok: true, production: { name: 'News', url: 'https://studio/x' } };
+const FIELDS = { ok: true, production: { graphics: [{ name: 'Strap', fields: [{ id: 'f0', title: 'Name' }] }, { name: 'Clock', fields: [{ id: 'f0', title: 'Time' }] }] } };
 
-test('the plan of a new production carries the arrangement, and leaves nothing of it on the disk', async () => {
-  await writeRundown(root, RUN);
-  answers = [{ ok: true, plan: { production: { isNew: true } } }];
-  assert.deepEqual(await studio().plan({ project: root, ...what }), { plan: { production: { isNew: true } }, leftOut: [], ask: false });
-  assert.deepEqual(asked, [{ args: ['save', path.join(root, 'strap'), path.join(root, 'clock'), '--production', 'News', '--plan', '--no-bench'], rundown: RUN }]);
-  assert.deepEqual(fs.readdirSync(path.join(root, 'scratch')), []);
+test('the plan of a new production carries the arrangement, and the project itself stays out of it', async () => {
+  await writeRundown(project, RUN);
+  answers = [NEW];
+  const { id, ...plan } = await studio().plan(what());
+  assert.ok(id);
+  assert.deepEqual(plan, { plan: NEW.plan, leftOut: [], ask: false, lost: [] });
+  assert.deepEqual(asked[0].args, ['save', 'strap', 'clock', '--production', 'News', '--plan', '--no-bench']);
+  assert.deepEqual([asked[0].rundown, asked[0].hidden], [RUN, []]);
+  assert.ok(asked[0].folders.every((folder) => !folder.startsWith(project)));
 });
 
 test('what a production that is there cannot take is named, then left out of the plan and of the add', async () => {
-  await writeRundown(root, RUN);
-  answers = [
-    { ok: false, reason: 'refused', error: 'no', plan: { onlyForNew: ['folders', 'pins', 'data'] } },
-    { ok: false, reason: 'already-there', error: 'there', plan: { graphics: [] } },
-    { ok: true, production: { name: 'News', url: 'https://studio/x' } },
-  ];
-  const plan = await studio().plan({ project: root, ...what });
-  assert.deepEqual([plan.leftOut, plan.ask], [['folders', 'pins', 'data'], true]);
-  assert.deepEqual(await studio().add({ project: root, ...what, repeat: 'update', leftOut: plan.leftOut }), { ok: true, message: ADDED, production: 'News', url: 'https://studio/x' });
-  assert.deepEqual(asked.slice(1).map((one) => one.rundown), [{ cues: RUN.cues }, { cues: RUN.cues }]);
-  assert.equal(asked[2].args.at(-1), '--update');
+  await writeRundown(project, RUN);
+  const added = { ok: true, plan: { production: { id: 'p1', isNew: false, name: 'News' }, graphics: both('add') } };
+  const refused = { ok: false, reason: 'refused', error: 'no', plan: { onlyForNew: ['folders', 'pins', 'data'] } };
+  answers = [refused, added, refused, added, SAVED];
+  const one = studio();
+  const plan = await one.plan({ ...what(), repeat: 'add' });
+  assert.deepEqual([plan.leftOut, plan.ask], [['folders', 'pins', 'data'], false]);
+  assert.deepEqual(await one.add(plan.id), { ok: true, message: ADDED, production: 'News', url: 'https://studio/x', notes: [] });
+  assert.deepEqual(asked.at(-1).rundown, { cues: RUN.cues });
+  assert.deepEqual(asked.at(-1).args, ['save', 'strap', 'clock', '--production', 'p1', '--again'], 'named by its id');
+  assert.deepEqual(left(), [], 'no copy stays');
 });
 
-test('pressed twice, it is added once; a refusal is passed on, and the next press is a new one', async () => {
-  answers = [{ ok: false, reason: 'refused', error: 'Not saved: no room.' }, { ok: true, production: { name: 'News', url: 'u' } }];
+test('graphics that are there already need a choice first', async () => {
+  answers = [{ ...THERE, ok: false, reason: 'already-there', error: 'there' }];
   const one = studio();
-  const [first, second] = await Promise.all([one.add({ project: root, ...what }), one.add({ project: root, ...what })]);
+  const plan = await one.plan(what());
+  assert.deepEqual([plan.ask, plan.id], [true, null]);
+  await assert.rejects(one.add(plan.id), /Look at what/);
+});
+
+test('only the plan that was asked for last can be added, whichever answer comes first', async () => {
+  const late = [];
+  const one = studio(() => new Promise((resolve) => { late.push(resolve); }));
+  const [first, second] = [one.plan({ ...what(), production: 'Old' }), one.plan(what())];
+  while (late.length < 2) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  const old = asked.findIndex(({ args }) => args.includes('Old'));
+  late[1 - old](NEW);
+  const seen = await second;
+  late[old](NEW);
+  assert.equal((await first).id, null, 'the late answer of an older question is no plan any more');
+  await assert.rejects(one.add(null), /Look at what/);
+  const adding = one.add(seen.id);
+  while (late.length < 3) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  late[2](NEW);
+  while (late.length < 4) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  late[3](SAVED);
+  assert.equal((await adding).ok, true);
+  assert.ok(asked.at(-1).args.includes('News'));
+});
+
+test('a project that changed since the plan adds nothing and shows the new plan', async () => {
+  answers = [NEW, NEW, NEW, SAVED];
+  const one = studio();
+  const plan = await one.plan(what());
+  put('strap/index.html', page('f0', 'f1'));
+  const result = await one.add(plan.id);
+  assert.deepEqual([result.ok, result.error, asked.length], [false, CHANGED, 2]);
+  assert.notEqual(result.next.id, plan.id);
+  await assert.rejects(one.add(plan.id), /Look at what/, 'the old plan is over');
+  assert.equal((await one.add(result.next.id)).ok, true);
+  assert.equal(asked.at(-1).pages[0], page('f0', 'f1'));
+  assert.ok(!asked.at(-1).args.includes('--plan'));
+});
+
+test('a production that changed since the plan adds nothing and shows the new plan', async () => {
+  const other = structuredClone(NEW);
+  other.plan.production = { id: 'p9', isNew: false, name: 'News', published: true };
+  answers = [NEW, other];
+  const one = studio();
+  const result = await one.add((await one.plan(what())).id);
+  assert.deepEqual([result.ok, result.error, result.next.plan.production.id], [false, CHANGED, 'p9']);
+  assert.ok(asked.every(({ args }) => args.includes('--plan')), 'nothing was saved');
+  // How full the storage is does not count.
+  const filled = (used) => ({ ...NEW, plan: { ...NEW.plan, storage: { used, limit: 50, adds: 1 } } });
+  answers = [filled(1), filled(9), SAVED];
+  assert.equal((await one.add((await one.plan(what())).id)).ok, true);
+});
+
+test('what is added is the copy of the plan, also when the project changes in the meantime', async () => {
+  const one = studio(({ args }, n) => { if (n === 2) put('strap/index.html', page('f0', 'f1')); return args.includes('--plan') ? NEW : SAVED; });
+  assert.equal((await one.add((await one.plan(what())).id)).ok, true);
+  assert.equal(asked.at(-1).pages[0], page('f0'));
+});
+
+test('an update names the fields that go, before and after', async () => {
+  const more = structuredClone(FIELDS);
+  more.production.graphics[0].fields.push({ id: 'f1', title: 'Job title' });
+  answers = [THERE, more, THERE, more, { ...SAVED, updated: [{ name: 'Strap', dropped: ['f1'], alsoIn: [] }, { name: 'Clock', dropped: [], alsoIn: [] }], leftOut: ['1 cue of the rundown left out.'] }];
+  const one = studio();
+  const plan = await one.plan({ ...what(), repeat: 'update' });
+  assert.deepEqual(plan.lost, [{ graphic: 'Strap', fields: ['Job title'] }]);
+  assert.deepEqual(asked[1].args, ['productions', 'p1']);
+  const { ok, notes } = await one.add(plan.id);
+  assert.deepEqual([ok, notes], [true, ['Strap no longer has Job title.', '1 cue of the rundown left out.']]);
+  assert.equal(asked.at(-1).args.at(-1), '--update');
+});
+
+test('a published production is never updated, nor another published one that holds the graphic', async () => {
+  const live = structuredClone(THERE);
+  live.plan.production.published = true;
+  answers = [live];
+  const direct = await studio().plan({ ...what(), repeat: 'update' });
+  assert.deepEqual([direct.id, direct.reason], [null, 'published']);
+  // Where everything is there already, or is new, nothing that plays changes.
+  live.plan.graphics = [{ ...both('add')[0] }, { ...both('keep')[1] }];
+  answers = [live];
+  assert.ok((await studio().plan({ ...what(), repeat: 'update' })).id);
+  const shared = structuredClone(THERE);
+  shared.plan.graphics[0].alsoIn = ['Morning'];
+  const morning = (published) => ({ ok: true, productions: [{ name: 'Morning', published }, { name: 'Else', published: true }] });
+  for (const [list, reason] of [[morning(true), 'published'], [morning(false), undefined], [{ ok: true, productions: [] }, 'unknown'], [{ ok: false, error: 'no' }, 'unknown']]) {
+    answers = [shared, FIELDS, list];
+    const plan = await studio().plan({ ...what(), repeat: 'update' });
+    assert.deepEqual([plan.reason, Boolean(plan.id)], [reason, !reason]);
+  }
+});
+
+test('an update whose fields cannot be compared is not offered', async () => {
+  answers = [THERE, { ok: false, error: 'This key may not read your productions.' }];
+  assert.equal((await studio().plan({ ...what(), repeat: 'update' })).reason, 'unknown');
+  put('strap/index.html', '<p>no fields</p>');
+  answers = [THERE, FIELDS];
+  assert.equal((await studio().plan({ ...what(), repeat: 'update' })).reason, 'unknown');
+});
+
+test('pressed twice, it is added once; a refusal is passed on', async () => {
+  answers = [NEW, NEW, { ok: false, reason: 'refused', error: 'Not saved: no room.' }, NEW, NEW, SAVED];
+  const one = studio();
+  const { id } = await one.plan(what());
+  const [first, second] = await Promise.all([one.add(id), one.add(id)]);
   assert.equal(first, second);
-  assert.deepEqual(first, { ok: false, ask: false, error: 'Not saved: no room.', reason: 'refused' });
-  assert.equal((await one.add({ project: root, ...what })).ok, true);
-  assert.equal(asked.length, 2);
-  assert.equal(asked[0].rundown, null);
+  assert.deepEqual(first, { ok: false, error: 'Not saved: no room.', reason: 'refused' });
+  assert.equal((await one.add((await one.plan(what())).id)).ok, true);
+  assert.equal(asked.filter(({ args }) => !args.includes('--plan')).length, 2);
 });
 
 test('files that have no room are refused in the plan already, and a full storage takes what adds nothing', async () => {
-  const planned = async (storage) => { answers = [{ ok: true, plan: { storage } }]; return studio().plan({ project: root, ...what }); };
+  const planned = async (storage) => { answers = [{ ok: true, plan: { ...NEW.plan, storage } }]; return studio().plan(what()); };
   const refused = await planned({ used: 40, limit: 50, adds: 11 });
-  assert.deepEqual([refused.ask, refused.reason], [false, 'quota']);
+  assert.deepEqual([refused.ask, refused.reason, refused.id], [false, 'quota', null]);
   assert.match(refused.error, /do not fit in your NoaCG Studio storage/);
   assert.equal((await planned({ used: 40, limit: 50, adds: 10 })).error, undefined);
   assert.equal((await planned({ used: 60, limit: 50, adds: 0 })).error, undefined);
 });
 
+test('an export works on a copy, and nothing of it stays', async () => {
+  put('index.html', page('f0'));
+  const [name] = await studio().onCopy(project, ['.', 'strap'], async ([whole, strap]) => {
+    fs.writeFileSync(path.join(strap, 'renewed'), '');
+    return [path.basename(whole)];
+  });
+  assert.equal(name, 'Evening', 'called after its own folder');
+  assert.equal(fs.existsSync(path.join(project, 'strap', 'renewed')), false);
+  assert.deepEqual(left(), []);
+});
+
 test('the arrangement: none, a plain list, a broken file, and a cue moved', async () => {
-  assert.equal(await readRundown(root), null);
-  fs.writeFileSync(path.join(root, RUNDOWN), JSON.stringify(RUN.cues));
-  assert.deepEqual(await readRundown(root), { cues: RUN.cues });
+  assert.equal(await readRundown(project), null);
+  fs.writeFileSync(path.join(project, RUNDOWN), JSON.stringify(RUN.cues));
+  assert.deepEqual(await readRundown(project), { cues: RUN.cues });
   for (const bad of ['{', '{}', 'null']) {
-    fs.writeFileSync(path.join(root, RUNDOWN), bad);
-    await assert.rejects(readRundown(root), /cannot be read\. Ask the agent/);
+    fs.writeFileSync(path.join(project, RUNDOWN), bad);
+    await assert.rejects(readRundown(project), /cannot be read\. Ask the agent/);
   }
   assert.deepEqual(moved(RUN, 1, 0).cues.map((cue) => cue.label), ['Clock', 'Anna']);
   assert.deepEqual(moved(RUN, 9, 0).cues, RUN.cues);
@@ -87,12 +225,4 @@ test('nothing of the account or its key comes back from a sign-in', async () => 
   const pages = [];
   assert.deepEqual(await one.signIn((page) => pages.push(page)), { signedIn: true });
   assert.deepEqual(pages, ['https://studio/app?agent=1']);
-});
-
-test('graphics that are there already are updated or added again, as the person chose', async () => {
-  for (const [repeat, flag] of [['update', '--update'], ['add', '--again']]) {
-    answers = [{ ok: true, production: { name: 'News', url: 'u' } }];
-    assert.equal((await studio().add({ project: root, ...what, repeat })).ok, true);
-    assert.ok(asked.at(-1).args.includes(flag), JSON.stringify(asked.at(-1)));
-  }
 });

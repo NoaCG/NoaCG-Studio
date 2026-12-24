@@ -126,6 +126,15 @@ export function fieldsOf(html) {
   try { return JSON.parse(LIST.exec(html)[2]).DataFields ?? []; } catch { return []; }
 }
 
+/** The fields of a graphic, or null when its page does not hold them in a form that Creator reads. */
+export async function fieldsIn(folder) {
+  const pages = (await fs.readdir(folder)).filter((name) => /\.html$/i.test(name) && name !== 'controlpanel.html');
+  for (const page of pages) {
+    try { return JSON.parse(LIST.exec(await read(path.join(folder, page)))[2]).DataFields ?? []; } catch { /* another page, or none */ }
+  }
+  return null;
+}
+
 /** Gives fields the values that they start with, and shows them in the page where it shows the field
  *  as plain text. @returns {Promise<boolean>} whether anything changed */
 export async function setValues(folder, entry, values) {

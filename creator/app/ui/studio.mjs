@@ -8,15 +8,16 @@ let graphic = null;
 let asked = 0; // only the answer to the last question is shown
 let project = null;
 
-const say = (...lines) => by('studioplan').replaceChildren(...lines.filter(Boolean));
+const say = (...lines) => by('studioplan').replaceChildren(...lines.flat().filter(Boolean));
 const line = (text, props = {}) => make('p', props, text);
+const list = (names) => new Intl.ListFormat('en').format(names);
 const mb = (bytes) => Math.round(bytes / (1024 * 1024));
 const action = (text, onclick, first = true) => make('button', { type: 'button', class: first ? 'first' : '', onclick }, text);
 const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data' };
 const STATE = { update: 'gets this version', keep: 'already there', ask: 'already there', blocked: 'cannot be updated' };
 
 /** What the person reads before they press the button. */
-function drawPlan({ plan, ask, error, leftOut }) {
+function drawPlan({ id, plan, ask, error, reason, leftOut, lost = [] }, changed) {
   if (!plan) return say(line(error ?? 'NoaCG Studio did not answer.', { class: 'bad' }));
   const { production, graphics, cues, storage } = plan;
   const place = plan.position?.beside ? `${plan.position.place === 'first' ? 'Before' : 'After'} “${plan.position.beside}”` : null;
@@ -26,7 +27,11 @@ function drawPlan({ plan, ask, error, leftOut }) {
   const also = [...new Set(graphics.flatMap((one) => one.alsoIn ?? []))];
   const left = leftOut.map((name) => LEFT[name] ?? name);
   const stop = !ask && error;
+  // What is there can be updated only while nothing plays it. Then the same can still be added as new.
+  const only = ask && production.published && graphics.some((one) => one.action === 'ask' && !one.same);
+  const again = action('Add again', () => look('add'), false);
   say(
+    changed && line(changed, { class: 'bad' }),
     line(production.isNew ? 'A new production' : `In ${production.team ? 'the team’s ' : ''}“${production.name}”${production.published ? ', which is published' : ''}`),
     cues.length > 0 && make('ol', {}, cues.map(({ label, graphic: name }, i) => make('li', { title: `Layer ${graphics.find((one) => one.name === name)?.layer ?? ''}` },
       make('span', {}, label),
@@ -34,12 +39,17 @@ function drawPlan({ plan, ask, error, leftOut }) {
     there.length > 0 && make('ul', {}, there.map((one) => make('li', {}, make('span', {}, one.poolName), make('small', {}, one.edited ? 'edited in Studio' : STATE[one.action])))),
     place && line(`${place} in the rundown`, { class: 'dim' }),
     also.length > 0 && line(`Changes in ${also.map((name) => `“${name}”`).join(', ')} too`),
+    lost.map((one) => line(`“${one.graphic}” loses ${list(one.fields)}, and what the cues say in ${one.fields.length > 1 ? 'them' : 'it'} no longer shows`, { class: 'bad' })),
+    plan.cuesLeftOut > 0 && line(`${plan.cuesLeftOut === 1 ? 'One cue is' : `${plan.cuesLeftOut} cues are`} not added, because ${plan.cuesLeftOut === 1 ? 'its graphic is' : 'their graphics are'} there already`),
+    graphics.filter((one) => one.askedLayer !== undefined).map((one) => line(`“${one.poolName}” stays on layer ${one.layer}`, { class: 'dim' })),
     left.length > 0 && line(`Not added, since the production exists already: ${left.join(', ').toLowerCase()}`),
     storage && storage.used + storage.adds > 0.8 * storage.limit && line(`Storage: ${mb(storage.used)} of ${mb(storage.limit)} MB used, this adds ${storage.adds ? `up to ${Math.max(1, mb(storage.adds))} MB` : 'nothing'}`, { class: 'dim' }),
+    only && line('This production is published, so its graphics are not changed from here. They can be added again as new.'),
     stop && line(error, { class: 'bad' }),
+    stop && ['published', 'unknown'].includes(reason) && make('div', { class: 'row' }, again, reason === 'unknown' && action('Sign in again', signIn, false)),
     !stop && make('div', { class: 'row' }, ask
-      ? [action('Update', () => look('update')), action('Add again', () => look('add'), false)]
-      : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action('Add to Studio', add)),
+      ? [!only && action('Update', () => look('update')), again]
+      : graphics.every((one) => one.action === 'keep') ? line('Nothing new to add.') : action('Add to Studio', () => add(id))),
   );
 }
 
@@ -53,15 +63,17 @@ async function look(repeat) {
   if (mine === asked) { if (plan) drawPlan(plan); else say(); }
 }
 
-async function add() {
+/** @param {string} id of the plan that is shown */
+async function add(id) {
   const mine = asked += 1;
   by('production').disabled = true;
   say(line('Adding…', { class: 'now' }));
-  const result = await act('addtostudio');
+  const result = await act('addtostudio', id);
   by('production').disabled = false;
   if (mine !== asked) return;
+  if (result?.next) return drawPlan(result.next, result.error);
   if (!result?.ok) return say(line(result?.error ?? 'It was not added.', { class: 'bad' }), action('Try again', () => look(), false));
-  say(line(result.message));
+  say(line(result.message), ...(result.notes ?? []).map((note) => line(note)));
 }
 
 async function signIn() {

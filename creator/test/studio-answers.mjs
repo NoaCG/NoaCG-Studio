@@ -1,37 +1,45 @@
-// Stand-in answers of NoaCG Studio for the journey in window.mjs: nothing is sent anywhere.
-// "Late show" is there already and has the first graphic. Any other name is a new production.
+// Stand-in answers of NoaCG Studio for the journey in window.mjs: nothing is sent anywhere. They take the
+// place of the `noacg` command, so that the rest is the real thing.
+// "Late show" is there already and has the first graphic with one more field. "Live show" is published.
+// Any other name is a new production.
 import fs from 'node:fs';
 import path from 'node:path';
+import { Studio } from '../src/studio.mjs';
 
 export const THERE = 'Late show';
+export const LIVE = 'Live show';
 
 /** @param {string} root what was added is written to studio.json there */
 export function studioAnswers(root) {
   let signedIn = false;
-  return {
-    account: async () => ({ signedIn }),
-    signIn: async (onPage) => { onPage('https://noacg.studio/app?agent=1'); signedIn = true; return { signedIn }; },
-    plan: async ({ graphics, production, repeat }) => {
-      const isNew = production !== THERE;
-      const planned = graphics.map((name, i) => ({
+  const is = { [THERE]: { id: 'p1', name: THERE, isNew: false }, [LIVE]: { id: 'p2', name: LIVE, isNew: false, published: true } };
+  return new Studio({
+    scratch: path.join(root, 'data', 'studio'),
+    answer: async ([command, ...args], { onLine } = {}) => {
+      if (command === 'whoami') return { ok: true, loggedIn: signedIn };
+      if (command === 'login') { onLine('https://noacg.studio/app?agent=1'); signedIn = true; return { ok: true }; }
+      if (command === 'productions') return args.length ? { ok: true, production: { graphics: [{ name: 'lower-third', fields: [{ id: 'f0', title: 'Name' }, { id: 'f9', title: 'Company' }] }] } } : { ok: true, productions: [{ name: 'Morning show', published: false }] };
+      const at = args.indexOf('--production');
+      const production = Object.values(is).find(({ id, name }) => [id, name].includes(args[at + 1])) ?? { name: args[at + 1], isNew: true };
+      const repeat = args.includes('--update') ? 'update' : args.includes('--again') ? 'add' : null;
+      if (!args.includes('--plan')) {
+        fs.writeFileSync(path.join(root, 'studio.json'), JSON.stringify({ production: production.name, repeat, graphics: args.slice(0, at) }));
+        return { ok: true, production: { name: production.name, url: 'https://noacg.studio' }, updated: repeat === 'update' ? [{ name: 'lower-third', dropped: ['f9'], alsoIn: ['Morning show'] }] : [] };
+      }
+      const graphics = args.slice(0, at).map((folder) => path.basename(folder)).map((name, i) => ({
         name, poolName: name, layer: 20 + i,
-        action: isNew || i ? 'add' : { update: 'update', add: 'add' }[repeat] ?? 'ask',
-        ...(!isNew && !i && { alsoIn: repeat === 'update' ? ['Morning show'] : [] }),
+        action: production.isNew || i ? 'add' : repeat ?? 'ask',
+        ...(!production.isNew && !i && repeat === 'update' && { alsoIn: ['Morning show'] }),
       }));
-      const ask = !isNew && !repeat;
       return {
-        ask, ...(ask && { error: 'It is there already.' }), leftOut: [],
+        ...(!production.isNew && !repeat ? { ok: false, reason: 'already-there', error: 'It is there already.' } : { ok: true }),
         plan: {
-          production: { name: production, isNew, published: !isNew }, graphics: planned,
-          cues: planned.filter((one) => one.action === 'add').map(({ name }) => ({ graphic: name, label: name })),
-          ...(!isNew && { position: { place: 'last', beside: 'Goodbye' } }),
+          production, graphics,
+          cues: graphics.filter((one) => one.action === 'add').map(({ name }) => ({ graphic: name, label: name })),
+          ...(!production.isNew && { position: { place: 'last', beside: 'Goodbye' } }),
           storage: { used: 0, limit: 50 * 1024 * 1024, adds: 0 },
         },
       };
     },
-    add: async (asked) => {
-      fs.writeFileSync(path.join(root, 'studio.json'), JSON.stringify(asked));
-      return { ok: true, message: 'Added. Nothing is on air until you press Take.', production: asked.production, url: 'https://noacg.studio' };
-    },
-  };
+  });
 }

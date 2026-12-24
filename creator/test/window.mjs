@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { _electron } from 'playwright-core';
 import { noacg } from '../src/check.mjs';
-import { THERE } from './studio-answers.mjs';
+import { LIVE, THERE } from './studio-answers.mjs';
 
 const pictures = process.argv[2];
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'creator window ')));
@@ -91,13 +91,23 @@ async function studio() {
   await see('5c there already');
   await window.click('#studioplan button:has-text("Update")');
   await window.waitForSelector('#studioplan:has-text("Changes in “Morning show” too")');
+  // What the update takes away is named before it.
+  await window.waitForSelector('#studioplan:has-text("“lower-third” loses Company")');
+  await see('5c2 update');
   assert.equal(fs.existsSync(added), false);
   await window.click('#studioplan button:has-text("Add to Studio")');
   await window.waitForSelector('#studioplan:has-text("Added.")');
+  await window.waitForSelector('#studioplan:has-text("lower-third no longer has Company.")');
   await until(() => window.innerText('#openstudio'), 'Open “Late show” in Studio');
   const { production, repeat, graphics } = JSON.parse(fs.readFileSync(added, 'utf8'));
   assert.deepEqual([production, repeat, graphics.length], [THERE, 'update', 2]);
   await see('5d added');
+  // A production that is published is never updated from here.
+  await window.fill('#production', LIVE);
+  await window.press('#production', 'Enter');
+  await window.waitForSelector('#studioplan:has-text("not changed from here")');
+  assert.deepEqual(await window.locator('#studioplan .row button').allInnerTexts(), ['Add again']);
+  await see('5d2 published');
   // The file goes where the person says, and the list tells that it is there.
   const out = path.join(root, 'strap for air.zip');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, out);

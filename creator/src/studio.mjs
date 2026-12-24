@@ -1,10 +1,15 @@
 // "Add to Studio": puts the graphics of a project in a production of NoaCG Studio, off air. The work is
 // `noacg save`, the same as in a terminal or an agent's. Here is only what the window adds: the order,
 // folders and pins that the person keeps with the project, and one answer it can show.
+// What is added is a copy, made when the plan was asked for. The plan speaks about that copy, so nothing
+// that changed since can go along unseen.
 import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { agentEnv, AS_NODE, noacgEntry } from './agents.mjs';
+import { fieldsIn } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 
 /** In the project's folder, so that the agent can read and change it, and undo covers it. The format is
@@ -57,8 +62,34 @@ export function moved(rundown, from, to) {
 /** Whether the files have room. A plan that says nothing about it is not in the way: Studio refuses too. */
 const fits = (storage) => !storage?.adds || storage.used + storage.adds <= storage.limit;
 
+const PUBLISHED = 'This production is published, so Creator does not change its graphics. Add them again as new, or choose another production.';
+const UNKNOWN = 'NoaCG Studio did not say what this update would change, so nothing is updated from here. Add the graphics again, or sign in again and try once more.';
+export const CHANGED = 'Something changed since you looked, so nothing was added. This is what would be added now.';
+const list = (names) => new Intl.ListFormat('en').format(names);
+
+/** Everything that a plan promises. How full the storage is can change without changing the promise. */
+const promise = ({ plan, leftOut, ask, error, lost }) => ({ plan: plan && { ...plan, storage: null }, leftOut, ask, error, lost });
+
+/** What belongs to a graphic or its arrangement. Git and an agent's own folders do not. */
+const goes = (from) => (source) => source === from || !(path.basename(source).startsWith('.') || path.basename(source) === 'node_modules');
+
+/** The content of the files under a folder, by name. */
+async function contents(folder) {
+  const found = {};
+  for (const entry of await fs.readdir(folder, { withFileTypes: true, recursive: true })) {
+    const at = path.join(entry.parentPath, entry.name);
+    const name = path.relative(folder, at);
+    if (entry.isSymbolicLink()) found[name] = `link ${await fs.readlink(at)}`;
+    else if (entry.isFile()) found[name] = createHash('sha256').update(await fs.readFile(at)).digest('hex');
+  }
+  return found;
+}
+
 export class Studio {
   #adding = null;
+  /** The plan that was asked for last, and the copy it speaks about. */
+  #shown = null;
+  #asked = 0;
 
   /**
    * @param {object} options
@@ -82,6 +113,18 @@ export class Studio {
     return { signedIn: ok === true };
   }
 
+  /** Runs something on a copy of graphics, for example an export: `noacg` renews files of a package, and
+   *  outside of a step of undo the project itself stays as it is.
+   *  @template T
+   *  @param {string} project
+   *  @param {string[]} graphics
+   *  @param {(folders: string[]) => Promise<T>} work gets the graphics' folders in the copy
+   *  @returns {Promise<T>} */
+  async onCopy(project, graphics, work) {
+    const copy = await this.#copy(project, graphics);
+    try { return await work(graphics.map((name) => path.join(copy, name))); } finally { await gone(copy); }
+  }
+
   /**
    * What adding would do, and nothing done.
    * @param {object} what
@@ -89,49 +132,153 @@ export class Studio {
    * @param {string[]} what.graphics the graphics' folders in it, in order
    * @param {string} what.production a new name, or the name or id of one that is there
    * @param {'update' | 'add'} [what.repeat] for graphics that are there already
-   * @returns {Promise<{ plan?: object, leftOut: string[], ask: boolean, error?: string, reason?: string }>}
+   * @returns {Promise<{ id: string | null, plan?: object, leftOut: string[], ask: boolean, lost: { graphic: string, fields: string[] }[], error?: string, reason?: string }>}
+   *   `id`: names this plan to `add`; null when another one was asked for since, or when it cannot be done.
    *   `leftOut`: what stays behind because the production is there already: folders, pins, data.
    *   `ask`: some graphics are there already, so the person chooses to update them or to add them again.
+   *   `lost`: the fields that an update takes away from graphics that are there.
    */
   async plan(what) {
-    const rundown = await readRundown(what.project);
-    let result = await this.#save(what, rundown, ['--plan', '--no-bench']);
-    const leftOut = result.plan?.onlyForNew ?? [];
-    if (leftOut.length) result = await this.#save(what, without(rundown, leftOut), ['--plan', '--no-bench']);
-    const { plan, error, reason } = result;
-    if (plan && !error && !fits(plan.storage)) return { plan, leftOut, ask: false, error: 'These files do not fit in your NoaCG Studio storage. Make them smaller, or delete some there.', reason: 'quota' };
-    return { ...(plan && { plan }), leftOut, ask: reason === 'already-there', ...(error && { error, reason }) };
+    const turn = this.#asked += 1;
+    const before = this.#shown;
+    this.#shown = null;
+    if (before) await gone(before.copy);
+    const copy = await this.#copy(what.project, what.graphics);
+    try {
+      return await this.#show({ what, copy, had: await contents(copy) }, turn);
+    } catch (error) {
+      await gone(copy);
+      throw error;
+    }
   }
 
-  /** Does it. `leftOut` is the plan's, so that nothing stays behind that the person was not told about.
-   *  Pressed twice, it is done once. */
-  add(what, onLine) {
-    this.#adding ??= this.#add(what, onLine).finally(() => { this.#adding = null; });
+  /** Asks for the plan of a copy, and keeps both when nothing was asked since. */
+  async #show(one, turn) {
+    const told = await this.#planOf(one);
+    if (turn !== this.#asked) { await gone(one.copy); return { ...told, id: null }; }
+    const id = told.plan && !told.ask && !told.error ? randomUUID() : null;
+    this.#shown = { ...one, id, told };
+    return { ...told, id };
+  }
+
+  async #planOf({ what, copy }) {
+    const rundown = await readRundown(copy);
+    let result = await this.#save(what, copy, rundown, ['--plan', '--no-bench']);
+    const leftOut = result.plan?.onlyForNew ?? [];
+    if (leftOut.length) result = await this.#save(what, copy, without(rundown, leftOut), ['--plan', '--no-bench']);
+    const { plan, error, reason } = result;
+    const about = { ...(plan && { plan }), leftOut, ask: reason === 'already-there', lost: [] };
+    if (plan && !error && !fits(plan.storage)) return { ...about, error: 'These files do not fit in your NoaCG Studio storage. Make them smaller, or delete some there.', reason: 'quota' };
+    if (error || !plan?.graphics?.some((one) => one.action === 'update')) return { ...about, ...(error && { error, reason }) };
+    if (plan.production.published) return { ...about, error: PUBLISHED, reason: 'published' };
+    return { ...about, ...await this.#changes(what, copy, plan) };
+  }
+
+  /** What an update takes away, and whether it would reach an output: Studio tells neither in its plan. */
+  async #changes({ graphics }, copy, plan) {
+    const also = [...new Set(plan.graphics.flatMap((one) => one.alsoIn ?? []))];
+    const [{ production }, { productions }] = await Promise.all([
+      this.answer(['productions', plan.production.id]),
+      also.length ? this.answer(['productions']) : { productions: [] },
+    ]);
+    if (!Array.isArray(production?.graphics) || !Array.isArray(productions)) return { error: UNKNOWN, reason: 'unknown' };
+    const others = also.map((name) => productions.filter((one) => one.name === name));
+    if (others.some((found) => !found.length)) return { error: UNKNOWN, reason: 'unknown' };
+    const live = also.filter((_, i) => others[i].some((one) => one.published));
+    if (live.length) return { error: `This would change ${list(live.map((name) => `“${name}”`))} too, which is published. Add the graphics again instead.`, reason: 'published' };
+    const lost = [];
+    for (const [i, one] of plan.graphics.entries()) {
+      if (one.action !== 'update') continue;
+      const now = await fieldsIn(path.join(copy, graphics[i]));
+      const there = production.graphics.filter(({ name }) => name === one.poolName);
+      if (!now || !there.length) return { error: UNKNOWN, reason: 'unknown' };
+      const fields = there.flatMap((each) => each.fields ?? []).filter(({ id }) => !now.some(({ field }) => field === id));
+      if (fields.length) lost.push({ graphic: one.poolName, fields: [...new Set(fields.map(({ id, title }) => title || id))] });
+    }
+    return { lost };
+  }
+
+  /** Does what the plan with this id said. When the project or the production changed since, nothing is
+   *  added, and the answer holds the new plan as `next`. Pressed twice, it is done once. */
+  add(id, onLine) {
+    this.#adding ??= this.#add(id, onLine).finally(() => { this.#adding = null; });
     return this.#adding;
   }
 
-  async #add({ leftOut = [], ...what }, onLine) {
-    const rundown = await readRundown(what.project);
-    const { ok, production, error, reason, plan } = await this.#save(what, without(rundown, leftOut), [], onLine);
-    if (!ok) return { ok: false, ask: reason === 'already-there', error, reason, ...(plan && { plan }) };
-    return { ok: true, message: ADDED, production: production.name, url: production.url };
+  async #add(id, onLine) {
+    const shown = this.#shown;
+    if (!id || shown?.id !== id) throw new Error('Look at what will be added first.');
+    const { what, copy, had, told } = shown;
+    const turn = this.#asked;
+    const now = await this.#copy(what.project, what.graphics).catch(() => null);
+    const same = now && isDeepStrictEqual(await contents(now), had);
+    if (!same) {
+      if (!now) return { ok: false, error: 'The project cannot be read now, so nothing was added.' };
+      await gone(copy);
+      return { ok: false, error: CHANGED, next: await this.#show({ what, copy: now, had: await contents(now) }, turn) };
+    }
+    await gone(now);
+    // From here on by its own id: another one can get the same name.
+    const target = { ...what, production: told.plan.production.id ?? what.production };
+    const again = await this.#planOf({ what: target, copy });
+    if (!isDeepStrictEqual(promise(again), promise(told))) {
+      const next = turn === this.#asked ? { ...again, id: again.plan && !again.ask && !again.error ? randomUUID() : null } : { ...again, id: null };
+      if (turn === this.#asked) this.#shown = { what: target, copy, had, id: next.id, told: again };
+      return { ok: false, error: CHANGED, next };
+    }
+    const { ok, production, error, reason, updated = [], leftOut = [] } = await this.#save(target, copy, without(await readRundown(copy), told.leftOut), [], onLine);
+    if (this.#shown === shown) this.#shown = null;
+    await gone(copy);
+    if (!ok) return { ok: false, error, reason };
+    const titles = new Map(told.lost.map((one) => [one.graphic, one.fields]));
+    const notes = [
+      ...updated.filter((one) => one.dropped?.length).map((one) => `${one.name} no longer has ${list(titles.get(one.name) ?? one.dropped)}.`),
+      ...[...new Set(updated.flatMap((one) => one.alsoIn ?? []))].map((name) => `“${name}” has the new version too.`),
+      ...leftOut,
+    ];
+    return { ok: true, message: ADDED, production: production.name, url: production.url, notes };
   }
 
-  async #save({ project, graphics, production, repeat }, rundown, more, onLine) {
-    const args = ['save', ...graphics.map((name) => path.join(project, name)), '--production', production, ...more];
-    if (repeat) args.push(repeat === 'update' ? '--update' : '--again');
-    if (!rundown) return this.answer(args, { onLine });
+  /** The graphics and their arrangement as they are now, in a folder of Creator's own. */
+  async #copy(project, graphics) {
     await fs.mkdir(this.scratch, { recursive: true });
-    const folder = await fs.mkdtemp(path.join(this.scratch, 'studio-'));
+    const holder = await fs.mkdtemp(path.join(this.scratch, 'studio-'));
+    // Under its own name: a graphic that is the whole project can be called after its folder.
+    const copy = path.join(holder, path.basename(project));
     try {
-      const file = path.join(folder, RUNDOWN);
-      await fs.writeFile(file, JSON.stringify(rundown));
-      return await this.answer([...args, '--rundown', file], { onLine });
-    } finally {
-      await fs.rm(folder, { recursive: true, force: true });
+      await fs.mkdir(copy);
+      for (const name of graphics.includes('.') ? ['.'] : graphics) {
+        const from = path.join(project, name);
+        await fs.cp(from, path.join(copy, name), { recursive: true, verbatimSymlinks: true, filter: goes(from) });
+      }
+      await fs.copyFile(path.join(project, RUNDOWN), path.join(copy, RUNDOWN)).catch((error) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+      return copy;
+    } catch (error) {
+      await gone(copy);
+      throw error;
     }
   }
+
+  async #save({ graphics, production, repeat }, copy, rundown, more, onLine) {
+    const args = ['save', ...graphics.map((name) => path.join(copy, name)), '--production', production, ...more];
+    if (repeat) args.push(repeat === 'update' ? '--update' : '--again');
+    if (!rundown) return this.answer(args, { onLine });
+    // Beside the copy, not in it: this one can be without what the production does not take.
+    const file = path.join(path.dirname(copy), RUNDOWN);
+    await fs.writeFile(file, JSON.stringify(rundown));
+    return this.answer([...args, '--rundown', file], { onLine });
+  }
+
+  /** Removes the copies, also the ones that an earlier start left behind. */
+  async clear() {
+    this.#asked += 1;
+    this.#shown = null;
+    await fs.rm(this.scratch, { recursive: true, force: true, maxRetries: 5 }).catch(() => { /* the next start */ });
+  }
 }
+
+/** A copy that cannot be removed now goes with the next start. */
+const gone = (copy) => fs.rm(path.dirname(copy), { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 
 function without(rundown, names) {
   if (!rundown) return rundown;
