@@ -7,7 +7,7 @@ import { ownTeamEditIn } from '../../model/teamOutbox';
 import type { CueFields, CueRecord, OwedEdit } from '../../control/cueDraft';
 import type { DraftCommitId } from '../../model/cueDraftCommit';
 import { draftSaveOrder } from '../../model/draftSaveOrder';
-import { RundownHistory, carriedCueText, cueFieldsKey, cueKeyFields, cueTextKey, textLanded, landedReplacement, rundownSlice, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
+import { RundownHistory, carriedCueText, cueFieldsKey, cueKeyFields, cueTakenWhole, cueTextKey, textLanded, landedReplacement, rundownSlice, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 
 type WriteResult = { shows: Show[]; error: string | null; refused?: string | null };
 /** `ready`: the snapshot was taken in queue order, after every write queued before the group (#2394). */
@@ -17,6 +17,8 @@ type Typing = {
   text: string | null;
   staged?: { text: string; committedText?: () => string | null; commit?: DraftCommitId };
   retaining?: Promise<boolean>;
+  /** The cue as the page last knew it, for the parts of it that are not text. */
+  cue?: CueRecord;
   /** Each time a teammate's change to other parts of this cue moved the typing's base (#4125): a
    *  save queued before it still holds the cue's old text for those parts. */
   carried: { from: CueFields; to: CueFields }[];
@@ -119,25 +121,31 @@ export function useRundownHistory(
     const was = from.cues?.find(cue => cue.id === active.cueId), now = to.cues?.find(cue => cue.id === active.cueId);
     // A typing goes with its cue.
     if (!now) { active.text = null; return; }
+    active.cue = now;
     const text = cueFieldsKey(now);
     if (active.text === text) return;
     active.text = text;
     if (!own && was) callbacks.current.rebased?.(was, now);
   };
   /** A teammate changed other parts of a cue being typed in a team production (#4125): move the
-   *  typing onto their text, both kept. False when they changed a part that was typed too, or
-   *  removed the cue, which ends the typing as before (D3). */
+   *  typing onto their text, both kept. False when they changed a part that was typed too, removed
+   *  the cue, or changed one a team merge takes whole (model/teamShowMerge.ts `mergeCue`), which ends
+   *  the typing as before (D3). */
   const carryTyping = (active: Typing | null, now: RundownSlice | null): boolean => {
     const key = active && now ? cueTextKey(now, active.cueId) : null;
-    if (!show?.teamId || !active || active.text === null || key === null) return false;
+    if (!show?.teamId || !active || active.text === null || !now || key === null) return false;
+    const cue = now.cues.find(c => c.id === active.cueId)!;
+    if (!active.cue || cueTakenWhole(active.cue, cue) || Object.values(fresh()?.resultCues ?? {}).includes(cue.id)) return false;
     const from = cueKeyFields(active.text), to = cueKeyFields(key);
     if (!callbacks.current.carried?.(active.cueId, from, to)) return false;
     active.carried.push({ from, to });
     active.text = key;
+    active.cue = cue;
     return true;
   };
   const changedElsewhere = (now: RundownSlice | null) => {
-    const kept = matchesTyping(typing.current, now) || carryTyping(typing.current, now);
+    const active = typing.current, kept = matchesTyping(active, now) || carryTyping(active, now);
+    if (kept && active) active.cue = now?.cues.find(cue => cue.id === active.cueId);
     invalidate(RUNDOWN_CHANGED, kept ? now : null);
   };
   const reconcile = () => {
@@ -297,6 +305,7 @@ export function useRundownHistory(
       && textLanded(cueKeyFields(draft.text!), cueKeyFields(stagedText), cueKeyFields(acceptedText));
     if (joined && draft) {
       draft.text = stagedText;
+      draft.cue = intended?.cues.find(cue => cue.id === draft.cueId);
       typedLanded = confirmedTeamCueText(team, draft.cueId, acceptedText) !== null;
       if (carryTyping(draft, acceptedSlice) && typedLanded && actualCue) save?.confirm?.(actualCue);
     }
@@ -350,7 +359,7 @@ export function useRundownHistory(
   };
   const beginGroup = (key: string, freshCue: CueRecord | null) => {
     // An idle save can clear the draft while the undo group stays open.
-    if (freshCue) typing.current = { cueId: freshCue.id, text: cueFieldsKey(freshCue), carried: [] };
+    if (freshCue) typing.current = { cueId: freshCue.id, text: cueFieldsKey(freshCue), cue: freshCue, carried: [] };
     if (group.current?.key === key) return;
     void closeGroup();
     const current = fresh(); if (!current) return;
@@ -371,7 +380,7 @@ export function useRundownHistory(
     }, false, { draft: true, quiet: true });
     // A restored draft can already be open before the history sees its first edit.
     const cueId = key.slice(0, key.indexOf(':'));
-    if (typing.current?.cueId !== cueId) typing.current = { cueId, text: cueTextKey(slice, cueId), carried: [] };
+    if (typing.current?.cueId !== cueId) typing.current = { cueId, text: cueTextKey(slice, cueId), cue: slice.cues.find(cue => cue.id === cueId), carried: [] };
     changed();
   };
   const writeDraft = (cueId: string, write: DraftWrite, recoveredFrom?: CueRecord, confirm?: ObserveCue, commit?: DraftCommitId, laterSaves?: () => number): Promise<boolean> => {

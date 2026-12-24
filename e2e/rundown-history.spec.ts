@@ -364,6 +364,24 @@ test('a teammate changing another field of the cue being typed keeps both, at ev
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+test('typing never goes on over a cue a teammate just filled from a message (#4125)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  await select(page, 'Alpha');
+  await page.getByTestId('cue-field-f0').fill('Mine');
+  teammateValues(state, ids.cues[0], { f1: 'A message' });
+  state.doc!.cues!.find(c => c.id === ids.cues[0])!.stagedFrom = { candidateId: 'm1', fields: ['f1'], at: '2026-10-06T00:00:00.000Z' };
+  advance();
+  const theirs = structuredClone(serverValues(state, ids.cues[0]));
+  await page.evaluate(async ({ id, doc }) => {
+    const teamShows = await __noacgImport('/src/model/teamShows.ts');
+    teamShows.applyServerTeamShows([{ ...teamShows.loadTeamShows().find(s => s.id === id)!, cues: doc.cues }], new Set());
+  }, { id: ids.show, doc: state.doc });
+  await expect(page.getByTestId('rundown-note')).toContainText('What you typed in “Alpha” was not kept.');
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue(theirs!.f0);
+  expect(serverValues(state, ids.cues[0])).toEqual(theirs);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('a teammate changing the same field wins, and the notice names the cue and the field (#4125)', async ({ page }) => {
   const { ids, state, advance } = await teamBackend(page);
   await select(page, 'Alpha');

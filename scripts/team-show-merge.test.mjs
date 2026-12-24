@@ -350,7 +350,26 @@ test('a cue\'s settings merge beside its text; how it runs goes together', () =>
   assert.deepEqual(kept.lost, []);
   const run = both({ auto: { after: 5, then: 'out' }, ...typed({ f1: 'Guest' }) }, { delayMs: 200 });
   assert.deepEqual([run.cue.auto, run.cue.delayMs, run.cue.values.f1], [undefined, 200, 'Guest']);
-  assert.deepEqual(run.lost, ['the cue “Anna”']);
+  assert.deepEqual(run.lost, ['the settings in the cue “Anna”']);
+  // Text and settings both lost: both are said.
+  const all = both({ accentColor: '#111111', ...typed({ f0: 'Ben' }) }, { accentColor: '#222222', ...typed({ f0: 'Cleo' }) });
+  assert.deepEqual(all.lost, ['“Title” and the settings in the cue “Anna”']);
+});
+
+test('text typed after a save was sent never stands beside the teammate\'s text that save lost to', () => {
+  const of = (c) => show([titled], { cues: [{ ...guest, ...c }] });
+  const sent = of(typed({ f0: 'Ben' }));
+  const first = mergeTeamShow(of({}), sent, of(typed({ f0: 'Cleo' })), AT);
+  const again = mergeTeamShow(sent, of(typed({ f0: 'Ben', f2: 'Rome' })), first.doc, AT, [], [], first.textLost);
+  assert.deepEqual(again.doc.cues[0].values, { f0: 'Cleo', f1: 'Host', f2: 'Oslo' });
+  assert.deepEqual(again.lost, ['“Place” in the cue “Anna”']);
+});
+
+test('a template field may be called label or note', () => {
+  const odd = { ...guest, values: { label: 'x', note: 'n', b: 'y' } };
+  const { cue: merged, lost } = both({ values: { ...odd.values, label: 'mine', note: 'mine' } }, { values: { ...odd.values, b: 'theirs' } }, odd);
+  assert.deepEqual([merged.label, merged.note, merged.values], ['Anna', undefined, { label: 'mine', note: 'mine', b: 'theirs' }]);
+  assert.deepEqual(lost, []);
 });
 
 test('a cue whose message, candidate or source changed is still taken whole', () => {

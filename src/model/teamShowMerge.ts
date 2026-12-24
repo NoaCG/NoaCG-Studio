@@ -37,7 +37,7 @@
 // is what lets Node resolve it.
 
 import type { Show, ShowCue } from './shows';
-import { cueFieldsKey, cueTextKey, sameValue } from './rundownHistory.ts';
+import { CUE_SETTINGS, cueFieldsKey, cueTakenWhole, cueTextKey, sameValue } from './rundownHistory.ts';
 import { selectedFields, selectionReadOnly } from './productionData.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { settleOgrafCues } from './ografItem.ts';
@@ -75,6 +75,9 @@ export interface TeamShowMerge {
   lost: string[];
   /** A folder the two sides had torn apart, emptied or orphaned was put back together. */
   gathered: boolean;
+  /** Cues whose name and values went to the other side: a further merge of the same save keeps them
+   *  so (`textLost` in), or text typed after it was sent would stand beside the teammate's. */
+  textLost: string[];
   appliedDrafts?: AppliedTeamCueDraft[];
 }
 
@@ -134,8 +137,8 @@ export function guardMergedCueDrafts(
   return lostCues(refused, doc.graphics);
 }
 
-/** A cue this side lost a change on: the cue as it stands, and which of its texts were replaced
- *  (`label`, `note` or a field id). None when the cue was replaced or kept whole. */
+/** A cue this side lost a change on: the cue as it stands, and which of its parts were replaced
+ *  (`label`, `note`, `settings` or `value <field id>`). None when the cue was replaced or kept whole. */
 interface LostCue {
   cue: Pick<ShowCue, 'label' | 'sourceId'>;
   parts: string[];
@@ -149,27 +152,25 @@ function lostCues(lost: readonly LostCue[], graphics: Show['graphics']): string[
   if (lost.length > NAMED_CUES) return [`${lost.length} cues in the rundown`];
   return lost.map(({ cue, parts }) => {
     const fields = graphics?.find((g) => g.id === cue.sourceId)?.template?.fields ?? [];
-    const names = parts.map((part) => part === 'label' ? 'the name' : part === 'note' ? 'the note'
-      : `“${fields.find((f) => f.field === part)?.title || part}”`);
+    const names = parts.map((part) => {
+      if (!part.startsWith(VALUE)) return `the ${part === 'label' ? 'name' : part}`;
+      const field = part.slice(VALUE.length);
+      return `“${fields.find((f) => f.field === field)?.title || field}”`;
+    });
     const listed = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
     return `${listed ? `${listed} in ` : ''}the cue “${cue.label}”`;
   });
 }
 
-/** Which texts of a cue differ between two versions of it: `label`, `note`, or a field id. */
+/** Field ids are the template's own, so a value part is told apart from the cue's name and note. */
+const VALUE = 'value ';
+
+/** Which texts of a cue differ between two versions of it: `label`, `note`, or `value <field id>`. */
 function textDiffers(a: ShowCue, b: ShowCue): string[] {
   const values = [...new Set([...Object.keys(a.values ?? {}), ...Object.keys(b.values ?? {})])]
-    .filter((field) => a.values?.[field] !== b.values?.[field]);
+    .filter((field) => a.values?.[field] !== b.values?.[field]).map((field) => VALUE + field);
   return [...(a.label !== b.label ? ['label'] : []), ...values, ...((a.note || '') !== (b.note || '') ? ['note'] : [])];
 }
-
-/** Cue members that say how the cue looks or runs, apart from its text. Members in one row are
- *  written against each other (a folder that plays through takes only some endings), so they go
- *  together; the rows are independent. */
-const CUE_SETTINGS: readonly (readonly (keyof ShowCue)[])[] = [
-  ['hotkey'], ['accentColor'], ['imageFit'], ['adjust'], ['playback', 'auto', 'delayMs', 'folderId', 'alsoIn'],
-];
-const MERGED_APART = new Set<string>(['id', 'label', 'note', 'values', ...CUE_SETTINGS.flat()]);
 
 /**
  * ONE CUE BOTH SIDES CHANGED (#4125): two people in one cue who changed different things both keep
@@ -183,16 +184,16 @@ const MERGED_APART = new Set<string>(['id', 'label', 'note', 'values', ...CUE_SE
  * live candidate and the name it gave, a typed OGraf value, what the cue drives. Where either side
  * changed one of those, or a member a later version added, their whole cue stands, as it did before.
  *
- * A QUESTION'S RESULT CUE (`oneText`) is written whole each time its counts are staged, so its name and
- * values never hold parts of both sides.
+ * `oneText`: this cue's name and values never hold parts of both sides, even where no field collides.
+ * True for a question's result cue, written whole each time its counts are staged, and for a cue whose
+ * text an earlier merge of the same save already gave to the teammate.
  */
 function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boolean): Merged {
   const [b, o, t] = [baseItem, ourItem, theirItem] as unknown as [ShowCue, ShowCue, ShowCue];
   type Members = Record<string, unknown>;
   const [bm, om, tm] = [b, o, t] as unknown as [Members, Members, Members];
   const changedOf = (side: Members, key: string) => !sameValue(side[key], bm[key]);
-  const keys = new Set([...Object.keys(bm), ...Object.keys(om), ...Object.keys(tm)]);
-  if ([...keys].some((key) => !MERGED_APART.has(key) && (changedOf(om, key) || changedOf(tm, key)))) {
+  if (cueTakenWhole(b, o) || cueTakenWhole(b, t)) {
     return { item: theirItem, conflict: true };
   }
   const merged: Members = { ...tm };
@@ -200,10 +201,10 @@ function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boole
     if (value === undefined) delete merged[key];
     else merged[key] = value;
   };
-  let conflict = false;
+  let settingsLost = false;
   for (const row of CUE_SETTINGS) {
     if (!row.some((key) => changedOf(om, key)) || row.every((key) => sameValue(om[key], tm[key]))) continue;
-    if (row.some((key) => changedOf(tm, key))) conflict = true;
+    if (row.some((key) => changedOf(tm, key))) settingsLost = true;
     else for (const key of row) take(key, om[key]);
   }
   const ourText = textDiffers(o, b), theirText = new Set(textDiffers(t, b)), apart = new Set(textDiffers(o, t));
@@ -218,12 +219,16 @@ function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boole
     const values = { ...t.values };
     for (const part of ours) {
       if (part === 'label') merged.label = o.label;
-      else if (o.values?.[part] === undefined) delete values[part];
-      else values[part] = o.values[part];
+      else {
+        const field = part.slice(VALUE.length);
+        if (o.values?.[field] === undefined) delete values[field];
+        else values[field] = o.values[field];
+      }
     }
     merged.values = values;
   }
-  return { item: merged as unknown as Item, conflict: conflict || parts.length > 0, parts };
+  if (settingsLost) parts.push('settings');
+  return { item: merged as unknown as Item, conflict: parts.length > 0, parts };
 }
 
 type Item = { id: string };
@@ -401,6 +406,7 @@ function renameOurNewGraphics(base: Show, ours: Show, theirs: Show): Show {
 export function mergeTeamShow(
   base: Show, mine: Show, theirs: Show, at: string,
   drafts: readonly TeamCueDraftText[] = [], inherited: readonly AppliedTeamCueDraft[] = [],
+  textLost: readonly string[] = [],
 ): TeamShowMerge {
   const draftIds = new Set(drafts.filter(({ cueId, before, after }) =>
     before !== after && cueTextKey(theirs, cueId) === before && cueTextKey(mine, cueId) === after
@@ -423,8 +429,8 @@ export function mergeTeamShow(
   const b = base as unknown as Record<string, unknown>;
   const o = ours as unknown as Record<string, unknown>;
   const t = theirs as unknown as Record<string, unknown>;
-  const resultCues = new Set([base, ours, theirs].flatMap((side) => Object.values(side.resultCues ?? {})));
-  const mergeOneCue = (was: Item, our: Item, their: Item) => mergeCue(was, our, their, resultCues.has(their.id));
+  const oneText = new Set([...textLost, ...[base, ours, theirs].flatMap((side) => Object.values(side.resultCues ?? {}))]);
+  const mergeOneCue = (was: Item, our: Item, their: Item) => mergeCue(was, our, their, oneText.has(their.id));
   const keys = new Set([...Object.keys(b), ...Object.keys(o), ...Object.keys(t)]);
   for (const key of keys) {
     if (IGNORED.has(key)) continue;
@@ -512,7 +518,8 @@ export function mergeTeamShow(
     const after = cueTextKey(merged, draft.cueId);
     return after === null ? [] : [{ ...draft, after }];
   });
-  return { doc: merged, lost, gathered: settled.changed, ...(appliedDrafts.length ? { appliedDrafts } : {}) };
+  const textGone = [...cueLosses].filter(([, { parts }]) => parts.some((part) => part === 'label' || part.startsWith(VALUE)));
+  return { doc: merged, lost, gathered: settled.changed, textLost: textGone.map(([id]) => id), ...(appliedDrafts.length ? { appliedDrafts } : {}) };
 }
 
 /** A cue whose text now holds both sides' edits answers to the merged record, as a checked draft does:

@@ -237,6 +237,8 @@ type DraftStream = {
   writes: number;
   retired: boolean;
 };
+/** A save out, and the draft it answers for: a teammate's change carried in replaces that one. */
+type Sending = { draft: DraftPart };
 type DraftRevision = { id: DraftCommitId; stream: DraftStream };
 
 export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraft {
@@ -245,7 +247,9 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
   let pending = false;
   /** The draft whose save is out through the history and not yet confirmed. The history writes
    *  it from its queue, a moment after `flush`, so the page going meanwhile still owes it. */
-  let out: { draft: DraftPart } | null = null;
+  let out: Sending | null = null;
+  /** Every save not yet answered, a hide's included, with the draft its answer is about. */
+  const unanswered = new Set<Sending>();
   /** The texts the draft's cue may hold under it: the text when the draft started, then each
    *  part of the typing handed to the store (it may or may not have landed when the page goes).
    *  What a recorded edit may be applied over on the next visit, and nothing else. */
@@ -377,7 +381,9 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     // After the session's end nothing is owed: the end saved it, and an edit starts nothing.
     if (!d || !pending || !io.canWrite()) return Promise.resolve(true);
     pending = false;
-    const sending = out = { draft: d };
+    const sending: Sending = { draft: d };
+    out = sending;
+    unanswered.add(sending);
     // The store may hold this text from here on, before the history confirms it (a team
     // production's local outbox lands before the server answers): typing on may be applied over it.
     const write = handed(d), commit = commits.get(d), finish = track(commit);
@@ -396,12 +402,14 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     } catch (error) {
       // Never handed over: the text stays owed, and its stream does not count this save.
       if (out === sending) out = null;
+      unanswered.delete(sending);
       pending = true;
       finish();
       throw error;
     }
     const result = handedOver.then((saved) => {
       if (out === sending) out = null;
+      unanswered.delete(sending);
       // Typing went on during the save, or the session ended: the newer draft is still owed.
       if (part.get() === sending.draft && session.alive()) {
         if (saved) {
@@ -461,11 +469,14 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     pending = false;
     if (out?.draft === d) out = null;
     if (saved !== true) {
+      const sending: Sending = { draft: d };
+      unanswered.add(sending);
       void saved.then(accepted => {
+        unanswered.delete(sending);
         if (accepted) {
           if (!confirmedByReceipt) confirmed(write);
-          if (part.get() === d) forgetOwn();
-        } else if (part.get() === d && session.alive()) pending = true;
+          if (part.get() === sending.draft) forgetOwn();
+        } else if (part.get() === sending.draft && session.alive()) pending = true;
       }).finally(finish);
     } else finish();
   };
@@ -619,14 +630,21 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       const text = carriedCueText(from, fieldsOf(d), to);
       if (!text) return false;
       const next: DraftPart = { cueId, label: text.label, note: text.note ?? '', values: text.values };
-      // The save that is out answers for the draft it was given, which this one now stands for.
-      if (out?.draft === d) out.draft = next;
+      const sent = [...unanswered].filter(sending => sending.draft === d);
+      for (const sending of sent) sending.draft = next;
       if (startedFrom?.cueId === cueId) {
-        startedFrom.original = to;
-        startedFrom.texts = [{ text: to }];
-        refreshOwn(cueId);
+        // Each text the store may hold under the typing holds their change too from here on.
+        for (const entry of startedFrom.texts) entry.text = carriedCueText(from, entry.text, to) ?? entry.text;
+        startedFrom.original = carriedCueText(from, startedFrom.original, to) ?? to;
+        const owed = recorded !== null ? io.owed.read() : null;
+        const fields = owed?.cueId === cueId && JSON.stringify(owed) === recorded ? carriedCueText(from, owed.fields, to) : null;
+        if (owed && fields) {
+          io.owed.keep({ ...owed, bases: bases(), fields });
+          recorded = JSON.stringify(io.owed.read());
+        }
       }
-      replaceDraft(next);
+      // A draft that owes nothing (a hide saved it) gives way to the record, which holds its text.
+      replaceDraft(pending || sent.length ? next : null);
       return true;
     },
     listen: (adapters) => {

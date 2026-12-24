@@ -116,6 +116,21 @@ export function textLanded(before: CueFields, typed: CueFields, now: CueFields):
   const [was, mine, is] = [textParts(before), textParts(typed), textParts(now)];
   return [...new Set([...was.keys(), ...mine.keys()])].every(part => mine.get(part) === was.get(part) || is.get(part) === mine.get(part));
 }
+
+/** Cue members that say how the cue looks or runs, apart from its text. Members in one row are
+ *  written against each other (a folder that plays through takes only some endings), so they go
+ *  together; the rows are independent. */
+export const CUE_SETTINGS: readonly (readonly (keyof ShowCue)[])[] = [
+  ['hotkey'], ['accentColor'], ['imageFit'], ['adjust'], ['playback', 'auto', 'delayMs', 'folderId', 'alsoIn'],
+];
+const MERGED_APART = new Set<string>(['id', 'label', 'note', 'values', ...CUE_SETTINGS.flat()]);
+/** Whether a change from `was` to `now` touched a member written together with the cue's values (a
+ *  message's receipt, a live candidate, what the cue drives, one a later version added): two edits of
+ *  the cue are then not joined, by a team merge or by the typing (#4125). */
+export function cueTakenWhole(was: object, now: object): boolean {
+  const [a, b] = [was as Record<string, unknown>, now as Record<string, unknown>];
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].some(key => !MERGED_APART.has(key) && !sameValue(a[key], b[key]));
+}
 /** The text a `cueFieldsKey` was made from. */
 export const cueKeyFields = (key: string): CueFields => JSON.parse(key) as CueFields;
 /** Whether a change made elsewhere left the text of the cue being typed as `expected` held it, the
