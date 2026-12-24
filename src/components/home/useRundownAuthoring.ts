@@ -362,7 +362,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     // The page moved to another production while the file was read: this one is not on screen.
     if (!stillFor(owner)) return;
     if (!read.ok) { setRundownNote(read.error); return; }
-    const sheet = withNote(readGraphicSheet(read.rows, entry.template), read.note);
+    const sheet = withNote(readGraphicSheet(read.rows, entry.template, read.noValue), read.note);
     if (!sheet.ok) { setRundownNote(sheet.error); return; }
     const { cues: rows, ignored } = sheet;
     if (!quiz) {

@@ -1947,6 +1947,10 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   await saveLocalFile(page, 'Name;Value\nName;Cy Dale\nRole;Editor\n');
   await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
   expect(await stage.getAttribute('data-plays')).toBe(plays);
+  // A formula that failed holds its field and marks the cue, never airs (#4121).
+  await saveLocalFile(page, 'Name;Value\nName;#DIV/0!\nRole;Editor\n');
+  await expect(page.getByTestId('cue-data-mark')).toHaveAttribute('aria-label', 'Data problem: results.csv', { timeout: 12_000 });
+  await expect(card.locator('body')).toContainText('Cy Dale');
 
   // Chrome asks again: the line says so with one click, the value holds, and Allow reads on.
   await page.evaluate(() => localStorage.setItem('e2e-file-permission', 'prompt'));
