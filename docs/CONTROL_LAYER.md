@@ -108,7 +108,9 @@ A template's playout behaviour travels INSIDE the template, and nowhere else:
   `adjustWords` words all four for the button hints, so a surface that grows a fifth member has
   one place to add it.
 - **An `adjust` is a payload the SURFACE computes** (`controlModel.ts eventPayload` - the one
-  rule, inlined verbatim in `controlPanelHtml.ts`): `current + delta` rides as an ordinary
+  rule, inlined verbatim in `controlPanelHtml.ts`; the sum is `control/adjustedValue.ts` on every
+  surface, the − / + steppers included, and keeps decimals; only a press on a published
+  production's shared data is added by the database, `production_data_adjusted`): `current + delta` rides as an ordinary
   payload value, so the figure lands exactly when the machine accepts the event and not
   otherwise, the log holds the ABSOLUTE value for recovery, and the runtime needs nothing new
   (a template-side counter would bump on a snap, and could not keep the operator's field box

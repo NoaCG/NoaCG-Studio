@@ -18,6 +18,7 @@
 import { addressedPatch, applyPatch, diffResolved, formatValue, getPath, replacementPatch, SOURCE_KINDS, withTreeWrites, type JsonObject, type PathWrite, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
 import { SHARED_NOT_MOVED } from './liveControls.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
+import { adjustedValue } from './adjustedValue.ts';
 import type { ControlSendItem } from './hostedControl';
 import type { adjustProductionDataBySlug, BoundPressFailure, BoundPressWire, fetchProductionData, patchProductionData, patchProductionDataBySlug, productionDataKey } from './productionDataApi';
 import type { DataPart, PlayoutSession } from './playoutSession';
@@ -61,11 +62,11 @@ export type BoundPress =
 const isList = (press: BoundPress): press is { path: string; add: string } | { path: string; remove: string } => 'add' in press || 'remove' in press;
 
 /** One press as the tree write it makes on `tree`, as the server folds it (migrations 0125, 0137):
- *  `adjustedValue`'s arithmetic, `addedValue` and `removedValue` on the list's lines, and
+ *  `adjustedValue`'s arithmetic (the server's still drops a decimal part), `addedValue` and `removedValue` on the list's lines, and
  *  `retypeLeaf`'s types. A list press answers null when the lines do not change (it writes nothing)
  *  and 'not a list' when the leaf holds something other than plain values. */
 function pressWrite(tree: JsonObject, press: BoundPress): TreeWrite | null | 'not a list' {
-  if ('by' in press) return { path: press.path, text: String((parseInt(String(getPath(tree, press.path) ?? ''), 10) || 0) + press.by), verb: 'adjust' };
+  if ('by' in press) return { path: press.path, text: adjustedValue(getPath(tree, press.path) as string | number | null | undefined, press.by), verb: 'adjust' };
   if ('text' in press) return { path: press.path, text: press.text, verb: 'set' };
   const leaf = getPath(tree, press.path);
   const lines = leaf === undefined || leaf === null || (Array.isArray(leaf) && leaf.length === 0) ? '' : formatValue(leaf);

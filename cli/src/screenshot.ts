@@ -22,6 +22,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright-core';
+import { adjustedValue } from './adjustedValue.js';
 import { launchBrowser, newBenchContext, withTimeout, type BenchContext } from './browser.js';
 import type { BridgeClient, BridgeTypeSummary, ControlButton, SpxTemplate } from './bridgeClient.js';
 import { mustBeInside } from './folderGuard.js';
@@ -287,7 +288,7 @@ function eventPayload(button: ControlButton, valueOf: (key: string) => string | 
     const value = valueOf(key);
     if (value !== undefined) payload[key] = String(value);
   }
-  for (const [key, delta] of Object.entries(button.adjust ?? {})) payload[key] = String((parseInt(String(valueOf(key) ?? ''), 10) || 0) + delta);
+  for (const [key, delta] of Object.entries(button.adjust ?? {})) payload[key] = adjustedValue(valueOf(key), delta);
   for (const [key, value] of Object.entries(button.set ?? {})) payload[key] = value;
   for (const [key, source] of Object.entries(button.add ?? {})) {
     const line = String(valueOf(source) ?? '').trim();

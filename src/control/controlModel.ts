@@ -18,6 +18,7 @@ import { readPublishedProfile } from '../model/profile';
 import { splitBoundWrites, type PressVerb, type TreeWrite } from '../model/productionData';
 import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
+import { adjustedValue } from './adjustedValue.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
 /** Map an SPX ftype to a control kind. The non-data ftypes carry no control at all.
@@ -93,12 +94,7 @@ export function eventButtons(js: string): ControlButton[] {
   return machine ? machineControls(upgradeControls(machine, js)) : [];
 }
 
-/** A number field's value moved by a delta — the ONE arithmetic behind every "+1" a control
- *  surface performs (the ± live-number steppers and an event's `adjust`). Anything that does
- *  not read as an integer counts from 0, so an empty score box bumps to 1, not to NaN. */
-export function adjustedValue(current: string | number | undefined, delta: number): string {
-  return String((parseInt(String(current ?? ''), 10) || 0) + delta);
-}
+export { adjustedValue };
 
 /** The members of the payload family a button may carry - `payload` aside, which rides a field
  *  as it reads and moves nothing. */

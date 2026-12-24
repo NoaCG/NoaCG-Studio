@@ -12,6 +12,9 @@ internal names.
 
 ## Unreleased
 
+- A frame of a +1 or -1 button's press counts a half point: 2.5 becomes 3.5, as in NoaCG Studio.
+  Before, it showed 3.
+
 - `noacg coverage` lists a picture once when several states look exactly the same, and names every
   state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
   many buttons had the same picture to open again and again, and `noacg record --review` asked for a

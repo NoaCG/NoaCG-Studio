@@ -1,0 +1,89 @@
+// guards: src/control/adjustedValue.ts, cli/src/adjustedValue.ts, src/control/controlPanelHtml.ts, src/control/productionControllerHtml.ts, src/control/productionDataSession.ts
+//
+// THE SUM BEHIND A +1 (#4151). Every surface with a +1, a −1 or a − / + pair moves the figure it
+// shows by exactly that much: the module, its source as the two exported pages carry it, that
+// source as the production build minifies it, and the CLI's copy, all on one table.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const mod = await import('../src/control/adjustedValue.ts');
+const cli = await import('../cli/src/adjustedValue.ts');
+const { foldPresses } = await import('../src/control/productionDataSession.ts');
+
+const fromPageJs = (js) => {
+  const context = vm.createContext({});
+  vm.runInContext(js, context);
+  return context.adjustedValue;
+};
+
+/** The module as the production build emits it: Vite's own rolldown, its target, minified. */
+async function built() {
+  const fromVite = createRequire(createRequire(join(root, 'package.json')).resolve('vite'));
+  const { rolldown } = await import(pathToFileURL(fromVite.resolve('rolldown')).href);
+  const out = mkdtempSync(join(tmpdir(), 'adjusted-value-'));
+  try {
+    const bundle = await rolldown({ input: join(root, 'src/control/adjustedValue.ts'), transform: { target: 'es2017' } });
+    await bundle.write({ dir: out, format: 'es', minify: true, entryFileNames: 'adjusted-value.mjs' });
+    await bundle.close();
+    return await import(pathToFileURL(join(out, 'adjusted-value.mjs')).href);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+
+const builds = [
+  ['the module', mod.adjustedValue],
+  ['the page script', fromPageJs(mod.ADJUSTED_VALUE_PAGE_JS)],
+  ['the built page script', fromPageJs((await built()).ADJUSTED_VALUE_PAGE_JS)],
+  ["the CLI's copy", cli.adjustedValue],
+];
+
+const TABLE = [
+  // Half points.
+  ['2.5', 1, '3.5'], ['7.5', -1, '6.5'], ['0.5', -1, '-0.5'], ['-0.5', 1, '0.5'], ['-2.5', 1, '-1.5'], ['.5', 1, '1.5'], [2.5, 1, '3.5'],
+  ['2.5', 0.5, '3'], ['2', 0.5, '2.5'],
+  // Decimals, with no noise.
+  ['0.1', 0.2, '0.3'], ['1.1', 2.2, '3.3'], ['0.3', -0.1, '0.2'], ['9.95', 0.05, '10'], ['1.005', 1, '2.005'],
+  // A decimal comma is read, and answered with a point: a number box and a ranking read no comma.
+  ['2,5', 1, '3.5'], ['7,25', -1, '6.25'], ['2,5', 0.5, '3'],
+  // What a number box takes: an exponent, on the figure and on the step.
+  ['1e3', 1, '1001'], ['1.5e-1', 0.1, '0.25'], ['0', 1e-7, '1e-7'],
+  // Whole numbers, and what never was a number, as before.
+  ['0', 1, '1'], ['-1', 1, '0'], ['9', 1, '10'], ['07', 1, '8'], ['+3', 1, '4'], [' 4 ', 1, '5'], ['12 pts', 1, '13'], ['12.', 1, '13'], ['1,250', 1, '2'],
+  ['', 1, '1'], [undefined, 1, '1'], [null, -1, '-1'], ['LOVE', 1, '1'], ['-', 1, '1'], ['Infinity', 1, '1'],
+];
+
+for (const [name, sum] of builds) {
+  test(`${name} moves the figure shown by exactly the press`, () => {
+    for (const [from, by, want] of TABLE) assert.equal(sum(from, by), want, `${JSON.stringify(from)} by ${by}`);
+  });
+}
+
+test('presses add up: ten of 0.1 make 1, and as many back make 0', () => {
+  let v = '0';
+  for (let i = 0; i < 10; i++) v = mod.adjustedValue(v, 0.1);
+  assert.equal(v, '1');
+  for (let i = 0; i < 10; i++) v = mod.adjustedValue(v, -0.1);
+  assert.equal(v, '0');
+});
+
+test('a press on shared data keeps the half point and the type of the value', () => {
+  assert.deepEqual(foldPresses({ a: 2.5, b: '2.5', c: '2,5' }, ['a', 'b', 'c'].map((path) => ({ path, by: 1 }))), { a: 3.5, b: '3.5', c: '3.5' });
+});
+
+test('no surface has a sum of its own', () => {
+  for (const file of ['src/control/controlPanelHtml.ts', 'src/control/productionControllerHtml.ts']) {
+    const page = readFileSync(join(root, file), 'utf8');
+    assert.equal(page.split('${ADJUSTED_VALUE_PAGE_JS}').length, 2, `${file} carries the function once`);
+    assert.match(page, /adjustedValue\((state\[ak\]|baseOf\(ak\)), adjust\[ak\]\)/, `${file}: an event's adjust`);
+    assert.doesNotMatch(page, /\+ (adjust\[|dir \* )/, `${file}: a sum outside adjustedValue`);
+  }
+});
