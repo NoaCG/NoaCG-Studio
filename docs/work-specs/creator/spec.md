@@ -321,10 +321,28 @@ Add to Studio worked there with a real account: two graphics into a new producti
 nothing twice when added again, and an update with a new color and a 4 MB picture. That was read from what
 NoaCG stored. A package of two graphics opened in Studio on a development computer.
 
-Not tried with real agents or a real computer: "Open in Studio", "Add again", an agent's own sign-in and Transcribe, a
-waiting message, another model with every agent, a drawing or a spreadsheet with
-Codex and Antigravity, dragging files in, the motion of the Cinematic look, several parts pointed at in
-one message, a used-up plan limit, a clean computer and macOS. The owner's own walk is also still to come.
+**A third trial on Windows 10 (2026-12-24, commit 1253d4ee3)** confirmed those changes with the three
+real agents: Antigravity's "Looked at the result" and its own picture, the words while an agent works, a
+table, a new conversation with another model, "Add again" and an export. Windows stored the message that
+an agent was done in the same second. Changed since then, from that trial and from a review of the whole
+window, and checked only with a stand-in agent:
+
+- The list of agents says who is signed in. Claude Code and Codex are asked with their own status command,
+  and only yes or no goes on. Antigravity counts as signed in after its first answer.
+- Escape and a button lead from the first screen back to the graphic. A message and files that were not
+  sent wait in their project.
+- "Open in Studio" stays for the production that a project was added to last.
+- "Both together" is a button of its own and no longer looks like one more graphic.
+- Settings that Codex does not know are told once per project, as no fault.
+- Stop ends an agent that does not listen after 15 seconds. "Add to Studio" finds a graphic in a folder
+  inside another one. A refresh keeps a text changed by hand also when its row was gone for a while. A
+  table that arrives after its project was left goes nowhere.
+
+Not tried with real agents or a real computer: how the graphics look in Studio, the import of a package
+there, Stop in the middle of making a graphic, whether the message that an agent is done is seen, an
+agent's own sign-in to its end and Transcribe, a drawing or a spreadsheet with Codex and Antigravity,
+dragging files in, the motion of the Cinematic look, several parts pointed at in one message, a used-up
+plan limit, a clean computer and macOS. The owner's own walk is also still to come.
 
 For the phases after it:
 
@@ -336,7 +354,7 @@ For the phases after it:
 - An edit by hand writes the text at its one place, the page and the list of fields together. Typeface
   and size go into a marked block at the end of `css/template.css`. What has no single place is left
   to the agent, and the window says so.
-- In "All together" a click goes to the front graphic that shows something there, because each graphic
+- In "Both together" a click goes to the front graphic that shows something there, because each graphic
   is as large as the picture.
 
 ### Phase 5, the person's own material (2026-12-23)
