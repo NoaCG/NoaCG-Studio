@@ -399,6 +399,13 @@ ${applyMessageJs(looks)}
       var bootType = typeHere();
       if (look) noacgApplyAppearance(look);` : ''}
       if (airFrom === 0) {          // never played, or stopped since: blank is the right picture
+        // A page already running when another log began may still show its old picture: that stays,
+        // under whatever the new log has said to it so far.
+        if (following) {
+          var off = mine.some(function (row) { return row.msg && row.msg.t === 'stop'; });
+          if (off) apply({ t: 'stop' });
+          else for (k = 0; k < mine.length; k++) apply(mine[k].msg);
+        }
         cursor = head;
         saveBaseline();
         gate.ran = null;

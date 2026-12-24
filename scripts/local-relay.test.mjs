@@ -5,7 +5,8 @@
 // protocol, two stdlib implementations (relay.ps1 for Windows, relay.py for macOS/Linux).
 // Both are spawned for real against a temp package dir and must answer identically:
 // ping/head/log/send, ordered monotonic ids, batch sends, stream defaulting, static files
-// with a traversal guard, and persistence across a relay restart (relay-log.jsonl).
+// with a traversal guard, persistence across a relay restart (relay-log.jsonl), and a clean start
+// when the relay was off for two hours.
 // A second test per implementation runs the overlay's real relay block (localReceiver.ts) in
 // several pages at once against it, starting from a long log, and counts every press.
 //
@@ -17,7 +18,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
-import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, existsSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -92,6 +93,7 @@ async function runConformance(kind, basePort) {
     const ping = await fetchJson(`${base}/relay/ping`);
     assert.equal(ping.body.v, 1);
     assert.equal(ping.body.head, 0);
+    assert.equal(ping.body.log, 0, 'an empty log has no id yet');
 
     // Static serving from the package root, with a traversal guard.
     const page = await fetch(`${base}/test.html`);
@@ -107,6 +109,7 @@ async function runConformance(kind, basePort) {
     assert.notEqual(outside, 200);
 
     // Sends append ordered rows; a batch keeps order; stream defaults to program.
+    const sentFrom = Date.now();
     const one = await fetchJson(`${base}/relay/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -136,6 +139,12 @@ async function runConformance(kind, basePort) {
     const headOnly = await fetchJson(`${base}/relay/head`);
     assert.equal(headOnly.body.head, 3);
 
+    // Every row says when it was sent, and the first row's time is the log's id everywhere.
+    const first = (await fetchJson(`${base}/relay/log?after=0`)).body;
+    for (const row of first.rows) assert.ok(Number.isInteger(row.at) && row.at >= sentFrom - 1000 && row.at <= Date.now() + 1000, `${kind}: row time ${row.at}`);
+    const id = first.rows[0].at;
+    assert.deepEqual([first.log, log.body.log, headOnly.body.log, (await fetchJson(`${base}/relay/ping`)).body.log], [id, id, id, id]);
+
     // Persistence: kill, restart, the log survives (relay-log.jsonl beside the script).
     proc.kill();
     await new Promise((r) => setTimeout(r, 800));
@@ -145,6 +154,35 @@ async function runConformance(kind, basePort) {
     const after = await fetchJson(`http://localhost:${port2}/relay/log?after=0`);
     assert.equal(after.body.head, 3);
     assert.deepEqual(after.body.rows.map((r) => r.id), [1, 2, 3]);
+    assert.equal(after.body.log, id, 'a restart is the same log');
+
+    // Off for longer than a repair takes, but under two hours: still the same show, and the
+    // running relay renews the log's time.
+    const file = path.join(dir, 'relay-log.jsonl');
+    const restartAfter = async (minutes) => {
+      proc.kill();
+      await new Promise((r) => setTimeout(r, 800));
+      utimesSync(file, new Date(), new Date(Date.now() - minutes * 60_000));
+      proc = startRelay(kind, dir, basePort);
+      const p = await findRelay(basePort);
+      assert.ok(p, `${kind}: relay did not come back`);
+      return `http://localhost:${p}`;
+    };
+    const same = await restartAfter(110);
+    assert.equal((await fetchJson(`${same}/relay/ping`)).body.head, 3);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.ok(Date.now() - statSync(file).mtimeMs < 60_000, `${kind}: a running relay renews the log's time`);
+
+    // Off for over two hours: a new show, with the old log kept beside it.
+    const kept = readFileSync(file, 'utf8');
+    const clean = await restartAfter(125);
+    const empty = (await fetchJson(`${clean}/relay/log?after=0`)).body;
+    assert.deepEqual(empty.rows, []);
+    assert.deepEqual([empty.head, empty.log], [0, 0]);
+    assert.equal(readFileSync(path.join(dir, 'relay-log.previous.jsonl'), 'utf8'), kept);
+    const again = await fetchJson(`${clean}/relay/send`, { method: 'POST', body: JSON.stringify({ graphic: 'Strap', msg: { t: 'play' } }) });
+    assert.equal(again.body.head, 1);
+    assert.notEqual((await fetchJson(`${clean}/relay/ping`)).body.log, id);
   } finally {
     proc.kill();
     await new Promise((r) => setTimeout(r, 400));

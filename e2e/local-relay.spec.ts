@@ -807,12 +807,13 @@ test('a baseline that describes a log which no longer exists is thrown away, not
   expect(from, 'the airing must not begin at the very first row').toBeGreaterThan(1);
 
   // The log is replaced: same relay, same head, brand-new numbering. This graphic aired at row
-  // 1 in it and its score is 3 - and row `from` now belongs to somebody else entirely.
-  const fresh = [
-    { id: 1, graphic: 'House Match Board', stream: 'program', msg: { t: 'play' } },
+  // 1 in it and its score is 3 - and row `from` now belongs to somebody else entirely. It answers
+  // the old log's id, so only the row itself can give the note away.
+  const fresh: typeof rows = [
+    { id: 1, at: rows[0].at, graphic: 'House Match Board', stream: 'program', msg: { t: 'play' } },
     { id: 2, graphic: 'House Match Board', stream: 'program', msg: { t: 'update', data: { f1: '3' } } },
   ];
-  for (let id = 3; id <= from + 1; id += 1) {
+  for (let id = 3; id <= Math.max(from + 1, rows.length); id += 1) {
     fresh.push({ id, graphic: 'Other Board', stream: 'program', msg: { t: 'update', data: { f0: 'x' } } });
   }
   rows.length = 0;
@@ -873,6 +874,16 @@ test('a note taken off air in another log does not hide what is on air in this o
   expect(await air.evaluate(() => document.documentElement.style.opacity)).not.toBe('0');
   // ...it follows the new log from its first row...
   rows.push({ id: 1, at: Date.now(), graphic: 'House Match Board', stream: 'program', msg: { t: 'stop' } });
+  await expect(board).toHaveCSS('opacity', '0', { timeout: 10_000 });
+
+  // The same when the page first sees the new log with that press already in it.
+  await expect.poll(async () => (await note()).cursor, { timeout: 15_000 }).toBe(1);
+  rows.push({ id: 2, at: Date.now(), graphic: 'House Match Board', stream: 'program', msg: { t: 'play' } });
+  await expect(board).toHaveCSS('opacity', '1', { timeout: 10_000 });
+  rows.splice(0, rows.length, { id: 1, at: Date.now() + 5, graphic: 'House Match Board', stream: 'program', msg: { t: 'update', data: { f1: '7' } } });
+  await expect(air.locator('#f1')).toHaveText('7', { timeout: 10_000 });
+  await expect(board).toHaveCSS('opacity', '1');
+  rows.splice(0, rows.length, { id: 1, at: Date.now() + 10, graphic: 'House Match Board', stream: 'program', msg: { t: 'stop' } });
   await expect(board).toHaveCSS('opacity', '0', { timeout: 10_000 });
   // ...and a page loaded afresh on an empty log shows nothing.
   rows.length = 0;
