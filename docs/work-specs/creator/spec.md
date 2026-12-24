@@ -407,3 +407,6 @@ Creator. A reader who did not know which was which compared the pictures, four t
 - All five first results loaded in CasparCG 2.4.0, took new text and went out clean. OBS is not tried yet:
   the way there is NoaCG Studio, which needs an account.
 - The samples are small, and in these runs the agents could read this repository.
+- Five second messages, such as a fifty-fifty button and team fouls, were done in 0.5 to 3 minutes. Each
+  changed only what was asked for. The agent then told people to add a graphic again to a published
+  production, where Creator changes nothing, so the first message now says how that goes.
