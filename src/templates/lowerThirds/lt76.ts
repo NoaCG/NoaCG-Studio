@@ -109,7 +109,7 @@ ${maskLines([
   box-sizing: border-box;
   width: 100%;
   max-width: none;                 /* the strap cap is about a strap */
-  padding: calc(${RISE}px * var(--slope) + 30px * var(--scale)) calc(${inset}px + 2px) calc(${skirt}px + 14px * var(--scale));
+  padding: calc(${RISE}px * var(--slope) + 24px * var(--scale)) calc(${inset}px + 2px) calc(${skirt}px + 14px * var(--scale));
   margin-bottom: ${-skirt}px;          /* at the bottom, down to the picture's edge */
   overflow: hidden;                /* the ground comes up from below the band */
   text-align: left;                /* the climb starts at the left */
@@ -150,13 +150,18 @@ ${maskLines([
   transform-origin: 0 0;          /* the turn moves the lower rows in, never out of the safe area */
 }
 
+.lower-third-words .lower-third-mask {
+  width: fit-content;              /* as wide as its words: a turned box takes the room of its whole width */
+  max-width: 100%;                 /* a long name still wraps at the safe area */
+}
 .lower-third-words .lower-third-mask:first-child {
-  margin: calc(-14px * var(--scale)) 0;  /* takes the name's spare line height back out of the band */
+  padding: calc(13px * var(--scale)) 0;  /* the tall face's letters reach past their line; the reveal must not cut them */
+  margin: calc(-13px * var(--scale)) 0 calc(-3px * var(--scale));  /* and the band stays as low as the line itself */
 }
 .lower-third-name {
   font-size: calc(80px * var(--scale) * var(--type-scale));
   font-weight: 400;                /* this typeface has one weight, and it is heavy */
-  line-height: 1.51;               /* a tall face: the whole glyph box inside its mask */
+  line-height: 1.2;                /* wrapped rows sit close; the mask holds the rest */
   text-transform: uppercase;
   color: var(--text-color);
 }
