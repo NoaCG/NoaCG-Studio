@@ -60,7 +60,9 @@ test('a production guide lists each graphic at the address that waits for the co
   assert.ok(!guide.includes('OBS scene fallback'));
   // A settled scene file is listed as it is, and the guide says why it differs.
   const settled = onAirGuideMd({ localController: true, sources: [sources[0], { ...sources[1], source: 'clock/clock.html', fallback: true }] });
-  assert.ok(settled.indexOf('`http://localhost:8787/clock/clock.html`') > settled.indexOf('OBS scene fallback files'));
+  assert.ok(settled.indexOf('| Clock | 21 | `clock/clock.html` |') > settled.indexOf('OBS scene fallback files'));
+  // An outage fallback may not depend on the launcher being open.
+  assert.match(settled, /\*\*Local file\*\* ticked, so it shows even when the launcher is closed/);
   assert.ok(settled.indexOf('anchor_strap.html?stream=program') < settled.indexOf('OBS scene fallback files'));
 });
 

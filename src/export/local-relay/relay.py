@@ -167,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({'head': HEAD})
 
 
-FALLBACK = '  (OBS scene fallback: only in its hidden group, see README.md)'
+FALLBACK = '  (OBS scene fallback, see GETTING-ON-AIR.md)'
 
 
 def sources():

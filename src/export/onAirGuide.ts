@@ -43,26 +43,28 @@ const RELAY_PORT = 8787;
  *  production goes on air by itself, with sample text, and the controller cannot take it off. */
 function sourceListMd(sources: readonly PackagedSource[]): string {
   const cell = (text: string) => text.replace(/\|/g, '\\|');
-  const table = (rows: readonly PackagedSource[]) =>
-    `| Graphic | Layer | Address |\n|---|---|---|\n` +
-    rows.map((s) => `| ${cell(s.name)} | ${s.layer} | \`http://localhost:${RELAY_PORT}/${s.source}\` |`).join('\n');
+  const table = (rows: readonly PackagedSource[], column: string, at = '') =>
+    `| Graphic | Layer | ${column} |\n|---|---|---|\n` +
+    rows.map((s) => `| ${cell(s.name)} | ${s.layer} | \`${at}${s.source}\` |`).join('\n');
   const waiting = sources.filter((s) => !s.fallback);
   const fallback = sources.filter((s) => s.fallback);
   const parts: string[] = [];
   if (waiting.length > 0) {
     parts.push(
-      table(waiting),
+      table(waiting, 'Address', `http://localhost:${RELAY_PORT}/`),
       `**Keep \`?stream=program\` at the end.** With it a graphic stays off air until the controller takes
-it. Without it, the graphic plays by itself with its sample text as soon as it loads, or in OBS
-when its source goes on program.`,
+it. Without it, or from the file on disk, the graphic plays by itself with its sample text as soon
+as it loads, or in OBS when its source goes on program.`,
     );
   }
   if (fallback.length > 0) {
     parts.push(
       `**OBS scene fallback files.** These belong only in the hidden group of their own OBS scene, as
-README.md lists them. They show as soon as they load, except the ones marked on demand there. Do
-not add them anywhere else.`,
-      table(fallback),
+README.md lists them. They show as soon as they load, except the ones marked on demand there. Add
+each one with **Local file** ticked, so it shows even when the launcher is closed. Only one that you
+want to play or change from the operator page needs the launcher: load that one at
+\`http://localhost:${RELAY_PORT}/\` followed by its file.`,
+      table(fallback, 'File'),
     );
   }
   parts.push(`A higher layer goes above a lower one. If the launcher's window shows another number than
@@ -77,8 +79,7 @@ ${RELAY_PORT}, use the addresses it lists.`);
 const OBS_EVENT_SECTION = `## OBS: Bitfocus Companion
 
 Inside OBS every graphic in this package also answers a command sent through OBS itself, with no
-launcher running. It works with **Local file** ticked as well as on an http address, but a Local
-file source still plays by itself when it goes on program, until a command drives it. Companion
+launcher running. It works with **Local file** ticked as well as on an http address. Companion
 reaches OBS through OBS's WebSocket server: in OBS, tick **Tools → WebSocket Server Settings →
 Enable WebSocket server**.
 
@@ -154,7 +155,7 @@ server log. Generated code already respects that bar.
 
 ${sources.length > 0
     ? `Start the launcher, then add a **Browser** source (OBS) or **Web Browser** input (vMix) for each
-graphic, at its address under **Local control** below. Set width/height to the graphic's
+graphic, as listed under **Local control** below. Set width/height to the graphic's
 resolution, leave the background alone.`
     : `Add a **Browser** source (OBS) or **Web Browser** input (vMix), point it at the graphic's .html
 file, set width/height to the graphic's resolution, leave the background alone.`}
@@ -177,7 +178,7 @@ engine.
 
 1. Start the launcher and keep its window open.
 2. ${sources.length > 0
-    ? `Load each graphic in OBS or vMix at its address below, not from the file on disk.`
+    ? `Load each graphic in OBS or vMix as listed below.`
     : `Point the OBS/vMix browser source at the graphic ON THAT ADDRESS
    (\`http://localhost:<port>/<graphic>.html\`), not at the file on disk. To keep it off air until
    you press Play on the panel, add \`?stream=program\` to the address.`}
@@ -253,7 +254,7 @@ in one tab and \`${panel}\` in another, and drive it from there.
 | Layer on air, nothing renders, no error | CasparCG 2.3.x rejected edited JS | Check server log for SyntaxError; remove \`?.\`/\`??\` |
 | Black/white box behind the graphic | Host forcing opaque background | Clear custom CSS/background; no chroma key |
 | Soft or wrong-sized graphic | Source dimensions do not match the design | Set the source to the graphic's own resolution |
-${sources.length > 0 ? `| Every graphic is on air at once with sample text | The addresses lack \`?stream=program\` | Use the addresses under Local control |
+${sources.some((s) => !s.fallback) ? `| Every graphic is on air at once with sample text | The addresses lack \`?stream=program\` | Use the addresses under Local control |
 ` : ''}| Control panel buttons do nothing | Pages not same-origin (file://, or different hosts) | Serve both over one http address, or use the host's own controls |
 `;
 }

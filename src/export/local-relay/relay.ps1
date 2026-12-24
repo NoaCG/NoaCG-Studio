@@ -56,7 +56,7 @@ try {
   $payload = [IO.File]::ReadAllText((Join-Path $root 'payload.json')) | ConvertFrom-Json
   foreach ($g in $payload.graphics) {
     $note = ''
-    if ($g.PSObject.Properties['fallback']) { $note = '  (OBS scene fallback: only in its hidden group, see README.md)' }
+    if ($g.PSObject.Properties['fallback']) { $note = '  (OBS scene fallback, see GETTING-ON-AIR.md)' }
     Write-Host "  http://localhost:$Port/$($g.source)$note"
   }
 } catch { }
