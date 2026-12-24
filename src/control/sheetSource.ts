@@ -835,11 +835,19 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
       if (!stopped) {
         schedule(renew);
         report(missedStatus(shown ?? initialStatus('this'), FAULT, io.now(), 'this'));
+        handOver();
       }
       io.reportError(error);
     } finally {
       busy = false;
     }
+  };
+
+  /** After an exception: the lease goes, so a page this fault does not reach (or the tick) can read
+   *  instead; with no other reader, this page claims it again at its next read. */
+  const handOver = () => {
+    claimId = null;
+    door.release();
   };
 
   const read = async () => {
@@ -942,7 +950,7 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
     try {
       turned = nextReadState(held, result, { ...o, connected: o.connected() }, io.now(), 'this');
     } catch (error) {
-      // Kept with the lease like any missed read, so every page of the source says it and counts it.
+      // Kept with the lease like any missed read, so the next reader goes on counting from it.
       io.reportError(error);
       result = FAULT;
       turned = { next: { ...held, status: missedStatus(held.status, FAULT, io.now(), 'this') }, writes: {} };
@@ -962,6 +970,7 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
     if (result.ok && 'rows' in result && o.inbox) o.inbox(result.rows.map((r) => Object.freeze([...r])));
     report(next.status);
     schedule(Math.max(0, started + renew - io.now()));
+    if (result === FAULT) handOver();
   };
 
   schedule(0);

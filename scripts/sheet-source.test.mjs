@@ -356,62 +356,75 @@ test('a read that never answers is cut at 10 s and counts as missed', async () =
   a.reader.stop();
 });
 
-test('an exception inside a read is a missed read: the values hold, every tab says so, three are stale, and the next good read writes (#4068)', async () => {
+test('an exception inside a read is a missed read: the values hold, the line says so, three are stale, and the next good read writes (#4068)', async () => {
   for (const where of ['read', 'project', 'connected']) {
     const b = browser();
-    let broken = false;
-    let value = 'one';
-    const fail = (at) => {
-      if (broken && at === where) throw new Error(`${at} broke`);
+    const source = { value: 'one' };
+    /** A page of this browser whose reads throw at `where` while `broken`. */
+    const page = (name) => {
+      const p = { broken: false, writes: [], statuses: [] };
+      const at = (step) => {
+        if (p.broken && step === where) throw new Error(`${step} broke`);
+      };
+      p.reader = createSheetReader({
+        key: 'prod-1:s1',
+        sourceId: 's1',
+        shape: 'values',
+        tab: name,
+        world: 'local',
+        io: b.io,
+        read: async () => {
+          at('read');
+          return { ok: true, payload: source.value };
+        },
+        project: (payload) => {
+          at('project');
+          return { writes: { 'sheet.s1.values.f0': payload }, problems: [], fingerprint: payload };
+        },
+        connected: () => {
+          at('connected');
+          return new Set(['sheet.s1.values.f0']);
+        },
+        paused: () => false,
+        write: async (patch) => {
+          p.writes.push(patch);
+          return true;
+        },
+        onStatus: (s) => p.statuses.push(s),
+      });
+      p.status = () => p.statuses.at(-1);
+      return p;
     };
-    const writes = [];
-    const statuses = [];
-    const reader = createSheetReader({
-      key: 'prod-1:s1',
-      sourceId: 's1',
-      shape: 'values',
-      tab: 'A',
-      world: 'local',
-      io: b.io,
-      read: async () => {
-        fail('read');
-        return { ok: true, payload: value };
-      },
-      project: (payload) => {
-        fail('project');
-        return { writes: { 'sheet.s1.values.f0': payload }, problems: [], fingerprint: payload };
-      },
-      connected: () => {
-        fail('connected');
-        return new Set(['sheet.s1.values.f0']);
-      },
-      paused: () => false,
-      write: async (patch) => {
-        writes.push(patch);
-        return true;
-      },
-      onStatus: (s) => statuses.push(s),
-    });
+    const a = page('A');
     await b.clock.advance(0);
-    const other = tab(b, 'B');
-    broken = true;
-    value = 'two';
+    a.broken = true;
+    source.value = 'two';
     await b.clock.advance(SHEET_READ_MS);
-    assert.equal(statuses.at(-1).state, 'failing', where);
-    assert.match(statuses.at(-1).error, /unexpected error/);
-    assert.equal(statuses.at(-1).missed, 1);
-    assert.deepEqual(b.errors, [`${where} broke`]);
+    assert.equal(a.status().state, 'failing', where);
+    assert.match(a.status().error, /unexpected error/);
+    assert.equal(a.status().missed, 1);
+    assert.deepEqual(b.errors, [`${where} broke`], 'and it reaches the error reporting');
     await b.clock.advance(2 * SHEET_READ_MS);
-    assert.equal(statuses.at(-1).stale, true, `${where}: three misses are stale`);
-    assert.equal(other.status().state, 'failing', `${where}: the other tab says it too`);
-    assert.equal(other.status().reader, 'other');
-    assert.equal(writes.length, 1, `${where}: a broken read writes nothing`);
-    broken = false;
+    assert.equal(a.status().missed, 3);
+    assert.equal(a.status().stale, true, `${where}: three misses are stale`);
+    assert.equal(a.writes.length, 1, `${where}: a broken read writes nothing`);
+    a.broken = false;
     await b.clock.advance(SHEET_READ_MS);
-    assert.deepEqual(writes.at(-1), { sheet: { s1: { values: { f0: 'two' } } } }, where);
-    assert.equal(statuses.at(-1).state, 'ok');
-    assert.equal(statuses.at(-1).missed, 0);
-    reader.stop();
+    assert.deepEqual(a.writes.at(-1), { sheet: { s1: { values: { f0: 'two' } } } }, where);
+    assert.equal(a.status().state, 'ok');
+    assert.equal(a.status().missed, 0);
+
+    // A page that goes on throwing never keeps the source from one that can read it.
+    a.broken = true;
+    await b.clock.advance(SHEET_READ_MS);
+    const other = page('B');
+    source.value = 'three';
+    await b.clock.advance(2 * SHEET_READ_MS);
+    assert.deepEqual(other.writes, [{ sheet: { s1: { values: { f0: 'three' } } } }], where);
+    assert.equal(other.status().state, 'ok');
+    assert.equal(a.status().state, 'ok', `${where}: the broken page shows the reading page’s status`);
+    assert.equal(a.status().reader, 'other');
+    a.reader.stop();
     other.reader.stop();
   }
 });
