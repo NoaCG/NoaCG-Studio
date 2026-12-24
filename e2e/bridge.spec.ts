@@ -93,11 +93,12 @@ test('a spreadsheet\'s Duration comes back with its cue, and is refused to a cal
   await toBridge(page);
   const read = await page.evaluate(async () => {
     const b = window.noacgBridge;
-    const { template } = await b.scaffold({ type: 'lower-third', fields: [{ title: 'Name', kind: 'text' }], name: 'Guest' });
-    const bytes = new TextEncoder().encode(`${(template.fields[0] as unknown as { title: string }).title},Duration\nAnna,8\nBo,\n`);
+    const { template } = await b.scaffold({ fields: [{ label: 'Name', kind: 'text', value: '' }], name: 'Guest' });
+    const bytes = new TextEncoder().encode('Name,Duration\nAnna,8\nBo,\n');
     return { can: b.timesCues(), timed: await b.sheetCues(template, bytes, 'guests.csv', { timed: true }), old: await b.sheetCues(template, bytes, 'guests.csv') };
   });
   expect(read.can).toBe(true);
+  expect(read.timed.error).toBeUndefined();
   expect(read.timed.cues?.map((c) => [c.label, c.duration ?? null])).toEqual([['Anna', 8], ['Bo', null]]);
   expect(read.old.error).toContain('cannot set Duration');
 });
