@@ -341,6 +341,13 @@ play clips this way.
 
 Measured on vMix 29.0.0.49, with a three-layer production: `docs/VMIX_ON_A_REAL_HOST.md`.
 
+### A hardware mixer such as an ATEM
+
+An ATEM cannot open a web page. Show the NoaCG output on a computer that sends it out as a fill and a key
+signal (CasparCG with a suitable card, for example), feed both into the mixer, and put them on a downstream
+key with Pre Multiplied Key on. Keep that key on during the show. NoaCG does not read or switch the mixer
+yet; an ATEM key warning is built and waits for a test on a real mixer (`docs/BRIDGE.md` §2).
+
 ## 6. SPX Graphics
 
 SPX is the format NoaCG treats as canonical, so this is the most direct route of all. There are two

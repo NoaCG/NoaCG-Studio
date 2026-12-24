@@ -21,6 +21,7 @@ import { EXIT_OK, flagBool, flagList, flagNumber, flagString, refuseBareFlags, r
 import { casparcgAdapter } from '../playout/adapters/casparcg.js';
 import { ografAdapter } from '../playout/adapters/ograf.js';
 import { createObsAdapter } from '../playout/adapters/obs.js';
+import { createAtemAdapter } from '../playout/adapters/atem.js';
 import { fileVmixOutputStore } from '../playout/vmixOutputs.js';
 import { allowedOrigins, createBridgeServer, DEFAULT_BRIDGE_PORT } from '../playout/server.js';
 import { isLoopbackHost } from '../playout/loopback.js';
@@ -56,6 +57,9 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   const obsConfig = flagString(args, 'obs-config');
   if (obsConfig !== undefined && !obsConfig.trim()) throw new UsageError("--obs-config names a portable OBS's config folder.");
   const obs = createObsAdapter({ configDir: obsConfig });
+  // The ATEM key switch has not been tried on a real mixer, so a Bridge carries it only when it is
+  // started for that try (docs/work-specs/bridge-atem-key). Without the flag no page offers it.
+  const atem = flagBool(args, 'atem', false) ? createAtemAdapter() : null;
   const token = await resolveToken(flagString(args, 'token'), args.flags['new-token'] === true);
   const origins = allowedOrigins(flagList(args, 'origin'));
   const quiet = args.flags.quiet === true;
@@ -68,7 +72,7 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   const pairings = new PairingCodes();
   const first = pairings.mint();
   const server = createBridgeServer(
-    { token, origins, adapters: [casparcgAdapter, ografAdapter, vmix, obs], version: bridgeVersion(), pairings, keyboard, allowPublicOsc },
+    { token, origins, adapters: [casparcgAdapter, ografAdapter, vmix, obs, ...(atem ? [atem] : [])], version: bridgeVersion(), pairings, keyboard, allowPublicOsc },
     (line) => {
       if (!quiet) out.log(`[bridge] ${line}`);
     },
@@ -128,10 +132,11 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
       }
       since = performance.now();
       if (keyboard) process.stdin.off('data', onLine).pause();
-      // vMix and OBS last, so an action in progress there can still finish.
+      // vMix, OBS and the ATEM last, so an action in progress there can still finish.
       stopServer(() => {
         vmix.close();
         obs.close();
+        atem?.close();
         // An action whose page has gone still finishes; a request to a server that never answers ends too.
         setTimeout(() => process.exit(EXIT_OK), STOP_GRACE_MS).unref();
         resolve();

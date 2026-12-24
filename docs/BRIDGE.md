@@ -327,6 +327,25 @@ still takes it off. A scene nested inside the program scene counts as not on pro
 Without the page, the overlay can be driven by its launcher's page, a dock, or Bitfocus Companion
 with the `noacg` payload below (§3a).
 
+### An ATEM mixer: is the graphics key on
+
+**Not offered yet.** This has been tested only against a simulated mixer, so the Bridge carries it only
+when started with `noacg bridge --atem`, for trying it on a real one off air
+(`docs/work-specs/bridge-atem-key/spec.md`, AC-7).
+
+A Blackmagic ATEM cannot open a web page: a computer shows the NoaCG output and feeds it into the mixer,
+and one of the mixer's downstream keys (DSK) lays it over the picture. While that key is off, viewers see
+no graphics whatever NoaCG says. In **Settings > Playout**, the **ATEM** section takes the mixer's address;
+press **Connect** and choose the **Graphics key**.
+
+The production page then reads that key every three seconds. **Key off**, **Black** (the programme is
+faded to black) or **Key?** (it could not be read, or something else is on it now) shows beside the playout
+status. The Playout panel has the key's state with **Put on air** or **Take off**, which switches that one
+key with a cut. A Take never switches it, and nothing else in the mixer can be changed from NoaCG. Leave the
+key on for the whole show: the graphics come and go by themselves.
+
+An ATEM has no password, so anyone on its network can control it. Keep it on a studio network.
+
 ## 3. The Bridge (`noacg bridge`, `cli/src/playout/`)
 
 It lives in the existing `noacg` CLI rather than as a second local process, for the reason
@@ -768,6 +787,23 @@ shows (`setupSentence`):
 | `password` | OBS closed with 4009 | OBS refused the password in its own settings; start it without `--websocket_password`. |
 | `old` | OBS closed with 4010 | OBS 28 or later is needed. |
 | `kicked` | OBS closed with 4011: someone disconnected the Bridge in OBS's session list | Press Connect to reconnect. Nothing reconnects until then, as obs-websocket requires. |
+
+**The ATEM adapter** (`adapters/atem.ts`, `atemLink.ts`; only with `--atem`). The target is `{ adapter:
+'atem', host }`, always UDP port 9910, and only a loopback, private, link-local or VPN address. It has no
+library and no rundown verbs:
+
+- `/status` answers `atem`: the model, the protocol, `switchable`, `fadedToBlack`, and per downstream key
+  `onAir`, `inTransition`, `tie` and its two inputs by number and name.
+- `/act` takes `{ verb: 'key', slot: { adapter: 'atem', keyer }, on, expected: { model, fill, key } }` and
+  sends one command, `CDsL`, the key on or off. It is refused with nothing sent when the model or an input
+  is not the expected one, the key is in transition, the protocol is outside 2.22 to 2.32, or the press
+  waited over 4 s. A key already there is answered ok with nothing sent. The press is ok only once the
+  mixer reports the key there. Without that within 1.5 s, or after a lost connection, it is `uncertain` and
+  is never sent again.
+
+There is one connection per mixer, opened by the first request and closed 30 s after the last, because a
+mixer takes only a few controllers. The connection code is one file of `atem-connection` 3.11.1 (MIT),
+carried in `cli/src/playout/vendor/` with its licence.
 
 **The `noacg` payload, for Companion.** The same event drives an exported HTML overlay in OBS with
 no Bridge and no NoaCG module. In Bitfocus Companion's **OBS Studio** module, add the action
@@ -1344,6 +1380,8 @@ Stated plainly, because this doc's whole purpose is to not overstate.
   against the screen consumer. NoaCG's output is premultiplied, so the mixer's key should run with
   Pre Multiplied Key on. That setting follows from the recorded mixer frames, not from a test on a
   card (`docs/work-specs/studio-day-playout/evidence/server-media-routing.md`, Limits).
+- **NOT verified: the ATEM adapter on a real mixer.** Its tests use a fake written from
+  `atem-connection`'s own readers, not from a recording of a device.
 - **NOT verified**: the hosted-origin permission prompt in Chrome on `https://noacg.studio`
   (needs a person at the keyboard); that the Firefox and Chrome policies in §1b-ff silence the
   prompt on that laptop; a Linux server (whether its media scanner is running there); Safari;

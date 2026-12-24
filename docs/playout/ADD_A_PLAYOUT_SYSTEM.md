@@ -174,7 +174,9 @@ what done looks like.
 
 - **vMix: finish what can be tested without vMix** (trim, fades, clip endings, level).
   [#3150](https://github.com/NoaCG/NoaCG-Studio/issues/3150)
-- **Blackmagic ATEM**: put the NoaCG output on air through an ATEM.
+- **Blackmagic ATEM**: a warning while the graphics key is off, and one button to switch it, are built
+  (`cli/src/playout/adapters/atem.ts`) and off until tried on a real mixer. Wanted: someone with an ATEM to
+  run the list in `docs/work-specs/bridge-atem-key/spec.md`, AC-7.
   [#3152](https://github.com/NoaCG/NoaCG-Studio/issues/3152)
 - **TriCaster, Ross and Vizrt**: an adapter for any of them.
   [#3153](https://github.com/NoaCG/NoaCG-Studio/issues/3153)

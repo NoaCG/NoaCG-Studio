@@ -37,6 +37,7 @@ import {
   PLAYOUT_V,
   playedSeconds,
   type AgentError,
+  type AtemKeyAction,
   type AudioJobRequest,
   type BridgeFeature,
   type BridgeWireReply,
@@ -240,6 +241,10 @@ export function readTarget(body: Record<string, unknown>, adapters: PlayoutAdapt
   }
   const host = typeof t.host === 'string' && t.host.trim() ? t.host.trim() : '';
   if (!host) throw new UsageError('The target has no host.');
+  if (adapter === 'atem') {
+    if (host.length > 253 || !/^[a-z0-9._-]+$/i.test(host)) throw new UsageError("An atem target names the mixer's address, such as 192.168.10.240, with no port.");
+    return { adapter: 'atem', host };
+  }
   const port = typeof t.port === 'number' && Number.isInteger(t.port) && t.port > 0 && t.port < 65536 ? t.port : DEFAULT_AMCP_PORT;
   return { adapter: 'casparcg', host, port };
 }
@@ -248,7 +253,22 @@ export function readTarget(body: Record<string, unknown>, adapters: PlayoutAdapt
 function targetLabel(target: Target): string {
   if (target.adapter === 'vmix') return `vMix :${target.port}`;
   if (target.adapter === 'obs') return `OBS :${target.port ?? 'its own port'}`;
+  if (target.adapter === 'atem') return `ATEM ${target.host}`;
   return target.adapter === 'ograf' ? target.baseUrl : `${target.host}:${target.port}`;
+}
+
+/** The one action an atem target takes, read field by field (docs/work-specs/bridge-atem-key). */
+function readAtemKey(body: Record<string, unknown>): AtemKeyAction {
+  const a = body.action;
+  if (!isRecord(a) || a.verb !== 'key') throw new UsageError('An atem target takes one action: key, which switches a downstream key on or off.');
+  const count = (v: unknown, min: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= 0xffff;
+  const { slot, on, expected } = a;
+  if (!isRecord(slot) || slot.adapter !== 'atem' || !count(slot.keyer, 1)) throw new UsageError('An atem slot names a downstream key, counted from 1.');
+  if (typeof on !== 'boolean') throw new UsageError('A key action says on: true or false.');
+  if (!isRecord(expected) || typeof expected.model !== 'string' || !expected.model || !count(expected.fill, 0) || !count(expected.key, 0)) {
+    throw new UsageError('A key action names the model and the two inputs it expects.');
+  }
+  return { verb: 'key', slot: { adapter: 'atem', keyer: slot.keyer }, on, expected: { model: expected.model, fill: expected.fill, key: expected.key } };
 }
 
 /** The longest scene or source name an obs slot may carry. */
@@ -897,7 +917,8 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           if (connect && target.adapter === 'ograf') throw new UsageError('An OGraf server is not connected to: name it in each request.');
           // OBS's Connect (the page's Try again) is the one request that clears a 4011 latch.
           const r = connect && adapter.connect ? await adapter.connect(target) : await adapter.status(target, receivedAt);
-          log(`${at} ${connect ? 'connect' : 'status'} -> ${r.ok ? r.raw : r.error.code}`);
+          // An open page asks an ATEM every three seconds: not logged, like the other polled readings.
+          if (target.adapter !== 'atem') log(`${at} ${connect ? 'connect' : 'status'} -> ${r.ok ? r.raw : r.error.code}`);
           if (!r.ok) {
             send(200, { ok: false, v: PLAYOUT_V, error: r.error }, true);
             return;
@@ -912,6 +933,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
               capabilities: adapter.capabilities(r.value.version).target,
               ...(r.value.vmix ? { vmix: r.value.vmix } : {}),
               ...(r.value.obs ? { obs: r.value.obs } : {}),
+              ...(r.value.atem ? { atem: r.value.atem } : {}),
               ...(connect ? { servers: target.adapter === 'casparcg' ? await rememberServer({ host: target.host, port: target.port }) : await servers.list() } : {}),
             },
             true,
@@ -1079,6 +1101,14 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           const name = typeof body.name === 'string' ? body.name : '';
           const r = await adapter.thumbnail(target, name);
           send(200, r.ok ? { ok: true, v: PLAYOUT_V, png: r.value.png } : { ok: false, v: PLAYOUT_V, error: r.error }, true);
+          return;
+        }
+        if (url === '/act' && target.adapter === 'atem' && adapter.switchKey) {
+          // Not a slot of the memory's: the mixer itself says what the key does, at every reading.
+          const action = readAtemKey(body);
+          const r = await adapter.switchKey(target, action, receivedAt);
+          log(`${at} key ${action.slot.keyer} ${action.on ? 'on' : 'off'} -> ${r.ok ? r.raw : `${r.error.code}: ${r.error.detail}`}`);
+          send(200, r.ok ? { ok: true, v: PLAYOUT_V, raw: r.raw, session: memory.session } : { ok: false, v: PLAYOUT_V, error: r.error }, true);
           return;
         }
         if (url === '/act') {

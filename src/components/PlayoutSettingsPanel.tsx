@@ -42,6 +42,7 @@ import { casparOutputTarget } from '../control/playoutStatus';
 import { vmixConnectionLine, vmixOverlay } from '../control/vmixSetup';
 import { DEFAULT_STUDIO, sameStudio, studioOf } from '../control/studioSetup';
 import { DOWNLOADS_BRIDGE_URL } from '../downloads/links';
+import AtemSettings from './AtemSettings';
 import OgrafSettings from './OgrafSettings';
 import CopyPairingLink from './CopyPairingLink';
 import RecentServers from './RecentServers';
@@ -618,6 +619,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
       </p>
       <VmixSettings {...vmixScope} />
       <ObsSettings {...vmixScope} />
+      <AtemSettings {...vmixScope} />
       <OgrafSettings {...vmixScope} held={ografHeld} />
     </div>
   );

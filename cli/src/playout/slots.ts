@@ -166,6 +166,7 @@ export const PENDING_MS = 30_000;
 function targetKey(target: Target): string {
   if (target.adapter === 'vmix') return `vmix ${target.port ?? ''}`;
   if (target.adapter === 'obs') return `obs ${target.port ?? 'config'}`;
+  if (target.adapter === 'atem') return `atem ${target.host}`;
   return target.adapter === 'ograf' ? `ograf ${target.baseUrl}` : `casparcg ${target.host}:${target.port}`;
 }
 

@@ -10,7 +10,7 @@
 export const PLAYOUT_V = 2;
 
 /** The adapters a Bridge may carry. `/health` says which ones this build has. */
-export type AdapterId = 'casparcg' | 'ograf' | 'vmix' | 'obs';
+export type AdapterId = 'casparcg' | 'ograf' | 'vmix' | 'obs' | 'atem';
 
 /** Which CasparCG server: its AMCP host and port. */
 export interface CasparTarget {
@@ -40,8 +40,15 @@ export interface ObsTarget {
   port?: number;
 }
 
+/** Which Blackmagic ATEM mixer: its address on the studio network. The port is the ATEM's own
+ *  (docs/work-specs/bridge-atem-key). */
+export interface AtemTarget {
+  adapter: 'atem';
+  host: string;
+}
+
 /** Which playout system, and where. Named in every request: the Bridge stores no configuration. */
-export type Target = CasparTarget | OgrafTarget | VmixTarget | ObsTarget;
+export type Target = CasparTarget | OgrafTarget | VmixTarget | ObsTarget | AtemTarget;
 
 /** Where on a CasparCG server: a channel and a layer. */
 export interface CasparSlot {
@@ -211,6 +218,26 @@ export type PlayoutAction =
 
 export type PlayoutVerb = PlayoutAction['verb'];
 
+/**
+ * The one thing an ATEM is asked to do: switch one downstream key on or off (docs/work-specs/
+ * bridge-atem-key). Kept out of `PlayoutAction` on purpose, so no rundown cue can carry it. `on` is
+ * the state wanted, never "the other one". `expected` is what the operator set up; when the mixer has
+ * something else there now, nothing is sent.
+ */
+export interface AtemKeyAction {
+  verb: 'key';
+  slot: { adapter: 'atem'; keyer: number };
+  on: boolean;
+  expected: AtemKeySetup;
+}
+
+/** What the operator chose: the mixer's model, and the inputs the key had then. */
+export interface AtemKeySetup {
+  model: string;
+  fill: number;
+  key: number;
+}
+
 /** One entry of a target's library, as `/list` returns it. */
 export interface ListItem {
   /** What a take names: a CasparCG path, or an OGraf graphic's id. */
@@ -321,6 +348,38 @@ export interface StatusReply {
   vmix?: VmixInfo;
   /** What an OBS target is: its canvas, the scenes on program and preview, and every scene. */
   obs?: ObsInfo;
+  /** What an ATEM target is, and what its downstream keys do now. */
+  atem?: AtemInfo;
+}
+
+/** One input of an ATEM, by the mixer's own number and the name the studio gave it there. */
+export interface AtemInput {
+  id: number;
+  name: string;
+}
+
+/** One downstream key (DSK) of an ATEM. `keyer` counts from 1, as on the mixer. */
+export interface AtemKeyer {
+  keyer: number;
+  onAir: boolean;
+  /** It is fading on or off now. */
+  inTransition: boolean;
+  /** TIE is on: the next transition at the mixer switches this key too. */
+  tie: boolean;
+  fill: AtemInput;
+  key: AtemInput;
+}
+
+/** An ATEM as `/status` reads it. */
+export interface AtemInfo {
+  model: string;
+  /** The mixer's control protocol, such as `2.30`. */
+  protocol: string;
+  /** False for a protocol this Bridge does not know: its keys are read and never switched. */
+  switchable: boolean;
+  /** The programme is faded to black, or on its way there or back. */
+  fadedToBlack: boolean;
+  keyers: AtemKeyer[];
 }
 
 /** OBS as `/status` and `/connect` read it. `previewScene` is absent outside Studio Mode. */

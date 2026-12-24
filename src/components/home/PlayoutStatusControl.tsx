@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { AtemBadge, AtemRow, useAtemKey } from './AtemKey';
 import LibMenu from './LibMenu';
 import { Dot } from './PlayoutPanel';
 import { TONE_DOT, type ReadySummary } from '../../control/readiness';
@@ -37,6 +38,7 @@ export function PlayoutStatusControl({
   /** The panel's sections, below the checks. */
   children: ReactNode;
 }) {
+  const atem = useAtemKey();
   const why = status.checks
     .filter((c) => c.tone !== 'ok')
     .map((c) => c.label)
@@ -63,12 +65,14 @@ export function PlayoutStatusControl({
         <span className="pd-status-text">{status.text}</span>
         {diagnostics > 0 && <span className="pd-status-diagnostic" aria-label={`${diagnostics} server diagnostics`}>! {diagnostics}</span>}
       </button>
+      {atem && <AtemBadge atem={atem} onOpen={onToggle} open={open} />}
       {/* The first publish opens this by itself, and Take is the step after it (#3829). */}
       <LibMenu open={open} onClose={onClose} surface="pd-ready-panel" role="none" testid="production-status-panel" keepClear=".pd-verb-take">
         <div className={`pd-pp-status pd-pp-status--${status.tone}`} data-testid="production-status-line">
           <Dot tone={status.tone} />
           <span>{status.text}</span>
         </div>
+        {atem && <AtemRow atem={atem} />}
         {children}
       </LibMenu>
     </span>

@@ -149,6 +149,20 @@
 .pd-status-control--ok { color: #4ade80; background: rgba(74, 222, 128, 0.1); border-color: rgba(74, 222, 128, 0.45); }
 .pd-status-control--warn { color: #f59e0b; background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.5); }
 .pd-status-control--bad { color: #fff; background: #b91c1c; border-color: #ef4444; }
+/* The ATEM's graphics key when it needs a look (home/AtemKey.tsx): viewers may see no graphics, so
+   it stands beside the status rather than inside its fixed width. */
+.pd-atem-badge {
+  margin-left: 6px;
+  padding: 4px 11px;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  border-radius: 99px;
+  background: rgba(245, 158, 11, 0.1);
+  color: #f59e0b;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
 .pd-status-control:hover,
 .pd-status-control[aria-expanded='true'] { filter: brightness(1.15); }
 /* SETUP (home/ProductionSetupMenu.tsx, owner 2026-10-03): one button left of ■ All out for the

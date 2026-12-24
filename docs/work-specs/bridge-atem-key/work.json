@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "124616e7af0a92f7e2865adbd26ce30c69e55f493dd15c7edb9cde773cf26ed6",
+  "authority": {
+    "status": "agreed",
+    "source": "Owner, 2026-12-24: yes to a warning when NoaCG's layer is off in the mixer and one button to switch it, nothing more, on issue #3152. The decisions the spec marks derived are open to the owner's overrule"
+  },
+  "review": null
+}

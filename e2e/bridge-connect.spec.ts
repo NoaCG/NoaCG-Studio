@@ -2,6 +2,7 @@
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts
+// covers: src/components/AtemSettings.tsx, src/components/home/AtemKey.tsx, src/control/{atemKey,polledSwitch}.ts
 //
 // NOACG BRIDGE (docs/BRIDGE.md). The browser half is one file, and the two surfaces it grows are
 // already mapped elsewhere for their own reasons - SettingsDialog to analytics/auth, ProductionPage
@@ -85,6 +86,8 @@ interface FakeBridge {
   vmix?: ReturnType<typeof fakeVmix>;
   /** OBS on the Bridge's computer: `/health` lists the obs adapter and obs targets reach it. */
   obs?: FakeObs;
+  /** An ATEM behind a Bridge started with `--atem`. */
+  atem?: FakeAtem;
   /** Nothing is listening at all - the Bridge is not running. */
   missing?: boolean;
   /** An agent from before the protocol: answers /health as the old name, protocol 1. */
@@ -160,7 +163,7 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
           ? { ok: true, agent: 'noacg-caspar', v: 1 }
           : {
             ok: true, agent: 'noacg-bridge', v: 2, version: '0.4.0',
-            adapters: [...(state.vmix ? ['casparcg', 'vmix'] : ['casparcg']), ...(state.obs ? ['obs'] : [])],
+            adapters: [...(state.vmix ? ['casparcg', 'vmix'] : ['casparcg']), ...(state.obs ? ['obs'] : []), ...(state.atem ? ['atem'] : [])],
             ...(state.vmix ? { features: [...(state.features ?? []), 'vmix-output-key'] } : state.features ? { features: state.features } : {}),
           },
       );
@@ -195,6 +198,11 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
     }
     if ((body.target as { adapter?: string } | undefined)?.adapter === 'obs' && state.obs) {
       await json(route, 200, state.obs.reply(path, body as FakeObsRequest));
+      return;
+    }
+    if ((body.target as { adapter?: string } | undefined)?.adapter === 'atem') {
+      await json(route, state.atem ? 200 : 400, state.atem?.reply(path, body as FakeAtemRequest)
+        ?? { ok: false, v: 2, error: { hop: 'agent', code: 'usage', detail: 'This Bridge has no adapter "atem".' } });
       return;
     }
     if (path === '/act') {
@@ -377,6 +385,54 @@ function fakeObs(init: Partial<Pick<FakeObs, 'setup' | 'program' | 'scenes' | 's
   };
   return obs;
 }
+
+interface FakeAtemRequest {
+  target: { adapter: 'atem'; host: string };
+  action?: { verb: string; slot: { adapter: string; keyer: number }; on: boolean; expected: unknown };
+}
+
+/** An ATEM at 10.0.0.5 behind the Bridge (docs/work-specs/bridge-atem-key): two downstream keys, the
+ *  first carrying NoaCG. Every action asked of it is recorded. */
+interface FakeAtem {
+  onAir: boolean;
+  fill: { id: number; name: string };
+  black: boolean;
+  away: boolean;
+  actions: NonNullable<FakeAtemRequest['action']>[];
+  reply: (path: string, body: FakeAtemRequest) => unknown;
+}
+
+function fakeAtem(): FakeAtem {
+  const atem: FakeAtem = {
+    onAir: true, fill: { id: 5, name: 'NoaCG fill' }, black: false, away: false, actions: [],
+    reply(path, { target, action }) {
+      if (atem.away || target.host !== '10.0.0.5') {
+        return { ok: false, v: 2, error: { hop: 'target', code: 'unreachable', detail: `No ATEM answers at ${target.host}. Check that it is on, and that this is its address.` } };
+      }
+      if (path === '/act' && action) {
+        atem.actions.push(action);
+        atem.onAir = action.on;
+        return { ok: true, v: 2, raw: `DSK 1 ${action.on ? 'on' : 'off'}`, session: 's1' };
+      }
+      const camera = { id: 1, name: 'Camera 1' };
+      return {
+        ok: true, v: 2, version: 'ATEM Television Studio HD8', raw: 'ATEM', capabilities: ['state'],
+        atem: {
+          model: 'ATEM Television Studio HD8', protocol: '2.30', switchable: true, fadedToBlack: atem.black,
+          keyers: [
+            { keyer: 1, onAir: atem.onAir, inTransition: false, tie: false, fill: atem.fill, key: { id: 6, name: 'NoaCG key' } },
+            { keyer: 2, onAir: false, inTransition: false, tie: false, fill: camera, key: camera },
+          ],
+        },
+      };
+    },
+  };
+  return atem;
+}
+
+const ATEM_KEY = { keyer: 1, model: 'ATEM Television Studio HD8', fill: 5, key: 6 };
+const storedAtem = (page: Page) =>
+  page.evaluate(() => (JSON.parse(localStorage.getItem('spx-gfx-caspar') ?? '{}') as { atem?: unknown }).atem);
 
 const storedObs = (page: Page) =>
   page.evaluate(() => (JSON.parse(localStorage.getItem('spx-gfx-caspar') ?? '{}') as { obs?: unknown }).obs);
@@ -2243,4 +2299,71 @@ test('pairing keeps a saved OBS scene this OBS does not have, and says so', asyn
   await expect(page.getByTestId('bridge-obs-missing')).toHaveText(' OBS has no scene “Old”. Choose one in Playout settings.');
   expect(await storedObs(page)).toEqual({ scene: 'Old' });
   expect(obs.actions).toEqual([]);
+});
+
+// ── The ATEM's graphics key (docs/work-specs/bridge-atem-key, #3152) ────────────────────────────
+
+test('ATEM: Settings finds the mixer and keeps the key that is chosen, sending nothing to it', async ({ page }) => {
+  await seedSettings(page);
+  const atem = fakeAtem();
+  await fakeBridge(page, { atem });
+  await openPlayoutSettings(page);
+  const section = page.getByTestId('settings-atem');
+  await section.getByTestId('settings-atem-address').fill('10.0.0.9');
+  await section.getByTestId('settings-atem-connect').click();
+  await expect(section.getByTestId('settings-atem-connection')).toContainText('No ATEM answers at 10.0.0.9');
+  expect(await storedAtem(page)).toBeUndefined();
+
+  await section.getByTestId('settings-atem-address').fill('10.0.0.5');
+  await section.getByTestId('settings-atem-connect').click();
+  await expect(section.getByTestId('settings-atem-connection')).toHaveText('ATEM Television Studio HD8');
+  // No key is chosen by itself.
+  await expect(section.getByTestId('settings-atem-key')).toHaveValue('');
+  expect(await storedAtem(page)).toEqual({ host: '10.0.0.5' });
+  await section.getByTestId('settings-atem-key').selectOption({ label: 'DSK 1 · NoaCG fill' });
+  expect(await storedAtem(page)).toEqual({ host: '10.0.0.5', dsk: ATEM_KEY });
+
+  await section.getByTestId('settings-atem-remove').click();
+  await expect(section.getByTestId('settings-atem-key')).toHaveCount(0);
+  expect(await storedAtem(page)).toBeUndefined();
+  expect(atem.actions).toEqual([]);
+});
+
+test('ATEM: the production page warns while the graphics key is off, and one press switches it', async ({ page }) => {
+  await seedSettings(page, { atem: { host: '10.0.0.5', dsk: ATEM_KEY } });
+  const atem = fakeAtem();
+  await fakeBridge(page, { atem });
+  await publishedProduction(page);
+  const panel = page.getByTestId('production-status-panel');
+  const row = panel.getByTestId('atem-key');
+  const badge = page.getByTestId('atem-badge');
+  await expect(row.getByTestId('atem-key-state')).toHaveText('On');
+  await expect(badge).toHaveCount(0);
+
+  // Somebody takes the key off at the mixer: the page says so and leaves it off.
+  atem.onAir = false;
+  await expect(badge).toHaveText('Key off');
+  await expect(row).toHaveAttribute('data-tone', 'warn');
+  expect(atem.actions).toEqual([]);
+  await row.getByTestId('atem-key-press').click();
+  await expect(row.getByTestId('atem-key-state')).toHaveText('On');
+  await expect(badge).toHaveCount(0);
+  expect(atem.actions).toEqual([{ verb: 'key', slot: { adapter: 'atem', keyer: 1 }, on: true, expected: { model: ATEM_KEY.model, fill: 5, key: 6 } }]);
+
+  // Another input on the key: nothing to press until it is chosen again.
+  atem.fill = { id: 7, name: 'Laptop' };
+  await expect(badge).toHaveText('Key?');
+  await expect(row.getByTestId('atem-key-note')).toHaveText('DSK 1 carries Laptop now. Choose the key again in Playout settings.');
+  await expect(row.getByTestId('atem-key-press')).toHaveCount(0);
+  atem.away = true;
+  await expect(row.getByTestId('atem-key-state')).toHaveText('Not answering');
+  expect(atem.actions).toHaveLength(1);
+});
+
+test('ATEM: a Bridge without it offers nothing', async ({ page }) => {
+  await seedSettings(page);
+  await fakeBridge(page, { obs: fakeObs() });
+  await openPlayoutSettings(page);
+  await expect(page.getByTestId('settings-obs')).toBeVisible();
+  await expect(page.getByTestId('settings-atem')).toHaveCount(0);
 });

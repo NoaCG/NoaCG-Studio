@@ -28,7 +28,7 @@ See [the retirement decision](work-specs/retire-hosted-control/spec.md).
 | 7 | A Bitfocus Companion module for a Stream Deck. | weeks | both | **Under way; continues whenever it fits** (owner, 2026-10-02), not held back for the items above. |
 | 8 | Audio cues. | - | both | **Folded into build 2** for CasparCG; browser-source audio later. |
 | 5 | Back-timing to a hard out. | small | TV station | **Not now** (owner, 2026-10-02). A rundown of graphics is not a show's running order. |
-| 11 | Switcher automation (ATEM). | weeks | TV station | **Out of scope** (owner, 2026-10-02). Companion (item 7) reaches the switcher. |
+| 11 | Switcher automation (ATEM). | weeks | TV station | **Out of scope** (owner, 2026-10-02), except a warning while NoaCG's key is off in the mixer and one button to switch it (owner, 2026-12-24, `docs/work-specs/bridge-atem-key/spec.md`). Companion (item 7) reaches the rest of the switcher. |
 
 **Your picks** (all answered):
 
@@ -678,7 +678,8 @@ All together folder on the production page starts its server cues and then its g
 NoaCG a better graphics source, not a switcher controller. *Size:* weeks per switcher family.
 *For:* a TV station. **Recommendation: no.** Companion (item 7) already speaks to ATEM, so a
 Stream Deck key can fire a NoaCG Take and the switcher's DSK in one press without NoaCG owning the
-switcher.
+switcher. **Narrowed 2026-12-24 (owner):** NoaCG may read whether its own key is on and switch that one key
+from a button on the production page. The rundown still switches nothing in the mixer.
 
 **Left out, named.** MOS or newsroom ingest, and Sofie-style timelines across several devices, are
 TV-station systems (`docs/private/competitors/LANDSCAPE.md:222`). Nothing here builds toward them or against them.

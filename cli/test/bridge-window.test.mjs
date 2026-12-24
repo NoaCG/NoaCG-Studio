@@ -49,10 +49,10 @@ async function startBridge(opts, attempts = 5) {
 }
 
 /** Launch the Bridge, with stdin a keyboard (`isTTY`) or not, and read its window as it prints. */
-async function launchBridge({ keyboard }, port) {
+async function launchBridge({ keyboard, flags = [] }, port) {
   const dir = await mkdtemp(path.join(tmpdir(), 'noacg-window-'));
   // The test's stdin is a pipe; `keyboard` makes the Bridge see it as the window's keyboard.
-  const args = [...(keyboard ? ['--import', 'data:text/javascript,process.stdin.isTTY=true'] : []), ENTRY, '--port', String(port), '--no-open'];
+  const args = [...(keyboard ? ['--import', 'data:text/javascript,process.stdin.isTTY=true'] : []), ENTRY, '--port', String(port), '--no-open', ...flags];
   const child = spawn(process.execPath, args, {
     env: { ...process.env, APPDATA: dir, XDG_CONFIG_HOME: dir, NOACG_URL: 'https://noacg.studio' },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -117,6 +117,18 @@ test('with no keyboard behind it, the window does not offer Enter', async () => 
     assert.doesNotMatch(bridge.text(), /press Enter/);
   } finally {
     await bridge.stop();
+  }
+});
+
+test('the ATEM adapter is there only when the Bridge is started with --atem', async () => {
+  for (const flags of [[], ['--atem']]) {
+    const bridge = await startBridge({ keyboard: false, flags });
+    try {
+      const { adapters } = await (await fetch(`http://127.0.0.1:${bridge.port}/health`)).json();
+      assert.equal(adapters.includes('atem'), flags.length > 0, JSON.stringify(adapters));
+    } finally {
+      await bridge.stop();
+    }
   }
 });
 

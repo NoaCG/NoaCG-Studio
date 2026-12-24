@@ -21,6 +21,10 @@ On a slow disk, vMix could refuse a Take right after a clip with a level or a fa
 not confirm the saved vMix setup". Play next could stop for the same reason. Both now go on while
 the Bridge saves.
 
+For testing only: started with `--atem`, the Bridge can read whether the downstream key that carries NoaCG
+is on in a Blackmagic ATEM, and switch that one key. It has been tried only against a simulated mixer, so
+it is off unless you start it that way. Try it only while you are not on air.
+
 ## 0.17.1 - 2026-12-24
 
 NoaCG Bridge now stops as soon as you press Ctrl+C. Before, it could keep running while a browser still

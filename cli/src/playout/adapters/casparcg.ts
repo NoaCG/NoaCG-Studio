@@ -24,6 +24,8 @@ import { playsItem, type Follower, type OgrafHeld, type SlotReading } from '../s
 import type { ObsSceneReading } from './obs.js';
 import type {
   AgentError,
+  AtemInfo,
+  AtemKeyAction,
   CasparSlot,
   CasparTarget,
   ItemKind,
@@ -94,8 +96,8 @@ export interface PlayoutAdapter<T extends Target = Target> {
   /** `target` is what `/status` reports for a server of this `version` (docs/CLIP_PLAYBACK_PLAN.md
    *  §6.9): the page offers a control only when the target can honour it. */
   capabilities(version?: string): { lists: ItemKind[]; thumbnails: boolean; verbs: PlayoutVerb[]; target: TargetCapability[] };
-  /** `vmix` and `obs` are what a vMix or OBS target is, which `/status` and `/connect` pass on. */
-  status(target: T, receivedAt?: number): Promise<AdapterResult<{ version: string; vmix?: VmixInfo; obs?: ObsInfo }>>;
+  /** `vmix`, `obs` and `atem` are what a vMix, OBS or ATEM target is, which `/status` and `/connect` pass on. */
+  status(target: T, receivedAt?: number): Promise<AdapterResult<{ version: string; vmix?: VmixInfo; obs?: ObsInfo; atem?: AtemInfo }>>;
   list(target: T, kind: ItemKind, path?: string): Promise<AdapterResult<ListItem[]>>;
   /** Where the library can play, for a target that has renderers of its own (OGraf). */
   renderers?(target: T): Promise<AdapterResult<PlayoutRenderer[]>>;
@@ -113,9 +115,11 @@ export interface PlayoutAdapter<T extends Target = Target> {
   overlays?(target: T, outputUrl?: string, context?: Pick<ActContext, 'receivedAt' | 'vmixBridgePort'>): Promise<AdapterResult<Pick<VmixStateReply, 'vmix' | 'overlays' | 'loadProblem'>>>;
   /** The page's Connect, for a target with a session of its own to open again (OBS clears its 4011
    *  latch here). Without it, `/connect` is `status`. */
-  connect?(target: T): Promise<AdapterResult<{ version: string; vmix?: VmixInfo; obs?: ObsInfo }>>;
+  connect?(target: T): Promise<AdapterResult<{ version: string; vmix?: VmixInfo; obs?: ObsInfo; atem?: AtemInfo }>>;
   /** What each browser source of one scene shows, for a target that has scenes (OBS's `/state`). */
   scene?(target: T, scene: string): Promise<AdapterResult<ObsSceneReading>>;
+  /** Switch one key of a vision mixer, for a target that is one (ATEM's `/act`). */
+  switchKey?(target: T, action: AtemKeyAction, receivedAt: number): Promise<AdapterResult<null>>;
   /** Queue what plays when the clip on the slot ends, for a target that runs sequences. */
   follow?(target: T, slot: Slot, next: FollowWith): Promise<ActResult>;
 }

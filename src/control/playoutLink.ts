@@ -50,6 +50,9 @@ import {
   vmixOverlayCount,
   type AdapterId,
   type AgentError,
+  type AtemInfo,
+  type AtemInput,
+  type AtemKeyAction,
   type AudioJobReply,
   type MediaCopyReply,
   type MediaCopyRequest,
@@ -88,6 +91,7 @@ import {
   type OgrafSlot,
 } from './playoutProtocol';
 
+import { readAtemSetup, type AtemIo, type AtemSetup } from './atemKey';
 import { vmixPairing, vmixPlayerReadContract, type VmixPlayerReadContract } from './playoutStatus';
 
 export { vmixPairing } from './playoutStatus';
@@ -148,6 +152,8 @@ export interface PlayoutSettings {
   /** The studio's OGraf server (docs/work-specs/bridge-ograf-cues D2): the address of its Server API,
    *  and the renderer a new graphic starts on. This browser only, never published. Absent = none. */
   ograf?: { baseUrl: string; rendererId?: string };
+  /** The studio's ATEM mixer and the key that carries NoaCG (docs/work-specs/bridge-atem-key). */
+  atem?: AtemSetup;
 }
 
 /** One CasparCG channel as the studio names it. */
@@ -200,7 +206,7 @@ function normalized(s: PlayoutSettings): PlayoutSettings {
   const address = typeof s.ograf?.baseUrl === 'string' ? s.ograf.baseUrl.trim() : '';
   const renderer = typeof s.ograf?.rendererId === 'string' ? s.ograf.rendererId.trim() : '';
   const ograf = address ? { baseUrl: address, ...(renderer ? { rendererId: renderer } : {}) } : undefined;
-  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}) };
+  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}), ...(s.ograf !== undefined ? { ograf } : {}), ...(s.atem !== undefined ? { atem: readAtemSetup(s.atem) } : {}) };
 }
 
 /** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/server.ts). */
@@ -278,6 +284,21 @@ export function watchPlayoutPairing(onChange: () => void): () => void {
   };
 }
 
+const settingsListeners = new Set<() => void>();
+
+/** Any change to the settings, made in this tab or another. */
+export function watchPlayoutSettings(onChange: () => void): () => void {
+  const stored = ({ storageArea, key }: StorageEvent) => {
+    if (storageArea === localStorage && (key === STORE_KEY || key === null)) onChange();
+  };
+  window.addEventListener('storage', stored);
+  settingsListeners.add(onChange);
+  return () => {
+    window.removeEventListener('storage', stored);
+    settingsListeners.delete(onChange);
+  };
+}
+
 function writeSettings(settings: PlayoutSettings, previous: PlayoutSettings): void {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({ ...settings, v: STORE_V }));
@@ -287,6 +308,7 @@ function writeSettings(settings: PlayoutSettings, previous: PlayoutSettings): vo
     return;
   }
   if (vmixPairing(previous) !== vmixPairing(settings)) pairingChanged();
+  for (const listener of [...settingsListeners]) listener();
 }
 
 /** Enough filled in to be worth trying at all. */
@@ -519,6 +541,7 @@ interface BridgeReply {
   channels?: ServerChannel[];
   vmix?: VmixInfo;
   obs?: ObsInfo;
+  atem?: AtemInfo;
   scene?: string;
   onProgram?: boolean;
   onPreview?: boolean;
@@ -561,7 +584,7 @@ const bridgePayloadFields = {
   token: true, version: true, vmix: true, warning: true,
   check: true, id: true, state: true, progress: true, fileKey: true, measure: true, waveform: true, problem: true,
   copied: true, listed: true,
-  obs: true, scene: true, onProgram: true, onPreview: true,
+  obs: true, atem: true, scene: true, onProgram: true, onPreview: true,
   manifest: true, places: true, step: true, ended: true,
 } satisfies Record<BridgePayloadField, true>;
 const knownPayloadFields = Object.keys(bridgePayloadFields) as BridgePayloadField[];
@@ -612,7 +635,7 @@ async function callBridge(
   body: Record<string, unknown> | null,
   timeoutMs: number | undefined,
   token?: string,
-  replyMode?: 'vmix' | 'obs',
+  replyMode?: 'vmix' | 'obs' | 'atem',
 ): Promise<Call> {
   const controller = new AbortController();
   const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
@@ -2071,13 +2094,13 @@ function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): P
   return { result: { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OBS reading. Try again.' } };
 }
 
-/** Whether this paired Bridge has the OBS adapter (`/health` lists it). */
-async function obsHealth(bridgeUrl: string): Promise<{ obs: boolean } | { result: PlayoutResult }> {
-  const call = await callBridge(bridgeUrl, '/health', null, BRIDGE_TIMEOUT_MS, undefined, 'obs');
+/** Whether this paired Bridge has an adapter (`/health` lists it). */
+async function bridgeCarries(bridgeUrl: string, adapter: 'obs' | 'atem'): Promise<{ carried: boolean } | { result: PlayoutResult }> {
+  const call = await callBridge(bridgeUrl, '/health', null, BRIDGE_TIMEOUT_MS, undefined, adapter);
   if ('http' in call && call.bodyKind === 'object') {
     const { agent, v, adapters } = call.body;
     if (agent === 'noacg-bridge' && typeof v === 'number' && v >= MIN_PLAYOUT_V) {
-      return { obs: Array.isArray(adapters) && adapters.includes('obs') };
+      return { carried: Array.isArray(adapters) && adapters.includes(adapter) };
     }
   }
   const { unreachable } = await probeHealth(bridgeUrl);
@@ -2088,9 +2111,9 @@ async function obsHealth(bridgeUrl: string): Promise<{ obs: boolean } | { result
  *  Bridge's 4011 latch. Connecting is obs-websocket's handshake and three reads: nothing airs. */
 export async function connectObs(settings: PlayoutSettings, press = false): Promise<ObsConnection> {
   if (!bridgePaired(settings)) return { supported: false };
-  const health = await obsHealth(settings.agentUrl);
+  const health = await bridgeCarries(settings.agentUrl, 'obs');
   if ('result' in health) return { supported: false, result: health.result };
-  if (!health.obs) return { supported: false };
+  if (!health.carried) return { supported: false };
   const route = press ? '/connect' : '/status';
   const call = await callBridge(settings.agentUrl, route, { target: obsTarget }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
   const { result, body, setup } = readObsReply(settings, call, route);
@@ -2159,6 +2182,75 @@ export function obsOutputIo(settings: PlayoutSettings) {
     act: (slot: ObsSlot, verb: 'take' | 'out', url: string) => actObs(settings, slot, verb, url),
     setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
     clearTimeout: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The ATEM's graphics key (docs/work-specs/bridge-atem-key)
+// ---------------------------------------------------------------------------------------------
+
+function validAtemInfo(info: AtemInfo | undefined): info is AtemInfo {
+  const input = (i: AtemInput | undefined) => !!i && whole(i.id, 0) && nonblank(i.name);
+  return !!info && typeof info === 'object' && nonblank(info.model) && nonblank(info.protocol) &&
+    typeof info.switchable === 'boolean' && typeof info.fadedToBlack === 'boolean' && Array.isArray(info.keyers) &&
+    info.keyers.every(k => !!k && whole(k.keyer, 1) && typeof k.onAir === 'boolean' && typeof k.inTransition === 'boolean' &&
+      typeof k.tie === 'boolean' && input(k.fill) && input(k.key));
+}
+
+const ATEM_UNCLEAR: PlayoutResult = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer. Look at the mixer before pressing again.', uncertain: true };
+
+/** The mixer as it stands (`/status`). A read: it never switches anything. */
+export async function readAtem(settings: PlayoutSettings, host: string): Promise<{ result: PlayoutResult; reading?: AtemInfo }> {
+  const call = await callBridge(settings.agentUrl, '/status', { target: { adapter: 'atem', host } }, BRIDGE_TIMEOUT_MS, settings.agentToken, 'atem');
+  if ('http' in call && call.http === 400) return { result: { state: 'bridge', detail: 'This NoaCG Bridge was started without the ATEM.' } };
+  const { result, body } = readReply(settings, call, 'NoaCG Bridge');
+  if (result.state !== 'ok') return { result };
+  if (body?.v === PLAYOUT_V && validAtemInfo(body.atem)) return { result, reading: body.atem };
+  return { result: { state: 'bridge', detail: 'NoaCG Bridge did not return a valid reading of the ATEM. Try again.' } };
+}
+
+export interface AtemConnection {
+  /** The paired Bridge has the ATEM adapter. False: nothing about an ATEM is offered. */
+  supported: boolean;
+  result?: PlayoutResult;
+  info?: AtemInfo;
+}
+
+/** Whether this Bridge can reach an ATEM, and with an address what answers there. */
+export async function connectAtem(settings: PlayoutSettings, host?: string): Promise<AtemConnection> {
+  if (!bridgePaired(settings)) return { supported: false };
+  const health = await bridgeCarries(settings.agentUrl, 'atem');
+  if ('result' in health) return { supported: false, result: health.result };
+  if (!health.carried || !host) return { supported: health.carried };
+  const { result, reading } = await readAtem(settings, host);
+  return { supported: true, result, ...(reading ? { info: reading } : {}) };
+}
+
+/** Switch the key that was set up on or off, once. */
+export async function switchAtemKey(settings: PlayoutSettings, setup: AtemSetup, on: boolean): Promise<PlayoutResult> {
+  if (!setup.dsk) return { state: 'config', detail: 'Choose the graphics key in Playout settings first.' };
+  const { keyer, ...expected } = setup.dsk;
+  const action: AtemKeyAction = { verb: 'key', slot: { adapter: 'atem', keyer }, on, expected };
+  const answered = noteSendStarted();
+  try {
+    const call = await callBridge(settings.agentUrl, '/act', { target: { adapter: 'atem', host: setup.host }, action }, ACT_TIMEOUT_MS, settings.agentToken, 'atem');
+    // Only a whole answer says it happened, or that it did not.
+    if (!('http' in call) || call.bodyKind !== 'object') return ATEM_UNCLEAR;
+    const { result, body } = readReply(settings, call);
+    if (result.state !== 'ok') return call.body.error ? result : ATEM_UNCLEAR;
+    return body?.v === PLAYOUT_V && nonblank(body.raw) ? result : ATEM_UNCLEAR;
+  } finally {
+    answered();
+  }
+}
+
+/** The browser half of control/atemKey.ts's `io`: this Bridge, this mixer, the page's clock. */
+export function atemIo(settings: PlayoutSettings, setup: AtemSetup): AtemIo {
+  return {
+    read: () => readAtem(settings, setup.host),
+    send: (on) => switchAtemKey(settings, setup, on),
+    setTimeout: (run, ms) => setTimeout(run, ms),
+    clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
   };
 }
 

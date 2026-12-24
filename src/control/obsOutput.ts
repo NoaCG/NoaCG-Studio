@@ -6,14 +6,11 @@
 // hidden). The Bridge, the clock and the timers come in through `io`, so it runs in Node
 // (scripts/obs-output.test.mjs) and the component keeps only the render.
 //
-// THE RULES IT KEEPS
-// - Reading pauses while a press is on the wire, and a reading that was already on its way when
-//   the press went is dropped: it describes OBS from before the press.
-// - "On air" needs the source shown, showing this production's output, in the scene on program.
-// - A refused press stays said until the next press. A press with no clear answer (`uncertain`)
-//   is never sent again here, and it is said only until a reading taken after it shows OBS.
+// "On air" needs the source shown, showing this production's output, in the scene on program. The
+// rules of reading and pressing are ./polledSwitch.ts's.
 
-import { storePart, type StorePart } from './storePart';
+import type { StorePart } from './storePart';
+import { createPolledSwitch, polledProblem, type PolledState } from './polledSwitch.ts';
 import type { ObsSceneReading, PlayoutResult } from './playoutLink';
 import type { ReadyTone } from './readiness';
 import type { ObsSlot } from './playoutProtocol';
@@ -35,12 +32,7 @@ export interface ObsOutputIo {
   clearTimeout: (timer: unknown) => void;
 }
 
-/** `at` orders what the row heard: a reading and a press answer, counted as they arrive. */
-export interface ObsOutputState {
-  read?: { at: number; result: PlayoutResult; reading?: ObsSceneReading };
-  sent?: { at: number; result: PlayoutResult };
-  busy: boolean;
-}
+export type ObsOutputState = PolledState<ObsSceneReading>;
 
 export interface ObsOutputView {
   state: string;
@@ -63,9 +55,7 @@ export function obsOutputView(s: ObsOutputState, url: string | null): ObsOutputV
         : !slot || (ours && !slot.shown) ? 'Off'
           : !ours ? 'Another page'
             : onAir ? 'On air' : 'Scene not on program';
-  const unanswered = !!s.sent?.result.uncertain && current?.result.state === 'ok' && current.at > s.sent.at;
-  const problem = (s.sent && s.sent.result.state !== 'ok' && !unanswered ? s.sent.result.detail : undefined) ??
-    (current && current.result.state !== 'ok' ? current.result.detail : undefined);
+  const problem = polledProblem(s);
   const tone: ReadyTone = problem ? 'bad' : onAir ? 'ok' : shown || (slot && !ours) ? 'warn' : 'idle';
   return { state, tone, ...(problem ? { problem } : {}), shown };
 }
@@ -79,49 +69,12 @@ export interface ObsOutput {
 /** One row's lifetime: reads start at once and stop with `stop`. One per target; a new target is
  *  a new one, so nothing read for another scene, source or URL is ever shown. */
 export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOutput {
-  const part = storePart<ObsOutputState>({ busy: false });
-  let alive = true;
-  let generation = 0;
-  let timer: unknown;
-  let heard = 0;
-  const schedule = () => {
-    if (alive) timer = io.setTimeout(() => void readOnce(), OBS_READ_MS);
-  };
-  const readOnce = async () => {
-    if (!alive || part.get().busy) return;
-    const asked = generation;
-    let reply: Awaited<ReturnType<ObsOutputIo['read']>>;
-    try {
-      reply = await io.read(target.scene, target.source);
-    } catch (e) {
-      reply = { result: { state: 'bridge', detail: `NoaCG Bridge could not be read: ${e instanceof Error ? e.message : String(e)}` } };
-    }
-    if (!alive || asked !== generation) return;
-    part.set(prev => ({ ...prev, read: { at: ++heard, ...reply } }));
-    schedule();
-  };
-  void readOnce();
-  return {
-    part,
-    async press(verb) {
-      const { url } = target;
-      if (!alive || !url || part.get().busy) return;
-      generation += 1;
-      io.clearTimeout(timer);
-      part.set(prev => ({ ...prev, busy: true }));
-      let result: PlayoutResult;
-      try {
-        result = await io.act({ adapter: 'obs', scene: target.scene, source: target.source }, verb, url);
-      } catch {
-        result = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer. Look at OBS before trying again.', uncertain: true };
-      }
-      if (!alive) return;
-      part.set(prev => ({ ...prev, busy: false, sent: { at: ++heard, result } }));
-      void readOnce();
-    },
-    stop() {
-      alive = false;
-      io.clearTimeout(timer);
-    },
-  };
+  const { scene, source, url } = target;
+  const row = createPolledSwitch<ObsSceneReading, { verb: 'take' | 'out'; url: string }>({
+    read: () => io.read(scene, source),
+    send: (press) => io.act({ adapter: 'obs', scene, source }, press.verb, press.url),
+    setTimeout: io.setTimeout,
+    clearTimeout: io.clearTimeout,
+  }, OBS_READ_MS, 'OBS');
+  return { ...row, press: async (verb) => { if (url) await row.press({ verb, url }); } };
 }
