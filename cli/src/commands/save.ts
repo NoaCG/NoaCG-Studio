@@ -407,7 +407,8 @@ async function deliverSet({ origin, key, log }: Session, prepared: Prepared[], o
       ...reports,
     };
   }
-  const todo = leftToDo(opts.production ?? {});
+  // An earlier delivery answered again: the user may have done some of it since.
+  const todo = sent.replayed ? [] : leftToDo(opts.production ?? {});
   const outcome: SaveOutcome = {
     ok: true,
     ...(graphics.length === 1 ? { id: graphics[0].id, url: graphics[0].url, name: graphics[0].name } : {}),

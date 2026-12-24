@@ -20,6 +20,9 @@ internal names.
   graphic follows a cell of it. All of these come with a new production. If your NoaCG
   cannot keep them yet, the command says so and saves nothing.
 
+- A `--rundown` file with a key that means nothing, such as a misspelt `folders`, is refused by name.
+  Before, it was left out without a word.
+
 - `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
   column and names that a Companion cue needs. An agent can use it to pick the right button when it
   prepares a show. It never presses one.

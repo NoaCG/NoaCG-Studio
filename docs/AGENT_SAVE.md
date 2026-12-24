@@ -704,8 +704,8 @@ with its `label` and `note`, and `devices` beside the cues names what the OSC ro
   real one from their playout server. No file travels.
 - **An OSC argument** is a text, a whole number, or `{ "f": 0.5 }` for a decimal. A device without `host` is made
   without an address, and its cues wait until a person fills it in. The port is 8000 unless given.
-- **A Companion button** is named by its place and by its text, as `noacg companion` lists them. Leave the name
-  out only with `"anyName": true`, for a button whose text changes by itself.
+- **A Companion button** is named by its place, its text and its page's name, as `noacg companion` lists them.
+  Leave the text out only with `"anyName": true`, for a button whose text changes by itself.
 - **Checked as the studio checks them**, each fault naming its row, before anything is written
   (`src/model/deliveredCues.ts`); an unknown key is refused. A URL is stored as the browser reads it.
 - They come with a new production only, a package cannot carry them, and the request hashes as before without

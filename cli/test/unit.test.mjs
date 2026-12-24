@@ -1773,7 +1773,8 @@ test('a rundown file carries device cues, clips and devices to save, says what i
   assert.deepEqual(d.seen.bodies[0].production, { name: 'Gala', ...file });
   assert.match(describeSave(saved).join('\n'), /1 cue is locked: .*\n1 cue waits for the user to choose its file .*\nThe user fills in the address of "Desk".*\nThe production reads "results" once it is open/);
   assert.throws(() => refuseSaveOnly(rundown, rundown.cues, 'rundown'), /device cues, clips and "devices" come with a production made by save/);
-  for (const [cue, why] of [[{ label: 'a', clip: {}, graphic: 'N0' }, /"graphic" and "clip"/], [{ label: 'a', control: {} }, /written by the studio only/], [{ label: 'a', osc: 'x' }, /must be an object/], [{ label: 'a', clip: {}, duration: 3 }, /belongs to a graphic/], [{ clip: {} }, /cue 1: needs "label"/]]) {
+  assert.throws(() => rundownInput({ ...file, shets: [] }, 'rundown'), /a rundown has no "shets"/);
+  for (const [cue, why] of [[{ label: 'a', clip: {}, graphic: 'N0' }, /"graphic" and "clip"/], [{ label: 'a', control: {} }, /written by the studio only/], [{ label: 'a', osc: 'x' }, /must be an object/], [{ label: 'a', clip: {}, duration: 3 }, /"duration" beside "clip"/], [{ label: 'a', clip: {}, note: 3 }, /"note" must be a text/], [{ clip: {} }, /cue 1: needs "label"/]]) {
     assert.throws(() => rundownInput([cue], 'rundown'), why);
   }
 });

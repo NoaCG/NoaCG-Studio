@@ -384,6 +384,9 @@ export function productionRequestShape(raw: unknown, graphics: readonly Bindable
     }
     layers = raw.layers as number[];
   }
+  // Keys of the record itself: never dropped in silence.
+  const untaken = ['sources', 'oscDestinations'].find((k) => raw[k] !== undefined);
+  if (untaken) return { ok: false, reason: `\`production\` has no \`${untaken}\`.` };
   const devices = readDevices(raw.devices);
   if (typeof devices === 'string') return { ok: false, reason: `\`production\`: ${devices}` };
   const cues: NonNullable<ProductionRequest['cues']> = [];
