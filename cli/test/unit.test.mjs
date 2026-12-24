@@ -1732,7 +1732,7 @@ test('more large files than the door takes in one ask are asked for in batches',
 
 test('a rundown file carries shared data to save, sends the field ids it is checked against, and a package refuses it', async (t) => {
   const { savePackages, describeSave } = await import('../dist/commands/save.js');
-  const { readRundown, refuseSharedData, describeRundown } = await import('../dist/rundown.js');
+  const { readRundown, refuseSaveOnly, describeRundown } = await import('../dist/rundown.js');
   const d = await productionDeployment({ plan: planOf({}, { bound: { fields: 1, graphics: 1 }, storage: { used: 10 * 1024 ** 2, limit: 50 * 1024 ** 2, adds: 45 * 1024 ** 2 } }) });
   t.after(() => d.server.close());
   const inputs = await productionWorld(t, d.origin);
@@ -1742,12 +1742,41 @@ test('a rundown file carries shared data to save, sends the field ids it is chec
   const rundown = await readRundown(file);
   assert.deepEqual([rundown.data, rundown.bindings], [shared.data, shared.bindings]);
   assert.match(describeRundown(rundown), /N1 f0 follows match\.score/);
-  assert.throws(() => refuseSharedData(rundown, '--rundown show.json'), /a package cannot carry them/);
+  assert.throws(() => refuseSaveOnly(rundown, rundown.cues, '--rundown show.json'), /a package cannot carry them/);
   const outcome = await savePackages(inputs, { bench: false, plan: true, production: { name: 'Match', ...rundown } }, fakeBridge, () => undefined);
   assert.deepEqual(d.seen.plans[0].graphics[0].fields, []);
   assert.match(describeSave(outcome).join('\n'), /Shared data fills 1 field on 1 graphic\.\nStorage: 10\.0 of 50\.0 MB used, and this adds at most 45\.0 MB\. That does not fit/);
   await fs.writeFile(file, JSON.stringify({ cues: [], data: [1] }));
   await assert.rejects(readRundown(file), /"data" must be an object/);
+});
+
+test('a rundown file carries device cues, clips and devices to save, says what is left to do, and an older NoaCG or a package refuses them', async (t) => {
+  const { savePackages, describeSave } = await import('../dist/commands/save.js');
+  const { rundownInput, refuseSaveOnly, describeRundown, rundownProblem } = await import('../dist/rundown.js');
+  const d = await productionDeployment();
+  t.after(() => d.server.close());
+  const inputs = await productionWorld(t, d.origin);
+  const file = {
+    devices: [{ name: 'Desk' }],
+    cues: [{ label: 'Lights', osc: { device: 'Desk', address: '/cue/go' }, note: 'on the word' }, { graphic: 'N0', label: 'Anna' }, { label: 'Film', clip: { name: 'Film' } }],
+    folders: [{ name: 'Opening', cues: ['Lights', 'Anna'] }],
+  };
+  const rundown = rundownInput(file, 'rundown');
+  assert.deepEqual(rundown, file, 'sent as it was given');
+  assert.deepEqual(rundownProblem(rundown), { problem: null, unresolved: [] });
+  assert.match(describeRundown(rundown), /1\. Lights  \(osc, locked\)\n.*\n  3\. Film  \(clip, file to choose\)\n\nDevices \(1\)\n  Desk: address to fill in/);
+  const opts = { bench: false, production: { name: 'Gala', ...rundown } };
+  const old = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['clip'] }, () => undefined);
+  assert.match(old.error, /"osc", "devices", which this NoaCG cannot keep yet/);
+  assert.equal(d.seen.bodies.length, 0);
+  const saved = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['osc', 'clip', 'devices'] }, () => undefined);
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'Gala', ...file });
+  assert.match(describeSave(saved).join('\n'), /1 cue is locked: .*\n1 cue waits for the user to choose its file .*\nThe user fills in the address of "Desk"/);
+  assert.throws(() => refuseSaveOnly(rundown, rundown.cues, 'rundown'), /device cues, clips and "devices" come with a production made by save/);
+  assert.throws(() => rundownInput({ ...file, shets: [] }, 'rundown'), /a rundown has no "shets"/);
+  for (const [cue, why] of [[{ label: 'a', clip: {}, graphic: 'N0' }, /"graphic" and "clip"/], [{ label: 'a', control: {} }, /written by the studio only/], [{ label: 'a', osc: 'x' }, /must be an object/], [{ label: 'a', clip: {}, duration: 3 }, /"duration" beside "clip"/], [{ label: 'a', clip: {}, note: 3 }, /"note" must be a text/], [{ clip: {} }, /cue 1: needs "label"/]]) {
+    assert.throws(() => rundownInput([cue], 'rundown'), why);
+  }
 });
 
 test('a graphic that is in the production already is never added again unasked; a repeat of the same save resumes instead', async (t) => {

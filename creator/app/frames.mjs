@@ -101,7 +101,9 @@ function panel(look, files) {
   if (!sessionStorage.getItem('creator-press')) sessionStorage.setItem('creator-press', 'Update');
   location.reload();
 }
-export const panelLook = (files) => `(${panel})(${JSON.stringify(LOOK)}, ${JSON.stringify(files)})`;
+/** A value inside code that a frame runs. Nothing in it can end the text that it stands in. */
+const written = (value) => JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`);
+export const panelLook = (files) => `(${panel})(${written(LOOK)}, ${written(files)})`;
 
 /** A graphic without a panel yet, because it was never checked: it still shows itself. */
 export const firstPlay = () => '(() => { if (window.creatorPlayed) return; window.creatorPlayed = true; setTimeout(() => { if (typeof play === "function") play(); }, 200); })()';
@@ -139,11 +141,11 @@ function look(selector) {
     typeface: style.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, ''),
   };
 }
-export const measure = (selector) => `(${look})(${JSON.stringify(selector)})`;
+export const measure = (selector) => `(${look})(${written(selector)})`;
 
 /** Remembers whether the last click was one that adds to what is selected. The preview does not tell. */
 export const hearClicks = () => '(() => { if (window.creatorClicks) return; window.creatorClicks = true; addEventListener("click", (event) => { window.creatorMore = event.ctrlKey || event.metaKey || event.shiftKey; }, true); })()';
 export const clickedMore = () => 'Boolean(window.creatorMore)';
 
 /** Presses a button of the panel by its name, as the keys of Studio do. */
-export const pressPanel = (name) => `window.creatorEnd?.(); [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(${JSON.stringify(String(name))}))?.click()`;
+export const pressPanel = (name) => `window.creatorEnd?.(); [...document.querySelectorAll('.actions button')].find((button) => button.textContent.includes(${written(String(name))}))?.click()`;

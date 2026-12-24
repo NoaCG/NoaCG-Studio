@@ -22,6 +22,16 @@ internal names.
   fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
   answers with the same Mapping.
 
+- `noacg save --production` can deliver a whole running order, not only its graphics. A cue in the
+  `--rundown` file can be an OSC, HTTP or MIDI message, a Bitfocus Companion button, or a place for
+  a clip or sound, and `devices` lists the desks the OSC cues send to. Every message arrives locked:
+  nothing reaches a light, a sound desk or a mixer until you test it or allow it in the production.
+  For a clip, you choose the file yourself. These cues come with a new production. If your NoaCG
+  cannot keep them yet, the command says so and saves nothing.
+
+- A `--rundown` file with a key that means nothing, such as a misspelt `folders`, is refused by name.
+  Before, it was left out without a word.
+
 - A graphic whose page title holds a character that HTML spells out, such as `&`, gets the right name.
   `noacg validate` made `tea_amp_cake.html` from the title `Tea &amp; cake`, and the control panel and
   the preview showed `&amp;`. Now they say "Tea & cake" and the files are `tea_cake.html` and

@@ -181,6 +181,7 @@ export const gt03: TemplateVariant = defineGameTimerVariant(
    so the mask stays open — the sticker shadows below would clip against a hidden mask. */
 .game-timer-mask {
   overflow: visible;               /* let the heading's offset shadows breathe */
+  clip-path: none;                 /* and not by the shared mask's edge either */
 }
 
 /* The heading: heavy sticker type — bright fill, accent outline, hard offset shadow. */

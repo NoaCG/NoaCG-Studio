@@ -22,6 +22,7 @@
 
 import type { ResolvedOptions, TemplateVariant } from '../../../model/wizard';
 import type { AnimData } from '../../../blocks/animData';
+import { ONE_LINE_TRIM_CSS } from '../../shared/revealMask';
 import { lateFaceRefitJs } from '../../shared/lateFace';
 import type { TypeField } from '../../types/graphicType';
 import {
@@ -947,12 +948,12 @@ export function towerStructureCss(): string {
 
 /* The competitor — a three-letter code, a surname, a lane. ALWAYS one line, and the bound is
    on the span: overflow on the ROW would clip the paint and leave the layout box wide enough
-   to shove the time out of the tower (src/templates/AGENTS.md, the clip rule). overflow-X
-   only — the shorthand 'overflow: hidden' clips BOTH axes, and some fonts' glyphs sit a few
-   px taller than their own line-height, which clipped the tops of ascenders here. */
+   to shove the time out of the tower (src/templates/AGENTS.md, the clip rule). It leaves
+   the ring of Å and the tail of g their room: 'overflow-x: hidden' does not, because a browser
+   then cuts the other axis at the line box too. */
 .${P}-row-name {
   white-space: nowrap;
-  overflow-x: hidden;
+${ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;
 }
 

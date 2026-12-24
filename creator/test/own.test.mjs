@@ -257,7 +257,8 @@ test('what an agent connected is refreshed too', async () => {
 });
 
 test('a Google Sheet is read from its link', async () => {
-  const link = 'https://docs.google.com/spreadsheets/d/1abcdefghijklmnopqrstuvwxyz0123456789ABCD/edit#gid=0';
+  const sheet = '1abcdefghijklmnopqrstuvwxyz0123456789ABCD';
+  const link = `https://docs.google.com/spreadsheets/d/${sheet}/edit#gid=0`;
   requests.push(CSV);
   await bench.own.sheet(link);
   assert.deepEqual((await bench.view()).tables.map(({ name, label }) => [name, label]), [['Guests.csv', 'Guests']]);
@@ -267,7 +268,7 @@ test('a Google Sheet is read from its link', async () => {
   await assert.rejects(bench.own.refresh('Guests.csv'), /Google Sheet: /);
   assert.equal((await bench.view()).busy, null);
   // A link must not be kept where the project goes with the graphics.
-  assert.equal(fs.readdirSync(project, { recursive: true }).some((name) => fs.statSync(path.join(project, name)).isFile() && fs.readFileSync(path.join(project, name), 'utf8').includes('docs.google.com')), false);
+  assert.equal(fs.readdirSync(project, { recursive: true }).some((name) => fs.statSync(path.join(project, name)).isFile() && fs.readFileSync(path.join(project, name), 'utf8').includes(sheet)), false);
 });
 
 test('a project from an earlier test version becomes a new one, once', async () => {

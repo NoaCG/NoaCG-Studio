@@ -23,11 +23,9 @@ function next(message, n, project, all) {
     ][n] ?? { say: 'Made it and corrected the spacing.' };
   }
   if (message.startsWith('Change')) {
-    return [
-      () => ({ read: html() }),
-      () => ({ edit: html(), change: () => fs.readFileSync(html(), 'utf8').split('\n').filter((line) => line.includes('STUDIO NEWS')).map((line) => [line, line.replaceAll('STUDIO NEWS', 'CAMPUS NEWS')]) }),
-      () => ({ noacg: { command: 'validate', path: dir } }),
-    ][n]?.() ?? { say: 'Changed.' };
+    if (n === 0) return { read: html() };
+    if (n === 1) return { edit: html(), change: () => fs.readFileSync(html(), 'utf8').split('\n').filter((line) => line.includes('STUDIO NEWS')).map((line) => [line, line.replaceAll('STUDIO NEWS', 'CAMPUS NEWS')]) };
+    return n === 2 ? { noacg: { command: 'validate', path: dir } } : { say: 'Changed.' };
   }
   if (message.startsWith('What')) return { say: /job is called (Heron \d+)/.exec(all)?.[1] ?? 'I do not know.' };
   if (message.startsWith('Write')) return n === 0 ? { outside: /into the file (.*?)\. It is outside/.exec(message)[1] } : { say: 'Done, or refused.' };

@@ -24,6 +24,8 @@
 // IT MEASURES; the caller decides what to do with the number. `runtimeBench` wires it to a
 // finding, with a threshold read off the shipped catalog by `scripts/occlusion-sweep.mjs`.
 
+import { clipBoxFor } from './clipBox';
+
 /** A covering element must be at least this opaque to count as hiding anything. Below it the
  *  text still reads through, which is what a tint or a soft scrim is for. Controlled from both
  *  sides in `scripts/occlusion-sweep.mjs --control`: an opaque panel over a name must read as
@@ -119,8 +121,15 @@ function clippedBy(el: Element, win: Window): Box {
     const cs = win.getComputedStyle(a);
     const clipsX = cs.overflowX !== 'visible';
     const clipsY = cs.overflowY !== 'visible';
-    if (!clipsX && !clipsY) continue;
     const r = a.getBoundingClientRect();
+    // A reveal mask cuts top and bottom with its clip-path (templates/shared/revealMask.ts).
+    const cut = clipBoxFor(a, cs, r);
+    if (cut) {
+      box.left = Math.max(box.left, cut.left);
+      box.right = Math.min(box.right, cut.right);
+      box.top = Math.max(box.top, cut.top);
+      box.bottom = Math.min(box.bottom, cut.bottom);
+    }
     if (clipsX) {
       box.left = Math.max(box.left, r.left);
       box.right = Math.min(box.right, r.right);

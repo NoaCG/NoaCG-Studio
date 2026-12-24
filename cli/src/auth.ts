@@ -24,6 +24,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { cliVersion, credentialsDir, noacgUrl } from './config.js';
 import type { DeliveryReceipt } from './receipt.js';
+import type { ShowRow } from './showRows.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -262,7 +263,9 @@ export interface ProductionRequest {
   /** An existing production of the account's, by name or id - or else the new production's name. */
   name: string;
   layers?: number[];
-  cues?: Array<{ graphic: string; label: string; values?: Record<string, string>; note?: string }>;
+  cues?: Array<ShowRow & { graphic?: string; label: string; values?: Record<string, string>; note?: string; duration?: number }>;
+  /** What the OSC rows send to, only for a new production and only when given. */
+  devices?: Array<Record<string, unknown>>;
   /** Folders and pins over those cues by label (cli/src/handover.ts), only for a new production and
    *  only when given, so every request journaled before them keeps its fingerprint. */
   folders?: Array<{ name: string; cues: string[]; mode?: 'manual' | 'together' }>;
@@ -314,7 +317,7 @@ export interface PlannedAction {
 export interface DeliveryPlan {
   production: { id?: string; url?: string; name: string; isNew: boolean; team?: true; published?: true };
   graphics: PlannedAction[];
-  cues: Array<{ graphic: string; label: string; duration?: number }>;
+  cues: Array<{ graphic?: string; label: string; duration?: number; needs?: 'approval' | 'file' }>;
   cuesLeftOut: number;
   position?: { place: 'last' | 'first'; beside: string | null };
   folders: NonNullable<ProductionRequest['folders']>;

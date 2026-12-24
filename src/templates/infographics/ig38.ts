@@ -17,6 +17,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
+import { ONE_LINE_TRIM_CSS } from '../shared/revealMask';
 import { seatBarsRuntimeJs } from './dataRuntimes';
 import { defineInfographicVariant } from './shared';
 
@@ -199,13 +200,12 @@ export const ig38: TemplateVariant = defineInfographicVariant(
 /* The district name - the row's label, clipped to one line so a long name never doubles a row. */
 .infographic-party {
   position: relative;              /* paints over the wash, which follows it in the markup */
-  min-width: 0;                    /* lets a long name shrink rather than push the figure out */
   font-size: calc(28px * var(--scale) * var(--type-scale));  /* the row's reading size */
   font-weight: 600;                /* firm, under the figure beside it */
   line-height: 1.15;               /* one tight row */
   color: var(--text-color);        /* primary text colour */
-  overflow: hidden;                /* a very long district is cut… */
-  text-overflow: ellipsis;         /* …and the cut is marked */
+${ONE_LINE_TRIM_CSS}
+  text-overflow: ellipsis;         /* a very long district is cut, and the cut is marked */
   white-space: nowrap;             /* one line - a rail's row height is fixed by design */
 }
 

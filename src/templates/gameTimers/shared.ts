@@ -15,6 +15,7 @@
 // When the clock hits zero the root gets .game-timer-done — the design's CSS MUST style that
 // state (e.g. flip the clock to var(--accent) with a brief flash keyframe).
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -230,7 +231,7 @@ ${
   will-change: transform, opacity; /* hint the browser: this element animates */
 }
 .game-timer-mask {
-  overflow: hidden;                /* lines animate in from behind this mask */
+${REVEAL_MASK_CSS}
 }
 .game-timer-mask > span {
   display: inline-block;           /* so the line can move inside its mask */
