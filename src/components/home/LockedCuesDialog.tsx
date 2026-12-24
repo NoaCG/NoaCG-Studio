@@ -83,7 +83,7 @@ export default function LockedCuesDialog({ show, allow, onClose }: {
               <span className="dlg-check-text">
                 <span className="dlg-check-title">{cue.label} <span className="muted">{controlKindName(cue)}</span></span>
                 {details.map((d) => (
-                  <span className="dlg-check-desc pd-locked-message" key={d.when}>{d.when}: {d.to}{'\n'}{d.what}</span>
+                  <span className="dlg-check-desc pd-locked-message" key={d.when}>{`${d.when}: ${d.to}\n${d.what}`}</span>
                 ))}
                 {(blocked || changed?.has(cue.id)) && <span className="status-warn">{blocked || 'Changed. Read it again.'}</span>}
               </span>
