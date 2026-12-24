@@ -62,6 +62,7 @@ import { askedPlace, effectiveAdjust, IDENTITY, styleKey, type AppliedAppearance
 import { createLivePress } from './livePress.ts';
 import { moveLiveCue } from './airState.ts';
 import { mintOid, oidOf } from './commandRoads.ts';
+import { markerKnown, markersFailed } from './selfClear.ts';
 import { clearAllCueBatches, clearCueItems, takeCueItems } from './cueItems.ts';
 import { withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
@@ -226,6 +227,8 @@ export interface GraphicPage {
   unsavedValues?: (cueId: string) => Readonly<Record<string, string>> | undefined;
   /** A graphic's bound fields, field key to tree path. */
   boundFields: (graphic: string) => Record<string, string>;
+  /** Where a − press on this field stops (controlModel.ts `withPressMins`), when the graphic says. */
+  pressMin?: (graphic: string, field: string) => number | undefined;
   /** A vote board's figures (control/resultStaging.ts `pollFieldMap`): the options, count line and
    *  status a board press re-sends from the on-air cue (#2725). Absent or empty: none ride. */
   voteFigures?: (graphic: string) => readonly string[];
@@ -319,7 +322,7 @@ export interface GraphicVerbIo {
   verbSentItems: typeof import('./hostedControl').verbSentItems;
   headsSay: typeof import('./hostedControl').headsSay;
   headsStillOn: typeof import('./hostedControl').headsStillOn;
-  adjustedValue: (current: string | number | undefined, delta: number) => string;
+  adjustedValue: (current: string | number | undefined, delta: number, min?: number) => string;
   movedKeys: (button: ControlButton) => string[];
   pressSend: (button: ControlButton, bound: Record<string, string>, valueOf: (key: string) => string | number | undefined) => PressSend;
   nameList: (names: string[]) => string;
@@ -479,6 +482,9 @@ export const FOLLOW_STEP_MS = 1_500;
 
 /** Refused at the session's end: nothing more is sent for a production that is closed (§4.1 R3). */
 const ENDED_NOTE = 'This production is closed, so nothing was sent.';
+
+/** A lowering press's floor as the press carries it: absent when the graphic declares none. */
+const least = (min: number | undefined): { min?: number } => (min === undefined ? {} : { min });
 
 export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, pageSender: () => VerbSender, readPage: () => GraphicPage): GraphicVerbs {
   /** The page as a press sends with it, stamped with the stop generation of the press: a press
@@ -828,6 +834,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       for (const batch of local.batches) applyOwn([...new Set(batch.map((item) => item.graphic))], () => p.here(batch));
       p.logSent(local.batches.flat());
       markers.press(local.pressed);
+      // PROGRAM's word on the showing before says nothing of this one (./selfClear.ts); no row to wait for.
+      session.apply((parts) => ({ ...parts, air: local.pressed.reduce((air, m) => markerKnown(air, m.graphic, null), parts.air) }));
       markers.answer(local.pressed, () => true);
       settle(() => true);
       return { ok: true as const, skipped: [], superseded: [], pressedAgain: [] };
@@ -862,8 +870,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       throw e;
     }
     p.sending(1);
-    // Booked here, with nothing left that could throw before the answer settles them.
+    // Booked here, with nothing left that could throw before the answer settles them. Until its row
+    // is back, no report of a graphic that took itself off is read against it (./selfClear.ts).
     markers.press(pressed);
+    session.apply((parts) => ({ ...parts, air: pressed.reduce((air, m) => markerKnown(air, m.graphic, m.oid), parts.air) }));
+    const unmarked = (reached: (m: MarkerSent) => boolean) => session.apply((parts) => ({ ...parts, air: markersFailed(parts.air, pressed.filter((m) => !reached(m))) }));
     try {
       p.leaving?.(marked.flat());
       // BOTH ROADS, from this one press (control/commandRoads.ts): `applyHere` moves this page's own
@@ -885,6 +896,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         ...(pressedAt !== undefined ? { pressedAt } : {}),
       });
       markers.answer(pressed, (m) => reachedOutput(sent, m.graphic));
+      unmarked((m) => reachedOutput(sent, m.graphic));
       settle((graphic) => reachedOutput(sent, graphic));
       const record = ownDebts();
       if (record) {
@@ -933,6 +945,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const skipped = io.verbsSkipped(e);
       // With no answer, the failed batch's marker may still commit: its row heard later lands it.
       markers.failed(pressed, landed, skipped, uncertain && !stale);
+      unmarked((m) => m.batch < landed && !skipped.includes(m.graphic));
       if (late && uncertain && !stale) {
         for (const m of pressed) if (m.batch === landed) lateTakes.set(m.oid, () => late(m.graphic));
         // Bounded as the sender's own unanswered presses are (markerSender.ts `failed`).
@@ -1368,7 +1381,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         if (!still()) return refused(changedNote(graphic));
         if (!p.boundReady()) return refused('The production data is not read yet.');
         try {
-          return { done: { outcome: 'accepted' }, landed: p.pressBound([{ path, by: delta }]) };
+          return { done: { outcome: 'accepted' }, landed: p.pressBound([{ path, by: delta, ...least(p.pressMin?.(graphic, fieldKey)) }]) };
         } finally {
           void saveAfter(p);
         }
@@ -1390,7 +1403,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         s.note(fixedNote);
         return refused(fixedNote);
       }
-      const next = io.adjustedValue(baseOf(graphic, fieldKey, editingCue.values[fieldKey] ?? '0'), delta);
+      const next = io.adjustedValue(baseOf(graphic, fieldKey, editingCue.values[fieldKey] ?? '0'), delta, p.pressMin?.(graphic, fieldKey));
       const unedited = savedAt(p, editingCue.id, [fieldKey]);
       // The press number the send takes, which it takes at once.
       const stamp = rule.nextStamp();
@@ -1688,7 +1701,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         return bound[key] && line ? [{ path: bound[key], line }] : [];
       });
     const presses: BoundPress[] = [
-      ...Object.entries(button.adjust ?? {}).flatMap(([key, by]) => (bound[key] ? [{ path: bound[key], by }] : [])),
+      ...Object.entries(button.adjust ?? {}).flatMap(([key, by]) => (bound[key] ? [{ path: bound[key], by, ...least(button.min?.[key]) }] : [])),
       ...Object.entries(button.set ?? {}).flatMap(([key, text]) => (bound[key] ? [{ path: bound[key], text }] : [])),
       ...lines(button.add).map(({ path, line }) => ({ path, add: line })),
       ...lines(button.remove).map(({ path, line }) => ({ path, remove: line })),

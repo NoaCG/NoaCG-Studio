@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { claimAndApply, clockSpecsFrom, programItems, restoreItems, type ClockSpecs } from '../../control/airState';
+import { selfClearing } from '../../control/controlModel';
 import { appendLogEntries } from '../../control/eventLog';
 import { createCueArmWire } from '../../control/cueArmWire';
 import { CUE_ARM_RPC } from '../../control/cueArmRpc';
@@ -20,6 +21,7 @@ import { multiviewCards, poseClock } from '../../control/multiview';
 import { notReadyWords, sceneReadyViews } from '../../control/sceneReady';
 import { EMPTY_WATCH, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
 import { createPlayoutSession, type AirPart } from '../../control/playoutSession';
+import { outputsPresent, type SelfClearSpecs } from '../../control/selfClear';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { loadShows, type Show } from '../../model/shows';
@@ -127,6 +129,7 @@ export default function MultiviewPage({ id }: { id: string }) {
   };
   const view = useRef<MultiviewHandle>(null);
   const specs = useRef<ClockSpecs>(clockSpecsFrom([]));
+  const clearing = useRef<SelfClearSpecs>(new Map());
 
   const fold = useCallback(
     (run: (air: AirPart, specs: ClockSpecs, now: number) => { air: AirPart; out: ControlSendItem[] }, to?: (out: ControlSendItem[]) => void) => {
@@ -169,6 +172,7 @@ export default function MultiviewPage({ id }: { id: string }) {
   /** The published output the cards draw, with the clocks its graphics run. */
   const draw = (next: OutputPayload | null) => {
     specs.current = clockSpecsFrom((next?.graphics ?? []).map((g) => ({ key: g.key, html: g.html, js: g.js })));
+    clearing.current = selfClearing(next?.graphics ?? []);
     setOutput(next);
   };
   const page = useRef<SessionWirePage | null>(null);
@@ -198,6 +202,7 @@ export default function MultiviewPage({ id }: { id: string }) {
     },
     cues: () => show?.cues ?? [],
     clocks: () => specs.current,
+    selfClearing: () => clearing.current,
     armWire: nothing,
     armsServer: nothing,
     fire: nothing,
@@ -235,7 +240,8 @@ export default function MultiviewPage({ id }: { id: string }) {
     const at = Date.now();
     setNow(at);
     setWatch((w) => watchScenes(w, presence.peers, at));
-  }, [joined, presence.peers]);
+    session.apply((parts) => ({ ...parts, air: outputsPresent(parts.air, presence.peers.map((p) => p.id)) }));
+  }, [joined, presence.peers, session]);
 
   // A publish after the resolve (a press, an automatic one or a graphic added by itself, #3389)
   // reaches the tab when the topic says the stored version moved: the published output is read

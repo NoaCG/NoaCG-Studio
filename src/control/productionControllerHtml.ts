@@ -34,6 +34,7 @@ import {
   OVERFLOW_NOTE_MANY,
   OVERFLOW_NOTE_ONE,
 } from './controlModel';
+import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { LIVE_PRESS_PAGE_JS } from './livePress';
 import { ACTION_BUTTONS_PAGE_JS } from './actionButtons';
@@ -615,6 +616,7 @@ function post(items, said, at, cues, press, done) {
 }
 
 ${MATCH_CLOCK_PAGE_JS}
+${ADJUSTED_VALUE_PAGE_JS}
 
 // clockEffectFor(): what one NATIVE clock verb does to the graphic's clock field, and WHEN
 // relative to the event row itself (the shared clockRowStep, the wire's decision), against the
@@ -769,13 +771,45 @@ function groupsOnAir(groups) {
   for (var id in groups) if (groups[id] !== 'off') return true;
   return false;
 }
+// A GRAPHIC THAT TOOK ITSELF OFF (control/selfClear.ts, #4163): a match event card leaves by its own
+// timer and the log holds no row for it, so its cue would stay ON AIR and the next Take be an Out.
+// The relay carries no report from the output, so PROGRAM says it: up since the newest Take or Out
+// here, then off. One that comes up again (a Take PROGRAM had not run yet) is put back. Only a graphic
+// with a drawn arrow to its exit; a hidden tab runs its timers late, so the mark goes late, never early.
+var seenUp = {};       // graphic -> PROGRAM showed it since its newest cue row
+var clearedLive = {};  // graphic -> the cue it took off itself, until its next cue row
+function clearsItself(machine) {
+  var main = machine && machine.groups && machine.groups[0];
+  if (!main) return null;
+  var exit = main.defaultPath ? main.defaultPath[main.defaultPath.length - 1] : undefined;
+  return main.transitions.some(function (t) {
+    return t.trigger !== 'lifecycle' && t.from !== main.initial && (t.to === main.initial || t.to === exit);
+  }) ? main : null;
+}
+function noteSelfClear(name, machine, groups) {
+  var main = clearsItself(machine);
+  if (!main || !groups || groups[main.id] === undefined) return false;
+  if (groups[main.id] !== main.initial) {
+    seenUp[name] = true;
+    if (!clearedLive[name]) return false;
+    pgmLive[name] = clearedLive[name];
+    delete clearedLive[name];
+    return true;
+  }
+  if (!seenUp[name] || !pgmLive[name]) return false;
+  clearedLive[name] = pgmLive[name];
+  delete pgmLive[name];
+  return true;
+}
 function readAirStates() {
   var moved = false;
+  var cleared = false;
   for (var name in stageFrames.program) {
     var groups = null;
     try {
       var w = stageFrames.program[name].contentWindow;
       var state = w && typeof w.noacgMachineState === 'function' ? w.noacgMachineState() : null;
+      if (state && noteSelfClear(name, w.noacgMachine, state.groups)) cleared = true;
       if (state && state.groups && groupsOnAir(state.groups)) {
         groups = state.groups;
         w.noacgMachine.groups.forEach(function (group) {
@@ -785,7 +819,8 @@ function readAirStates() {
     } catch (e) { groups = null; }
     if (JSON.stringify(groups) !== JSON.stringify(airStates[name] || null)) { airStates[name] = groups; moved = true; }
   }
-  if (moved) paintButtons();
+  if (cleared) paint();
+  else if (moved) paintButtons();
 }
 setInterval(readAirStates, 100);
 // controlModel.ts isEventLegal, restated: some group stands where an arrow carries the event.
@@ -1094,7 +1129,7 @@ function repaintFields(cue, figures) {
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
 // The SAME rule as controlModel.ts eventPayload (this page ships without it): payload fields ride
 // at the cue's current value; adjust fields (a goal's +1) ride moved by their delta, counted from
-// airBase (anything that does not read as an integer counts from 0); set fields (a score
+// airBase (adjustedValue, carried above); set fields (a score
 // board's "New game") ride at the figure the control declares; add fields (a puzzle's "Reveal
 // letter") ride with the source field's value appended as a line unless it is already one, and
 // remove fields with the last such line taken out - an empty source, or a line the list does not
@@ -1116,8 +1151,7 @@ function fireEvent(g, cue, e, offAir) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!has(adjust, ak)) continue;
-      var cur = baseOf(ak);
-      move(ak, String((parseInt(String(cur == null ? '' : cur), 10) || 0) + adjust[ak]));
+      move(ak, adjustedValue(baseOf(ak), adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {
@@ -1179,7 +1213,7 @@ function fireEvent(g, cue, e, offAir) {
 function bumpLive(g, cue, c, dir) {
   pressLive(g, cue, function (at, baseOf) {
     var s = c.step != null ? c.step : 1;
-    var next = String((parseFloat(baseOf(c.key)) || 0) + dir * s);
+    var next = adjustedValue(baseOf(c.key), dir * s, c.pressMin);
     var data = {};
     data[c.key] = next;
     return { items: [{ graphic: g.name, stream: 'program', msg: { t: 'update', data: data } }], moved: data, said: '± ' + c.label + ': ' + next + ' · ' + g.name };
@@ -1594,7 +1628,11 @@ function applyRow(row) {
     if (m.t === 'update' || m.t === 'event') paintStack();
     return;
   }
-  if (row.stream !== 'preview') noteCue(row);
+  if (row.stream !== 'preview') {
+    delete seenUp[row.graphic];
+    delete clearedLive[row.graphic];
+    noteCue(row);
+  }
   paint();
 }
 
@@ -1999,7 +2037,7 @@ function paintEditor() {
           // enforced, so a press that beats the poll cannot air on a cue that is no longer live.
           if (bumpsAir) { bumpLive(g, cue, c, dir); return; }
           var s = c.step != null ? c.step : 1;
-          var next = String((parseFloat(input.value) || 0) + dir * s);
+          var next = adjustedValue(cueValues(cue)[c.key], dir * s, c.pressMin);
           input.value = next;
           stage(next);
         };
