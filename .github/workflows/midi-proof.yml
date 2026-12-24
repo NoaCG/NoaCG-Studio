@@ -1,39 +1,16 @@
 # Prove MIDI cues on real systems: build NoaCG Bridge, send every kind of message, compare the bytes
 # that arrive (cli/scripts/midi-proof/prove.mjs). By hand, for a change to the Bridge's MIDI code or
-# a new version of its MIDI library. It publishes nothing.
+# a new version of its MIDI library. It publishes nothing. No Linux job: GitHub's Linux machines have
+# no MIDI sequencer in their kernel. On a Linux computer with one, prove.mjs runs as it does here.
 name: MIDI proof
 
 on:
   workflow_dispatch:
-  # Until this file is on main it cannot be started by hand.
-  push:
-    branches: [noacg/project-thread-2v32p7]
-    paths: ['.github/workflows/midi-proof.yml', 'cli/scripts/midi-proof/**']
 
 permissions:
   contents: read
 
 jobs:
-  linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - run: npm --prefix cli ci
-      - name: Load the system's MIDI sequencer
-        run: |
-          sudo modprobe snd-seq || { sudo apt-get update -qq; sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"; sudo modprobe snd-seq; }
-          sudo chmod a+rw /dev/snd/seq
-      - run: npm --prefix cli run build:exe
-      - name: The one-file Bridge
-        run: node cli/scripts/midi-proof/prove.mjs "$PWD/cli/dist-exe/noacg-bridge"
-      - name: The npm package's Bridge
-        if: ${{ !cancelled() }}
-        run: node cli/scripts/midi-proof/prove.mjs node cli/dist/index.js bridge
-
   macos:
     runs-on: macos-latest
     timeout-minutes: 15

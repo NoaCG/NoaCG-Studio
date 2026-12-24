@@ -1192,9 +1192,11 @@ because most Windows MIDI drivers let one program in at a time.
 **`sent` says less on macOS and Linux.** There the driver only prints a failed send to its error output,
 so a message the system refused can still read as sent. On Windows the driver reports it.
 
-Checked: the bytes of every message against a fake driver, and the real driver loading in the Windows
-exe on a build machine. Not checked: a real MIDI device or a virtual port such as loopMIDI, a desk's
-answer to Show Control, two real devices of the same name, and macOS.
+Checked by `.github/workflows/midi-proof.yml`: every kind of message, byte for byte, as a MIDI output
+receives it - from the Windows exe through Windows' own MIDI system to a test driver, and from the npm
+Bridge on macOS to a virtual port - two outputs of one name, and an exe whose driver cannot load. Not
+checked: a real MIDI device, a virtual cable such as loopMIDI, a desk's answer to Show Control, and a
+send on Linux.
 
 ### The server's media folder and the audio jobs
 
