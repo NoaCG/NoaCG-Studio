@@ -251,8 +251,8 @@ internal names.
   questions no longer has to be typed or turned into JSON first: `noacg save ./guest --production
   "Friday show" --rundown guests.xlsx`. It takes one graphic and a `.csv`, `.tsv` or `.xlsx` whose
   first row names the graphic's fields; a quiz takes Question, Answer A, Answer B and Correct. A wrong
-  row refuses the whole file and says which row. A Duration column is refused, because timing is set
-  in the studio.
+  row refuses the whole file and says which row. A `Duration` column, in seconds, makes the graphic
+  go out by itself when the time is up. In a JSON rundown it is `"duration": 8` on the cue.
 
 - `noacg pack --save` against a NoaCG without accounts, such as one running on your own machine, now
   says plainly that nothing was sent. Before, it said the package may or may not have arrived. Nothing

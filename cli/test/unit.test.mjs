@@ -1491,11 +1491,26 @@ test('a spreadsheet rundown becomes the one graphic\'s cues, and a wrong one sen
   assert.equal(d.seen.bodies.length, 0);
 
   const said = [];
-  const read = { ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' } }], ignored: ['Phone'] };
-  await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => read }, (line) => said.push(line));
+  const read = { ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' }, duration: 8 }], ignored: ['Phone'] };
+  await savePackages([input], opts, { ...fakeBridge, sheetCues: async () => read, timesCues: async () => true }, (line) => said.push(line));
   // The cue names the graphic as it is saved, its --name included.
-  assert.deepEqual(d.seen.bodies[0].production, { name: 'News', cues: [{ graphic: 'Guest', label: 'Anna', values: { f0: 'Anna' } }] });
-  assert.ok(said.includes('guests.csv: 1 cue. Ignored column: Phone.'));
+  assert.deepEqual(d.seen.bodies[0].production, { name: 'News', cues: [{ graphic: 'Guest', label: 'Anna', values: { f0: 'Anna' }, duration: 8 }] });
+  assert.ok(said.includes('guests.csv: 1 cue, 1 with a Duration. Ignored column: Phone.'));
+
+  // A JSON rundown to a deployment that would drop the duration sends nothing.
+  const timed = { bench: false, production: { name: 'News', cues: [{ graphic: 'N0', label: 'Anna', duration: 8 }] } };
+  const old = await savePackages([input], timed, { ...fakeBridge, timesCues: async () => false }, () => undefined);
+  assert.deepEqual([old.ok, d.seen.bodies.length], [false, 1]);
+  assert.match(old.error, /cannot keep yet/);
+});
+
+test('a cue\'s duration is read from a JSON rundown, and one that is not seconds is refused by its place', async () => {
+  const { rundownInput, describeRundown } = await import('../dist/rundown.js');
+  const cue = (duration) => [{ graphic: 'Strap', label: 'Anna', duration }];
+  const read = rundownInput(cue(8), 'rundown');
+  assert.deepEqual(read.cues, [{ graphic: 'Strap', label: 'Anna', duration: 8 }]);
+  assert.match(describeRundown(read), /1\. Anna  \(Strap\), out after 8 s/);
+  for (const wrong of ['8', 0, 86_401, null]) assert.throws(() => rundownInput(cue(wrong), 'rundown'), /rundown cue 1: "duration" must be a number of seconds/);
 });
 
 test('save with a production sends it in the same delivery, stamped with item identities, and names the production', async (t) => {
