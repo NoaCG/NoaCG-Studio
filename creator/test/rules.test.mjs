@@ -284,7 +284,7 @@ test('the noacg command of an agent has no sign-in and can keep none', async () 
 });
 
 test('what a folder would start with an agent is named, up to the top of its repository', () => {
-  const top = path.join(root, 'repository');
+  const top = path.join(fs.realpathSync.native(root), 'repository');
   const inner = path.join(top, 'shows', 'evening');
   const put = (...name) => { const file = path.join(...name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}'); return file; };
   fs.mkdirSync(inner, { recursive: true });

@@ -6,12 +6,13 @@ import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { packagesIn } from '../src/check.mjs';
-import { Conversation, graphicsWith, looked } from '../src/conversation.mjs';
+import { Conversation, graphicsWith } from '../src/conversation.mjs';
+import { looked } from '../src/looks.mjs';
 import { explain } from '../src/explain.mjs';
 import { History } from '../src/history.mjs';
 import { AgentSession } from '../src/session.mjs';
 
-const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', auto: 'review', adapter: 'stand-in' };
+const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', auto: 'review', adapter: 'stand-in', pictures: () => root };
 const MAKE = 'Make a lower third';
 let root; let project; let open; let sessions; let validated;
 beforeEach(() => {
@@ -68,7 +69,7 @@ test('a message, what was done, and one step that takes all of it back', async (
   await conversation.send(agent, MAKE);
   assert.deepEqual(conversation.entries.map(({ type }) => type), ['person', 'agent', 'done']);
   const done = last(conversation, 'done');
-  assert.deepEqual([done.end, done.looked, done.pictures], ['end_turn', 'after', 2]);
+  assert.deepEqual([done.end, done.looks['lower-third'], done.pictures], ['end_turn', 'after', 2]);
   assert.deepEqual([done.changed, done.untouched, done.gone], [['lower-third'], ['opening'], []]);
   assert.deepEqual(done.checks, [{ graphic: 'lower-third', ok: true }]);
   assert.deepEqual(conversation.history.steps.map(({ label }) => label), ['Start', MAKE]);
@@ -92,7 +93,7 @@ for (const [wrong, expected] of [['never-opens', 'never'], ['opens-silently', 'n
   test(`whether the agent looked at its work is never its own word: ${wrong}`, async () => {
     const conversation = await talk(wrong);
     await conversation.send(agent, MAKE);
-    assert.equal(last(conversation, 'done').looked, expected);
+    assert.equal(last(conversation, 'done').looks['lower-third'], expected);
   });
 }
 
@@ -390,11 +391,20 @@ test('a picture that a helper of the agent made is shown when it is put in, and 
   assert.equal(conversation.entries.filter(({ type }) => type === 'made').length, 1);
 });
 
+test('only a picture that the NoaCG tool made of a graphic is a look at that graphic', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, MAKE);
+  await conversation.send(agent, 'Look at something else');
+  assert.deepEqual([last(conversation, 'done').looks, last(conversation, 'done').pictures], [{ 'lower-third': 'never', opening: 'after' }, 1]);
+  await conversation.send(agent, 'Look at something else in a shell');
+  assert.deepEqual(last(conversation, 'done').looks, { 'lower-third': 'after', opening: 'after' });
+});
+
 test('files are found under the names that an agent gives them', async () => {
   const conversation = await talk();
   for (const [message, looked] of [['Look under other names', 'after'], ['Look under other names, old', 'before'], ['Look under other names, unknown, old', 'before']]) {
     await conversation.send(agent, message);
-    assert.equal(last(conversation, 'done').looked, looked, message);
+    assert.equal(last(conversation, 'done').looks['lower-third'], looked, message);
   }
   assert.match(last(conversation, 'done').order[0].files[0], /^project:/);
 });
@@ -439,16 +449,16 @@ test('the first message says that everything may be used and that nothing has to
 test('pictures opened while a NoaCG check writes files are looked at after the last change', async () => {
   const conversation = await talk();
   await conversation.send(agent, 'Look while it is checked');
-  assert.equal(last(conversation, 'done').looked, 'after');
+  assert.equal(last(conversation, 'done').looks['lower-third'], 'after');
 });
 
 test('what a NoaCG check writes beside other calls is no change by the agent', async () => {
   const conversation = await talk();
   await conversation.send(agent, 'Look beside the check');
-  assert.equal(last(conversation, 'done').looked, 'after', JSON.stringify(last(conversation, 'done').order));
+  assert.equal(last(conversation, 'done').looks['lower-third'], 'after', JSON.stringify(last(conversation, 'done').order));
   // The picture was opened, and its age cannot be told any more.
   await conversation.send(agent, 'Look beside the check, gone');
-  assert.equal(last(conversation, 'done').looked, 'unsure');
+  assert.equal(last(conversation, 'done').looks['lower-third'], 'unsure');
 });
 
 test('an agent that ends at a no without a word is named, one that says something is not', async () => {

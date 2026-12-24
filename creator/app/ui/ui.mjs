@@ -85,6 +85,13 @@ const ENDS = {
   timeout: (name) => `${name} took too long and was stopped`,
 };
 
+const LOOKED = [
+  ['after', 'Looked at the result', false],
+  ['unsure', 'Looked at a picture, maybe from before its last change', false],
+  ['before', 'Did not look again after its last change', true],
+  ['never', 'Did not look at the result', true],
+];
+
 function done(entry, open, last) {
   const name = agentName(entry.agent);
   const { changed = [], untouched = [], gone = [], checks = [] } = entry;
@@ -94,10 +101,12 @@ function done(entry, open, last) {
   if (!['end_turn', 'failed'].includes(entry.end)) lines.push(did(WARN, ENDS[entry.end]?.(name) ?? `${name} ended early`));
   if (changed.length) lines.push(did(PEN, `Changed ${listOf(changed.map(titleOf))}.${untouched.length ? ` Untouched: ${listOf(untouched.map(titleOf))}.` : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${listOf(gone)}.`));
-  if (changed.length && entry.looked === 'after') lines.push(did(EYE, 'Looked at the result'));
-  if (changed.length && entry.looked === 'unsure') lines.push(did(EYE, 'Looked at a picture, maybe from before its last change'));
-  if (changed.length && entry.looked === 'before') lines.push(did(EYE, 'Did not look again after its last change', true));
-  if (changed.length && entry.looked === 'never') lines.push(did(EYE, 'Did not look at the result', true));
+  // One line for all when they fare alike, and else one for each kind.
+  const looks = changed.map((name) => [name, entry.looks ? entry.looks[name] ?? 'never' : entry.looked]);
+  for (const [kind, text, bad] of LOOKED) {
+    const those = looks.filter(([, look]) => look === kind).map(([name]) => titleOf(name));
+    if (those.length) lines.push(did(EYE, `${those.length < changed.length ? `${listOf(those)}: ` : ''}${those.length < changed.length ? text[0].toLowerCase() + text.slice(1) : text}`, bad));
+  }
   for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), more(check.output));
   if (entry.end === 'refused' && last && view.state === 'idle') lines.push(make('button', { onclick: () => act('send', 'Go on without that.') }, 'Go on without it'));
   return lines.length ? make('div', { class: 'done' }, lines) : null;
@@ -233,6 +242,13 @@ function tile(title, src, pressed, onclick) {
   return button;
 }
 
+/** A graphic without a picture is still there. A click gets the words ready that ask for its repair. */
+const broken = ({ name, why }) => make('button', { class: 'broken', title: why, onclick: () => {
+  const message = by('message');
+  message.value = [message.value, `The graphic “${name}” cannot be shown. Repair it.`].filter(Boolean).join('\n');
+  message.focus();
+} }, make('i', {}, icon(WARN), 'Cannot be shown'), make('span', {}, name));
+
 function drawPicture() {
   const { graphics } = view;
   // One that was not there before comes to the front.
@@ -244,10 +260,13 @@ function drawPicture() {
   if (graphics.length < 2) together = false;
   const graphic = current();
   by('empty').hidden = Boolean(graphic);
-  for (const id of ['strip', 'room', 'fields']) by(id).hidden = !graphic;
-  if (fresh('strip', !together && shown, together, graphics)) {
-    by('strip').replaceChildren(...(graphics.length < 2 ? [] : [
+  for (const id of ['room', 'fields']) by(id).hidden = !graphic;
+  const { cannot } = view;
+  by('strip').hidden = !graphic && !cannot.length;
+  if (fresh('strip', !together && shown, together, graphics, cannot)) {
+    by('strip').replaceChildren(...(graphics.length + cannot.length < 2 ? [] : [
       ...graphics.map((one) => tile(one.title, one.thumbnail, !together && one.name === shown, () => { together = false; shown = one.name; select(null); draw(); })),
+    ]), ...cannot.map(broken), ...(graphics.length < 2 ? [] : [
       // Without a picture, so that it does not look like one more graphic.
       make('button', { class: 'all', ariaPressed: String(together), onclick: () => { together = true; select(null); draw(); } }, graphics.length === 2 ? 'Both together' : `All ${graphics.length} together`),
     ]));

@@ -1,5 +1,6 @@
 // A stand-in agent program that speaks ACP and has no model behind it. It answers this test's own
 // messages, well or badly: STAND_IN names one thing to do wrong.
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -157,8 +158,11 @@ async function answer(sessionId, prompt) {
     fs.writeFileSync(picture, 'x');
     await new Promise((resolve) => setTimeout(resolve, 200));
     write('lower-third/css/template.css', 'b { color: pink }')();
+    const toolCallId = `call-${nextCall++}`;
+    const check = { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'validate', screenshots: true, path: path.join(project, 'lower-third') } } };
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'in_progress', ...check });
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: picture } }, false, OPENS['opens-text'][0]);
-    await act(sessionId, noacg('validate'), true, () => []);
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
   } else if (/^Look under other names/.test(text)) {
     // The same files, but not as plain paths.
     const address = (file) => pathToFileURL(file).href;
@@ -168,7 +172,23 @@ async function answer(sessionId, prompt) {
     const at = text.includes('unknown') ? 'project://lower-third/index.html' : address(path.join(project, 'lower-third', 'index.html'));
     await act(sessionId, { kind: 'edit', name: 'edit_file', title: 'Edit', locations: [{ path: at }] }, false, write('lower-third/index.html', `<b>${text}</b>`));
     if (!text.includes('old')) fs.writeFileSync(picture, 'new');
+    await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'screenshot', path: address(path.join(project, 'lower-third')) } } }, false, () => []);
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: encodeURI(picture) } }, false, OPENS['opens-text'][0]);
+  } else if (/^Look at something else/.test(text)) {
+    // Changes two graphics and sees one of them, and pictures that show neither.
+    await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);
+    await edit(sessionId, 'opening/index.html', `<b>${text}</b>`);
+    const picture = (more) => () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png', ...more } }];
+    await act(sessionId, { kind: 'fetch', title: 'Fetch', rawInput: { url: 'https://example.org/a.png' } }, false, picture());
+    fs.writeFileSync(path.join(project, 'lower-third', 'logo.png'), 'x');
+    await act(sessionId, { kind: 'read', title: 'File', rawInput: { file_path: path.join(project, 'lower-third', 'logo.png') } }, false, picture());
+    const shot = (name) => ({ kind: 'other', rawInput: { server: 'noacg', tool: 'noacg', arguments: { command: 'screenshot', path: name } } });
+    await act(sessionId, shot('opening'), false, picture());
+    if (text.includes('in a shell')) {
+      const out = path.join(project, '..', 'my shots');
+      await act(sessionId, { kind: 'execute', title: 'noacg', rawInput: { command: `cd . && npx noacg validate "${path.join(project, 'lower-third')}" --screenshots "${out}"` } }, false, () => { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, 'onair.png'), 'x'); return []; });
+      await act(sessionId, { kind: 'read', title: 'File', rawInput: { file_path: path.join(out, 'onair.png') } }, false, picture());
+    }
   } else if (/^Let a helper paint/.test(text)) {
     // Antigravity gives this to a helper, and only puts the picture in itself.
     const picture = path.join(project, '..', 'stage_1.png');
@@ -183,7 +203,7 @@ async function answer(sessionId, prompt) {
     // The check runs beside other calls, and tells at its end only that it ended.
     await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
     const toolCallId = `call-${nextCall++}`;
-    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'in_progress', kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'validate', path: path.join(project, 'lower-third') } } });
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'in_progress', kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'validate', screenshots: true, path: path.join(project, 'lower-third') } } });
     const picture = path.join(project, '..', 'media_9.jpg');
     fs.writeFileSync(picture, 'x');
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -203,6 +223,13 @@ async function answer(sessionId, prompt) {
     talk('From [the museum](https://example.org/a_(b)) and **https://example.org/c**. See [index.html](/C:/x/index.html).');
   } else if (/^Show a table/.test(text)) {
     talk('The rows:\n| Name | Role |\n|---|:--|\n| **Aino** | Host \\| Guest |\n| Lee | |\n\nDone.');
+  } else if (/^Leave a helper/.test(text)) {
+    // A program of the agent's own that goes on when the agent itself is gone.
+    const helper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    fs.writeFileSync(`${memory}.helper`, String(helper.pid));
+    talk('Left it.');
+    if (text.includes('and go')) setTimeout(() => process.exit(3), 100);
+    if (text.includes('and go')) return new Promise(() => {});
   } else if (/^Which model/.test(text)) {
     talk(model);
   } else if (/^Explain in about/.test(text)) {

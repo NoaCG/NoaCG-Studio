@@ -144,6 +144,7 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #strip .all[aria-pressed=true] { border-color: var(--amber); }
 #strip span { overflow: hidden; text-overflow: ellipsis; text-align: left; }
 #strip i { display: grid; aspect-ratio: 16 / 9; border-radius: 7px; border: 1px solid var(--edge); background: center / contain no-repeat; overflow: hidden; }
+#strip .broken i { place-items: center; place-content: center; gap: 6px; background: var(--ground, transparent); border-style: dashed; color: var(--red); font-style: normal; font-size: 12px; }
 #strip [aria-pressed=true] { color: var(--text); }
 #strip [aria-pressed=true] i { outline: 2px solid var(--amber); outline-offset: 1px; }
 #strip i, #picture { background-color: #1c2531; background-image: radial-gradient(60% 80% at 68% 38%, #53647c 0, #2c3848 45%, #18202b 100%); }

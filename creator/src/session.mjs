@@ -1,12 +1,13 @@
 // One lasting conversation with one agent program, over ACP (Agent Client Protocol: JSON messages
 // on the program's standard input and output). Every way it can end has a name in `state`.
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import * as acp from '@agentclientprotocol/sdk';
 import { answersIn, contentOf, readForm } from './form.mjs';
 import { gotPicture } from './pictures.mjs';
 import { decide, noacgCall } from './policy.mjs';
+import { endAll, family, programs } from './programs.mjs';
 
 const START_LIMIT = 120_000;
 const STOP_LIMIT = 15_000;
@@ -48,6 +49,10 @@ export class AgentSession {
   /** How many finished tool calls of each kind came without a question. */
   unasked = {};
   #child;
+  /** The program itself, for finding what it started. */
+  #root = null;
+  #known = [];
+  #ending = null;
   #agent;
   #calls = new Map();
   #waiting = new Set();
@@ -100,6 +105,7 @@ export class AgentSession {
       detached: process.platform !== 'win32',
     });
     this.#child = child;
+    this.#root = { pid: child.pid, since: Date.now(), ended: null };
     child.stderr.setEncoding('utf8').on('data', (text) => { this.#stderr = (this.#stderr + text).slice(-4000); });
     child.stdin.on('error', () => {});
     this.#lost = new Promise((_, reject) => {
@@ -107,9 +113,11 @@ export class AgentSession {
         if (this.state !== 'closed') this.#set('lost');
         this.#endWaiting();
         reject(new Error(`${this.agent.name} stopped (${why})`));
+        // What it had started goes on without it, unless somebody ends that.
+        if (this.state === 'lost') void this.kill();
       };
       child.once('error', (error) => gone(error.code ?? error.message));
-      child.once('exit', (code, signal) => gone(signal ?? `code ${code}`));
+      child.once('exit', (code, signal) => { this.#root.ended = Date.now(); gone(signal ?? `code ${code}`); });
     });
     this.#lost.catch(() => {});
 
@@ -406,19 +414,21 @@ export class AgentSession {
     const child = this.#child;
     this.#endWaiting();
     if (this.state !== 'lost') this.#set('closed');
-    if (!child || child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
-    const gone = new Promise((resolve) => child.once('exit', resolve));
-    child.stdin.end();
-    await Promise.race([gone, later(3000)]);
+    if (!child || child.pid === undefined) return;
+    if (this.#root.ended === null) {
+      // Looked up while the chain is whole: on Windows nobody knows later what a program had started.
+      if (process.platform === 'win32') this.#known = family(this.#root, await programs() ?? []);
+      const gone = new Promise((resolve) => child.once('exit', resolve));
+      child.stdin.end();
+      if (this.#root.ended === null) await Promise.race([gone, later(3000)]);
+    }
     await this.kill();
-    await Promise.race([gone, later(5000)]);
   }
 
-  /** Stops the program and everything it started, at once. */
-  async kill() {
-    const { pid, exitCode, signalCode } = this.#child;
-    if (pid === undefined || exitCode !== null || signalCode !== null) return;
-    if (process.platform === 'win32') await new Promise((resolve) => execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, resolve));
-    else try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+  /** Stops the program and everything it started, at once. What does not end is told. */
+  kill() {
+    if (this.#child?.pid === undefined) return Promise.resolve();
+    this.#ending ??= endAll(this.#root, this.#known).then((left) => { if (left.length) this.onEvent({ type: 'left', programs: left }); });
+    return this.#ending;
   }
 }

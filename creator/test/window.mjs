@@ -451,6 +451,20 @@ try {
   await window.click('#undo');
   await window.waitForSelector('#strip button:has-text("Strap")');
 
+  // A folder that nobody can show is there with its name, and a click asks for its repair.
+  for (const page of ['one.html', 'two.html']) { fs.mkdirSync(path.join(project, 'clock'), { recursive: true }); fs.writeFileSync(path.join(project, 'clock', page), '<p>'); }
+  await say('Hello clock');
+  await window.waitForSelector('#strip .broken:has-text("Cannot be shown")');
+  await see('4c broken');
+  await window.click('#strip .broken');
+  await until(() => window.inputValue('#message'), 'The graphic “clock” cannot be shown. Repair it.');
+  await window.fill('#message', '');
+  fs.rmSync(path.join(project, 'clock'), { recursive: true });
+  await until(async () => (await view()).state, 'idle');
+  await say('Hello again without it');
+  await until(() => window.locator('#strip .broken').count(), 0);
+  await until(async () => (await view()).state, 'idle');
+
   // All together: the one in front is clicked, and its own fields come.
   await window.click('#strip button:has-text("Both together")');
   await until(() => window.locator('#picture iframe').count(), 2);

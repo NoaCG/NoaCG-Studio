@@ -453,7 +453,7 @@ var XLSX_MAX_CELLS = 5e5;
 var XLSX_MAX_CHARS = 2e7;
 function fileFormatOf(name) {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
-  return ext === "csv" || ext === "tsv" ? "csv" : ext === "xlsx" ? "xlsx" : ext === "txt" ? "text" : null;
+  return ext === "csv" || ext === "tsv" ? "csv" : ext === "xlsx" ? "xlsx" : ext === "txt" ? "text" : ext === "json" ? "json" : null;
 }
 function parseCsvFile(text, name = "") {
   const src = text.charCodeAt(0) === 65279 ? text.slice(1) : text;

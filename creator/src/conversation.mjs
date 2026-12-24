@@ -7,8 +7,9 @@ import { graphicsIn } from './check.mjs';
 import { doing, explain } from './explain.mjs';
 import { answersIn, lacksNumber } from './form.mjs';
 import { writeWhole } from './history.mjs';
+import { Looks, placeOf } from './looks.mjs';
 import { formsOf, madeAt, madePicture, namedFiles, savedPicture, takenPicture } from './pictures.mjs';
-import { commandOf, realPlace } from './policy.mjs';
+import { commandOf } from './policy.mjs';
 import { styleNote } from './style.mjs';
 import { plainly, warning } from './trouble.mjs';
 
@@ -57,42 +58,27 @@ function touched(project) {
 const without = (all, name) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== name));
 const differs = (a, b) => a.size !== b.size || [...b].some(([name, mark]) => a.get(name) !== mark);
 
-/**
- * Whether the agent looked at its work: 'after' its last change, only 'before' it, or 'never'. 'unsure'
- * when it looked, and nobody can tell how old that picture was.
- * @param {{ at: number, changed: boolean, picture: boolean, made: number|null }[]} log finished calls in order
- */
-export function looked(log) {
-  const seen = log.filter(({ picture }) => picture);
-  if (!seen.length) return 'never';
-  const last = log.findLastIndex(({ changed }) => changed);
-  const since = last < 0 ? 0 : log[last].at;
-  const later = log.slice(last + 1).filter(({ picture }) => picture);
-  if (later.some(({ made }) => made !== null && made >= since)) return 'after';
-  return later.some(({ made }) => made === null) ? 'unsure' : 'before';
-}
-
 /** A NoaCG command that the agent runs in a shell, and nothing beside it. */
 const checksInShell = (call) => call.kind === 'execute' && /^\s*(npx\s+(-\S+\s+)*)?(@noacg\/cli|noacg(\.cmd)?)\s+(validate|inspect|screenshot|docs|types)\b[^;&|<>\r\n]*$/i.test(commandOf(call.rawInput));
 
-/** One form for a file's name, however an agent writes it. */
-const place = (project, file) => { const at = realPlace(path.resolve(project, file)); return process.platform === 'win32' ? at.toLowerCase() : at; };
-
-/** Whether a finished call changed the project. A NoaCG command renews files too, also beside other calls:
- *  that is no change that has to be looked at again. So an edit answers only for the files it names. An
- *  agent can say that it is done a moment before the file is written, so its word counts too. */
+/** The files that a finished call changed, by their places. A NoaCG command renews files too, also beside
+ *  other calls: that is no change that has to be looked at again. So an edit answers only for the files it
+ *  names. An agent can say that it is done a moment before the file is written, so its word counts too. */
 function changedBy(call, project, checking, before, now) {
-  if (call.byNoacg || checksInShell(call)) return false;
+  if (call.byNoacg || checksInShell(call)) return [];
   const names = ['edit', 'delete', 'move'].includes(call.kind) ? namedFiles(call) : [];
-  if (!names.length) return !checking && differs(before, now);
-  const named = names.flatMap((file) => formsOf(file)).map((file) => place(project, file));
+  if (!names.length && checking) return [];
   const all = [...new Set([...before.keys(), ...now.keys()])];
-  const other = all.filter((file) => before.get(file) !== now.get(file)).map((file) => place(project, file));
-  if (other.some((file) => named.some((one) => file === one || file.startsWith(one + path.sep)))) return true;
-  if (named.some((file) => fs.existsSync(file))) return call.status === 'completed' && all.some((file) => named.includes(place(project, file)));
+  const other = all.filter((file) => before.get(file) !== now.get(file)).map((file) => placeOf(project, file));
+  if (!names.length) return other;
+  const named = names.flatMap((file) => formsOf(file)).map((file) => placeOf(project, file));
+  const own = other.filter((file) => named.some((one) => file === one || file.startsWith(one + path.sep)));
+  if (own.length) return own;
+  if (named.some((file) => fs.existsSync(file))) return call.status === 'completed' ? all.map((file) => placeOf(project, file)).filter((file) => named.includes(file)) : [];
   // Names that lead nowhere: written in a way that is not known here.
   const ends = names.map((file) => file.split(/[\\/]/).at(-1).toLowerCase());
-  return other.some((file) => ends.includes(path.basename(file).toLowerCase())) || (!checking && other.length > 0);
+  const like = other.filter((file) => ends.includes(path.basename(file).toLowerCase()));
+  return like.length || checking ? like : other;
 }
 
 /** The graphics that some changed files belong to. */
@@ -112,7 +98,7 @@ export class Conversation {
   #session = null;
   #agent = null;
   #questions = [];
-  #log = [];
+  #looks = null;
   #files = new Map();
   #said = 0;
   #speaking = null;
@@ -143,6 +129,7 @@ export class Conversation {
    */
   constructor({ project, history, file, connect, validate, sessions = {}, remember = async () => {}, onModels = () => {}, brought = () => null, useKey = async () => {}, shrink = () => null, onChange = () => {} }) {
     Object.assign(this, { project, history, file, connect, validate, sessions, remember, onModels, brought, useKey, shrink, onChange });
+    this.#looks = new Looks(project);
     try { this.entries = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* nothing said yet, or not readable: the project itself is whole */ }
   }
 
@@ -270,7 +257,7 @@ export class Conversation {
     }
     const at = points.length && `From Creator: the person points at ${points.length > 1 ? 'these parts' : 'this part'}:\n${points.map((one) => `- in the folder "${one.graphic}": ${one.selector}${one.text ? `, which shows ${JSON.stringify(one.text)}` : ''}`).join('\n')}`;
     const news = [await this.#news(agent, material?.first), at, styleNote(style), material?.note].filter(Boolean).join('\n\n') || null;
-    this.#log = [];
+    this.#looks = new Looks(this.project);
     this.#files = start;
     this.#said = 0;
     let end = 'stopped';
@@ -302,20 +289,22 @@ export class Conversation {
       // 'refused': some agents end their turn at a no, some of them without a word. The person can be
       // offered to go on.
       end: this.stopped ? 'stopped' : (end === 'cancelled' && this.#refused) || (end === 'end_turn' && this.#silent) ? 'refused' : end,
-      looked: looked(this.#log),
-      // In what order it happened, to find out why when the line above is wrong.
-      ...(!['after', 'never'].includes(looked(this.#log)) && { order: this.#log.slice(-40) }),
-      pictures: this.#log.filter(({ picture }) => picture).length,
+      pictures: this.#looks.pictures,
       checks: [],
     });
     const now = touched(this.project);
-    for (const graphic of this.#graphics()) {
+    const all = this.#graphics();
+    for (const graphic of all) {
       const folder = path.join(this.project, graphic);
       const inside = (files) => new Map([...files].filter(([file]) => file.startsWith(folder + path.sep)));
-      if (!unchecked.includes(graphic) && !differs(inside(start), inside(now))) continue;
+      const changed = differs(inside(start), inside(now));
+      if (changed) this.#tell(done, { looks: { ...done.looks, [graphic]: this.#looks.at(graphic, all) } });
+      if (!unchecked.includes(graphic) && !changed) continue;
       const { ok, output } = await this.validate(folder);
       this.#tell(done, { checks: [...done.checks, { graphic, ok, ...(!ok && { output: output.slice(-4000) }) }] });
     }
+    // In what order it happened, to find out why when one of these is wrong.
+    if (Object.values(done.looks ?? {}).some((look) => look !== 'after')) this.#tell(done, { order: this.#looks.order });
     return done;
   }
 
@@ -434,6 +423,7 @@ export class Conversation {
         if (asked >= 0) this.entries.splice(asked, 0, this.entries.pop());
       }
     } else if (event.type === 'begins') {
+      this.#looks.began(event.call);
       this.doing = doing(event.call);
       this.onChange();
     } else if (event.type === 'tool') {
@@ -444,17 +434,19 @@ export class Conversation {
       // beside it is writing them.
       const reads = event.call.picture || ['read', 'search'].includes(event.call.kind);
       const now = reads ? this.#files : touched(this.project);
-      const changed = !reads && changedBy(event.call, this.project, this.#session?.checking, this.#files, now);
+      const changed = reads ? [] : changedBy(event.call, this.project, this.#session?.checking, this.#files, now);
       this.#files = now;
-      const { kind = null, name = null, byNoacg = false } = event.call;
-      const own = this.#session?.pictures;
-      // The names as the agent wrote them: without them a wrong answer here could not be explained.
-      this.#log.push({ at, kind, name, byNoacg, changed, picture: Boolean(event.call.picture), made: madeAt(event.call, this.project, at, own), files: namedFiles(event.call).slice(0, 3) });
+      const own = this.#session?.pictures ?? null;
+      this.#looks.hear(event.call, { at, changed, made: madeAt(event.call, this.project, at, own), own, assets: [...now.keys()] });
       if (event.unasked && ['command', 'web'].includes(event.unasked.what)) this.#ran(agent, event.call, event.unasked);
       const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, own) ?? takenPicture(event.call, this.project));
       if (made) this.#show(agent, made);
       // A new graphic is on the picture as soon as its files are there, also when the agent says nothing.
       if (!reads) this.onChange();
+    } else if (event.type === 'left') {
+      const names = new Intl.ListFormat('en').format(event.programs);
+      this.#add({ type: 'warned', agent: agent.id, text: `Some of its programs did not end: ${names}. Close them in ${process.platform === 'win32' ? 'the Task Manager' : 'the system\'s list of programs'}, or start the computer again.` });
+      void this.#save().catch(() => {});
     } else if (event.type === 'notice') {
       const said = warning(agent.name, event.text);
       // Codex says the same again when its program starts once more, also after its answer.

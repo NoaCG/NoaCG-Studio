@@ -91,6 +91,8 @@ export class Workbench {
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
       graphics: stage?.graphics ?? [],
+      // Half written by an agent is no fault yet.
+      cannot: idle ? stage.failed : [],
       ...await this.own.view(project),
       undo: idle && now > 0 ? steps[now].label : null,
       redo: idle && now >= 0 && now < steps.length - 1 ? steps[now + 1].label : null,

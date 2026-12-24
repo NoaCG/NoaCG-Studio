@@ -10,6 +10,8 @@ const PATIENCE = 600;
 
 export class Stage {
   #shown = new Map();
+  /** By name: why a folder cannot be shown. */
+  #failed = new Map();
   #turn = Promise.resolve();
 
   /**
@@ -26,10 +28,14 @@ export class Stage {
     return [...this.#shown].map(([name, one]) => ({ name, ...one.about }));
   }
 
+  /** The graphics that could not be shown at the last look. While an agent writes that can be for a moment. */
+  get failed() { return [...this.#failed].map(([name, why]) => ({ name, why })); }
+
   /** Follows the graphics that are in the project now. One that cannot be shown does not stop the others. */
   follow(names) {
     const done = this.#turn.then(async () => {
       let changed = false;
+      const failed = new Map();
       for (const [name, one] of this.#shown) {
         // A folder that was removed and made again is another one: the preview follows the old one.
         if (names.includes(name) && same(one.folder, folderAt(path.join(this.project, name)))) { this.#lookLater(name, one); continue; }
@@ -38,8 +44,10 @@ export class Stage {
       }
       for (const name of names) {
         if (this.#shown.has(name)) continue;
-        try { await this.#begin(name); changed = true; } catch { /* half written by an agent: the next look tries again */ }
+        try { await this.#begin(name); changed = true; } catch (error) { failed.set(name, error.message); /* the next look tries again */ }
       }
+      changed ||= JSON.stringify([...failed]) !== JSON.stringify([...this.#failed]);
+      this.#failed = failed;
       this.#shown = new Map(names.filter((name) => this.#shown.has(name)).map((name) => [name, this.#shown.get(name)]));
       if (changed) this.onChange();
     });
