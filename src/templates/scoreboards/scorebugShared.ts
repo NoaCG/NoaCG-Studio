@@ -16,6 +16,7 @@
 // The field SHAPES here mirror what each type declares in `src/templates/types/`; the type is
 // the source of truth and `e2e/graphic-types.spec.ts` compares the two on every run.
 
+import { CLAMP_TRIM_CSS, ONE_LINE_TRIM_CSS } from '../shared/revealMask';
 import { lateFaceRefitJs } from '../shared/lateFace';
 import type { SpxField } from '../../model/types';
 import { DATA_SOURCE_CLASS } from '../shared/base';
@@ -194,7 +195,7 @@ export function clipOneLineCss(selector: string, maxWidthPx: number): string {
    \`.scoreboard-mask > span { text-wrap: balance }\` outranks a plain white-space: nowrap. */
 .scoreboard-mask > ${selector} {
   max-width: calc(${maxWidthPx}px * var(--scale));  /* the width a long club name is trimmed to */
-  overflow: hidden;                /* everything past that width is cut… */
+${ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;         /* …and the cut is marked, so a trimmed name reads as trimmed */
   white-space: nowrap;             /* one line (the shorthand, for older engines) */
   text-wrap: nowrap;               /* one line (the longhand that actually beats \`balance\`) */
@@ -213,7 +214,7 @@ export function clampTwoLinesCss(selector: string): string {
   -webkit-box-orient: vertical;    /* stack the lines… */
   -webkit-line-clamp: 2;           /* …and cut after the second, with an ellipsis */
   line-clamp: 2;                   /* the standard property, for engines that have it */
-  overflow: hidden;                /* required for the clamp to take effect */
+${CLAMP_TRIM_CSS}
 }`;
 }
 

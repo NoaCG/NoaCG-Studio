@@ -25,6 +25,7 @@
 // The panels are authored AT their covering position in CSS, so the still a thumbnail or a
 // baseline captures is the cover moment — which is what the graphic is for.
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -157,10 +158,8 @@ ${zoneCssText(o.zone, o.nudge, o.resolution)}
 
 /* ── Auto-fit for the label: it wraps in the middle of the frame instead of running off it. ── */
 .transition-mask {
-  overflow: hidden;                /* the label can reveal from behind this mask */
+${REVEAL_MASK_CSS}
   max-width: ${Math.round(o.resolution.width * 0.7)}px;  /* never reaches the frame edges */
-  padding-block: calc(4px * var(--scale));  /* protect display-face ascenders and descenders */
-  margin-block: calc(-4px * var(--scale));  /* preserve the authored lockup position */
 }
 .transition-mask > span {
   display: inline-block;           /* so the label can move inside its mask */

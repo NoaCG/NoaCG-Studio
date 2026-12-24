@@ -121,6 +121,11 @@ ${maskLines([
   color: var(--text-color);  /* primary text colour */
 }
 
+/* Anton at this leading carries the ring of Å further up than a reveal mask allows for. */
+.lower-third-mask:has(> .lower-third-given, > .lower-third-surname) {
+  clip-path: inset(-35% 0 -16%);
+}
+
 /* The billing line - the record, the weight class, the venue. */
 .lower-third-billing {
   margin-top: calc(12px * var(--scale));  /* clear of the surname's descenders */

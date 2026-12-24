@@ -22,6 +22,7 @@
 //     → .transition-panel (one or more covering surfaces)
 //     → .transition-mark  (the centred lockup) → .transition-mask > #f0
 
+import { MASK_PARK } from '../shared/revealMask';
 import type { AnimPresetId } from '../../model/wizard';
 import type { AnimPreset, PresetConfig } from '../lowerThirds/animPresets';
 
@@ -132,7 +133,7 @@ function buildInTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeIn } });
   tl.set('.transition', { opacity: 1 });               // reveal the (CSS-hidden) graphic
   tl.fromTo('.transition-panel',
-    { yPercent: 108, filter: 'blur(18px)' },           // fully below the frame, soft…
+    { yPercent: ${MASK_PARK}, filter: 'blur(18px)' },           // fully below the frame, soft…
     { yPercent: 0, filter: 'blur(0px)', duration: 0.56 / animSpeed, stagger: 0.05 / animSpeed }
   );
   tl.fromTo('.transition-mark',
@@ -148,7 +149,7 @@ function buildOutTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeOut } });
   tl.to('.transition-mark', { opacity: 0, scale: 0.96, duration: 0.2 / animSpeed });
   tl.to('.transition-panel',
-    { yPercent: -108, duration: 0.44 / animSpeed, stagger: 0.045 / animSpeed },
+    { yPercent: -${MASK_PARK}, duration: 0.44 / animSpeed, stagger: 0.045 / animSpeed },
     '-=0.14'
   );
   tl.set('.transition', { opacity: 0 });               // fully hidden; ready to play again

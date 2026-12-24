@@ -287,6 +287,7 @@ function neutralStandardDesign(type: GraphicType, o: ResolvedOptions): StandardD
   ].join('\n');
 
   return {
+    plainMask: true,
     html,
     css: neutralCss(p, { accent: hasAccent, holders: holders.length > 0, media }),
     hasAccent,
@@ -469,6 +470,7 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
   const hasHolders = holders.length > 0;
   const ownRuntime = SCOREBOARD_TYPE_RUNTIMES[type.id];
   return {
+    plainMask: true,
     html: [
       `    <!-- NEUTRAL SCAFFOLD: a valid ${type.name} - the type's fields in one panel. The structure is`,
       `         the contract; the look is yours. -->`,
@@ -592,6 +594,7 @@ function neutralQuizVariant(type: GraphicType, content: QuizContent): TemplateVa
  */
 function neutralQuizDesign(question: string, content: QuizContent): QuizDesign {
   return {
+    plainMask: true,
     html: [
       `    <!-- NEUTRAL SCAFFOLD: a valid quiz board - the question, then one row per answer. The`,
       `         structure is the contract (the box, the mask, the numbered rows and their faces, the`,
@@ -795,7 +798,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
         `    </div>`,
         ...holders,
       ].join('\n');
-      return { html, css: neutralCss(p, { accent: false, holders: holders.length > 0 }), hasAccent: false, extraFields };
+      return { html, css: neutralCss(p, { accent: false, holders: holders.length > 0 }), hasAccent: false, extraFields, plainMask: true };
     },
   );
   const template = wireframeNotes(variant.create(options));

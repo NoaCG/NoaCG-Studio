@@ -2,6 +2,7 @@
 // cards, …) is the same machine with a different class prefix + structure comment + width cap.
 // A category module defines its CategorySpec once; variants stay tiny design builders.
 
+import { PLAIN_MASK_CSS, REVEAL_MASK_CSS } from './revealMask';
 import type { SpxField, SpxTemplate, TemplateType, Resolution } from '../../model/types';
 import { definitionScriptBlock, replaceDefinitionInHtml } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -35,6 +36,8 @@ import { spxSteps } from '../../blocks/animMachine';
 import { replaceRegionWithAnimData } from './animRuntime';
 
 export interface StandardDesign {
+  /** The neutral scaffold: its motion is somebody else's to write, so its masks stay plain (shared/revealMask.ts). */
+  plainMask?: boolean;
   /** Inner HTML of the .<prefix> root (accent + box with masked lines). */
   html: string;
   /** Variant-specific CSS. All colors via the :root vars, sizes via calc(*var(--scale)). */
@@ -312,7 +315,7 @@ ${
   will-change: transform, opacity; /* hint the browser: this element animates */
 }
 .${p}-mask {
-  overflow: hidden;                /* lines animate in from behind this mask */
+${design.plainMask ? PLAIN_MASK_CSS : REVEAL_MASK_CSS}
 }
 .${p}-mask > span {
   display: inline-block;           /* so the line can move inside its mask */

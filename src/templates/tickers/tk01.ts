@@ -3,6 +3,7 @@
 // the strip's edge), a solid accent label block on the left, and items travelling through
 // the viewport on the right. Restrained, newsroomy, timeless.
 
+import { ONE_LINE_TRIM_CSS } from '../shared/revealMask';
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { defineTickerVariant } from './shared';
 
@@ -88,7 +89,7 @@ export const tk01: TemplateVariant = defineTickerVariant(
 
 /* The label text itself: one line, trimmed with an ellipsis past the block's cap. */
 .ticker-label > span {
-  overflow: hidden;                /* everything past the cap is cut... */
+${ONE_LINE_TRIM_CSS}
   text-overflow: ellipsis;         /* ...and the cut is marked */
   white-space: nowrap;             /* a tag is one line, whatever is typed into it */
 }

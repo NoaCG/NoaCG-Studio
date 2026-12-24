@@ -42,6 +42,7 @@
 // measured in PERCENT of the stage, because a cover that shrank with the size knob would leave
 // picture showing and expose the cut it exists to hide (src/templates/transitions/).
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -154,7 +155,7 @@ ${zoneCssText(o.zone, o.nudge, o.resolution)}
 
 /* ── Auto-fit for the nameplate lines: they wrap inside their plate instead of growing. ── */
 .frame-mask {
-  overflow: hidden;                /* lines animate in from behind this mask */
+${REVEAL_MASK_CSS}
 }
 .frame-mask > span {
   display: inline-block;           /* so the line can move inside its mask */
