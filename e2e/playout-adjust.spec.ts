@@ -38,11 +38,11 @@ test.describe('the measurement a settled document answers', () => {
   test('a hugging strap: its information box sits where the receipt measured it, its smallest text too', async ({ page }) => {
     const m = await measureDesign(page, 'lt01');
     expect(m?.info).not.toBeNull();
-    // Receipt (evidence/scale-experiment-2026-10-24.md): ink from left 120 to bottom 961, smallest
-    // 24. The painted extent is that ink (the hairline included); the information box is the words,
+    // Receipt (evidence/scale-experiment-2026-10-24.md): ink from left 120, smallest 24. Its bottom
+    // is where the family's straps rest (contract.ts STACKED_BOTTOM_INSET, 178 px at 1080p). The painted extent is that ink (the hairline included); the information box is the words,
     // which sit to the right of the hairline and never outside the ink.
     expect(Math.abs(m!.paint!.x - 120)).toBeLessThanOrEqual(2);
-    expect(Math.abs(m!.paint!.y + m!.paint!.h - 961)).toBeLessThanOrEqual(2);
+    expect(Math.abs(m!.paint!.y + m!.paint!.h - 902)).toBeLessThanOrEqual(2);
     expect(m!.info!.x).toBeGreaterThanOrEqual(m!.paint!.x);
     expect(m!.info!.y + m!.info!.h).toBeLessThanOrEqual(m!.paint!.y + m!.paint!.h + 1);
     expect(Math.abs(m!.minText! - 24)).toBeLessThanOrEqual(1);

@@ -521,11 +521,11 @@ test('the neutral scorebug scaffold airs no colour codes and ticks the clock it 
   expect(r['match-board'].ticked).not.toBe('0:00');
 });
 
-test('the status card walks live to the interval to full time, and refuses to walk back', async ({ page }) => {
+test('the status card walks live to the interval to full time, and Back to live leads out of full time', async ({ page }) => {
   test.setTimeout(60_000);
   await toApp(page);
   // The three states are mutually exclusive here (unlike the boards' parallel groups): a card
-  // cannot be at half time and finished at once, and a finished match cannot go back to live.
+  // cannot be at half time and finished at once. A finished match can go to extra time.
   const result = await page.evaluate(`(async () => {
     ${HARNESS}
     const { w } = await boot('sb13');
@@ -537,10 +537,22 @@ test('the status card walks live to the interval to full time, and refuses to wa
     const interval = at();
     w.noacgDispatch('final');
     const final = at();
+    await sleep(600);
+    const look = () => ['final', 'break'].filter((name) => w.document.querySelector('.scoreboard-' + name)).join();
+    const finalLook = look();
+    w.noacgDispatch('interval');
+    const afterIllegalInterval = at();
     w.noacgDispatch('resumePlay');
-    return { live, interval, final, afterIllegalResume: at() };
+    const resumed = at();
+    await sleep(600);
+    const resumedLook = look();
+    w.noacgDispatch('interval');
+    return { live, interval, final, finalLook, afterIllegalInterval, resumed, resumedLook, extraTimeInterval: at() };
   })()`);
-  expect(result).toMatchObject({ live: 'live', interval: 'interval', final: 'final', afterIllegalResume: 'final' });
+  expect(result).toMatchObject({
+    live: 'live', interval: 'interval', final: 'final', finalLook: 'final', afterIllegalInterval: 'final',
+    resumed: 'live', resumedLook: '', extraTimeInterval: 'interval',
+  });
 });
 
 test('the event card can be held on air, and cleared', async ({ page }) => {

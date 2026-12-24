@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { claimAndApply, clockSpecsFrom, programItems, restoreItems, type ClockSpecs } from '../../control/airState';
+import { claimAndApply, clockSpecsFrom, programItems, reportedPoses, restoreItems, type ClockSpecs } from '../../control/airState';
 import { selfClearing } from '../../control/controlModel';
 import { appendLogEntries } from '../../control/eventLog';
 import { createCueArmWire } from '../../control/cueArmWire';
@@ -196,7 +196,7 @@ export default function MultiviewPage({ id }: { id: string }) {
       // Every card drawn by now is rebuilt from it, once, through the cards that draw each graphic.
       recovered.current = true;
       fold((a, sp, now) => {
-        const restore = restoreItems(a, machineStates.current, sp);
+        const restore = restoreItems(a, reportedPoses(r.live), sp);
         return programItems(restore.air, restore.items, sp, now);
       });
     },

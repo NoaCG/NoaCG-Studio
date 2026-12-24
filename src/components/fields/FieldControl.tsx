@@ -10,6 +10,7 @@
 
 import { useRef, useState } from 'react';
 import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
+import { adjustedValue } from '../../control/adjustedValue';
 import { OVERFLOW_FIELD_HINT, OVERFLOW_FIELD_MARK } from '../../control/controlModel';
 
 /** One pickable image for an `image` field. */
@@ -52,8 +53,7 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: Fiel
   const step = d.step ?? (parseFloat(operatorStep) || 1);
 
   const bump = (dir: number) => {
-    const base = Number(draft ?? value);
-    onChange(clampToField(d, (Number.isFinite(base) ? base : 0) + dir * step));
+    onChange(clampToField(d, Number(adjustedValue(draft ?? String(value), dir * step, d.pressMin))));
     setDraft(null);
   };
 
@@ -99,7 +99,7 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: Fiel
 }
 
 /** Images: pick one of the project's assets. Uploading is offered only where it belongs. */
-function ImageControl({ value, onChange, images = [], onUpload, imageHint, testId }: FieldControlProps) {
+function ImageControl({ descriptor: d, value, onChange, images = [], onUpload, imageHint, testId }: FieldControlProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const current = String(value);
   // A value pointing at a since-removed asset stays selectable (marked), so the control never
@@ -114,7 +114,7 @@ function ImageControl({ value, onChange, images = [], onUpload, imageHint, testI
     // reachable only by aiming at a 20px arrow is the cockpit divergence in a different form.
     <div className="ctl-image">
       <div className="row">
-        <select className="grow" value={current} data-testid={testId} onChange={(e) => onChange(e.target.value)}>
+        <select className="grow" aria-label={d.label} value={current} data-testid={testId} onChange={(e) => onChange(e.target.value)}>
           <option value="">None</option>
           {images.map((i) => (
             <option key={i.value} value={i.value}>{i.value}</option>
@@ -152,7 +152,9 @@ export function isSegmented(options: readonly { label: string }[]): boolean {
   return options.length > 0 && options.length <= 5 && options.every((o) => o.label.length <= 4);
 }
 
-/** The control for one field, chosen purely from its kind. No per-template, per-world code. */
+/** The control for one field, chosen purely from its kind. No per-template, per-world code.
+ *  Each control names itself from its descriptor, because the label a surface draws beside it is
+ *  not tied to it: without that, a screen reader announces a box with no name. */
 export function FieldControl(props: FieldControlProps) {
   const { descriptor: d, value, onChange, testId } = props;
 
@@ -169,6 +171,7 @@ export function FieldControl(props: FieldControlProps) {
       return (
         <textarea
           rows={3}
+          aria-label={d.label}
           placeholder="one entry per line"
           value={String(value)}
           data-testid={testId}
@@ -185,7 +188,7 @@ export function FieldControl(props: FieldControlProps) {
       // apply the identical rule.
       if (isSegmented(options)) {
         return (
-          <div className="ctl-segmented" role="radiogroup" data-testid={testId}>
+          <div className="ctl-segmented" role="radiogroup" aria-label={d.label} data-testid={testId}>
             {options.map((o) => (
               <button
                 key={o.value}
@@ -202,7 +205,7 @@ export function FieldControl(props: FieldControlProps) {
         );
       }
       return (
-        <select value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)}>
+        <select aria-label={d.label} value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)}>
           {options.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
@@ -215,6 +218,7 @@ export function FieldControl(props: FieldControlProps) {
         <label className="row" style={{ marginTop: 4 }}>
           <input
             type="checkbox"
+            aria-label={d.label}
             style={{ width: 'auto' }}
             checked={value === '1' || value === 'true' || value === 1}
             data-testid={testId}
@@ -230,18 +234,19 @@ export function FieldControl(props: FieldControlProps) {
         <div className="row">
           <input
             type="color"
+            aria-label={d.label}
             style={{ width: 44, padding: 2, flex: '0 0 auto' }}
             value={/^#[0-9a-f]{6}$/i.test(hex) ? hex : '#000000'}
             data-testid={testId}
             onChange={(e) => onChange(e.target.value)}
           />
-          <input className="grow" value={hex} onChange={(e) => onChange(e.target.value)} />
+          <input className="grow" aria-label={`${d.label} hex code`} value={hex} onChange={(e) => onChange(e.target.value)} />
         </div>
       );
     }
 
     default:
-      return <input type="text" value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)} />;
+      return <input type="text" aria-label={d.label} value={String(value)} data-testid={testId} onChange={(e) => onChange(e.target.value)} />;
   }
 }
 

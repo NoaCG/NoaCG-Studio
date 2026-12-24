@@ -243,6 +243,7 @@ function customActions(template: SpxTemplate): Array<Record<string, unknown>> {
             ...(button.section ? { section: button.section } : {}),
             ...(button.destructive ? { destructive: true } : {}),
             ...(button.adjust ? { adjust: button.adjust } : {}),
+            ...(button.min ? { min: button.min } : {}),
             ...(button.set ? { set: button.set } : {}),
             ...(button.add ? { add: button.add } : {}),
             ...(button.remove ? { remove: button.remove } : {}),

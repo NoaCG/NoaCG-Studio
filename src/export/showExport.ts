@@ -44,7 +44,7 @@ import {
   type PackagedGraphic,
 } from './spxLeftBehind';
 import { showFieldReferenceMd, type ProductionFieldGraphic } from './fieldReference';
-import { addLocalControlBundle, productionSource, type PackagedSource } from './localControl';
+import { addLocalControlBundle, packageBlob, productionSource, type PackagedSource } from './localControl';
 import {
   spxProjectFiles,
   spxProjectGuideNote,
@@ -317,7 +317,7 @@ function spxRundownEntries(
  *  callers previously named the same zip `_rundown` and `_production`. */
 export async function downloadShowZip(show: Show, opts?: ShowExportOptions): Promise<void> {
   const zip = await buildShowZip(show, opts);
-  const blob = await zip.generateAsync({ type: 'blob' });
+  const blob = await packageBlob(zip);
   saveAs(blob, `${slug(show.name)}_production.zip`);
 }
 
@@ -407,7 +407,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
       // OGraf, LiveOS and H2R flavours bring none, and the guide below may only name a file
       // that is really in the zip.
       if (path.endsWith('/controlpanel.html')) subPanel = path;
-      root.file(path, await file.async('uint8array'));
+      root.file(path, await file.async('uint8array'), { unixPermissions: file.unixPermissions });
     }
     panelGraphics.push({ template, entries });
   }
@@ -550,6 +550,6 @@ function settledScenesMd(scenes: readonly ObsScene[], show: Show, templates: rea
 export async function downloadShowZipFor(show: Show, targetId: string, opts?: ShowExportOptions): Promise<void> {
   if (targetId === 'spx') return downloadShowZip(show, opts);
   const zip = await buildShowZipFor(show, targetId, opts);
-  const blob = await zip.generateAsync({ type: 'blob' });
+  const blob = await packageBlob(zip);
   saveAs(blob, `${slug(show.name)}_production_${targetId}.zip`);
 }

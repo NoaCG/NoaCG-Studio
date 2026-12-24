@@ -542,6 +542,47 @@ test('tiers: the runtime reads the Milestones box against Current exactly as the
   measured(cases.length, 'milestone cases against the reference model');
 });
 
+test('a figure is read with a decimal point or a decimal comma, and grouped thousands as before', () => {
+  const js = behaviourRuntimeJs(false);
+  const cut = ['noacgDecimal', 'noacgFigure', 'noacgNumberOf'].map((name) => functionBody(js, name));
+  assert.ok(cut.every(Boolean), 'the runtime declares every reader this test names');
+  let text = '';
+  const { score, figure } = new Function('noacgFieldText', `var NOACG_BEHAVIOUR = {};\n${cut.join('\n')}\n;return { score: noacgNumberOf, figure: noacgFigure };`)(() => text);
+  // What is typed, as a score or a counter reads it, as a standing or a list line reads it.
+  const cases = [
+    ['2.5', 2.5, 2.5], ['2,5', 2.5, 2.5], ['10,25', 10.25, 10.25], ['.5', 0.5, 0.5], ['-1,5', -1.5, -1.5], [' 3,5 pts', 3.5, 3.5],
+    ['1,250.50', 1250.5, 1250.5], ['1.250,50', 1250.5, 1250.5],
+    ['2.5 pts.', 2.5, 2.5], ['2,5.', 2.5, 2.5], ['No. 2.5', 2.5, 0.2],
+    // Unchanged: whole figures, words round them, and marks that group or only end a word.
+    ['0', 0, 0], ['12', 12, 12], ['$12', 12, 12], ['1,250', 1250, 1250], ['1,250,000', 1250000, 1250000], ['1 250', 1250, 1250], ['7,', 7, 7], ['12:34', 1234, 1234],
+    ['1.250', 1250, 1.25], ['No.5', 5, 0.5],
+    ['', 0, NaN], ['soon', 0, NaN],
+  ];
+  for (const [typed, asScore, asFigure] of cases) {
+    text = typed;
+    assert.equal(score('f'), asScore, `${JSON.stringify(typed)} as a score`);
+    assert.equal(figure(typed), asFigure, `${JSON.stringify(typed)} as a figure in a list`);
+  }
+});
+
+test('a half point in the runtime: a counter lights what it passed, the row that rose flashes, a total adds up', () => {
+  const table = {
+    version: 1, recipe: 'x', rows: { row: ['1', '2'] }, rules: [],
+    fields: { strikes: 'f0', 'team.score/1': 'f1', 'team.score/2': 'f2', answers: 'f3' },
+    kinds: { f0: { kind: 'counter', min: 0, max: 3 }, f1: { kind: 'number', group: 'score' }, f2: { kind: 'number', group: 'score' }, f3: { kind: 'list', rows: 'row' } },
+  };
+  const js = `var NOACG_BEHAVIOUR = ${JSON.stringify(table)};\n${behaviourRuntimeJs(false)}`;
+  const values = { f0: '1,5', f1: '9.5 pts.', f2: '4', f3: 'A | 10,1\nB | 20.2' };
+  const document = { getElementById: (id) => (id in values ? { textContent: values[id] } : null), querySelectorAll: () => [], readyState: 'complete', addEventListener() {} };
+  const rt = new Function('document', 'window', `${js}\n;return { fact: noacgFactHolds, derive: noacgDerive, remember: noacgRememberNumbers, rose: noacgBehaviourMemory.rose };`)(document, { addEventListener() {} });
+  assert.deepEqual(['strikes:reached:1', 'strikes:reached:2', 'strikes:at-max'].map((f) => rt.fact(f, null)), [true, false, false]);
+  rt.remember();
+  values.f1 = '10 pts.';
+  rt.remember();
+  assert.equal(rt.rose.score, 'f1', '9.5 to 10 rose');
+  assert.equal(rt.derive('answers:total', null), '30.3');
+});
+
 /** Saved markup drawing these texts in the meter binding's tier layers (`t1`, `h1` and so on). */
 const tierMarkup = (tiers, figures = {}) => `<svg>${[...Object.entries(tiers).map(([k, v]) => `<text data-noacg-candidate="t${k}">${v}</text>`), ...Object.entries(figures).map(([k, v]) => `<text data-noacg-candidate="h${k}">${v}</text>`)].join('')}</svg>`;
 

@@ -46,7 +46,9 @@ registerHooks({
   },
 });
 
-const { eventButtons, eventLegality, isEventLegal, pressSend, adjustedValue, movedKeys } = await import('../src/control/controlModel.ts');
+const { eventButtons, eventLegality, isEventLegal, pressSend, adjustedValue, movedKeys, withPressMins } = await import('../src/control/controlModel.ts');
+const { parseAnimData, spliceAnimData } = await import('../src/blocks/animData.ts');
+const { ografContract } = await import('../src/control/ografContract.ts');
 const { createGraphicVerbs } = await import('../src/control/graphicVerbs.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { withLiveCue } = await import('../src/control/liveCue.ts');
@@ -537,6 +539,9 @@ test('a report\'s pose carries the scoring rows beside it, and nothing that is n
   for (const awards of ['f3', ['f3'], null, { score: 3 }, {}]) assert.deepEqual(reportedSnap({ state: { groups, awards } }), { t: 'snap', snap: groups }, JSON.stringify(awards));
   assert.equal(reportedSnap({ state: { awards: { score: 'f3' } } }), null, 'no pose, no snap');
   assert.equal(reportedSnap(null), null);
+  const count = { s: 'run', d: 5, l: 0, a: 0, h: false, f: '4' };
+  assert.deepEqual(reportedSnap({ state: { groups, count } }), { t: 'snap', snap: groups, count }, 'a countdown goes on (#4174)');
+  assert.deepEqual(reportedSnap({ state: { groups, count: { s: 'run' } } }), { t: 'snap', snap: groups });
 });
 
 test('a +1 bound to shared data lights its team at the press, and the figure arriving later moves nothing (S1, AC-21)', () => {
@@ -586,12 +591,13 @@ const noneLeft = { skipped: [], superseded: [], pressedAgain: [] };
 /** The production page's verbs over a scripted wire and page, the imported board on air.
  *  Only what a live event press reads is scripted; the arithmetic and the payload are the real
  *  `pressSend`, `adjustedValue` and `movedKeys`. */
-function surface({ bound = {}, tree = {}, patchOk = true } = {}) {
+function surface({ bound = {}, tree = {}, patchOk = true, pressMin, values = { f1: '2', f3: '5' } } = {}) {
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
   const notes = [];
-  const cue = { id: 'c1', sourceId: 'g-Board', label: 'C1', values: { f1: '2', f3: '5' }, graphic: 'Board' };
+  const pressed = [];
+  const cue = { id: 'c1', sourceId: 'g-Board', label: 'C1', values, graphic: 'Board' };
   const sender = {
     published: 'slug-1', showId: 'show-1',
     here: () => {}, logSent: () => {}, armSpecFor: () => null, applyHere: () => false, fastEvent: () => false,
@@ -603,11 +609,11 @@ function surface({ bound = {}, tree = {}, patchOk = true } = {}) {
     graphics: [{ name: 'Board' }], liveCue: { Board: 'c1' }, aired: { Board: { ...cue.values } },
     liveLayers: [{ graphic: 'Board' }], livePlayoutLayers: [],
     graphicOf: (c) => c.graphic ?? null, cueView: (c) => ({ values: { ...c.values } }), resolvedOf: () => ({}),
-    flush: () => Promise.resolve(), boundFields: () => bound, selectionFor: () => ({ status: 'none' }),
+    flush: () => Promise.resolve(), boundFields: () => bound, pressMin, selectionFor: () => ({ status: 'none' }),
     selectionAired: () => ({ landed: () => {}, undo: () => {} }), selectionStale: () => {},
     candidateFields: () => [], airedCandidate: () => null, airedCandidateFields: () => [],
     boundNow: () => ({ ...tree }), boundReady: () => true,
-    pressBound: async (presses) => { log.push(['press', presses.map((q) => ('by' in q ? `${q.path}+${q.by}` : `${q.path}=${q.text}`)).join(',')]); return patchOk; },
+    pressBound: async (presses) => { pressed.push(presses); log.push(['press', presses.map((q) => ('by' in q ? `${q.path}+${q.by}` : `${q.path}=${q.text}`)).join(',')]); return patchOk; },
     writeCue: (id, values) => log.push(['writeCue', id, values]), savedValues: () => undefined,
     writeLive: (id, values) => log.push(['writeLive', id, values]),
   };
@@ -623,7 +629,7 @@ function surface({ bound = {}, tree = {}, patchOk = true } = {}) {
   const verbs = createGraphicVerbs(session, io, () => sender, () => page);
   const view = { selectedCue: cue, selectedGraphic: 'Board', selectedLayerLive: true, selectedPlayoutLive: false, editingCue: cue, editingIsLive: true, airCue: cue };
   const button = (event) => eventButtons(runs.twoClock.js).find((b) => b.event === event);
-  return { verbs, view, button, log, sends, notes };
+  return { verbs, view, button, log, sends, notes, pressed };
 }
 
 test('the board\'s +1 sends one point counted from air, and writes it into the cue only once the event went (S6, AC-21)', async () => {
@@ -671,4 +677,58 @@ test('a +1 that went while its shared figure did not move says that, not that th
   assert.equal(done.outcome, 'failed');
   assert.notEqual(done.note, SHARED_NOT_MOVED);
   assert.deepEqual(refused.log.filter(([k]) => k === 'patch' || k === 'press'), []);
+});
+
+// ── A lowest score, set by the graphic (#4083) ───────────────────────────────────────────────
+
+const jsOf = (data) => spliceAnimData(runs.twoClock.js, data);
+
+/** The board's -1 with a lowest figure of 0, as a graphic declares it. */
+const flooredData = () => {
+  const data = structuredClone(parseAnimData(runs.twoClock.js));
+  data.machine.controls = data.machine.controls.map((c) => (c.event === 'unscore1' ? { ...c, min: { f1: 0 } } : c));
+  return data;
+};
+
+test('a -1 at the lowest figure keeps it on the wire and in the cue, by button, by − and in shared data', async () => {
+  const js = jsOf(flooredData());
+  assert.match(js, /"adjust": \{ "f1": -1 \}, "min": \{ "f1": 0 \}/);
+  assert.deepEqual(parseAnimData(js), flooredData(), 'saved and read back unchanged');
+  const button = eventButtons(js).find((b) => b.event === 'unscore1');
+  assert.deepEqual(button.min, { f1: 0 });
+  for (const [min, figure, want] of [[true, '0', '0'], [true, '1', '0'], [true, '-2', '-2'], [false, '0', '-1']]) {
+    assert.deepEqual(pressSend(min ? button : surface().button('unscore1'), {}, () => figure).payload, { f1: want }, `${figure}, ${min ? 'with' : 'without'} a lowest figure`);
+  }
+  const bound = surface({ bound: { f1: 'match.home' }, tree: { f1: '0' } });
+  void bound.verbs.event(bound.view, button);
+  await settle();
+  bound.sends[0].answer.resolve({ ...noneLeft });
+  await settle();
+  assert.deepEqual(bound.pressed.flat(), [{ path: 'match.home', by: -1, min: 0 }], 'the server is told where to stop');
+  // The − beside the number reads the same figure, off the descriptors.
+  const [home, away] = withPressMins([{ key: 'f1' }, { key: 'f3' }], eventButtons(js));
+  assert.equal(home.pressMin, 0);
+  assert.equal('pressMin' in away, false);
+  const less = async (extra) => {
+    const s = surface({ pressMin: (graphic, field) => (field === 'f1' ? home.pressMin : undefined), values: { f1: '0', f3: '0' }, ...extra });
+    for (const field of ['f1', 'f3']) {
+      void s.verbs.bump(s.view, field, -1);
+      await settle();
+      s.sends.at(-1)?.answer.resolve({ ...noneLeft });
+      await settle();
+    }
+    return s;
+  };
+  const free = await less({});
+  assert.deepEqual(free.sends.map((send) => ({ ...send.batches[0][0].msg.data })), [{ f1: '0' }, { f3: '-1' }], 'the − stops, and one with no lowest figure does not');
+  const shared = await less({ bound: { f1: 'match.home', f3: 'match.away' }, tree: { f1: '0', f3: '0' } });
+  assert.deepEqual(shared.pressed.flat(), [{ path: 'match.home', by: -1, min: 0 }, { path: 'match.away', by: -1 }]);
+});
+
+test('a lowest figure for a field the button does not move is no machine, and OGraf carries a good one', () => {
+  const wrong = flooredData();
+  wrong.machine.controls = wrong.machine.controls.map((c) => (c.event === 'unscore1' ? { ...c, min: { f3: 0 } } : c));
+  assert.equal(parseAnimData(jsOf(wrong)), null);
+  const { buttons } = ografContract({ customActions: [{ id: 'less', name: '-1', v_noacg: { adjust: { f1: -1 }, min: { f1: 0, f3: 0, f1x: 'no' } } }] });
+  assert.deepEqual(buttons[0].min, { f1: 0 });
 });

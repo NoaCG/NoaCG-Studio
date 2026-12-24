@@ -9,6 +9,7 @@ import type { SpxTemplate, ProductionSounds } from './types';
 import { firstIndexById, type SavedGraphic } from './packets';
 import type { ProjectBrand } from './brand';
 import {
+  collected,
   collectionFields,
   externalReadOnly,
   recipeEnvelopeError,
@@ -18,6 +19,7 @@ import {
   selectionKeep,
   selectionReadOnly,
   type SelectionWrite,
+  sourceInUse,
   sourcePaths,
   withBindings,
   type BindingEntry,
@@ -39,7 +41,7 @@ import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
-import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
+import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, renamePoolGraphic, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
 import { dropRows, rewordRow } from './questionRows';
@@ -1054,6 +1056,9 @@ export function addGraphicToShow(
 ): { shows: Show[]; error: string | null } {
   if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), error: 'That show no longer exists.' };
   const entries = opts?.graphicId && !opts.pick && !opts.defaultCue ? (graphicById(opts.graphicId)?.entries ?? []) : [];
+  // The one selection change an add may make: the recipes of a picture graphic that moves aside name
+  // it by its new name. Each pass sets it to exactly what the rename made of the record it reads.
+  const allowed: SelectionWrite = { cues: new Map() };
   // One write through the checked envelope, so an add obeys what every rundown write does (OBS scene
   // separation among them) and its stamps share one time.
   return patchShowChecked(showId, (show, at) => {
@@ -1072,9 +1077,10 @@ export function addGraphicToShow(
     // With a folder held, the cues go in it (#3394), or the add is refused as a drop there would be.
     const refused = seeds.length && opts?.into !== undefined ? newCueIntoRefusal(show, seeds[0], opts.into) : null;
     if (refused) return refused;
+    delete allowed.collections;
     if (place.rename) {
-      const moved = show.graphics[place.rename.index];
-      show.graphics[place.rename.index] = { ...moved, name: place.rename.name, template: { ...moved.template, name: place.rename.name } };
+      renamePoolGraphic(show, place.rename.index, place.rename.name);
+      if (show.collections) allowed.collections = JSON.stringify(show.collections);
     }
     // Adding again replaces the copy's design as it always has (an explicit act; the wizard's re-import
     // review names what a new version does not carry over). It is a copy-truth design write, so it
@@ -1113,7 +1119,7 @@ export function addGraphicToShow(
       if (opts?.into !== undefined) landCuesOfGraphicInto(show, seeds, opts.into);
     }
     return true;
-  });
+  }, false, allowed);
 }
 
 /** Several cues of one graphic into the folder held. An All together folder takes one cue of a graphic
@@ -3252,14 +3258,10 @@ export function setOwnReaderStops(showId: string, edit: { add?: readonly string[
   });
 }
 
-/** Whether a collection recipe reads a source (E7.2b): a use though no field binds it. */
-const collected = (show: Pick<Show, 'collections'>, sourceId: string): boolean =>
-  (show.collections ?? []).some((c) => c && typeof c === 'object' && c.sourceId === sourceId);
-
 /** Drop the sources nothing reads, except one registered for its agent. */
 function pruneSources(show: Show): void {
   if (!show.sources) return;
-  const sources = show.sources.filter((s) => (s.kind === 'external' && s.registered) || s.inbox || collected(show, s.id) || sourcePaths(show.bindings, s.id).length > 0);
+  const sources = show.sources.filter((s) => sourceInUse(show, s));
   if (sources.length > 0) show.sources = sources;
   else delete show.sources;
 }

@@ -223,6 +223,22 @@ noacgKinds['row-pick'] = {
   derive: noacgKinds.text.derive
 };
 
+// noacgDecimal(text, mark): the figure in a text with one such mark before a digit, after a digit or
+// at the start, and one or two digits behind it: "2.5 pts.", "2,5", "1,250.50", ".5". NaN for anything
+// else, so a mark before three digits still groups thousands. src/control/adjustedValue.ts reads a
+// comma so too.
+function noacgDecimal(text, mark) {
+  var parts = String(text).split(mark === ',' ? /,(?=\\d)/ : /\\.(?=\\d)/);
+  var part = parts.length === 2 && /(\\d|^\\s*[+-]?)$/.test(parts[0]) && /^\\d{1,2}(?!\\d)/.exec(parts[1]);
+  return part ? parseFloat(parts[0].replace(/[^0-9-]/g, '') + '.' + part[0]) : NaN;
+}
+// noacgFigure(text): the figure in a list line, a standing or a progress readout: a point is
+// always the decimal mark, a comma only where noacgDecimal takes it for one.
+function noacgFigure(text) {
+  var part = noacgDecimal(text, ',');
+  return isNaN(part) ? parseFloat(String(text).replace(/[^0-9.\\-]/g, '')) : part;
+}
+
 // counter: a figure with a floor and a ceiling (a strike count, a page). Facts: "reached:N" once
 // the figure is N or more - the third strike's X lights on the third press and stays lit -
 // "is:N" at exactly N, "at-min" and "at-max" at the bounds, "zero" at 0. The bounds are what the
@@ -272,14 +288,14 @@ function noacgListRows(id) {
     if (raw === '') continue;
     var at = raw.lastIndexOf('|');
     var label = at === -1 ? raw : raw.slice(0, at).trim();
-    var figure = at === -1 ? NaN : parseFloat(raw.slice(at + 1).replace(/[^0-9.\\-]/g, ''));
+    var figure = at === -1 ? NaN : noacgFigure(raw.slice(at + 1));
     out.push({ label: label, figure: isNaN(figure) ? 0 : figure, known: !isNaN(figure), amount: at === -1 ? '' : raw.slice(at + 1).trim(), line: raw });
   }
   return out;
 }
 function noacgListAgainst(spec) {
   var against = spec.of ? noacgFieldFor(spec.of, null) : null;
-  return against ? parseFloat(noacgFieldText(against).replace(/[^0-9.\\-]/g, '')) : NaN;
+  return against ? noacgFigure(noacgFieldText(against)) : NaN;
 }
 function noacgListSpan(rows, at, value) {
   if (!rows[at] || !rows[at].known || isNaN(value)) return 0;
@@ -314,7 +330,7 @@ noacgKinds.list = {
         var gate = spec.when ? noacgFieldFor(spec.when, keys[i]) : null;
         if (!spec.when || (gate && noacgFieldText(gate).trim().toLowerCase() === 'on')) sum += rows[i].figure;
       }
-      return String(sum);
+      return String(parseFloat(sum.toFixed(6)));   // 10.1 and 20.2 are 30.3
     }
     var row = keys.indexOf(rowKey) === -1 ? null : rows[keys.indexOf(rowKey)];
     if (name === 'label') return row ? row.label : '';
@@ -379,7 +395,7 @@ function noacgWordRows(id, spec) {
     var raw = lines[i].trim();
     if (raw === '') continue;
     var at = raw.lastIndexOf('|');
-    var count = at === -1 ? NaN : parseFloat(raw.slice(at + 1).replace(/[^0-9.\\-]/g, ''));
+    var count = at === -1 ? NaN : noacgFigure(raw.slice(at + 1));
     var label = at === -1 ? raw : raw.slice(0, at).trim();
     if (label === '') continue;                          // a count with no word is no word
     out.push({ label: label, count: count > 0 ? count : 1 });
@@ -449,7 +465,10 @@ noacgKinds.puzzle = {
 // score board's rows) - latched until another rises, so a repaint that changes nothing keeps the
 // flash where it was; "zero" holds at 0.
 function noacgNumberOf(id) {
-  return parseInt(noacgFieldText(id).replace(/[^0-9-]/g, ''), 10) || 0;
+  var text = noacgFieldText(id);
+  var part = noacgDecimal(text, '.');
+  if (isNaN(part)) part = noacgDecimal(text, ',');
+  return isNaN(part) ? parseInt(text.replace(/[^0-9-]/g, ''), 10) || 0 : part;
 }
 noacgKinds.number = {
   fact: function (id, spec, name) {
@@ -488,7 +507,7 @@ function noacgRankOrder(spec) {
   var rows = [];
   for (var i = 0; i < keys.length; i++) {
     var id = noacgFieldFor(spec.role, keys[i]);
-    var n = id ? parseFloat(noacgFieldText(id).replace(/[^0-9.\\-]/g, '')) : NaN;
+    var n = id ? noacgFigure(noacgFieldText(id)) : NaN;
     rows.push({ key: keys[i], at: i, value: n, none: isNaN(n) });
   }
   var sorted = rows.slice().sort(function (a, b) {
@@ -540,7 +559,7 @@ function noacgShareRows(id) {
     if (raw === '') continue;
     var at = raw.lastIndexOf('|');
     var label = at === -1 ? raw : raw.slice(0, at).trim();
-    var count = at === -1 ? 0 : parseFloat(raw.slice(at + 1).replace(/[^0-9.\\-]/g, ''));
+    var count = at === -1 ? 0 : noacgFigure(raw.slice(at + 1));
     out.push({ label: label, count: isNaN(count) ? 0 : Math.max(0, count) });
   }
   return out;
@@ -600,8 +619,8 @@ noacgKinds.share = {
 // or past the target and "empty" at zero.
 noacgKinds.fraction = {
   value: function (id, spec) {
-    var current = parseFloat(noacgFieldText(id).replace(/[^0-9.\\-]/g, ''));
-    var total = spec.total ? parseFloat(noacgFieldText(spec.total).replace(/[^0-9.\\-]/g, '')) : NaN;
+    var current = noacgFigure(noacgFieldText(id));
+    var total = spec.total ? noacgFigure(noacgFieldText(spec.total)) : NaN;
     if (!(total > 0) || isNaN(current)) return 0;
     var share = current / total;
     return share < 0 ? 0 : share > 1 ? 1 : share;
@@ -1689,7 +1708,7 @@ function noacgReadoutSize(el, weight, rule) {
 // the take starts it again from where it was drawn. It is the content, so reduced motion keeps it.
 var noacgCrawls = [];
 function noacgCrawlPct(rule) {
-  var raw = rule.speed ? parseFloat(String(noacgDerive(rule.speed, null) || '').replace(/[^0-9.\\-]/g, '')) : NaN;
+  var raw = rule.speed ? noacgFigure(noacgDerive(rule.speed, null) || '') : NaN;
   if (!(raw > 0)) raw = 100;
   return Math.max(10, Math.min(400, raw)) / 100;
 }
