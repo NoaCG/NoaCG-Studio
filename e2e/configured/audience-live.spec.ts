@@ -623,6 +623,11 @@ test.describe(() => {
     expect((await answer(o1, 'Too late')).error).toContain('that question has closed');
     const listed = (await rpc(page, 'audience_list', { p_slug: slugs.control })).data as { body: string; round_id: string | null }[];
     expect(listed.map((r) => [r.body, r.round_id])).toEqual([['Filed under the open question', o1.id]]);
+    // The read of what changed (migration 0185) answers the same rows, then nothing but the count.
+    const whole = (await rpc(page, 'audience_changes', { p_slug: slugs.control })).data as { at: string; total: number; rows: object[] };
+    expect({ total: whole.total, rows: whole.rows }).toEqual({ total: 1, rows: listed });
+    const later = new Date(Date.parse(whole.at) + 60_000).toISOString();
+    expect((await rpc(page, 'audience_changes', { p_slug: slugs.control, p_since: later })).data).toMatchObject({ total: 1, rows: [] });
     // The phone names a round, never a question: a round of no open question is refused, and so is
     // an answer aimed at a vote.
     expect((await answer({ id: v1.id, revision: v1.revision }, 'Aimed at the vote')).error).toContain('that question has closed');
