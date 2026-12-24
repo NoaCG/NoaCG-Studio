@@ -255,7 +255,7 @@ async function runWindow(kind, basePort) {
     assert.ok(port, `${kind}: relay did not answer /relay/ping`);
     const until = Date.now() + 5000;
     while (Date.now() < until && !said.includes('clock.html')) await new Promise((r) => setTimeout(r, 50));
-    assert.match(said, /clock\.html  \(OBS scene fallback/);
+    assert.match(said, /clock\.html {2}\(OBS scene fallback/);
     assert.deepEqual(said.match(/http:\S+\.html\S*/g), [`http://localhost:${port}/strap/strap.html?stream=program`, `http://localhost:${port}/clock/clock.html`]);
   } finally {
     proc.kill();
