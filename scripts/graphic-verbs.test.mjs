@@ -4913,6 +4913,30 @@ test("a page that starts sending a vote's counts never sends fewer votes than th
   assert.equal(r.sends.length, 2);
 });
 
+test("an output's own report after a Take leaves the vote's counts running, and does not delay them", async () => {
+  let clock = 10_000;
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, ioWith: { now: () => clock } });
+  r.page.cueById = () => cue;
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'play' } }], () => false);
+  clock += 2_000;
+  // What the log carries besides presses: the output's report, typing, a ping.
+  r.verbs.heard([
+    { graphic: 'Score', msg: { t: 'live', data: { f1: 'Yes | 0\nNo | 0' }, state: null } },
+    { graphic: 'Score', msg: { t: 'staged', data: { f1: 'Yes | 0\nNo | 0' } } },
+    { graphic: 'Score', msg: { t: 'ping', id: 'p1', at: 1 } },
+  ], () => false);
+  const going = r.verbs.followFigures('v1', { f1: 'Yes | 1\nNo | 0' }, VOTE);
+  await settle();
+  assert.equal(r.sends.length, 1);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.equal(await going, true);
+  // Continue pressed on another screen still hands the figures to the operator.
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'next' } }], () => false);
+  clock += 60_000;
+  assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 2\nNo | 0' }, VOTE), false);
+});
+
 test("a board moved or taken on another screen stops or restarts a vote's counts here, as this page's own press does (#3423 review)", async () => {
   let clock = 10_000;
   const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });

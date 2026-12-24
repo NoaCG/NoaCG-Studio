@@ -749,6 +749,14 @@ test.describe(() => {
     const presenterUrl = await link('presenter-url');
     expect(presenterUrl).toContain('/join?pv=');
     await page.getByTestId('production-links-close').click();
+    const airContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await installDoor(airContext);
+    const air = await airContext.newPage();
+    const outputSlug = await page.evaluate(async (title) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      return loadShows().find((s) => s.name === title)?.outputSlug ?? '';
+    }, walkTitle);
+    await air.goto(`/output?production=${encodeURIComponent(outputSlug)}&name=Desk`);
     const nothingOnAir = () => expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
     // Program holds one frame per layer: each check reads its own graphic's frame.
     const program = (title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
@@ -847,6 +855,7 @@ test.describe(() => {
       const show = loadShows().find((s) => s.name === title)!;
       const seam = (window as unknown as { __noacgChatIntake: { for(id: string): { addTest(): { push(a: string, t: string, id: string, x: { voter: string }): void } } } }).__noacgChatIntake;
       const chat = seam.for(show.id).addTest();
+      Object.assign(window, { __walkChat: chat });
       chat.push('Chat One', '1', 'walk-1', { voter: 'tw:910001' });
       chat.push('Chat Two', 'b', 'walk-2', { voter: 'tw:910002' });
       chat.push('Chat Three', 'Great walk so far', 'walk-3', { voter: 'tw:910003' });
@@ -877,6 +886,16 @@ test.describe(() => {
     // The donut's legend carries both options, under the question the room voted on.
     await expect(program('Result Donut Lower').locator('.poll-donut')).toHaveCount(1);
     await expect(program('Result Donut Lower').locator('.poll-row')).toHaveCount(2);
+    // An open output reports what it shows on the log the presses use; the counts still follow a
+    // vote sent after the Take (audience-question-types AC-7).
+    const onAir = air.frameLocator('iframe[title="Result Donut Lower"]:not([data-prepared])').locator('body');
+    await expect(onAir).toContainText('3 votes', { timeout: 30_000 });
+    await messages.evaluate(() => {
+      const { __walkChat } = window as unknown as { __walkChat: { push(a: string, t: string, id: string, x: { voter: string }): void } };
+      __walkChat.push('Chat Four', '2', 'walk-4', { voter: 'tw:910004' });
+    });
+    await expect(onAir).toContainText('4 votes', { timeout: 30_000 });
+    await airContext.close();
     // Taken, the board shows the options without their figures, so the host still reads "Not on
     // air"; the Result step puts the figures on air and takes the mark away.
     await expect(hostVote.getByTestId('host-not-on-air')).toBeVisible();
