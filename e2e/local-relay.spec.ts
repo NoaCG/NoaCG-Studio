@@ -1295,7 +1295,7 @@ test('the exported panel and controller stamp an imported duration on Take, a ru
     };
   });
 
-  const rows: { id: number; graphic: string; stream: string; msg: { t: string; data?: Record<string, string> } }[] = [];
+  const rows: { id: number; graphic: string; stream: string; msg: { t: string; event?: string; data?: Record<string, string> } }[] = [];
   let head = 0;
   let refusing: { page: string; until: Promise<void> } | null = null;
   let refused = 0;
@@ -1338,10 +1338,11 @@ test('the exported panel and controller stamp an imported duration on Take, a ru
   const countRefusals = (p: Page) => p.on('response', (r) => {
     if (r.url().endsWith('/relay/send') && r.status() === 500) refusedAnswers.set(p, refusedSeen(p) + 1);
   });
-  /** The program rows sent since `from`, as `t` or `t f2=value`. */
+  /** The program rows sent since `from`, as `t`, `t f2=value` or `event name`. */
   const sent = (from: number) => rows.slice(from).filter((r) => r.stream === 'program' && r.msg.t !== 'cue')
-    .map((r) => (r.msg.data?.f2 !== undefined ? `${r.msg.t} f2=${r.msg.data.f2}` : r.msg.t));
+    .map((r) => (r.msg.data?.f2 !== undefined ? `${r.msg.t} f2=${r.msg.data.f2}` : r.msg.event ? `${r.msg.t} ${r.msg.event}` : r.msg.t));
   const STAMP = '1\\d{12}';
+  const START = /^event clock_?start$/i;
   /** Rows of another graphic, so a page that boots must page through the whole log to find a clock. */
   const filler = (n: number) => { for (let i = 0; i < n; i++) rows.push({ id: ++head, graphic: 'Other', stream: 'program', msg: { t: 'cue' } }); };
   filler(600);
@@ -1370,12 +1371,13 @@ test('the exported panel and controller stamp an imported duration on Take, a ru
   asked = requests;
   await panel.locator('.field[data-key="f2"] input').fill('0:20');
   await panel.getByRole('button', { name: '✎ Update' }).click();
-  await expect.poll(() => sent(from).length).toBe(2);
-  expect(requests - asked, 'the correction and its stamp go as one request').toBe(1);
+  await expect.poll(() => sent(from).length).toBe(3);
+  expect(requests - asked, 'the correction, the Start and its stamp go as one request').toBe(1);
   const correction = sent(from);
-  expect(correction[0], 'a running correction is marked for its row').toBe('update f2=0:20@0/0:30/0:20');
-  expect(correction[1], '…and stamped after it').toMatch(new RegExp(`^update f2=0:20@${STAMP}/0:30/0:20$`));
-  const stamped = correction[1].slice('update f2='.length);
+  expect(correction[0], 'a running correction is marked for its row').toMatch(/^update f2=0:20@0z\d+\/0:30\/0:20$/);
+  expect(correction[1], 'an output that saw it run out first starts it again (#4175)').toMatch(START);
+  expect(correction[2], '…and stamped after it').toMatch(new RegExp(`^update f2=0:20@${STAMP}/0:30/0:20$`));
+  const stamped = correction[2].slice('update f2='.length);
 
   from = rows.length;
   await panel.locator('.field[data-key="f1"] input').fill('AWAY');
@@ -1434,9 +1436,10 @@ test('the exported panel and controller stamp an imported duration on Take, a ru
   from = rows.length;
   await ctl.locator('.field', { hasText: 'Time' }).locator('input').fill('0:20');
   await ctl.locator('#v-update').click();
-  await expect.poll(() => sent(from).length).toBe(2);
-  expect(sent(from)[0]).toBe('update f2=0:20@0/0:30/0:20');
-  expect(sent(from)[1]).toMatch(new RegExp(`^update f2=0:20@${STAMP}/0:30/0:20$`));
+  await expect.poll(() => sent(from).length).toBe(3);
+  expect(sent(from)[0]).toMatch(/^update f2=0:20@0z\d+\/0:30\/0:20$/);
+  expect(sent(from)[1]).toMatch(START);
+  expect(sent(from)[2]).toMatch(new RegExp(`^update f2=0:20@${STAMP}/0:30/0:20$`));
 
   // THE PANEL'S OWN SEND THAT THE RELAY REFUSES: its correction is held open while another window
   // moves the clock, then refused. The panel skipped the other window's row while its own was out,
@@ -1529,8 +1532,8 @@ test('the exported panel and controller stamp an imported duration on Take, a ru
   from = rows.length;
   await panel.locator('.field[data-key="f2"] input').fill('0:10');
   await panel.getByRole('button', { name: '✎ Update' }).click();
-  await expect.poll(() => sent(from).length).toBe(2);
-  expect(sent(from)[1]).toMatch(new RegExp(`^update f2=0:10@${STAMP}/0:20/0:10$`));
+  await expect.poll(() => sent(from).length).toBe(3);
+  expect(sent(from)[2]).toMatch(new RegExp(`^update f2=0:10@${STAMP}/0:20/0:10$`));
   const panelRow = rows.length;
   await ctl.waitForResponse((r) => r.url().includes('/relay/log') && Number(new URL(r.url()).searchParams.get('after')) >= panelRow);
   refuseCtl();

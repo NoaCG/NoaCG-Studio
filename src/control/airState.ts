@@ -268,7 +268,7 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     }
     clocks = { ...clocks, [item.graphic]: effect.value };
     const clockItem: ControlSendItem = { graphic: item.graphic, msg: { t: 'update', data: { [clock.field]: effect.value } } };
-    if (effect.stop) out.push(staged, { graphic: item.graphic, msg: { t: 'event', event: effect.stop } }, clockItem);
+    if (effect.press) out.push(staged, { graphic: item.graphic, msg: { t: 'event', event: effect.press } }, clockItem);
     else around(staged, clockItem, effect.when);
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, out };
