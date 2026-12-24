@@ -4,7 +4,7 @@
 // the badge leaves when voting closes and the leader is CALLED, never merely drawn longest.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { definePollVariant, POLL_CONTENT } from './shared';
+import { definePollVariant, POLL_CONTENT, pollCuesHtml } from './shared';
 
 export const pl02: TemplateVariant = definePollVariant(
   {
@@ -41,8 +41,7 @@ export const pl02: TemplateVariant = definePollVariant(
     // so the preset can tween .poll-box without ever touching the family's lean.
     html: `    <!-- Sport Vote: leaning sport slab — VOTE NOW tab, question, bars, reporting line. -->
     <div class="poll-box">
-      <!-- The vote tab — it LEAVES when voting closes (a keyframed opacity, not a class). -->
-      <div class="poll-cue"><span id="f3" class="poll-cue-text">${o.lines[3]?.sample || POLL_CONTENT.cue}</span></div>
+${pollCuesHtml(o.lines[3]?.sample || POLL_CONTENT.cue, '      ')}
       <!-- The question — slides up from behind this overflow mask on entrance. -->
       <div class="poll-mask"><span id="f0">${o.lines[0]?.sample || 'WHO TAKES THE FINAL?'}</span></div>
       <!-- The option rows — rendered by pollRebuild() from the hidden source below the box. -->
@@ -84,14 +83,14 @@ export const pl02: TemplateVariant = definePollVariant(
 }
 
 /* The vote tab — a solid accent block, leaning like everything else. */
-.poll-cue {
+.poll-cue, .poll-closed {
   position: relative;              /* anchors the painted tab (::before) */
   display: inline-block;           /* the tab hugs its own text */
   margin-bottom: calc(15px * var(--scale));  /* air under the tab */
   padding: calc(6px * var(--scale)) calc(18px * var(--scale));
-  will-change: transform, opacity; /* it pops in, and leaves when voting closes */
+  will-change: transform, opacity; /* the two trade places when voting closes */
 }
-.poll-cue::before {
+.poll-cue::before, .poll-closed::before {
   content: '';                     /* painted layer behind the tab's text */
   position: absolute;              /* fills the tab exactly… */
   inset: 0;                        /* …edge to edge */
@@ -99,12 +98,20 @@ export const pl02: TemplateVariant = definePollVariant(
   background: var(--accent);       /* a small, loud accent dose */
   transform: skewX(-8deg);         /* the family lean */
 }
-.poll-cue-text {
+.poll-cue-text, .poll-closed {
   font-size: calc(20px * var(--scale) * var(--type-scale));  /* kicker scale */
   font-weight: 700;                /* small caps need weight to hold */
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
   text-transform: uppercase;       /* a broadcast cue is always caps */
   color: var(--accent-ink);        /* the family's ink on an accent-filled tab */
+}
+
+/* The closed tab — the same shape with the accent taken out: nothing is live any more. */
+.poll-closed {
+  color: var(--text-color);        /* still read at a glance, no longer a call to act */
+}
+.poll-closed::before {
+  background: color-mix(in srgb, var(--text-color) 20%, transparent);  /* a neutral tab */
 }
 
 /* The question — condensed heavy caps, the loudest thing on the slab. */

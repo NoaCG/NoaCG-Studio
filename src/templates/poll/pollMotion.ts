@@ -11,7 +11,7 @@
 //
 // WHAT IS DELIBERATELY *NOT* HERE. Three of the board's four visible changes are ordinary
 // keyframes on the state timelines, not code:
-//   · the VOTE NOW badge leaving when voting closes  -> a .poll-cue opacity track
+//   · VOTE NOW giving way to VOTING CLOSED          -> .poll-cue and .poll-closed opacity tracks
 //   · the percentages appearing with the result      -> a .poll-row-value opacity track
 //   · the panel's own entrance and exit              -> the preset
 // That matters beyond tidiness. `noacgSnap` replays a state's canonical route with GSAP's
@@ -128,8 +128,8 @@ function pollPaintState() {
   if (pollWinnerCalled) pollMarkWinner();
 }
 
-// pollResetBoard(): back to "voting is open" — no figures, no bars, no winner. play() calls
-// this, so a replay never starts on the previous poll's result.
+// pollResetBoard(): back to "voting is open" — no figures, no bars, no winner,
+// no closed badge. play() calls this, so a replay never starts on the previous poll's result.
 function pollResetBoard() {
   pollRevealed = false;
   pollWinnerCalled = false;
@@ -137,6 +137,8 @@ function pollResetBoard() {
   for (var i = 0; i < fills.length; i++) fills[i].style.width = '';
   var values = document.querySelectorAll('.poll-row-value');
   for (var j = 0; j < values.length; j++) values[j].style.opacity = '';
+  var closed = document.querySelector('.poll-closed');
+  if (closed) closed.style.opacity = '';
   pollClearWinner();
 }
 

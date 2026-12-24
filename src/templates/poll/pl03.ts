@@ -3,7 +3,7 @@
 // and rounded glass bar grooves that fill to each share when the result is shown.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { definePollVariant, POLL_CONTENT } from './shared';
+import { definePollVariant, POLL_CONTENT, pollCuesHtml } from './shared';
 
 export const pl03: TemplateVariant = definePollVariant(
   {
@@ -39,8 +39,7 @@ export const pl03: TemplateVariant = definePollVariant(
     // and the count line. The rows come from the hidden #f1 source at runtime.
     html: `    <!-- Glass Vote: frosted card — VOTE NOW pill, question, glass bars, count line. -->
     <div class="poll-box">
-      <!-- The vote pill — it LEAVES when voting closes (a keyframed opacity, not a class). -->
-      <div class="poll-cue"><span id="f3" class="poll-cue-text">${o.lines[3]?.sample || POLL_CONTENT.cue}</span></div>
+${pollCuesHtml(o.lines[3]?.sample || POLL_CONTENT.cue, '      ')}
       <!-- The question — slides up from behind this overflow mask on entrance. -->
       <div class="poll-mask"><span id="f0">${o.lines[0]?.sample || POLL_CONTENT.question}</span></div>
       <!-- The option rows — rendered by pollRebuild() from the hidden source below the box. -->
@@ -60,21 +59,27 @@ export const pl03: TemplateVariant = definePollVariant(
 }
 
 /* The vote pill — a soft accent-keyline chip, the glass family's kicker shape. */
-.poll-cue {
+.poll-cue, .poll-closed {
   display: inline-block;           /* the pill hugs its own text */
   margin-bottom: calc(15px * var(--scale));  /* air under the pill */
   padding: calc(6px * var(--scale)) calc(18px * var(--scale));
   border-radius: 999px;            /* a true pill — the glass family's soft shape */
   background: rgba(255, 255, 255, 0.08);  /* a faint second layer of glass */
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);  /* a soft accent keyline */
-  will-change: transform, opacity; /* it pops in, and leaves when voting closes */
+  will-change: transform, opacity; /* the two trade places when voting closes */
 }
-.poll-cue-text {
+.poll-cue-text, .poll-closed {
   font-size: calc(20px * var(--scale) * var(--type-scale));  /* kicker scale */
   font-weight: 700;                /* small caps need weight to hold */
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
   text-transform: uppercase;       /* a broadcast cue is always caps */
   color: var(--label-color);       /* the family's label colour — the accent */
+}
+
+/* The closed pill — the same glass with the accent taken out: nothing is live any more. */
+.poll-closed {
+  color: var(--text-color);        /* still read at a glance, no longer a call to act */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-color) 35%, transparent);  /* a neutral keyline */
 }
 
 /* The question — the family's heavier weight, the loudest thing on the card. */
