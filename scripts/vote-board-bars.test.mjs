@@ -16,7 +16,8 @@
 //
 // And a quiz row drawn as a group with its LETTER AS LIVE TEXT is bound whole (issue #4152): the
 // letter takes the group's name, the group was numbered apart from it, and only the plate was
-// bound, so a two-answer question left the letters C and D on air.
+// bound, so a two-answer question left the letters C and D on air. A long answer on such a row is
+// measured against the row's own plate, though the plate is off until the answer has text (#4183).
 //
 // All run on the real import, the real proposal and the real composer, in Chromium, on a clock
 // this file drives (scripts/driven-clock.mjs).
@@ -212,6 +213,46 @@ const QUIZ_ROWS = async ({ markup, filled }) => {
   return out;
 };
 
+/** A quiz board of two rows of two plates, the plate groups named `name` and a letter. */
+const TWO_COLUMN_QUIZ = (name) => {
+  const at = KEYS.map((k, i) => ({ k, x: i % 2 ? 980 : 160, y: i < 2 ? 420 : 620 }));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">`
+    + `<text data-name="Question" x="160" y="220" font-size="48" fill="#fff">What did it take?</text>`
+    + at.map(({ k, x, y }) => `<g data-name="${name} ${k}"><rect x="${x}" y="${y}" width="780" height="140" fill="#26334a"/></g>`).join('')
+    + at.map(({ k, x, y }) => `<g data-name="Selected ${k}" display="none"><rect x="${x}" y="${y}" width="780" height="140" fill="#456"/></g>`
+      + `<text data-name="Answer ${k}" x="${x + 90}" y="${y + 84}" font-size="38" fill="#fff">Word ${k}</text>`).join('')
+    + `</svg>`;
+};
+const LONG_ANSWER = '88 miles per hour and the year 1955, in November, on a Saturday';
+
+/** Runs in the browser: take the board with a long answer on A and B, and say how each sits: its
+ *  lines, its type size, and its painted box in the artwork's units. */
+const LONG_ANSWERS = async ({ markup, words }) => {
+  const draft = window.__importDraft(window.NOACG_SVG.importSvgMarkup(markup));
+  const template = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: window.NOACG_DRAFT.svgDesignOptions(draft) });
+  const w = await window.__mountDesign(template);
+  const answers = template.fields.filter((f) => /^Answer [AB]$/.test(f.title));
+  w.update(JSON.stringify(Object.fromEntries(answers.map((f) => [f.field, words]))));
+  w.play();
+  w.__advance(4000);
+  const toArt = w.document.querySelector('.imported-design-art').getScreenCTM().inverse();
+  const rows = Object.keys(draft.svgBehaviour?.rows?.[0] ?? {}).includes('row');
+  const lines = answers.map((f) => {
+    const el = w.document.getElementById(f.field);
+    const r = el.getBoundingClientRect();
+    return {
+      lines: el.querySelectorAll('[data-noacg-line]').length || 1,
+      size: Math.round(parseFloat(w.getComputedStyle(el).fontSize)),
+      left: Math.round(r.left * toArt.a + toArt.e),
+      right: Math.round(r.right * toArt.a + toArt.e),
+      top: Math.round(r.top * toArt.d + toArt.f),
+      bottom: Math.round(r.bottom * toArt.d + toArt.f),
+    };
+  });
+  document.getElementById('fx')?.remove();
+  return { rows, lines };
+};
+
 /** Groups that must NOT be bound whole, each around a live text: a vote's bar (scaling it would
  *  stretch the words), a standings row's place number (it stays with the slot), and a score
  *  figure in a group named like a flash (hiding it would hide the score). */
@@ -251,6 +292,8 @@ const runs = await withBundledPage(SPECS, async (page) => {
     figmaScore: await page.evaluate(LABELS_AND_RECIPE, { markup: FIGMA_SCOREBOARD }),
     twoAnswers: await page.evaluate(QUIZ_ROWS, { markup: LETTERED_QUIZ, filled: 'AB' }),
     fourAnswers: await page.evaluate(QUIZ_ROWS, { markup: LETTERED_QUIZ, filled: 'ABCD' }),
+    longOnRows: await page.evaluate(LONG_ANSWERS, { markup: TWO_COLUMN_QUIZ('Answer row'), words: LONG_ANSWER }),
+    longOnPanels: await page.evaluate(LONG_ANSWERS, { markup: TWO_COLUMN_QUIZ('Panel'), words: LONG_ANSWER }),
     chipPicks: await page.evaluate(BOUND, { markup: CHIP_QUIZ, role: 'answer.selected' }),
     bar: await page.evaluate(BOUND, { markup: PARTS.bar, role: 'bar' }),
     plate: await page.evaluate(BOUND, { markup: PARTS.plate, role: 'plate' }),
@@ -312,6 +355,17 @@ test('a rounded bar is never squashed sideways while it is longer than its own e
 test('a quiz row drawn with its letter as live text goes away whole when its answer is empty', () => {
   assert.deepEqual(runs.twoAnswers, { kind: 'quiz', letters: 'AB', plates: 'AB' });
   assert.deepEqual(runs.fourAnswers, { kind: 'quiz', letters: 'ABCD', plates: 'ABCD' });
+});
+
+test('a long answer wraps inside its row plate, exactly as on a board whose plates are not rows', () => {
+  assert.equal(runs.longOnRows.rows, true, 'the board binds its plates as answer rows');
+  assert.equal(runs.longOnPanels.rows, false, 'the compared board binds none');
+  runs.longOnRows.lines.forEach((l, i) => {
+    const plate = i ? 980 : 160;
+    assert.ok(l.lines > 1 && l.size === 38, `answer ${KEYS[i]} wraps at its drawn size: ${JSON.stringify(l)}`);
+    assert.ok(l.left >= plate && l.right <= plate + 780 && l.top >= 420 && l.bottom <= 560, `answer ${KEYS[i]} stays in its plate: ${JSON.stringify(l)}`);
+  });
+  assert.deepEqual(runs.longOnRows.lines, runs.longOnPanels.lines);
 });
 
 test('a group read by its own name never takes a row from the layer named for it', () => {
