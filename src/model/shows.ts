@@ -964,14 +964,12 @@ export function createShowNamedChecked(name: string): { show: Show; error: strin
   return { show, error: saveAll(all) };
 }
 
-/** Personal rehearsal copy. Internal identifiers are production-scoped, so retaining them
- * keeps every folder, source and profile reference intact, as existing conflict copies do. */
-export function duplicateShowChecked(sourceId: string): { show: Show | null; error: string | null } {
-  const source = loadShows().find(s => s.id === sourceId);
-  if (!source) return { show: null, error: 'That production no longer exists.' };
+/** A copy of a production as a record of its own: a new id, unpublished and in no team. Internal
+ *  identifiers are production-scoped, so retaining them keeps every folder, source and profile
+ *  reference intact, as existing conflict copies do. */
+function unpublishedCopy(source: Show): Show {
   const copy = structuredClone(source);
   copy.id = uuid();
-  copy.name = `${source.name} copy`;
   copy.updatedAt = nowIso();
   delete copy.teamId;
   delete copy.hostedSlug;
@@ -983,6 +981,31 @@ export function duplicateShowChecked(sourceId: string): { show: Show | null; err
   delete copy.outputOpenedAt;
   delete copy.ownReaderStops;
   delete copy.deleted;
+  return copy;
+}
+
+/** Personal rehearsal copy. */
+export function duplicateShowChecked(sourceId: string): { show: Show | null; error: string | null } {
+  const source = loadShows().find(s => s.id === sourceId);
+  if (!source) return { show: null, error: 'That production no longer exists.' };
+  const copy = unpublishedCopy(source);
+  copy.name = `${source.name} copy`;
+  const all = loadAllShows();
+  all.push(copy);
+  return { show: copy, error: saveAll(all) };
+}
+
+/** A whole production from another library of this browser (the sign-in move,
+ *  components/home/bringProduction.ts) as a record of this one, in one write. `graphicIds` names each
+ *  pool graphic's record in THIS library by pool id; a graphic it leaves out keeps no link, because
+ *  the old one names a record this library does not hold. */
+export function adoptShowChecked(source: Show, graphicIds: ReadonlyMap<string, string>): { show: Show; error: string | null } {
+  const copy = unpublishedCopy(source);
+  for (const graphic of copy.graphics) {
+    const id = graphicIds.get(graphic.id);
+    if (id) graphic.graphicId = id;
+    else delete graphic.graphicId;
+  }
   const all = loadAllShows();
   all.push(copy);
   return { show: copy, error: saveAll(all) };

@@ -1317,7 +1317,7 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
       }
       return remoteText === proof.before ? [proof] : [];
     });
-    const again = mergeTeamShow(doc, current, merged.doc, new Date().toISOString(), newerDrafts, applied);
+    const again = mergeTeamShow(doc, current, merged.doc, new Date().toISOString(), newerDrafts, applied, merged.textLost);
     next = again.doc;
     applied = again.appliedDrafts ?? [];
     lost = [...new Set([...lost, ...again.lost])];
