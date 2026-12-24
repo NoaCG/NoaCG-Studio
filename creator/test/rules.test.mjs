@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, startable } from '../src/agents.mjs';
 import { onlyLabel } from '../src/files.mjs';
-import { corrections, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
+import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
 import { explain } from '../src/explain.mjs';
 import { decide, insideProject, webCall } from '../src/policy.mjs';
 
@@ -204,6 +204,15 @@ test('only a picture that reached the agent counts', () => {
   for (const call of got) assert.equal(gotPicture(call), true, JSON.stringify(call));
   for (const call of not) assert.equal(gotPicture(call), false, JSON.stringify(call));
   assert.equal(openedPicture(read({ rawInput: { toolSummary: 'Look at onair.png', AbsolutePath: 'C:/m/media_0.jpg' } })), 'C:/m/media_0.jpg');
+});
+
+test('the name of a file is understood in every form that agents use', () => {
+  const windows = 'C:\\Users\\A B\\x.jpg';
+  for (const name of ['C:\\Users\\A B\\x.jpg', '"C:\\Users\\A B\\x.jpg"', 'file:///C:/Users/A%20B/x.jpg', 'file:///c%3A/Users/A%20B/x.jpg', 'file://C:/Users/A B/x.jpg', '/C:/Users/A B/x.jpg', '/c%3A/Users/A%20B/x.jpg', '/c/Users/A B/x.jpg', '\\\\?\\C:\\Users\\A B\\x.jpg']) {
+    assert.ok(formsOf(name, true).some((form) => path.win32.normalize(form).toLowerCase() === windows.toLowerCase()), `${name}: ${formsOf(name, true)}`);
+  }
+  assert.ok(formsOf('file:///a%20b/x.jpg', false).includes('/a b/x.jpg'));
+  assert.equal(formsOf('/a/100%.jpg', false)[0], '/a/100%.jpg');
 });
 
 test('a correction is a change between two pictures of the agent\'s own design', () => {

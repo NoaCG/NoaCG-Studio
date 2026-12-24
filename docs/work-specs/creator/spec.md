@@ -297,8 +297,25 @@ with a real one or on Windows:
   until they are written.
 - An agent also sees the connections that the person set up in its own program.
 
-Not tried with real agents or a real computer: sign-in and Transcribe, "Allow until done" with Codex, a
-waiting message, another model and a fresh conversation with every agent, a drawing or a spreadsheet with
+**A second trial on Windows 10 (2026-12-24, commit 78533f74)** repeated those points with the three real
+agents. Fixed: Antigravity's stop at a no, a message right after Stop, questions as cards, and links.
+Windows received the message that an agent was done; nobody has seen it on the screen yet. "Allow until
+done" with Codex and closing the window while an agent works were right too. What was left has been
+changed since then, and checked only with a stand-in agent:
+
+- The window could not tell how old Antigravity's pictures were, and did not count its edits. The files
+  were there, but not under the names that it gave. The form of those names was not recorded. Creator now
+  understands the likely ones (addresses, a path after a slash, quotes), and `order` keeps the names.
+- Antigravity let a helper make its picture, so the chat did not show it. A picture from outside the
+  project is now shown when `noacg picture` puts it into a graphic.
+- A new graphic was on the disk for five minutes before the window showed it, while Antigravity said
+  nothing. The window now looks after every step of the agent, and says in a few words what it does.
+- A press beside the text of the message went nowhere, and what was typed after it was lost.
+- Tables in answers read as tables, an export says that the file is there, and a warning with words for
+  programmers is folded away.
+
+Not tried with real agents or a real computer: sign-in and Transcribe, a
+waiting message, another model with every agent, a drawing or a spreadsheet with
 Codex and Antigravity, dragging files in, the motion of the Cinematic look, several parts pointed at in
 one message, a used-up plan limit, a clean computer, macOS, and Add to Studio, which came after this
 version. The owner's own walk is also still to come.

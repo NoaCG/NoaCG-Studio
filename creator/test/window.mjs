@@ -94,6 +94,13 @@ async function studio() {
   const { production, repeat, graphics } = JSON.parse(fs.readFileSync(added, 'utf8'));
   assert.deepEqual([production, repeat, graphics.length], [THERE, 'update', 2]);
   await see('5d added');
+  // The file goes where the person says, and the list tells that it is there.
+  const out = path.join(root, 'strap for air.zip');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, out);
+  await window.click('#ograf');
+  await window.waitForSelector('#saved:has-text("Saved as strap for air.zip")');
+  assert.ok(fs.statSync(out).size > 1000);
+  await see('5e saved');
   await window.keyboard.press('Escape');
 }
 
@@ -228,6 +235,15 @@ try {
   await until(async () => (await window.locator('#talk .agent').last().innerText()).trim(), 'From the museum and https://example.org/c. See index.html.');
   assert.deepEqual(await window.locator('#talk .agent').last().locator('a').evaluateAll((all) => all.map((one) => one.href)), ['https://example.org/a_(b)', 'https://example.org/c']);
   await until(async () => (await view()).state, 'idle');
+
+  await say('Show a table');
+  await until(() => window.locator('#talk .agent table').last().evaluate((table) => [...table.rows].map((row) => [...row.cells].map((cell) => cell.innerText).join('/')).join(' ')), 'Name/Role Aino/Host | Guest Lee/');
+  await until(async () => (await view()).state, 'idle');
+
+  // A press beside the text of the message is a press on the message.
+  await window.evaluate(() => document.activeElement.blur());
+  await window.click('#write', { position: { x: 5, y: 5 } });
+  assert.equal(await window.evaluate(() => document.activeElement.id), 'message');
 
   // How strong it should look goes to the agent with the message, and stays with the project.
   await window.click('#style');

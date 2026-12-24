@@ -1,16 +1,16 @@
 // One project's conversation as the window shows it: what the person wrote, what the agent said, what
 // it really did, and the question it waits for. It has no look of its own.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { packagesIn } from './check.mjs';
-import { explain } from './explain.mjs';
+import { doing, explain } from './explain.mjs';
 import { answersIn, lacksNumber } from './form.mjs';
 import { writeWhole } from './history.mjs';
-import { madeAt, madePicture, savedPicture } from './pictures.mjs';
-import { commandOf, pathsOf, realPlace } from './policy.mjs';
+import { formsOf, madeAt, madePicture, namedFiles, savedPicture, takenPicture } from './pictures.mjs';
+import { commandOf, realPlace } from './policy.mjs';
 import { styleNote } from './style.mjs';
-import { plainly } from './trouble.mjs';
+import { plainly, warning } from './trouble.mjs';
 
 /** An agent may wait for an answer over night. Stopping it is a button, not a clock. */
 const LONGEST_TURN = 24 * 60 * 60_000;
@@ -76,13 +76,20 @@ const checksInShell = (call) => call.kind === 'execute' && /^\s*(npx\s+(-\S+\s+)
 const place = (project, file) => { const at = realPlace(path.resolve(project, file)); return process.platform === 'win32' ? at.toLowerCase() : at; };
 
 /** Whether a finished call changed the project. A NoaCG command renews files too, also beside other calls:
- *  that is no change that has to be looked at again. So an edit answers only for the files it names. */
+ *  that is no change that has to be looked at again. So an edit answers only for the files it names. An
+ *  agent can say that it is done a moment before the file is written, so its word counts too. */
 function changedBy(call, project, checking, before, now) {
   if (call.byNoacg || checksInShell(call)) return false;
-  const named = ['edit', 'delete', 'move'].includes(call.kind) ? pathsOf(call).map((file) => place(project, file)) : [];
-  if (!named.length) return !checking && differs(before, now);
-  const other = [...new Set([...before.keys(), ...now.keys()])].filter((file) => before.get(file) !== now.get(file)).map((file) => place(project, file));
-  return other.some((file) => named.some((one) => file === one || file.startsWith(one + path.sep)));
+  const names = ['edit', 'delete', 'move'].includes(call.kind) ? namedFiles(call) : [];
+  if (!names.length) return !checking && differs(before, now);
+  const named = names.flatMap((file) => formsOf(file)).map((file) => place(project, file));
+  const all = [...new Set([...before.keys(), ...now.keys()])];
+  const other = all.filter((file) => before.get(file) !== now.get(file)).map((file) => place(project, file));
+  if (other.some((file) => named.some((one) => file === one || file.startsWith(one + path.sep)))) return true;
+  if (named.some((file) => fs.existsSync(file))) return call.status === 'completed' && all.some((file) => named.includes(place(project, file)));
+  // Names that lead nowhere: written in a way that is not known here.
+  const ends = names.map((file) => file.split(/[\\/]/).at(-1).toLowerCase());
+  return other.some((file) => ends.includes(path.basename(file).toLowerCase())) || (!checking && other.length > 0);
 }
 
 /** The graphics that some changed files belong to. */
@@ -98,6 +105,8 @@ export class Conversation {
   stopped = false;
   /** The person allowed every command until the agent is done with this message. */
   free = false;
+  /** What the agent does now, in a few words, or null. */
+  doing = null;
   entries = [];
   #session = null;
   #agent = null;
@@ -106,6 +115,8 @@ export class Conversation {
   #files = new Map();
   #said = 0;
   #speaking = null;
+  /** The pictures that the chat has shown already. */
+  #seen = new Set();
   #sent = false;
   #refused = false;
   /** The agent said or did nothing since a no. */
@@ -373,6 +384,7 @@ export class Conversation {
   #hear(agent, event) {
     if (event.type === 'text') {
       this.#silent = false;
+      this.doing = null;
       const words = this.#session?.text.slice(this.#said) ?? '';
       this.#said += words.length;
       if (this.#speaking) this.#tell(this.#speaking, { text: this.#speaking.text + words });
@@ -382,6 +394,9 @@ export class Conversation {
         const asked = this.entries.indexOf(this.#questions[0]?.entry);
         if (asked >= 0) this.entries.splice(asked, 0, this.entries.pop());
       }
+    } else if (event.type === 'begins') {
+      this.doing = doing(event.call);
+      this.onChange();
     } else if (event.type === 'tool') {
       this.#speaking = null;
       if (event.call.status === 'completed') this.#silent = false;
@@ -393,17 +408,29 @@ export class Conversation {
       const changed = !reads && changedBy(event.call, this.project, this.#session?.checking, this.#files, now);
       this.#files = now;
       const { kind = null, name = null, byNoacg = false } = event.call;
-      this.#log.push({ at, kind, name, byNoacg, changed, picture: Boolean(event.call.picture), made: madeAt(event.call, this.project, at) });
-      const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, this.#session?.pictures));
-      const picture = made && this.shrink(made);
-      if (picture) this.#add({ type: 'made', agent: agent.id, picture });
+      const own = this.#session?.pictures;
+      // The names as the agent wrote them: without them a wrong answer here could not be explained.
+      this.#log.push({ at, kind, name, byNoacg, changed, picture: Boolean(event.call.picture), made: madeAt(event.call, this.project, at, own), files: namedFiles(event.call).slice(0, 3) });
+      const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, own) ?? takenPicture(event.call, this.project));
+      if (made) this.#show(agent, made);
+      // A new graphic is on the picture as soon as its files are there, also when the agent says nothing.
+      if (!reads) this.onChange();
     } else if (event.type === 'notice') {
       this.#speaking = null;
-      this.#add({ type: 'warned', agent: agent.id, text: event.text });
+      this.#add({ type: 'warned', agent: agent.id, ...warning(agent.name, event.text) });
     } else if (event.type === 'request') {
       // Also when the agent took its question back, or the turn was stopped.
       this.#questions.find(({ request }) => request === event.request)?.resolve('none');
     } else if (event.type === 'state' && ['waiting', 'working'].includes(event.state) && ['waiting', 'working'].includes(this.state)) this.#set(event.state);
+  }
+
+  /** A picture that the agent made, once: it can be told of when it is made and when it is put in. */
+  #show(agent, made) {
+    const mark = createHash('sha256').update(made).digest('hex');
+    const picture = !this.#seen.has(mark) && this.shrink(made);
+    if (!picture) return;
+    this.#seen.add(mark);
+    this.#add({ type: 'made', agent: agent.id, picture });
   }
 
   #ask(request, about) {
@@ -423,6 +450,7 @@ export class Conversation {
 
   #set(state) {
     this.state = state;
+    if (state !== 'waiting' && state !== 'working') this.doing = null;
     this.onChange();
   }
 

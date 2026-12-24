@@ -138,6 +138,7 @@ async function answer(sessionId, prompt) {
   } else if (/^Tell me/.test(text)) {
     update(sessionId, { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected' });
     update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'A tool did not start', description: 'noacg' });
+    update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'Plugin', description: 'invalid manifest in C:\\x\\plugin.json' });
     talk(notices ? 'Told it.' : '**Remote Control connected**');
   } else if (/^Paint/.test(text)) {
     // The way Codex reports its own image model. It asks nobody.
@@ -152,6 +153,26 @@ async function answer(sessionId, prompt) {
     write('lower-third/css/template.css', 'b { color: pink }')();
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: picture } }, false, OPENS['opens-text'][0]);
     await act(sessionId, noacg('validate'), true, () => []);
+  } else if (/^Look under other names/.test(text)) {
+    // The same files, but not as plain paths.
+    const address = (file) => pathToFileURL(file).href;
+    const picture = path.join(project, '..', 'media 7.jpg');
+    fs.writeFileSync(picture, 'x');
+    fs.utimesSync(picture, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    const at = text.includes('unknown') ? 'project://lower-third/index.html' : address(path.join(project, 'lower-third', 'index.html'));
+    await act(sessionId, { kind: 'edit', name: 'edit_file', title: 'Edit', locations: [{ path: at }] }, false, write('lower-third/index.html', `<b>${text}</b>`));
+    if (!text.includes('old')) fs.writeFileSync(picture, 'new');
+    await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: encodeURI(picture) } }, false, OPENS['opens-text'][0]);
+  } else if (/^Let a helper paint/.test(text)) {
+    // Antigravity gives this to a helper, and only puts the picture in itself.
+    const picture = path.join(project, '..', 'stage_1.png');
+    fs.copyFileSync(new URL('../app/ui/icon.png', import.meta.url), picture);
+    await act(sessionId, { kind: 'other', name: 'invoke_subagent', title: 'Helper' }, false, () => []);
+    for (let twice = 0; twice < 2; twice += 1) await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'picture', file: picture, path: path.join(project, 'opening') } } }, false, () => []);
+  } else if (/^Work without a word/.test(text)) {
+    await act(sessionId, noacg('scaffold'), false, write('second/index.html', '<b>SECOND</b>'));
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `call-${nextCall++}`, status: 'in_progress', title: 'a tool', ...noacg('validate') });
+    return new Promise((resolve) => { stop = () => resolve('cancelled'); });
   } else if (/^Look beside the check/.test(text)) {
     // The check runs beside other calls, and tells at its end only that it ended.
     await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
@@ -174,6 +195,8 @@ async function answer(sessionId, prompt) {
     });
   } else if (/^Where is it from/.test(text)) {
     talk('From [the museum](https://example.org/a_(b)) and **https://example.org/c**. See [index.html](/C:/x/index.html).');
+  } else if (/^Show a table/.test(text)) {
+    talk('The rows:\n| Name | Role |\n|---|:--|\n| **Aino** | Host \\| Guest |\n| Lee | |\n\nDone.');
   } else if (/^Which model/.test(text)) {
     talk(model);
   } else if (/^Explain in about/.test(text)) {

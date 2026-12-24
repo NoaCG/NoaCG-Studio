@@ -1,7 +1,8 @@
 // A permission question in plain words, for a person who does not read scripts. The agent's own title
 // is never repeated as if it were true. The whole call stays one click away.
 import { describe, plain } from './ask.mjs';
-import { commandOf, noacgCall, pathsOf, savesToLibrary, webCall } from './policy.mjs';
+import { openedPicture } from './pictures.mjs';
+import { commandOf, makesPicture, noacgCall, pathsOf, savesToLibrary, webCall } from './policy.mjs';
 
 /** What a command is known to do. Only a help: a command that fits none can still do anything. */
 const EFFECTS = [
@@ -46,4 +47,15 @@ export function explain(name, request, call) {
   }
   if (request.what === 'picture') return say('make a picture from one outside this project');
   return say('use a tool that Creator does not know');
+}
+
+const DOING = { scaffold: 'Starting a graphic', picture: 'Putting a picture in', validate: 'Checking the graphic', screenshot: 'Checking the graphic', inspect: 'Checking the graphic', docs: 'Reading', types: 'Reading' };
+
+/** What an agent is doing now, in a few words, or null when only it knows. */
+export function doing(call) {
+  if (call.args) return DOING[call.args.command] ?? null;
+  if (makesPicture(call)) return 'Making a picture';
+  if (webCall(call)) return 'Looking on the web';
+  if (openedPicture(call)) return 'Looking at a picture';
+  return { edit: 'Changing files', delete: 'Changing files', move: 'Changing files', read: 'Reading', search: 'Reading' }[call.kind] ?? null;
 }

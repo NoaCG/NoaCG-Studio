@@ -52,6 +52,10 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 .person small { display: block; color: var(--dim); }
 .agent { display: flex; flex-direction: column; gap: 8px; }
 .agent ul { padding-left: 20px; }
+.agent .table { overflow-x: auto; }
+.agent table { border-collapse: collapse; font-size: 13px; }
+.agent th, .agent td { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal; }
+.agent th { color: var(--dim); font-weight: 500; }
 .agent a { color: inherit; text-underline-offset: 2px; }
 .did { display: flex; gap: 8px; color: var(--dim); font-size: 13px; }
 .did svg { margin-top: 2px; }
@@ -188,3 +192,4 @@ h2 { font-size: 14px; font-weight: 600; }
 #studioplan .row { margin-top: 4px; }
 #studio .files { display: flex; gap: 4px; margin: 12px -8px -6px; padding-top: 8px; border-top: 1px solid var(--line); }
 #studio .files button { color: var(--dim); }
+#saved:not(:empty) { margin-top: 8px; overflow-wrap: anywhere; }

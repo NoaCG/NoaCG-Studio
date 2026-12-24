@@ -71,6 +71,7 @@ export class Workbench {
       later: project?.later ?? [],
       style: open && styleFrom(project.style),
       state: talk?.state ?? null,
+      doing: talk?.doing ?? null,
       entries: talk?.entries ?? [],
       waiting: talk?.waiting.map(({ id }) => id) ?? [],
       graphics: stage?.graphics ?? [],

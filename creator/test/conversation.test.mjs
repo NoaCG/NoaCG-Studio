@@ -354,11 +354,38 @@ test('a picture that the agent makes itself is no question and is shown, but is 
   assert.equal(last(conversation, 'done').pictures, 0);
 });
 
+test('a picture that a helper of the agent made is shown when it is put in, and once', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Let a helper paint');
+  assert.equal(conversation.entries.filter(({ type }) => type === 'made').length, 1);
+});
+
+test('files are found under the names that an agent gives them', async () => {
+  const conversation = await talk();
+  for (const [message, looked] of [['Look under other names', 'after'], ['Look under other names, old', 'before'], ['Look under other names, unknown, old', 'before']]) {
+    await conversation.send(agent, message);
+    assert.equal(last(conversation, 'done').looked, looked, message);
+  }
+  assert.match(last(conversation, 'done').order[0].files[0], /^project:/);
+});
+
+test('while an agent works without a word, a new graphic and what it does are told', async () => {
+  let there = false;
+  const conversation = await talk('', { onChange: () => { there ||= fs.existsSync(path.join(project, 'second')) && conversation.state === 'working'; } });
+  const sent = conversation.send(agent, 'Work without a word');
+  await until(() => conversation.doing === 'Checking the graphic');
+  assert.ok(there);
+  await conversation.stop();
+  await sent;
+  assert.equal(conversation.doing, null);
+});
+
 test('what the program of an agent says about itself is not taken for the agent, and only a warning is shown', async () => {
   const conversation = await talk();
   await conversation.send(agent, 'Tell me');
   assert.equal(last(conversation, 'agent').text, 'Told it.');
-  assert.deepEqual(conversation.entries.filter(({ type }) => type === 'warned').map(({ text }) => text), ['A tool did not start. noacg']);
+  // What only a programmer reads stays one click away.
+  assert.deepEqual(conversation.entries.filter(({ type }) => type === 'warned').map(({ text, details }) => [text, details]), [['A tool did not start. noacg', undefined], ['Stand-in sent a warning', 'Plugin. invalid manifest in C:\\x\\plugin.json']]);
 });
 
 test('what an agent said before its question stands above it', async () => {

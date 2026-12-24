@@ -174,7 +174,8 @@ export class AgentSession {
     if (!this.#calls.has(told.toolCallId)) this.#calls.set(told.toolCallId, { began: Date.now(), turn: this.#turns });
     const call = Object.assign(this.#calls.get(told.toolCallId), Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)));
     // Kept: what an agent tells at the end of a call can leave out what the call was.
-    call.byNoacg ||= noacgCall(call) !== null;
+    call.args ??= noacgCall(call);
+    call.byNoacg = Boolean(call.args);
     return call;
   }
 
@@ -223,6 +224,10 @@ export class AgentSession {
       this.models = modelsIn(update.configOptions) ?? this.models;
     } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
       const call = this.#know(update);
+      if (!call.begun) {
+        call.begun = true;
+        this.onEvent({ type: 'begins', call });
+      }
       const done = call.status === 'completed' || call.status === 'failed';
       if (done && !call.done) {
         call.done = true;

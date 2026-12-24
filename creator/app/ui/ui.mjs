@@ -50,9 +50,24 @@ function formatted(text) {
     return [make('a', { href: url, title: url, onclick: (event) => { event.preventDefault(); void act('link', url); } }, name ?? url), name ? '' : part.slice(url.length)];
   });
   const out = [];
+  const cells = (line) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
   for (const block of text.trim().split(/\n{2,}/)) {
     let list = null;
-    for (const line of block.split('\n')) {
+    const lines = block.split('\n');
+    while (lines.length) {
+      const line = lines.shift();
+      // A table: its heads, a line of dashes, and its rows.
+      if (line.includes('|') && /^[\s|:-]*-[\s|:-]*$/.test(lines[0] ?? '') && lines[0].includes('|')) {
+        const row = (tag, one) => make('tr', {}, cells(one).map((cell) => make(tag, {}, words(cell))));
+        const table = make('table', {}, make('thead', {}, row('th', line)));
+        lines.shift();
+        const body = make('tbody');
+        while (lines[0]?.includes('|')) body.append(row('td', lines.shift()));
+        table.append(body);
+        out.push(make('div', { class: 'table' }, table));
+        list = null;
+        continue;
+      }
       const item = /^\s*(?:[-*•]|\d+\.)\s+(.*)/.exec(line);
       if (!item) { list = null; out.push(make('p', {}, words(line.replace(/^#+\s*/, '')))); continue; }
       if (!list) out.push(list = make('ul'));
@@ -142,7 +157,7 @@ const DRAW = {
   noticed: (entry) => did(PEN, `${entry.late ? 'Changed after the stop' : 'Changed outside Creator'}: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),
   forgot: (entry) => did(WARN, `${agentName(entry.agent)} started a new conversation and does not know the earlier one`),
   trouble,
-  warned: (entry) => did(WARN, `${agentName(entry.agent)}: ${entry.text}`),
+  warned: (entry) => make('div', { class: 'done' }, did(WARN, entry.details ? entry.text : `${agentName(entry.agent)}: ${entry.text}`), entry.details && more(entry.details)),
 };
 const WORKING = { starting: 'Starting', working: 'Working', waiting: null, checking: 'Checking the graphics' };
 
@@ -171,7 +186,7 @@ function drawTalk() {
     place += 1;
   }
   while (talk.children[place]) talk.children[place].remove();
-  if (WORKING[view.state]) talk.append(make('div', { class: 'now' }, WORKING[view.state]));
+  if (WORKING[view.state]) talk.append(make('div', { class: 'now' }, (view.state === 'working' && view.doing) || WORKING[view.state]));
   // What is written while the agent works. After a stop it waits until the person sends it.
   for (const { id, text, material } of view.later) {
     const back = async () => {
@@ -539,6 +554,8 @@ const send = async () => {
   // It was refused before it was sent: the words are not lost.
   if (sent !== true && !by('message').value) by('message').value = text;
 };
+// A press beside the text is meant for the text.
+by('write').addEventListener('mousedown', (event) => { if (event.target.closest('button, select, textarea')) return; event.preventDefault(); by('message').focus(); });
 by('write').addEventListener('submit', (event) => { event.preventDefault(); void send(); });
 by('message').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } });
 by('stop').addEventListener('click', () => act('stop'));

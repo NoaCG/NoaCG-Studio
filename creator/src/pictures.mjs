@@ -1,9 +1,10 @@
 // Whether an agent received a picture, told from what its program reports. The agent's words, a
 // request for a picture and the name of a saved one never count.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makesPicture, noacgCall, pathsOf } from './policy.mjs';
+import { insideProject, makesPicture, noacgCall, pathsOf } from './policy.mjs';
 
 const IMAGE_FILE = /\.(png|jpe?g|webp|gif)$/i;
 const IMAGE_TYPE = /^image\//i;
@@ -48,13 +49,40 @@ export function savedPicture(call, folder) {
   } catch { return null; }
 }
 
+/**
+ * What an agent may mean by the name of a file, the likeliest first. Agents do not only write plain
+ * paths: also addresses (file:///c%3A/x), the path inside one (/c:/x), and names in quotes.
+ * @param {string} file
+ */
+export function formsOf(file, windows = process.platform === 'win32') {
+  const bare = file.trim().replace(/^(["'`])(.*)\1$/, '$2');
+  const decoded = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
+  const forms = [bare];
+  if (/^file:/i.test(bare)) {
+    try { forms.unshift(fileURLToPath(bare, { windows })); } catch { /* not a proper address */ }
+    forms.push(bare.replace(/^file:\/*/i, '/'));
+  }
+  if (/^~[\\/]/.test(bare)) forms.push(path.join(os.homedir(), bare.slice(2)));
+  forms.push(...forms.map(decoded));
+  if (windows) forms.unshift(...forms.map((one) => one.replace(/^\\\\\?\\/, '').replace(/^[\\/]+([a-z]:)/i, '$1').replace(/^\/([a-z])\//i, '$1:/')));
+  return [...new Set(forms)];
+}
+
+/** The file that is meant, or null when nothing is there under any of these names. */
+function foundFile(project, file) {
+  for (const form of formsOf(file)) {
+    try { const at = path.resolve(project, form); if (fs.statSync(at).isFile()) return at; } catch { /* another form */ }
+  }
+  return null;
+}
+
 /** The files a call names, also under a field that only its own program knows. Never its free text. */
-const namedFiles = (call) => [...pathsOf(call), ...Object.entries(call.rawInput ?? {}).filter(([name]) => /path|file|uri/i.test(name)).map(([, file]) => file)].filter((file) => typeof file === 'string');
+export const namedFiles = (call) => [...pathsOf(call), ...Object.entries(call.rawInput ?? {}).filter(([name]) => /path|file|uri/i.test(name)).map(([, file]) => file)].filter((file) => typeof file === 'string');
 
 /** The picture file that a call opens, or null. */
 export function openedPicture(call) {
   if (call.kind !== 'read' || noacgCall(call)) return null;
-  const named = namedFiles(call).find((file) => IMAGE_FILE.test(file) && !/[*?]/.test(file));
+  const named = namedFiles(call).map((file) => file.trim().replace(/^(["'`])(.*)\1$/, '$2')).find((file) => IMAGE_FILE.test(file) && !/[*?]/.test(file));
   if (!named) return null;
   try { return named.startsWith('file:') ? fileURLToPath(named) : named; } catch { return named; }
 }
@@ -75,10 +103,33 @@ export function gotPicture(call) {
 
 /** When the picture was made, or null when that cannot be told. One that is opened from a file can be
  *  older than the last change. The clock of the disk can run a few milliseconds behind. */
-export function madeAt(call, project, now) {
+export function madeAt(call, project, now, folder = null) {
   const file = openedPicture(call);
   if (file === null) return now;
-  try { return Math.min(now, fs.statSync(path.resolve(project, file)).mtimeMs + 50); } catch { return null; }
+  const told = [];
+  // The result of opening it can name the same file in another way.
+  find(results(call.raw ?? call), (part) => { if (typeof part === 'object' && typeof part.uri === 'string' && IMAGE_FILE.test(part.uri)) told.push(part.uri); return false; });
+  const at = [file, ...told].map((name) => foundFile(project, name)).find(Boolean) ?? sameEnd(folder, file);
+  try { return at && Math.min(now, fs.statSync(at).mtimeMs + 50); } catch { return null; }
+}
+
+/** The only picture in the agent's own folder whose place ends like this name. */
+function sameEnd(folder, file) {
+  if (!folder) return null;
+  const end = `/${file.split(/[\\/]/).slice(-3).join('/')}`.toLowerCase();
+  let names = [];
+  try { names = fs.readdirSync(folder, { recursive: true }); } catch { /* no such folder */ }
+  const fits = names.filter((name) => `/${name.split(path.sep).join('/')}`.toLowerCase().endsWith(end));
+  return fits.length === 1 ? path.join(folder, fits[0]) : null;
+}
+
+/** A picture from outside the project that `noacg picture` put into a graphic. The agent made it, also
+ *  when it let a helper make it and never said so. @returns {Buffer|null} */
+export function takenPicture(call, project) {
+  if (call.args?.command !== 'picture' || typeof call.args.file !== 'string') return null;
+  const file = foundFile(project, call.args.file);
+  if (!file || !IMAGE_FILE.test(file) || insideProject(project, file)) return null;
+  try { return fs.statSync(file).size < 50e6 ? fs.readFileSync(file) : null; } catch { return null; }
 }
 
 /**

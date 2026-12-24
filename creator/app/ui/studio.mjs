@@ -86,8 +86,10 @@ async function opened() {
 /** A file is written where the person says. */
 const exported = async (button, ...what) => {
   button.disabled = true;
-  await act(...what);
+  by('saved').textContent = '';
+  const file = await act(...what);
   button.disabled = false;
+  if (file) by('saved').textContent = `Saved as ${file}`;
 };
 
 /** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask */
@@ -95,6 +97,7 @@ export function startStudio(ask) {
   act = ask;
   const list = by('studio');
   list.addEventListener('toggle', ({ newState }) => {
+    by('saved').textContent = '';
     if (newState !== 'open') { asked += 1; return; }
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });

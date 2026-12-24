@@ -90,7 +90,9 @@ In the trial Codex and Antigravity each made a picture that went into the graphi
 a question and showed in the chat. Antigravity keeps its pictures in
 `~/.gemini/antigravity-cli/brain/<conversation>/`, which Creator did not know, so it asked to run one
 command that copies the file, and the chat did not show the picture. Creator now takes a picture from
-the folder of the running conversation without a question and shows it. No real agent has tried that yet. Claude Code said that it has no
+the folder of the running conversation without a question and shows it. In the second trial the
+question was gone. A helper of Antigravity had made the picture, so the chat still did not show it. Now a
+picture shows when it is put in too, which no real agent has tried yet. Claude Code said that it has no
 picture tool of its own.
 
 `noacg picture` puts such a picture into a package without a question (pull request 4043, not on main

@@ -34,7 +34,7 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
     if (!file) return false;
     const { ok, output } = await command(args(file));
     if (!ok) throw new Error(`It could not be written. ${output.split('\n')[0]}`);
-    return true;
+    return path.basename(file);
   };
   return {
     /** What the page has to know besides the view of the workbench. */

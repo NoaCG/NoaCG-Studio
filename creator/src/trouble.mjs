@@ -33,3 +33,11 @@ export function plainly(name, error) {
   const kind = CODES[error.code] ?? (WORDS[0][0].test(said) ? 'limit' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
   return { kind, text: kind ? PLAIN[kind](name, said) : error.message, details: kind ? said : error.detail ?? '' };
 }
+
+/** A warning of the agent's program. Words for programmers stay one click away.
+ *  @returns {{ text: string, details?: string }} */
+export function warning(name, said) {
+  const { kind, text } = plainly(name, { message: said });
+  if (kind) return { text, details: said };
+  return said.length > 160 || /[\\/{}_=<>`]|\w\.\w|\n/.test(said) ? { text: `${name} sent a warning`, details: said } : { text: said };
+}
