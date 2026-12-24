@@ -153,9 +153,9 @@ function sortKeys(keys: Iterable<string>): string[] {
  * off a place number that belongs to the slot. And not where a text role reads the same name: the
  * group `Goal 1` around a team's figure is that figure's wrapper, not its flash.
  */
-function matchOwnName(role: RecipeRole, layer: Layer, roles: readonly RecipeRole[]): ReturnType<typeof matchRole> {
-  if (!layer.ownName || !role.perRow || !role.paint?.includes('look') || role.paint.includes('gauge')) return null;
-  const name = readableName(layer.ownName, roles);
+function matchOwnName(role: RecipeRole, ownName: string, roles: readonly RecipeRole[]): ReturnType<typeof matchRole> {
+  if (role.pool === 'text' || !role.perRow || !role.paint?.includes('look') || role.paint.includes('gauge')) return null;
+  const name = readableName(ownName, roles);
   const namesText = roles.some((r) => (r.kind === 'field' || r.pool === 'text') && !r.countdown && matchRole(r, name));
   return namesText ? null : matchRole(role, name);
 }
@@ -171,7 +171,9 @@ function matchOwnName(role: RecipeRole, layer: Layer, roles: readonly RecipeRole
  */
 export function proposeBinding(svg: SvgImportResult, recipe: BehaviourRecipe): ProposedBinding | null {
   const layers = inventory(svg);
-  const roleOf = new Map<string, { role: RecipeRole; key: string; weak: boolean }>();
+  // `rank` settles two layers with one job: the layer read by its label first, then a group read by
+  // its own name, then a bare shape - which is usually the plate inside that group.
+  const roleOf = new Map<string, { role: RecipeRole; key: string; weak: boolean; rank: number }>();
   const names = new Map(layers.map((l) => [l.id, readableName(l.label, recipe.roles)]));
   for (const role of recipe.roles) {
     if (role.countdown) continue; // bound by the row's kind, never by a name
@@ -182,8 +184,15 @@ export function proposeBinding(svg: SvgImportResult, recipe: BehaviourRecipe): P
       // A circle is offered as a ring only, and a ring is a circle or the group around one: the
       // proposal binds what the Ring picker lists and the runtime paints.
       if (role.id === 'ring' ? layer.shape : layer.round) continue;
-      const match = matchRole(role, names.get(layer.id)!) ?? matchOwnName(role, layer, recipe.roles);
-      if (match) roleOf.set(layer.id, { role, key: match.key, weak: match.weak });
+      const match = matchRole(role, names.get(layer.id)!);
+      if (match) roleOf.set(layer.id, { role, ...match, rank: layer.shape || layer.round ? 2 : 0 });
+    }
+  }
+  for (const layer of layers) {
+    if (!layer.ownName || roleOf.has(layer.id)) continue;
+    for (const role of recipe.roles) {
+      const match = matchOwnName(role, layer.ownName, recipe.roles);
+      if (match) roleOf.set(layer.id, { role, ...match, rank: 1 });
     }
   }
   // The rows are the keys the ROW role matched, capped at the recipe's maximum in row order.
@@ -197,12 +206,12 @@ export function proposeBinding(svg: SvgImportResult, recipe: BehaviourRecipe): P
   let distinctive = 0;
   let matched = 0;
   const strong = new Map<string, Set<string>>();
-  for (const [id, m] of roleOf) {
+  for (const [id, m] of [...roleOf].sort(([, a], [, b]) => a.rank - b.rank)) {
     const target = m.role.kind === 'field' ? fields : bound;
     if (m.role.perRow) {
       if (!rows.includes(m.key)) continue;
       const byKey = (target[m.role.id] as Record<string, string> | undefined) ?? {};
-      if (byKey[m.key]) continue; // the first layer with this key keeps it
+      if (byKey[m.key]) continue; // the first layer with this key, by rank, keeps it
       byKey[m.key] = id;
       target[m.role.id] = byKey;
     } else {

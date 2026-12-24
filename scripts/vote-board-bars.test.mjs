@@ -230,6 +230,16 @@ const BOUND_KINDS = ({ markup, role }) => {
   return Object.values(proposal?.layers?.[role] ?? {}).map((id) => id[0]).join('');
 };
 
+/** The lettered quiz with a chip on each row, drawn FIRST and named close to a pick. */
+const CHIP_QUIZ = LETTERED_QUIZ.replace('<g data-name="Answer row A">', `${KEYS.map((k, i) => wrap(`Audience pick ${k}`, i + 3, label('', i + 3, '24%', 120))).join('')}$&`);
+
+/** Runs in the browser: the name of the layer each row's pick is bound to. */
+const PICKS = ({ markup }) => {
+  const svg = window.NOACG_SVG.importSvgMarkup(markup);
+  const picks = window.NOACG_NAMING.bestProposal(svg)?.layers?.['answer.selected'] ?? {};
+  return Object.values(picks).map((id) => svg.groups.find((g) => g.id === id)?.label);
+};
+
 const SHARES = [5, 10, 15, 20, 25, 10, 10, 5];
 
 const runs = await withBundledPage(SPECS, async (page) => {
@@ -245,6 +255,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
     figmaScore: await page.evaluate(LABELS_AND_RECIPE, { markup: FIGMA_SCOREBOARD }),
     twoAnswers: await page.evaluate(QUIZ_ROWS, { markup: LETTERED_QUIZ, filled: 'AB' }),
     fourAnswers: await page.evaluate(QUIZ_ROWS, { markup: LETTERED_QUIZ, filled: 'ABCD' }),
+    chipPicks: await page.evaluate(PICKS, { markup: CHIP_QUIZ }),
     parts: Object.fromEntries(await Promise.all(Object.entries(PARTS).map(async ([role, markup]) => [role, await page.evaluate(BOUND_KINDS, { markup, role })]))),
   };
 });
@@ -303,6 +314,10 @@ test('a rounded bar is never squashed sideways while it is longer than its own e
 test('a quiz row drawn with its letter as live text goes away whole when its answer is empty', () => {
   assert.deepEqual(runs.twoAnswers, { kind: 'quiz', letters: 'AB', plates: 'AB' });
   assert.deepEqual(runs.fourAnswers, { kind: 'quiz', letters: 'ABCD', plates: 'ABCD' });
+});
+
+test('a group read by its own name never takes a row from the layer named for it', () => {
+  assert.deepEqual(runs.chipPicks, KEYS.map((k) => `Selected ${k}`));
 });
 
 test('a bar, a standings plate and a score figure keep their shape bound, never the group around their text', () => {
