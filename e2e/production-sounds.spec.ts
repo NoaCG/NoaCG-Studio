@@ -339,6 +339,8 @@ test('single-file sound data stays inert through the HTML parser', async ({ page
 
 test('a production moved into another library at sign-in takes its sound files along', async ({ page }) => {
   await page.goto('/app'); await awaitDurableReady(page);
+  // Handed over as a value, not written into the script.
+  await page.evaluate((b64) => { (window as unknown as { proofWave: string }).proofWave = b64; }, wave());
   const found = await page.evaluate(`(async(b64)=>{ ${HARNESS}
    const S=await __noacgImport('/src/model/shows.ts');
    const { carryProduction, installProduction } = await __noacgImport('/src/components/home/bringProduction.ts');
@@ -350,7 +352,7 @@ test('a production moved into another library at sign-in takes its sound files a
    await writeAudioBlob(ref.hash,new Blob([]));
    const {show:made}=await installProduction(carried);
    return { refs: JSON.stringify(read(made.id).graphics[0]).includes(ref.hash), bytes: (await readAudioBlob(ref.hash)).size, expected: ref.bytes };
-  })(${JSON.stringify(wave())})`) as { refs: boolean; bytes: number; expected: number };
+  })(window.proofWave)`) as { refs: boolean; bytes: number; expected: number };
   expect(found.refs).toBe(true);
   expect(found.bytes).toBe(found.expected);
 });
