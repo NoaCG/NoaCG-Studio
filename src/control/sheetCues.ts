@@ -8,6 +8,7 @@ import { isImageAsset } from '../assets/assetUtils';
 import type { SpxTemplate } from '../model/types';
 import { readCueSheet, sheetFields } from './cueSheet';
 import { quizCueValues, quizFields, readQuizSheet, readSheetFile, type SheetFile } from './quizSheet';
+import type { NoValueCell } from './sheetSource';
 
 /** One cue a row makes: only the values the file sets, to lay over the cue or the graphic's defaults. */
 export interface RowCue {
@@ -21,10 +22,10 @@ export interface RowCue {
 export type GraphicSheet = { ok: true; cues: RowCue[]; ignored: string[]; note?: string } | { ok: false; error: string };
 
 /** The file's rows as cues of this graphic, or the first thing wrong with it. */
-export function readGraphicSheet(rows: readonly (readonly string[])[], template: Pick<SpxTemplate, 'fields' | 'foreign' | 'assets'>): GraphicSheet {
+export function readGraphicSheet(rows: readonly (readonly string[])[], template: Pick<SpxTemplate, 'fields' | 'foreign' | 'assets'>, noValue?: readonly NoValueCell[]): GraphicSheet {
   const quiz = quizFields(template);
   if (quiz) {
-    const sheet = readQuizSheet(rows, quiz);
+    const sheet = readQuizSheet(rows, quiz, noValue);
     if (!sheet.ok) return sheet;
     return {
       ok: true,
@@ -62,7 +63,7 @@ function shortLabel(label: string): string {
 export async function deliveredSheetCues(template: Parameters<typeof readGraphicSheet>[1], file: SheetFile, timed = false): Promise<GraphicSheet> {
   const read = await readSheetFile(file);
   if (!read.ok) return read;
-  const sheet = readGraphicSheet(read.rows, template);
+  const sheet = readGraphicSheet(read.rows, template, read.noValue);
   if (!sheet.ok) return withNote(sheet, read.note);
   if (!timed && sheet.cues.some((c) => c.duration !== undefined)) {
     return { ok: false, error: 'This version of the noacg tool cannot set Duration. Update it, or leave that column out.' };
