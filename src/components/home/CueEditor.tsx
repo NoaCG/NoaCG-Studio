@@ -1286,7 +1286,7 @@ export interface CueTypedForm {
   /** One per declared action that takes arguments. */
   actions: { id: string; name: string; node: TypedNode; value: JsonValue | undefined; errors: ReadonlyMap<string, string[]>; onChange: (update: (current: JsonValue | undefined) => JsonValue | undefined) => void }[];
   /** Puts a form's settling edit under the page's verb wait; answers its removal. */
-  register: (flush: () => void) => () => void;
+  register: (flush: () => void, typing: () => boolean) => () => void;
   /** This cue is the one on air on its graphic's layer, so a ⚡ press sends these arguments; else
    *  they are staged and go once it is taken (E2.2). */
   onAir: boolean;

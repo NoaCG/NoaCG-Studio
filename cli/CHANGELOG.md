@@ -18,6 +18,11 @@ internal names.
   run `noacg login` once more and allow reading your productions. What is on air is known for
   published productions, and not for clips played through NoaCG Bridge.
 
+- `noacg operate` lets your agent play a rehearsal of a production you have open and have not
+  published. It asks, you press Allow once on the production page, and it can then take, update and
+  remove graphics and press their buttons until you press Stop agent. Nothing it does goes on air.
+  Every press is listed on the page, under Setup, Agents.
+
 - `noacg coverage` lists a picture once when several states look exactly the same, and names every
   state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
   many buttons had the same picture to open again and again, and `noacg record --review` asked for a

@@ -25,7 +25,8 @@ on air.
   it, `productions:create`, which lets a set delivery make a new production of its graphics, and
   `productions:edit`, which lets it add them to an existing production as new cues, Off (§11), and
   `graphics:update`, which lets it save a new version of a graphic in the library (§12), and
-  `profile:read` and `productions:read` (§14), which only read.
+  `profile:read` and `productions:read` (§14), which only read. A key with `productions:read` may ask to
+  play a rehearsal, and a person has to allow it on the page (§15).
   Nothing else: not list the library's graphics, not change a cue already there, not publish a production,
   not use AI, not delete.
   `playout:operate` is named now and is NEVER granted to an agent key (`NEVER_ON_AGENT_KEYS`).
@@ -722,3 +723,21 @@ the screen. It writes nothing (`api/_lib/me/productions.ts`).
   can operate the show, so a read that answered it would be a way to play. The audience's join link
   appears only as the text of a Join card, which exists to show it on screen. A device
   cue's message, which can hold a password: only that the cue exists. Template code and files.
+
+## 15. Playing a rehearsal: `/api/me/operate`
+
+`noacg operate` lets an agent press the buttons of a production that is NOT published, on the page the
+person has open. The rules and why: `docs/work-specs/agent-operation/spec.md`. Where each is kept:
+
+- **A person allows it, on the page.** The route can ask, press and stop, never allow. Allow is a
+  database call that needs the person's own session (`agent_pass_allow`, migration 0182). No permission
+  on a key grants it: asking needs `productions:read`, and `playout:operate` stays off every agent key.
+- **The database decides each press.** `agent_pass_beat` hands a press to the page once, after checking
+  the pass, the key, the people and that the production is not published, in one transaction. So none is
+  handed over after Stop, and none on a published production.
+- **The page plays it** through the graphic verbs only (`src/control/agentOperate.ts`). Clips, devices,
+  NoaCG Bridge and other systems are refused.
+- **The record** (Setup, Agents…) keeps the time, the press and its outcome for 30 days, without texts.
+
+**Rollback.** Revert the code: the route answers 404 and the page asks nothing. The two tables and their
+functions are used by nothing else and can stay.

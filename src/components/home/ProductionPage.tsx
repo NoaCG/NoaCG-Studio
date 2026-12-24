@@ -359,6 +359,7 @@ import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
+import { AgentBar, AgentRecordDialog, useAgentPass } from './AgentBar';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
 import { declaredForeign, graphicControls, panelGraphic, runCapability, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
@@ -2175,9 +2176,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const { flush: flushCueDraft, cancel: cancelDraft } = cueDraft;
   /** A typed form's edit still settling (home/TypedForm, E2.1) lands with the draft: every verb's
    *  wait covers it, a key or a panel's Take as much as a click that blurred the box. */
-  const typedFlushers = useRef(new Set<() => void>());
-  const registerTypedFlush = useCallback((flush: () => void) => {
-    typedFlushers.current.add(flush);
+  const typedFlushers = useRef(new Map<() => void, () => boolean>());
+  const registerTypedFlush = useCallback((flush: () => void, typing: () => boolean) => {
+    typedFlushers.current.set(flush, typing);
     return () => void typedFlushers.current.delete(flush);
   }, []);
   /** The typed form's writes still landing through the rundown's history, awaited by the same wait,
@@ -2186,7 +2187,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const typedWrites = useRef<Promise<unknown>>(Promise.resolve());
   const typedSaves = useRef(createTypedSaves());
   const flushDraft = useCallback(() => {
-    for (const flush of typedFlushers.current) flush();
+    for (const flush of typedFlushers.current.keys()) flush();
     // Started at once, as before: a caller cancels the draft right after asking (`selectCue`).
     const native = flushCueDraft();
     return typedWrites.current.then(() => native);
@@ -3811,6 +3812,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // hears that part directly; it publishes only when a key would show a difference.
   const panel = usePanelAnswer({ slug: operate ? null : hostedSlug, where: 'production', label: dock ? 'Live dock' : 'Production page', runs: PRODUCTION_PANEL_VERBS, auto: true });
   const [panelOpen, setPanelOpen] = useState(false);
+  // An agent rehearses this production (home/AgentBar.tsx): fed below, as the panel is.
+  const agentPass = useAgentPass({
+    production: id,
+    enabled: !!show && !dock && !operate && !hostedSlug && backendConfigured && authStatus === 'signed-in',
+    looks: !sub,
+  });
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const audienceInbox = useAudienceInbox(show);
   // While answering, the panel also hears the timing part, after the whole fold: a reading moves
   // timing and then ownership, and a state pairing the two halves must never go out. What moves
@@ -4004,6 +4012,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return of;
       },
       // REHEARSAL ENDS AT THE FIRST PUBLISH: the live map and PROGRAM stay this page's.
+      beforePublish: agentPass.beforePublish,
       onDataStarted: dataSession.startedWith,
       shownData: () => {
         const data = session.data.get();
@@ -4634,7 +4643,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // what each sends, waits on and reads after the wait. ✎ Update sends the cue's whole value set;
   // ± bumps one number field on air (a bound field moves the production tree instead).
   const takeCue = verbs.take;
-  const updateLive = () => verbs.update(view);
+  const updateLive = async () => { await verbs.update(view); };
   const bumpLive = (fieldKey: string, delta: number) => verbs.bump(view, fieldKey, delta);
   /** An imported package's step row, from what the outputs last said of it. */
   const stepsOf = (graphic: string, sel: VerbSelection): OgrafStepsView | null => {
@@ -5371,6 +5380,23 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     (text) => logHere([(id) => noteEntry(id, text)]),
     panelOffer(),
   );
+  // What an agent's press may touch: graphics, by the verbs themselves, and never a dispatch that also
+  // reaches the Bridge or a device (control/agentOperate.ts). Air is the session's, read at the press.
+  agentPass.feed(() => ({
+    published: !!verbSender.current?.published,
+    cues: cuesRef.current,
+    liveCue: session.air.get().liveCue,
+    graphicOf: cueGraphicName,
+    typing: (cueId) => {
+      // A typed form's settling edit would be saved by any Take, so it holds them all for that moment.
+      if ([...typedFlushers.current.values()].some((typing) => typing())) return true;
+      const draft = session.draft.get();
+      return draft?.cueId === cueId && Object.keys(draft.values).length > 0;
+    },
+    offer: panelOffer(),
+    allOutKeeps: sceneGraphicNames(show),
+    verbs,
+  }));
 
   /** LIVE ACTIONS FIRST (docs/research/control-surfaces-review-2026-10-02 slice 4; owner,
    *  2026-10-02: "live actions before setup"). A graphic that declares ⚡ actions is OPERATED
@@ -6138,7 +6164,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       allOutClearing={clearing}
       panel={panel}
       onPanel={() => setPanelOpen(true)}
-      panelDialog={panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
+      agentBar={<AgentBar pass={agentPass} />}
+      onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
+      panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
       onPlayoutSettings={playoutSystemOn ? () => setPlayoutSettingsOpen(true) : undefined}
       onNormalize={casparOn ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.

@@ -1,0 +1,316 @@
+// guards: src/control/agentOperate.ts, src/control/agentSession.ts, src/model/controlCue.ts
+//
+// AN AGENT'S PRESS ON THE PRODUCTION PAGE (docs/work-specs/agent-operation/spec.md AC-3, AC-4, AC-5):
+// what may run, that nothing but a graphic of an unpublished production is ever touched, that an old
+// view is refused, and that nothing starts after Stop. Pure, run here in Node.
+
+import './lib/tsResolve.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const { agentState, cueRevision, runAgentPress } = await import('../src/control/agentOperate.ts');
+const { createAgentSession, LATE_MS, LOOK_MS } = await import('../src/control/agentSession.ts');
+
+// ── The judgement ───────────────────────────────────────────────────────────────────────────────
+
+const anna = { id: 'c1', sourceId: 'g1', label: 'Anna', values: { f0: 'Anna' } };
+const ben = { id: 'c2', sourceId: 'g1', label: 'Ben', values: { f0: 'Ben' }, auto: { after: 5, then: 'next' } };
+const clip = { id: 'c3', sourceId: 'i1', source: 'playout', label: 'Intro', values: {} };
+const place = { id: 'c4', sourceId: 'i2', source: 'ograf', label: 'Place', values: {} };
+const device = { id: 'c5', sourceId: '', source: 'control', label: 'Lights', values: {}, control: { v: 1, kind: 'osc' } };
+const goal = { id: 'event:goal', kind: 'event', label: 'Goal', place: 'pinned', args: null, allowed: true, invocable: true };
+const pick = { ...goal, id: 'event:pick', label: 'Pick', args: { path: '', type: 'object', closed: true, properties: [{ key: 'option', required: true, node: { path: 'option', type: 'string', enum: ['a', 'b'] } }] }, options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] };
+const barred = { ...goal, id: 'event:undo', label: 'Undo', allowed: false, note: 'Undo cannot fire now' };
+
+function rig(over = {}) {
+  const calls = [];
+  const ok = (name) => async (...args) => {
+    calls.push([name, ...args.map((a) => a?.id ?? a?.airCue?.id ?? a?.cap?.id ?? a)]);
+    return name === 'update' || name === 'next' || name === 'act' ? { outcome: 'accepted' } : { ok: true, note: '' };
+  };
+  const page = {
+    published: false,
+    cues: [anna, ben, clip, place, device],
+    liveCue: {},
+    graphicOf: (c) => (c.sourceId === 'g1' ? 'Name' : null),
+    typing: () => false,
+    offer: { list: () => ({ graphics: page.liveCue.Name ? [{ graphic: 'Name', pinned: false, live: page.liveCue.Name, cue: 'x', caps: [goal, pick, barred] }] : [] }), act: ok('act') },
+    allOutKeeps: new Set(),
+    verbs: { takeGraphic: ok('take'), outGraphic: ok('out'), update: ok('update'), next: ok('next') },
+    ...over,
+  };
+  const press = (verb, target = '', extra = {}) => runAgentPress({ n: 1, verb, target, ...extra }, page);
+  return { page, press, calls };
+}
+
+test('take, retake, update, next and out reach the graphic verbs, direct, and say the cue', async () => {
+  const { page, press, calls } = rig();
+  assert.deepEqual(await press('take', 'c1', { rev: cueRevision(anna) }), { n: 1, outcome: 'ran', note: '', label: 'Anna' });
+  page.liveCue = { Name: 'c1' };
+  for (const verb of ['retake', 'update']) assert.equal((await press(verb, 'c1', { rev: cueRevision(anna) })).outcome, 'ran');
+  for (const verb of ['next', 'out']) assert.equal((await press(verb, 'c1')).outcome, 'ran');
+  // Direct (the third argument): a timed cue goes off by itself and never starts the one after it.
+  assert.deepEqual(calls, [['take', 'c1', 'Take', true], ['take', 'c1', 'Re-take', true], ['update', 'c1'], ['next', 'c1'], ['out', 'Name']]);
+});
+
+test('AC-4: every server and device cue is refused by name, and a published production altogether', async () => {
+  const { page, press, calls } = rig();
+  for (const cue of [clip, place, device]) {
+    for (const verb of ['take', 'retake', 'update', 'next', 'out']) {
+      const r = await press(verb, cue.id, { rev: cueRevision(cue) });
+      assert.equal(r.outcome, 'refused');
+      assert.match(r.note, /graphics only/);
+    }
+  }
+  page.published = true;
+  page.liveCue = { Name: 'c1' };
+  for (const verb of ['take', 'out', 'action', 'all-out']) assert.equal((await press(verb, 'c1', { rev: cueRevision(anna) })).outcome, 'refused');
+  assert.deepEqual(calls, []);
+});
+
+test('AC-4: All out takes off each graphic that is up, leaves the scene graphics, and calls nothing else', async () => {
+  const { page, press, calls } = rig();
+  assert.equal((await press('all-out')).note, 'No graphic was up.');
+  page.liveCue = { Name: 'c1', Score: 'c9', Bug: 'c8', Gone: null };
+  page.allOutKeeps = new Set(['Bug']);
+  assert.equal((await press('all-out')).outcome, 'ran');
+  assert.deepEqual(calls, [['out', 'Name'], ['out', 'Score']]);
+});
+
+test('AC-5: a cue edited, taken, taken off, being typed in or removed since is refused, and nothing is sent', async () => {
+  const { page, press, calls } = rig();
+  const rev = cueRevision(anna);
+  assert.match((await press('take', 'c1')).note, /Read it again/, 'a press with no revision at all');
+  page.cues = [{ ...anna, values: { f0: 'Anne' } }];
+  assert.match((await press('take', 'c1', { rev })).note, /Read it again/);
+  page.cues = [anna];
+  page.typing = (id) => id === 'c1';
+  assert.match((await press('take', 'c1', { rev })).note, /typing/);
+  page.typing = () => false;
+  assert.equal((await press('out', 'c1')).note, 'It is not on.');
+  page.liveCue = { Name: 'c1' };
+  assert.match((await press('take', 'c1', { rev })).note, /already on/);
+  page.liveCue = { Name: 'c2' };
+  assert.equal((await press('update', 'c1', { rev })).note, 'It is not on.');
+  assert.equal((await press('take', 'nope', { rev })).note, 'That cue is no longer in the rundown.');
+  assert.deepEqual(calls, []);
+});
+
+test('a label, a note or a folder is not an edit; what the cue would air is', () => {
+  const rev = cueRevision(anna);
+  assert.equal(cueRevision({ ...anna, label: 'A', note: 'n', folderId: 'f', values: { f0: 'Anna' } }), rev);
+  for (const edit of [{ values: { f0: 'B' } }, { adjust: { x: 1 } }, { typed: { v: 1 } }, { selection: { v: 1 } }, { auto: { after: 1 } }, { sourceId: 'g2' }]) {
+    assert.notEqual(cueRevision({ ...anna, ...edit }), rev);
+  }
+});
+
+test('a control runs for the cue it was read on, with the arguments it declares, and as it was declared', async () => {
+  const { page, press, calls } = rig();
+  page.liveCue = { Name: 'c1' };
+  const of = (id) => agentState(page).controls.find((c) => c.id === id);
+  const send = (id, extra = {}) => press('action', 'Name', { control: id, cue: 'c1', rev: of(id)?.rev, ...extra });
+  assert.deepEqual(await send('event:goal'), { n: 1, outcome: 'ran', note: '', label: 'Name: Goal' });
+  assert.equal((await send('event:pick', { args: { option: 'b' } })).outcome, 'ran');
+  assert.equal(calls.length, 2);
+  for (const [id, extra] of [['event:pick', { args: { option: 'z' } }], ['event:pick', {}], ['event:goal', { cue: 'c2' }], ['event:goal', { rev: 'old' }], ['event:undo', {}], ['event:none', {}], [null, {}]]) {
+    const r = await send(id, extra);
+    assert.equal(r.outcome, 'refused', `${id} ${JSON.stringify(extra)}`);
+    assert.ok(r.note);
+  }
+  assert.equal(calls.length, 2);
+});
+
+test('what the agent reads names cues, what is on and the controls, and never a text', () => {
+  const { page } = rig();
+  page.cues = [{ ...anna, values: { f0: 'PRIVATE' } }, ben, clip];
+  page.liveCue = { Name: 'c1' };
+  const state = agentState(page);
+  assert.deepEqual(state.onAir, [{ graphic: 'Name', cue: 'c1' }]);
+  assert.deepEqual(state.cues.map((c) => [c.label, c.kind ?? c.graphic, !!c.on, !!c.timed]), [['Anna', 'Name', true, false], ['Ben', 'Name', false, true], ['Intro', 'server item', false, false]]);
+  assert.deepEqual(state.controls.find((c) => c.id === 'event:pick').options, ['a', 'b']);
+  assert.equal(state.controls.find((c) => c.id === 'event:undo').blocked, 'Undo cannot fire now');
+  assert.doesNotMatch(JSON.stringify(state), /PRIVATE/);
+});
+
+test('a verb that throws, or that nobody answered, is not known', async () => {
+  const { page, press } = rig();
+  page.verbs.takeGraphic = async () => { throw new Error('x'); };
+  assert.equal((await press('take', 'c1', { rev: cueRevision(anna) })).outcome, 'unknown');
+  page.verbs.takeGraphic = async () => ({ ok: false, note: 'no answer', uncertain: true });
+  assert.equal((await press('take', 'c1', { rev: cueRevision(anna) })).outcome, 'unknown');
+});
+
+// ── The page's session with the database ────────────────────────────────────────────────────────
+
+/** A page on a made-up database: `answers` is what each beat brings, in turn. */
+function session({ seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me', answered: true }, answers = [], stops = [] } = {}) {
+  let now = 1_000_000;
+  let kept = stops;
+  const w = { seen, answers, calls: [], ran: [], views: [], late: 0, down: false, hold: null, held: null };
+  const reach = () => { if (w.down) throw new Error('offline'); };
+  w.advance = (ms) => { now += ms; };
+  w.stops = () => kept;
+  w.session = createAgentSession({
+    door: {
+      look: async () => { reach(); w.calls.push(['look']); const seen = w.seen; if (w.hold) await w.hold; return seen; },
+      allow: async (id, page) => { w.calls.push(['allow', id, page]); if (w.hold) await w.hold; return w.allows ?? true; },
+      end: async (id, reason) => { reach(); w.calls.push(['end', id, reason]); },
+      beat: async (id, page, had, state, result) => {
+        reach();
+        w.calls.push(['beat', had, result?.outcome ?? null]);
+        const answer = w.answers.shift() ?? {};
+        if (w.hold) await w.hold;
+        now += w.late;
+        return answer;
+      },
+    },
+    production: 's1', page: 'me', now: () => now,
+    run: async (press) => { w.ran.push(press.n); if (w.held) await w.held; return { n: press.n, outcome: 'ran', note: '', label: 'Anna' }; },
+    state: () => ({ v: 1, cues: [], onAir: [], controls: [] }),
+    stops: { read: () => kept, write: (ids) => { kept = ids; } },
+    unavailable: (e) => e.message === 'none',
+    changed: (v) => w.views.push(v.at),
+  });
+  return w;
+}
+const gate = () => { let open; const wait = new Promise((r) => { open = r; }); return { wait, open }; };
+
+test('an ask is shown, a press of Allow names this page, and only then does the page answer', async () => {
+  const w = session({ seen: { id: 'p1', agent: 'Codex', allowed: false, page: null, answered: false } });
+  await w.session.look();
+  assert.deepEqual(w.session.view(), { at: 'asked', agent: 'Codex' });
+  await w.session.tick();
+  assert.deepEqual(w.calls, [['look']], 'no beat, and no second look within 15 seconds');
+  w.advance(LOOK_MS + 1);
+  await w.session.tick();
+  assert.equal(w.calls.length, 2);
+  await w.session.allow();
+  assert.deepEqual(w.calls.at(-1), ['allow', 'p1', 'me']);
+  assert.equal(w.session.view().at, 'on');
+  await w.session.tick();
+  assert.equal(w.calls.at(-1)[0], 'beat');
+});
+
+test('a press runs once, its outcome goes back, and a number the page has had is dropped', async () => {
+  const w = session({ answers: [{ press: { n: 1, verb: 'take' } }, {}, { press: { n: 1, verb: 'take' } }] });
+  await w.session.look();
+  await w.session.tick();
+  await new Promise(setImmediate);
+  await w.session.tick();
+  await w.session.tick();
+  assert.deepEqual(w.ran, [1]);
+  assert.ok(w.calls.some((c) => c[0] === 'beat' && c[1] === 1 && c[2] === 'ran'), JSON.stringify(w.calls));
+  assert.equal(w.session.view().last.label, 'Anna');
+});
+
+test('AC-3: a press that a call brings back after Stop never runs, and is answered as not run', async () => {
+  const hold = gate();
+  const w = session({ answers: [{ press: { n: 1, verb: 'take' } }] });
+  await w.session.look();
+  w.hold = hold.wait;
+  const beat = w.session.tick();
+  await w.session.stop();
+  w.hold = null;
+  hold.open();
+  await beat;
+  assert.deepEqual(w.ran, []);
+  assert.deepEqual(w.calls.filter((c) => c[0] === 'end'), [['end', 'p1', 'stopped']]);
+  assert.deepEqual(w.calls.at(-1), ['beat', 1, 'refused']);
+  assert.deepEqual(w.stops(), []);
+  await w.session.tick();
+  assert.deepEqual(w.ran, []);
+});
+
+test('AC-3: a Stop the server never heard is kept through a reload, told again, and never answered as a pass', async () => {
+  const w = session();
+  await w.session.look();
+  w.down = true;
+  await w.session.stop();
+  assert.equal(w.session.view().at, 'ended');
+  assert.deepEqual(w.stops(), ['p1']);
+  const reloaded = session({ stops: ['p1'], answers: [{ press: { n: 1, verb: 'take' } }] });
+  await reloaded.session.look();
+  assert.deepEqual(reloaded.calls, [['end', 'p1', 'stopped'], ['look']]);
+  assert.equal(reloaded.session.view().at, 'none');
+  await reloaded.session.tick();
+  assert.deepEqual(reloaded.ran, []);
+});
+
+test('AC-5: a press that took over 3 seconds to arrive is not run, and says so', async () => {
+  const w = session({ answers: [{ press: { n: 1, verb: 'take' } }] });
+  await w.session.look();
+  w.late = LATE_MS + 1;
+  await w.session.tick();
+  w.late = 0;
+  await w.session.tick();
+  assert.deepEqual(w.ran, []);
+  assert.ok(w.calls.some((c) => c[0] === 'beat' && c[2] === 'refused'));
+});
+
+test('AC-4: Publish ends the pass and waits for the press that is running', async () => {
+  const held = gate();
+  const w = session({ answers: [{ press: { n: 1, verb: 'take' } }] });
+  await w.session.look();
+  w.held = held.wait;
+  await w.session.tick();
+  let published = false;
+  const wait = w.session.beforePublish().then(() => { published = true; });
+  await new Promise(setImmediate);
+  assert.equal(published, false);
+  assert.deepEqual(w.calls.find((c) => c[0] === 'end'), ['end', 'p1', 'published']);
+  held.open();
+  await wait;
+  assert.deepEqual(w.ran, [1]);
+});
+
+test('another page that answers keeps the pass; once it is gone this one takes over', async () => {
+  const w = session({ seen: { id: 'p1', agent: 'Codex', allowed: true, page: 'other', answered: true } });
+  await w.session.look();
+  assert.equal(w.session.view().here, false);
+  await w.session.tick();
+  assert.deepEqual(w.calls, [['look']]);
+  w.seen = { ...w.seen, answered: false };
+  w.advance(LOOK_MS + 1);
+  await w.session.tick();
+  assert.equal(w.session.view().here, true);
+  await w.session.tick();
+  assert.equal(w.calls.at(-1)[0], 'beat');
+});
+
+test('the server ending the pass is shown, and a database without passes is asked once', async () => {
+  const w = session({ answers: [{ ended: 'idle' }] });
+  await w.session.look();
+  await w.session.tick();
+  assert.deepEqual(w.session.view(), { at: 'ended', agent: 'Codex', reason: 'idle' });
+  let asked = 0;
+  const old = createAgentSession({ door: { look: async () => { asked += 1; throw new Error('none'); } }, production: 's', page: 'me', now: () => asked * 1e6, stops: { read: () => [], write() {} }, unavailable: () => true, changed() {} });
+  await old.look();
+  await old.look();
+  assert.equal(asked, 1);
+});
+
+test('Allow waits for a look on its way, and Don’t allow during it wins', async () => {
+  const asked = { id: 'p1', agent: 'Codex', allowed: false, page: null, answered: false };
+  const w = session({ seen: asked });
+  await w.session.look();
+  // The click that brings the window forward also starts a look.
+  const look = gate();
+  w.hold = look.wait;
+  const looking = w.session.look();
+  const allowing = w.session.allow();
+  look.open();
+  await Promise.all([looking, allowing]);
+  assert.deepEqual(w.calls.map((c) => c[0]), ['look', 'look', 'allow']);
+  assert.equal(w.session.view().at, 'on');
+
+  const x = session({ seen: asked });
+  await x.session.look();
+  const slow = gate();
+  x.hold = slow.wait;
+  const going = x.session.allow();
+  await Promise.resolve();
+  await x.session.stop('refused');
+  slow.open();
+  await going;
+  assert.equal(x.session.view().at, 'none');
+});

@@ -380,7 +380,7 @@ export function replaceGraphic(origin: string, key: string, graphicId: string, d
 
 /** POST a body (JSON, or bytes as they are) to one of the agent doors under /api/me as this key,
  *  naming the CLI version. */
-async function postAsAgent<T>(origin: string, key: string, door: string, body: unknown, operationId?: string): Promise<T> {
+export async function postAsAgent<T>(origin: string, key: string, door: string, body: unknown, operationId?: string): Promise<T> {
   const response = await fetch(`${origin}/api/me/${door}`, {
     method: 'POST',
     headers: {

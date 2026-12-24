@@ -30,6 +30,7 @@ import { runLogin } from './commands/login.js';
 import { runLogout } from './commands/logout.js';
 import { runWhoami } from './commands/whoami.js';
 import { runProductions } from './commands/productions.js';
+import { runOperate } from './commands/operate.js';
 import { runProfile } from './commands/profile.js';
 import { runStatus } from './commands/status.js';
 import { runSave } from './commands/save.js';
@@ -132,6 +133,12 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   productions [<name|id>]        The user's productions and what is on air in each. With one: its
                                  graphics, its rundown with every cue's texts, and what is on air.
                                  It only reads: nothing here plays, stops or publishes.
+  operate [ask <name|id> | take|retake|update|next|out <cue> | action <graphic> <control> [value]
+           | all-out | stop]
+                                 Play a rehearsal of a production the user has open and has not
+                                 published. ask waits until they press Allow on that page, once for
+                                 the whole rehearsal. Alone it says how it stands: the cues, what is
+                                 on and its controls. A cue edited since you looked is refused.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
                        [--plan] [--update | --again]
@@ -200,6 +207,7 @@ const COMMANDS: Record<string, Command> = {
   whoami: runWhoami,
   profile: runProfile,
   productions: runProductions,
+  operate: runOperate,
   save: runSave,
   status: runStatus,
   caspar: runCaspar,
