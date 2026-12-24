@@ -544,26 +544,39 @@ export function checkoutTree(root = ROOT) {
   };
 }
 
-/** A commit's files under `dirs`, read in one `git cat-file --batch`. */
+/** The text of each blob, by id, read in one `git cat-file --batch`. Throws when git cannot give one:
+ *  a file read as empty would look like code that calls nothing. */
+export function readBlobs(oids, root = ROOT) {
+  const texts = new Map();
+  const wanted = [...new Set(oids)];
+  if (!wanted.length) return texts;
+  const r = spawnSync('git', ['cat-file', '--batch'], { cwd: root, input: `${wanted.join('\n')}\n`, maxBuffer: 1 << 30, windowsHide: true });
+  if (r.error || r.status !== 0) throw new Error(`git cat-file failed: ${(r.error?.message || r.stderr.toString() || `exit ${r.status}`).trim().split('\n').pop()}`);
+  let at = 0;
+  for (const oid of wanted) {
+    const nl = r.stdout.indexOf(10, at);
+    const [, type, bytes] = nl < 0 ? [] : r.stdout.subarray(at, nl).toString().split(' ');
+    const size = Number(bytes);
+    if (type !== 'blob' || !Number.isInteger(size)) throw new Error(`git has no contents for ${oid}`);
+    texts.set(oid, r.stdout.subarray(nl + 1, nl + 1 + size).toString('utf8'));
+    at = nl + 1 + size + 1;
+  }
+  return texts;
+}
+
+/** A commit's files under `dirs`. */
 export function gitTree(rev, root = ROOT, dirs = ['src', 'companion-module/src', 'api', MIGRATIONS]) {
-  const git = (args, input) => spawnSync('git', args, { cwd: root, input, maxBuffer: 1 << 30, windowsHide: true });
-  const listing = git(['ls-tree', '-r', rev, '--', ...dirs]).stdout.toString();
+  const listed = spawnSync('git', ['ls-tree', '-r', rev, '--', ...dirs], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 30, windowsHide: true });
+  if (listed.error || listed.status !== 0) throw new Error(`git ls-tree failed: ${(listed.error?.message || listed.stderr || `exit ${listed.status}`).trim().split('\n').pop()}`);
+  const listing = listed.stdout;
   const blobs = new Map();
   for (const line of listing.split('\n')) {
     const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line);
     if (m && /\.(?:m?[jt]sx?|sql)$/.test(m[2])) blobs.set(m[2], m[1]);
   }
   const paths = [...blobs.keys()];
-  const out = git(['cat-file', '--batch'], paths.map((p) => blobs.get(p)).join('\n') + '\n').stdout;
-  const texts = new Map();
-  let at = 0;
-  for (const p of paths) {
-    const nl = out.indexOf(10, at);
-    const size = Number(out.subarray(at, nl).toString().split(' ')[2]);
-    texts.set(p, out.subarray(nl + 1, nl + 1 + size).toString('utf8'));
-    at = nl + 1 + size + 1;
-  }
-  return { read: (f) => texts.get(f) ?? null, list: (dir) => paths.filter((p) => p.startsWith(`${dir}/`)) };
+  const texts = readBlobs(blobs.values(), root);
+  return { read: (f) => texts.get(blobs.get(f)) ?? null, list: (dir) => paths.filter((p) => p.startsWith(`${dir}/`)) };
 }
 
 // ── The record ────────────────────────────────────────────────────────────────────────────────

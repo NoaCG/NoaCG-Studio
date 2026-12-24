@@ -298,28 +298,33 @@ A page stays open for days, so a function no source calls any more can still be 
 live-safe spec), and names each check that holds it:
 
 - **build, now**: no shipped source (`src`, `api`, `cli/src`, `companion-module/src`) names what the
-  file removes, and no database function that stays does.
-- **build, history**: the `unused since` commit is on `main`, and neither it nor any later commit on
-  `main` names it.
+  file removes, and no database function or scheduled job that stays does.
+- **build, history**: the `unused since` commit is on `main`, and neither it nor any commit built on it
+  since, inside merged branches too, names it.
 - **runtime, registry**: every client `control_running_clients` lists for the last 14 days runs that
   commit or a later one on `main`, and so does the build the site serves now. NoaCG Bridge and the
-  Companion module are judged by their source at their release tag. An unknown build holds.
+  Companion module are judged by their source at their release tag. An unknown build holds. The commit
+  has been on `main` for 14 days too, since the audience's page and an open editor report nothing.
 - **registry health**: the record is 14 days old, every production that was sent commands has page
   reports to match, and every build stamped on those commands passes the check above.
 
 Whatever cannot be read holds, a drop with `cascade` or in dynamic SQL included. Land the code that
-stops the use first, then the cleanup in a later pull request: the build refuses a cleanup whose
-source still names what it drops. A narrowed object (a policy, a revoke, a trigger, an overload)
-stays, so the build lets it through, but the proof still holds it while any code names it.
+stops the use first, then the cleanup in a pull request at least 14 days later: the build refuses it
+sooner, and refuses a cleanup whose source still names what it drops. A narrowed object (a policy, a revoke, a trigger, an overload)
+stays, so the build lets it through, but the proof still holds it while any code names it. A column
+passes only when its name is in no shipped file at all, so one with an ordinary name (`title`) needs
+a person's `--live`.
 
 A held cleanup holds only the files that touch it, and `held-retry.yml` asks again every half hour.
-Its alarm is 21 days rather than one, since the proof alone takes 14. The destructive-statement guard
+Its alarm is 21 days rather than one, since a client seen just before it landed counts for 14. The destructive-statement guard
 is unchanged: a `drop` also needs `--allow <version>`, and a landing reports it as held until then.
 `--live <version>` skips the proof, after printing what it found. Once a cleanup has applied,
 `db:push` and the drift check print the oldest commit production may be rolled back to.
 
-**What it does not see**: a page opened before the record began that never sends, and a page on a
-production that was never published.
+**What it does not see**: a page opened before the record began that never sends, a page on a
+production that was never published, and a page left open for more than 14 days that reports nothing.
+Every publish deletes that production's commands older than 7 days (`pruneControlEvents`), so for a
+production published in the last week the health check compares a week, not two.
 
 ## A concurrent statement runs on its own
 

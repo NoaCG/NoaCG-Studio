@@ -288,13 +288,22 @@ show." So:
   **The dependency proof as built (`scripts/cleanup-proof.mjs`).** db-push reads the registry over
   its own connection, so the proof needed no migration. Where it differs from the text above:
   - It is added to the quiet window, which stands until L6 is built.
-  - Check 1 also covers `/api`, the command line tool and the database functions that stay: what is
-    dropped is gone for them too.
+  - Check 1 also covers `/api`, the command line tool, and the database functions and scheduled jobs
+    that stay: what is dropped is gone for them too. It covers everything the file removes, live-path
+    or not.
+  - Check 2 reads every version of every shipped file since the commit, inside merged branches too, so
+    a preview build is covered. A column counts there wherever its name occurs.
+  - The commit must also have been on `main` for the whole window, because the audience's page and an
+    open editor are not in the registry. The build refuses a cleanup before then, so a landed one does
+    not hold what touches it for two weeks.
   - A released Bridge or Companion module is judged by its own source at its release tag, not by a
     version number in the header. That is exact, and the header needs one commit only.
   - Check 3 also asks what the site serves now, since the next page to open runs it.
-  - Check 4 holds until the record is as long as the window it answers for.
-  - A cleanup that waits raises its alarm after 21 days, not 24 hours: the proof alone takes 14.
+  - Check 4 holds until the record is as long as the window it answers for. A publish deletes that
+    production's commands older than 7 days, so for a production published in the last week it compares
+    a week of commands.
+  - A cleanup that waits raises its alarm after 21 days, not 24 hours: a client seen just
+    before it landed counts for 14.
   - AC-7's "applies by itself" meets the destructive-statement guard, which this spec preserves: a
     proven drop still waits for `--allow`. Whether a proven cleanup may pass that guard is the
     owner's decision, due with the first removal.

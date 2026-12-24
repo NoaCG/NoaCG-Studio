@@ -7,12 +7,13 @@
 //
 //   build, now         no shipped source names what it removes, and no database function that stays
 //                      calls it.
-//   build, history     the commit is on main, and neither it nor any commit on main after it names
+//   build, history     the commit is on main, and neither it nor any commit built on it since names
 //                      what the file removes.
 //   runtime, registry  every client seen in the last PROOF_DAYS runs that commit or a later one from
 //                      main, and so does the build the site serves now. A released program (NoaCG
 //                      Bridge, the Companion module) is judged by its own source at its release tag.
-//                      An unknown build could call anything, so it holds.
+//                      An unknown build could call anything, so it holds. The commit has been on main
+//                      that long too, for the pages that report nothing (the audience's, an editor).
 //   registry health    every production that was sent commands in that time has the reports to match,
 //                      and every build stamped on those commands is cleared too. A record that went
 //                      silent is not evidence that nobody is there.
@@ -23,7 +24,7 @@
 // Node builtins and scripts/live-surface.mjs only: the 30-minute retry runs it with no install.
 import { spawnSync } from 'node:child_process';
 
-import { ROOT, checkoutTree, clientReach, gitTree, scanSource } from './live-surface.mjs';
+import { ROOT, checkoutTree, clientReach, gitTree, readBlobs, scanSource } from './live-surface.mjs';
 
 /** How long a client counts as running after it was last seen: a closed lid, an offline night. */
 export const PROOF_DAYS = 14;
@@ -42,6 +43,7 @@ const PROGRAMS = {
 const PAGE_ROLES = ['production', 'multiview', 'page'];
 const CODE = /\.(?:m?[jt]sx?)$/;
 const TEST = /\.(?:test|spec)\.\w+$/;
+const ships = (file) => CODE.test(file) && !TEST.test(file);
 
 // ── What a cleanup takes, and who names it ───────────────────────────────────────────────────────
 //
@@ -58,24 +60,29 @@ function literalNames(s, t) {
   return Boolean(s.pattern && /^[a-z0-9_]{3,}$/.test(s.value) && /_/.test(s.value) && /[a-z]/.test(s.value) && new RegExp(`^${s.pattern}$`).test(t.name));
 }
 
+/** Which of `takes` one file names: in a string literal, and with `words` as any identifier too. */
+function namedInText(text, takes, { words = false } = {}) {
+  // Cheap first: a template's own text can be any part of a name, so only a file with neither the
+  // name nor a template can be skipped unread.
+  if (!text.includes('`') && !takes.some((t) => text.includes(t.name))) return [];
+  const { strings, masked } = scanSource(text);
+  const idents = words ? new Set(masked.match(/[A-Za-z_$][\w$]*/g)) : new Set();
+  return takes.filter((t) => idents.has(t.name) || strings.some((s) => literalNames(s, t)));
+}
+
 /**
  * Which of `takes` the source in `tree` names, as `{ item, where }`. Pure.
  *
  * A function, table or topic is looked for in every string literal of every shipped file, live page
  * or not: what goes away is gone for the editor and the /api routes too. A column's name is often
- * an ordinary word (`title`), so it counts only in the code the live pages reach.
+ * an ordinary word (`title`), so here it counts only in the code the live pages reach.
  */
 export function namedIn(tree, takes, dirs = SHIPPED_SOURCE) {
   const found = [];
   const literal = takes.filter((t) => t.kind !== 'column');
   if (literal.length) {
-    for (const file of dirs.flatMap((d) => tree.list(d)).filter((f) => CODE.test(f) && !TEST.test(f))) {
-      const text = tree.read(file);
-      // Cheap first: a template's own text can be any part of a name, so only a file with neither
-      // the name nor a template can be skipped unread.
-      if (text === null || !(text.includes('`') || literal.some((t) => text.includes(t.name)))) continue;
-      const { strings } = scanSource(text);
-      for (const item of literal) if (strings.some((s) => literalNames(s, item))) found.push({ item, where: file });
+    for (const file of dirs.flatMap((d) => tree.list(d)).filter(ships)) {
+      for (const item of namedInText(tree.read(file) ?? '', literal)) found.push({ item, where: file });
     }
   }
   const columns = takes.filter((t) => t.kind === 'column');
@@ -88,25 +95,19 @@ export function namedIn(tree, takes, dirs = SHIPPED_SOURCE) {
 
 /** A released program is small and whole, so every word of its source counts, comments aside. */
 function programNames(tree, dir, takes) {
-  const words = new Set();
-  const strings = [];
-  for (const file of tree.list(dir).filter((f) => CODE.test(f) && !TEST.test(f))) {
-    const scan = scanSource(tree.read(file) ?? '');
-    strings.push(...scan.strings);
-    for (const w of scan.masked.match(/[A-Za-z_$][\w$]*/g) ?? []) words.add(w);
-  }
-  return takes.filter((t) => words.has(t.name) || strings.some((s) => literalNames(s, t)));
+  const named = new Set(tree.list(dir).filter(ships).flatMap((file) => namedInText(tree.read(file) ?? '', takes, { words: true })));
+  return takes.filter((t) => named.has(t));
 }
 
-/** `bodies` (name -> SQL) of the functions that stay: a dropped table or function one of them names
- *  would fail when it runs, and Postgres does not refuse such a drop. */
+/** `bodies` (what it is -> SQL) of the database functions and scheduled jobs that stay: a dropped
+ *  table or function one of them names would fail when it runs, and Postgres does not refuse it. */
 function namedInDatabase(bodies, takes) {
   const found = [];
   const word = (text, name) => new RegExp(`(?<![\\w$])${name}(?![\\w$])`, 'i').test(text);
   for (const item of takes.filter((t) => t.gone && t.kind !== 'topic')) {
-    for (const [fn, body] of bodies) {
+    for (const [where, body] of bodies) {
       const text = body.replace(/--[^\n]*/g, ' ');
-      if (word(text, item.name) && (item.kind !== 'column' || word(text, item.table))) found.push({ item, where: `the database function ${fn}` });
+      if (word(text, item.name) && (item.kind !== 'column' || word(text, item.table))) found.push({ item, where });
     }
   }
   return found;
@@ -169,12 +170,30 @@ export function repository(root = ROOT, main = 'origin/main') {
       fetchBlobs(lines(git(['ls-tree', '-r', rev, '--', ...dirs])).map((l) => l.split(/\s+/)[2]));
       return gitTree(rev, root, dirs);
     },
-    /** The commits on main after `since` that changed a line naming one of `takes`, newest first. */
-    touching: (since, takes) => {
-      const pattern = takes.map((t) => (t.kind === 'topic' ? `['"\`]${t.name}` : t.name)).join('|');
-      const range = ['--first-parent', '--diff-merges=first-parent', '--format=%H', `${since}..${main}`, '--', ...SHIPPED_SOURCE];
-      fetchBlobs(lines(git(['log', '--raw', '--no-abbrev', '--no-renames', ...range])).filter((l) => l.startsWith(':')).flatMap((l) => l.split(/\s+/).slice(2, 4)));
-      return lines(git(['log', '--no-patch', '--no-renames', `-G${pattern}`, ...range]));
+    /**
+     * Every version of every shipped file in `since` and in each commit of main built on it, the
+     * ones inside merged branches included: `{ at, file, text }`, oldest first, each text once. A
+     * merge is compared with every parent, so a file no listing shows is the parent's own.
+     */
+    versionsSince: (since) => {
+      const versions = lines(git(['ls-tree', '-r', since, '--', ...SHIPPED_SOURCE])).map((l) => ({ at: since, oid: l.split(/\s+/)[2], file: l.slice(l.indexOf('\t') + 1) }));
+      let at = since;
+      for (const l of lines(git(['log', '-m', '--reverse', '--raw', '--no-abbrev', '--no-renames', '--ancestry-path', '--format=%H', `${since}..${main}`, '--', ...SHIPPED_SOURCE]))) {
+        if (!l.startsWith(':')) { at = l; continue; }
+        const [, , , oid, status] = l.split(/\s+/);
+        if (status !== 'D') versions.push({ at, oid, file: l.slice(l.indexOf('\t') + 1) });
+      }
+      const seen = new Set();
+      const shipped = versions.filter(({ oid, file }) => ships(file) && !seen.has(oid) && seen.add(oid));
+      fetchBlobs(shipped.map((v) => v.oid));
+      const texts = readBlobs(shipped.map((v) => v.oid), root);
+      return shipped.map(({ at: commitId, oid, file }) => ({ at: commitId, file, text: texts.get(oid) }));
+    },
+    /** When `since` reached main (seconds): its own time when main moved to it, else its merge's. */
+    landedAt: (since) => {
+      const later = lines(git(['log', '--first-parent', '--ancestry-path', '--format=%H %ct', `${since}..${main}`]));
+      const [first, time] = later.pop()?.split(' ') ?? [];
+      return first && commit(`${first}^1`) !== since ? Number(time) : Number(git(['log', '-1', '--format=%ct', since]).stdout);
     },
   };
 }
@@ -252,6 +271,13 @@ function programJudge(repo, takes) {
   };
 }
 
+/** Why `since` has not been on main for the whole window, or null. */
+function tooYoung(repo, since, now) {
+  const landed = repo.landedAt(since);
+  const clear = landed + PROOF_DAYS * 86_400;
+  return clear > now ? `${since.slice(0, 9)} reached main on ${day(landed)} UTC, and a page opened before that may still be open: wait until ${day(clear)} UTC` : null;
+}
+
 function registryProblems({ running, repo, since, takes, serving }) {
   const web = buildJudge(repo, since);
   const program = programJudge(repo, takes);
@@ -269,6 +295,9 @@ function registryProblems({ running, repo, since, takes, serving }) {
     problems.push(`${latest.length} still running: ${shown.join('; ')}${latest.length > 5 ? `; and ${latest.length - 5} more` : ''}. ` +
       `Clear on ${day(latest[0][1].seen + PROOF_DAYS * 86_400)} UTC at the earliest, if none of them comes back`);
   }
+  // Not every page is on record: the audience's page and an open editor report nothing.
+  const landed = tooYoung(repo, since, running.now);
+  if (landed) problems.push(landed);
   // What the site serves is what the next page to open runs, whoever is running now.
   const served = serving.error ? `could not be read (${serving.error})` : web(serving.commit) && `is ${web(serving.commit)}`;
   if (served) problems.push(`what the site serves now ${served}`);
@@ -314,13 +343,18 @@ function nowProblems({ repo, takes, bodies }) {
 /** Check 2. `since` is the full id, already known to be on main. */
 function historyProblems({ repo, takes, since }) {
   if (!takes.length) return [];
-  // The commit itself, then each later one that changed a line naming what goes: no other commit can
-  // have brought a name back.
-  for (const at of [since, ...repo.touching(since, takes).reverse()]) {
-    const found = namedIn(repo.tree(at), takes);
-    if (found.length) return [`main's ${at.slice(0, 9)} names ${listFound(found)}, so it is in use after ${since.slice(0, 9)}: name a commit from after the last use`];
+  // A column counts in any shipped file here: which code a page reached in each old build is not
+  // worked out, and holding too much is the safe side.
+  let first = null;
+  const found = [];
+  for (const { at, file, text } of repo.versionsSince(since)) {
+    if (first && at !== first) break;
+    const columns = takes.filter((t) => t.kind === 'column');
+    const named = [...namedInText(text, takes.filter((t) => t.kind !== 'column')), ...(columns.length ? namedInText(text, columns, { words: true }) : [])];
+    if (named.length) first = at;
+    found.push(...named.map((item) => ({ item, where: file })));
   }
-  return [];
+  return first ? [`${first.slice(0, 9)} on main names ${listFound(found)}, so ${since.slice(0, 9)} is not from after the last use`] : [];
 }
 
 const UNREADABLE = 'what the file removes cannot be read from it (a cascade, dynamic SQL, or a form the kind check does not know), so nothing can be proven about it';
@@ -334,8 +368,8 @@ const attempt = (check, run) => {
 };
 
 /**
- * The two build checks, for the build and for db-push: `[{ check, why }]`, empty when both pass.
- * `cleanup` is `{ since, takes, bodies }`.
+ * The two build checks: `[{ check, why }]`, empty when both pass. `cleanup` is
+ * `{ since, takes, bodies }`.
  */
 export function sourceProblems(cleanup, repo, { history = true } = {}) {
   const { takes, bodies = new Map() } = cleanup;
@@ -347,6 +381,22 @@ export function sourceProblems(cleanup, repo, { history = true } = {}) {
       if (!since || !repo.isAncestor(since, repo.main())) return [`the commit it names (${cleanup.since ?? 'none'}) is not on main`];
       return history ? historyProblems({ repo, takes, since }) : [];
     }),
+  ];
+}
+
+/**
+ * What the build refuses in a cleanup that is not on main yet: both build checks, and a commit too
+ * young for any page to have aged out, so that a landed cleanup does not hold what touches it for
+ * two weeks. A column's history waits for the proof: its name may be an ordinary word elsewhere.
+ */
+export function newCleanupProblems(cleanup, repo, now = Date.now() / 1000) {
+  const problems = sourceProblems(cleanup, repo, { history: false });
+  if (!cleanup.takes || problems.some((p) => p.check === CHECKS.history)) return problems;
+  const since = repo.commit(cleanup.since);
+  return [
+    ...problems,
+    ...attempt(CHECKS.history, () => historyProblems({ repo, takes: cleanup.takes.filter((t) => t.kind !== 'column'), since })),
+    ...attempt(CHECKS.registry, () => [tooYoung(repo, since, now)].filter(Boolean)),
   ];
 }
 
