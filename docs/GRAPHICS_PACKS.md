@@ -73,8 +73,9 @@ carrying BOTH forms is refused. A pack without the list behaves exactly as befor
 86400, then the graphic goes out by itself (`src/model/cueLength.ts`). A length that cannot be read refuses the
 file. A timed end that takes the next cue is `"ends": { "after": 8, "then": "next" }` instead (or `"out-next"`: Out
 and next cue), never beside `duration`; a build from before it installs that cue as manual. A cue may also carry
-`"delayMs"`, 0 to 10000, its delay in an All together folder. Both are for the top-level rundown only, and its last
-cue may take the next one only when every graphic has a cue in it, since install adds a row for each that has none.
+`"delayMs"`, 0 to 10000, its delay in an All together folder. Both are for the top-level rundown only. A file is
+refused when install would put another row after a cue that takes the next one: install adds a row at the end for each
+graphic without a cue, and a folder gathers its cues.
 `noacg pack` and the save door take `duration` only.
 
 A production export writes all three. An ending loses its Next, and the export says so, where the import would take a

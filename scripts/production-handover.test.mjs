@@ -327,7 +327,13 @@ test('a pack cue whose timing cannot be read refuses the file, naming the cue', 
   assert.equal(refusal({ ends: { after: 5, then: 'out' }, delayMs: 0 }), null);
   // The install puts Bug's row after the last cue, and a graphic's own cues apart from each other.
   const next = { after: 5, then: 'next' };
-  assert.match(refusal({ ends: next }), /“Open”, takes the next cue, which would put “Bug” on air by itself/);
+  assert.match(refusal({ ends: next }), /“Open” takes the next cue. The pack lists no cue after it, but installed it would be “Bug”/);
+  // A folder gathers its cues, so another cue can come after the timed one than the file lists.
+  const [open] = file.cues;
+  const foldered = (cues, folders) => store.parsePack(JSON.stringify({ ...file, cues, folders })).error;
+  const close = { ...open, label: 'Close' };
+  assert.match(foldered([{ ...open, ends: next }, close], [{ name: 'F', cues: ['Open', 'Bug'] }]), /lists “Close” after it, but installed it would be “Bug”/);
+  assert.equal(foldered([{ ...open, ends: next }, close], [{ name: 'F', cues: ['Open', 'Close'] }]), null);
   const own = { ...file, cues: undefined, graphics: [{ ...file.graphics[0], cues: [{ label: 'Own', ends: next }] }] };
   assert.match(store.parsePack(JSON.stringify(own)).error, /“Own”: `ends` needs the top-level rundown/);
 });

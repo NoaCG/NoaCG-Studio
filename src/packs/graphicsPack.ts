@@ -71,7 +71,7 @@ import { clearLiveData, saveLiveData } from '../model/productionState';
 import { AFTER_MAX_S, AFTER_MIN_S, deliveredDuration, DURATION_RULE, outAfter } from '../model/cueLength';
 import { isGraphicCue } from '../model/controlCue';
 import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
-import { HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
+import { gatheredOrder, HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
 import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
 
 /** A prepared cue shipped with a pack graphic — label + field values, ready to Take. */
@@ -431,17 +431,13 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
     }
   }
 
-  // Install adds a row for each graphic the rundown never names, after its last cue: that one must
-  // not take the next cue, or an unprepared graphic would air with nobody pressing anything.
-  const last = rundown[rundown.length - 1];
-  const unnamed = last?.ends && takesNext(last.ends.then) ? graphics.find((g) => !rundown.some((c) => c.graphic === g.template.name)) : undefined;
-  if (unnamed) return { pack: null, error: `The last cue, “${last.label}”, takes the next cue, which would put “${unnamed.template.name}” on air by itself. Give “${unnamed.template.name}” a cue in the rundown.` };
-
   // Folders and pins name the rundown's cues: they need the top-level one, and each name must find
   // exactly one cue or folder of the production as it will be built.
   const problem = handoverProblem(raw, rundown, graphics.map((g) => g.template.name));
   if (problem) return { pack: null, error: problem };
   const handover = readHandover(raw) as Handover;
+  const moved = movedNext(rundown, graphics.map((g) => g.template.name), handover);
+  if (moved) return { pack: null, error: moved };
 
   let brand: PackBrand | undefined;
   if (raw.brand !== undefined) {
@@ -552,6 +548,26 @@ function badTiming(cues: unknown, inRundown: boolean): string | null {
       : delay !== undefined && !(typeof delay === 'number' && delay >= 0 && delay <= MAX_TOGETHER_DELAY_MS) ? `\`delayMs\` must be from 0 to ${MAX_TOGETHER_DELAY_MS}.`
       : null;
     if (why) return `The cue “${asString(c.label).trim() || '?'}”: ${why}`;
+  }
+  return null;
+}
+
+/** The refusal of a cue that takes the next one when install would put another row after it than the
+ *  one listed there - a graphic without a cue, whose default row comes last, or a cue its folder
+ *  gathers - so a cue nobody meant would air with nobody pressing anything. Null when none does. */
+function movedNext(rundown: readonly RundownCue[], graphics: readonly string[], handover: Handover): string | null {
+  if (!rundown.some((c) => c.ends && takesNext(c.ends.then))) return null;
+  const rows = handoverRows(rundown, graphics);
+  const resolved = resolveHandover(rows, handover);
+  if (typeof resolved === 'string') return resolved;
+  const order = gatheredOrder(rows.length, resolved);
+  for (const [i, cue] of rundown.entries()) {
+    if (!cue.ends || !takesNext(cue.ends.then)) continue;
+    const after = order[order.indexOf(i) + 1];
+    const listed = i + 1 < rundown.length ? i + 1 : undefined;
+    if (after === listed) continue;
+    const label = (row: number | undefined) => (row === undefined ? 'no cue' : `“${rows[row].label}”`);
+    return `The cue “${cue.label}” takes the next cue. The pack lists ${label(listed)} after it, but installed it would be ${label(after)}. List each folder's cues together, and give every graphic a cue in the rundown.`;
   }
   return null;
 }
