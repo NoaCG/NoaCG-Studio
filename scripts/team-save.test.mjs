@@ -1110,7 +1110,7 @@ test('a pass reads the teams in one request, keeps them when it fails, and reads
   assert.deepEqual(names(one.h), ['Together']);
   assert.equal(one.h.controller.getTeamState().members.length, 1);
   assert.equal(one.lists.asked, 0, 'no list is read apart');
-  for (const bad of [{ data: null, error: { code: '57014', message: 'too slow' } }, { data: null, error: null }]) {
+  for (const bad of [{ data: null, error: { code: '57014', message: 'too slow' } }, { data: null, error: { message: '' } }, { data: null, error: null }, { data: [], error: null }]) {
     answer = () => bad;
     await one.h.controller.refreshTeams();
     assert.ok(one.h.controller.getTeamState().loadError);

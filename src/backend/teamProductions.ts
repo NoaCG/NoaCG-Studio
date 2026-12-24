@@ -339,7 +339,7 @@ export async function listTeamProductionHeads(): Promise<{ heads: TeamProduction
     .from('team_productions')
     .select('id, team_id, updated_at, updated_by')
     .order('created_at', { ascending: true });
-  if (error) return { heads: [], error: error.message };
+  if (error) return { heads: [], error: error.message || 'The team productions could not be loaded.' };
   return { heads: ((data ?? []) as HeadRow[]).map(toHead), error: null };
 }
 
@@ -357,17 +357,19 @@ let overviewInstalled = true;
  *  same rows, but without a filter: each costs the server more with every team that exists (#4318). */
 async function readTeamOverview(): Promise<TeamOverview> {
   const failed = (error: string | null): TeamOverview => ({ teams: [], members: [], heads: [], error });
+  const unread = 'Your teams could not be loaded.';
   const sb = await getSupabase();
   if (!sb) return failed(null);
   if (overviewInstalled) {
     if (!(await hasSession(sb))) return failed(NO_SESSION);
-    const { data, error } = await sb.rpc('team_overview');
+    const { data, error } = await sb.rpc('team_overview', {}, { get: true }); // a GET, so the library asks again after a network blip
     if (!error) {
       const held = data as { teams: TeamRow[]; members: MemberRow[]; productions: HeadRow[] } | null;
-      if (!Array.isArray(held?.teams) || !Array.isArray(held.members) || !Array.isArray(held.productions)) return failed('Your teams could not be loaded.');
+      if (!Array.isArray(held?.teams) || !Array.isArray(held.members) || !Array.isArray(held.productions)) return failed(unread);
       return { teams: held.teams.map(toTeam), members: held.members.map(toMember), heads: held.productions.map(toHead), error: null };
     }
-    if (error.code !== 'PGRST202') return failed(error.message);
+    // An answer from in front of the database may carry no message, and no message reads as no error.
+    if (error.code !== 'PGRST202') return failed(error.message || unread);
     overviewInstalled = false;
   }
   const [teams, members, heads] = await Promise.all([listMyTeams(), listMyTeamMembers(), listTeamProductionHeads()]);

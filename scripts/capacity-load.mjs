@@ -48,7 +48,7 @@ const get = (path) => ({ method: 'GET', path });
 
 /** One production page's regular requests: how many a minute, and what each asks. Measured. */
 export const PAGE_READS = [
-  { kind: 'team_overview', perMinute: 4, ask: () => rpc('team_overview', {}) },
+  { kind: 'team_overview', perMinute: 4, ask: () => get('/rpc/team_overview') },
   { kind: 'team_production_rev', perMinute: 2, ask: (n) => get(`/team_productions?select=rev,identity:updated_at&id=eq.${ids.show(n)}`) },
   { kind: 'control_shows', perMinute: 4, ask: (n) => get(`/control_shows?select=output_seen_at&id=eq.${ids.show(n)}`) },
   { kind: 'audience_list', perMinute: 4, ask: (n) => rpc('audience_list', { p_slug: slugs(n).control }) },
