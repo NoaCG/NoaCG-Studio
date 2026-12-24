@@ -261,7 +261,7 @@ for (const [name, create] of builds) {
     const later = send('Score', { a: '8' }).entry;
     later.cue = 'q2';
     rule.settle('Score', later, true);
-    hear('Score', { t: 'update', data: { a: '9' } });
+    for (const a of ['8', '9']) hear('Score', { t: 'update', data: { a } });
     assert.equal(rule.base('Score', 'a', '9', 'q2'), '9');
   });
 
