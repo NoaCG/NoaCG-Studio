@@ -102,6 +102,8 @@ service role - no migration needed):
   app's own caps are lower: 3 MB per video asset, 12 MB of media per shared template.
 - **50 MB per account** in `user-assets`, **200 MB per publisher** in `community-assets`, enforced
   as a RESTRICTIVE policy on `storage.objects` that ANDs with the existing ownership policies.
+  A file stays, and counts, after the last record that names it is gone (#4047).
+  `scripts/unused-files.sql` lists those files; it reads only, and nothing deletes them yet.
 - **70 GB and 10 GB per bucket**, so even a signup wave stops writing at 80 GB total, well below
   the 100 GB that starts billing.
 - **Retention crons** for every table that grows on its own: `control_events` 14 days (the publish
