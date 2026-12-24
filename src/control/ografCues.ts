@@ -55,6 +55,8 @@ export interface OgrafPlaceState {
   answered: number;
   /** A Take or a clear had no clear answer, and until this time (ms) it may still happen here. */
   unsureUntil?: number;
+  /** A graphic left this place with no press, and until this time (ms) it may come back with its renderer. */
+  lostUntil?: number;
   /** The newest Take, and the newest Out or clear, by their press. One pressed before them that has not
    *  gone yet never goes (./ografVerbs.ts). */
   lastTake?: number;
@@ -212,6 +214,10 @@ const mayHold = (p: OgrafPlaceState, now: number) => settling(p, now) || p.holds
 export function ografMayBeUp(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, now = 0): boolean {
   return Object.values(own.onAir).some((l) => l.ograf) || Object.values(own.ograf ?? {}).some((p) => mayHold(p, now));
 }
+
+/** A graphic may come back on air by itself, so the places are read as often as while one is up. */
+export const ografMayReturn = (own: Pick<ServerOwnership, 'ograf'>, now: number): boolean =>
+  Object.values(own.ograf ?? {}).some((p) => (p.lostUntil ?? 0) > now);
 
 /** Whether All out is offered: something may be up, or a place of this rundown could not be read, which
  *  All out then clears. */

@@ -221,7 +221,7 @@ export default function PlayoutMonitors({
    *  has a live cue (`recue`; E3.2b, AC-3): the explicit re-cue a restart never makes by itself. */
   onRecue?: (name: string) => void;
   /** The server cues this page put up - named on PROGRAM's header. */
-  serverLayers: Pick<ServerLayer, 'slot' | 'label' | 'where'>[];
+  serverLayers: Pick<ServerLayer, 'slot' | 'label' | 'where' | 'unsure'>[];
   /** The server item on PREVIEW, when the previewed cue is one: its still and, for a clip, its
    *  length in the corner (plan §6.3). */
   previewServer?: PlayoutItem | null;
@@ -491,6 +491,10 @@ export default function PlayoutMonitors({
       {stale.tag}
     </span>
   );
+  const sureLayers = serverLayers.filter((l) => !l.unsure);
+  const serverUp = sureLayers.length
+    ? `On the server: ${sureLayers.map((l) => l.label).join(' · ')}`
+    : serverLayers.length ? `May be on air: ${serverLayers.map((l) => l.label).join(' · ')}` : undefined;
   const serverBadge = serverLayers.length > 0 && (
     <span
       className={`pd-layer-badge pd-server-badge${serverLayers.some((l) => l.where) ? ' pd-server-badge--named' : ''}`}
@@ -697,14 +701,14 @@ export default function PlayoutMonitors({
               {airChip}
               {staleTag}
               <ServerStill thumb={programClip ? programThumb : null} testId="program" />
-              {/* With nothing but a server clip up and no picture of it to show, PROGRAM says so
+              {/* With nothing but server cues up and no picture of them to show, PROGRAM says so
                   rather than standing blank - or claiming nothing is on air. */}
               <ProgramStage
                 ref={programRef}
                 show={show}
                 library={library}
                 empty={liveLayers.length === 0 && !(programClip && programThumb)}
-                emptyLabel={programClip ? `${programClip.name} plays on the server` : undefined}
+                emptyLabel={programClip ? `${programClip.name} plays on the server` : serverUp}
                 onState={onState}
                 onWaits={onWaits}
                 onReady={onReady}

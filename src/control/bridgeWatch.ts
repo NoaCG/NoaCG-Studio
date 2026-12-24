@@ -79,7 +79,7 @@ import { applyObsScene, obsScenes, type ObsSceneAnswer } from './obsTally.ts';
 import { casparRouted, isServerCue } from '../model/controlCue.ts';
 import { isOgrafCue } from '../model/ografItem.ts';
 import { applyOgrafReading, type OgrafReading } from './ografTally.ts';
-import { ografMayBeUp, ografPlacesToRead } from './ografCues.ts';
+import { ografMayBeUp, ografMayReturn, ografPlacesToRead } from './ografCues.ts';
 
 /** How often the output's slot is read while it may be read. */
 export const SLOT_READ_MS = 10_000;
@@ -979,7 +979,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   }));
 
   /** THE RUNDOWN'S PLACES ON THE OGRAF SERVER, at most 50 to a request and the rest right after it: every
-   *  2 s while one of its graphics is, or may be, up, and every 10 s otherwise. */
+   *  2 s while one of its graphics is, or may be, up or may come back, and every 10 s otherwise. */
   const startOgraf = (production: string) => followState(pollServerState<{ server: string; slots: OgrafSlot[] }, { reading: OgrafReading; asked: ServerOwnership['ograf'] }>({
     busyMs: 2000,
     idleMs: 10_000,
@@ -996,7 +996,10 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       return [...byServer].flatMap(([server, slots]) =>
         Array.from({ length: Math.max(1, Math.ceil(slots.length / OGRAF_PLACES_MAX)) }, (_, i) => ({ server, slots: slots.slice(i * OGRAF_PLACES_MAX, (i + 1) * OGRAF_PLACES_MAX) })));
     },
-    busy: () => ografMayBeUp(adapters.serverPlayout.ownership.get(), performance.now()),
+    busy: () => {
+      const own = adapters.serverPlayout.ownership.get();
+      return ografMayBeUp(own, performance.now()) || ografMayReturn(own, performance.now());
+    },
     read: async ({ server, slots }) => {
       const asked = adapters.serverPlayout.ownership.get().ograf;
       const { result, reply } = await io.readOgrafPlaces(io.loadSettings(), server, slots);

@@ -6,7 +6,8 @@
 //   the last of those says nothing about that place, and neither does an answer older than another
 //   that has already come.
 // - A refused press changes nothing, unless the Bridge says it had already cleared the place.
-// - A press with no clear answer leaves both what it was to put up and what it was to replace as
+// - A Take that failed at the clear never sent its graphic, so only what was there is in doubt.
+// - Any other press with no clear answer leaves both what it was to put up and what it was to replace as
 //   "Not confirmed". The next reading settles it.
 // - What the Bridge says it took for a cue of this production is that cue, as after a reload. When the
 //   Bridge has forgotten, the graphic's own id on the place says it is loaded and may be on air.
@@ -33,6 +34,10 @@ import { slotAddress } from './playoutSlots.ts';
 /** A press with no clear answer may still land this long after it: the Bridge gives each of a Take's
  *  requests to the server up to 7 s, and a Take is three of them after its first look. */
 export const OGRAF_UNSURE_MS = 30_000;
+
+/** A renderer whose place emptied by itself may have lost its connection only, with the graphic still on
+ *  its page (docs/BRIDGE.md §3a). For this long its return is looked for as often as while one is up. */
+export const OGRAF_RETURN_MS = 120_000;
 
 /** One place as `POST /state` answers for an OGraf server. */
 export interface OgrafPlaceRow {
@@ -143,6 +148,10 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
         else if (!answer.ended) up({ state: 'air', ...(answer.step !== undefined ? { step: answer.step } : {}) });
       } else if (answer.loaded) {
         up({ state: 'loaded' });
+      } else if (r.uncertain && answer.unloaded) {
+        // Its graphic was never sent. Only what was there is in doubt.
+        if (Object.values(onAir).some((live) => isUpAt(live, p.server, address))) unsure();
+        doubt();
       } else if (r.uncertain) {
         const also = !answer.cleared && mineHere ? [mineHere.cueId, ...(mineHere.ograf?.also ?? [])].filter((id) => id !== p.cueId) : [];
         doubt();
@@ -208,7 +217,9 @@ export function applyOgrafReading(parts: ServerParts, reading: OgrafReading, ctx
     if (place.out > 0 || (before?.server === reading.server ? before.presses !== place.presses || before.out > 0 : place.presses > 0)) continue;
     const row = rows.get(address);
     if (!row?.read) {
-      places[address] = { ...place, read: false };
+      const { unsureUntil, ...rest } = place;
+      // A place that is never read again must not hold its graphic there for good.
+      places[address] = { ...rest, ...((unsureUntil ?? 0) > ctx.now ? { unsureUntil } : {}), read: false };
       continue;
     }
     places[address] = readPlace(onAir, { ...place, read: true }, address, row, reading, ctx);
@@ -229,6 +240,7 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
   delete next.holds;
   delete next.off;
   next.foreign = '';
+  if ((next.lostUntil ?? 0) <= ctx.now || row.instance || row.graphics?.length) delete next.lostUntil;
   if ((next.unsureUntil ?? 0) <= ctx.now) delete next.unsureUntil;
   const here = Object.entries(onAir).filter(([, live]) => isUpAt(live, server, address));
   const leave = (keep?: string) => {
@@ -295,6 +307,7 @@ function readPlace(onAir: OnAir, place: OgrafPlaceState, address: string, row: O
     // A server that names no graphic, asked by a Bridge that has restarted: it may still be this one.
     return ids.has(undefined) && (!session || live.ograf?.session !== session);
   });
+  if (here.length && !graphics.length) next.lostUntil = ctx.now + OGRAF_RETURN_MS;
   for (const [id, live] of here) {
     if (!kept.some(([k]) => k === id)) delete onAir[id];
     else {

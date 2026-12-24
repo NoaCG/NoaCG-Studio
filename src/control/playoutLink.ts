@@ -479,6 +479,9 @@ export interface OgrafAnswer {
   /** The failed Take had already cleared the place, and had loaded its graphic there. */
   cleared?: true;
   loaded?: true;
+  /** The Take failed at the clear, with no clear answer: its graphic was never sent, and what was there
+   *  may be gone. */
+  unloaded?: true;
   /** The graphic, or its renderer, is not there. */
   notFound?: true;
 }
@@ -2267,6 +2270,8 @@ export async function actOgraf(settings: PlayoutSettings, server: string, action
       ograf: {
         ...(error.cleared === true ? { cleared: true as const } : {}),
         ...(error.loaded === true ? { loaded: true as const } : {}),
+        // The Bridge says `cleared` of every failure after the clear, and stops at the first.
+        ...(action.verb === 'take' && error.hop === 'target' && error.code === 'uncertain' && error.cleared !== true ? { unloaded: true as const } : {}),
         ...(error.hop === 'target' && error.code === 'not-found' ? { notFound: true as const } : {}),
       },
     };

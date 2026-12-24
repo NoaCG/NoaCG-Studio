@@ -551,7 +551,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
           return { ok: false, error: problem ?? { ...known.error, detail: `The OGraf server has no graphic "${action.item.name}". Nothing was sent to the renderer.` } };
         }
         const cleared = await call(api, clearRequest(slot), budget, true);
-        if (!cleared.ok) return cleared;
+        if (!cleared.ok) return cleared.error.code === 'not-found' ? notConnected(api, cleared.error, budget) : cleared;
         const gone = (error: AgentError): ActResult => ({
           ok: false,
           ograf: null,

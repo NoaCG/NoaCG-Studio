@@ -1401,7 +1401,7 @@ export default function CueRundown({
                   say which one at a glance. */}
               {playoutItem && address && (
                 <span
-                  className={`pd-cue-layer${ografSays && !through ? ' pd-cue-layer--named' : ''}`}
+                  className={`pd-cue-layer${ografItem && !through ? ` pd-cue-layer--named${ografSays ? ' up' : ''}` : ''}`}
                   {...ch}
                   title={
                     through
