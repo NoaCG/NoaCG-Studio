@@ -69,6 +69,7 @@ import {
   obsSourceName,
   bridgePaired,
   sendOsc,
+  pressCompanion,
   readMidiPorts,
   sendHttp,
   sendMidi,
@@ -393,11 +394,14 @@ import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
 import { isControlCue, isGraphicCue, isServerCue } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
+import { companionControlOf, companionTake, companionWarning } from '../../control/companionSend';
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
 import { controlBlocker } from '../../control/controlSend';
 import OscCueEditor from './OscCueEditor';
+import CompanionCueEditor from './CompanionCueEditor';
 import HttpCueEditor from './HttpCueEditor';
+import { useCompanionLook } from './useCompanionLook';
 import MidiCueEditor from './MidiCueEditor';
 
 /** The draft's browser moments (control/cueDraft.ts): the page hidden or closing, or the account
@@ -3934,6 +3938,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (recordGone && dockLost) dockLost(id);
   }, [recordGone, dockLost, id]);
 
+  const companionLooks = useCompanionLook(cues, linkSettings);
+
   // A rundown with MIDI cues has the Bridge start its MIDI process now, so the first Take rarely
   // waits for it (control/playoutLink.ts `readMidiPorts`). A rundown without one asks nothing.
   const hasMidiCue = cues.some((c) => !!midiControlOf(c));
@@ -4601,6 +4607,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // An HTTP cue (issue #3151): one request through the Bridge (control/httpSend.ts).
       if (httpControlOf(now)) return httpTake(now, label, which, { sendId: nextSendId, send: (request) => sendHttp(loadPlayoutSettings(), request) });
       if (midiControlOf(now)) return midiTake(now, label, which, { sendId: nextSendId, send: (request) => sendMidi(loadPlayoutSettings(), request) });
+      if (companionControlOf(now)) return companionTake(now, label, which, { sendId: nextSendId, send: (request) => pressCompanion(loadPlayoutSettings(), request) });
       const built = oscRequest(now, stored?.oscDestinations ?? show?.oscDestinations, nextSendId(now.id), which);
       if (!built.ok) return { ok: false, note: `${label} was not sent: ${built.reason}` };
       const outcome = await sendOsc(loadPlayoutSettings(), built.request);
@@ -6952,9 +6959,26 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           />
         )}
 
+        {/* A Companion cue: one button of Bitfocus Companion, never on air (home/CompanionCueEditor). */}
+        {editingCue && companionControlOf(editingCue) && (
+          <CompanionCueEditor
+            key={editingCue.id}
+            show={show}
+            cue={editingCue}
+            cueNo={editingCueNo}
+            takeBlocked={takeBlockerFor(editingCue)}
+            warning={companionWarning(editingCue, companionLooks)?.text ?? null}
+            rehearsing={!hostedSlug}
+            playoutSettings={playoutSettings}
+            onSendTest={(cue) => void controlSend(cue, 'Send test')}
+            writeRundown={writeRundown}
+            pendingRef={oscPending}
+          />
+        )}
+
         {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
             cannot read shows there read-only. */}
-        {editingCue && isControlCue(editingCue) && !httpControlOf(editingCue) && !midiControlOf(editingCue) && (
+        {editingCue && isControlCue(editingCue) && !httpControlOf(editingCue) && !midiControlOf(editingCue) && !companionControlOf(editingCue) && (
           <OscCueEditor
             key={editingCue.id}
             show={show}
@@ -7020,6 +7044,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         folderAir={folderStates}
         takeMisses={takeMisses}
         oscMarks={oscMarkMap}
+        companionLooks={companionLooks}
         oscOwed={oscOwed}
         cueArms={timedCues ? cueArms : null}
         toggleHold={toggleHold}

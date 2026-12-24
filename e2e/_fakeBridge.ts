@@ -330,6 +330,14 @@ export interface Fake {
   /** The device's status for an `/http` request: 200 by default. Any other status is answered as
    *  the real Bridge answers a device's error: hop `target`, the status line as `raw`. */
   httpStatus: (request: { method: string; url: string }) => number;
+  /** Every `/companion/press` request the page made, in order (issue #4218), and how often it looked.
+   *  `companionPages` is what Companion shows; the press is refused as the Bridge refuses it when the
+   *  button is not there or not called what the cue says. */
+  companion: { sendId: string; address: string; page: number; row: number; column: number; pageName: string; name?: string }[];
+  companionLooks: number;
+  /** The address of every page the picker read. */
+  companionPagesFrom: string[];
+  companionPages: { page: number; name: string; buttons: { row: number; column: number; text: string; fault?: true; image?: string }[] }[];
   /** Every `/midi` request the page made, in order (issue #3151). Answered as sent. */
   midi: { sendId: string; port: string; message: Record<string, unknown> }[];
   /** The MIDI outputs `/midi/ports` answers, and how often it was asked. */
@@ -371,6 +379,10 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
     osc: [],
     http: [],
     httpStatus: () => 200,
+    companion: [],
+    companionLooks: 0,
+    companionPagesFrom: [],
+    companionPages: [],
     midi: [],
     midiPorts: [],
     midiPortsAsked: 0,
@@ -450,6 +462,28 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
       const to = `${new URL(request.url).hostname}:${new URL(request.url).port || 80}`;
       if (status >= 200 && status < 300) return json(route, { ok: true, v: 2, sent: { to, status }, ...(repeat ? { repeat: true } : {}) });
       return json(route, { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: `${to} answered ${status}.`, raw: String(status) }, ...(repeat ? { repeat: true } : {}) });
+    }
+    if (path.startsWith('/companion/')) {
+      if (path === '/companion/page') fake.companionPagesFrom.push(String(body.address));
+      const refuse = (detail: string, code = 'refused') => json(route, { ok: false, v: 2, error: { hop: 'agent', code, detail } });
+      if (!fake.companionPages.length) return refuse('Companion at 127.0.0.1:8000 does not answer.', 'unreachable');
+      const at = (p: { page: number; row: number; column: number }) => fake.companionPages.find((x) => x.page === p.page)?.buttons.find((b) => b.row === p.row && b.column === p.column);
+      if (path === '/companion/look') {
+        fake.companionLooks += 1;
+        const places = body.places as { page: number; row: number; column: number }[];
+        return json(route, { ok: true, v: 2, look: { buttons: places.flatMap((p) => (at(p) ? [{ ...p, ...at(p) }] : [])), pages: fake.companionPages.map(({ page, name }) => ({ page, name })) } });
+      }
+      const shown = fake.companionPages.find((x) => x.page === body.page);
+      if (!shown) return refuse(`Companion has no page ${String(body.page)}.`);
+      if (path === '/companion/page') {
+        const buttons = shown.buttons.map((b) => ({ page: shown.page, ...b }));
+        return json(route, { ok: true, v: 2, companionPage: { page: shown.page, name: shown.name, last: !fake.companionPages.some((x) => x.page === shown.page + 1), rows: 4, columns: 8, buttons, pictures: buttons.some((b) => b.image) ? 'shown' : 'setting' } });
+      }
+      const request = body as unknown as Fake['companion'][number];
+      const button = at(request);
+      if (!button || shown.name !== request.pageName || (request.name !== undefined && request.name !== button.text)) return refuse(`The button at page ${request.page}, row ${request.row}, column ${request.column} in Companion is now “${button?.text ?? ''}”, not “${request.name ?? ''}”. Nothing was pressed.`);
+      fake.companion.push(request);
+      return json(route, { ok: true, v: 2, sent: { to: request.address } });
     }
     if (path === '/midi/ports') {
       fake.midiPortsAsked += 1;

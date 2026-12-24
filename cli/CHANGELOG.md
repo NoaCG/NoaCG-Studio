@@ -12,6 +12,9 @@ internal names.
 
 ## Unreleased
 
+- `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
+  column and names that a Companion cue needs. An agent can use it to pick the right button when it
+  prepares a show. It never presses one.
 - `noacg productions` lets your agent see your shows: the list of your productions and your teams',
   and for one of them its graphics, its rundown with every cue's texts, and what is on air. It only
   reads, and cannot play, stop or publish anything. A key from before this version does not have it:

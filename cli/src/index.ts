@@ -36,6 +36,7 @@ import { runStatus } from './commands/status.js';
 import { runSave } from './commands/save.js';
 import { runCaspar } from './commands/caspar.js';
 import { runBridge } from './commands/bridge.js';
+import { runCompanion } from './commands/companion.js';
 
 const USAGE = `noacg v${cliVersion()} - the NoaCG CLI: make broadcast graphics for NoaCG Studio.
 
@@ -160,6 +161,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
                                  drive a playout server (docs/BRIDGE.md). 127.0.0.1 only.
   caspar status|send|play|stop   Talk AMCP to a CasparCG server from the terminal, no browser.
+  companion [--address 127.0.0.1:8000] [--page N]
+                                 The buttons of a Bitfocus Companion on your network, with the place
+                                 and names a Companion cue needs. Reads only: it presses nothing.
   mcp [--root <dir>] [--no-save]
                                  Run as an MCP server over stdio: one tool, noacg, command = the verb.
                                  --root holds it to one folder: it reads and writes packages nowhere
@@ -214,6 +218,7 @@ const COMMANDS: Record<string, Command> = {
   status: runStatus,
   caspar: runCaspar,
   bridge: runBridge,
+  companion: runCompanion,
 };
 
 async function main(): Promise<number> {

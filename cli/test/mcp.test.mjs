@@ -159,6 +159,7 @@ const TERMINAL_ONLY = {
   login: 'stores a key: a person does that once, in a terminal',
   logout: 'removes that key',
   whoami: 'reports that key',
+  companion: 'reads the network around this computer, for a rundown rather than a graphic',
   status: 'reads back a delivery later; the save and pack answers already carry the confirmed receipt',
   caspar: 'drives live playout hardware',
   bridge: 'drives a playout server',
