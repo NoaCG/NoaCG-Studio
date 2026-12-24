@@ -12,6 +12,28 @@ internal names.
 
 ## Unreleased
 
+- `noacg screenshot <package> --panel --out panel.png` shows the control panel the operator will
+  use, after the Take and any `--event` you give. You see how the buttons are grouped, which ones are
+  greyed out at that moment, and the numbers a press moved. `--state off` shows it before the Take.
+
+- `noacg screenshot --state stress --data f0=...` keeps the long test text in the other fields. It
+  used to drop all of it and show the short sample.
+
+- A picture field given a path outside the package, such as `file:///home/me/still.jpg`, is now named
+  with what to do instead. Before, the frame showed a broken picture and nothing said why.
+
+- "Survives text twice as long" says that only the last part of each line in a list was tried.
+
+- `noacg validate` fails when the SPX definition in the HTML cannot be read, for example after a
+  missing comma. It used to write an empty field list over it and answer OK. Your file now stays as
+  it is.
+
+- The warning about a field that is not drawn no longer says that typing into it changes nothing. A
+  field that holds a row number is not drawn and can still change the picture.
+
+- The scoreboard recipe says what a press of -1 at 0 followed by two goals reads: 2 with the lower
+  limit, 1 without it.
+
 ## 0.14.0 - 2026-12-24
 
 This version is about getting graphics into your show with fewer surprises, and about your agent
@@ -343,25 +365,6 @@ What is new:
 
 - The `Text:` lines of `noacg validate` say that 120 characters is the longest text measured. They
   used to say "longer text takes more rows", which nothing had tried.
-
-- `noacg screenshot <package> --panel --out panel.png` shows the control panel the operator will
-  use, after the Take and any `--event` you give. You see how the buttons are grouped, which ones are
-  greyed out at that moment, and the numbers a press moved. `--state off` shows it before the Take.
-
-- `noacg screenshot --state stress --data f0=...` keeps the long test text in the other fields. It
-  used to drop all of it and show the short sample.
-
-- A picture field given a path outside the package, such as `file:///home/me/still.jpg`, is now named
-  with what to do instead. Before, the frame showed a broken picture and nothing said why.
-
-- "Survives text twice as long" says that only the last part of each line in a list was tried.
-
-- `noacg validate` fails when the SPX definition in the HTML cannot be read, for example after a
-  missing comma. It used to write an empty field list over it and answer OK. Your file now stays as
-  it is.
-
-- The warning about a field that is not drawn no longer says that typing into it changes nothing. A
-  field that holds a row number is not drawn and can still change the picture.
 
 ## 0.13.0 - 2026-12-12
 
