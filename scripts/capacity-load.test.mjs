@@ -48,6 +48,7 @@ test('the spread, a token and a container CPU reading', () => {
 test('it refuses a project that is not a stack on this machine', () => {
   const run = spawnSync(process.execPath, [fileURLToPath(new URL('./capacity-load.mjs', import.meta.url)), '--shows', '1'], {
     encoding: 'utf8',
+    windowsHide: true,
     env: { PATH: process.env.PATH, VITE_SUPABASE_URL: 'https://example.supabase.co' },
   });
   assert.notEqual(run.status, 0);

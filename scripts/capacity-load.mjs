@@ -24,6 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
+import { cpus } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -145,15 +146,17 @@ analyze public.team_productions; analyze public.team_members; analyze public.tea
 analyze public.control_shows; analyze public.control_heads; analyze public.audience_rounds;`;
 }
 
-/** The stack's containers and what is needed to reach and measure them. */
-function stack() {
-  const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
+/** The stack's containers and what is needed to reach and measure them. `url` must be this stack's. */
+function stack(url) {
+  const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', windowsHide: true }).trim();
   const names = docker('ps', '--filter', 'name=supabase_', '--format', '{{.Names}}').split('\n');
   const find = (part) => {
     const hits = names.filter((n) => n.startsWith(`supabase_${part}_`));
     if (hits.length !== 1) throw new Error(`expected one running supabase_${part} container on this machine, found ${hits.length}`);
     return hits[0];
   };
+  const port = new URL(url).port;
+  if (!docker('port', find('kong')).split('\n').some((line) => line.endsWith(`:${port}`))) throw new Error(`the stack that is running does not answer on ${url}`);
   const db = find('db');
   const rest = find('rest');
   const realtime = find('realtime');
@@ -162,7 +165,7 @@ function stack() {
   // psql over the network as the admin the CLI creates: a socket login asks for a password.
   const sql = (text) =>
     execFileSync('docker', ['exec', '-i', '-e', 'PGPASSWORD=postgres', db, 'psql', '-h', '127.0.0.1', '-U', 'supabase_admin', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-qtA', '-f', '-'],
-      { input: text, encoding: 'utf8', maxBuffer: 1e8, stdio: ['pipe', 'pipe', 'inherit'] }).trim();
+      { input: text, encoding: 'utf8', windowsHide: true, maxBuffer: 1e8, stdio: ['pipe', 'pipe', 'inherit'] }).trim();
   return { docker, db, rest, realtime, ipOf, idOf, sql };
 }
 
@@ -200,14 +203,21 @@ async function hostedLimits(s) {
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** One page's or output's Realtime socket: the same two topics a real one joins, seq- and live-. */
-function follow({ host, key, token, show, name, onFrame, stats }) {
+function follow({ host, key, token, show, name, onFrame, onDrop, stats }) {
   return new Promise((settle) => {
     const ws = new WebSocket(`ws://${host}:4000/socket/websocket?apikey=${key}&vsn=1.0.0`, { perMessageDeflate: false, headers: { host: 'realtime-dev.local', 'x-api-key': key } });
     let ref = 0;
     let joined = 0;
     const send = (topic, event, payload) => ws.send(JSON.stringify({ topic, event, payload, ref: String((ref += 1)), join_ref: topic === 'phoenix' ? undefined : '1' }));
     const live = `realtime:live-${show}`;
-    const done = (ok) => { clearTimeout(timer); if (!ok) stats.failedJoins += 1; settle(ok ? { ws, track } : null); };
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!ok) { stats.failedJoins += 1; ws.leaving = true; ws.terminate(); }
+      settle(ok ? { ws, track } : null);
+    };
     const timer = setTimeout(() => done(false), 30_000);
     const track = (note) => { if (ws.readyState === 1) send(live, 'presence', { type: 'presence', event: 'track', payload: { id: name, role: 'page', build: 'capacity', at: Date.now(), note, fill: 'x'.repeat(400) } }); };
     ws.on('open', () => {
@@ -217,6 +227,7 @@ function follow({ host, key, token, show, name, onFrame, stats }) {
       ws.beat = setInterval(() => ws.readyState === 1 && send('phoenix', 'heartbeat', {}), 25_000);
     });
     ws.on('message', (raw) => {
+      if (ws.leaving) return;
       const m = JSON.parse(raw);
       if (m.event === 'phx_reply' && m.topic !== 'phoenix' && m.payload?.status === 'ok' && joined < 2) {
         joined += 1;
@@ -230,7 +241,7 @@ function follow({ host, key, token, show, name, onFrame, stats }) {
       } else if (m.event === 'presence_diff') stats.presence += 1;
       else if (m.event === 'system' && m.payload?.status === 'error') stats.refusals.add(String(m.payload.message).slice(0, 160));
     });
-    ws.on('close', () => { clearInterval(ws.beat); if (!ws.leaving) stats.dropped += 1; });
+    ws.on('close', () => { clearInterval(ws.beat); if (ws.leaving) return; stats.dropped += 1; done(false); onDrop(); });
     ws.on('error', (e) => { stats.refusals.add(e.message); done(false); });
   });
 }
@@ -246,8 +257,12 @@ async function main() {
   const key = process.env.VITE_SUPABASE_ANON_KEY ?? '';
   if (!isLocalStackUrl(url)) throw new Error('capacity-load writes thousands of rows: VITE_SUPABASE_URL must be a stack on this machine');
   const secret = text('jwt-secret') ?? 'super-secret-jwt-token-with-at-least-32-characters-long'; // the CLI's published local default
-  const s = stack();
-  if (text('cpus')) for (const name of [s.db, s.rest]) s.docker('update', '--cpuset-cpus', text('cpus'), name);
+  const s = stack(url);
+  // Set every time, so a pin left by an interrupted run is not measured as the whole machine.
+  const everyCpu = `0-${cpus().length - 1}`;
+  const pinned = text('cpus') ?? everyCpu;
+  const pin = (to) => { for (const name of [s.db, s.rest]) s.docker('update', '--cpuset-cpus', to, name); };
+  pin(pinned);
   s.sql(seedSql({ teams, shows: plan.shows, question: argv.includes('--open-question') }));
   await hostedLimits(s);
 
@@ -256,7 +271,7 @@ async function main() {
   const host = s.ipOf(s.rest);
   const realtimeHost = s.ipOf(s.realtime);
   const agent = new http.Agent({ keepAlive: true, maxSockets: 2_000 });
-  const times = {};
+  const times = {}; // answered requests, by kind
   const errors = {};
   let measuring = false;
   let inFlight = 0;
@@ -266,18 +281,22 @@ async function main() {
     const counted = measuring;
     inFlight += 1;
     peak = Math.max(peak, inFlight);
+    let ended = false;
     const end = (status, data) => {
+      if (ended) return;
+      ended = true;
       inFlight -= 1;
       if (counted) {
-        (times[kind] ??= []).push(performance.now() - at);
-        if (status < 200 || status >= 300) { const why = `${kind} ${status} ${data.slice(0, 120)}`; errors[why] = (errors[why] ?? 0) + 1; }
+        if (status >= 200 && status < 300) (times[kind] ??= []).push(performance.now() - at);
+        else { const why = `${kind} ${status} ${data.slice(0, 120)}`; errors[why] = (errors[why] ?? 0) + 1; }
       }
       settle({ status, data });
     };
     const req = http.request({ agent, host, port: 3000, method, path, timeout: 15_000, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {}) } }, (res) => {
       let data = '';
       res.on('data', (d) => { data += d; });
-      res.on('end', () => end(res.statusCode, data));
+      res.on('close', () => (res.complete ? end(res.statusCode, data) : end(0, 'the answer was cut off')));
+      res.on('error', () => {}); // 'close' follows and reports it
     });
     req.on('timeout', () => req.destroy(new Error('no answer in 15 s')));
     req.on('error', (e) => end(0, e.message));
@@ -300,7 +319,7 @@ async function main() {
   // The sockets first, a few at a time, as shows do not all start in one second.
   const waiting = new Map(); // oid -> { at, left }
   const reach = [];
-  const sockets = [];
+  let sockets = [];
   const shows = [];
   const joinsFrom = Date.now();
   const members = [];
@@ -318,6 +337,7 @@ async function main() {
       const state = { session: uuidOf('e', show.n * 10 + i), get seq() { return show.seq; } };
       const joined = await follow({
         host: realtimeHost, key, token: m.token, show: ids.show(show.n), name: `${show.n}-${i}`, stats: live,
+        onDrop: () => { if (m.joined) show.followers -= 1; },
         onFrame: (frame) => {
           for (const row of frame.payload?.rows ?? []) {
             show.seq = Math.max(show.seq, row.seq);
@@ -349,7 +369,7 @@ async function main() {
     show.on = !show.on;
     show.press += 1;
     const oid = `${show.n}-${show.press}-${Date.now()}`;
-    const graphic = `Lower third ${((show.press >> 1) % 3) + 1}`;
+    const graphic = `Lower third ${(((show.press - 1) >> 1) % 3) + 1}`;
     const msgs = show.on
       ? [{ t: 'update', data: { f0: 'Alexandra Riva', f1: 'Chief Correspondent' } }, { t: 'play', oid }, { t: 'cue', cue: 'cue' }]
       : [{ t: 'stop', oid }, { t: 'cue', cue: null }];
@@ -376,26 +396,31 @@ async function main() {
       sum(calls) calls, round((sum(total_exec_time) / sum(calls))::numeric, 2) mean_ms, round(sum(total_exec_time)::numeric) total_ms
     from extensions.pg_stat_statements group by 1 order by 4 desc limit 25) x`);
   const backends = s.sql("select count(*) from pg_stat_activity where backend_type = 'client backend'");
-  await sleep(3_000); // the last presses' frames
+  sockets = sockets.filter((ws) => ws.readyState === 1);
+  // No new work, then as long as a request may take: a late frame is late, and only one that is still
+  // out after that is missing.
   stopped = true;
   timers.forEach(clearTimeout);
+  for (let i = 0; i < 40 && (inFlight || waiting.size); i += 1) await sleep(500);
   sockets.forEach((ws) => { ws.leaving = true; ws.terminate(); });
   agent.destroy();
+  pin(everyCpu);
 
   const all = Object.values(times).flat();
+  const failed = Object.values(errors).reduce((sum, n) => sum + n, 0);
   const wanted = demand(plan);
   const cores = Object.fromEntries(Object.keys(containers).map((k) => [k, Math.round(((after[k] - before[k]) / took) * 100) / 100]));
   console.log(JSON.stringify({
-    plan: { ...plan, seconds, teams },
+    plan: { ...plan, seconds, teams, cpus: pinned },
     wanted: { connections: wanted.connections, requestsPerSecond: Math.round(wanted.requestsPerSecond) },
-    carried: { connections: sockets.length, requestsPerSecond: Math.round(all.length / took), framesPerSecond: Math.round(delivered / took), presencePerSecond: Math.round(presence / took) },
+    carried: { connections: sockets.length, requestsPerSecond: Math.round(all.length / took), failedPerSecond: Math.round(failed / took), framesPerSecond: Math.round(delivered / took), presencePerSecond: Math.round(presence / took) },
     joinSeconds,
     answerMs: spread(all),
     byKind: Object.fromEntries(Object.entries(times).map(([k, ms]) => [k, spread(ms)])),
     pressToFollowerMs: spread(reach),
     framesMissing: [...waiting.values()].reduce((sum, p) => sum + p.left, 0),
     coresUsed: { ...cores, loader: Math.round(((loader.user + loader.system) / 1e6 / took) * 100) / 100 },
-    databaseMsPerRequest: Math.round(((cores.database + cores.postgrest) / (all.length / took)) * 100_000) / 100,
+    databaseMsPerRequest: Math.round(((cores.database + cores.postgrest) / ((all.length + failed) / took)) * 100_000) / 100,
     connectionsToDatabase: Number(backends),
     mostInFlight: peak,
     sockets: { failedJoins: live.failedJoins, dropped: live.dropped, refusals: [...live.refusals].slice(0, 5) },
