@@ -82,12 +82,18 @@ export function dataFileJs(files: DataFile[]): string {
     return cells.join(' | ');
   }
 
-  // The file's values, or null for one that is empty or cut inside a quoted cell.
+  // Whether the last row is as wide as the first: the file is most likely all there.
+  function wholeRows(text) {
+    var rows = table(text);
+    return /[\\r\\n]$/.test(text) || !rows.length || rows[rows.length - 1].length === rows[0].length;
+  }
+
+  // The file's values, or null for one without rows under its headings or cut inside a quoted cell.
   function values(source, text) {
     var rows = table(text);
     if (rows.open) return null;
     rows = rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ''; }); });
-    if (!rows.length) return null;
+    if (rows.length < 2) return null;
     var width = rows[0].length, out = {};
     if (source.header) out[source.header] = line(rows[0], width, 1);
     out[source.rows] = rows.slice(1).map(function (r) { return line(r, width, 0); }).join('\\n');
@@ -112,7 +118,7 @@ export function dataFileJs(files: DataFile[]): string {
 
   // A changed file counts once two readings in a row agree, so one still being written is never
   // shown. Only the first, before anything of it was shown, goes in at once when its last line is
-  // whole: a graphic played as it loads starts with the file. One read at a time per file; asked
+  // whole: a graphic played as it loads (SPX, at every take) starts with the file. One read at a time per file; asked
   // again meanwhile, it reads once more after this one.
   function follow(source) {
     var busy = false, again = false, agreed = null, began = false;
@@ -120,12 +126,13 @@ export function dataFileJs(files: DataFile[]): string {
       var found = values(source, text), changed = {}, any = false;
       for (var id in found) if (found[id] !== held[id]) { held[id] = changed[id] = found[id]; any = true; }
       if (found) began = true;
-      if (any) update(JSON.stringify(changed));
+      // What the template throws must not end the reading.
+      if (any) try { update(JSON.stringify(changed)); } catch (e) { console.error(e); }
     }
     function read(tries, last) {
       load(source, function (text) {
         if (text !== null && text === last) { agreed = text; show(text); }
-        else if (!began && /[\\r\\n]$/.test(text)) show(text);
+        else if (!began && text !== null && wholeRows(text)) show(text);
         if (text === null || text !== agreed) {
           if (tries > 1) return setTimeout(function () { read(tries - 1, text); }, 250);
         }

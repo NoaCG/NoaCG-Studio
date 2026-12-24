@@ -320,10 +320,11 @@ test('pack --out <folder> goes on air from this computer: the folder\'s own laun
   assert.ok(await fs.stat(path.join(late, 'bug', 'bug.html')));
   assert.equal((await run(['pack', strap, '--name', 'Late talk', '--out', late, '--json'])).code, 0);
   await assert.rejects(fs.stat(path.join(late, 'bug')));
-  // The file somebody keeps up to date outlives its graphic, and goes along when that is renamed.
+  // The file somebody keeps up to date outlives its graphic.
   await fs.writeFile(page, (await fs.readFile(page, 'utf8')).replaceAll('Guest strap', 'Host strap'));
   assert.equal((await run(['pack', strap, '--name', 'Late talk', '--out', late, '--json'])).code, 0);
-  assert.equal(await fs.readFile(path.join(late, 'host_strap', 'titles.csv'), 'utf8'), 'Title\nEdited\n');
+  assert.equal(await fs.readFile(path.join(late, 'host_strap', 'titles.csv'), 'utf8'), 'Title,Since\nHost,2020\n');
+  assert.equal(await fs.readFile(path.join(late, 'guest_strap', 'titles.csv'), 'utf8'), 'Title\nEdited\n');
   assert.deepEqual(await fs.readdir(path.join(late, 'guest_strap')), ['titles.csv']);
 
   const python = ['python3', 'python'].find((p) => spawnSync(p, ['--version'], { stdio: 'ignore' }).status === 0);

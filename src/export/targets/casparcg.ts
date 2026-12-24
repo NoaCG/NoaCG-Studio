@@ -13,6 +13,7 @@
 // against a catalog graphic exported to a DIFFERENT target; commit 3ed7793a carries both the
 // correction and the fix.
 
+import { exceptDataFiles } from '../../model/dataFile';
 import JSZip from 'jszip';
 import type { SpxTemplate } from '../../model/types';
 import { composeSelfContainedHtml } from '../selfContained';
@@ -64,7 +65,7 @@ export const casparTarget: ExportTarget = {
         `    CG 1-${layer} ADD 1 "${name}" 1 "<templateData>…</templateData>"\n\n` +
         `Data works as JSON ({"f0":"…"}) or CasparCG XML componentData — both reach the\n` +
         `template's update(). play()/stop()/next() are the standard CasparCG invokes.\n` +
-        `Everything is inlined: no other files are needed at playout.\n\n` +
+        `Everything is inlined: no other files are needed at playout${exceptDataFiles(template.html)}.\n\n` +
         `**FIELDS.md** lists every field with the ID your client sends it under (f0, f1, …).\n\n` +
         `**controlpanel.html** is the fallback operator page — for the day the playout machine\n` +
         `is not there. It drives the graphic over a same-origin browser channel, so it works\n` +

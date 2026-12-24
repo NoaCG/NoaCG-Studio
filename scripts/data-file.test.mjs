@@ -18,13 +18,13 @@ const utf8 = (text) => new TextEncoder().encode(text);
 const latin = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0));
 
 /** A loaded page: `disk.bytes` is the file now (null: missing), or `disk.reads` its next readings. */
-function page(disk, { protocol = 'file:', files = [{ file: 'results.csv', rows: 'f3', header: 'f4' }] } = {}) {
+function page(disk, { protocol = 'file:', files = [{ file: 'results.csv', rows: 'f3', header: 'f4' }], throwsFirst = false } = {}) {
   const shown = { f0: 'Results', f3: 'Sample | 1', f4: '' };
   const updates = [];
   const timers = [];
   const urls = [];
   const window = {
-    update(data) { const fields = typeof data === 'string' ? JSON.parse(data) : data; updates.push(fields); Object.assign(shown, fields); },
+    update(data) { if (throwsFirst) { throwsFirst = false; throw Error('not ready'); } const fields = typeof data === 'string' ? JSON.parse(data) : data; updates.push(fields); Object.assign(shown, fields); },
     play() { shown.on = true; },
     noacgDispatch(_event, payload) { Object.assign(shown, payload); },
   };
@@ -38,7 +38,7 @@ function page(disk, { protocol = 'file:', files = [{ file: 'results.csv', rows: 
       this.onload();
     }
   }
-  vm.runInNewContext(dataFileJs(files), { window, XMLHttpRequest, TextDecoder, Uint8Array, location: { protocol }, setTimeout: (fn) => timers.push(fn) });
+  vm.runInNewContext(dataFileJs(files), { window, XMLHttpRequest, TextDecoder, Uint8Array, console: { error() {} }, location: { protocol }, setTimeout: (fn) => timers.push(fn) });
   return { window, shown, updates, urls, wait: () => { while (timers.length) timers.shift()(); } };
 }
 
@@ -111,11 +111,36 @@ test('a half-saved file is read again, and never shown', () => {
   }
 });
 
-test('a file whose last line has no line end is shown once it stands still', () => {
-  const { shown, wait } = page({ bytes: utf8('Name,Points\nAnna,10') });
+test('a first reading without a line end is shown at once when its last row is whole, else once it stands still', () => {
+  assert.equal(page({ bytes: utf8('Name,Points\nAnna,10') }).shown.f3, 'Anna | 10');
+  const { shown, wait } = page({ bytes: utf8('Name,Points,Team\nAnna,10') });
   assert.equal(shown.f3, 'Sample | 1');
   wait();
+  assert.equal(shown.f3, 'Anna | 10 | ');
+});
+
+test('a file with headings alone leaves what is there', () => {
+  const disk = { bytes: utf8('Name,Points\n') };
+  const { window, shown, wait } = page(disk);
+  wait();
+  assert.equal(shown.f3, 'Sample | 1');
+  disk.bytes = utf8('Name,Points\nAnna,10\n');
+  window.play();
+  wait();
+  disk.bytes = utf8('Name,Points\n');
+  window.play();
+  wait();
   assert.equal(shown.f3, 'Anna | 10');
+});
+
+test('a template that throws on the file\'s rows does not stop the reading', () => {
+  const disk = { bytes: utf8('Name\nAnna\n') };
+  const { window, shown, wait } = page(disk, { throwsFirst: true });
+  wait();
+  disk.bytes = utf8('Name\nBen\n');
+  window.update({});
+  wait();
+  assert.equal(shown.f3, 'Ben');
 });
 
 test('it reads what spreadsheets write, as the studio does', () => {

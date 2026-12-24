@@ -18,6 +18,12 @@ export function dataFilesOf(html: string): DataFile[] {
   return found;
 }
 
+/** For a README that says no other files are needed: except these. */
+export const exceptDataFiles = (html: string): string => {
+  const names = dataFilesOf(html).map((f) => f.file);
+  return names.length ? `, except ${names.join(' and ')} beside the HTML (see FIELDS.md)` : '';
+};
+
 /** What is wrong with them, a sentence each. */
 export function dataFileProblems(template: Pick<SpxTemplate, 'html' | 'fields' | 'settings'>): string[] {
   const ids = new Set(template.fields.map((f) => f.field));
@@ -26,6 +32,6 @@ export function dataFileProblems(template: Pick<SpxTemplate, 'html' | 'fields' |
   return files.flatMap(({ file, rows, header }) => [
     ...(/^[\w-][\w.-]*\.csv$/i.test(file) ? [] : [`noacg-data-file: "${file}" must be a .csv file beside the graphic's html, its name in plain letters, digits, - and _ (every player finds that one).`]),
     ...(ids.has(rows) ? [] : [`noacg-data-file: data-rows="${rows}" names no field of the template.`]),
-    ...(!header || ids.has(header) ? [] : [`noacg-data-file: data-header="${header}" names no field of the template.`]),
+    ...(!header || (ids.has(header) && header !== rows) ? [] : [`noacg-data-file: data-header="${header}" must be another field of the template.`]),
   ]);
 }
