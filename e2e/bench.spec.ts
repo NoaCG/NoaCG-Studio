@@ -131,14 +131,15 @@ test.describe('runtime bench detection fixtures', () => {
   test('a number that points past the list does not hide the doubled text from bench-stress', async ({ page }) => {
     await toApp(page);
     // The title shows only while the number names one of the two talks, as an agenda's "next talk"
-    // does. At the stress value (188) nothing is drawn, so the clipped title was never judged.
+    // does. At the stress value (188) a closing line stands in its place, so the clipped title was never
+    // judged. It fades back slower than the bench waits: half way, the two lines would collide.
     const res = await page.evaluate(`(async () => { ${HELPERS}
       const agenda = (width) => fixture({
         html: doc('<div class="fx">' +
           '<div style="position:absolute;left:200px;top:800px;width:' + width + 'px;overflow:hidden;white-space:nowrap;">' +
-          '<span id="f0" style="font-size:32px;color:#fff;">Opening words</span></div>' +
-          '<div style="position:absolute;left:200px;top:300px;font-size:32px;color:#fff;">Today</div></div>'),
-        js: FIXTURE_JS + "var u = window.update; window.update = function (d) { u(d); var v = JSON.parse(d); document.getElementById('f0').style.display = Number(v.f1) > 2 ? 'none' : ''; };",
+          '<span id="f0" style="font-size:32px;color:#fff">Opening words</span></div>' +
+          '<div id="end" style="position:absolute;left:200px;top:800px;font-size:32px;color:#fff;opacity:0;">That was the last talk</div></div>'),
+        js: FIXTURE_JS + "var u = window.update; window.update = function (d) { u(d); var over = Number(JSON.parse(d).f1) > 2; ['f0', 'end'].forEach(function (k) { document.getElementById(k).style.transition = over ? 'none' : 'opacity 1s'; }); document.getElementById('f0').style.opacity = over ? 0 : 1; document.getElementById('end').style.opacity = over ? 1 : 0; };",
         fields: [{ field: 'f0', ftype: 'textfield', title: 'Talk', value: 'Opening words' }, { field: 'f1', ftype: 'number', title: 'Next talk', value: '1' }],
       });
       return { narrow: await bench(agenda(260), { houseContract: false }), wide: await bench(agenda(1200), { houseContract: false }) };
