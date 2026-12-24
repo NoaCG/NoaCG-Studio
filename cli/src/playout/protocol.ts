@@ -278,11 +278,13 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  `audio` is `/audio/start`, `/audio/job` and `/audio/cancel`: the waveform and loudness jobs,
  *  listed only when this Bridge carries its audio reader. `osc` is `/osc`: one OSC message sent as
  *  one UDP datagram (docs/work-specs/osc-control-cues). `http` is `/http`: one HTTP request for an
- *  HTTP cue, under the OSC cue's destination rules (issue #3151). `media-copy` is `/media/copy` and
+ *  HTTP cue, under the OSC cue's destination rules (issue #3151). `midi` is `/midi` and `/midi/ports`:
+ *  one message to a MIDI output of this computer, listed only when this Bridge carries its MIDI
+ *  driver for this system. `media-copy` is `/media/copy` and
  *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder.
  *  `ograf-cues` is what an OGraf cue needs (docs/work-specs/bridge-ograf-cues): `/graphic`, `/state`
  *  for an OGraf server's places, and a Bridge that knows its own graphic instance on each. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'ograf-types' | 'ograf-cues';
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'ograf-types' | 'ograf-cues';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -878,6 +880,36 @@ interface HttpReply {
   repeat?: true;
 }
 
+/** What `POST /midi` takes: one message for one MIDI output of the Bridge's computer, named as
+ *  `/midi/ports` names it, under the press's own send id. `show` is a MIDI Show Control message
+ *  (a SysEx); every other type is a channel message with its data bytes as numbers 0 to 127. */
+export type MidiMessageWire =
+  | { type: 'note-on' | 'note-off' | 'control'; channel: number; data1: number; data2: number }
+  | { type: 'program'; channel: number; data1: number }
+  | { type: 'show'; device: number; format: MidiShowFormat; command: MidiShowCommand; cue: string; list: string };
+/** What kind of equipment a MIDI Show Control message is for: lighting, sound, or all of them. */
+export type MidiShowFormat = 'lighting' | 'sound' | 'all';
+export type MidiShowCommand = 'go' | 'stop' | 'resume';
+export interface MidiRequestWire {
+  sendId: string;
+  port: string;
+  message: MidiMessageWire;
+}
+
+/** What `POST /midi` answers when the MIDI driver took the message. MIDI has no receipt, so this is
+ *  never proof a device acted on it. */
+interface MidiReply {
+  ok: true;
+  sent: { to: string; bytes: number };
+  repeat?: true;
+}
+
+/** `POST /midi/ports`: the MIDI outputs of the Bridge's computer now, by name. */
+interface MidiPortsReply {
+  ok: true;
+  ports: string[];
+}
+
 interface BridgeRepliesByRoute {
   '/health': HealthReply;
   '/status': StatusReply;
@@ -896,6 +928,8 @@ interface BridgeRepliesByRoute {
   '/amcp': TerminalAmcpReply;
   '/osc': OscReply;
   '/http': HttpReply;
+  '/midi': MidiReply;
+  '/midi/ports': MidiPortsReply;
   '/media-folder': MediaFolderReply;
   '/audio/start': AudioJobReply;
   '/audio/job': AudioJobReply;
