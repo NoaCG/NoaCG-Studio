@@ -23,6 +23,8 @@ interface Listed {
 export interface ProductionList {
   productions: Array<Listed & { onAir?: string[] }>;
   more?: number;
+  /** What the server cannot know about what is on air. */
+  onAirNote?: string;
   searched?: string;
 }
 
@@ -43,6 +45,7 @@ export interface Production extends Listed {
     longValues?: string[];
     files?: string[];
     followsData?: boolean;
+    typedData?: boolean;
     note?: string;
     folder?: string;
     endsAfterSeconds?: number;
@@ -75,10 +78,11 @@ const outputLine = (p: Listed, now: number) => (p.outputSeenAt ? `output last se
 export function productionsText(list: ProductionList, now = Date.now()): string {
   if (!list.productions.length) return 'No productions yet.';
   const lines = list.productions.map((p) => {
-    const state = p.published ? `published, ${outputLine(p, now)}, on air: ${p.onAir?.length ? p.onAir.join(', ') : 'nothing'}` : 'not published';
+    const state = p.published ? `published, ${outputLine(p, now)}, ${p.onAir?.length ? `graphics on air: ${p.onAir.join(', ')}` : 'no graphics on air'}` : 'not published';
     return `- ${p.name || '(no name)'}${p.team ? ` (team ${p.team})` : ''} [${p.id}]: ${state}`;
   });
   if (list.more) lines.push(`- and ${list.more} older`);
+  if (list.onAirNote) lines.push(list.onAirNote);
   lines.push('Read one with `noacg productions "<name or id>"`.');
   return lines.join('\n');
 }
@@ -94,7 +98,7 @@ export function productionText(p: Production, now = Date.now()): string {
 
   const lines = [`${p.name || '(no name)'}${p.team ? ` (team ${p.team})` : ''} [${p.id}], ${p.published ? `published, ${outputLine(p, now)}` : 'not published'}`];
   if (p.onAir) {
-    lines.push(p.onAir.length ? 'On air:' : 'On air: nothing');
+    lines.push(p.onAir.length ? 'Graphics on air:' : 'No graphics on air.');
     for (const g of p.onAir) {
       const showing = texts(g.graphic, g.showing);
       lines.push(`- ${g.graphic}${g.cue ? `, cue "${g.cue.label}" [${g.cue.id}]` : ', played without a cue'}${showing ? `. Reported ${g.reportedAt ? ago(g.reportedAt, now) : 'by the output'}: ${showing}` : ''}`);
@@ -115,6 +119,7 @@ export function productionText(p: Production, now = Date.now()): string {
       texts(c.graphic, c.values),
       c.files?.length ? `file in ${c.files.join(', ')}` : '',
       c.longValues?.length ? `long text in ${c.longValues.join(', ')}, not shown` : '',
+      c.typedData ? 'its data is typed and not shown here' : '',
       c.followsData ? 'its texts follow live data' : '',
       c.endsAfterSeconds ? `goes out after ${c.endsAfterSeconds} s` : '',
       c.note ? `note: ${quoted(c.note)}` : '',

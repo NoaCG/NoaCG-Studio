@@ -105,6 +105,7 @@ interface Answer {
   error: { message: string };
   productions: unknown[];
   more?: number;
+  onAirNote?: string;
   production: { id: string; published: boolean; graphics: unknown; rundown: unknown; onAir: unknown; onAirNote: string };
 }
 
@@ -144,7 +145,9 @@ test('the list holds the account\'s own and team productions once each, newest f
       { id: MATCH, name: 'Match day', team: 'Sports', updatedAt: '2026-12-22T10:00:00.000Z', published: false },
       { id: DRAFT, name: 'Draft', updatedAt: '2026-12-20T10:00:00.000Z', published: false },
     ],
+    onAirNote: body.onAirNote,
   });
+  assert.match(String(body.onAirNote), /only the open production page knows/);
   assert.deepEqual((await get('', OTHER_KEY)).body, { productions: [] });
 });
 
@@ -177,6 +180,14 @@ test('one production answers its graphics, its rundown in order and what is on a
   assert.match(body.production.onAirNote, /NoaCG Bridge/);
 });
 
+test('nothing up reads as no graphics, never as nothing on air, and typed data hides the texts it replaces', () => {
+  const typed = { ...news, cues: [{ id: 'c1', sourceId: 'g1', label: 'Typed', values: { f0: 'Waits unused' }, typed: { v: 1 } }] };
+  const view = productionDetail(typed, air({ liveCue: null, headGraphics: null }));
+  assert.deepEqual(view.onAir, []);
+  assert.match(String(view.onAirNote), /NoaCG Bridge/);
+  assert.deepEqual(view.rundown, [{ id: 'c1', label: 'Typed', kind: 'graphic', graphic: 'Name', typedData: true }]);
+});
+
 test('no template code and no device cue message leaves', () => {
   const body = JSON.stringify(productionDetail(news, air()));
   assert.ok(!body.includes(SECRET) && !body.includes('desk.local'), 'a device cue\'s message can hold a password');
@@ -201,6 +212,7 @@ test('a published row counts only when the account or the holding team has it', 
   assert.equal(airOf([air({ ownerId: OTHER })], own, USER), null, 'an id is supplied by whoever publishes');
   assert.equal(airOf([air({ ownerId: OTHER, teamId: TEAM })], own, USER), null);
   assert.ok(airOf([air({ ownerId: OTHER, teamId: TEAM })], { ...own, teamId: TEAM }, USER), 'a teammate published it');
+  assert.equal(airOf([air({ teamId: TEAM })], own, USER), null, 'its publisher left the team and kept a personal record of the id');
   const { get } = await world([air({ ownerId: OTHER })]);
   const { body } = await get(`?id=${NEWS}`);
   assert.equal(body.production.published, false);

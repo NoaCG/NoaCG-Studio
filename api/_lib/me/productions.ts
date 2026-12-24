@@ -8,9 +8,10 @@
 // route writes nothing, and it reads the same rows the page's own policies let this account read:
 // its own productions and those of the teams it is in.
 //
-// WHAT IS LEFT OUT, ON PURPOSE. No address or key of the production (control link, output URL,
-// join link, data key): whoever holds the control link can operate the show, so a read that
-// answered it would be a way to play. No device cue's message (its host, URL, body or bytes),
+// WHAT IS LEFT OUT, ON PURPOSE. No address or key of the production (control link, output URL, data
+// key): whoever holds the control link can operate the show, so a read that answered it would be a
+// way to play. The audience's join link is answered only as the text of a Join card, which exists to
+// show it on screen. No device cue's message (its host, URL, body or bytes),
 // which can hold a password. No files.
 //
 // WHAT IS ON AIR comes from the published production's own row and command head, which the server
@@ -76,12 +77,14 @@ const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ?
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** The published row that belongs to this production, or null. A published row carries an id its
- *  publisher supplied, so the id alone says nothing: it counts only when this account or the team
- *  holding the production holds the row too, the rule of the page's own read policy (0054). Pure. */
+ *  publisher supplied, so the id alone says nothing. As the page's own read policy has it (0063), a
+ *  personal row is its owner's and a team row its current members': somebody who published it and
+ *  has left the team since does not read it, whatever record of that id their account holds. Pure. */
 export function airOf(rows: readonly AirRow[], production: LibraryProductionRow, userId: string): AirRow | null {
   const row = rows.find((r) => r.id === production.id);
   if (!row) return null;
-  return row.ownerId === userId || (row.teamId !== null && row.teamId === production.teamId) ? row : null;
+  const holds = row.teamId === null ? row.ownerId === userId : row.teamId === production.teamId;
+  return holds ? row : null;
 }
 
 /** Which graphics are on air, and with which cue, merged from the row and the head as the page's own
@@ -130,7 +133,9 @@ function cueView(cue: Record<string, unknown>, graphicName: ReadonlyMap<unknown,
     id: text(cue.id),
     label: text(cue.label),
     kind: KIND[kind],
-    ...(kind === 'graphic' ? { graphic: graphicName.get(cue.sourceId) ?? null, ...valuesView(cue.values) } : {}),
+    ...(kind === 'graphic' ? { graphic: graphicName.get(cue.sourceId) ?? null } : {}),
+    // While a cue's typed data is on, a Take sends that and its plain values wait unused.
+    ...(kind !== 'graphic' ? {} : cue.typed ? { typedData: true } : valuesView(cue.values)),
     // The texts of a cue tied to a live candidate come from the data, so its stored ones may be old.
     ...(cue.selection ? { followsData: true } : {}),
     ...(text(cue.note) ? { note: text(cue.note) } : {}),
@@ -140,7 +145,7 @@ function cueView(cue: Record<string, unknown>, graphicName: ReadonlyMap<unknown,
 }
 
 const NOT_PUBLISHED = 'Not published, so only its open production page knows what is playing.';
-const SERVER_ITEMS = 'Clips and other server items play through NoaCG Bridge, so only the open production page knows whether they are on.';
+const GRAPHICS_ONLY = 'This covers graphics. Clips and other server items play through NoaCG Bridge, so only the open production page knows whether one is on.';
 
 /** One production as the agent reads it: its graphics, its rundown in order, and what is on air. Pure. */
 export function productionDetail(row: ProductionDetailRow, air: AirRow | null): Record<string, unknown> {
@@ -150,7 +155,6 @@ export function productionDetail(row: ProductionDetailRow, air: AirRow | null): 
   const folderName = new Map(list(row.folders).map((f) => [f.id, text(f.name)]));
   const labelOf = new Map(cues.map((c) => [text(c.id), text(c.label)]));
   const bindings = record(row.bindings);
-  const rundown = cues.map((c) => cueView(c, graphicName, folderName));
   return {
     ...listed(row, row.teamName ?? row.teamId, air),
     graphics: pool.map((g) => {
@@ -165,7 +169,7 @@ export function productionDetail(row: ProductionDetailRow, air: AirRow | null): 
         ...(fromData.length ? { fromData } : {}),
       };
     }),
-    rundown,
+    rundown: cues.map((c) => cueView(c, graphicName, folderName)),
     onAir: air
       ? onAirOf(air).map(({ graphic, cueId, report }): OnAir => ({
           graphic,
@@ -174,7 +178,7 @@ export function productionDetail(row: ProductionDetailRow, air: AirRow | null): 
           ...(text(report.at) ? { reportedAt: text(report.at) } : {}),
         }))
       : null,
-    ...(air ? (rundown.some((c) => c.kind === KIND.server) ? { onAirNote: SERVER_ITEMS } : {}) : { onAirNote: NOT_PUBLISHED }),
+    onAirNote: air ? GRAPHICS_ONLY : NOT_PUBLISHED,
   };
 }
 
@@ -201,6 +205,7 @@ export function productionList(rows: ProductionRows, shown: LibraryProductionRow
       const held = airOf(air, p, userId);
       return { ...listed(p, p.teamId && (teamName.get(p.teamId) ?? p.teamId), held), ...(held ? { onAir: onAirOf(held).map((g) => g.graphic) } : {}) };
     }),
+    ...(shown.length ? { onAirNote: GRAPHICS_ONLY } : {}),
     ...(more > 0 ? { more } : {}),
     ...(rows.scanLimited ? { searched: `the newest ${LIBRARY_SCAN_ROWS} productions` } : {}),
   };

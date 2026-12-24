@@ -58,11 +58,13 @@ const NEWS = {
 
 test('the list says what is on air, what is not published and how many are left out', () => {
   assert.equal(
-    productionsText({ productions: [{ ...NEWS, onAir: ['Name'] }, { id: 'id-2', name: 'Match', team: 'Sports', updatedAt: '', published: false }], more: 4 }, NOW),
+    productionsText({ productions: [{ ...NEWS, onAir: ['Name'] }, { id: 'id-2', name: 'Match', team: 'Sports', updatedAt: '', published: false }, { ...NEWS, id: 'id-3', name: 'Clips', onAir: [] }], more: 4, onAirNote: 'Clips are not known.' }, NOW),
     [
-      '- Evening news [id-news]: published, output last seen 20 s ago, on air: Name',
+      '- Evening news [id-news]: published, output last seen 20 s ago, graphics on air: Name',
       '- Match (team Sports) [id-2]: not published',
+      '- Clips [id-3]: published, output last seen 20 s ago, no graphics on air',
       '- and 4 older',
+      'Clips are not known.',
       'Read one with `noacg productions "<name or id>"`.',
     ].join('\n'),
   );
@@ -74,7 +76,7 @@ test('one production prints what is on air first, then its graphics and its rund
     productionText(NEWS, NOW),
     [
       'Evening news [id-news], published, output last seen 20 s ago',
-      'On air:',
+      'Graphics on air:',
       '- Name, cue "Anna" [c1]. Reported 5 min ago: f0 Name: "Anna Andersson"',
       'Clips are not known.',
       'Graphics:',
@@ -90,7 +92,7 @@ test('one production prints what is on air first, then its graphics and its rund
 
 test('an unpublished production never reads as "nothing on air"', () => {
   const text = productionText({ ...NEWS, published: false, outputSeenAt: undefined, onAir: null, onAirNote: 'Not published, so only its open production page knows what is playing.' }, NOW);
-  assert.doesNotMatch(text, /On air/);
+  assert.doesNotMatch(text, /graphics on air/i);
   assert.match(text, /only its open production page knows/);
 });
 

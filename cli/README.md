@@ -98,7 +98,7 @@ npx @noacg/cli scaffold --type scoreboard --design neutral --name "Football scor
 #  (the html is named after the GRAPHIC, not the folder: the name's spaces become underscores)
 npx @noacg/cli validate ./football-scoreboard --screenshots ./shots
 npx @noacg/cli inspect ./football-scoreboard
-npx @noacg/cli login                  # once per machine: a scoped key that can only create graphics in your library
+npx @noacg/cli login                  # once per machine: a key for this machine; the page you allow it on lists what it can do
 npx @noacg/cli save ./football-scoreboard
 ```
 
@@ -119,7 +119,7 @@ npx @noacg/cli save ./football-scoreboard
 | `pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...` | Several graphics as ONE package - layers plus an optional rundown of cues. With one graphic, `--rundown guests.csv` (or `.tsv`, `.xlsx`) makes a cue per row. `--save` validates them and sends the package to your NoaCG Home, where it waits on Home → Productions with an Install button that creates the production; `--out` writes it as a file for the Import a package card. With `--save`, `--share --license cc-by-4.0 --shown-as S --description D` also sends it for review to Community packs, without cues, when you want it shared. |
 | `docs [topic]` | The skill's reference texts. |
 | `mcp [--root <dir>] [--no-save]` | The same verbs as an MCP server over stdio, held to one folder and without `save` if you ask for it ([MCP](#mcp)). |
-| `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The key can only create graphics in your library; revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
+| `login [--name N] [--no-browser] [--key <noacg_ak_…>]` | Get a scoped agent key for this machine: opens the NoaCG consent page, receives a one-time code on a loopback listener, redeems it. The consent page lists what the key can do: save graphics and productions, and read your profile and your productions. It can never publish or play anything; revoke it in Settings → Account → Agent access or with `logout`. `NOACG_AGENT_KEY` for CI. |
 | `logout [--local]` / `whoami` | Revoke + forget this machine's key / show which key is held and whether it is still valid. |
 | `productions [<name\|id>]` | Your productions and your teams', with what is on air in each; with a name, one production's graphics, its rundown with every cue's texts, and what is on air. It only reads: it cannot play, stop or publish. A key from before this command needs `login` once more. |
 | `save <dir\|zip>... [--name N] [--folder F] [--no-bench]` | Validate (gate + bench), refuse on errors, then put the graphics in your NoaCG library in one delivery and print each `#/graphic/<id>` link. All of them arrive or none; running the same command again after an interruption resumes it and never saves a second copy. Save = the library, never a production. |
