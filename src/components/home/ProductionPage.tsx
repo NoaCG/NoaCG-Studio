@@ -118,7 +118,7 @@ import { FEED_LEASE_MS, createFeedReader } from '../../control/feedSource';
 import { collectionReads, createJsonReader, jsonLeaseMs, projectJson } from '../../control/jsonSource';
 import { currentMatchPath, pickMarks, pickOf } from '../../control/bracketAdapter';
 import { readExternalRegistration } from '../../control/externalSource';
-import { createFileReader } from '../../control/fileSource';
+import { createFileReader, fileHandleKey } from '../../control/fileSource';
 import { loadFileHandle } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
@@ -2848,7 +2848,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           source.kind === 'feed'
             ? createFeedReader({ ...common, url: source.config.url })
             : source.kind === 'file'
-              ? createFileReader({ ...common, shape: source.config.shape, format: source.config.format, handle: () => loadFileHandle(sourceId) })
+              ? createFileReader({ ...common, shape: source.config.shape, file: source.config, handle: () => loadFileHandle(fileHandleKey(sourceId, source.config)) })
               : createSheetReader({
                 ...common,
                 link: { sheetId: source.config.sheetId, gid: source.config.gid, published: source.config.published },

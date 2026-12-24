@@ -13,6 +13,7 @@
 // covers: src/control/{fileSource,fileHandles}.ts
 // covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers,cueDraft}.ts
 
+import JSZip from 'jszip';
 import { test, expect, type Page } from '@playwright/test';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { openDataPanel, openWorkspace } from './_workspace';
@@ -1897,10 +1898,10 @@ test('a Sheet that needs a look stays open on its review, and Another system sta
  *  be used: Playwright's off-the-record context closes the page when one is read back from
  *  IndexedDB (a persistent Chrome profile reads it fine), and this one cannot be stored there at
  *  all, so a reload finds no handle, as another computer would. */
-async function stubFilePicker(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+async function stubFilePicker(page: Page, name = 'results.csv'): Promise<void> {
+  await page.addInitScript((name) => {
     const handle = {
-      name: 'results.csv',
+      name,
       kind: 'file',
       queryPermission: async () => localStorage.getItem('e2e-file-permission') ?? 'granted',
       requestPermission: async () => {
@@ -1909,11 +1910,15 @@ async function stubFilePicker(page: Page): Promise<void> {
         localStorage.removeItem('e2e-file-permission');
         return 'granted';
       },
-      getFile: async () =>
-        new File([localStorage.getItem('e2e-file') ?? ''], 'results.csv', { lastModified: Number(localStorage.getItem('e2e-file-at') ?? 1) }),
+      getFile: async () => {
+        const body = localStorage.getItem('e2e-file') ?? '';
+        // A workbook is kept as base64.
+        const bytes = name.endsWith('.xlsx') ? Uint8Array.from(atob(body), (c) => c.charCodeAt(0)) : body;
+        return new File([bytes], name, { lastModified: Number(localStorage.getItem('e2e-file-at') ?? 1) });
+      },
     };
     (window as unknown as Record<string, unknown>).showOpenFilePicker = async () => [handle];
-  });
+  }, name);
 }
 
 /** Save the picked file with new text, as an operator saving it in Excel would. */
@@ -1997,7 +2002,7 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   // Without the browser's file access (Firefox, Safari), Connect data says what to use instead.
   await page.evaluate(() => delete (window as unknown as Record<string, unknown>).showOpenFilePicker);
   await page.getByTestId('cue-connect').click();
-  await expect(review.getByTestId('cue-connect-file-unsupported')).toHaveText('To link a CSV or Excel file on this computer, open NoaCG in Chrome or Edge.');
+  await expect(review.getByTestId('cue-connect-file-unsupported')).toHaveText('To link an Excel, CSV or text file on this computer, open NoaCG in Chrome or Edge.');
   await expect(review.getByTestId('cue-connect-file-pick')).toHaveCount(0);
   // Its connected line offers no button it cannot honour, only where the file can be read.
   await page.keyboard.press('Escape');
@@ -2005,6 +2010,80 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   const unsupported = page.getByTestId('cue-connected-line').getByTestId('source-file-unsupported');
   await expect(unsupported).toHaveText(/Open this production in Chrome or Edge on the computer that has results\.csv\./, { timeout: 12_000 });
   await expect(page.getByTestId('cue-connected-line').getByTestId('source-file-ask')).toHaveCount(0);
+});
+
+/** An .xlsx as base64, each sheet's rows of text under its name; a name starting `.` is hidden. */
+async function workbookFile(sheets: Record<string, string[][]>): Promise<string> {
+  const zip = new JSZip();
+  const names = Object.keys(sheets);
+  zip.file('xl/workbook.xml', `<workbook><sheets>${names.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}"${n.startsWith('.') ? ' state="hidden"' : ''} r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
+  zip.file('xl/_rels/workbook.xml.rels', `<Relationships>${names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`);
+  names.forEach((n, i) => {
+    const rows = sheets[n].map((cells, r) => `<row r="${r + 1}">${cells.map((c) => `<c t="inlineStr"><is><t>${c}</t></is></c>`).join('')}</row>`);
+    zip.file(`xl/worksheets/sheet${i + 1}.xml`, `<worksheet><sheetData>${rows.join('')}</sheetData></worksheet>`);
+  });
+  return zip.generateAsync({ type: 'base64' });
+}
+
+test('a workbook with several sheets asks which one, and a text file fills the field it is named after (#1507)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubFilePicker(page, 'show.xlsx');
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'Workbook Show');
+  const people = (name: string) => [['Name', 'Value'], ['Name', name], ['Role', 'Editor']];
+  await saveLocalFile(page, await workbookFile({ '.Raw': people('Raw'), Friday: people('Ann Lee'), Saturday: people('Bo Ek') }));
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+
+  // Everything matches, and still nothing links until the sheet is confirmed.
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  await review.getByTestId('cue-connect-file-pick').click();
+  const sheet = review.getByTestId('cue-connect-sheet');
+  await expect(sheet).toHaveValue('Friday');
+  await expect(sheet.locator('option')).toHaveText(['Friday', 'Saturday']);
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Ann Lee');
+  await sheet.selectOption('Saturday');
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Bo Ek');
+  await expect(review.getByTestId('cue-connect-label')).toHaveValue('show.xlsx (Saturday)');
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(review).toBeHidden();
+  const { sources } = await storedBindings(page, showId);
+  expect(sources).toEqual([expect.objectContaining({ kind: 'file', label: 'show.xlsx (Saturday)', config: { name: 'show.xlsx > Saturday', file: 'show.xlsx', format: 'xlsx', sheet: 'Saturday', shape: 'values' } })]);
+
+  // The chosen sheet airs, and goes on doing so from a workbook written anew in another order.
+  await page.getByTestId('verb-take').click();
+  const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
+  await expect(card.locator('body')).toContainText('Bo Ek', { timeout: 12_000 });
+  await saveLocalFile(page, await workbookFile({ Saturday: people('Cy Dale'), Friday: people('Ann Lee') }));
+  await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
+  // Without that sheet the value holds and the line says what to do.
+  await saveLocalFile(page, await workbookFile({ Friday: people('Ann Lee') }));
+  const line = page.getByTestId('cue-connected-line');
+  await expect(line).toContainText('can’t find the sheet “Saturday”', { timeout: 12_000 });
+  await expect(card.locator('body')).toContainText('Cy Dale');
+
+  // A reload with no handle: Choose the file… takes the workbook by its own name.
+  await saveLocalFile(page, await workbookFile({ Friday: people('Ann Lee'), Saturday: people('Di Fox') }));
+  await settleDurableWrites(page);
+  await page.reload();
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await line.getByTestId('source-file-ask').click({ timeout: 12_000 });
+  await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
+
+  // A text file named after a field is offered for that field alone, and connects it at once.
+  await line.getByTestId('cue-connected-disconnect').click();
+  await expect(line).toHaveCount(0);
+  await stubFilePicker(page, 'role.txt');
+  await settleDurableWrites(page);
+  await page.reload();
+  await saveLocalFile(page, 'Producer\r\n');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('cue-connect').click();
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review).toBeHidden();
+  const text = await storedBindings(page, showId);
+  expect(text.sources).toEqual([expect.objectContaining({ kind: 'file', config: { name: 'role.txt', format: 'text', shape: 'values' } })]);
+  expect(text.bindings.Hairline).toEqual({ f1: `file.${text.sources[0].id}.values.role` });
 });
 
 test('one Sheet score on two boards updates both; a ± press moves the shared value until its cell changes', async ({ page }) => {
