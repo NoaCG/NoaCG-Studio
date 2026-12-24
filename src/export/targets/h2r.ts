@@ -47,8 +47,9 @@ export function gddScript(template: SpxTemplate): string {
   // The id is how the import door leaves it out (model/importTemplate.ts): this export writes it
   // again from the fields, and kept, its JSON landed in the JS pane, where it does not parse.
   // No HTML comment beside it, since a comment would come back with every round trip.
+  // `<` is escaped, or a name or value holding `</script>` would end the block early.
   return `  <script name="graphics-data-definition" type="application/json+gdd" id="noacg-h2r-gdd">
-${JSON.stringify(gdd, null, 2)}
+${JSON.stringify(gdd, null, 2).replace(/</g, '\\u003c')}
   </script>
 `;
 }

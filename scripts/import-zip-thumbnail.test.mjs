@@ -1,4 +1,4 @@
-// guards: src/model/importTemplate.ts
+// guards: src/model/importTemplate.ts, src/model/htmlText.ts, src/control/receiverScript.ts, src/export/targets/h2r.ts
 //
 // A PACKAGE'S PREVIEW FRAME IS NEVER ONE OF ITS SOURCES (#1233).
 //
@@ -104,4 +104,21 @@ test('the name is what the page title says, on one line, decoded once', async ()
   assert.equal((await named('AT&T; &unknown; &#0;')).name, 'AT&T; &unknown; &#0;');
   assert.equal((await named(' Two\n  lines&#10;alert(1)')).name, 'Two lines alert(1)', 'an export writes the name into a // comment');
   assert.equal((await named('&nbsp;')).name, 'lower', 'an empty title falls back to the file name');
+});
+
+test('a name that reads as markup ends neither script an export writes it into', async () => {
+  const { controlReceiverScript } = await load(path.join(projectRoot, 'src/control/receiverScript.ts'));
+  const { gddScript } = await load(path.join(projectRoot, 'src/export/targets/h2r.ts'));
+  const name = 'The </script> tag */ alert(1)';
+  const body = (html) => /<script[^>]*>([^]*?)<\/script>/.exec(html)[1];
+
+  const receiver = controlReceiverScript(name, 'spx-control-x');
+  assert.equal(receiver.split('</script').length, 2, 'one end tag, the script\'s own');
+  assert.doesNotThrow(() => new Function(body(receiver)));
+  assert.doesNotMatch(body(receiver).replace(/\/\*[^]*?\*\//, ''), /alert\(1\)/, 'the name stays inside the comment');
+
+  const gdd = gddScript({ name, fields: [{ field: 'f0', ftype: 'textfield', title: 'Text', value: '</script>' }], settings: {} });
+  const parsed = JSON.parse(body(gdd));
+  assert.match(parsed.description, /^The <\/script> tag/);
+  assert.equal(parsed.properties.f0.default, '</script>');
 });
