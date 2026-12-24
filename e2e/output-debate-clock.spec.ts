@@ -363,11 +363,11 @@ test('a debate board whose animation region is hand-written, with no machine run
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/app#/home');
-  const after = await page.evaluate(async (id) => {
+  const after = await page.evaluate(async () => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } = await __noacgImport('/src/templates/lowerThirds/animPresets.ts');
-    const template = variantById(id)!.create({});
+    const template = variantById('dc01')!.create({});
     const start = template.js.indexOf(ANIMATION_MARK_OPEN);
     const end = template.js.indexOf(ANIMATION_MARK_CLOSE) + ANIMATION_MARK_CLOSE.length;
     const handWritten = 'function buildInTimeline() { return gsap.timeline(); }\nfunction buildOutTimeline() { return gsap.timeline(); }';
@@ -396,10 +396,10 @@ test('a debate board whose animation region is hand-written, with no machine run
 
 test('the runtime bench presses every arrow of the floor, each from the state it starts in', async ({ page }) => {
   await page.goto('/app');
-  const skipped = await page.evaluate(async (id) => {
+  const skipped = await page.evaluate(async () => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const bench = await __noacgImport('/src/validation/runtimeBench.ts');
-    const result = await bench.benchTemplateRuntime(variantById(id)!.create({}), { fieldPaints: true });
+    const result = await bench.benchTemplateRuntime(variantById('dc01')!.create({}), { fieldPaints: true });
     return [...result.errors, ...result.warnings].filter((f) => f.rule === 'bench-events-skipped').map((f) => f.message);
   });
   expect(skipped).toEqual([]);
@@ -577,7 +577,7 @@ test('a page opened on air reads a debate clock\'s report as the cue holds it', 
   const asCue = await page.evaluate(async () => {
     const { reportAsCueHolds } = await __noacgImport('/src/control/matchClockWire.ts');
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
-    return reportAsCueHolds(variantById(id)!.create({}).html, { f0: 'ROUND', f5: '05:00@/05:00/05:00', f6: '05:00@1755600000000/05:00/05:00' });
+    return reportAsCueHolds(variantById('dc01')!.create({}).html, { f0: 'ROUND', f5: '05:00@/05:00/05:00', f6: '05:00@1755600000000/05:00/05:00' });
   });
   expect(asCue).toEqual({ f0: 'ROUND', f5: '05:00', f6: '05:00' });
   expect(debate.cue.f5).toBe('05:00');
