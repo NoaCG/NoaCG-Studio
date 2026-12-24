@@ -36,7 +36,7 @@ test('folder packages retain their real path contract, while production single-f
 // The "Sending values" examples are what an operator or agent pastes into a playout client, so
 // they must parse and carry the real values (#3580): no table escaping, line breaks kept, an
 // empty default sent empty.
-const awkward = { name: 'Poll', settings: {}, fields: [
+const awkward = { name: 'Poll', html: '', settings: {}, fields: [
   { field: 'f0', title: 'Question', ftype: 'textfield', value: 'Which "snack" wins? <A & B>' },
   { field: 'f1', title: 'Options', ftype: 'textarea', value: 'Popcorn | Nachos\nChocolate\r\n\tFruit |' },
   { field: 'f2', title: 'Footer', ftype: 'textfield', value: '' },
