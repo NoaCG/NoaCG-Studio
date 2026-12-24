@@ -424,6 +424,36 @@ test('a refused resolve is asked again, so the page keeps its order: no mark, an
   expect(sendsSeq(), 'the Take went on the numbered road').toBeGreaterThan(0);
 });
 
+test('unpublished and published again on an open page: PROGRAM shows what a teammate took before this page read air (#4135)', async ({ page }) => {
+  test.setTimeout(90_000);
+  let liveCue = {};
+  let answered = 0;
+  await publishedPage(page, (rpc, fixture) => {
+    if (rpc !== 'control_show_resolve') return null;
+    answered += 1;
+    return { status: 200, body: { ...(fixture as object), live_cue: liveCue } };
+  });
+  // The first publication's boot found nothing on air.
+  const plays = page.getByTestId('program-stage');
+  await expect(plays).toHaveAttribute('data-plays', '0');
+  const cue = await page.evaluate(async () => {
+    const { loadShows, setShowHostedSlug } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.hostedSlug)!;
+    setShowHostedSlug(show.id, undefined);
+    return { showId: show.id, cueId: show.cues![0].id };
+  });
+  await expect(page.getByTestId('program-monitor-name')).toHaveText('PROGRAM · NOT PUBLISHED');
+  liveCue = { v: 2, layers: { 'Guest Strap': { cue: cue.cueId } } };
+  const before = answered;
+  await page.evaluate(async (id) => {
+    const { setShowHostedSlug } = await __noacgImport('/src/model/shows.ts');
+    setShowHostedSlug(id, 'status-slug');
+  }, cue.showId);
+  await expect.poll(() => answered).toBeGreaterThan(before);
+  // Rebuilt from the second answer: one entrance.
+  await expect(plays).toHaveAttribute('data-plays', '1');
+});
+
 test('a press made before the resolve answers is not sent by row id (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
   const outage = { status: 503, body: { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.', details: null, hint: null } };

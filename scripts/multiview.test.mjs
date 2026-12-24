@@ -287,3 +287,32 @@ test('PROGRAM\'s next stage never snaps to a pose from before an entrance it has
   poses.reported('Bug');
   assert.deepEqual(Object.keys(poses.fresh({ Bug: 'on', Score: 'on', Clock: 'on' })), ['Bug', 'Clock'], 'its answer stands again');
 });
+
+test('a stage still being built takes nothing: its commands count as missed, and a missed Next is played after the pose (#4135)', () => {
+  const item = (graphic, t) => ({ graphic, msg: { t } });
+  const state = { Bug: { groups: { main: 'line3' } } };
+  const cards = [{ id: 'a', drawn: ['Bug'] }];
+  assert.deepEqual(deliverItems(cards, [item('Bug', 'next')], () => ({ apply: () => false })), ['Bug'], 'mounted, but nothing took it');
+  assert.deepEqual(deliverItems(cards, [item('Bug', 'next')], () => ({ apply: () => true })), []);
+
+  const poses = poseClock();
+  const send = (...items) => poses.missed(outdatedPoses(items, false), items);
+  const steps = () => (poses.steps().get('Bug') ?? []).map((i) => i.msg.t);
+  poses.reported('Bug');
+  send(item('Bug', 'next'), item('Bug', 'update'), item('Other', 'next'));
+  send(item('Bug', 'next'));
+  assert.deepEqual(poses.fresh(state), state, 'the pose still says where the steps start');
+  assert.deepEqual(steps(), ['next', 'next']);
+  // A rebuild's own commands are no news: they leave the steps as they are.
+  poses.missed(['Bug']);
+  assert.deepEqual(poses.fresh(state), {});
+  assert.deepEqual(steps(), ['next', 'next']);
+  poses.reported('Bug');
+  assert.deepEqual([poses.fresh(state), steps()], [state, []], 'an answer has them all');
+  // A new entrance starts over: it plays in, then takes the steps after it.
+  send(item('Bug', 'next'));
+  send(item('Bug', 'cue'), item('Bug', 'update'), item('Bug', 'play'), item('Bug', 'next'));
+  assert.deepEqual([poses.fresh(state), steps()], [{}, ['next']]);
+  send(item('Bug', 'event'));
+  assert.deepEqual([poses.fresh(state), steps()], [{}, []], 'an event is not a step: the graphic plays in');
+});

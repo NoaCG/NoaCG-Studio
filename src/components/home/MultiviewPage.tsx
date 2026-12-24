@@ -141,10 +141,10 @@ export default function MultiviewPage({ id }: { id: string }) {
       });
       if (to) {
         to(out);
-        return [];
+        return { missed: [], out };
       }
       // The graphics no card's stage took (`deliverItems`).
-      return view.current?.apply(out) ?? [];
+      return { missed: view.current?.apply(out) ?? [], out };
     },
     [session],
   );
@@ -160,7 +160,7 @@ export default function MultiviewPage({ id }: { id: string }) {
       if (Object.keys(only).length === 0) return;
       fold(
         (a, s, now) => {
-          const restore = restoreItems(a, poses.fresh(machineStates.current), s, only);
+          const restore = restoreItems(a, poses.fresh(machineStates.current), s, only, poses.steps());
           return programItems(restore.air, restore.items, s, now);
         },
         (out) => view.current?.applyTo(cardId, out),
@@ -210,7 +210,8 @@ export default function MultiviewPage({ id }: { id: string }) {
     follow: (s) => setFollowing(s.status === 'SUBSCRIBED'),
     commandStatus: nothing,
     hear: (items) => {
-      poses.missed(fold((a, s, now) => claimAndApply(a, items, session.applied, s, now)));
+      const { missed, out } = fold((a, s, now) => claimAndApply(a, items, session.applied, s, now));
+      poses.missed(missed, out);
     },
     machineState: (graphic, state) => notePose(graphic, (state as { groups?: Record<string, string> } | null) ?? null),
     refreshData: nothing,

@@ -1919,20 +1919,21 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       });
       if (to) {
         to(out);
-        return [];
+        return { missed: [], out };
       }
       // PROGRAM, or in its place the multiview's cards (obs-scene-operations AC-5): one is mounted.
       // The answer is the graphics whose last pose is not theirs any more (`poses`): those no card's
       // stage took (`deliverItems`), and those PROGRAM has not answered for since (`outdatedPoses`).
-      programRef.current?.apply(out);
+      const took = programRef.current?.apply(out) ?? false;
       const cards = multiviewRef.current;
-      return [...(cards?.apply(out) ?? []), ...outdatedPoses(out, !!(cards ?? programRef.current))];
+      return { missed: [...new Set([...(cards?.apply(out) ?? []), ...outdatedPoses(out, !!cards || took)])], out };
     },
     [session, clockSpecsOf],
   );
   const applyProgram = useCallback(
     (items: ReplayItem[], remember = false) => {
-      poses.missed(foldProgram((air, specs, now) => programItems(remember ? rememberAired(air, items) : air, items, specs, now)));
+      const { missed, out } = foldProgram((air, specs, now) => programItems(remember ? rememberAired(air, items) : air, items, specs, now));
+      poses.missed(missed, out);
     },
     [foldProgram, poses],
   );
@@ -1959,7 +1960,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    */
   const applyCommand = useCallback(
     (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => {
-      poses.missed(foldProgram((air, specs, now) => claimAndApply(air, items, session.applied, specs, now)));
+      const { missed, out } = foldProgram((air, specs, now) => claimAndApply(air, items, session.applied, specs, now));
+      poses.missed(missed, out);
     },
     [session, foldProgram, poses],
   );
@@ -3229,11 +3231,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Rebuild a fresh PROGRAM stage from what air holds (control/airState.ts `restoreItems`): at
    *  boot the reports and the rows after them, later what this page aired. */
   const restoreProgram = useCallback(
-    (only?: LiveCueMap, to?: (out: ControlSendItem[]) => void, states = machineStatesRef.current) =>
+    (only?: LiveCueMap, to?: (out: ControlSendItem[]) => void, states = machineStatesRef.current, steps?: ReturnType<typeof poses.steps>) =>
       poses.missed(foldProgram((air, specs, now) => {
-        const restore = restoreItems(air, states, specs, only);
+        const restore = restoreItems(air, states, specs, only, steps);
         return programItems(restore.air, restore.items, specs, now);
-      }, to)),
+      }, to).missed),
     [foldProgram, poses],
   );
   /** The poses the boot's rebuild snaps to, from the wire's answer (the `bootLive` effect below). */
@@ -3250,7 +3252,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       const live = session.air.get().liveCue;
       const only = Object.fromEntries(graphics.filter((g) => !!live[g]).map((g) => [g, live[g]]));
       if (Object.keys(only).length === 0) return;
-      restoreProgram(only, (out) => multiviewRef.current?.applyTo(cardId, out), poses.fresh(machineStatesRef.current));
+      restoreProgram(only, (out) => multiviewRef.current?.applyTo(cardId, out), poses.fresh(machineStatesRef.current), poses.steps());
     },
     [restoreProgram, session, poses],
   );
@@ -3259,7 +3261,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const programReady = useCallback(() => {
     setProgramWaits({});
     session.apply((parts) => ({ ...parts, air: monitorFresh(parts.air) }));
-    restoreProgram(undefined, undefined, poses.fresh(machineStatesRef.current));
+    restoreProgram(undefined, undefined, poses.fresh(machineStatesRef.current), poses.steps());
   }, [restoreProgram, poses, session]);
   // The boot half: the wire resolve lands after the stage is already up, so the first time the
   // WIRE says a layer is live there is nothing to have signalled.
@@ -3273,10 +3275,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // Offline it was every take, since with no wire `liveCue` can only ever move locally. Every
   // spec took a cue and asserted immediately, inside the window before the first state poll, so
   // the whole suite stayed green over it (`e2e/production-controls.spec.ts` now waits first).
-  const recoveredRef = useRef(false);
+  // Once for each publication this page follows (#4135): the wire answers again after an Unpublish
+  // and a Publish, and what a teammate took before that answer is rebuilt from it too.
+  const recoveredRef = useRef<LiveCueMap | null>(null);
   useEffect(() => {
-    if (recoveredRef.current || !bootLive) return;
-    recoveredRef.current = true;
+    if (!bootLive || recoveredRef.current === bootLive) return;
+    recoveredRef.current = bootLive;
     bootRebuilt.current = true;
     if (!Object.values(bootLive).some(Boolean)) return;
     restoreProgram(bootLive, undefined, bootPoses.current);
