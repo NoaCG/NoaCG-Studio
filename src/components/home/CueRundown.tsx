@@ -76,6 +76,7 @@ import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { keptWrite } from '../../model/keptWrite';
+import { showOpen } from '../../model/showOpen.ts';
 import { isControlCue, isGraphicCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
@@ -465,7 +466,13 @@ export default function CueRundown({
     setPickerOpen(false);
   }, [canFill, filling]);
 
-  const lockedCount = useMemo(() => cues.filter((c) => readLocked(c.control)).length, [cues]);
+  /** What a person still does before the delivered cues work; the line over the rundown is gone with it. */
+  const open = useMemo(() => showOpen(cues, show.oscDestinations), [cues, show.oscDestinations]);
+  const openParts = [
+    ...(open.files.length ? [{ key: 'files', cueId: open.files[0], text: `${open.files.length} ${open.files.length === 1 ? 'cue' : 'cues'} without a file` }] : []),
+    ...open.devices.map((d) => ({ key: `device-${d.cueId}`, cueId: d.cueId, text: `${d.name} has no address` })),
+    ...(open.outputs.length ? [{ key: 'outputs', cueId: open.outputs[0], text: `${open.outputs.length} MIDI ${open.outputs.length === 1 ? 'cue' : 'cues'} without an output` }] : []),
+  ];
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
   const wordFields = useMemo(() => {
@@ -856,6 +863,11 @@ export default function CueRundown({
     else if (feedback?.startsWith('Refreshing') || feedback?.includes('local workspace')) feedbackTone = 'hint';
   }
 
+  const goTo = (cueId: string) => {
+    selectCue(cueId);
+    const rowId = rundown.rowOf.get(cueId);
+    if (rowId) list.current?.querySelector(`[data-row="${CSS.escape(rowId)}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
   return (
     <aside ref={rail} id="pd-rundown" className={`pd-rail pd-rundown${offstage ? ' pd-offstage' : ''}`}>
       <div className="pd-rail-head">
@@ -990,10 +1002,10 @@ export default function CueRundown({
         </div>
       </div>
 
-      {lockedCount > 0 && authoring && (
+      {(open.locked.length > 0 || openParts.length > 0) && authoring && (
         <div className="pd-locked-line" data-testid="locked-line">
-          <span>{lockedCount} locked {lockedCount === 1 ? 'cue' : 'cues'}</span>
-          <button type="button" onClick={reviewLocked} data-testid="locked-review">Review…</button>
+          {open.locked.length > 0 && <button type="button" onClick={reviewLocked} data-testid="locked-review">{open.locked.length} locked {open.locked.length === 1 ? 'cue' : 'cues'}: Review…</button>}
+          {openParts.map((p) => <button key={p.key} type="button" onClick={() => goTo(p.cueId)} data-testid="open-part">{p.text}</button>)}
         </div>
       )}
 
