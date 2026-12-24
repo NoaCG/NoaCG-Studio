@@ -228,6 +228,10 @@ export interface GraphicPage {
   /** What a Take or an Update of this cue may send for its live candidate, from the newest tree
    *  (control/selectionAir.ts `selectionTake`). */
   selectionFor: (cue: ShowCue, graphic: string) => SelectionTake;
+  /** The cue's connected fields that have nothing to show yet and would air the graphic's sample, with
+   *  the reason (control/unreadFields.ts, #4119), or null. A Take is refused; an Update leaves them
+   *  as air has them. Absent: this page has no connected fields. */
+  unreadFor?: (cue: ShowCue, graphic: string) => { reason: string; fields: readonly string[] } | null;
   /** What a Take or an Update of this cue sends for its typed data, from the newest tree, with the
    *  outputs' capability asked (model/ografTyped.ts `typedForSend`, `typedOutputsRefusal`; E1.2a).
    *  Absent: this page sends no typed data, and a cue carrying it is refused. */
@@ -1042,6 +1046,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // never airs B's prepared values, or A's (E7.1).
     const selection = p.selectionFor(cue, graphic);
     if (selection.status === 'refused') return { ok: false, note: `${cue.label}: ${selection.reason}` };
+    const unread = p.unreadFor?.(cue, graphic);
+    if (unread) return { ok: false, note: `${cue.label}: ${unread.reason}` };
     // Typed data is validated whole before anything is dispatched (E1.2a): refused, nothing goes.
     const kept = keptOf(graphic, cue);
     const typed = kept.typed(typedOf(p, cue, graphic));
@@ -1214,8 +1220,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       s.note(`${editingCue.label}: ${typed.reason}`);
       return;
     }
+    const unread = p.unreadFor?.(editingCue, graphic);
+    // A typed envelope goes whole, so it cannot leave a field as air has it.
+    if (unread && typed.status === 'ok') {
+      s.note(`${editingCue.label}: ${unread.reason}`);
+      return;
+    }
     // Same overlay as Take: ✎ Update must not push a bound field back to its prepared value.
     const { data, typed: envelope } = sendData(p, editingCue, graphic, selection, typed, kept.values);
+    for (const field of unread?.fields ?? []) delete data[field];
     const appearance = kept.look(own, { data, ...envelope })?.appearance ?? own;
     const said = kept.note(typed.status !== 'ok');
     const captured = p.selectionAired(graphic, editingCue.id, selection);

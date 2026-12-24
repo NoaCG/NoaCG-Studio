@@ -200,6 +200,13 @@ live value. To override, the operator **unbinds** - one deliberate, visible act.
 into a live field still works and still wins until the next data write, because later log rows
 win; that is the existing doctrine and it is left alone.
 
+**A bound field whose path holds nothing yet** (a file only a teammate's computer can read, a Sheet not
+read yet, a shared value nobody set) never airs the graphic's authored sample (#4119,
+`control/unreadFields.ts`). While its cue holds that sample or no value, a Take is refused with the
+reason, a timed end passes over the cue, an Update leaves the field as air has it, and PREVIEW shows
+a field its source has not filled blank. Text the operator typed into the cue before binding still goes. A blank default, a number's 0, a
+colour, a choice and a switch are not samples.
+
 ### 2.8 Relationship to Data Hub, connectors, PUSH and PULL
 
 The existing boundary is already right and this plan does not move it:

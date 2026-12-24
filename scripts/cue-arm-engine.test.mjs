@@ -518,6 +518,17 @@ test('the arms part is set after data and bridge, and heard only when it moves',
   assert.deepEqual(heard, ['data', 'bridge', 'arms']);
 });
 
+test('a next cue whose connected field would air the graphic\'s sample is not taken by a timed end (#4119)', async () => {
+  const r = rig({ cues: [timed('a', 2, 'next'), manual('b')] });
+  r.engine.onMarker(take('a'));
+  r.page.notReady = (cue) => (cue.id === 'b' ? 'Not ready: “Headline” has nothing from headlines.csv yet.' : null);
+  r.engine.onProgramState('A');
+  await r.advance(2000);
+  assert.equal(r.sent.length, 0);
+  assert.deepEqual(r.notes, ['b: Not ready: “Headline” has nothing from headlines.csv yet.']);
+  r.engine.stop();
+});
+
 test('a next cue that shows a live candidate is never taken by a timed end, whatever an older arm named (E7.1)', async () => {
   const r = rig({ cues: [timed('a', 2, 'next'), manual('b')] });
   r.engine.onMarker(take('a'));

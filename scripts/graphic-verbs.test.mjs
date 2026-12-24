@@ -63,7 +63,7 @@ const sel = (extra = {}) => ({
  * One session, one verbs module, a scripted page and wire. `wire` answers each send with a held
  * promise; `flushes` holds each save wait. `log` records every call in order.
  */
-function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, stepOutputs = null, ioWith = {} } = {}) {
+function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, unread = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, stepOutputs = null, ioWith = {} } = {}) {
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
@@ -137,6 +137,8 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     voteFigures: (graphic) => voteFigures[graphic] ?? [],
     // A cue's live candidate as control/selectionAir.ts would answer it (E7.1): none by default.
     selectionFor: (cue) => selections[cue.id] ?? { status: 'none' },
+    // Its connected fields with nothing to show yet, as control/unreadFields.ts would answer (#4119).
+    unreadFor: (cue) => unread[cue.id] ?? null,
     // What a typed cue sends (model/ografTyped.ts `typedForSend`, E1.2a): a page that sends none
     // has no `typedFor`, unless the test gives it answers.
     ...(typedSends ? { typedFor: (cue) => typedSends[cue.id] ?? { status: 'none' } } : {}),
@@ -2066,6 +2068,20 @@ test('a Take of a live candidate airs its resolved values over the cue and the t
   const marked = r.log.findIndex(([k]) => k === 'landed');
   assert.ok(marked > 0, 'landed once answered');
   assert.equal(r.liveCue().Strap, 'a', 'the marker moved by then');
+});
+
+test('a cue whose connected field would air the graphic\'s sample is not taken, and an Update leaves that field as air has it (#4119)', async () => {
+  const unread = { a: { reason: 'Not ready: “Headline” has nothing from headlines.csv yet.', fields: ['f0'] } };
+  const r = rig({ unread });
+  await r.verbs.take(graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'typed' }));
+  assert.equal(r.sends.length, 0);
+  assert.deepEqual(r.notes, ['A: Not ready: “Headline” has nothing from headlines.csv yet.']);
+
+  const u = rig({ unread, liveCue: { Strap: 'a' } });
+  const cue = graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'typed' });
+  void u.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Strap', editingIsLive: true }));
+  await settle();
+  assert.deepEqual(u.sends[0].batches.flat().find((i) => i.msg.t === 'update').msg.data, { f1: 'typed' });
 });
 
 test('a Take of a candidate that is not ready sends nothing and says why; a failed send gives the capture back', async () => {
