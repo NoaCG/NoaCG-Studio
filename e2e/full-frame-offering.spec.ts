@@ -69,6 +69,47 @@ test('every holding and ending scene paints an opaque full-frame background with
   )).toEqual([]);
 });
 
+test('a layer drawn at an angle stands at that angle once its entrance has landed (#4209)', async ({ page }) => {
+  const report = await page.evaluate(async () => {
+    const [{ CATALOG }, { composeDocument }, { parseAnimData }] = await Promise.all([
+      __noacgImport('/src/templates/catalog.ts'),
+      __noacgImport('/src/preview/composeDocument.ts'),
+      __noacgImport('/src/blocks/animData.ts'),
+    ]);
+    const turned: string[] = [];
+    const moved: string[] = [];
+    for (const variant of Object.values(CATALOG).flat()) {
+      const template = variant!.create({});
+      const layers = (parseAnimData(template.js)?.steps ?? []).flatMap((step) =>
+        Object.entries(step.layers).filter(([, tracks]) => tracks.rotation).map(([selector]) => selector));
+      if (!layers.length) continue;
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:1920px;height:1080px;border:0;';
+      await new Promise<void>((resolve) => {
+        frame.onload = () => resolve();
+        frame.srcdoc = composeDocument(template);
+        document.body.appendChild(frame);
+      });
+      const win = frame.contentWindow as Window & { play(): void; noacgLiveTimeline: { progress(at: number): void } };
+      const angles = () => layers.flatMap((selector) => [...win.document.querySelectorAll(selector)].map((el) => {
+        const m = new DOMMatrix(getComputedStyle(el).transform);
+        return `${selector} ${(Math.atan2(m.b, m.a) * 180 / Math.PI).toFixed(1)}`;
+      })).join(', ');
+      const drawn = angles();
+      win.play();
+      win.noacgLiveTimeline.progress(1);
+      const landed = angles();
+      turned.push(variant!.id);
+      if (landed !== drawn) moved.push(`${variant!.id}: drawn ${drawn}, landed ${landed}`);
+      frame.remove();
+    }
+    return { turned, moved };
+  });
+
+  expect(report.turned, 'the speech bubble is one of them').toContain('fr16');
+  expect(report.moved).toEqual([]);
+});
+
 test('structural frames keep exact transparent source holes, safe labels, and portrait geometry', async ({ page }) => {
   const report = await page.evaluate(async (ids) => {
     const [{ variantById }, { composeDocument }, { validateTemplate }] = await Promise.all([

@@ -638,7 +638,7 @@ function svgBoxedApart(rule, el, line) {
  *  lost its height and the answer depended on which value had been typed before. "Sometimes it
  *  gets smaller; sometimes it works and goes to the next line" was that, and nothing else. */
 function svgLinesInside(rule, el) {
-  var box = el.getBoundingClientRect();
+  var level = el.getBoundingClientRect();
   var nodes = svgFitNodes();
   var out = [];
   var drawnBox = el.hasAttribute('data-noacg-area');
@@ -652,6 +652,15 @@ function svgLinesInside(rule, el) {
     }
     if (drawnBox || svgBoxedApart(rule, el, nodes[i])) continue;
     var r = nodes[i].getBoundingClientRect();
+    var box = level;
+    // On the panel's own slope both are read in the line's frame: the screen box of a long value on
+    // a tilted panel is mostly slope, and the panel lost the very line that had to grow it.
+    // A line with no box of its own (cleared) has none to read there.
+    var own = svgTilted(nodes[i]) && svgSameSlope(el, nodes[i]) ? svgTurnedLocal(nodes[i], nodes[i]) : null;
+    if (own) {
+      r = own;
+      box = svgLocalBox(el, nodes[i]);
+    }
     // ON the panel's rows the way the fit's sitting-on test reads it (svgSitsOnOf): at least half
     // the line's height inside them, so a line that only grazes a panel is not its text.
     var sameRows = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top) >= r.height / 2;
@@ -666,6 +675,20 @@ function svgLinesInside(rule, el) {
     if (sameRows && x >= box.left - Math.max(1, r.height / 2) && x < box.right + 1) out.push(nodes[i]);
   }
   return out;
+}
+
+/** These lines from the top one down. On a slope they share, along that slope: a long title's screen
+ *  box reaches over a short label above it, and read as the first line it pushed the label down
+ *  into itself. */
+function svgTopFirst(lines) {
+  var first = lines[0];
+  var sloped = !!first && svgTilted(first);
+  for (var i = 1; sloped && i < lines.length; i++) sloped = svgSameSlope(lines[i], first);
+  var at = lines.map(function (line) {
+    return { line: line, top: sloped ? svgLocalBox(line, first).top : line.getBoundingClientRect().top };
+  });
+  at.sort(function (a, b) { return a.top - b.top; });
+  return at.map(function (one) { return one.line; });
 }
 
 // WHAT HAS GROWN THIS PASS, and by how much: what a layer drawn past more than one panel needs to
@@ -857,9 +880,7 @@ function svgRestOneRule(rule, index) {
   }
   // The bound lines inside, TOP FIRST - the order the stack is walked in when a wrapped block
   // has to be kept against the edge the panel is anchored to (growSvgHeights).
-  rest.texts = svgLinesInside(rule, panel).sort(function (a, b) {
-    return a.getBoundingClientRect().top - b.getBoundingClientRect().top;
-  });
+  rest.texts = svgTopFirst(svgLinesInside(rule, panel));
   rest.textBase = [];
   for (var t = 0; t < rest.texts.length; t++) {
     rest.textBase.push({ el: rest.texts[t], base: rest.texts[t].getAttribute('transform') });

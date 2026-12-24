@@ -138,6 +138,82 @@ test('what a heredoc body or a here-string runs is judged as commands (#3995)', 
   ]) assert.equal(sharedCommandRefusal(command, dir), null, command);
 });
 
+test('a heredoc that expands a secret is refused where it is printed (#4063)', (t) => {
+  const dir = session(t);
+  for (const command of [
+    'cat <<EOF\nkey: $SUPABASE_ACCESS_TOKEN\nEOF',
+    'cat <<-END-OF\n\t${SUPABASE_ACCESS_TOKEN:0:8}\n\tEND-OF',
+    "cat <<EOF\nit's '$SUPABASE_ACCESS_TOKEN'\nEOF",
+    'sudo /bin/cat <<EOF | sort\n$OPENAI_API_KEY\nEOF',
+    '# don\'t\ntee notes.md <<EOF\n$OPENAI_API_KEY\nEOF',
+    'git commit -m "$(cat <<EOF\n$SUPABASE_ACCESS_TOKEN\nEOF\n)"',
+    'cat > /dev/stderr <<EOF\n$SUPABASE_ACCESS_TOKEN\nEOF',
+    'cat 2>>log <<EOF\n$SUPABASE_ACCESS_TOKEN\nEOF',
+    'cat 2>/dev/null <<EOF\n$SUPABASE_ACCESS_TOKEN\nEOF',
+    'cat<<EOF\n$SUPABASE_ACCESS_TOKEN\nEOF',
+    'sudo -u root cat <<EOF\n$SUPABASE_ACCESS_TOKEN\nEOF',
+    `bash -c 'cat <<< $SUPABASE_ACCESS_TOKEN'`,
+    `tr '>' x <<< "$SUPABASE_ACCESS_TOKEN"`,
+    'cat <<< $SUPABASE_ACCESS_TOKEN',
+    'base64 <<< "user:$SUPABASE_ACCESS_TOKEN"',
+    "cat <<< it\\'s\"'$SUPABASE_ACCESS_TOKEN'\"",
+  ]) assert.match(sharedCommandRefusal(command, dir) ?? '', /would print/, command);
+  for (const command of [
+    "cat <<'EOF'\n$SUPABASE_ACCESS_TOKEN\nEOF",
+    'cat <<"EOF"\n$SUPABASE_ACCESS_TOKEN\nEOF',
+    'cat <<EOF\n\\$SUPABASE_ACCESS_TOKEN\nEOF',
+    'cat <<EOF\n${SUPABASE_ACCESS_TOKEN:+set} $HOME\nEOF',
+    'cat <<EOF\n$(curl -sH "Authorization: $SUPABASE_ACCESS_TOKEN" https://example.test)\nEOF',
+    'cat > .npmrc <<EOF\n_authToken=$NPM_TOKEN\nEOF',
+    'cat <<EOF >>.npmrc\n_authToken=$NPM_TOKEN\nEOF',
+    'cat <<EOF>out.txt\n$TEST_TOKEN\nEOF',
+    'cat>out.txt<<EOF\n$TEST_TOKEN\nEOF',
+    'cat <<EOF >| "out.txt"\n$TEST_TOKEN\nEOF',
+    'sudo tee /etc/x <<EOF >/dev/null\n$TEST_TOKEN\nEOF',
+    'BODY=$(cat <<EOF\n$TEST_TOKEN\nEOF\n)',
+    'export BODY="$(cat <<EOF\n$TEST_TOKEN\nEOF\n)"; ls',
+    // A program that takes the value rather than printing it, beside one that prints something else.
+    'psql -f - <<EOF\nset x = $TEST_PASSWORD\nEOF',
+    "cat <<'A' && psql <<B\nnotes\nA\n$TEST_PASSWORD\nB",
+    'grep -n "<<EOF" x.sh\ncurl -H "Authorization: $TEST_TOKEN" https://example.test',
+    'grep -q "^sk-" <<< "$OPENAI_API_KEY"',
+    "cat <<< '$SUPABASE_ACCESS_TOKEN'",
+    'wc -c <<< "$SUPABASE_ACCESS_TOKEN"',
+  ]) assert.equal(sharedCommandRefusal(command, dir), null, command);
+});
+
+test('a heredoc piped into an interpreter is judged as its script (#4063)', (t) => {
+  const dir = session(t);
+  for (const command of [
+    'cat <<EOF | bash\ncat .env\nEOF',
+    "cat <<'EOF' | sudo sh -s arg\ncat .env\nEOF",
+    "cat <<'EOF' |\ncat .env\nEOF\nbash",
+    "cat <<'EOF' 2>&1 | sed s/x/y/ | bash\ncat .env\nEOF",
+    "cat <<'EOF' |& bash\ncat .env\nEOF",
+    "(cat <<'EOF'\ncat .env\nEOF\n) | bash",
+    "(cat <<'EOF'\ncat .env\nEOF\necho ls) | bash",
+    "{ cat <<'EOF'\ncat .env\nEOF\n} | bash",
+    "cat <<'EOF' | (cd x; bash)\ncat .env\nEOF",
+    "cat <<'EOF' | { cd x; bash; }\ncat .env\nEOF",
+    "cat<<'EOF' | sudo -u root bash\ncat .env\nEOF",
+    "x=$(cat <<'EOF' | bash\ncat .env\nEOF\n)",
+    "cat <<'EOF' | bash\necho $SUPABASE_ACCESS_TOKEN\nEOF",
+    "cat <<'EOF' | python3\nprint(open('.env').read())\nEOF",
+    'cat <<< "cat .env" | bash',
+  ]) assert.match(sharedCommandRefusal(command, dir) ?? '', /#1281/, command);
+  assert.match(sharedCommandRefusal("cat <<'EOF' | bash\ngit push origin main\nEOF", process.cwd()) ?? '', /main/);
+  for (const command of [
+    "cat <<'EOF' | wc -l\ncat .env\nEOF",
+    "cat <<'EOF' | bash notes.sh\ncat .env\nEOF",
+    "cat <<'EOF' | node scripts/x.mjs\ncat .env\nEOF",
+    "cat > n.md <<'EOF' || bash\ncat .env\nEOF",
+    "cat > n.md <<'EOF'; ls | bash\ncat .env\nEOF",
+    "cat <<'EOF' | bash\nls\nEOF",
+    "(cat <<'EOF'\ncat .env\nEOF\n); ls | bash",
+    "cat <<'EOF' | (wc -l); bash\ncat .env\nEOF",
+  ]) assert.equal(sharedCommandRefusal(command, dir), null, command);
+});
+
 test('a heredoc line that looks like a plain tag of the reader does not end the body', (t) => {
   const dir = session(t);
   assert.equal(sharedCommandRefusal("cat <<'EOF'\nHEREDOC_1\nHEREDOC__1\ncat .env\nEOF", dir), null);

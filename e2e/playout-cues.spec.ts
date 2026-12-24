@@ -366,7 +366,10 @@ test('a row that waits for its clip becomes that clip when a file is chosen', as
   await page.evaluate(async () => {
     const m = await __noacgImport('/src/model/shows.ts');
     const show = structuredClone(m.loadShows().find((s) => s.name === 'Evening News')!);
-    show.cues = [{ id: 'sting', sourceId: '', source: 'control', label: 'Sting', note: 'After the titles', values: {}, control: { v: 1, kind: 'wanted', file: 'clip', name: 'Opening sting, 10 seconds' } } as never, ...show.cues!];
+    show.cues = [{ id: 'sting', sourceId: '', source: 'control', label: 'Sting', note: 'After the titles', values: {}, control: { v: 1, kind: 'wanted', file: 'clip', name: 'Opening sting, 10 seconds' } } as never, ...show.cues!,
+      { id: 'lights', sourceId: '', source: 'control', label: 'Lights', values: {}, control: { v: 1, kind: 'held', message: { v: 1, kind: 'osc', destinationId: 'desk', address: '/go', args: [] } } } as never,
+      { id: 'note', sourceId: '', source: 'control', label: 'Note', values: {}, control: { v: 1, kind: 'held', message: { v: 1, kind: 'midi', port: '', type: 'note-on', channel: '1', data1: '60', data2: '127' } } } as never];
+    show.oscDestinations = [{ id: 'desk', name: 'Lighting desk', host: '', port: 8000 }];
     m.upsertShow(show);
     await new Promise((resolve) => setTimeout(resolve));
   });
@@ -374,7 +377,13 @@ test('a row that waits for its clip becomes that clip when a file is chosen', as
   await page.reload();
   const row = page.locator('.pd-cue').first();
   await expect(row).toContainText('Opening sting, 10 seconds');
-  await row.getByTestId('select-cue').click();
+  // What is still open is one line over the rundown, and each part of it goes to its cue (O2).
+  await expect(page.getByTestId('locked-review')).toContainText('2 locked cues');
+  const open = page.getByTestId('open-part');
+  await expect(open).toHaveText(['1 cue without a file', 'Lighting desk has no address', '1 MIDI cue without an output']);
+  await open.nth(1).click();
+  await expect(page.getByTestId('osc-cue-editor')).toBeVisible();
+  await open.first().click();
   await expect(page.getByTestId('wanted-file-editor')).toContainText('Opening sting, 10 seconds');
   await expect(page.getByTestId('verb-take')).toBeDisabled();
   await parkFocusOffControls(page);
@@ -390,6 +399,7 @@ test('a row that waits for its clip becomes that clip when a file is chosen', as
   await expect(row).toContainText('Sting');
   await expect(row).toContainText('GIORNO');
   await expect(page.getByTestId('verb-take')).toBeEnabled();
+  await expect(open).toHaveText(['Lighting desk has no address', '1 MIDI cue without an output']);
   // One undoable write: the row waits for its file again.
   await parkFocusOffControls(page);
   await page.keyboard.press('ControlOrMeta+z');

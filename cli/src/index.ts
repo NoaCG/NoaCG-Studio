@@ -95,7 +95,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   preview status <dir>...        What the person did on that page: the element they clicked, the
                                  values they tuned since the last status, field values, on air or not.
   preview stop <dir>...          Stop it. It also stops by itself after 30 minutes with no page open.
-  coverage <dir|zip> --out <dir> [--stress <values.json>] [--frames]
+  coverage <dir|zip> --out <dir> [--data f0=Anna]... [--stress <values.json>] [--frames]
                                  The frames to look at before handing in: each value set on dark
                                  and light grounds; the Take, every event and step, an update, Out
                                  and a second Take after Out as timed strips (one picture of its
@@ -110,6 +110,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  set per picture (standsFor names the states it is the frame of).
                                  An image field is also tried with a wide and a tall picture: a
                                  text it covers or pushes out is a Finding. --frames writes a frame per moment instead.
+                                 --data sets a value for the presses, steps, updates and Out, over
+                                 the sample: a winner left empty in it, before Reveal is pressed.
                                  --stress gives the long values to use: a JSON object of field id =
                                  value ({"f0": "A long question"}, plus "logo" and "background";
                                  an image field or logo takes a drawn stand-in, "bright: a crest"
@@ -127,7 +129,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
                                  its first row naming the graphic's fields by their labels. A cue's
                                  "duration", or a Duration column, is its seconds on air, then Out.
-  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|design-notes]
+  docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|show|design-notes]
   docs recipe [<id>]             What one kind of graphic needs (a scoreboard, a timer, a poll...).
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
