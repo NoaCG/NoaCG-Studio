@@ -29,8 +29,8 @@ A row is one of these, with a `label` and, if useful, a `note` for the operator.
 
 - `graphic`: a graphic of this save, as always.
 - `osc`: `device` (one of `devices`), `address`, `args` (a text, a whole number, or `{ "f": 0.5 }` for a decimal)
-  and `out`, sent when the cue goes out: taking its whole folder off sends it, taking off only the graphic
-  beside it does not. Only `osc` has `out`: a light run another way needs a second cue to go back, as a row of its own.
+  and `out`, sent when the cue goes out. Taken with its folder, it goes out when the whole folder is taken off,
+  not when only the graphic beside it is; taken on its own, it goes out with Out on that cue. Only `osc` has `out`: a light run another way needs a second cue to go back, as a row of its own.
 - `midi`: `type` `note-on`, `note-off` or `control` with `channel`, `data1` (note or controller) and `data2` (velocity or
   value); `program` with `channel` and `data1`. Or `show` for MIDI Show Control: `command` is go, stop or resume, `format`
   is lighting, sound or all. Write `cue` and `list` as texts, exactly as the desk shows them ("12.10" is not "12.1").
@@ -42,7 +42,8 @@ A row is one of these, with a `label` and, if useful, a `note` for the operator.
   itself (a timer, a tally) or is empty, add `"anyName": true`. If the button you need is not there, tell the user which one to
   make; do not guess a place.
 - `http`: `method`, `url`, `body`. Never a user name, password or key in the address. A cue has no place for a
-  login, in the studio either: a device that asks for one refuses it, so tell the user to let the studio computer in without one.
+  login, in the studio either: a device that asks for one refuses it. Ask the user for another way
+  to reach it, such as a Companion button.
 - `clip`: a place for a film or a sound (`"kind": "sound"`). Say in `name` what is wanted and how long. The user
   chooses the file from their own playout server. You send no file.
 
@@ -72,8 +73,9 @@ link". `shape` says how it is read:
 | `standings` | a table with headings | `sheet.<name>.rows` and `sheet.<name>.headers` |
 
 A name in column A may have spaces: `sheet.results.values.Winner score`. Write a dot in it as a space; a name of digits
-only cannot be followed. A row of `schedule` or `credits` arrives as one line, `Camera | Anna Virtanen`, and a row of `lines` as its text, or as
-heading, tab, text when two cells are filled: make the graphic read that. Until the Sheet has been read, the cue shows its own `values`. The save does not open the
+only cannot be followed. A row arrives as one line, and the graphic must read it: `10:00 | News` in a `schedule`; in `credits`
+`Camera | Anna Virtanen`, a name alone, `Camera:` for a role alone, `# Heading`, or an empty line; in `lines` the text, or
+heading, tab, text. Until the Sheet has been read, the cue shows its own `values`. The save does not open the
 Sheet, so check the names yourself: a misspelt one shows only in the production. A list goes on the field where the
 graphic draws that list. A picture or a hidden field cannot follow a Sheet. Every sheet needs a field that follows it. Other sources (a news feed, a file, a service with a key) are connected in
 the studio.
