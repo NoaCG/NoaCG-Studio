@@ -1,8 +1,10 @@
-# AC-4: the bench rounds of four further recipes (bench half; the owner's verdict is open)
+# AC-4: the bench rounds of four further recipes (passed, accepted by the owner)
 
 Spec: `docs/work-specs/agent-graphic-recipes/spec.md`, AC-4. Issue #3434. Measured 2026-12-23 and
 2026-12-24 with `scripts/short-bench.mjs --set recipe-<id>`, Opus 5.5 at high effort on the
 subscription, one fresh session per brief, five briefs per kind.
+
+**The owner accepted all four on 2026-12-24**, from the figures and pictures of these rounds.
 
 | recipe | whole checklist, without | whole checklist, with | fit for air, without | fit for air, with |
 |---|---|---|---|---|
