@@ -1119,6 +1119,15 @@ test('a scoreboard GOAL raises the flag AND moves that side\'s score on the same
   await expect(program.locator('#f0')).toHaveText('HOM');
   await expect(program.locator('#f1')).toHaveText('2');
   await expect(program.locator('#f3')).toHaveText('1');
+
+  // A half point is kept, by the goal and by the stepper alike (#4151).
+  await page.getByTestId('cue-field-f1').fill('2.5');
+  await page.getByTestId('verb-update').click();
+  await expect(program.locator('#f1')).toHaveText('2.5');
+  await goalA.click();
+  await expect(program.locator('#f1')).toHaveText('3.5');
+  await page.getByTestId('live-number-f1-down').click();
+  await expect(program.locator('#f1')).toHaveText('2.5');
 });
 
 test('± LIVE NUMBERS on the EXPORTED controller: the bump is a partial, carrying that field alone', async ({ page, context }) => {
@@ -1273,6 +1282,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
     const shows = await __noacgImport('/src/model/shows.ts');
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
     const tpl = variantById('sb03')!.create({});
+    // The graphic says how low this score goes (#4083).
+    tpl.js = tpl.js.replace('"adjust": { "f1": 1 }', '"adjust": { "f1": 1 }, "min": { "f1": 0 }');
     const { doc } = createGraphic(tpl, { name: 'House Score' });
     const show = shows.createShowNamed('Derby');
     shows.addGraphicToShow(show.id, tpl, { graphicId: doc!.id });
@@ -1318,6 +1329,24 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(air.locator('#f3')).toHaveText('0');
   await ctl.locator('#v-update').click();
   await expect(air.locator('#f1')).toHaveText('2', { timeout: 10_000 });
+  // A half point is kept (#4151).
+  await ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]').fill('2.5');
+  await ctl.locator('#v-update').click();
+  await expect(air.locator('#f1')).toHaveText('2.5', { timeout: 10_000 });
+  await goalA.click();
+  await expect(air.locator('#f1')).toHaveText('3.5', { timeout: 10_000 });
+  // The − stops at the graphic's lowest figure.
+  const less = ctl.locator('.field', { hasText: /^F1 · / }).getByRole('button', { name: '−' });
+  const sent = () =>
+    rows.filter((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'update')
+      .map((r) => (r.msg as { data: Record<string, string> }).data)
+      .filter((d) => Object.keys(d).join() === 'f1').map((d) => d.f1);
+  for (let press = 1; press <= 5; press++) {
+    await less.click();
+    await expect.poll(() => sent().length).toBe(press);
+  }
+  expect(sent()).toEqual(['2.5', '1.5', '0.5', '0', '0']);
+  await expect(air.locator('#f1')).toHaveText('0', { timeout: 10_000 });
 
   await ctl.close();
   await air.close();

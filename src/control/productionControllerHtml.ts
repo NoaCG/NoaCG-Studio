@@ -34,6 +34,7 @@ import {
   OVERFLOW_NOTE_MANY,
   OVERFLOW_NOTE_ONE,
 } from './controlModel';
+import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { LIVE_PRESS_PAGE_JS } from './livePress';
 import { ACTION_BUTTONS_PAGE_JS } from './actionButtons';
@@ -615,6 +616,7 @@ function post(items, said, at, cues, press, done) {
 }
 
 ${MATCH_CLOCK_PAGE_JS}
+${ADJUSTED_VALUE_PAGE_JS}
 
 // clockEffectFor(): what one NATIVE clock verb does to the graphic's clock field, and WHEN
 // relative to the event row itself (the shared clockRowStep, the wire's decision), against the
@@ -1094,7 +1096,7 @@ function repaintFields(cue, figures) {
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
 // The SAME rule as controlModel.ts eventPayload (this page ships without it): payload fields ride
 // at the cue's current value; adjust fields (a goal's +1) ride moved by their delta, counted from
-// airBase (anything that does not read as an integer counts from 0); set fields (a score
+// airBase (adjustedValue, carried above); set fields (a score
 // board's "New game") ride at the figure the control declares; add fields (a puzzle's "Reveal
 // letter") ride with the source field's value appended as a line unless it is already one, and
 // remove fields with the last such line taken out - an empty source, or a line the list does not
@@ -1116,8 +1118,7 @@ function fireEvent(g, cue, e, offAir) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!has(adjust, ak)) continue;
-      var cur = baseOf(ak);
-      move(ak, String((parseInt(String(cur == null ? '' : cur), 10) || 0) + adjust[ak]));
+      move(ak, adjustedValue(baseOf(ak), adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {
@@ -1179,7 +1180,7 @@ function fireEvent(g, cue, e, offAir) {
 function bumpLive(g, cue, c, dir) {
   pressLive(g, cue, function (at, baseOf) {
     var s = c.step != null ? c.step : 1;
-    var next = String((parseFloat(baseOf(c.key)) || 0) + dir * s);
+    var next = adjustedValue(baseOf(c.key), dir * s, c.pressMin);
     var data = {};
     data[c.key] = next;
     return { items: [{ graphic: g.name, stream: 'program', msg: { t: 'update', data: data } }], moved: data, said: '± ' + c.label + ': ' + next + ' · ' + g.name };
@@ -1999,7 +2000,7 @@ function paintEditor() {
           // enforced, so a press that beats the poll cannot air on a cue that is no longer live.
           if (bumpsAir) { bumpLive(g, cue, c, dir); return; }
           var s = c.step != null ? c.step : 1;
-          var next = String((parseFloat(input.value) || 0) + dir * s);
+          var next = adjustedValue(cueValues(cue)[c.key], dir * s, c.pressMin);
           input.value = next;
           stage(next);
         };

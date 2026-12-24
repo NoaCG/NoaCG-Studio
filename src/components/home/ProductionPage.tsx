@@ -234,6 +234,7 @@ import {
   hasSteps,
   eventLegality,
   fieldDescriptors,
+  withPressMins,
   formatMachineState,
   isEventLegal,
   isShowing,
@@ -3553,10 +3554,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       // `js` rides along for the Next verb, which asks the same machine whether a press would
       // move anything (`canAdvance`). The rest is what a PINNED block of this graphic draws and
       // greys by (home/LiveControls.tsx), read from the same template the editor reads.
+      const buttons = graphicButtons(eventButtons(tpl.js), tpl);
       out.set(g.name, {
-        buttons: graphicButtons(eventButtons(tpl.js), tpl),
+        buttons,
         js: tpl.js,
-        descriptors: fieldDescriptors(tpl.fields),
+        descriptors: withPressMins(fieldDescriptors(tpl.fields), buttons),
         path: continueEvents(tpl.js),
         legality: eventLegality(tpl.js),
         foreign: declaredForeign(tpl.ograf),
@@ -4833,6 +4835,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       await flushDraft(); await history.closeGroup();
     },
     boundFields,
+    pressMin: (graphic, field) => poolMachines.get(graphic)?.descriptors.find((d) => d.key === field)?.pressMin,
     voteFigures: (graphic) => resultFigureFields(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []),
     eventMoves: (graphic, event) => {
       const machine = poolMachines.get(graphic);
@@ -4910,7 +4913,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     bridgeWatch.current?.wake();
   };
 
-  const descriptors = editorTemplate ? fieldDescriptors(editorTemplate.fields) : [];
+  const descriptors = editorTemplate ? withPressMins(fieldDescriptors(editorTemplate.fields), events) : [];
   /** The edited graphic's layer, and who else is on it when two graphics share it. */
   const editedLayer = poolGraphic ? graphicLayer(poolGraphic) : 0;
   // NEWER DESIGN IN LIBRARY, AND UPDATE (live-publishing O4, designs/G1.md section 2): the copy is

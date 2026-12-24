@@ -78,6 +78,8 @@ export interface ControlButton {
   payload?: string[];
   /** Field ids whose current value, moved by the delta, rides the event (a goal's +1). */
   adjust?: Record<string, number>;
+  /** The lowest figure a lowering press leaves in an `adjust` field. */
+  min?: Record<string, number>;
   /** Field ids set to the figure the control declares (a "New game" back to 0). */
   set?: Record<string, string>;
   /** List field id -> source field id whose value is added as a line / taken out. */
