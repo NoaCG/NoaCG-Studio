@@ -243,6 +243,23 @@ test("another operator's Take that carries an older count is put right on the ne
   assert.equal(state.sent.length, 3);
 });
 
+test("a graphic taken off before its count's answer, and on again with an older one, gets the newest (#4281)", async () => {
+  let answer;
+  const { state, settle, tick } = rig({ onAir: 'c1', counts: tally(3, 3), landed: () => new Promise((resolve) => (answer = resolve)) });
+  await settle();
+  state.onAir = null;
+  state.aired = null;
+  answer(true);
+  await settle();
+  state.landed = true;
+  state.onAir = 'c1';
+  state.aired = { f1: 'Home | 3\nAway | 2', f2: '5 votes \u00b7 voting open' };
+  await tick();
+  assert.equal(state.sent.length, 2);
+  await tick();
+  assert.equal(state.sent.length, 2);
+});
+
 test('a field bound to other data, which the send leaves out, is not taken for a replaced count (#4281)', async () => {
   const { state, settle, tick } = rig({ onAir: 'c1', counts: tally(3, 3), bound: ['f2'], aired: { f2: 'Tonight' } });
   await settle();

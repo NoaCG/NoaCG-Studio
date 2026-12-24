@@ -72,7 +72,8 @@ export type LivePress = {
   /** Settle what air's record did since last read. */
   account: (graphic: string) => void;
   /** What a moved field counts from (`fallback` when neither the ledger nor air holds it). With
-   *  `cue`, only this page's sends for that cue count before air's record. */
+   *  `cue`, only this page's sends for that cue count, then `fallback`, what the page knows was last
+   *  sent for it, before air's, which may hold a figure sent for another cue. */
   base: (graphic: string, key: string, fallback: string | undefined, cue?: string) => string | undefined;
   /** Air's figure is this page's own older send, logged after its newer one of that field: no later
    *  row has moved the field since (`byValue`). */
@@ -247,6 +248,7 @@ export function createLivePress(io: LivePressIo): LivePress {
     const carrying = entries(graphic).filter((e) => has(e.figures, key) && (cue === undefined || e.cue === cue));
     const last = carrying[carrying.length - 1];
     if (last && !(last.landed && last.past.has(key))) return last.figures[key];
+    if (cue !== undefined && fallback !== undefined) return fallback;
     const aired = io.air(graphic).aired;
     return aired && has(aired, key) && aired[key] !== undefined ? aired[key] : fallback;
   };

@@ -319,7 +319,10 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
         onRecord.delete(cueId);
         const landed = await io.air(cueId, values, mark).catch(() => false);
         out.delete(cueId);
-        if (landed && alive) settled(cueId, values);
+        if (!landed || !alive) return;
+        // Off air by its answer, the next Take is another page's to have built.
+        if (io.onAir(cueId)) settled(cueId, values);
+        else aired.delete(cueId);
       }),
     );
     return true;

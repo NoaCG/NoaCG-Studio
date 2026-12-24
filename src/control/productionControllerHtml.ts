@@ -951,9 +951,12 @@ function feed(text) {
 ${LIVE_PRESS_PAGE_JS}
 ${ACTION_BUTTONS_PAGE_JS}
 var airedVals = {};  // graphic -> field -> value, from the program rows of the log
-var airedFor = {};   // graphic -> field -> the cue its value was last sent for, where the row named one
-// What the log says of the streams, as one record: the two tallies, air's values and whose they are.
-var air = { pgm: pgmLive, pvw: pvwLive, aired: airedVals, whose: airedFor };
+// graphic -> cue -> field -> the value last sent for that cue while it is on the layer or going there.
+// Air shows whatever was sent last, also for a cue another window had just replaced (#4267): that never
+// becomes the value of the cue there now. A row that names no cue is the layer's cue's.
+var sentFor = {};
+// What the log says of the streams, as one record: the two tallies, air's values and each cue's.
+var air = { pgm: pgmLive, pvw: pvwLive, aired: airedVals, sent: sentFor };
 // One log row into such a record: the live one, or the one the boot read builds (readBoot).
 function foldAir(into, row) {
   var m = row.msg || {};
@@ -972,16 +975,21 @@ function foldAir(into, row) {
   }
   if (preview) return;
   if (m.t === 'stop') into.aired[row.graphic] = {};
-  if (m.t === 'stop' || m.t === 'cue') delete into.whose[row.graphic];
+  if (m.t === 'stop' || m.t === 'cue') {
+    var on = m.t === 'cue' && m.cue;
+    into.sent[row.graphic] = {};
+    // Its Take's row: what air holds is this cue's.
+    if (on) into.sent[row.graphic][on] = Object.assign({}, into.aired[row.graphic]);
+  }
   var data = programData(m);
   if (!data) return;
   var aired = into.aired[row.graphic] || (into.aired[row.graphic] = {});
-  var whose = into.whose[row.graphic] || (into.whose[row.graphic] = {});
-  for (var k in data) {
-    aired[k] = String(data[k]);
-    if (m.cue) whose[k] = m.cue; else delete whose[k];
-  }
+  var whose = m.cue || into.pgm[row.graphic];
+  var byCue = into.sent[row.graphic] || (into.sent[row.graphic] = {});
+  var sent = whose ? byCue[whose] || (byCue[whose] = {}) : {};
+  for (var k in data) aired[k] = sent[k] = String(data[k]);
 }
+function sentTo(g, id) { return (sentFor[g] || {})[id] || {}; }
 var SENT_HOLD_MS = 7000; // a send's whole window and an attempt's time, as graphicVerbs.ts waits
 // The cue the layer holds, or will once this page's own Take or Out there is back; null for none.
 function layerCue(g) {
@@ -1058,8 +1066,11 @@ function preparedValue(cue, key) {
   (g ? g.controls : []).forEach(function (c) { if (c.key === key) found = String(c.value || ''); });
   return found;
 }
+// What a press on the cue on air counts from: what this page sent for it while that counts, else what
+// air was last sent for it, by any page.
 function airBase(cue, key) {
-  return rule.base(cue.graphic, key, preparedValue(cue, key));
+  var sent = sentTo(cue.graphic, cue.id);
+  return rule.base(cue.graphic, key, has(sent, key) ? sent[key] : preparedValue(cue, key), cue.id);
 }
 // ── PRESSES ON ONE GRAPHIC GO OUT IN ORDER (#1727): run() goes once the relay has answered the press
 // before it and this page's own sends there (one pressed while it waited too) and, while taking()
@@ -1557,7 +1568,7 @@ function nextLive() {
   var acts = layerCue(cue.graphic);
   inTurn(cue.graphic, function () { return false; }, function () {
     if (!still() || (!early && layerCue(cue.graphic) !== acts)) { feedChanged(cue.graphic); return Promise.resolve(); }
-    return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }], '» Next: ' + cue.graphic, undefined, {});
+    return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }], '» Next: ' + cue.graphic, undefined, { cue: acts });
   });
 }
 function outCue(stream, pinned) {
@@ -1684,7 +1695,7 @@ function applyRow(row) {
 // sent, and each imported clock. The poll follows from the head meanwhile, so a slow read holds no
 // live row back; the rows it brought are folded in after the ones read here. A read that failed is
 // not a short log: it goes on from where it stopped until it has reached the head. ──
-var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, whose: {}, stopped: {} }, live: [] };
+var bootLog = { at: 0, air: { pgm: {}, pvw: {}, aired: {}, sent: {}, stopped: {} }, live: [] };
 function readBoot(after, head) {
   relayLogWalk(after, function (row) {
     followClock(row);
@@ -1716,11 +1727,10 @@ function recoverAir() {
 // it, so this page's next Take or ✎ Update sends that and never an older copy. A field typed here
 // and not sent yet stays as typed. What this page has sent for the cue counts before the log shows it
 // back (rule.base); what it sent for another cue there never does, and neither does its own older
-// press that reached the log after its newer send of the field (rule.overtaken). Nor does a field whose
-// value was sent for another cue, by a window that had not read the Take here (airedFor, #4267). An
-// imported clock's field is the time the cue last sent: the wire holds the rest (withClocks). A cue off
-// air keeps the values it has: the prepared ones on a page just opened, as the log also holds earlier
-// shows.
+// press that reached the log after its newer send of the field (rule.overtaken). Nor does what another
+// window sent for another cue, before it had read the Take here (sentFor, #4267). An imported clock's
+// field is the time the cue last sent: the wire holds the rest (withClocks). A cue off air keeps the
+// values it has: the prepared ones on a page just opened, as the log also holds earlier shows.
 var airMoved = false;   // a row was heard or a send answered since the cues last followed
 function followEvery() {
   if (bootLog) return;
@@ -1736,15 +1746,13 @@ function followAir(g) {
     var slots = clockSlots(value);
     return slots ? slots.sent : clockPlain(value);
   };
-  var aired = airedVals[g] || {};
-  var whose = airedFor[g] || {};
+  var aired = sentTo(g, cue.id);
   var draft = drafts[cue.id] || (drafts[cue.id] = {});
   var wrote = pressWrote[cue.id] || (pressWrote[cue.id] = {});
   var typed = typedHere[cue.id] || {};
   var values = cueValues(cue);
   var kept = {};
   for (var k in aired) {
-    if (whose[k] && whose[k] !== cue.id) continue;
     if (clock && clock.events && clock.fixedInstant && k === clock.field) continue;
     var value = plain(k, rule.base(g, k, aired[k], cue.id));
     // What was typed is on air, and nothing of this page's is still out to replace it.
