@@ -1547,12 +1547,15 @@ export async function benchTemplateRuntime(
       const samples = benchValues(template, 'default');
       const text = benchValues(template, 'stress');
       for (const f of template.fields) if (f.ftype === 'number') text[f.field] = samples[f.field];
+      const waiting = new Set(win.document.getAnimations());
       call('update', JSON.stringify(text));
       await wait(160);
       // The bench speeds up GSAP only, and a CSS fade between the two frames would show both at
-      // once. Only the fades: an animation still in its delay can be the graphic's own way off air.
-      const Fade = (win as unknown as { CSSTransition: typeof CSSTransition }).CSSTransition;
-      for (const a of win.document.getAnimations()) if (a instanceof Fade) a.finish();
+      // once. Only what this update started: an animation already waiting can be the graphic's own
+      // way off air.
+      for (const a of win.document.getAnimations()) {
+        if (!waiting.has(a) && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+      }
       const leaves = collectLeaves(win);
       const sampled = `${doubled}, with every number at its sample`;
       recordLayout(overlapIssues(leaves, exempt, sampled), sampled, 'bench-stress');
