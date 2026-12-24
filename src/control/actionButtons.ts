@@ -34,9 +34,6 @@ export type ButtonContext = {
   /** A press still goes with nothing on the layer (the exported controller's editor: an imported
    *  clock's Reset keeps its drawn time off air, #2117). */
   offAir?: boolean;
-  /** Not live because another cue of the graphic holds its layer, and a press here acts only on
-   *  its own cue (the exported controller's editor), so it is refused. */
-  otherCue?: boolean;
   /** The machine accepts the event where it stands. */
   legal: (event: string) => boolean;
   /** The event's option is on air (controlModel `isShowing`). Absent: nothing is marked. */
@@ -142,9 +139,7 @@ export function createActionButtons(words: ButtonWords): ActionButtons {
     const title = showing
       ? showingTitle(name)
       : !pressable
-        ? ctx.otherCue
-          ? 'Another cue of this graphic is on air. Take this cue first.'
-          : 'The graphic is not on air. Take the cue first.'
+        ? 'The graphic is not on air. Take the cue first.'
         : !legal
           ? illegalEventTitle(label)
           : moved
