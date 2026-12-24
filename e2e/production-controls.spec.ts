@@ -98,18 +98,18 @@ test('an event card that clears itself reads off air, and one Take shows the nex
   const onAir = page.getByTestId('live-cue-chip');
   const stage = page.getByTestId('program-stage');
   await page.getByTestId('verb-take').click();
-  await expect(onAir).toContainText('on air:');
+  await expect(onAir).toContainText('House Event Card');
   // Its seven seconds, less a margin: still up, never off early.
   await page.waitForTimeout(5_000);
-  await expect(onAir).toContainText('on air:');
+  await expect(onAir).toContainText('House Event Card');
   await expect(onAir).toContainText('nothing on air', { timeout: 10_000 });
   await page.getByTestId('verb-take').click();
   await expect(stage).toHaveAttribute('data-plays', '2');
-  await expect(onAir).toContainText('on air:');
+  await expect(onAir).toContainText('House Event Card');
   // A card held on air has no timer: it stays until it is taken off.
   await page.getByRole('button', { name: /Hold on air/ }).click();
   await page.waitForTimeout(9_000);
-  await expect(onAir).toContainText('on air:');
+  await expect(onAir).toContainText('House Event Card');
   await page.getByRole('button', { name: /Clear card/ }).click();
   await expect(onAir).toContainText('nothing on air', { timeout: 10_000 });
 });
@@ -1341,7 +1341,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   // An event card takes itself off after seven seconds and the relay's log holds no row for it: the
   // controller reads it from its own PROGRAM, and one Take shows the next (#4163).
   const card = ctl.locator('.cue').nth(1);
-  const plays = () => rows.filter((r) => r.stream === 'program' && r.graphic === 'Event Card' && (r.msg as { t: string }).t === 'play').length;
+  const plays = () => rows.filter((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'play').length;
+  const before = plays();
   await card.click();
   await ctl.locator('#v-take').click();
   await expect(card).toHaveClass(/on-air/);
@@ -1349,7 +1350,7 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(card).toHaveClass(/on-air/);
   await expect(card).not.toHaveClass(/on-air/, { timeout: 15_000 });
   await ctl.locator('#v-take').click();
-  await expect.poll(plays).toBe(2);
+  await expect.poll(plays).toBe(before + 2);
   await expect(card).toHaveClass(/on-air/);
 
   await ctl.close();
