@@ -43,6 +43,7 @@ import type { PresetConfig } from '../lowerThirds/animPresets';
 import type { AnimData } from '../../blocks/animData';
 import { convertToDataRegion } from '../shared/standard';
 import { STOP_AGAIN_GUARD_JS } from '../shared/animRuntime';
+import { valueGlideJs } from '../shared/valueGlide';
 import { stageExtraJs } from '../shared/stageFit';
 import { igPresetById } from './igPresets';
 import { IG_MOTION_JS } from './igMotion';
@@ -98,6 +99,22 @@ export interface IgMeta {
   uicolor: string;
 }
 
+/** What moves on an Update on air (shared/valueGlide.ts): bars, rings, the majority marker, the
+ *  counted figures and the rows of a list that is ranked. Captions and typed words change at once. */
+const IG_GLIDE_JS = valueGlideJs({
+  root: '.infographic',
+  row: '.infographic-row',
+  name: '.infographic-party, .infographic-bar-label, .infographic-stat-label, .infographic-code, .infographic-name',
+  fills: '.infographic-bar-fill, .infographic-milestone-fill',
+  markers: '#infographic-majority',
+  ring: '.infographic-ring-fill',
+  figures: '.infographic-value, .infographic-seats, .infographic-bar-num, .infographic-bar-value, .infographic-stat-figure, #infographic-percent, ' +
+    '#infographic-margin, #infographic-swing, #infographic-current, #infographic-sub',
+  fades: '.infographic-node',
+  typed: '.infographic-stat-figure',
+  nordic: 'igNordic()',
+});
+
 /**
  * The infographic runtime: standard SPX entry points + the optional rebuild hook.
  *
@@ -127,13 +144,14 @@ ${setFieldValueJs}
 // stat designs don't — so it is only called when it exists.
 function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
+  var drawn = glideRead();         // the board as the viewer sees it, before the new values
   for (var key in fields) {
     var el = document.getElementById(key);
     if (el) {
       setFieldValue(el, fields[key]);
       // Keep an untouched copy of the value: animations rewrite textContent while they
       // run (count-up shows "0%", "43%"…), so presets read the real target from here.
-      el.setAttribute('data-target', fields[key]);
+      el.setAttribute('data-target', fields[key] === null ? '' : fields[key]);
     }
   }
   // A Finnish or Swedish board shows a number field's decimal ("71.4") in its own style.
@@ -141,6 +159,7 @@ function update(data) {
   if (typeof rebuildInfographic === 'function') rebuildInfographic();
   // Designs on a stage hold their lines to the rows they were drawn for (no-op otherwise).
   if (typeof fitStagedText === 'function') fitStagedText();
+  glideTo(drawn);                  // on air, the bars, figures and rows move to the new values
 }
 
 // The timeline currently on air. play()/stop() kill it before starting a new one (a stop()
@@ -313,7 +332,7 @@ ${design.html.includes(DATA_SOURCE_CLASS) ? `\n${dataSourceCss}\n` : ''}`;
   const extra = stageExtraJs(design.stageWidth, 'infographic', design.runtimeExtraJs).trim();
   const js = igRuntimeJs(
     meta.name,
-    [IG_NUMBERS_JS, design.words ? boardWordsJs(design.words) : '', extra, IG_MOTION_JS, preset.emit(cfg)].filter((part) => part !== '').join('\n\n'),
+    [IG_NUMBERS_JS, IG_GLIDE_JS, design.words ? boardWordsJs(design.words) : '', extra, IG_MOTION_JS, preset.emit(cfg)].filter((part) => part !== '').join('\n\n'),
     !!design.words,
   );
 

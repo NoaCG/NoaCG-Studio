@@ -135,3 +135,11 @@ same holder, same values, so one production-data value still sets every board. A
 English default (whatever figure stands in it) is said in the board's language; typed text is printed as typed. `{n}` marks where
 the figure goes, because languages disagree about the side. The gate is
 `e2e/board-language.spec.ts`, which finds the boards by that field.
+
+## An Update on air GLIDES, and the document still holds the truth
+
+`update()` writes the new values as it always did; `shared/valueGlide.ts` then draws the way there
+from what was on screen. A new readout that should count goes on the family's `figures` list in
+`shared.ts`, a new bar on `fills`, and a new measured builder starts with `glideLand()` and returns
+through `glideOwnsEntrance()`, or an Update during the entrance would lose to it. Rules:
+`docs/DATA_BOARD_GLIDE.md`.
