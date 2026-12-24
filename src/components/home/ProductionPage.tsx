@@ -148,6 +148,7 @@ import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayer
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
+import { heldTests } from '../../control/heldTest';
 import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
@@ -1060,14 +1061,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const sessionStop = useMemo(() => stopOf(session), [session]);
   /** Opens the server's file list for a cue that waits for its file (home/CueRundown). */
   const fillingRef = useRef<((cue: ShowCue) => void) | null>(null);
-  /** The locked cues whose Send test is under way. */
-  const testing = useRef(new Set<string>());
+  /** The Send tests of locked cues, and the saves they wait for (control/heldTest.ts). */
+  const [lockedTests] = useState(heldTests);
   /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
   /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
   const [serverTakes] = useState(() => serverTaking());
+  /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
   const mountedSession = useRef<PlayoutSession | null>(null);
   useLayoutEffect(() => {
@@ -4627,39 +4629,29 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       const outcome = await sendOsc(loadPlayoutSettings(), built.request);
       return { ok: outcome.state === 'sent', note: oscNote(now.label, built.destination.name, outcome, which), ...(outcome.state === 'uncertain' ? { uncertain: true as const } : {}) };
     });
-  /** SEND TEST (docs/work-specs/agent-whole-show/spec.md L2, L3). An ordinary cue's is one more send. A
-   *  locked cue's is the one way its message leaves: what the editor shows, once, and when the Bridge says
-   *  it was sent the test is written, which unlocks the cue if it is still what was sent. */
+  /** SEND TEST: a locked cue's is the one way its message leaves (control/heldTest.ts); an ordinary cue's
+   *  is one more send. */
   const sendTest = async (cue: ShowCue, which: 'take' | 'out' = 'take'): Promise<void> => {
-    const lockedNow = () => {
-      const stored = loadShows().find((s) => s.id === id);
-      const record = stored?.cues?.find((c) => c.id === cue.id);
-      const held = readLocked(record?.control);
-      return stored && record && held ? { stored, record, message: held.message } : null;
-    };
-    if (!lockedNow()) return void controlSend(cue, 'Send test', which);
-    // One at a time: a second press would send again, to be told the cue is open by now.
-    if (testing.current.has(cue.id)) return;
-    testing.current.add(cue.id);
-    try {
-      // What is typed is saved first, and what is saved is what goes out.
-      oscPending.current?.(cue.id)?.flush();
-      await history.settle();
-      const now = lockedNow();
-      if (!now) return;
-      const { oscDestinations } = now.stored;
-      const blocked = testBlocker(now.record, oscDestinations, bridgePaired(loadPlayoutSettings()));
-      if (blocked) return setNote(`Send test was not sent: ${blocked}`);
-      const test = structuredClone({ message: now.message, to: testAddress(now.message, oscDestinations) });
-      const { ok, note } = await sendMessage(openedCue(now.record), 'Send test', which, oscDestinations);
-      setNote(note);
-      if (!ok) return;
-      // Typed since the press: saved before the test is written, so the cue it changed stays locked.
-      oscPending.current?.(cue.id)?.flush();
-      await writeRundown(() => recordCueTest(now.stored.id, cue.id, which, test), 'Test cue', 'The test was not saved');
-    } finally {
-      testing.current.delete(cue.id);
-    }
+    const locked = await lockedTests.run(cue.id, {
+      locked: () => {
+        const stored = loadShows().find((s) => s.id === id);
+        const record = stored?.cues?.find((c) => c.id === cue.id);
+        const held = readLocked(record?.control);
+        if (!stored || !record || !held) return null;
+        const { oscDestinations } = stored;
+        const test = structuredClone({ message: held.message, to: testAddress(held.message, oscDestinations) });
+        return {
+          blocked: () => testBlocker(record, oscDestinations, bridgePaired(loadPlayoutSettings())),
+          send: () => sendMessage(openedCue(record), 'Send test', which, oscDestinations),
+          record: () => writeRundown(() => recordCueTest(stored.id, cue.id, which, test), 'Test cue', 'The test was not saved'),
+        };
+      },
+      flush: () => oscPending.current?.(cue.id)?.flush(),
+      settled: () => history.settle(),
+      alive: pageCanDispatch,
+      note: setNote,
+    });
+    if (!locked) await controlSend(cue, 'Send test', which);
   };
   /** What a sent OSC cue owes, judged on the cue as its Take sent it (`takenAs`), so an On Out
    *  typed a moment before the press counts though its save may not have landed yet. */
@@ -5158,6 +5150,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     toggleCollapse: folderCollapse.toggle,
     onCopies: (ids) => setOwnScope((was) => new Set([...was, ...ids.flatMap((id) => ADJUST_ROWS.map((row) => scopeKey(id, row)))])),
   });
+  /** A device cue's edit: its Send test waits for it, and is not sent when it was not saved. */
+  const writeDeviceCue: typeof writeRundown = (...edit) => {
+    const save = writeRundown(...edit);
+    return editingCue ? lockedTests.saving(editingCue.id, save) : save;
+  };
 
   // The number fields the ± LIVE NUMBERS block bumps: operator-visible `number` fields that no
   // ⚡ event carries as payload. A payload field (the spotlight index, a focused row) is set by
@@ -6974,7 +6971,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
             onSendTest={(cue) => void sendTest(cue)}
-            writeRundown={writeRundown}
+            writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
         )}
@@ -6990,7 +6987,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
             onSendTest={(cue) => void sendTest(cue)}
-            writeRundown={writeRundown}
+            writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
         )}
@@ -7007,7 +7004,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
             onSendTest={(cue) => void sendTest(cue)}
-            writeRundown={writeRundown}
+            writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
         )}
@@ -7038,7 +7035,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             playoutSettings={playoutSettings}
             onSendTest={(cue, which) => void sendTest(cue, which)}
             setNote={setNote}
-            writeRundown={writeRundown}
+            writeRundown={writeDeviceCue}
             pendingRef={oscPending}
           />
         )}
