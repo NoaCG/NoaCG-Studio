@@ -13,3 +13,8 @@
   color: var(--accent);
 }
 .graphic-empty { display: none; }        /* the box closes up under the line above */
+.graphic-clock {
+  font-size: calc(40px * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
