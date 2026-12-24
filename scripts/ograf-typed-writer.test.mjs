@@ -35,7 +35,7 @@ const {
 } = typed;
 const { takeCueItems } = await import('../src/control/cueItems.ts');
 const { readLiveEntry } = await import('../src/control/livePath.ts');
-const { typedSendFor, createTypedSendMemo } = await import('../src/control/typedSend.ts');
+const { typedSendFor, typedRowValues, createTypedSendMemo } = await import('../src/control/typedSend.ts');
 const { airAtRequest, rememberAired, restoreItems, seedFromResolve, typedAfter, withoutTypedAir } = await import('../src/control/airState.ts');
 const { NO_AIR } = await import('../src/control/playoutSession.ts');
 
@@ -261,6 +261,15 @@ test('the page\'s decision: bound values from the tree, a tree not read yet, a l
   // Never read from text: a number field bound to "3" refuses before anything is sent.
   assert.deepEqual(typedSendFor(cue, facts({ tree: { match: { round: '3' } } })), { status: 'refused', reason: 'round: a string is not a whole number.' });
   assert.equal(typedSendFor(cue, facts({ treeRead: false })).reason, 'This production’s shared values are still loading.');
+  // Its rundown row reads the same values (#4123). One that refuses the Take is left out of the row,
+  // never its own prepared value, and the other bound values stay.
+  const row = (tree) => typedRowValues(ok.fields, values, { round: 'match.round', title: 'match.title' }, tree);
+  assert.deepEqual(row({ match: { round: 3, title: 'Final' } }), { ...values, round: 3, title: 'Final' });
+  const rest = { ...values };
+  delete rest.round;
+  assert.deepEqual(row({ match: { round: 'abc', title: 'Final' } }), { ...rest, title: 'Final' });
+  assert.deepEqual(row({}), values);
+  assert.deepEqual(typedRowValues(ok.fields, values, undefined, { match: { round: 3 } }), values);
   assert.equal(typedSendFor(cue, facts({ treeRead: false, published: false, presence: { showId: null, status: 'off', peers: [] } })).status, 'ok', 'unpublished: the local tree');
   assert.equal(typedSendFor({ ...cue, selection: { v: 1 } }, facts()).reason, 'A cue with a live candidate takes no typed data.');
   assert.equal(typedSendFor({}, facts()).status, 'none');

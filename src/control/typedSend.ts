@@ -14,7 +14,7 @@
 // Pure, and Node-importable: scripts/ograf-typed-writer.test.mjs and scripts/ograf-form.test.mjs drive it.
 
 import { getPath, type JsonValue } from '../model/productionData.ts';
-import { TYPED_ACTIONS_READER, typedActionFor, typedForSend, typedOutputsRefusal, typedTargetValue, type DeclaredRead, type TypedActionSend, type TypedPeer, type TypedSend } from '../model/ografTyped.ts';
+import { TYPED_ACTIONS_READER, typedActionFor, typedForSend, typedOutputsRefusal, typedTargetValue, type DeclaredRead, type TypedActionSend, type TypedNode, type TypedPeer, type TypedSend } from '../model/ografTyped.ts';
 
 /** What the decision reads, all of it from the page's newest state. */
 export interface TypedSendFacts {
@@ -52,6 +52,23 @@ export function typedSendFor(cue: { typed?: unknown; selection?: unknown }, fact
   if (send.status !== 'ok') return send;
   const outputs = typedOutputsFor(facts);
   return outputs ? { status: 'refused', reason: outputs } : send;
+}
+
+/**
+ * A typed cue's values for its rundown row (#4123): its own, with each bound field's from the tree, as
+ * `typedSendFor` reads them. A bound value that does not fit refuses the whole Take, so the row leaves
+ * out that field alone: its own prepared text would read as if it were on air.
+ */
+export function typedRowValues(fields: TypedNode, own: Readonly<Record<string, JsonValue>>, bindings: Readonly<Record<string, string>> | undefined, tree: JsonValue): Record<string, JsonValue> {
+  const out = { ...own };
+  for (const { key, node } of fields.properties ?? []) {
+    const value = bindings?.[key] ? getPath(tree, bindings[key]) : undefined;
+    if (value === undefined) continue;
+    const got = typedTargetValue(node, value);
+    if ('reason' in got) delete out[key];
+    else out[key] = got.value;
+  }
+  return out;
 }
 
 /** Why this page's outputs may not be sent typed values now, or null: every output it sees on its

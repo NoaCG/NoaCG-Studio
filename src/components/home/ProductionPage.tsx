@@ -153,7 +153,7 @@ import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ogra
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
 import { declaredSteps } from '../../control/ografSteps';
 import type { OgrafStepsView } from './OgrafSteps';
-import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
+import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, typedRowValues, TYPED_VALUES_PART } from '../../control/typedSend';
 import { createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
 import { createPublishedSchemas } from '../../control/publishedSchemas';
 import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
@@ -2622,18 +2622,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       },
     };
   };
-  /** Each typed cue's rundown summary from its typed values (E2.1, `typedSummary`), made once per
-   *  rundown and graphics, not per row and render. */
+  /** Each typed cue's rundown summary from its typed values, bound ones from the tree (E2.1,
+   *  `typedSummary`), made once per rundown, graphics and tree, not per row and render. */
   const typedSummaries = useMemo(() => {
     const out = new Map<string, string>();
     for (const cue of cues) {
       const envelope = typedValuesOf(cue.typed);
       const graphic = envelope ? cueGraphicName(cue) : null;
       const declared = graphic ? declaredOf(graphic) : envelope && isOgrafCue(cue) ? ografDeclared(playoutItemFor(cue)) : null;
-      if (envelope && declared?.status === 'ok' && declared.fields) out.set(cue.id, typedSummary(declared.fields, envelope.values));
+      if (envelope && declared?.status === 'ok' && declared.fields) out.set(cue.id, typedSummary(declared.fields, typedRowValues(declared.fields, envelope.values, graphic ? bindings?.[graphic] : undefined, liveData)));
     }
     return out;
-  }, [cues, cueGraphicName, declaredOf, playoutItemFor]);
+  }, [cues, cueGraphicName, declaredOf, playoutItemFor, liveData, bindings]);
   /** A cue as stored now, read after a verb's wait (E2.1): the typed form writes the record itself,
    *  so its last edit is newer than the render the press was made from. */
   const storedCue = (cue: ShowCue): ShowCue => loadShows().find((s) => s.id === id)?.cues?.find((c) => c.id === cue.id) ?? cue;
@@ -3224,13 +3224,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const take = candidateTake(cue);
     return take.status === 'ok' ? take.values : Object.fromEntries(fields.map((f) => [f, '']));
   };
+  /** The native values a Take of this cue would air, over its own: bound fields and the live
+   *  candidate. PREVIEW settles with them and the rundown row names the cue by them (#4123). */
+  const takeValuesOf = (cue: ShowCue, values: Record<string, string>): Record<string, string> => ({
+    ...withBoundValues(cueGraphicName(cue) ?? '', { ...values, ...followFigures[cue.id] }),
+    ...candidateOverlay(cue),
+  });
   // The PREVIEW settles with bound fields overlaid too, for the same reason Take does: the
   // monitor has to show what a Take would actually put on air, not the cue's prepared value. The
   // monitor reads the cue's values from the draft itself (D12) and settles them through this.
   const nativeSettleOf = (cue: ShowCue, values: Record<string, string>) =>
     JSON.stringify({
-      ...withBoundValues(cueGraphicName(cue) ?? '', { ...values, ...followFigures[cue.id] }),
-      ...candidateOverlay(cue),
+      ...takeValuesOf(cue, values),
       ...(connectPreview && connectPreview.graphic === cueGraphicName(cue) ? connectPreview.values : {}),
     });
   // A cue with typed data settles PREVIEW with the values its Take carries, as they are (E1.2a), so
@@ -6833,7 +6838,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         liveGraphics={liveGraphics}
         pinnedItems={pinnedItemsOf(show.profile)}
         onPinItem={writePinItem}
-        candidateValues={(cue) => (cue.selection === undefined ? null : candidateOverlay(cue))}
+        takeValues={takeValuesOf}
         typedSummaryOf={(cue) => typedSummaries.get(cue.id) ?? null}
         accentPreview={accentPreview?.productionId === show.id ? accentPreview : null}
         onAccentPreview={(cueId, color) => setAccentPreview(color ? { productionId: show.id, cueId, color } : null)}
