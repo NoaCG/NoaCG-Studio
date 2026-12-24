@@ -78,7 +78,8 @@ export const lt76: TemplateVariant = defineVariant(
   },
   (o) => {
     const inset = Math.round(o.resolution.width * 0.0625);
-    const skirt = o.zone.startsWith('bottom') ? Math.round(o.resolution.height * 0.11) - o.nudge.y : 0;
+    // One pixel past the picture's edge, so no half-covered row shows along it.
+    const skirt = o.zone.startsWith('bottom') ? Math.ceil(o.resolution.height * 0.11) + 1 - o.nudge.y : 0;
     const edge = `0 calc(${RISE}px * var(--slope)), 100% 0`;
     const under = 'calc(16px * var(--scale) + 1px)';  // the stripe's thickness, and a hair under the paper
     return {
@@ -109,7 +110,7 @@ ${maskLines([
   box-sizing: border-box;
   width: 100%;
   max-width: none;                 /* the strap cap is about a strap */
-  padding: calc(${RISE}px * var(--slope) + 24px * var(--scale)) calc(${inset}px + 2px) calc(${skirt}px + 14px * var(--scale));
+  padding: calc(${RISE}px * var(--slope) + 36px * var(--scale)) calc(${inset}px + 2px) calc(${skirt}px + 14px * var(--scale));
   margin-bottom: ${-skirt}px;          /* at the bottom, down to the picture's edge */
   overflow: hidden;                /* the ground comes up from below the band */
   text-align: left;                /* the climb starts at the left */

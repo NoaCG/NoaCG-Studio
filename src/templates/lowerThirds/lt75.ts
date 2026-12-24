@@ -108,7 +108,7 @@ ${growCapCss(o)}
   align-items: center;
   justify-content: center;
   flex: none;                      /* a long name never narrows it */
-  width: calc(176px * var(--scale));
+  width: calc(188px * var(--scale));
   min-height: calc(176px * var(--scale));  /* a square around a one-line name */
   overflow: hidden;                /* a very wide letter is cropped by its tile */
   background: var(--accent);
@@ -116,10 +116,10 @@ ${growCapCss(o)}
 
 /* The letter: it fills its tile, so it reads as a picture rather than as text. */
 .lower-third-initial {
-  font-size: calc(190px * var(--scale));  /* sized to the tile, not to the text setting */
+  font-size: calc(180px * var(--scale));  /* sized to the tile, not to the text setting */
   font-weight: 800;
   line-height: calc(176px * var(--scale));  /* centred by its own line */
-  height: calc(199px * var(--scale));  /* sits the capital optically in the middle */
+  height: calc(198px * var(--scale));  /* sits the capital optically in the middle */
   white-space: nowrap;
   color: var(--accent-ink);        /* the panel's colour, on the accent */
 }
