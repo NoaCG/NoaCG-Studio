@@ -9,6 +9,10 @@ export interface InboxChanges<T> {
 /** How often the whole inbox is read again whatever the changes said. */
 export const INBOX_FULL_EVERY_MS = 10 * 60_000;
 
+/** How far before its last answer a read asks from. A write shows the time it began, not the time it
+ *  was stored, so one the server was slow to store would else be missed until the next whole read. */
+export const INBOX_LOOK_BACK_MS = 30_000;
+
 /** `rows` put into `held` by id: a known message keeps its place, a new one goes after those of its
  *  time. Messages added in one call share their time, so their order is the one they came in. */
 function merged<T extends { id: string; created_at: string }>(held: readonly T[], rows: readonly T[]): T[] {
@@ -38,7 +42,7 @@ export function inboxReader<T extends { id: string; created_at: string }>(
 
   const read = async (): Promise<T[]> => {
     if (held && now() - held.fullAt < INBOX_FULL_EVERY_MS) {
-      const { at, total, rows } = await ask(held.at);
+      const { at, total, rows } = await ask(new Date(Date.parse(held.at) - INBOX_LOOK_BACK_MS).toISOString());
       const all = rows.length > 0 ? merged(held.rows, rows) : held.rows;
       if (all.length === total) {
         held = { ...held, rows: all, at };

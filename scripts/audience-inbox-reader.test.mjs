@@ -5,9 +5,11 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { INBOX_FULL_EVERY_MS, inboxReader } from '../src/audience/inboxReader.ts';
+import { INBOX_FULL_EVERY_MS, INBOX_LOOK_BACK_MS, inboxReader } from '../src/audience/inboxReader.ts';
 
 const time = (n) => `2026-12-24T07:00:${String(n).padStart(2, '0')}+00:00`;
+/** What a read after the answer at second `n` asks from. */
+const from = (n) => new Date(Date.parse(time(n)) - INBOX_LOOK_BACK_MS).toISOString();
 const row = (id, at, more = {}) => ({ id, created_at: time(at), status: 'new', ...more });
 
 /** The server: its rows with the second each last changed at, and what it was asked. */
@@ -25,7 +27,7 @@ function server(rows) {
     ask: async (since) => {
       s.asked.push(since);
       const all = [...s.rows].sort((a, b) => (a.r.created_at < b.r.created_at ? -1 : a.r.created_at > b.r.created_at ? 1 : 0));
-      return { at: time(s.clock), total: all.length, rows: all.filter((x) => since === null || time(x.changed) >= since).map((x) => x.r) };
+      return { at: time(s.clock), total: all.length, rows: all.filter((x) => since === null || Date.parse(time(x.changed)) >= Date.parse(since)).map((x) => x.r) };
     },
   };
   return s;
@@ -43,10 +45,10 @@ test('after the first read only what changed is asked for, and the inbox stays w
   const rows = await list();
   assert.deepEqual(ids(rows), ['b', 'a', 'c', 'd']);
   assert.equal(rows[0].status, 'approved');
-  assert.deepEqual(s.asked, [null, time(0)]);
+  assert.deepEqual(s.asked, [null, from(0)]);
   s.clock = 9;
   assert.deepEqual(ids(await list()), ['b', 'a', 'c', 'd']);
-  assert.deepEqual(s.asked, [null, time(0), time(5)]);
+  assert.deepEqual(s.asked, [null, from(0), from(5)]);
 });
 
 test('a removed message is noticed by the count, also when another arrived with it', async () => {
@@ -58,7 +60,7 @@ test('a removed message is noticed by the count, also when another arrived with 
   s.remove('c');
   s.put(row('d', 5));
   assert.deepEqual(ids(await list()), ['b', 'a', 'd']);
-  assert.deepEqual(s.asked, [null, time(0), null]);
+  assert.deepEqual(s.asked, [null, from(0), null]);
 });
 
 test('the whole inbox is read again now and then', async () => {
@@ -70,7 +72,7 @@ test('the whole inbox is read again now and then', async () => {
   await list();
   now += 1;
   await list();
-  assert.deepEqual(s.asked, [null, null, time(0)]);
+  assert.deepEqual(s.asked, [null, null, from(0)]);
 });
 
 test('reads never overlap, and a call during one gets a read that starts after it', async () => {
@@ -80,19 +82,22 @@ test('reads never overlap, and a call during one gets a read that starts after i
   let now = 0;
   const list = inboxReader(async (since) => {
     most = Math.max(most, ++now);
+    // What the server saw when it was asked, however late the answer.
+    const answer = await s.ask(since);
     await new Promise((go) => open.push(go));
     now -= 1;
-    return s.ask(since);
+    return answer;
   }, () => 0);
   const tick = () => new Promise((r) => setTimeout(r));
   const first = list();
   const [second, third] = [list(), list()];
   assert.equal(second, third);
   await tick();
-  open.shift()();
-  await first;
+  // Written while the first is under way, which has not seen it.
   s.clock = 3;
   s.put(row('b', 3));
+  open.shift()();
+  assert.deepEqual(ids(await first), ['a']);
   await tick();
   // The second is under way: this one waits for a third.
   const fourth = list();
@@ -104,6 +109,21 @@ test('reads never overlap, and a call during one gets a read that starts after i
   assert.deepEqual(ids(await fourth), ['a', 'b']);
   assert.equal(most, 1);
   assert.equal(s.asked.length, 3);
+});
+
+test('when the whole read after a removal fails, the next read still notices it', async () => {
+  const s = server([row('a', 1), row('b', 2)]);
+  let failWhole = false;
+  const list = inboxReader(async (since) => {
+    if (since === null && failWhole) throw new Error('offline');
+    return s.ask(since);
+  }, () => 0);
+  await list();
+  s.remove('a');
+  failWhole = true;
+  await assert.rejects(list(), /offline/);
+  failWhole = false;
+  assert.deepEqual(ids(await list()), ['b']);
 });
 
 test('a failed read fails its own callers and changes nothing', async () => {
@@ -121,5 +141,5 @@ test('a failed read fails its own callers and changes nothing', async () => {
   const [first, second] = [list(), list()];
   await assert.rejects(first, /offline/);
   assert.deepEqual(ids(await second), ['a']);
-  assert.deepEqual(s.asked, [null, time(0)]);
+  assert.deepEqual(s.asked, [null, from(0)]);
 });
