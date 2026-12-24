@@ -385,9 +385,9 @@ function subscriptionSessions({ claude, token, url, run, outsideOnly, sessionPro
   // reset another session of the run was told of, and has failed when its next try says nothing either.
   const cutBefore = new Set();
   let resetsAt = null;
-  const pauseOf = (r, sessionDir) => {
+  const pauseOf = (r, sessionDir, recorded) => {
     if (r.paused) resetsAt = r.paused.resetsAt;
-    if (r.cut && !r.paused && !cutBefore.has(sessionDir)) {
+    if (r.cut && !recorded && !cutBefore.has(sessionDir)) {
       cutBefore.add(sessionDir);
       const reset = Date.parse(resetsAt) > Date.now() ? resetsAt : null;
       return { resetsAt: reset, why: 'the session ended without an answer, as one the usage limit cuts can' };
@@ -421,7 +421,7 @@ function subscriptionSessions({ claude, token, url, run, outsideOnly, sessionPro
       const calls = readShimLedger(ledgerFile);
       const recordFile = path.join(work, 'outputs', 'record.json');
       const recorded = existsSync(recordFile);
-      const pause = pauseOf(r, sessionDir);
+      const pause = pauseOf(r, sessionDir, recorded);
       return {
         r,
         env,

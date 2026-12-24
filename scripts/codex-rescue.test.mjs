@@ -586,11 +586,16 @@ for (const recorded of [true, false]) {
     const launch = spawn(process.execPath, [script, 'launch', 'review this'], { cwd: launching.cwd, env: process.env, stdio: 'ignore', windowsHide: true });
     t.after(() => launch.kill());
     const ended = new Promise((resolve) => { launch.once('exit', resolve); });
-    const marker = path.join(launching.dir, 'launching.json');
+    const marker = path.join(launching.dir, `launching-${launch.pid}.json`);
     for (let i = 0; i < 200 && !existsSync(marker); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
     assert.ok(existsSync(marker), 'the launch says so before it does anything else');
     // On Windows the launch's own sweep reads the real process table, which has none of these brokers.
     assert.deepEqual(await sweep([launching, running, over]), [0, 0, 1], 'only the leftover is collected');
+    // Nor is a record dropped for naming processes the sweep's table was read too early to hold.
+    if (recorded) {
+      await sweep([]);
+      assert.ok(existsSync(path.join(launching.dir, 'owned-tree.json')) && existsSync(path.join(running.dir, 'owned-tree.json')));
+    }
 
     // A launch that died protects nothing, and neither does a job once it is over.
     launch.kill();
@@ -603,17 +608,12 @@ for (const recorded of [true, false]) {
 test('a launch may still collect what its own workspace left, and takes its marker away when it is done', async (t) => {
   const { markLaunch } = await import('./codex-rescue.mjs');
   const own = await finishedWorktree(t, machine(t), 'own', NO_PID + 1, { recorded: true });
-  const marker = path.join(own.dir, 'launching.json');
+  const marker = path.join(own.dir, `launching-${process.pid}.json`);
   const launched = markLaunch(own.dir);
   assert.deepEqual(await sweep([own]), [1]);
   assert.ok(existsSync(marker));
   launched();
   assert.ok(!existsSync(marker));
-  // A second launch in the same workspace wrote its own meanwhile: that one stays.
-  markLaunch(own.dir);
-  writeFileSync(marker, JSON.stringify({ pid: process.ppid, at: Date.now() }));
-  launched();
-  assert.ok(existsSync(marker));
 });
 
 test('a scoped reap will not take a flag for a path', async () => {

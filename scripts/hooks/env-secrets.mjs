@@ -89,7 +89,7 @@ function showsAsRead(command, baseDir) {
   // A heredoc or a here-string in which the shell expands a secret, given to a program that prints it (#4063).
   for (const { words, text, toFile } of expandedStdin(command)) {
     const program = programName(words[0] ?? '');
-    const secret = (program === 'tee' || (READERS.has(program) && !toFile)) && !printsNoLines(program, words) && expandedSecret(text);
+    const secret = !toFile && (READERS.has(program) || program === 'tee') && !printsNoLines(program, words) && expandedSecret(text);
     if (secret) return `${program} would print ${secret}`;
   }
   // A script fed to an interpreter on a heredoc: the segmenter below drops heredoc bodies.

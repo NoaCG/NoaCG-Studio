@@ -366,10 +366,13 @@ test('a session cut without a word is paused once, until the reset another one n
   assert.equal(pendingCells(ledger, 'L0', [{ brief: BRIEF, arm: a }]).length, 0);
   assert.deepEqual(await outcomes(two, limited(at)), [['paused', resetsAt]]);
   assert.deepEqual(await outcomes(three, cut, limited(at), cut), [['paused', resetsAt], ['paused', resetsAt], ['paused', resetsAt]], 'the limit it was told of in between starts the count again');
-  // A crash that could not start, and a session stopped at its time limit, are not that.
-  const missing = { status: null, error: new Error('ENOENT'), stdout: '', stderr: '' };
-  const [[outcome]] = await outcomes(path.join(tmp(), 'cell-4'), missing);
-  assert.equal(outcome, 'failed');
+  // An end that says why, or one that handed in its record, is not that.
+  for (const said of [{ status: null, error: new Error('ENOENT'), stdout: '', stderr: '' }, { ...cut, stderr: "error: unknown option '--effort'" }]) {
+    assert.deepEqual(await outcomes(path.join(tmp(), 'cell'), said), [['failed', null]]);
+  }
+  const { run } = standInClaude();
+  const handedIn = await cellOf(arm({ run: (file, args, opts) => (args.includes('auth') ? run(file, args, opts) : (run(file, args, opts), cut)) }));
+  assert.equal(handedIn.outcome, 'not-ready', 'its record is kept, not made again');
 });
 
 test('the sponsor hand-in declares sample artwork without changing the frame decision', async () => {

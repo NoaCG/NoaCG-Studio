@@ -600,8 +600,8 @@ export function abandonLaunch(dir) {
   return writeOwnership(dir, { ...record, launcher: null, abandonedAt: new Date().toISOString() });
 }
 
-/** What a launch writes in its workspace's job store before anything else, beside `state.json`. */
-const LAUNCH_FILE = 'launching.json';
+/** What a launch writes in its workspace's job store before anything else, beside `state.json`: one file per process. */
+const LAUNCH_FILE = /^launching-(\d+)\.json$/;
 /** Longer than a launch lasts: its sweep, 60 seconds for the job id and the window for the record. */
 const LAUNCH_MAX_MS = 5 * 60_000;
 
@@ -615,27 +615,23 @@ const LAUNCH_MAX_MS = 5 * 60_000;
  * only while the process that wrote it lives.
  */
 export function markLaunch(dir) {
-  const file = path.join(dir, LAUNCH_FILE);
+  const file = path.join(dir, `launching-${process.pid}.json`);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(file, `${JSON.stringify({ pid: process.pid, at: Date.now() })}\n`, 'utf8');
-  return () => {
-    // A second launch in the same workspace has written its own by now: that one is not ours to remove.
-    if (launchIn(dir)?.pid === process.pid) rmSync(file, { force: true });
-  };
-}
-
-function launchIn(dir) {
-  try {
-    return JSON.parse(readFileSync(path.join(dir, LAUNCH_FILE), 'utf8'));
-  } catch {
-    return null;
-  }
+  writeFileSync(file, '{}\n', 'utf8');
+  return () => rmSync(file, { force: true });
 }
 
 /** Is another process launching a delegation in this workspace? Our own launch may still collect what its last one left. */
 function launchedByAnother(dir) {
-  const launch = launchIn(dir);
-  return Boolean(launch) && launch.pid !== process.pid && Date.now() - launch.at < LAUNCH_MAX_MS && processAlive(launch.pid);
+  return dirEntries(dir).some(({ name }) => {
+    const pid = Number(LAUNCH_FILE.exec(name)?.[1]);
+    if (!pid || pid === process.pid || !processAlive(pid)) return false;
+    try {
+      return Date.now() - statSync(path.join(dir, name)).mtimeMs < LAUNCH_MAX_MS;
+    } catch {
+      return false; // it finished between the two reads
+    }
+  });
 }
 
 /**
@@ -988,7 +984,8 @@ export async function reapTrees({ log = console.log, workspace = null, processes
     // Nothing to close, but a record whose family has gone some other way - a cancel that took
     // the tree with it, a machine that was restarted - is finished with, and saying so here is
     // what stops every later sweep re-reading it.
-    for (const tree of before) if (tree.stateDir) forgetOwnership(tree.stateDir, table);
+    // One still waiting may name processes younger than this table, which would read as gone.
+    for (const tree of before) if (tree.stateDir && !tree.waiting) forgetOwnership(tree.stateDir, table);
     return {
       closed: 0,
       unrecordedClosed,
@@ -1036,7 +1033,7 @@ export async function reapTrees({ log = console.log, workspace = null, processes
   // One table read for the whole loop: `forgetOwnership` would otherwise enumerate the machine
   // again per tree, and the kills above have already happened.
   const settledAfterKills = closed > 0 ? processes() : settled;
-  for (const tree of after) if (tree.stateDir) forgetOwnership(tree.stateDir, settledAfterKills);
+  for (const tree of after) if (tree.stateDir && !tree.waiting) forgetOwnership(tree.stateDir, settledAfterKills);
   return {
     closed,
     refused,
