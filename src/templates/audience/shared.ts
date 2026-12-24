@@ -505,6 +505,7 @@ function update(data) {
 function play() {
   gsap.killTweensOf('*');          // stop any animation that is still running
   audienceAttribution();           // the card may have been re-typed while it was off air${rebuild}
+  if (typeof fitStagedText === 'function') fitStagedText();   // rows built again are fitted as update() fits them
   buildInTimeline();
 }
 
