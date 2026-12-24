@@ -3,7 +3,15 @@
 // scripts/admin.mjs; there is no web page (O6).
 //
 //   npm --prefix cli run build                                  (once: the graphics are packaged with it)
-//   node scripts/agent-review.mjs show <item id> --as <reviewer's email> [--out <folder>]
+//   node scripts/agent-review.mjs list --as <reviewer's email> [--type <graphic type>] [--before <time>]
+//   node scripts/agent-review.mjs show <item id> --as <email> [--out <folder>]
+//   node scripts/agent-review.mjs judge <item id> --as <email> --look <verdict> --use <verdict> [--note-file <file>]
+//   node scripts/agent-review.mjs answer <feedback id> --as <email> --change <pull request, issue or commit URL>
+//
+// `list` is newest first and shows no content. A verdict is good, fixable or poor. The look is how it
+// looks; the use is the layout, how the graphics combine and what the operator had to do. The note
+// comes from a file, so a user's words never pass through a shell. `answer` links feedback to the
+// public change it led to; that change describes the need in general terms, never the note (D7).
 //
 // `show` writes the item into a folder outside this checkout: the brief, what became of each
 // graphic, and for each graphic still in the library its package, its frames on air and with long
@@ -21,7 +29,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +38,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'cli', 'dist', 'index.js');
 const STORAGE_SENTINEL = 'spx-storage:'; // src/backend/assets.ts
 const ASSET_BUCKET = 'user-assets';
+const VERDICTS = ['good', 'fixable', 'poor'];
+const CHANGE = /^https:\/\/github\.com\/NoaCG\/NoaCG-Studio\/(pull|issues|commit)\/[0-9a-f]+$/;
+const FLAGS = { list: ['type', 'before'], show: ['out'], judge: ['look', 'use', 'note-file'], answer: ['change'] };
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
@@ -68,6 +79,24 @@ export function outcomeLines(graphic) {
   ];
 }
 
+/** One line an item, without anything of its content. */
+export function listLine(item) {
+  const facts = Object.values(item.outcomes ?? {});
+  const aired = facts.some((f) => f.firstAiredAt) ? ', aired' : '';
+  const judged = item.feedback ? `, feedback ${item.feedback}${item.unanswered ? ` (${item.unanswered} without a change)` : ''}` : ', no feedback';
+  return `${item.id}  ${minute(item.createdAt)}  ${item.types.join(', ')}${aired}${judged}`;
+}
+
+/** A judgement as the database takes it, or what is wrong with it. */
+export function judgement({ look, use }, note = '') {
+  for (const [name, verdict] of [['--look', look], ['--use', use]]) {
+    if (!VERDICTS.includes(verdict)) throw new Error(`${name} is one of ${VERDICTS.join(', ')}.`);
+  }
+  const text = note.trim();
+  if (Array.from(text).length > 2000) throw new Error('the note is longer than 2000 characters.');
+  return { p_look: look, p_use: use, p_note: text };
+}
+
 /** Refuse a folder in this checkout, however it is spelled: the repository is public. */
 export function outsideCheckout(folder, root = ROOT) {
   let known = resolve(folder);
@@ -102,7 +131,7 @@ function flags(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     if (!argv[i].startsWith('--')) { out._.push(argv[i]); continue; }
     const value = argv[i + 1];
-    if (!['--as', '--out'].includes(argv[i]) || !value || value.startsWith('--')) throw new Error(`${argv[i]} is not a flag here, or has no value.`);
+    if (!['as', ...(FLAGS[argv[0]] ?? [])].includes(argv[i].slice(2)) || !value || value.startsWith('--')) throw new Error(`${argv[i]} is not a flag here, or has no value.`);
     out[argv[i].slice(2)] = value;
     i += 1;
   }
@@ -125,17 +154,47 @@ function noacg(...args) {
   return { ok: run.status === 0, text: `${run.stdout ?? ''}${run.stderr ?? ''}` };
 }
 
-async function show(sb, itemId, as, outFlag) {
-  if (!UUID.test(itemId ?? '')) throw new Error('show needs an item id.');
-  if (!as) throw new Error('show needs --as <reviewer\'s email>.');
+/** Ask the database as this reviewer. Every answer passes its reviewer check, and is logged. */
+async function ask(sb, as, fn, params) {
+  const { data, error } = await sb.rpc(fn, { p_reviewer: await reviewerId(sb, as), ...params });
+  if (error) throw new Error(`the database refused: ${error.message}`);
+  return data;
+}
+
+const GONE = 'It may be gone: its owner turned the setting off, or it is over 12 months old.';
+
+const PAGE = 50;
+
+async function list(sb, args) {
+  if (args.before && Number.isNaN(Date.parse(args.before))) throw new Error('--before is a time, as the last line of a full page gives it.');
+  const items = await ask(sb, args.as, 'agent_review_list', { p_type: args.type ?? null, p_before: args.before ?? null, p_limit: PAGE });
+  console.log(items.length ? items.map(listLine).join('\n') : 'No review items.');
+  if (items.length === PAGE) console.log(`There may be more: add --before ${items.at(-1).createdAt}`);
+  return 0;
+}
+
+async function judge(sb, args) {
+  const body = judgement(args, args['note-file'] ? await readFile(args['note-file'], 'utf8') : '');
+  const id = await ask(sb, args.as, 'agent_review_judge', { p_item: args._[1], ...body });
+  if (!id) throw new Error(`no such item. ${GONE}`);
+  console.log(`Feedback ${id} recorded.`);
+  return 0;
+}
+
+async function answer(sb, args) {
+  if (!CHANGE.test(args.change ?? '')) throw new Error('--change is the URL of a pull request, issue or commit of NoaCG/NoaCG-Studio.');
+  if (!await ask(sb, args.as, 'agent_review_answer', { p_feedback: args._[1], p_url: args.change })) throw new Error(`no such feedback. ${GONE}`);
+  console.log('Linked.');
+  return 0;
+}
+
+async function show(sb, args) {
   if (!existsSync(CLI)) throw new Error('the CLI is not built: npm --prefix cli run build');
-  const out = outFlag ? outsideCheckout(outFlag) : null;
+  const out = args.out ? outsideCheckout(args.out) : null;
   if (out && existsSync(out) && (await readdir(out)).length) throw new Error('--out is not empty. Name a new folder.');
 
-  const reviewer = await reviewerId(sb, as);
-  const { data: item, error } = await sb.rpc('agent_review_item', { p_reviewer: reviewer, p_item: itemId });
-  if (error) throw new Error(`the item could not be read: ${error.message}`);
-  if (!item) throw new Error('no such item. It may be gone: its owner turned the setting off, or it is over 12 months old.');
+  const item = await ask(sb, args.as, 'agent_review_item', { p_item: args._[1] });
+  if (!item) throw new Error(`no such item. ${GONE}`);
 
   const folder = out ?? await mkdtemp(join(tmpdir(), 'noacg-review-'));
   await mkdir(folder, { recursive: true });
@@ -180,19 +239,26 @@ async function show(sb, itemId, as, outFlag) {
     await bridge?.close();
     await closeBrowser();
   }
+  if (item.feedback?.length) {
+    await writeFile(join(folder, 'feedback.txt'), item.feedback.map((f) => `${f.id}  ${minute(f.createdAt)}\nLook: ${f.look}. Use: ${f.use}.${f.answeredBy ? ` Answered by ${f.answeredBy}` : ''}\n${f.note}\n`).join('\n'));
+    summary.push('', `Feedback: ${item.feedback.length}, in feedback.txt`);
+  }
   await writeFile(join(folder, 'outcome.txt'), `${summary.join('\n')}\n`);
   console.log(`${summary.join('\n')}\n\n${folder}\nPrivate: a user's request and graphics. Delete the folder after the review.`);
   return failed ? 1 : 0;
 }
 
 async function main(argv) {
+  const command = { list, show, judge, answer }[argv[0]];
+  if (!command) throw new Error('Usage: node scripts/agent-review.mjs <list | show | judge | answer>, as its header says.');
   const args = flags(argv);
-  if (args._[0] !== 'show' || args._.length > 2) throw new Error('Usage: node scripts/agent-review.mjs show <item id> --as <email> [--out <folder>]');
+  if (!args.as) throw new Error(`${argv[0]} needs --as <reviewer's email>.`);
+  if (args._.length !== (command === list ? 1 : 2) || (command !== list && !UUID.test(args._[1]))) throw new Error(command === list ? 'list takes no id.' : `${argv[0]} needs one id.`);
   const url = (process.env.SUPABASE_URL ?? '').trim();
   const key = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   if (!url || !key) throw new Error('Set SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY).');
   const { createClient } = await import('@supabase/supabase-js');
-  return show(createClient(url, key, { auth: { persistSession: false } }), args._[1], args.as, args.out);
+  return command(createClient(url, key, { auth: { persistSession: false } }), args);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
