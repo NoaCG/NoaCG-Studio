@@ -7,12 +7,13 @@
 // alongside the control ones the covers line beside it selects.
 // covers: src/control/cueData.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
-// covers: src/control/contentFormats.ts
+// covers: src/control/contentFormats.ts, src/control/xlsxFile.ts
 // covers: src/control/sheetSource.ts
 // covers: src/control/feedSource.ts
 // covers: src/control/{fileSource,fileHandles,bridgeFile}.ts
 // covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers,cueDraft,unreadFields}.ts
 
+import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { test, expect, type Page } from '@playwright/test';
 import { BRIDGE, seedSettings } from './_fakeBridge';
@@ -2068,6 +2069,24 @@ async function workbookFile(sheets: Record<string, string[][]>): Promise<string>
   });
   return zip.generateAsync({ type: 'base64' });
 }
+
+test('the Excel starter file links as it was downloaded, and its rows feed the table (#2184)', async ({ page }) => {
+  test.setTimeout(60_000);
+  await stubFilePicker(page, 'league.xlsx');
+  await bootstrapGraphic(page, { name: 'League Table' });
+  const showId = await productionFor(page, 'Excel League');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  const [download] = await Promise.all([page.waitForEvent('download'), review.getByTestId('cue-connect-template-xlsx').click()]);
+  expect(download.suggestedFilename()).toBe('league-table-rows.xlsx');
+  await saveLocalFile(page, readFileSync((await download.path())!).toString('base64'));
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review).toBeHidden();
+  const stored = await storedBindings(page, showId);
+  const { id } = stored.sources[0];
+  expect(Object.values(stored.bindings['League Table'] ?? {}).sort()).toEqual([`file.${id}.headers`, `file.${id}.rows`]);
+});
 
 test('a workbook with several sheets asks which one, and a text file fills the field it is named after (#1507)', async ({ page }) => {
   test.setTimeout(120_000);
