@@ -46,9 +46,16 @@ shows is decided in src/control/dashboard.ts, which runs in Node.
 **Two things are kept apart.** The dashboards belong to the production, so a team shares them. Which
 view a person looks at is per browser (src/model/dashboardView.ts).
 
+**One layout, two views** (2026-12-24, asked for by the owner). *Rundown* is the ordinary page, unchanged.
+*Dashboard* puts the keys under the monitors. The monitors and the verbs stand where the ordinary page has
+them, and the rundown keeps its column, which can be folded away. The cue editor and a list of more than 16
+records open over that column, so no key moves. The number of key columns follows the window (6, 8 from
+1600 px, 10 from 2300 px), never the board's own width. A short group shares a row with the next. A
+clip's clock takes the place of two settings lines under the verbs, so its coming moves nothing either.
+
 **The running order keeps its own place.** Pressing a key does not select its cue. Opening a key's text
 (✎) does, so the page then remembers where the running order was and shows "Back to ...". Down, Up and
-Space go on from there. Take, Update, Next, Out and All out are on screen in all three views.
+Space go on from there. Take, Update, Next, Out and All out are on screen in both views.
 
 **A wrong press is made hard.** A key ignores a second press for 0.7 s after its action changed, so a
 double tap is one Take. A key never moves or grows: long names are cut at two lines. A target that is

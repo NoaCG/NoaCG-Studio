@@ -93,6 +93,7 @@ test('one member arranges a dashboard, a teammate runs the show from it, and bot
     await expect(mate.getByTestId('dashboard')).toHaveCount(0);
     await mate.getByTestId('look-dashboard').click();
     await expect(mate.getByTestId('dashboard-key')).toHaveCount(2);
+    await mate.getByTestId('dashboard-fold').click();
 
     // The teammate's key puts the cue on the real output, and the owner's page says so.
     await press(mate, 'Anna');
@@ -115,7 +116,7 @@ test('one member arranges a dashboard, a teammate runs the show from it, and bot
     await mate.getByTestId('dashboard-arrange').click();
     await expect(owner.getByTestId('dashboard-key')).toHaveCount(3, { timeout: 30_000 });
     await live(owner, 'Ben');
-    await expect(owner.getByTestId('look-dashboard')).toHaveAttribute('aria-pressed', 'false');
+    await expect(owner.getByTestId('dashboard-fold')).toHaveAttribute('aria-pressed', 'true'); // the teammate folded only their own rundown away
 
     await press(owner, 'Ben');
     await live(mate, 'Ben', false);
