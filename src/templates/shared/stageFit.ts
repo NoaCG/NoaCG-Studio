@@ -309,13 +309,17 @@ function stageContentWidth(el, cs) {
 // works on any design without being told which of its elements are boxes.
 function drawnBoxOf(el) {
   for (var p = el.parentNode; p && p.nodeType === 1 && p !== document.body; p = p.parentNode) {
-    var cs = window.getComputedStyle(p);
-    var bg = cs.backgroundColor;
-    if (cs.backgroundImage && cs.backgroundImage !== 'none') return p;
-    if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') return p;
-    if (parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0) return p;
+    if (stagePaints(window.getComputedStyle(p))) return p;
   }
   return null;
+}
+
+// Whether an element draws a box of its own: a ground, a picture or a border.
+function stagePaints(cs) {
+  var bg = cs.backgroundColor;
+  if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+  if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') return true;
+  return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
 }
 
 // Everything this runtime pins on a line, taken back off. Used by the recalibration below, which
@@ -529,22 +533,26 @@ function fitOneStagedLine(el) {
   // a width hides its own overflow, so once it wraps past the floor the pin above does not bleed a
   // hair: it slices the second row through the letters (#4176, "Borussia Mönchengladbach" on sb24).
   // Counted in ROWS, because two tight rows can stand taller than the room and still report less
-  // than half a row of spill. A line with a ground or a border of its own is a drawn tile, and that
-  // keeps its size as before.
-  if (limitW && !multicol && room > 0 && cs.overflowY !== 'visible') {
-    var ownBg = cs.backgroundColor;
-    var drawn = (cs.backgroundImage && cs.backgroundImage !== 'none') ||
-      (ownBg && ownBg !== 'rgba(0, 0, 0, 0)' && ownBg !== 'transparent') ||
-      parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
-    var rows = stageRowCount(el);
+  // than half a row of spill. A line that paints its own box is a drawn tile, and that keeps its
+  // size as before.
+  if (limitW && !multicol && room > 0 && cs.overflowY !== 'visible' && !stagePaints(cs)) {
     var ownCs = window.getComputedStyle(el);
     var ownSize = parseFloat(ownCs.fontSize);
-    if (!drawn && rows > 1 && ownSize <= floor + 0.01 &&
-        rows * stageLineHeight(el, ownCs, ownSize) > room + 0.5) {
+    var rowH = stageLineHeight(el, ownCs, ownSize);
+    var rows = stageRowCount(el);
+    if (rows > 1 && ownSize <= floor + 0.01 && rows * rowH > room + 0.5) {
+      // A strip that is on air for a whole match (\`data-stage-strip\` on its panel) never changes
+      // height, so there a line takes as many WHOLE rows as the strip has room for.
+      var strip = el.closest('[data-stage-strip]');
+      var stripH = strip ? strip.offsetHeight : 0;
       // At least the room it was drawn for: a later line can hand this one enough width to be a
       // single row again, and it must then sit exactly where a name that never wrapped sits.
       el.style.minHeight = room + 'px';
       el.style.height = '';
+      while (strip && strip.offsetHeight > stripH && rows > 0) {
+        rows--;
+        el.style.height = Math.max(room, rows * rowH) + 'px';
+      }
     }
   }
 

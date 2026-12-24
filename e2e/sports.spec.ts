@@ -603,14 +603,8 @@ test('long club names never change a fixed strip’s height, and never leave the
       await d.fonts.ready;
       const box = d.querySelector('.scoreboard-box');
       const before = box.getBoundingClientRect();
-      const payload = {};
-      for (const f of tpl.fields) {
-        if (f.ftype === 'textfield') payload[f.field] = LONG;
-        else if (f.ftype === 'number') payload[f.field] = BIG_SCORE;
-      }
-      w.update(JSON.stringify(payload));
+      w.update(JSON.stringify({ f0: 'Borussia Mönchengladbach', f2: 'Wolverhampton Wanderers' }));
       await sleep(150);
-      const after = box.getBoundingClientRect();
       // A name that wrapped has to show every row it took: a line pinned to the one row it was
       // drawn for sliced the second through its letters (#4176).
       const cut = [];
@@ -623,6 +617,14 @@ test('long club names never change a fixed strip’s height, and never leave the
         const needs = tops.size * parseFloat(cs.lineHeight);
         if (needs > el.clientHeight + 1) cut.push(el.id + ': ' + Math.round(needs) + ' px of rows in ' + el.clientHeight);
       }
+      const payload = {};
+      for (const f of tpl.fields) {
+        if (f.ftype === 'textfield') payload[f.field] = LONG;
+        else if (f.ftype === 'number') payload[f.field] = BIG_SCORE;
+      }
+      w.update(JSON.stringify(payload));
+      await sleep(150);
+      const after = box.getBoundingClientRect();
       out.push({
         id,
         cut,
