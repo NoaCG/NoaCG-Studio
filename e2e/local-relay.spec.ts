@@ -1546,7 +1546,7 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
   await a.locator('#v-update').click();
   await field(a, 'F0').fill('ONE');
   await plus(b).click();
-  await expect(b.locator('#feed')).toContainText('+1');
+  await expect(b.locator('#feed')).toContainText('Score: 91');
   await a.waitForTimeout(600);
   await expect(field(a, 'F0')).toHaveValue('ONE');
   answer();
