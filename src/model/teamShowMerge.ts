@@ -90,7 +90,9 @@ export interface TeamCueDraftText {
   after: string;
 }
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** Whether two versions hold the same. The database hands a record back with its keys in another
+ *  order, which is no change: read as one, a teammate's untouched item would collide with our edit. */
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b) || sameValue(a, b);
 
 export interface AppliedTeamCueDraft {
   cueId: string;

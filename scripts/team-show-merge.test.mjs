@@ -340,6 +340,15 @@ test('a source whose last two fields were disconnected on two sides goes, one th
   assert.deepEqual(doc.sources, [sources[1]]);
 });
 
+test('a record the database handed back with its keys in another order is no change of theirs', () => {
+  const stored = { label: 's1', config: { tab: 's1' }, kind: 'sheet', id: 's1' };
+  const base = show([live], { bindings: { 'House Live': { f0: 'sheet.s1.a' } }, sources: [sheetOf('s1')] });
+  const { doc, lost } = mergeTeamShow(base, show([live]), show([live], { ...base, name: 'Renamed', sources: [stored] }), AT);
+  assert.equal(doc.sources, undefined);
+  assert.equal(doc.name, 'Renamed');
+  assert.deepEqual(lost, []);
+});
+
 test('a removed connector a teammate just connected to stays, and the removal is reported', () => {
   const agent = { id: 'e1', kind: 'external', label: 'Results', config: { v: 1, configRevision: 1, endpoint: 'x' }, registered: true };
   const base = show([live], { sources: [agent] });
