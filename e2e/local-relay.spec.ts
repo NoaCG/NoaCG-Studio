@@ -1291,7 +1291,7 @@ test('a scorebug over the relay: the stepper bumps the score on air, and the clo
 // ── THE CONTROLLER OPENED MID-SHOW (#4153) ──
 // A reload, or a second window, stands where a page open since the start would: what is on each
 // layer, and the values air was last sent.
-test('a controller reloaded mid-show knows what is on air, takes the figures on air again, and All out clears it all (#4153)', async ({ page, context }) => {
+test('a controller reloaded mid-show knows what is on air, takes the figures on air again, keeps a second window in step, and All out clears it all (#4153, #4169)', async ({ page, context }) => {
   test.setTimeout(120_000);
   await page.goto('/app');
   await page.keyboard.press('Escape');
@@ -1408,6 +1408,54 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   // A cue off air starts from its prepared values.
   await cueRow(second, 'Anna').click();
   await expect(second.locator('.field input').first()).toHaveValue('Anna Andersson');
+
+  // THE TWO WINDOWS KEEP IN STEP (#4169): a goal in one is in the other's cue, a name typed there
+  // and not sent yet stays, and either window's next send carries what the other put on air.
+  const field = (p: Page, label: string) => p.locator('.field', { hasText: label }).locator('input');
+  await cueRow(second, 'Kick off').click();
+  await plus(ctl).click();
+  await expect(field(second, 'Score A')).toHaveValue('91');
+  await field(second, 'F0 ·').fill('ASHBY');
+  await plus(ctl).click();
+  await expect(field(second, 'Score A')).toHaveValue('92');
+  // An Update the relay refused leaves the name unsent, so the next goal still leaves it alone.
+  await second.route(`${origin}/relay/send`, (route) => route.abort(), { times: 1 });
+  await second.locator('#v-update').click();
+  await expect(second.locator('#feed')).toContainText('NOT CONFIRMED');
+  await plus(ctl).click();
+  await expect(field(second, 'Score A')).toHaveValue('93');
+  await expect(field(second, 'F0 ·')).toHaveValue('ASHBY');
+  from = rows.length;
+  await second.locator('#v-update').click();
+  await expect.poll(() => program(from, 'Bug')[0]?.data).toMatchObject({ f0: 'ASHBY', f1: '93', f5: running });
+  await expect(field(ctl, 'F0 ·')).toHaveValue('ASHBY');
+  from = rows.length;
+  await ctl.locator('#v-retake').click();
+  await expect.poll(() => program(from, 'Bug').map((m) => m.t)).toEqual(['update', 'play', 'cue']);
+  expect(program(from, 'Bug')[0].data).toMatchObject({ f0: 'ASHBY', f1: '93', f5: running });
+  // Sent, the name follows air again.
+  await field(ctl, 'F0 ·').fill('ASHTON');
+  await ctl.locator('#v-update').click();
+  await expect(field(second, 'F0 ·')).toHaveValue('ASHTON');
+  // A Take of another cue, read when only its values are in the log, is not the cue it replaces.
+  await cueRow(second, 'Ben').click();
+  await cueRow(ctl, 'Anna').click();
+  const cut = rows.length + 1;
+  let whole = false;
+  await second.route((url) => url.origin === origin && url.pathname === '/relay/log', async (route) => {
+    if (whole || route.request().frame() !== second.mainFrame()) return serve(route);
+    const after = Number(new URL(route.request().url()).searchParams.get('after'));
+    const head = Math.min(cut, rows.length);
+    return route.fulfill({ json: { rows: rows.slice(0, head).filter((r) => r.id > after), head, log: rows[0].at } });
+  });
+  await ctl.locator('#v-take').click();
+  await expect(cueRow(ctl, 'Anna')).toHaveClass(/on-air/);
+  await second.waitForTimeout(1000);
+  await expect(cueRow(second, 'Ben')).toHaveClass(/on-air/);
+  await expect(second.locator('.field input').first()).toHaveValue('Ben Bergman');
+  whole = true;
+  await expect(cueRow(second, 'Anna')).toHaveClass(/on-air/);
+  await expect(second.locator('.field input').first()).toHaveValue('Ben Bergman');
   from = rows.length;
   await second.locator('#v-allout').click();
   await expect.poll(() => shown(bug, '.scoreboard')).toBe('0');
@@ -1422,6 +1470,140 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   await second.reload({ waitUntil: 'load' });
   await expect(second.locator('#live-line')).toHaveText('○ nothing on air');
   for (const p of [ctl, second, ...outputs]) await p.close();
+});
+
+// ── TWO WINDOWS, TWO CUES ON ONE CLOCK GRAPHIC (#4169): a duration's Take and a running correction
+// send the clock twice in one press, and both rows come back before the page follows air again. ──
+test('two exported controllers keep in step on a clock graphic: over a Take, a correction, a slow Update and a lost answer (#4169)', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  const controller = await page.evaluate(async () => {
+    const { emitGraphic } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { renderProductionControllerHtml } = await __noacgImport('/src/control/productionControllerHtml.ts');
+    const board = {
+      name: 'Board', js: '', assets: [],
+      fields: [
+        { field: 'f0', ftype: 'textfield' as const, title: 'Team', value: 'HOME' },
+        { field: 'f1', ftype: 'number' as const, title: 'Score', value: '0' },
+        { field: 'f2', ftype: 'textfield' as const, title: 'Time', value: '10:00' },
+      ],
+      html: '<div id="f0">HOME</div><div id="f1">0</div><div class="cd-clock imported-design-clock" id="f2" data-count="down" data-start="10:00">10:00</div>',
+    };
+    return renderProductionControllerHtml({
+      show: 'Two windows', width: 1920, height: 1080,
+      graphics: [{ ...emitGraphic(board, null), file: 'g0.html', layer: 1 }],
+      cues: [
+        { id: 'c1', label: 'First', graphic: 'Board', values: { f0: 'ONE', f1: '88', f2: '10:00' }, note: '' },
+        { id: 'c2', label: 'Second', graphic: 'Board', values: { f0: 'TWO', f1: '5', f2: '10:00' }, note: '' },
+      ],
+    });
+  });
+  const { serve, rows } = relayServe(new Map([['controller.html', controller], ['g0.html', '<p>g</p>']]));
+  const origin = 'http://two-windows.local';
+  const open = async () => {
+    const p = await context.newPage();
+    await routeOrigin(p, origin, serve);
+    await p.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+    await expect(p.locator('#live-line')).toHaveText('○ nothing on air');
+    return p;
+  };
+  const a = await open();
+  const b = await open();
+  const field = (p: Page, key: string) => p.locator('.field', { hasText: `${key} ·` }).locator('input');
+  const plus = (p: Page) => p.locator('.field', { hasText: 'F1 ·' }).locator('button.step', { hasText: '+' });
+  const take = async (p: Page, id: string) => {
+    await p.locator(`#cue-${id}`).click();
+    await p.locator('#v-take').click();
+    for (const w of [a, b]) await expect(w.locator(`#cue-${id}`)).toHaveClass(/on-air/);
+  };
+  type Msg = { t: string; data?: Record<string, string> };
+  const lastWhole = () => rows.filter((r) => r.stream === 'program').map((r) => r.msg as Msg).filter((m) => m.data?.f0).at(-1)?.data;
+
+  // The window that took it hears the other's goal, also after it corrected the running time.
+  await take(a, 'c1');
+  await b.locator('#cue-c1').click();
+  await plus(b).click();
+  await expect(field(a, 'F1')).toHaveValue('89');
+  await field(a, 'F2').fill('9:00');
+  await a.locator('#v-update').click();
+  await expect(field(b, 'F2')).toHaveValue('9:00');
+  await plus(b).click();
+  await expect(field(a, 'F1')).toHaveValue('90');
+
+  // Another cue there and the first one back, taken by the other window with no Out between.
+  await take(a, 'c2');
+  await take(b, 'c1');
+  await a.locator('#cue-c1').click();
+  await expect(field(a, 'F0')).toHaveValue('ONE');
+  await a.locator('#v-retake').click();
+  await expect.poll(lastWhole).toMatchObject({ f0: 'ONE', f1: '90' });
+
+  // A name typed back while the Update before it is still out stays as typed.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await a.route(`${origin}/relay/send`, async (route) => { await held; return serve(route); }, { times: 1 });
+  await field(a, 'F0').fill('ASHBY');
+  await a.locator('#v-update').click();
+  await field(a, 'F0').fill('ONE');
+  await plus(b).click();
+  await expect(b.locator('#feed')).toContainText('Score: 91');
+  await a.waitForTimeout(600);
+  await expect(field(a, 'F0')).toHaveValue('ONE');
+  answer();
+  await expect(field(b, 'F0')).toHaveValue('ASHBY');
+  await expect(field(a, 'F0')).toHaveValue('ONE');
+  await a.locator('#v-update').click();
+  await expect(field(b, 'F0')).toHaveValue('ONE');
+
+  // The other window's goal, unread when this one takes another cue, is in the cue it left.
+  const score = Number(await field(b, 'F1').inputValue());
+  await expect(field(a, 'F1')).toHaveValue(String(score));
+  let read = () => {};
+  let unread = Promise.resolve();
+  const holdReads = () => { unread = new Promise<void>((resolve) => { read = resolve; }); };
+  holdReads();
+  await a.route((url) => url.origin === origin && url.pathname === '/relay/log', async (route) => { await unread; return serve(route); });
+  await a.waitForTimeout(300);
+  await plus(b).click();
+  await expect(field(b, 'F1')).toHaveValue(String(score + 1));
+  await a.locator('#cue-c2').click();
+  await a.locator('#v-take').click();
+  await expect(b.locator('#cue-c2')).toHaveClass(/on-air/);
+  read();
+  await expect(a.locator('#cue-c2')).toHaveClass(/on-air/);
+  await a.locator('#cue-c1').click();
+  await expect(field(a, 'F1')).toHaveValue(String(score + 1));
+
+  // Before it has read its own Take back it presses Update on the cue it left: those values
+  // reach the log after the Take, and are not the new cue's.
+  await take(a, 'c1');
+  holdReads();
+  await a.waitForTimeout(300);
+  await a.locator('#cue-c2').click();
+  await a.locator('#v-take').click();
+  await expect(b.locator('#cue-c2')).toHaveClass(/on-air/);
+  await a.locator('#cue-c1').click();
+  await a.locator('#v-update').click();
+  await expect.poll(lastWhole).toMatchObject({ f0: 'ONE' });
+  read();
+  await expect(a.locator('#cue-c2')).toHaveClass(/on-air/);
+  await a.locator('#cue-c2').click();
+  await a.waitForTimeout(300);
+  await expect(field(a, 'F0')).toHaveValue('TWO');
+  await a.locator('#v-retake').click();
+  await expect.poll(lastWhole).toMatchObject({ f0: 'TWO', f1: '5' });
+
+  // A goal the relay took and never answered: the log has it, so the cue keeps it past the window.
+  await take(a, 'c1');
+  await a.route(`${origin}/relay/send`, async (route) => {
+    const { items } = route.request().postDataJSON() as { items: { graphic: string; stream: string; msg: unknown }[] };
+    for (const it of items) rows.push({ id: rows.length + 1, at: Date.now(), ...it });
+  }, { times: 1 });
+  await plus(a).click();
+  await expect(a.locator('#feed')).toContainText('NOT CONFIRMED', { timeout: 12_000 });
+  await a.waitForTimeout(300);
+  await expect(field(a, 'F1')).toHaveValue(String(score + 2));
+  for (const p of [a, b]) await p.close();
 });
 
 // ── THE RELAY STOPS MID-SHOW (#4155) ──
