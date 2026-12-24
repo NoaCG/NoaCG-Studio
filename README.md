@@ -11,7 +11,7 @@ NoaCG is in beta. Try the editor without an account. Publishing a live output UR
 a free account.
 
 **Want to help?** [Test a lower third on vMix or another system](CONTRIBUTING.md#test-playout)
-or [pick a first issue](https://github.com/NoaCG/NoaCG-Studio/contribute).
+or [pick an issue](https://github.com/NoaCG/NoaCG-Studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 Pull requests are welcome, including work with a coding agent.
 
 ![NoaCG Playout: preview and program monitors with a lower third on air, the Take, Update and Out buttons, and a cue rundown](docs/images/playout.png)
