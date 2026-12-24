@@ -22,7 +22,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { NUMERIC_FIGURES } from '../shared/numerals';
-import { definePollVariant } from './shared';
+import { definePollVariant, pollCuesHtml } from './shared';
 
 const SAMPLE = {
   question: 'Which ending should we film?',
@@ -74,8 +74,7 @@ export const pl05: TemplateVariant = definePollVariant(
       <div class="poll-split">
         <!-- Left: what is being asked, who is asking it, and how many have answered. -->
         <div class="poll-ask">
-          <!-- The vote badge — it LEAVES when voting closes (a keyframe, not a class). -->
-          <div class="poll-cue"><span id="f3" class="poll-cue-text">${o.lines[3]?.sample || SAMPLE.cue}</span></div>
+${pollCuesHtml(o.lines[3]?.sample || SAMPLE.cue, '          ')}
           <!-- The question — slides up from behind this overflow mask on entrance. -->
           <div class="poll-mask"><span id="f0">${o.lines[0]?.sample || SAMPLE.question}</span></div>
           <!-- The count line: how many have voted. Plain operator text. -->
@@ -134,10 +133,10 @@ export const pl05: TemplateVariant = definePollVariant(
 }
 
 /* The vote badge — mono caps in the accent, the house label voice. */
-.poll-cue {
+.poll-cue, .poll-closed {
   display: inline-block;
   margin-bottom: calc(14px * var(--scale));
-  will-change: transform, opacity; /* it pops in, and leaves when voting closes */
+  will-change: transform, opacity; /* the two trade places when voting closes */
 }
 .poll-cue-text {
   font-family: var(--font-label);  /* the family's mono label face */
@@ -146,6 +145,11 @@ export const pl05: TemplateVariant = definePollVariant(
   letter-spacing: var(--label-tracking);
   text-transform: uppercase;       /* a broadcast cue is always caps */
   color: var(--accent);
+}
+
+/* The closed label — the accent taken out: nothing is live any more. */
+.poll-closed .poll-cue-text {
+  color: var(--text-color);        /* still read at a glance, no longer a call to act */
 }
 
 /* The question — the loudest thing on the band. */

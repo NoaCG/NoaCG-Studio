@@ -928,6 +928,11 @@ test('a match board reaches every one of its controls from the cockpit: both clo
   await start.click();
   await expect(chip).toContainText('Clock running');
   await expect(reset).toBeEnabled();
+  // Taken off for a replay and back on, the clock has run on, and Stop is still offered (#4164).
+  await page.getByTestId('verb-out').click();
+  await expect(chip).not.toContainText('Clock running');
+  await page.getByTestId('verb-take').click();
+  await expect(chip).toContainText('Clock running');
   await stop.click();
   await expect(chip).toContainText('Clock stopped');
   await reset.click();

@@ -63,14 +63,14 @@ async function findRelay(basePort, deadlineMs = 20000) {
   return null;
 }
 
-function startRelay(kind, dir, port) {
+function startRelay(kind, dir, port, stdio = 'ignore') {
   if (kind === 'ps1') {
     return spawn(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'relay.ps1'), '-Port', String(port)], {
-      stdio: 'ignore',
+      stdio,
       windowsHide: true,
     });
   }
-  return spawn(python, [path.join(dir, 'relay.py'), String(port)], { stdio: 'ignore', windowsHide: true });
+  return spawn(python, [path.join(dir, 'relay.py'), String(port)], { stdio, windowsHide: true });
 }
 
 async function runConformance(kind, basePort) {
@@ -242,6 +242,32 @@ async function runPresses(kind, basePort, olderIds) {
   }
 }
 
+/** The launcher's window lists the address each graphic is loaded at, as the package states it. */
+async function runWindow(kind, basePort) {
+  const dir = mkdtempSync(path.join(tmpdir(), `noacg-relay-window-${kind}-`));
+  copyFileSync(path.join(relayDir, `relay.${kind}`), path.join(dir, `relay.${kind}`));
+  writeFileSync(path.join(dir, 'payload.json'), JSON.stringify({ v: 1, graphics: [{ source: 'strap/strap.html?stream=program' }, { source: 'clock/clock.html', fallback: true }] }));
+  const proc = startRelay(kind, dir, basePort, ['ignore', 'pipe', 'ignore']);
+  let said = '';
+  proc.stdout.on('data', (d) => (said += d));
+  try {
+    const port = await findRelay(basePort);
+    assert.ok(port, `${kind}: relay did not answer /relay/ping`);
+    const until = Date.now() + 5000;
+    while (Date.now() < until && !said.includes('clock.html')) await new Promise((r) => setTimeout(r, 50));
+    assert.match(said, /clock\.html {2}\(OBS scene fallback/);
+    assert.deepEqual(said.match(/http:\S+\.html\S*/g), [`http://localhost:${port}/strap/strap.html?stream=program`, `http://localhost:${port}/clock/clock.html`]);
+  } finally {
+    proc.kill();
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* a straggling handle on Windows, as above */
+    }
+  }
+}
+
 const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
 // What two relays on one folder leave behind: ids that repeat and step back.
 const twoWriters = [...upTo(600), ...upTo(620).slice(590), 621];
@@ -265,3 +291,7 @@ test('relay.py gives every open page each press once, in order', { skip: !python
   await runPresses('py', 18897, upTo(1200));
   await runPresses('py', 18907, twoWriters);
 });
+
+test('relay.ps1 lists the address of each graphic', { skip: !powershell && 'no powershell on PATH' }, () => runWindow('ps1', 18817));
+
+test('relay.py lists the address of each graphic', { skip: !python && 'no python on PATH' }, () => runWindow('py', 18917));
