@@ -1136,14 +1136,20 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
 
   // THE RELOAD, with the second page of its read of the log lost once: a failed read is not a short
   // log, so nothing is claimed about air until the rest is in.
-  let lost = 0;
-  await ctl.route((url) => url.origin === origin && url.pathname === '/relay/log' && url.searchParams.get('after') === '500', (route) => {
-    lost += 1;
-    return lost === 1 ? route.abort() : serve(route);
+  let asked = 0;
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => { answer = resolve; });
+  await ctl.route((url) => url.origin === origin && url.pathname === '/relay/log' && url.searchParams.get('after') === '500', async (route) => {
+    if (route.request().frame() !== ctl.mainFrame()) return serve(route);   // a monitor's own read
+    asked += 1;
+    if (asked === 1) return route.abort();
+    await answered;
+    return serve(route);
   });
   await ctl.reload({ waitUntil: 'load' });
-  await expect.poll(() => lost).toBe(1);
+  await expect.poll(() => asked, 'the lost read is asked again').toBe(2);
   await expect(ctl.locator('#live-line')).toHaveText('');
+  answer();
   await expect(ctl.locator('#live-line')).toContainText('on air: ● ', { timeout: 10_000 });
   await expect(cueRow(ctl, 'Ben')).toHaveClass(/on-air/);
   await expect(cueRow(ctl, 'Kick off')).toHaveClass(/on-air/);
