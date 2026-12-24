@@ -74,6 +74,10 @@ ${maskLines([
     </div>`,
       css: `${growCapCss(o)}
 
+.lower-third-box {
+  padding-top: calc(66px * var(--scale));  /* the tail's height, so the tail is inside the design's own box */
+}
+
 /* The bubble. It grows from the tip of its tail. */
 .lower-third-bubble {
   position: relative;              /* the tail hangs off it */
