@@ -197,6 +197,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         if (figure === aired) continue;
         if (held) hold!.fields.delete(key);
         undo.push(() => {
+          // A figure that never reached the output says nothing about which press was later.
+          pressed.delete(field);
           if (own) {
             if (!typed.has(field)) typed.set(field, figure);
             notLanded.add(field);

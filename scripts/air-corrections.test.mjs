@@ -313,6 +313,20 @@ test('of two figures presses put on air the later is newer, and nothing else dec
   assert.equal(newer('1', '4', '3'), null, 'typed here and not sent');
 });
 
+test('a press that never reached the output does not decide, once later ones have (#4187)', () => {
+  const r = rig();
+  const newer = (base, ours, theirs) => r.corrections.newer('Strap', 'c1', 'f0', base, ours, theirs);
+  r.save({ f0: '0' });
+  r.at.aired = { f0: '0', f1: 'Host' };
+  r.hear({ f0: '1' }, true);
+  r.hear({ f0: '2' }, true);
+  assert.equal(newer('0', '2', '1'), 'ours');
+  const undo = r.corrections.sent('Strap', 'c1', { f0: '1' }, { f0: '1' });
+  undo();
+  r.hear({ f0: '3' }, true);
+  assert.equal(newer('0', '2', '1'), null);
+});
+
 test('text an Update put on air never decides, before or after a press (#4187)', () => {
   const r = rig();
   const newer = (base, ours, theirs) => r.corrections.newer('Strap', 'c1', 'f0', base, ours, theirs);
