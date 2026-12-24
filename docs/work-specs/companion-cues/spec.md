@@ -15,7 +15,6 @@ systems through Companion. CasparCG, OBS and vMix stay direct. Issue #4218.
 - Pick a button from a picture and press it from the rundown.
 - Refuse to press when the button is missing or renamed.
 - Warn when the button is missing or Companion has lost a device.
-- It is acceptable that the user turns on one Companion setting that is off by default.
 - Agents can set up such a cue by command too.
 - Later steps, each with its own approval: confirming that the device obeyed, a button for Out,
   making buttons in Companion.
@@ -24,65 +23,64 @@ systems through Companion. CasparCG, OBS and vMix stay direct. Issue #4218.
 
 - `POST /api/location/<page>/<row>/<column>/press` (port 8000, on by default, no password) answers
   200 when a button exists, whether or not its device is there or obeys, and 204 when none does.
-- A button's text, colours and picture come from the Satellite protocol's button subscriptions
-  (TCP 16622, a port Companion cannot change; Companion 4.3 and later). They need the setting
-  "Enable Button Subscriptions API". Companion warns there that any Satellite client can then press
-  any button without the pincode. The text is the text as drawn.
-- An empty place reads as a button with no text, so it cannot be told from a button that has only a
-  picture, until the press answers 204.
-- `GET /api/variable/internal/page_number_<n>_name/value` gives a page's name;
-  `GET /api/connections` gives every device connection and its status.
+- Companion publishes what is at each place as variables, readable at
+  `GET /api/variable/internal/<name>/value` (404 when unset), with no setting to turn on:
+  `b_step_<page>_<row>_<column>` exists only where there is a button (Companion 5 counts its page-up,
+  page-down and page-number buttons, without text; 4.3 does not), `b_text_...` is its text as drawn, and
+  `b_status_...` (5.x) is `error` when a device this button uses is not working.
+  `page_number_<n>_name` is the page's name. They follow a change within about 40 ms.
+- A button's picture comes only from the Satellite protocol's button subscriptions (TCP 16622, a port
+  Companion cannot change; Companion 4.3 and later). They need the setting "Enable Button
+  Subscriptions API", off by default. Companion warns there that any Satellite client can then press
+  any button without the pincode.
 
 ## Derived decisions (this spec's, revertible)
 
 - **D1. A fourth control cue.** `control: { v: 1, kind: 'companion', address, page, row, column,
   name, pageName, anyName? }`. An older build keeps a kind it does not know unchanged, shows it as
-  read-only and refuses its Take. Everything in
-  `docs/work-specs/osc-control-cues/spec.md` D3 and D7 to D9 holds for it: one press sends once
-  under one send id, nothing is resent, no on-air layer, no Out.
-- **D2. The address is Companion's, `127.0.0.1:8000` at first**, checked by the Bridge's rules for a
-  destination (local network only, one name lookup, IPv4). A new cue takes the address of the last
-  Companion cue in the production. Changing it in one cue changes every cue of the production that
-  has the same old address, in one undoable write.
-- **D3. The Bridge checks, then presses.** Under the send id and the shared rate limit it reads the
-  button's text and the page's name fresh from Companion, compares them with the cue's, and only
-  then sends the HTTP press. It refuses, and presses nothing, when either differs, when they cannot
-  be read within one second, or when the subscriptions setting is off. The press never goes over
-  Satellite, whose press answers OK for an empty place too. A 204 is "no button there".
-- **D4. `anyName`** turns the name check off for one cue, for a button whose text changes (a clock,
-  a counter). Then nothing is read first and the setting is not needed; an empty place is still
-  told by the 204. A button without text is checked by its page's name only, and the editor says so.
+  read-only and refuses its Take. The rules of `docs/work-specs/osc-control-cues/spec.md` D3, D7 and
+  D9 hold for it: one press sends once under one send id, nothing is resent, no on-air layer, no Out.
+  D8 holds except for its "fault known before dispatch": see D6.
+- **D2. The address is Companion's, `127.0.0.1:8000` at first**: the computer NoaCG Bridge runs on,
+  so each operator's own; the editor says so. The Bridge checks it by its rules for a destination
+  (local network only, one name lookup, IPv4). A new cue takes the address of the last Companion cue
+  in the production. Changing it in one cue changes every Companion cue of the production with the
+  same old address, in one undoable write.
+- **D3. The Bridge checks, then presses, all over HTTP.** Under the send id and the shared rate limit
+  it reads fresh from Companion whether a button is there, its text and its page's name, compares
+  them with the cue's, and only then presses. It presses nothing when one of them differs or when
+  they cannot be read. Finding the address and the check together have 0.7 seconds. After the press
+  has left, no answer is "uncertain", as for an HTTP cue.
+- **D4. `anyName`** leaves the text out of the check, for a button whose text changes (a clock, a
+  counter). The button must still exist, on a page of the same name. The editor offers it when the
+  button's text differs from the cue's.
 - **D5. Compared text.** Runs of white space are one space, ends are trimmed. Case counts.
-- **D6. Live state is a warning, never a block.** While a paired page is visible and its production
-  has Companion cues, it asks the Bridge every two seconds what those buttons look like. A row
-  shows the button's colour and text, and a warning tag: NOT FOUND or RENAMED for its button,
-  DEVICE LOST when Companion reports a connection in error (Companion does not say which button
-  needs which device, so every Companion row wears it and its title names the devices), NO COMPANION
-  when it does not answer. Only a cue that is incomplete, or a browser with no paired Bridge,
-  refuses a Take before the press; so in an All together folder the graphic still goes up when
-  Companion does not answer, and the row says NOT SENT.
-- **D7. The Bridge's link.** One Satellite connection per Companion, opened by the first read and
-  closed after 30 seconds without one. Every read subscribes afresh and unsubscribes, so nothing is
-  answered from memory. A read on a link that turns out dead is tried once more on a new one; a
-  press never is. The Bridge registers no surface in Companion.
-- **D8. What "Sent" means:** Companion pressed the button. The tag's title says that the device is
-  not confirmed, and names any lost device.
-- **D9. The picker** shows one Companion page at a time as Companion draws it, with the page's name,
-  previous and next. Rows 0 to 7 and columns 0 to 15 are read and empty outer rows and columns past
-  Companion's standard 4 by 8 are left out. When the setting is off it names the setting and where
-  it is, and Companion's own warning about it. Typed places are not offered: the HTTP cue has them.
-- **D10. Set up by command.** `noacg companion buttons` lists the buttons of a page as JSON, read
-  from Companion directly. A prepared rundown (`--rundown`) takes a cue
-  `{ "companion": { address?, page, row, column, name, pageName?, anyName? }, "label" }` beside its
-  graphic cues. The command never presses a button.
+- **D6. Live state is a warning, never a block.** While its page is visible, a paired browser whose
+  production has Companion cues asks the Bridge every three seconds about their buttons. A row wears
+  NO BUTTON, RENAMED, DEVICE FAULT (this button's own device, from its `b_status`) or NO COMPANION.
+  Only a cue that is incomplete, or a browser with no paired Bridge, refuses a Take before the press;
+  so in an All together folder the graphic still goes up when Companion does not answer, and the row
+  says NOT SENT. These requests spend nothing of the shared rate limit.
+- **D7. What "Sent" means:** Companion pressed the button. The tag's title says that the device is
+  not confirmed.
+- **D8. The picker** shows one page at a time, with its name, previous and next: rows 0 to 7 and
+  columns 0 to 15, as far as they are used, at least Companion's standard 4 by 8. It draws Companion's
+  own pictures when the setting is on, and the buttons' text when it is off, with one line that names
+  the setting and what it allows. Empty places cannot be picked. Typed places are not offered: the
+  HTTP cue has them.
+- **D9. Set up by command.** `noacg companion` lists the buttons of a page as JSON, read from
+  Companion directly. A prepared rundown (`--rundown`) takes a cue
+  `{ "label", "companion": { address?, page, row, column, name, pageName, anyName? } }` beside its
+  graphic cues; one with both `graphic` and `companion` is refused. The command never presses.
 
 ## Behaviour
 
 ### AC-1: The Bridge presses only the button the cue was made for
 
-Same name and page name: one press. Renamed, moved, empty, page renamed, subscriptions off, too old
-a Companion, no answer: no press, and the reason. A repeated send id presses nothing. Layer: Bridge
-Node tests against a fake Companion speaking both protocols, and a recorded run against the real one.
+Same name and page name: one press. Renamed, moved, empty, page renamed, no answer to the
+check: no press, and the reason. A press whose answer is lost is uncertain and is not pressed again. A
+repeated send id presses nothing. Layer: Bridge
+Node tests against a fake Companion, and a recorded run against the real one.
 
 ### AC-2: Picking a button from its picture makes a working cue
 
@@ -123,15 +121,20 @@ Companion over the internet, Companion Cloud, direct mixer control.
 
 ## Risks
 
-- A button that itself takes this cue makes a loop. The help says not to pick one; the shared rate
-  limit bounds it.
-- Two buttons with one name on pages with one name cannot be told apart if their places are swapped.
-- Not tried on a real mixer, on Windows or on Companion 4.3 until noted below.
+- A button that itself takes this cue makes a loop, which can use up the rate limit that OSC, HTTP and
+  MIDI cues share. The help says not to pick one.
+- A new page in Companion is called PAGE until someone names it, so buttons without text on unnamed
+  pages can pass the check after such pages are moved.
+- An Out pressed during the check does not stop the press, and control cues in a folder go one after
+  another, so a Companion that swallows packets holds the next one for up to 0.7 seconds.
+- Not tried on a real mixer or on Windows.
 
 ## Phases
 
-1. Model and Bridge (`/companion/press`, `/companion/page`, `/companion/state`). 2. The rundown:
-editor, picker, row, polling. 3. The command. Each lands on its own; the page part needs a released
-Bridge to be of use, and says so on an older one.
+1. Model and Bridge (`/companion/press`, `/companion/look`). 2. The rundown: editor, picker, row,
+polling. 3. The command. It needs the studio's and the server's readers of a prepared rundown to take
+a cue without a graphic (`src/model/packageShape.ts`, `productionDelivery.ts`,
+`productionHandover.ts`, `graphicsPack.ts`), live before the command line release; the database
+stores cues as they come, so no migration. Each lands on its own.
 
 ## Phase notes

@@ -21,6 +21,13 @@ On a slow disk, vMix could refuse a Take right after a clip with a level or a fa
 not confirm the saved vMix setup". Play next could stop for the same reason. Both now go on while
 the Bridge saves.
 
+NoaCG Bridge can now press a button in Bitfocus Companion for a Companion cue, so a mixer, camera or
+router you already control there can follow your rundown. It first checks that the button is still the
+one you picked, and presses nothing if it was moved or renamed. This works with no change in
+Companion. To see its buttons as pictures when you pick one, open Settings in Companion and turn on
+"Enable Button Subscriptions API" under Satellite; that also lets other programs on your network press
+any of its buttons.
+
 ## 0.17.1 - 2026-12-24
 
 NoaCG Bridge now stops as soon as you press Ctrl+C. Before, it could keep running while a browser still
