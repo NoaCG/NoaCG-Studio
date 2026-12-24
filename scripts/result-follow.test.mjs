@@ -197,7 +197,7 @@ test('a vote on a lower third and a full screen follows on both, each on air by 
   record.graphics.push({ ...record.graphics[0], id: 'g2', name: 'Sport Vote', template: { name: 'Sport Vote', fields: [f('f0', 'Question'), f('f7', 'Options')] } });
   record.cues.push({ id: 'c2', sourceId: 'g2', label: 'Vote — Who wins?', values: { f0: 'Who wins?', f7: 'Home | 0\nAway | 0' } });
   record.resultCues = { q1: 'c2' };
-  record.voteCues = { 'q1#c2': 'c2', 'q1#c1': 'c1', 'q1#gone': 'gone', 'q10#c9': 'c9' };
+  record.voteCues = { 'q1#c2': 'Who wins?', 'q1#c1': '', 'q1#gone': '', 'q10#c9': '' };
   const { follow, state, settle, tick } = rig({ record, onAir: ['c1', 'c2'], counts: tally(1, 0) });
   await settle();
   assert.deepEqual(state.sent, [

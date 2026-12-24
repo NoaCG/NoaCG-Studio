@@ -44,7 +44,7 @@ import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
 import { dropRows, rewordRow } from './questionRows';
 import { scrubAudienceCues } from './quizCues';
-import { cueQuestion, mappedCueIds, mapResultCue, planResultCue, readResultCues, writeOtherVoteCues, type ResultPlan, type ResultTargetKey } from './resultCues';
+import { mappedCueIds, mapResultCue, planResultCue, readResultCues, writeOtherVoteCues, type ResultPlan, type ResultTargetKey } from './resultCues';
 import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
 import { hasLiveData } from './liveDataMark';
 import { ownReaderHolds } from './ownReaderHolds';
@@ -684,8 +684,9 @@ export interface Show {
    *  the production so a reload, another tab and another operator update the same cue. ADDITIVE
    *  OPTIONAL; absent = no result staged. */
   resultCues?: Record<string, string>;
-  /** Every cue a vote, rating or quiz has had its result put on, one per graphic, each under
-   *  `voteCueKey` (model/resultCues.ts, #4093): all of them follow the vote. ADDITIVE OPTIONAL. */
+  /** Every cue a vote, rating or quiz has had its result put on, one per graphic: `voteCueKey` to
+   *  the Question last written there (model/resultCues.ts, #4093). All of them follow the vote.
+   *  ADDITIVE OPTIONAL. */
   voteCues?: Record<string, string>;
   /** The production's QUESTION LIST (model/questions.ts; docs/work-specs/interaction/spec.md): the
    *  questions the operator prepares and puts live on phones, in the operator's order. ADDITIVE
@@ -3584,7 +3585,6 @@ export function stageShowResult(
       }
     }
     let cue = p.kind === 'update' ? show.cues?.find((c) => c.id === p.cueId) : undefined;
-    const asked = cue && cue.id === readResultCues(show.resultCues)[questionId] ? cueQuestion(show, cue.id) : null;
     const adopt = sampleCue(show, opts.adopt);
     if (!cue && adopt?.sourceId === graphic.id) cue = adopt;
     // A picked board's sample cue that this write does not use goes with it: one press, one cue.
@@ -3604,7 +3604,7 @@ export function stageShowResult(
       else delete held.stagedFrom;
     }
     mapResultCue(show, questionId, cue.id, opts.target);
-    writeOtherVoteCues(show, questionId, cue.id, (fields, html) => opts.valuesFor(fields, html, show), asked, opts.target);
+    writeOtherVoteCues(show, questionId, cue.id, (fields, html) => opts.valuesFor(fields, html, show), opts.target);
     // An explicit pick is remembered, whether it added a cue or landed on the one already there (S5).
     if (opts.chosen && opts.remember !== false && takes(show.graphics.find((g) => g.id === opts.chosen)?.template.fields ?? [])) show[opts.target ?? 'resultTarget'] = opts.chosen;
     return true;

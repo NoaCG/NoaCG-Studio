@@ -24,7 +24,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { cueQuestion, mapResultCue, planResultCue, voteCueIds, voteCueKey, writeOtherVoteCues } = await import('../src/model/resultCues.ts');
+const { mapResultCue, planResultCue, voteCueIds, voteCueKey, writeOtherVoteCues } = await import('../src/model/resultCues.ts');
 const { fitsVote, isRatingRound, pollFieldMap, rememberedResultTarget, resultDestinationOf, resultCueSaysOpen, roundsToFinalise, resultDestinations, stageResults, tallyValues, RESULT_BOARDS } = await import('../src/control/resultStaging.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { GRAPHIC_LANGUAGES, graphicLanguage, languageChoice, setGraphicLanguage, voteCountLine } = await import('../src/control/voteCountWords.ts');
@@ -51,7 +51,6 @@ function store(initial) {
     const g = show.graphics.find((x) => x.id === plan.graphicId);
     const values = opts.valuesFor(g.template.fields, g.template.html, show);
     let cue = plan.kind === 'update' ? show.cues.find((c) => c.id === plan.cueId) : undefined;
-    const asked = cue && cue.id === show.resultCues?.[questionId] ? cueQuestion(show, cue.id) : null;
     if (!cue && opts.adopt) cue = show.cues.find((c) => c.id === opts.adopt);
     if (opts.adopt && cue?.id !== opts.adopt) show.cues = show.cues.filter((c) => c.id !== opts.adopt);
     if (cue) cue.values = { ...cue.values, ...values };
@@ -60,7 +59,7 @@ function store(initial) {
       show.cues.push(cue);
     }
     mapResultCue(show, questionId, cue.id, opts.target);
-    writeOtherVoteCues(show, questionId, cue.id, (fields, html) => opts.valuesFor(fields, html, show), asked, opts.target);
+    writeOtherVoteCues(show, questionId, cue.id, (fields, html) => opts.valuesFor(fields, html, show), opts.target);
     if (opts.chosen && show.graphics.some((x) => x.id === opts.chosen && takes(x.template.fields))) show[opts.target ?? 'resultTarget'] = opts.chosen;
     s.record = show;
     s.writes++;
@@ -231,7 +230,7 @@ test('a vote on two graphics has its final counts written on both, whichever is 
 });
 
 test('a word cloud, an answer or a board of questions keeps one cue: Change leaves the old one unlinked', () => {
-  const show = { cues: [{ id: 'a' }, { id: 'b' }], resultCues: { w1: 'a' } };
+  const show = { graphics: [], cues: [{ id: 'a' }, { id: 'b' }], resultCues: { w1: 'a' } };
   for (const target of ['wordTarget', 'messageTarget', 'wallTarget', 'questionTarget', 'questionBoardTarget']) {
     const record = structuredClone(show);
     mapResultCue(record, 'w1', 'b', target);
@@ -252,6 +251,9 @@ test('a press keeps the Question an operator shortened on another graphic, and r
   cue(lower).values.f0 = 'Who wins?';
   await press(s, { round: { ...round, question: 'Who takes it?' } });
   assert.deepEqual([cue(lower).values.f0, cue(full).values.f0], ['Who takes it?', 'Who takes it?']);
+  // Corrected first, then Change: the cue it leaves is corrected in the same press.
+  await press(s, { chosen: 'g-a', round: { ...round, question: 'Who wins it?' } });
+  assert.deepEqual([cue(lower).values.f0, cue(full).values.f0], ['Who wins it?', 'Who wins it?']);
 });
 
 test('another cue that no longer takes the result is left alone, and never asks for a closing write again (#4093)', async () => {
@@ -279,7 +281,7 @@ test('another cue that no longer takes the result is left alone, and never asks 
 
 test('two operators pressing Change at once lose none of the vote\u2019s cues in the merge (#4093)', () => {
   const cues = ['a', 'b', 'c'].map((id) => ({ id, sourceId: `g-${id}`, label: id, values: {} }));
-  const base = { id: 's', name: 'S', graphics: [], cues, resultCues: { q1: 'b' }, voteCues: { [voteCueKey('q1', 'a')]: 'a', [voteCueKey('q1', 'b')]: 'b' } };
+  const base = { id: 's', name: 'S', graphics: [], cues, resultCues: { q1: 'b' }, voteCues: { [voteCueKey('q1', 'a')]: '', [voteCueKey('q1', 'b')]: '' } };
   const [ours, theirs] = ['a', 'c'].map((id) => {
     const record = structuredClone(base);
     mapResultCue(record, 'q1', id);

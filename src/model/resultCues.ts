@@ -45,24 +45,27 @@ export function readResultCues(value: unknown): Record<string, string> {
   return out;
 }
 
-/** The `Show.voteCues` key of one cue of a question. */
+/** The `Show.voteCues` key of one cue of a question; its value is the Question last written there. */
 export const voteCueKey = (questionId: string, cueId: string): string => `${questionId}#${cueId}`;
 
 /** The targets of a question whose counts follow it: its cues on several graphics all stay its. */
 const VOTE_TARGETS: ReadonlySet<ResultTargetKey> = new Set(['resultTarget', 'ratingTarget', 'quizTarget']);
-const isVoteTarget = (target: ResultTargetKey): boolean => VOTE_TARGETS.has(target);
+/** A key with a '#' is a leaderboard's, or one of an answer's cues: never a vote's. */
+const isVote = (questionId: string, target: ResultTargetKey): boolean => VOTE_TARGETS.has(target) && !questionId.includes('#');
 
 type Mapped = Pick<Show, 'resultCues' | 'voteCues'>;
 
 /** Every cue id a question's result is mapped to, any question's. */
-export const mappedCueIds = (show: Mapped): Set<string> => new Set([show.resultCues, show.voteCues].flatMap((map) => Object.values(readResultCues(map))));
+export const mappedCueIds = (show: Mapped): Set<string> =>
+  new Set([...Object.values(readResultCues(show.resultCues)), ...Object.keys(show.voteCues ?? {}).map((key) => key.slice(key.indexOf('#') + 1))]);
 
 /** The cues in the rundown that carry a question's result, the one its next press goes to first.
  *  With `takes`, another of them counts only while the result is written to it: its graphic takes
  *  it, and it holds no typed data or live candidate, whose bytes stay as they are. */
 export function voteCueIds(show: Pick<Show, 'graphics' | 'cues'> & Mapped, questionId: string, takes?: (fields: readonly Field[]) => boolean): string[] {
   const own = readResultCues(show.resultCues)[questionId];
-  const others = Object.entries(readResultCues(show.voteCues)).filter(([key]) => key.startsWith(voteCueKey(questionId, ''))).map(([, id]) => id);
+  const prefix = voteCueKey(questionId, '');
+  const others = Object.keys(show.voteCues ?? {}).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
   return [...new Set([own, ...others])].filter((id) => {
     const cue = show.cues?.find((c) => c.id === id);
     if (!cue || !takes || id === own) return !!cue;
@@ -70,45 +73,48 @@ export function voteCueIds(show: Pick<Show, 'graphics' | 'cues'> & Mapped, quest
   });
 }
 
-/** Map a question's press to `cueId`. A vote's cues are only ever added to `voteCues`, never taken
- *  off, so two operators pressing Change at once lose none in the merge (model/teamShowMerge.ts). */
-export function mapResultCue(show: Pick<Show, 'cues'> & Mapped, questionId: string, cueId: string, target: ResultTargetKey = 'resultTarget'): void {
+const questionField = (fields: readonly Field[]) => fields.filter((f) => f.title?.trim().toLowerCase() === 'question').pop()?.field;
+
+/** What a cue's Question says, '' with none. */
+function cueQuestion(show: Pick<Show, 'graphics' | 'cues'>, cueId: string): string {
+  const cue = show.cues?.find((c) => c.id === cueId);
+  const field = questionField(show.graphics.find((g) => g.id === cue?.sourceId)?.template.fields ?? []);
+  return (field && cue?.values?.[field]) || '';
+}
+
+/** Map a question's press to `cueId`, once its values are written. A vote's cues are only ever added
+ *  to `voteCues`, never taken off, so two operators pressing Change at once lose none in the merge
+ *  (model/teamShowMerge.ts). */
+export function mapResultCue(show: Pick<Show, 'graphics' | 'cues'> & Mapped, questionId: string, cueId: string, target: ResultTargetKey = 'resultTarget'): void {
   const map = readResultCues(show.resultCues);
-  if (isVoteTarget(target)) {
-    const ids = [map[questionId], cueId].filter((id) => show.cues?.some((c) => c.id === id));
-    show.voteCues = { ...readResultCues(show.voteCues), ...Object.fromEntries(ids.map((id) => [voteCueKey(questionId, id), id])) };
+  if (isVote(questionId, target)) {
+    // The cue it leaves is there already, but for one mapped before `voteCues` was kept.
+    const before = map[questionId];
+    const was = before && show.cues?.some((c) => c.id === before) ? { [voteCueKey(questionId, before)]: cueQuestion(show, before) } : {};
+    show.voteCues = { ...was, ...show.voteCues, [voteCueKey(questionId, cueId)]: cueQuestion(show, cueId) };
   }
   show.resultCues = { ...map, [questionId]: cueId };
 }
 
-const questionField = (fields: readonly Field[]) => fields.filter((f) => f.title?.trim().toLowerCase() === 'question').pop()?.field;
-
-/** What a cue's Question says, or null with no such field. */
-export function cueQuestion(show: Pick<Show, 'graphics' | 'cues'>, cueId: string | undefined): string | null {
-  const cue = show.cues?.find((c) => c.id === cueId);
-  const field = questionField(show.graphics.find((g) => g.id === cue?.sourceId)?.template.fields ?? []);
-  return field ? (cue?.values?.[field] ?? null) : null;
-}
-
 /** Write a vote's result on its cues other than `cueId` (#4093). An operator may have shortened the
- *  Question on one of them, so it moves only where it still reads `asked`: what the pressed cue read
- *  before the press reworded it, or null when the press went to another graphic. */
+ *  Question on one of them, so it is written only where it still reads as last written. */
 export function writeOtherVoteCues(
   show: Pick<Show, 'graphics' | 'cues'> & Mapped,
   questionId: string,
   cueId: string,
   valuesFor: (fields: readonly Field[], html?: string) => Record<string, string> | null,
-  asked: string | null,
   target: ResultTargetKey = 'resultTarget',
 ): void {
-  if (!isVoteTarget(target)) return;
+  if (!isVote(questionId, target)) return;
   for (const id of voteCueIds(show, questionId, (fields) => valuesFor(fields) !== null)) {
     if (id === cueId) continue;
     const cue = show.cues!.find((c) => c.id === id)!;
     const template = show.graphics.find((g) => g.id === cue.sourceId)?.template;
     const values = { ...valuesFor(template?.fields ?? [], template?.html) };
     const question = questionField(template?.fields ?? []);
-    if (question && cue.values[question] !== asked) delete values[question];
+    const key = voteCueKey(questionId, id);
+    if (question && cue.values[question] !== show.voteCues?.[key]) delete values[question];
+    else if (question) show.voteCues = { ...show.voteCues, [key]: values[question] };
     cue.values = { ...cue.values, ...values };
   }
 }
@@ -146,7 +152,7 @@ export function planResultCue(
     else if (chosen && chosen !== cue.sourceId && graphicTakes(chosen)) replaced = 'moved';
     else return { kind: 'update', cueId: cue.id, graphicId: cue.sourceId };
   }
-  const kept = isVoteTarget(target) ? voteCueIds(show, questionId, takes).flatMap((id) => show.cues!.find((c) => c.id === id && id !== mapped) ?? []) : [];
+  const kept = isVote(questionId, target) ? voteCueIds(show, questionId, takes).flatMap((id) => show.cues!.find((c) => c.id === id && id !== mapped) ?? []) : [];
   const picked = chosen && graphicTakes(chosen) ? chosen : null;
   const held = kept.find((c) => !picked || c.sourceId === picked);
   if (held) return { kind: 'update', cueId: held.id, graphicId: held.sourceId };
