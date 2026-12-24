@@ -113,6 +113,8 @@ export interface ProposedBinding {
 interface Layer {
   id: string;
   label: string;
+  /** A group's name before it was numbered apart from its own text (svgImport `ownName`). */
+  ownName?: string;
   pool: 'text' | 'drawn';
   numeric: boolean;
   clock: boolean;
@@ -125,7 +127,7 @@ interface Layer {
 function inventory(svg: SvgImportResult): Layer[] {
   return [
     ...svg.candidates.map((c) => ({ id: c.id, label: c.label, pool: 'text' as const, numeric: c.numeric, clock: c.clock })),
-    ...svg.groups.map((g) => ({ id: g.id, label: g.label, pool: 'drawn' as const, numeric: false, clock: false })),
+    ...svg.groups.map((g) => ({ id: g.id, label: g.label, ownName: g.ownName, pool: 'drawn' as const, numeric: false, clock: false })),
     ...svg.shapes.map((s) => ({ id: s.id, label: s.label, pool: 'drawn' as const, numeric: false, clock: false, shape: true })),
     ...(svg.rounds ?? []).map((s) => ({ id: s.id, label: s.label, pool: 'drawn' as const, numeric: false, clock: false, round: true })),
   ];
@@ -139,6 +141,23 @@ function sortKeys(keys: Iterable<string>): string[] {
     if (na !== nb) return na ? 1 : -1;
     return a.localeCompare(b);
   });
+}
+
+/**
+ * A group read by the name the designer gave it, where numbering it apart from its own text made
+ * that name unreadable: `Answer row C` holding its letter as live text is labelled `Answer row C 2`,
+ * and only its plate would be bound, leaving the letter on air (#4152).
+ *
+ * Only for a drawing the runtime SHOWS AND HIDES per row, which has to take everything in it. A
+ * gauge would stretch the text inside it, and a plate that travels with its competitor would carry
+ * off a place number that belongs to the slot. And not where a text role reads the same name: the
+ * group `Goal 1` around a team's figure is that figure's wrapper, not its flash.
+ */
+function matchOwnName(role: RecipeRole, layer: Layer, roles: readonly RecipeRole[]): ReturnType<typeof matchRole> {
+  if (!layer.ownName || !role.perRow || !role.paint?.includes('look') || role.paint.includes('gauge')) return null;
+  const name = readableName(layer.ownName, roles);
+  const namesText = roles.some((r) => (r.kind === 'field' || r.pool === 'text') && !r.countdown && matchRole(r, name));
+  return namesText ? null : matchRole(role, name);
 }
 
 /**
@@ -163,7 +182,7 @@ export function proposeBinding(svg: SvgImportResult, recipe: BehaviourRecipe): P
       // A circle is offered as a ring only, and a ring is a circle or the group around one: the
       // proposal binds what the Ring picker lists and the runtime paints.
       if (role.id === 'ring' ? layer.shape : layer.round) continue;
-      const match = matchRole(role, names.get(layer.id)!);
+      const match = matchRole(role, names.get(layer.id)!) ?? matchOwnName(role, layer, recipe.roles);
       if (match) roleOf.set(layer.id, { role, key: match.key, weak: match.weak });
     }
   }
