@@ -284,8 +284,10 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  `/companion/page`: Bitfocus Companion's buttons (docs/work-specs/companion-cues). `media-copy` is `/media/copy` and
  *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder.
  *  `ograf-cues` is what an OGraf cue needs (docs/work-specs/bridge-ograf-cues): `/graphic`, `/state`
- *  for an OGraf server's places, and a Bridge that knows its own graphic instance on each. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues';
+ *  for an OGraf server's places, and a Bridge that knows its own graphic instance on each.
+ *  `data-file` is `/data-file/choose`, `/read` and `/forget`: a file on the Bridge's computer that a
+ *  production reads its data from, listed only where there is a window to choose it in. */
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'vmix-player-timed' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http' | 'midi' | 'companion' | 'ograf-types' | 'ograf-cues' | 'data-file';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -976,6 +978,51 @@ interface CompanionPageReply {
   companionPage: CompanionPageWire;
 }
 
+/** Which production source a file belongs to. A copied production keeps its source ids, so the
+ *  production is part of it. */
+export interface DataFileRef {
+  production: string;
+  source: string;
+}
+
+/** A chosen file as the page sees it. Its folder is never sent. `modified` is in ms. */
+export interface DataFileStamp {
+  name: string;
+  size: number;
+  modified: number;
+}
+
+/** Why the Bridge answered no file. `not-chosen`: nobody chose one for this source on this computer.
+ *  `kind`: a file the window does not offer. `other-name`: chosen for a source whose file has another
+ *  name, so the earlier choice stands. `busy`: a file window is already open, or the file is being
+ *  written or held by another program. `slow`: the disk or the network share did not answer.
+ *  `no-window`: Windows could not open the file window. */
+export type DataFileProblem = 'not-chosen' | 'missing' | 'kind' | 'other-name' | 'too-large' | 'busy' | 'slow' | 'unreadable' | 'no-window';
+
+/** `POST /data-file/choose`: `{ production, source, name?, kinds? }`. Opens the file window on the
+ *  Bridge's computer. With `name`, only a file of that name is taken. */
+interface DataFileChooseReply {
+  ok: true;
+  file?: DataFileStamp;
+  /** The person closed the window. The earlier choice stands. */
+  cancelled?: true;
+  problem?: { code: DataFileProblem; detail: string };
+}
+
+/** `POST /data-file/read`: `{ production, source, size?, modified? }`, the last two from the page's
+ *  last reading. `bytes` is base64, absent when nothing changed since. */
+interface DataFileReadReply {
+  ok: true;
+  file?: DataFileStamp;
+  bytes?: string;
+  problem?: { code: DataFileProblem; detail: string };
+}
+
+/** `POST /data-file/forget`: `{ production, source }`. */
+interface DataFileForgetReply {
+  ok: true;
+}
+
 interface BridgeRepliesByRoute {
   '/health': HealthReply;
   '/status': StatusReply;
@@ -1005,6 +1052,9 @@ interface BridgeRepliesByRoute {
   '/audio/cancel': AudioJobReply;
   '/media/copy': MediaCopyReply;
   '/media/copy-job': MediaCopyReply;
+  '/data-file/choose': DataFileChooseReply;
+  '/data-file/read': DataFileReadReply;
+  '/data-file/forget': DataFileForgetReply;
 }
 
 /** Every JSON envelope the current Bridge sends, before the browser validates it. */
