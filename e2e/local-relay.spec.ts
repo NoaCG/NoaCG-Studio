@@ -1559,7 +1559,9 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
   const score = Number(await field(b, 'F1').inputValue());
   await expect(field(a, 'F1')).toHaveValue(String(score));
   let read = () => {};
-  const unread = new Promise<void>((resolve) => { read = resolve; });
+  let unread = Promise.resolve();
+  const holdReads = () => { unread = new Promise<void>((resolve) => { read = resolve; }); };
+  holdReads();
   await a.route((url) => url.origin === origin && url.pathname === '/relay/log', async (route) => { await unread; return serve(route); });
   await a.waitForTimeout(300);
   await plus(b).click();
@@ -1567,14 +1569,24 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
   await a.locator('#cue-c2').click();
   await a.locator('#v-take').click();
   await expect(b.locator('#cue-c2')).toHaveClass(/on-air/);
-  // Before it has read its own Take back it also presses Update on the cue it left: those values
+  read();
+  await expect(a.locator('#cue-c2')).toHaveClass(/on-air/);
+  await a.locator('#cue-c1').click();
+  await expect(field(a, 'F1')).toHaveValue(String(score + 1));
+
+  // Before it has read its own Take back it presses Update on the cue it left: those values
   // reach the log after the Take, and are not the new cue's.
+  await take(a, 'c1');
+  holdReads();
+  await a.waitForTimeout(300);
+  await a.locator('#cue-c2').click();
+  await a.locator('#v-take').click();
+  await expect(b.locator('#cue-c2')).toHaveClass(/on-air/);
   await a.locator('#cue-c1').click();
   await a.locator('#v-update').click();
   await expect.poll(lastWhole).toMatchObject({ f0: 'ONE' });
   read();
   await expect(a.locator('#cue-c2')).toHaveClass(/on-air/);
-  await expect(field(a, 'F1')).toHaveValue(String(score + 1));
   await a.locator('#cue-c2').click();
   await a.waitForTimeout(300);
   await expect(field(a, 'F0')).toHaveValue('TWO');
