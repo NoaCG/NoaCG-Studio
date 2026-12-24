@@ -12,10 +12,17 @@ import { httpBlocker, httpControlOf, httpRowSummary } from './httpSend.ts';
 import { midiBlocker, midiControlOf, midiDetails, midiRowSummary } from './midiSend.ts';
 import { oscBlocker, oscRowSummary } from './oscSend.ts';
 
+/** Why nothing may send this cue, whatever its message: it is locked, or it waits for its file. Null for
+ *  a cue that may be sent. Judged on the cue as stored, here and once more at the send. */
+export function neverSent(cue: Pick<ShowCue, 'label' | 'control'>): string | null {
+  if (readLocked(cue.control)) return stillLocked(cue.label);
+  return readWanted(cue.control) ? noFileYet(cue.label) : null;
+}
+
 /** Why a control cue of any kind cannot be taken now, or null. */
 export function controlBlocker(cue: Pick<ShowCue, 'label' | 'source' | 'control'>, destinations: readonly OscDestination[] | undefined, paired: boolean): string | null {
-  if (readLocked(cue.control)) return stillLocked(cue.label);
-  if (readWanted(cue.control)) return noFileYet(cue.label);
+  const never = neverSent(cue);
+  if (never) return never;
   if (companionControlOf(cue)) return companionBlocker(cue, paired);
   if (midiControlOf(cue)) return midiBlocker(cue, paired);
   return httpControlOf(cue) ? httpBlocker(cue, paired) : oscBlocker(cue, destinations, paired);
