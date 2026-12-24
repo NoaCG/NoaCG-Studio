@@ -357,7 +357,7 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     const design = neutralDesignFor(type);
     if (!design) {
       throw new Error(
-        `The "${type.id}" type has no neutral scaffold yet (its category "${type.structure.category}" builds with its own assembler). ` +
+        `The "${type.id}" type has no neutral scaffold. ` +
           `Start from one of its designs instead: ${type.designs.map((d) => d.id).join(', ')}.`,
       );
     }
