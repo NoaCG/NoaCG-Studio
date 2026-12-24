@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import './lib/tsResolve.mjs';
 
 const { readControl, readLocked, controlReadOnly, controlKeep, controlFrozen, CONTROL_KEPT } = await import('../src/model/controlCue.ts');
 const { holdControl, openedCue, notTested, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
@@ -138,4 +139,38 @@ test('a merge never opens a message nobody tested', () => {
     const open = readControl(control);
     assert.ok(open === null || open.address === '/cue/go', JSON.stringify(control));
   }
+});
+
+test('the writers of the store: an edit stays locked, and only the recorded test unlocks', async () => {
+  const kept = new Map();
+  globalThis.localStorage ??= { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, String(v)), removeItem: (k) => void kept.delete(k), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size; } };
+  const m = await import('../src/model/shows.ts');
+  const { show: made } = m.createShowNamedChecked('Evening');
+  const seeded = { ...structuredClone(made), oscDestinations: [desk], cues: [locked('L', osc({ out })), locked('C', companion), cue('P', companion)] };
+  assert.equal(m.upsertShows([seeded]), null);
+  const of = (id) => m.loadShows().find((s) => s.id === made.id).cues.find((c) => c.id === id).control;
+  const test = (message) => sentTo(message);
+
+  assert.equal(m.setCueControl(made.id, 'L', (c) => ({ ...c, address: '/new' }), 'osc').error, null);
+  const edited = osc({ out, address: '/new' });
+  assert.deepEqual(of('L'), holdControl(edited));
+  assert.equal(m.setCueControl(made.id, 'L', edited).error, null, 'a whole message given is locked too');
+  assert.deepEqual(of('L'), holdControl(edited));
+
+  assert.match(m.recordCueTest(made.id, 'L', 'take', test(osc({ out }))).error, /stays locked/, 'the message before the edit');
+  assert.equal(m.recordCueTest(made.id, 'L', 'take', test(edited)).error, null);
+  assert.ok(readLocked(of('L')));
+  assert.equal(m.saveOscDestination(made.id, { ...desk, host: '10.0.0.9' }).error, null);
+  assert.match(m.recordCueTest(made.id, 'L', 'out', test(edited)).error, /stays locked/, 'the address before the change');
+  const moved = [{ ...desk, host: '10.0.0.9' }];
+  assert.equal(m.recordCueTest(made.id, 'L', 'out', sentTo(edited, moved)).error, null);
+  assert.ok(readLocked(of('L')), 'its Take went to the old address');
+  assert.equal(m.recordCueTest(made.id, 'L', 'take', sentTo(edited, moved)).error, null);
+  assert.deepEqual(of('L'), edited);
+  assert.match(m.recordCueTest(made.id, 'L', 'take', sentTo(edited, moved)).error, /stays locked/, 'an ordinary cue records no test');
+
+  assert.equal(m.setCompanionAddress(made.id, '127.0.0.1:8000', '10.0.0.5:8000').error, null);
+  assert.deepEqual(of('C'), holdControl({ ...companion, address: '10.0.0.5:8000' }));
+  assert.deepEqual(of('P'), { ...companion, address: '10.0.0.5:8000' });
+  assert.equal(m.updateShowCueChecked(made.id, 'C', { label: 'Camera' }).error, null);
 });
