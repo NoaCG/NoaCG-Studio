@@ -7,6 +7,7 @@ Bullets for the next `docs/whats-new/<date>.md` (`README.md` here, step 1). No p
 - OGraf server cues: With NoaCG Bridge 0.16 or newer, run graphics on an OGraf server from the rundown.
 - Local files through the Bridge: With NoaCG Bridge 0.18 or newer on Windows, link an Excel, CSV, text or JSON file in any browser, Firefox included.
 - Starter files in Excel: Connect data can now download a graphic's rows as an Excel file, ready to fill in and link.
+- Results tables: Seat Board, the poll boards, Key Figures and the fact sheets take a two-column table from a Google Sheet, a file or a paste.
 
 ## Graphics
 

@@ -229,9 +229,27 @@ export async function readSheet(fetcher: SheetFetch, link: SheetLink, signal: Ab
 /** How a source's rows become values: one of the list adapters, or keyed values. */
 export type SheetShape = ListAdapter | 'values';
 
-/** The shape a graphic's connection reads, decided by what the graphic is (contentFormats). */
-export function sheetShapeFor(graphic: GraphicShape): SheetShape {
-  return graphicListFormat(graphic)?.adapter ?? 'values';
+/**
+ * The shape a graphic's connection reads, decided by what the graphic is (contentFormats). A board of
+ * names and figures also takes keyed values, which it read before it took a table: its `rows` are
+ * those when they are the data template, or when they name its fields by id or label (`fields`): one
+ * under a "Name, Value" heading, else two or most of them, as one row may share a field's name by
+ * chance, a "Date" among key figures.
+ */
+export function sheetShapeFor(graphic: GraphicShape, rows?: readonly (readonly string[])[] | null, fields: readonly { key: string; label: string }[] = []): SheetShape {
+  const format = graphicListFormat(graphic);
+  if (!format) return 'values';
+  if (format.cells && rows) {
+    const word = (cell: string | undefined) => (cell ?? '').trim().toLowerCase();
+    const names = new Set(fields.flatMap((f) => [word(f.key), word(f.label)]));
+    const filled = rows.filter((r) => !isBlank(r));
+    const head = filled[0]?.map(word) ?? [];
+    if (head.includes('field id') && head.includes('value')) return 'values';
+    const headed = ['name', 'field'].includes(head[0]) && head[1] === 'value';
+    const matching = filled.filter((r) => names.has(word(r[0]))).length;
+    if (matching > (headed ? 0 : 1) || matching * 2 > filled.length) return 'values';
+  }
+  return format.adapter;
 }
 
 /** What one read of a tab holds, as leaves under the source's prefix (`lines`, `values.f2`). */
@@ -380,7 +398,9 @@ function withoutLost(shape: ListAdapter, rows: string[][], lost: readonly NoValu
   const shown = kept.filter((row) => draws(shape, row) && !isHeader(row));
   // Credits that lost their names would show the roles alone.
   const nameless = shape === 'credits' && lost.some((c) => c.col > 0) && !shown.some((row) => !isBlank(row.slice(1)));
-  return { rows: kept, hold: shown.length === 0 || nameless };
+  // A table that lost every figure may still have its headings ("Party, Seats"), and no row under them.
+  const headingOnly = shape === 'schedule' && shown.length === 1 && shown[0] === rows.find((r) => !isBlank(r));
+  return { rows: kept, hold: shown.length === 0 || nameless || headingOnly };
 }
 
 /**
@@ -410,11 +430,12 @@ function emptiedBelow(shape: ListAdapter, rows: readonly (readonly string[])[], 
 
 /**
  * Read a tab's rows in a shape. A cell without a value (`noValue`) never clears anything by itself:
- * a keyed field keeps what it has, and a list goes by `withoutLost`.
+ * a keyed field keeps what it has, and a list goes by `withoutLost`. `cells` is
+ * the board under review, whose rows are flagged by its own rule.
  */
-export function sheetContent(shape: SheetShape, rows: string[][], noValue: readonly NoValueCell[] = [], blanks: readonly Cell[] = []): SheetContent {
+export function sheetContent(shape: SheetShape, rows: string[][], noValue: readonly NoValueCell[] = [], blanks: readonly Cell[] = [], cells?: ListFormat['cells']): SheetContent {
   if (shape === 'values') return { ...keyedValues(rows, noValue, blanks), empty: rows.every(isBlank) && noValue.length === 0 };
-  const format: ListFormat = shape === 'standings' ? { adapter: shape, main: 'rows', headers: 'headers' } : { adapter: shape, main: 'lines' };
+  const format: ListFormat = shape === 'standings' ? { adapter: shape, main: 'rows', headers: 'headers' } : { adapter: shape, main: 'lines', ...(shape === 'schedule' && cells ? { cells } : {}) };
   // A ticker and a schedule read two columns, so an error past them is nothing to them. One apart
   // from any other list is named, and changes nothing.
   const twoCells = shape === 'lines' || shape === 'schedule';
@@ -422,6 +443,9 @@ export function sheetContent(shape: SheetShape, rows: string[][], noValue: reado
   const end = twoCells || read.length === 0 ? 2 : tableEnd(rows, read);
   const left = withoutLost(shape, rows, read.filter((c) => c.col < end));
   const fill = fillList(format, left.rows);
+  // A schedule board skips "21:00 |" and "21:00" alike, and a fact sheet reads only the second as
+  // one text. The saved shape does not say which of them the source feeds.
+  if (shape === 'schedule') fill.values.lines = fill.values.lines.replace(/ \|$/gm, '');
   const emptied = emptiedBelow(shape, rows, read, blanks, end);
   const hold = left.hold || emptied.length > 0 || (read.length > 0 && fill.values[format.main] === '');
   return {

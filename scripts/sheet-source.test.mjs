@@ -1458,3 +1458,28 @@ test('probe: a controlled public Sheet, read as the page reads it, edit to expor
     assert.ok(!titles.includes(title), 'the temporary tab is gone');
   }
 });
+
+test('a board of names and figures reads a table, and still the keyed values it took before (#4314)', () => {
+  const seat = { type: 'infographic', template: { js: `document.getElementById('f0'); '<span class="infographic-party">'` } };
+  const fields = [{ key: 'f0', label: 'Parties' }, { key: 'f1', label: 'Chamber' }, { key: 'f2', label: 'Status' }];
+  const shape = (csv) => sheetShapeFor(seat, parseDelimited(csv, ','), fields);
+  assert.equal(shape('Party,Seats\nCentre,28\nGreens,19\n'), 'schedule');
+  assert.equal(shape('Field ID,Label,Value\nf0,Parties,x\n'), 'values');
+  assert.equal(shape('Name,Value\nChamber,PARLIAMENT\nStatus,94%\n'), 'values');
+  assert.equal(shape('Name,Value\nCentre,28\nGreens,19\n'), 'schedule');
+  // A tab shared by several graphics, of which this one takes a few names.
+  assert.equal(shape('Name,Value\nHost,Ann Lee\nClock,20:00\nVenue,Hall\nStatus,94%\n'), 'values');
+  assert.equal(shape('Centre,28\nGreens,19\nStatus,3\n'), 'schedule', 'one name in common is chance');
+  // The preview flags by the board's rule; what the reader writes needs only the saved shape.
+  const rows = parseDelimited('Party,Seats\nCentre,28\nGreens,tbc\n', ',');
+  assert.deepEqual(sheetContent('schedule', rows, [], [], 'numbers').preview.map((r) => Boolean(r.problem)), [false, false, true]);
+  assert.deepEqual(sheetContent('schedule', rows).leaves, { lines: 'Party | Seats\nCentre | 28\nGreens | tbc' });
+  // A fact alone in its row stays one text.
+  assert.deepEqual(sheetContent('schedule', [['Founded', '1921'], ['A fact alone', '']]).leaves, { lines: 'Founded | 1921\nA fact alone' });
+  // Every figure lost: the headings alone would empty the board.
+  for (const csv of ['Party,Seats\nCentre,#N/A\nGreens,#N/A\n', 'Party,Seats\n#REF!,\n,\n', 'Party,Seats\n#REF!,\n']) {
+    const failed = withoutErrors(parseDelimited(csv, ','), 'sheet');
+    const read = sheetContent('schedule', failed.rows, failed.noValue);
+    assert.deepEqual([read.leaves, read.held], [{}, ['lines']], csv);
+  }
+});

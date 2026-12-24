@@ -30,6 +30,7 @@ import {
   readSheet,
   sheetContent,
   sheetShapeFor,
+  type SheetShape,
   sourceIdOf,
   SHEET_TIMEOUT_MS,
   type SheetLink,
@@ -40,7 +41,7 @@ import {
   type NoValueCell,
 } from '../../control/sheetSource';
 import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../../control/feedSource';
-import { fileChoice, fileNameOf, fileRead, type FileChoice, type FileFormat, type FileHandleLike } from '../../control/fileSource';
+import { fileChoice, fileNameOf, fileRead, textFileLabel, type FileChoice, type FileFormat, type FileHandleLike } from '../../control/fileSource';
 import { canPickFiles, forgetBridgeFile, pickBridgeFile, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
 import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, plannedRead, storedList, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource, type JsonCollection } from '../../control/connectorReview';
@@ -116,7 +117,7 @@ function CueRowsFill({
             {fill.rows.map((r, i) => (
               <li key={i} className={r.problem ? 'status-warn' : undefined} data-testid={r.problem ? 'cue-rows-flag' : 'cue-rows-row'}>
                 {r.text || '·'}
-                {r.problem && ` - ${r.problem}`}
+                {(r.problem ?? r.note) && ` - ${r.problem ?? r.note}`}
               </li>
             ))}
           </ol>
@@ -207,7 +208,8 @@ function CueConnectedLine({ production, source, store, onDisconnect }: { product
 type ConnectRead =
   | { link: SheetLink; rows: string[][]; noValue?: NoValueCell[]; blanks?: undefined }
   | { feed: string; rows: string[][] }
-  | { file: LocalFile; rows: string[][]; noValue?: NoValueCell[]; blanks?: Cell[]; workbook?: WorkbookSheets }
+  /** `shape`: how a text file was read, which its rows do not tell. */
+  | { file: LocalFile; shape?: SheetShape; rows: string[][]; noValue?: NoValueCell[]; blanks?: Cell[]; workbook?: WorkbookSheets }
   | { api: true }
   /** `file`: read from a file on this computer, not from an address. */
   | { json: string; sample: unknown; via?: 'agent' | 'hosted'; file?: LocalFile }
@@ -296,18 +298,19 @@ function CueConnectReview({
 
   const kind = reuse?.kind ?? (read && 'feed' in read ? 'feed' : read && 'file' in read ? 'file' : read && 'json' in read ? 'external' : 'sheet');
   // A feed is read only on a ticker, whose shape is `lines`.
-  const shape = reuse?.kind === 'sheet' || reuse?.kind === 'file' ? reuse.config.shape : sheetShapeFor(poolGraphic);
-  const id = reuse?.id ?? sourceId;
+  const fields = descriptors.filter((d) => d.kind !== 'image');
   const rows = read && 'rows' in read ? read.rows : null;
+  const shape = reuse?.kind === 'sheet' || reuse?.kind === 'file' ? reuse.config.shape : ((read && 'shape' in read && read.shape) || sheetShapeFor(poolGraphic, rows, fields));
+  const listFormat = graphicListFormat(poolGraphic);
+  const id = reuse?.id ?? sourceId;
   const flaws = read && 'noValue' in read ? read : null;
-  const content = rows ? sheetContent(shape, rows, flaws?.noValue, flaws?.blanks) : null;
+  const content = rows ? sheetContent(shape, rows, flaws?.noValue, flaws?.blanks, listFormat?.cells) : null;
   /** A new workbook's sheets, to choose from. A linked one keeps its sheet: another is another source. */
   const sheets = !reuse && read && 'workbook' in read && read.workbook ? { file: read.file, workbook: read.workbook } : null;
   /** A text file with nothing in it offers its value all the same, an empty one. */
   const emptyText = Boolean(content && read && 'rows' in read && 'file' in read && read.file.format === 'text' && Object.values(content.leaves).every((v) => v.trim() === ''));
   const api = Boolean(read && 'api' in read);
   const json = read && 'json' in read ? read : null;
-  const fields = descriptors.filter((d) => d.kind !== 'image');
   const byKey = new Map(fields.map((d) => [d.key, d]));
   const refuses = (fieldId: string) => preparedMessageField(show, poolGraphic.name, fieldId);
   const holds = (fieldId: string, text: string) => fieldValue(byKey.get(fieldId)!, text) !== null;
@@ -344,7 +347,10 @@ function CueConnectReview({
   const adapters: Record<string, SourceListAdapter> = {};
   if (json) {
     for (const d of fields) {
-      const adapter = listFormatFor(poolGraphic, d.key)?.adapter;
+      const { adapter, cells } = listFormatFor(poolGraphic, d.key) ?? {};
+      // A board of names and figures also follows a text that holds all its lines, as it did before.
+      const words = [d.key, d.label].map((w) => w.toLowerCase());
+      if (cells && (!offers?.collections.length || offers.scalars.some((s) => s.path === bound[d.key] || s.sample.includes('|') || words.includes(s.label.toLowerCase())))) continue;
       if (adapter && adapter in LIST_CELLS) adapters[d.key] = adapter as SourceListAdapter;
     }
   }
@@ -484,7 +490,6 @@ function CueConnectReview({
   /** Something was read (or Another system chosen), so the review has a mapping to show. */
   const reviewing = Boolean(content || api || json);
   // What the cue holds now, as the rows to start a file or a Sheet from.
-  const listFormat = graphicListFormat(poolGraphic);
   const templateRows = () => (listFormat ? starterRows(listFormat, values) : scalarTemplateRows(scalarFields(poolGraphic, descriptors), values));
   const templateFile = listFormat ? 'rows' : 'data-template';
   const templateWord = listFormat ? 'Starter rows' : 'Data template';
@@ -536,7 +541,14 @@ function CueConnectReview({
   /** Read a local file through its handle (control/fileSource.ts), for the review: the reader's own
    *  read, so the review shows exactly what the reader will write. */
   const readFile = async (file: LocalFile, no = beginRead(), as = shape) => {
-    const answer = await fileRead({ ...file, handle: async () => file.handle, shape: as, once: true }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS));
+    const readAs = (shape: SheetShape) => fileRead({ ...file, handle: async () => file.handle, shape, once: true }).read(AbortSignal.timeout(SHEET_TIMEOUT_MS));
+    let answer = await readAs(as);
+    // A new text file on a board of names and figures: its rows when it holds any, unless it is
+    // named after a field.
+    if (as === 'values' && listFormat?.cells && !reuse && file.format === 'text' && answer.ok && 'rows' in answer && /[\t|]/.test(answer.rows[1][1])) {
+      const table = sheetShapeFor(poolGraphic, [[textFileLabel(file.name)]], fields);
+      if (table !== as) answer = await readAs((as = table));
+    }
     if (no !== readNo.current) return;
     setReading(false);
     setSheetPicked(null);
@@ -544,7 +556,7 @@ function CueConnectReview({
     setChoices({});
     const workbook = 'workbook' in answer ? answer.workbook : undefined;
     if (answer.ok && 'payload' in answer) setRead({ json: file.name, sample: answer.payload, file });
-    else if (answer.ok) setRead({ file, rows: answer.rows, noValue: answer.noValue, blanks: answer.blanks, workbook });
+    else if (answer.ok) setRead({ file, ...(file.format === 'text' ? { shape: as } : {}), rows: answer.rows, noValue: answer.noValue, blanks: answer.blanks, workbook });
     else setRead({ error: answer.error, fix: answer.fix, ...(workbook ? { file, workbook } : {}) });
     // Two sheets of one workbook are two sources: each is named after its own.
     if (file.sheet === null && workbook && workbook.sheets.length > 1) setLabel((l) => (l === file.name ? sheetLabel(file.name, workbook.sheet) : l));
@@ -633,7 +645,8 @@ function CueConnectReview({
     setLinkText('');
     setLabel(picked.handle.name);
     setSourceId(newId);
-    void readFile({ name: picked.handle.name, format: picked.format, handle: picked.handle, sheet: null }, undefined, sheetShapeFor(poolGraphic));
+    const as = listFormat?.cells ? 'values' : sheetShapeFor(poolGraphic);
+    void readFile({ name: picked.handle.name, format: picked.format, handle: picked.handle, sheet: null }, undefined, as);
     setAuto(true);
   };
   /** A connector's sample: through its agent when one holds the registered source of this
@@ -1051,7 +1064,7 @@ function CueConnectReview({
               {content.preview.slice(0, 12).map((r, i) => (
                 <li key={i} className={r.problem ? 'status-warn' : undefined}>
                   {r.text || '·'}
-                  {r.problem && ` - ${r.problem}`}
+                  {(r.problem ?? r.note) && ` - ${r.problem ?? r.note}`}
                 </li>
               ))}
             </ol>
