@@ -5,17 +5,61 @@
 # BroadcastChannel can never cross). Windows PowerShell 5.1, standard library only.
 #
 # Protocol v1 (shared with relay.py -- keep them in agreement):
-#   GET  /relay/ping           -> {"ok":true,"v":1,"head":N}
+#   GET  /relay/ping           -> {"ok":true,"v":1,"head":N,"folder":"<which package folder>"}
 #   GET  /relay/head           -> {"head":N}
 #   GET  /relay/log?after=N    -> {"rows":[{"id","graphic","stream","msg"}...],"head":N} (max 500)
 #   POST /relay/send           -> body {"graphic","msg","stream"?} or {"items":[...]} -> {"head":N}
 #   anything else              -> a file from this folder (the package is the web root)
 # Rows persist to relay-log.jsonl beside this script, so a relay restart keeps the history.
+# relay-port.txt holds the port, so a second start opens the relay that is already running.
 
 param([int]$Port = 8787)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $logFile = Join-Path $root 'relay-log.jsonl'
+$portFile = Join-Path $root 'relay-port.txt'
+# Tells this folder's relay from another package's, without giving pages the path.
+$sha = [Security.Cryptography.SHA256]::Create()
+$folder = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))).Replace('-', '').Substring(0, 16)
+
+# The operator page: the production CONTROLLER when the package has one, else the aggregated show
+# panel, else the single graphic's panel.
+$panel = 'controlpanel.html'
+if (Test-Path (Join-Path $root 'show_controlpanel.html')) { $panel = 'show_controlpanel.html' }
+if (Test-Path (Join-Path $root 'controller.html')) { $panel = 'controller.html' }
+function Open-Panel($at) {
+  if (Test-Path (Join-Path $root $panel)) { Start-Process "http://localhost:$at/$panel" }
+}
+
+# Whether this same folder's relay already answers on the port.
+function Test-ThisPackage($at) {
+  try {
+    $request = [Net.WebRequest]::Create("http://localhost:$at/relay/ping")
+    $request.Proxy = $null
+    $request.Timeout = 2000
+    $request.ReadWriteTimeout = 2000
+    $response = $request.GetResponse()
+    # A relay's answer is short and says so; another program's may never end.
+    if ($response.ContentLength -lt 1 -or $response.ContentLength -ge 1000) { $response.Close(); return $false }
+    try { $answer = (New-Object IO.StreamReader($response.GetResponseStream())).ReadToEnd() | ConvertFrom-Json }
+    finally { $response.Close() }
+    return $answer.folder -eq $folder
+  } catch { return $false }
+}
+
+# A second relay would have its own controller, which reaches none of the sources in OBS or vMix:
+# they listen to the first one.
+function Exit-AlreadyRunning($at) {
+  Write-Host "The controller is already running at http://localhost:$at/"
+  Write-Host 'It is open in your browser again. You can close this window; keep the first one open.'
+  Open-Panel $at
+  exit 0
+}
+$first = $Port
+$last = 0
+try { $last = [int][IO.File]::ReadAllText($portFile) } catch { }
+if ($last -lt 1 -or $last -gt 65535) { $last = 0 }
+if ($last -gt 0 -and (Test-ThisPackage $last)) { Exit-AlreadyRunning $last }
 
 $rows = New-Object System.Collections.ArrayList
 $script:head = 0
@@ -36,7 +80,7 @@ if (Test-Path $logFile) {
 }
 
 $listener = $null
-for ($p = $Port; $p -lt ($Port + 40); $p++) {
+for ($p = $first; $p -lt ($first + 40); $p++) {
   try {
     $l = New-Object System.Net.HttpListener
     $l.Prefixes.Add("http://localhost:$p/")
@@ -44,12 +88,22 @@ for ($p = $Port; $p -lt ($Port + 40); $p++) {
     $listener = $l
     $Port = $p
     break
-  } catch { }
+  } catch {
+    if (Test-ThisPackage $p) { Exit-AlreadyRunning $p }
+  }
 }
-if ($null -eq $listener) { Write-Host 'No free port between 8787 and 8826.'; exit 1 }
+if ($null -eq $listener) { Write-Host "No free port between $first and $($first + 39)."; exit 1 }
+try { [IO.File]::WriteAllText($portFile, "$Port") } catch { }
 
 Write-Host "NoaCG local relay v1 -- http://localhost:$Port/"
 Write-Host 'Keep this window open. Ctrl+C stops it.'
+$others = @($first, $last | Sort-Object -Unique | Where-Object { $_ -gt 0 -and $_ -ne $Port }) -join ' or '
+if ($others) {
+  Write-Host ''
+  Write-Host "NOTE: this controller is on port $Port, not $others."
+  Write-Host "Sources saved in OBS or vMix with $others show nothing. Change them to the addresses below."
+  Write-Host ''
+}
 # The address each graphic is loaded at, from the package's manifest.
 Write-Host 'Load the graphics in OBS or vMix at exactly these addresses:'
 try {
@@ -61,12 +115,7 @@ try {
   }
 } catch { }
 
-# Open the operator page: the production CONTROLLER when the package has one, else the
-# aggregated show panel, else the single graphic's panel.
-$panel = 'controlpanel.html'
-if (Test-Path (Join-Path $root 'show_controlpanel.html')) { $panel = 'show_controlpanel.html' }
-if (Test-Path (Join-Path $root 'controller.html')) { $panel = 'controller.html' }
-if (Test-Path (Join-Path $root $panel)) { Start-Process "http://localhost:$Port/$panel" }
+Open-Panel $Port
 
 $types = @{
   '.html' = 'text/html; charset=utf-8'; '.css' = 'text/css; charset=utf-8'
@@ -117,7 +166,7 @@ while ($listener.IsListening) {
   try {
     $path = $ctx.Request.Url.AbsolutePath
     if ($path -eq '/relay/ping') {
-      Send-Json $ctx @{ ok = $true; v = 1; head = $script:head }
+      Send-Json $ctx @{ ok = $true; v = 1; head = $script:head; folder = $folder }
     } elseif ($path -eq '/relay/head') {
       Send-Json $ctx @{ head = $script:head }
     } elseif ($path -eq '/relay/log') {

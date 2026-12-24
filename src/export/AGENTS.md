@@ -116,7 +116,9 @@ export-time reflow, stretching, or cropping.
   (single overlay + the production overlay package): relay.ps1 (Windows PowerShell 5.1) and
   relay.py (python3), TWO stdlib implementations of ONE versioned protocol (v1: /relay/ping,
   /relay/head, /relay/log?after=N, POST /relay/send, static files from the package root,
-  rows persisted to relay-log.jsonl), plus double-click launchers per OS and payload.json
+  rows persisted to relay-log.jsonl). Ping names the package folder and relay-port.txt holds the
+  port, so starting a package twice opens the relay already running instead of a second one whose
+  controller reaches no source (#4161). Plus double-click launchers per OS and payload.json
   (the package manifest). The panel gains a relay SEND transport (controlPanelHtml
   `sendRelay`, probe on /relay/ping) and every overlay graphic carries the relay RECEIVER
   (control/localReceiver.ts - polls the log, `?stream=` aware, inert over file:// or plain

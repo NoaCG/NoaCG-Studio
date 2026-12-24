@@ -34,6 +34,10 @@ test('the overlay package ships the local-control bundle, and panel drives graph
   const zip = await JSZip.loadAsync(readFileSync(await download.path()));
   const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir);
 
+  // macOS and Linux start a launcher only with its execute permission (#4160).
+  for (const launcher of ['start-controller.command', 'start-controller.sh']) {
+    expect(Number(zip.file(`hairline/${launcher}`)!.unixPermissions) & 0o111, launcher).toBe(0o111);
+  }
   // The bundle: relay implementations, launchers per OS, the manifest.
   for (const wanted of ['relay.ps1', 'relay.py', 'Start controller.cmd', 'start-controller.command', 'start-controller.sh', 'payload.json']) {
     expect(names, wanted).toContain(`hairline/${wanted}`);
@@ -117,11 +121,12 @@ test('the production controller: preview shows the cue without airing it, Take a
   // opens): cue rundown + verbs + PREVIEW/PROGRAM monitors, everything through relay v1.
   await page.goto('/app');
   await page.keyboard.press('Escape');
-  const b64 = await page.evaluate(async () => {
+  const downloading = page.waitForEvent('download');
+  await page.evaluate(async () => {
     const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
     const { createGraphic } = await __noacgImport('/src/model/library.ts');
     const shows = await __noacgImport('/src/model/shows.ts');
-    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { downloadShowZipFor } = await __noacgImport('/src/export/showExport.ts');
     const tpl = variantsFor('lower-third')[0].create({});
     const { doc } = createGraphic(tpl, { name: 'Anchor Strap' });
     const show = shows.createShowNamed('Controller Show');
@@ -132,11 +137,14 @@ test('the production controller: preview shows the cue without airing it, Take a
     shows.updateShowCue(show.id, cue1.id, { label: 'Anna', values: { f0: 'Anna Andersson' } });
     shows.addShowCue(show.id, fresh0.graphics[0].id, { label: 'Ben', values: { f0: 'Ben Bergman' } });
     const fresh = shows.loadShows().find((s) => s.id === show.id)!;
-    const zip = await buildShowZipFor(fresh, 'html-overlay');
-    return zip.generateAsync({ type: 'base64' });
+    await downloadShowZipFor(fresh, 'html-overlay');
   });
 
-  const zip = await JSZip.loadAsync(b64, { base64: true });
+  const zip = await JSZip.loadAsync(readFileSync(await (await downloading).path()));
+  // Every launcher in it can be started, each graphic's own included (#4160).
+  const launchers = Object.values(zip.files).filter((f) => /start-controller\.(command|sh)$/.test(f.name));
+  expect(launchers).toHaveLength(4);
+  for (const launcher of launchers) expect(Number(launcher.unixPermissions) & 0o111, launcher.name).toBe(0o111);
   const files = new Map<string, string>();
   for (const n of Object.keys(zip.files)) {
     if (!zip.files[n].dir && /\.(html|json|md)$/.test(n)) {

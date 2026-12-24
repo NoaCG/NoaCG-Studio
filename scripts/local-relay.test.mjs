@@ -17,7 +17,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
-import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, copyFileSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -63,14 +63,14 @@ async function findRelay(basePort, deadlineMs = 20000) {
   return null;
 }
 
-function startRelay(kind, dir, port, stdio = 'ignore') {
+function startRelay(kind, dir, port, stdio = 'ignore', env = process.env) {
   if (kind === 'ps1') {
     return spawn(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'relay.ps1'), '-Port', String(port)], {
       stdio,
       windowsHide: true,
     });
   }
-  return spawn(python, [path.join(dir, 'relay.py'), String(port)], { stdio, windowsHide: true });
+  return spawn(python, [path.join(dir, 'relay.py'), String(port)], { stdio, env, windowsHide: true });
 }
 
 async function runConformance(kind, basePort) {
@@ -242,26 +242,72 @@ async function runPresses(kind, basePort, olderIds) {
   }
 }
 
-/** The launcher's window lists the address each graphic is loaded at, as the package states it. */
-async function runWindow(kind, basePort) {
-  const dir = mkdtempSync(path.join(tmpdir(), `noacg-relay-window-${kind}-`));
-  copyFileSync(path.join(relayDir, `relay.${kind}`), path.join(dir, `relay.${kind}`));
-  writeFileSync(path.join(dir, 'payload.json'), JSON.stringify({ v: 1, graphics: [{ source: 'strap/strap.html?stream=program' }, { source: 'clock/clock.html', fallback: true }] }));
-  const proc = startRelay(kind, dir, basePort, ['ignore', 'pipe', 'ignore']);
-  let said = '';
-  proc.stdout.on('data', (d) => (said += d));
+/** The launcher's window and a second start. The window lists each graphic's address and says so
+ *  when a saved source's port is not the one it got. Starting the same folder again finds the relay
+ *  already running and ends, wherever that relay is; another folder gets a port of its own. */
+async function runStarts(kind, basePort) {
+  const dirs = [];
+  const procs = [];
+  const pack = () => {
+    const dir = mkdtempSync(path.join(tmpdir(), `noacg-relay-starts-${kind}-`));
+    dirs.push(dir);
+    copyFileSync(path.join(relayDir, `relay.${kind}`), path.join(dir, `relay.${kind}`));
+    writeFileSync(path.join(dir, 'payload.json'), JSON.stringify({ v: 1, graphics: [{ source: 'strap/strap.html?stream=program' }, { source: 'clock/clock.html', fallback: true }] }));
+    return dir;
+  };
+  const start = (dir) => {
+    const proc = startRelay(kind, dir, basePort, ['ignore', 'pipe', 'ignore']);
+    procs.push(proc);
+    const run = { proc, said: '', ended: new Promise((resolve) => proc.on('exit', resolve)) };
+    proc.stdout.on('data', (d) => (run.said += d));
+    return run;
+  };
+  const says = async (run, text) => {
+    const until = Date.now() + 20000;
+    while (Date.now() < until && !run.said.includes(text)) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(run.said.includes(text), `${kind}: "${text}" in: ${run.said}`);
+  };
+  const runsAlready = async (dir, port) => {
+    const again = start(dir);
+    assert.equal(await again.ended, 0);
+    await says(again, `already running at http://localhost:${port}/`);
+  };
+  // Another program on the usual port.
+  // Its answer never ends, as a camera stream's does not.
+  const taken = http.createServer((_, res) => { res.writeHead(200); const t = setInterval(() => res.write('.'), 200); res.on('close', () => clearInterval(t)); });
+  await new Promise((resolve) => taken.listen(basePort, '127.0.0.1', resolve));
   try {
-    const port = await findRelay(basePort);
-    assert.ok(port, `${kind}: relay did not answer /relay/ping`);
-    const until = Date.now() + 5000;
-    while (Date.now() < until && !said.includes('clock.html')) await new Promise((r) => setTimeout(r, 50));
-    assert.match(said, /clock\.html {2}\(OBS scene fallback/);
-    assert.deepEqual(said.match(/http:\S+\.html\S*/g), [`http://localhost:${port}/strap/strap.html?stream=program`, `http://localhost:${port}/clock/clock.html`]);
+    const show = pack();
+    const first = start(show);
+    const port = basePort + 1;
+    await says(first, `http://localhost:${port}/clock/clock.html`);
+    assert.match(first.said, /clock\.html {2}\(OBS scene fallback/);
+    assert.deepEqual(first.said.match(/http:\S+\.html\S*/g), [`http://localhost:${port}/strap/strap.html?stream=program`, `http://localhost:${port}/clock/clock.html`]);
+    assert.match(first.said, new RegExp(`on port ${port}, not ${basePort}`));
+    await runsAlready(show, port);
+
+    // The usual port is free again: the running relay is still found, one port further on.
+    await new Promise((resolve) => { taken.close(resolve); taken.closeAllConnections(); });
+    await runsAlready(show, port);
+
+    // Another package is not the same one, and its first start on the usual port says nothing more.
+    const other = start(pack());
+    await says(other, `http://localhost:${basePort}/clock/clock.html`);
+    assert.ok(!other.said.includes('NOTE'), other.said);
+
+    // A relay that was closed is not running, whatever port it left behind.
+    first.proc.kill();
+    other.proc.kill();
+    await Promise.all([first.ended, other.ended]);
+    const back = start(show);
+    await says(back, `http://localhost:${basePort}/clock/clock.html`);
+    assert.match(back.said, new RegExp(`on port ${basePort}, not ${port}`));
   } finally {
-    proc.kill();
+    taken.close();
+    procs.forEach((proc) => proc.kill());
     await new Promise((r) => setTimeout(r, 400));
     try {
-      rmSync(dir, { recursive: true, force: true });
+      dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true }));
     } catch {
       /* a straggling handle on Windows, as above */
     }
@@ -292,6 +338,25 @@ test('relay.py gives every open page each press once, in order', { skip: !python
   await runPresses('py', 18907, twoWriters);
 });
 
-test('relay.ps1 lists the address of each graphic', { skip: !powershell && 'no powershell on PATH' }, () => runWindow('ps1', 18817));
+test('relay.ps1 lists the addresses, and a second start opens the relay already running', { skip: !powershell && 'no powershell on PATH' }, () => runStarts('ps1', 18817));
 
-test('relay.py lists the address of each graphic', { skip: !python && 'no python on PATH' }, () => runWindow('py', 18917));
+test('relay.py lists the addresses, and a second start opens the relay already running', { skip: !python && 'no python on PATH' }, () => runStarts('py', 18917));
+
+test('relay.py answers a second start while the browser is still opening', { skip: (!python || process.platform === 'win32') && 'needs python and a POSIX shell' }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'noacg-relay-slow-browser-'));
+  copyFileSync(path.join(relayDir, 'relay.py'), path.join(dir, 'relay.py'));
+  writeFileSync(path.join(dir, 'controlpanel.html'), 'panel');
+  const slow = path.join(dir, 'slow-browser');
+  writeFileSync(slow, '#!/bin/sh\necho "$1" >> "$(dirname "$0")/opened"\nsleep 6\n', { mode: 0o755 });
+  const env = { ...process.env, BROWSER: `${slow} %s` };
+  const first = startRelay('py', dir, 18927, 'ignore', env);
+  const again = await new Promise((resolve) => setTimeout(resolve, 700)).then(() => startRelay('py', dir, 18927, 'ignore', env));
+  try {
+    assert.equal(await new Promise((resolve) => again.on('exit', resolve)), 0);
+    assert.deepEqual(readFileSync(path.join(dir, 'opened'), 'utf8').trim().split('\n'), Array(2).fill('http://localhost:18927/controlpanel.html'));
+  } finally {
+    first.kill();
+    again.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
