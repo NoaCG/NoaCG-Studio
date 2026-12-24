@@ -29,6 +29,11 @@ internal names.
 - The stand-in photo `noacg coverage` puts in an empty image field looks like a photograph: a
   landscape, edge to edge. The old one, a dark figure in a light border, looked like a missing image.
 
+- A Bridge started with `noacg bridge` can send MIDI messages for MIDI cues, on Windows, macOS and
+  Linux. On macOS and Linux, a message the system refuses can still read as sent. It has not been
+  tried with a real MIDI device yet, and sending from Linux is untested. The MIDI driver is an
+  optional part of the install: without it everything else works.
+
 - `noacg coverage` ends its long test values on the sample's own last word. Before, a value could stop
   mid-sentence ("Got a question for the"), so a graphic that showed every word looked as if it had cut
   the text.

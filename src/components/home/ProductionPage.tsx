@@ -68,7 +68,9 @@ import {
   obsSourceName,
   bridgePaired,
   sendOsc,
+  readMidiPorts,
   sendHttp,
+  sendMidi,
   channelOf,
   vmixPairing,
   vmixMediaFolderRevision,
@@ -382,9 +384,11 @@ import { usePrepareForLive } from '../control/PrepareForLive';
 import { isControlCue, isGraphicCue, isServerCue } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
 import { httpControlOf, httpTake } from '../../control/httpSend';
+import { midiControlOf, midiTake } from '../../control/midiSend';
 import { controlBlocker } from '../../control/controlSend';
 import OscCueEditor from './OscCueEditor';
 import HttpCueEditor from './HttpCueEditor';
+import MidiCueEditor from './MidiCueEditor';
 
 /** The draft's browser moments (control/cueDraft.ts): the page hidden or closing, or the account
  *  pausing, saves at once; the account asking for a save flushes. */
@@ -2776,6 +2780,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             fetch: (url, init) => fetch(url, init),
             readLease: readSheetLease,
             writeLease: writeSheetLease,
+            reportError: (error) => queueMicrotask(() => { throw error; }),
             // Published, the lease lives on the row, shared with the other pages and the tick.
             door: hostedSlug
               ? publishedLeaseDoor({
@@ -3814,6 +3819,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (recordGone && dockLost) dockLost(id);
   }, [recordGone, dockLost, id]);
 
+  // A rundown with MIDI cues has the Bridge start its MIDI process now, so the first Take rarely
+  // waits for it (control/playoutLink.ts `readMidiPorts`). A rundown without one asks nothing.
+  const hasMidiCue = cues.some((c) => !!midiControlOf(c));
+  useEffect(() => {
+    if (hasMidiCue) void readMidiPorts(loadPlayoutSettings());
+  }, [hasMidiCue, playoutSettingsRev]);
+
   if (!show) {
     // A TEAM production opened cold - a teammate's link, a reload - arrives with the first team
     // fetch, a moment after this page. Saying "no longer exists" for that moment, or while the
@@ -4456,6 +4468,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return oscMarks.send(cue.id, which, async () => {
       // An HTTP cue (issue #3151): one request through the Bridge (control/httpSend.ts).
       if (httpControlOf(now)) return httpTake(now, label, which, { sendId: nextSendId, send: (request) => sendHttp(loadPlayoutSettings(), request) });
+      if (midiControlOf(now)) return midiTake(now, label, which, { sendId: nextSendId, send: (request) => sendMidi(loadPlayoutSettings(), request) });
       const built = oscRequest(now, stored?.oscDestinations ?? show?.oscDestinations, nextSendId(now.id), which);
       if (!built.ok) return { ok: false, note: `${label} was not sent: ${built.reason}` };
       const outcome = await sendOsc(loadPlayoutSettings(), built.request);
@@ -6712,9 +6725,25 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           />
         )}
 
+        {/* A MIDI cue: one message to a device, never on air (home/MidiCueEditor). */}
+        {editingCue && midiControlOf(editingCue) && (
+          <MidiCueEditor
+            key={editingCue.id}
+            show={show}
+            cue={editingCue}
+            cueNo={editingCueNo}
+            takeBlocked={takeBlockerFor(editingCue)}
+            rehearsing={!hostedSlug}
+            playoutSettings={playoutSettings}
+            onSendTest={(cue) => void controlSend(cue, 'Send test')}
+            writeRundown={writeRundown}
+            pendingRef={oscPending}
+          />
+        )}
+
         {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
             cannot read shows there read-only. */}
-        {editingCue && isControlCue(editingCue) && !httpControlOf(editingCue) && (
+        {editingCue && isControlCue(editingCue) && !httpControlOf(editingCue) && !midiControlOf(editingCue) && (
           <OscCueEditor
             key={editingCue.id}
             show={show}

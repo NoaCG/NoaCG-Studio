@@ -1,7 +1,7 @@
 {
   "name": "@noacg/cli",
   "version": "0.13.0",
-  "bridgeVersion": "0.16.0",
+  "bridgeVersion": "0.17.0",
   "mcpName": "io.github.NoaCG/noacg",
   "description": "The NoaCG CLI: scaffold, validate, inspect, screenshot and save broadcast graphics for NoaCG Studio, from a coding agent or your own terminal. Runs as an MCP server too (noacg mcp), against any NoaCG deployment.",
   "license": "Apache-2.0",
@@ -66,5 +66,8 @@
     "esbuild": "^0.28.2",
     "postject": "^1.0.0-alpha.6",
     "typescript": "5.9.3"
+  },
+  "optionalDependencies": {
+    "@julusian/midi": "3.9.0"
   }
 }

@@ -32,14 +32,15 @@ export interface EmbeddedManifest {
 export const MANIFEST_ASSET = 'ffmpeg/manifest.json';
 const PROGRAMS = ['ffmpeg', 'ffprobe'] as const;
 
-const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
+export const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
-interface SeaModule {
+export interface SeaModule {
   isSea(): boolean;
   getAsset(key: string): ArrayBuffer;
 }
 
-function seaModule(): SeaModule | null {
+/** The exe's own assets, or null outside it. */
+export function seaModule(): SeaModule | null {
   try {
     // getBuiltinModule works in the exe's CommonJS bundle, where import.meta.url is empty.
     const sea = process.getBuiltinModule('node:sea') as SeaModule | undefined;
@@ -49,10 +50,23 @@ function seaModule(): SeaModule | null {
   }
 }
 
-/** The user's own cache folder for the unpacked programs. */
-export function toolsHome(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
-  if (platform === 'win32') return path.join(env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'NoaCG', 'Bridge', 'ffmpeg');
-  return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'noacg-bridge', 'ffmpeg');
+/** The user's own cache folder for what the exe unpacks: `ffmpeg` here, `midi` in ../midiWorker.ts. */
+export function toolsHome(env: NodeJS.ProcessEnv = process.env, platform = process.platform, what = 'ffmpeg'): string {
+  if (platform === 'win32') return path.join(env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'NoaCG', 'Bridge', what);
+  return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'noacg-bridge', what);
+}
+
+/** Leave `file` holding exactly the bytes whose checksum is `want`, written from `read` only when it
+ *  does not already. */
+export async function ensureFile(file: string, want: string, read: () => Uint8Array): Promise<void> {
+  const have = await fs.readFile(file).then(sha256, () => null);
+  if (have === want) return;
+  const data = read();
+  if (sha256(data) !== want) throw new Error(`the ${path.parse(file).name} inside the Bridge exe does not match its checksum`);
+  // Written beside, then renamed: a half-written program is never left under the real name.
+  const temp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temp, data, { mode: 0o755 });
+  await fs.rename(temp, file);
 }
 
 /**
@@ -74,14 +88,7 @@ export async function unpackTools(
     if (!want) throw new Error(`the Bridge exe carries no ${name}`);
     const file = path.join(dir, name + exe);
     paths[name] = file;
-    const have = await fs.readFile(file).then(sha256, () => null);
-    if (have === want) return;
-    const data = read(name);
-    if (sha256(data) !== want) throw new Error(`the ${name} inside the Bridge exe does not match its checksum`);
-    // Written beside, then renamed: a half-written program is never left under the real name.
-    const temp = `${file}.${process.pid}.tmp`;
-    await fs.writeFile(temp, data, { mode: 0o755 });
-    await fs.rename(temp, file);
+    await ensureFile(file, want, () => read(name));
   };
   for (const name of PROGRAMS) await ensure(name);
   return {
