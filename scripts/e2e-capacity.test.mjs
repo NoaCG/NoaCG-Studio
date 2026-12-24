@@ -1,4 +1,4 @@
-// guards: scripts/e2e-capacity.mjs, scripts/repair-wake.mjs, docs/work-specs/e2e-suite-budget/spec.md, scripts/configured-shards.mjs
+// guards: scripts/e2e-capacity.mjs, scripts/repair-wake.mjs, docs/work-specs/e2e-suite-budget/spec.md, scripts/configured-shards.mjs, scripts/growth-controls.mjs, scripts/job-tiers.json
 // The capacity line: what counts as usage, when a change is warned or refused, how an exception
 // covers it, and that an unmeasured spec in a partial report counts at the p90, never the median.
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { EXCEPTION_MAX_DAYS, HARD_SHARE, MAIN_RUNNERS, WARN_SHARE, applyOfflineStop, assess, capacityMinutes, exceptionFor, finalVerdict, growthAssessment, ownerKinds, parseExceptions, repoView, specAssessment, stackAdditions, stacksIn, summarize } from './e2e-capacity.mjs';
+import { EXCEPTION_MAX_DAYS, HARD_SHARE, MAIN_RUNNERS, WARN_SHARE, applyOfflineStop, assess, capacityMinutes, checkCitations, exceptionFor, finalVerdict, growthAssessment, landedSince, ownerKinds, parseExceptions, repoView, specAssessment, stackAdditions, stacksIn, summarize } from './e2e-capacity.mjs';
 import { TIERS, assessTiers, landingDispatched, ledgerChanges, priceAdditions } from './growth-controls.mjs';
 import { CONFIGURED_SHARDS, SELECTED_SHARD_MINUTES } from './configured-shards.mjs';
 import { OWNER_KIND } from './repair-wake.mjs';
@@ -388,6 +388,77 @@ test('#2172: the gate itself prices a stack change in configured-shards.mjs, and
     assert.equal(gate(room).tiers.tiers.backend.status, 'ok');
     edit(shardsFile.replace(/CONFIGURED_SHARDS = \d+;/, `CONFIGURED_SHARDS = ${CONFIGURED_SHARDS - 1};`));
     assert.deepEqual(gate(full).items, [], 'lowering the count is never refused');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('#1885: a new record that cites a run or comment GitHub does not have is refused; one that could not be looked up is named', () => {
+  const link = 'https://github.com/NoaCG/NoaCG-Studio/issues/7#issuecomment-11';
+  const gh = (args) => {
+    const route = args.at(-1);
+    if (route.endsWith('actions/runs/1')) return '{"id":1}';
+    if (route.endsWith('issues/comments/11')) return JSON.stringify({ html_url: link });
+    if (route.endsWith('issues/comments/12')) return JSON.stringify({ html_url: link.replace('issues/7', 'issues/8').replace('11', '12') });
+    throw Object.assign(new Error('Command failed'), { stderr: route.endsWith('runs/2') ? 'gh: Not Found (HTTP 404)' : 'gh: rate limit (HTTP 403)' });
+  };
+  assert.deepEqual(checkCitations([{ what: 'x', runs: ['1'], reviewed: link }], gh), { missing: [], unread: [] });
+  assert.deepEqual(checkCitations([{ what: 'x', runs: ['1', '2'] }], gh), { missing: ['x cites run 2'], unread: [] });
+  assert.deepEqual(checkCitations([{ what: 'x', runs: ['3'] }], gh), { missing: [], unread: ['x cites run 3'] });
+  assert.match(checkCitations([{ what: 'x', reviewed: link.replace('11', '12') }], gh).missing[0], /a comment on another page/);
+});
+
+test('#1885: the gate checks a new exception, shows it on its own, and takes off the room earlier landings used', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'exception-gate-'));
+  try {
+    const git = (args, env = {}) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...env } });
+    const put = (f, text) => { mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); writeFileSync(path.join(root, f), text); };
+    const commit = (day) => { git(['add', '-A']); const at = `${day}T12:00:00Z`; git(['commit', '-qm', day], { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at }); return git(['rev-parse', 'HEAD']).trim(); };
+    for (const f of ['scripts/e2e-capacity.mjs', 'scripts/e2e-durations.mjs', 'scripts/job-tiers.json']) put(f, readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
+    const ledger = (exceptions) => put('scripts/growth-ceilings.json', JSON.stringify({ ...CEILINGS, exceptions }));
+    const spec = (n) => put(`e2e/configured/${n}.spec.ts`, `// ${n} `.repeat(20)); // not empty: git reads two empty files as a rename
+    put('.github/workflows/ci.yml', 'on:\n  pull_request:\njobs:\n  b:\n    name: B\n');
+    git(['init', '-q']);
+    ledger([]);
+    spec('covered');
+    spec('third');
+    const before = commit('2026-12-01');
+    const link = 'https://github.com/NoaCG/NoaCG-Studio/issues/7#issuecomment-11';
+    const ex = { id: 'e', tier: 'backend', covers: ['spec:e2e/configured/covered.spec.ts', 'spec:e2e/configured/later.spec.ts', 'spec:e2e/configured/third.spec.ts'], perLanding: 9, perDay: 9, owner: 'o', reviewed: link, from: '2026-12-09', expires: '2026-12-20' };
+    const report = path.join(root, '..', `${path.basename(root)}.json`);
+    const gate = (base, gh) => {
+      const full = (t) => ({ perLanding: t.perLanding / 2, perDay: t.perDay / 2, evidence: 'complete' });
+      writeFileSync(report, JSON.stringify({ generatedAt: '2026-12-08T00:00:00Z', measurement: { windowEnd: '2026-12-08', landings: 9, tiers: Object.fromEntries(Object.entries(CEILINGS.tiers).map(([k, t]) => [k, full(t)])), jobs: {} } }));
+      return growthAssessment({ base, reportPath: report, table: { source: { recordedAt: '2026-12-08' } }, today: '2026-12-09', root, gh });
+    };
+    spec('later');
+    ledger([ex]);
+    commit('2026-12-09');
+    const found = gate(before, () => JSON.stringify({ html_url: link }));
+    assert.notEqual(found.status, 'refuse', found.reasons.join('; '));
+    assert.match(found.notices.join('; '), /adds budget exception\(s\) e/);
+    const gone = gate(before, () => { throw Object.assign(new Error('x'), { stderr: 'HTTP 404' }); });
+    assert.equal(gone.status, 'refuse');
+    assert.equal(gone.recordRefusal, true, 'never a repayment');
+    // The next change adds another covered spec: the one that landed used its part of the room.
+    git(['mv', 'e2e/configured/third.spec.ts', 'e2e/third.spec.ts']);
+    const moved = commit('2026-12-09');
+    git(['mv', 'e2e/third.spec.ts', 'e2e/configured/third.spec.ts']);
+    commit('2026-12-09');
+    const none = () => { throw new Error('nothing new to look up'); };
+    const next = gate(moved, none);
+    const cost = next.items.reduce((n, i) => n + i.perLanding, 0);
+    assert.ok(cost > 0);
+    assert.ok(Math.abs(next.tiers.tiers.backend.addedLanding - (cost - (ex.perLanding - cost))) < 1e-9, 'one allowance, spent once');
+    // An offline spec that landed is priced too, at the table's minutes or their median.
+    put('e2e/off.spec.ts', '// off '.repeat(20));
+    put('e2e/new.spec.ts', '// new '.repeat(20));
+    const off = commit('2026-12-09');
+    const spent = landedSince({ since: '2026-12-08T00:00:00Z', base: off, root, estimates: CEILINGS.estimates, table: { minutes: { 'off.spec.ts': 3, 'x.spec.ts': 1, 'y.spec.ts': 1 } } }).filter((i) => i.tier === 'offline');
+    // What landed before the measurement ended, on its last day too, is in the measured cost.
+    assert.deepEqual(landedSince({ since: '2026-12-09T13:00:00Z', base: off, root, estimates: CEILINGS.estimates }), []);
+    assert.deepEqual(spent.map((i) => [i.id, i.perLanding / CEILINGS.estimates.runsPerLanding.everyRun]).sort(), [['spec:e2e/new.spec.ts', 1], ['spec:e2e/off.spec.ts', 3]]);
+    rmSync(report, { force: true });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

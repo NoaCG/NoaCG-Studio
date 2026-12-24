@@ -22,7 +22,8 @@
 //   - The run ID GitHub returns for the dispatch is the ONLY proof of which run answers it;
 //     timing, ref and commit never stand in for it. A run on another commit is a mismatch and
 //     refused. Without a returned ID (acknowledgement lost, or none sent back) the record never
-//     gives a verdict: no new run on the ref in a complete listing SETTLE_MS on is
+//     gives a verdict: no new run on the ref in a complete listing SETTLE_MS on
+//     (ACCEPTED_SETTLE_MS when GitHub accepted the dispatch) is
 //     `not-delivered`; any new run makes it `unproven`. Both take `--recover`, a fresh dispatch
 //     whose returned ID is the identity. A run that shows up later changes nothing.
 //   - Nothing is sent before its claim is on disk, created exclusively: a dispatch's intent
@@ -43,7 +44,7 @@
 // obsolete). 3: running or superseded, so wait, reconcile again or recover.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flagValue, hasFlag } from './jobs-store.mjs';
@@ -54,6 +55,11 @@ const REF = /^(?!-)(?!refs\/)[\w./-]+$/;
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/;
 // GitHub creates a dispatch run within seconds; past this a complete listing without it is final.
 export const SETTLE_MS = 5 * 60_000;
+// A dispatch GitHub accepted without naming its run gets longer: a run may still be on its way.
+export const ACCEPTED_SETTLE_MS = 30 * 60_000;
+// A recovery claim with no record of a dispatch after this was left by a process that died before
+// it sent anything (the record is written first), so the recovery may be claimed again.
+export const CLAIM_MS = 10 * 60_000;
 // The only workflow served: its dispatch takes no inputs, so every run of it at one commit is the
 // same check and a failure in any of them is the commit's failure.
 export const WORKFLOW = 'configured-suite.yml';
@@ -113,8 +119,9 @@ export function attribute(intent, { runs, complete }, now) {
     if (fresh.length) return { row: 'A1', state: 'unproven', runIds: fresh.map((run) => run.id),
       reason: `no run ID came back for this dispatch and ${fresh.length} new dispatch run(s) exist on ${intent.ref};`
         + ' none can be proved to be this request\'s, so this record never gives a verdict: reconcile with --recover to dispatch afresh' };
-    if (intent.delivery !== 'accepted' && complete && now - Date.parse(intent.requestedAt) >= SETTLE_MS) return { row: 'A2',
-      state: 'not-delivered', reason: `no run on ${intent.ref} for this request in a complete listing ${SETTLE_MS / 60_000} minutes on; reconcile with --recover to dispatch it again` };
+    const wait = intent.delivery === 'accepted' ? ACCEPTED_SETTLE_MS : SETTLE_MS;
+    if (complete && now - Date.parse(intent.requestedAt) >= wait) return { row: 'A2',
+      state: 'not-delivered', reason: `no run on ${intent.ref} for this request in a complete listing ${wait / 60_000} minutes on; reconcile with --recover to dispatch it again` };
     return { row: 'A3', state: 'absent', reason: 'no run found for this request yet; reconcile again before dispatching' };
   }
   const run = runs.find((candidate) => candidate.id === intent.runId);
@@ -150,6 +157,10 @@ export function settle(intent, lookedUp, facts = {}) {
   if (fact('complete') !== true || !listedR) return run.status !== 'completed'
     ? answer('V3', 'running', run, null, `run ${run.id} is running; the list of runs at this commit does not show it yet`)
     : answer('V3', 'unresolved', null, null, `the list of ${WORKFLOW} runs at this commit is incomplete or does not show run ${run.id}`);
+  // GitHub was asked for this workflow's dispatch runs at this commit, so a row it cannot be told
+  // to be one of them (no path, or another's) is a run nobody read, and it may have failed.
+  const unread = listed.find((other) => !sameCheck(intent, other));
+  if (unread) return answer('V3', 'unresolved', unread, null, `run ${unread.id} is listed at this commit but reads as a ${unread.event} run of ${unread.path ?? 'no named workflow'}`);
   run = listedR; // From here on, statuses and attempts come from the one listing.
   let unreadable;
   for (const other of all.filter((candidate) => attemptOf(candidate) > 1)) {
@@ -187,7 +198,7 @@ export function settle(intent, lookedUp, facts = {}) {
   // the first listing and a second read alike. No snapshot is preferred over another: a newer
   // attempt or status anywhere, a missing or new run, or an incomplete re-read means not yet.
   const seen = (other) => JSON.stringify([other.id, attemptOf(other), other.status, other.conclusion]);
-  const key = (runs) => JSON.stringify(runs.filter((other) => sameCheck(intent, other)).sort((x, y) => x.id - y.id).map(seen));
+  const key = (runs) => JSON.stringify([...runs].sort((x, y) => x.id - y.id).map((other) => [seen(other), sameCheck(intent, other)]));
   let again;
   try { again = facts.recheck?.(); } catch { again = undefined; }
   if (!again || !Array.isArray(again.runs)) return answer('V9', 'unresolved', null, null, 'the list of runs at this commit could not be read a second time');
@@ -285,19 +296,34 @@ export function saver(dir) {
   };
 }
 
+/** The records in `dir` that recover `file`. One that cannot be read counts: it may be one. */
+const recoveriesOf = (file) => readdirSync(path.dirname(file)).filter((f) => f.endsWith('.json')).filter((f) => {
+  try { return path.basename(JSON.parse(readFileSync(path.join(path.dirname(file), f), 'utf8')).recovers ?? '') === path.basename(file); } catch { return true; }
+});
+
 /**
- * Claim a record's one recovery before anything is sent. The claim is created exclusively, so a
- * concurrent caller, or the same one after a restart between the send and the final save, finds
- * it and never sends again.
+ * Claim a record's one recovery before anything is sent: `{ release, held }`, or null when it is
+ * taken. The claim is created exclusively, so a concurrent caller, or the same one after a restart
+ * between the send and the final save, finds it and never sends again. A claim older than CLAIM_MS
+ * that no record followed was orphaned before its dispatch, so the next numbered one may be made.
  */
 function claimRecovery(file, at) {
-  try {
-    writeFileSync(`${file}.recovery`, `${JSON.stringify({ claimedAt: new Date(at).toISOString() })}\n`, { flag: 'wx' });
-    return true;
-  } catch (error) {
-    if (error.code === 'EEXIST') return false;
+  const name = (n) => (n === 1 ? `${file}.recovery` : `${file}.recovery-${n}`);
+  let last = 0;
+  while (existsSync(name(last + 1))) last += 1;
+  if (last > 0) {
+    let claimed;
+    try { claimed = Date.parse(JSON.parse(readFileSync(name(last), 'utf8')).claimedAt); } catch { claimed = NaN; }
+    if (!Number.isFinite(claimed)) claimed = statSync(name(last)).mtimeMs; // Cut off while being written.
+    if (at - claimed < CLAIM_MS || recoveriesOf(file).length > 0) return null;
+  }
+  const own = name(last + 1);
+  try { writeFileSync(own, `${JSON.stringify({ claimedAt: new Date(at).toISOString() })}\n`, { flag: 'wx' }); } catch (error) {
+    if (error.code === 'EEXIST') return null;
     throw error;
   }
+  // A caller that was only slow finds the newer claim, or its record, before it sends.
+  return { release: () => unlinkSync(own), held: () => !existsSync(name(last + 2)) && recoveriesOf(file).length === 0 };
 }
 
 export function exitCode(result) {
@@ -323,13 +349,17 @@ export function main(argv = process.argv.slice(2), { api = ghApi, observe, now, 
       const save = saver(path.dirname(file));
       result = { record: file, ...reconcile(intent, deps) };
       if (['superseded', 'not-delivered', 'unproven'].includes(result.state) && hasFlag(argv, '--recover')) {
-        if (intent.recoveredBy || !claimRecovery(file, (now ?? Date.now)())) {
+        const claim = intent.recoveredBy ? null : claimRecovery(file, (now ?? Date.now)());
+        if (!claim) {
           result = { ...result, state: 'refused', reason: `already recovered${intent.recoveredBy ? ` by ${intent.recoveredBy}` : ''};`
             + ` reconcile the record whose \`recovers\` names ${file}` };
         } else {
-          const next = dispatch({ ...intent, recovers: file }, { ...deps, save });
+          const next = dispatch({ ...intent, recovers: file }, { ...deps, save: (record, target) => {
+            if (!target && !claim.held()) throw Error('another caller took over this recovery; nothing dispatched');
+            return save(record, target);
+          } });
           if (next.record) save({ ...intent, recoveredBy: next.record }, file);
-          else unlinkSync(`${file}.recovery`); // Refused before anything was sent: the claim is free again.
+          else claim.release(); // Refused before anything was sent: the claim is free again.
           result = { recoveredFrom: result, ...next };
         }
       }
