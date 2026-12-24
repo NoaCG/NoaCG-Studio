@@ -30,6 +30,12 @@ internal names.
   with them, so point OBS or your renderer at the new file. A name with a dollar amount, such as
   "Win $100", is also written into the title as you typed it.
 
+- `noacg docs show` tells an agent what a whole show can hold beside graphics, and what is left for you
+  to do: test or allow the device messages, choose the clips and fill in addresses.
+
+- `noacg save --update`, and the plan for a published production, now say that the new version reaches
+  the outputs by itself when automatic updates are on.
+
 - `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
   column and names that a Companion cue needs. An agent can use it to pick the right button when it
   prepares a show. It never presses one.

@@ -381,6 +381,20 @@ function subscriptionSessions({ claude, token, url, run, outsideOnly, sessionPro
   const system = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : '/usr/bin';
   const envFor = (home, binDir) => subscriptionEnv({ token, sessionProxy, home, noacgUrl: url, pathDirs: [binDir, path.dirname(process.execPath), path.dirname(claude), system] });
   let authChecked = false;
+  // The usage limit can cut a session without a word (#1469). Such a cell is paused once, until the
+  // reset another session of the run was told of, and has failed when its next try says nothing either.
+  const cutBefore = new Set();
+  let resetsAt = null;
+  const pauseOf = (r, sessionDir, recorded) => {
+    if (r.paused) resetsAt = r.paused.resetsAt;
+    if (r.cut && !recorded && !cutBefore.has(sessionDir)) {
+      cutBefore.add(sessionDir);
+      const reset = Date.parse(resetsAt) > Date.now() ? resetsAt : null;
+      return { resetsAt: reset, why: 'the session ended without an answer, as one the usage limit cuts can' };
+    }
+    if (!r.cut) cutBefore.delete(sessionDir);
+    return r.paused && { resetsAt: r.paused.resetsAt, why: "the subscription's usage limit" };
+  };
   return {
     /** The subscription's check, made before a build's first session of any arm: an arm that
      *  cannot start must not be found out after the credit arm has spent. */
@@ -407,13 +421,14 @@ function subscriptionSessions({ claude, token, url, run, outsideOnly, sessionPro
       const calls = readShimLedger(ledgerFile);
       const recordFile = path.join(work, 'outputs', 'record.json');
       const recorded = existsSync(recordFile);
+      const pause = pauseOf(r, sessionDir, recorded);
       return {
         r,
         env,
         recorded,
-        paused: r.paused ? `the subscription's usage limit${r.paused.resetsAt ? `, resets ${r.paused.resetsAt}` : ''}` : null,
+        paused: pause ? `${pause.why}${pause.resetsAt ? `, resets ${pause.resetsAt}` : ''}` : null,
         handedIn: {
-          resetsAt: r.paused?.resetsAt ?? null,
+          resetsAt: pause?.resetsAt ?? null,
           recordFile: recorded ? recordFile : null,
           zipFile: recorded ? path.join(work, 'outputs', 'record.zip') : null,
           trace: calls.map((c) => ({ command: `noacg ${c.args.join(' ')}`, code: c.exit, digest: c.digest })),
@@ -441,7 +456,7 @@ export function claudeCodeArm({ claude, token, model, url, pluginDir = path.join
       const { r, recorded, paused, handedIn } = await sessions.session({ sessionDir: path.join(cellDir, 'reference'), prompt: referencePrompt(brief), args, timeoutMinutes });
       return {
         ...handedIn,
-        outcome: r.paused ? 'paused' : recorded ? 'delivered' : 'failed',
+        outcome: paused ? 'paused' : recorded ? 'delivered' : 'failed',
         reason: paused ?? (recorded ? null : r.timedOut ? 'timed out' : 'no record handed in'),
         notionalUsd: r.notionalUsd ?? null,
         model,
@@ -522,7 +537,7 @@ export function subscriptionArm({ claude, token, sessionProxy = false, model, ef
       // A session stopped at its limit printed no cost: its transcript's usage at list prices stands in.
       const notionalUsd = r.notionalUsd ?? (transcript ? transcriptUsd(transcriptText, model) : null);
       const said = handInLine(closingMessage(r));
-      const outcome = r.paused ? 'paused' : !recorded ? 'failed' : said === 'delivered' && !r.timedOut ? 'delivered' : 'not-ready';
+      const outcome = paused ? 'paused' : !recorded ? 'failed' : said === 'delivered' && !r.timedOut ? 'delivered' : 'not-ready';
       const reason = paused ?? (r.timedOut ? `stopped at ${timeoutMinutes} minutes` : !recorded ? 'no record handed in' : outcome === 'not-ready' ? (said === 'not-ready' ? 'the session said NOT READY' : 'the session ended without DELIVERED') : null);
       return {
         ...handedIn,

@@ -1623,7 +1623,7 @@ test('save --plan says where the graphics would go and that nothing is on air, a
     '- "N1": new on layer 21',
     '- "N2": new on layer 22',
     '2 new cues after the last cue "Goodbye": "Score", "Bye" (out after 8 s)',
-    'Off air: a save takes nothing, stops nothing and publishes nothing.',
+    'A save takes nothing and stops nothing. The outputs show it when the production is next published: Publish changes, or at once when automatic updates are on.',
     'Nothing was saved.',
   ]);
   // The plain save that follows is a first delivery: planning it journaled nothing.
@@ -1833,7 +1833,7 @@ test('save --update adds what is new, replaces what changed, leaves what is the 
   assert.deepEqual(outcome.leftOut.map((s) => said.includes(s)), [true, true]);
   assert.match(outcome.leftOut.join('\n'), /2 cues of the rundown left out.*\n"N0" stays on layer 20, not 30/);
   assert.match(said, /"N1" has the new version in "Late show" too/);
-  assert.match(said, /Nothing on air changed/);
+  assert.match(said, /Nothing on air changed\. .*or at once when automatic updates are on/);
 
   // One that may not be updated stops the whole save before anything is sent.
   const blocked = await productionDeployment({ plan: planOf({ N0: { action: 'blocked', reason: 'edited' } }, { refused: '"N0" was edited in the studio since.' }) });

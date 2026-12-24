@@ -261,7 +261,8 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     if (!opts.plan && !opts.repeat) return deliverSet(session, prepared, opts, reports);
     return { ok: false, reason: 'no-plan', error: `The NoaCG at ${origin} cannot ${opts.plan ? 'say what a save would do' : 'update the graphics of a production in a save'} yet. Nothing was saved.`, ...reports };
   }
-  if (opts.plan) return { ok: !plan.refused, plan, ...(plan.refused ? { reason: plan.graphics.some((g) => g.action === 'ask') ? 'already-there' as const : 'refused' as const, error: plan.refused } : {}), ...reports };
+  const todo = opts.plan && plan.production.isNew ? leftToDo(opts.production) : [];
+  if (opts.plan) return { ok: !plan.refused, plan, ...(todo.length ? { leftToDo: todo } : {}), ...(plan.refused ? { reason: plan.graphics.some((g) => g.action === 'ask') ? 'already-there' as const : 'refused' as const, error: plan.refused } : {}), ...reports };
   if (plan.refused) {
     const asking = plan.graphics.some((g) => g.action === 'ask');
     return { ok: false, reason: asking ? 'already-there' : 'refused', error: `Not saved: ${plan.refused}${asking ? ' Run the save again with --update or --again.' : ''}`, plan, ...reports };
@@ -541,7 +542,7 @@ export function describeReports(outcome: SaveOutcome): string[] {
 /** What a finished save says to a person, in the terminal and in the MCP tool. */
 export function describeSave(outcome: SaveOutcome): string[] {
   if (outcome.ok && outcome.replaced) return describeReplace(outcome);
-  if (outcome.plan) return [...(outcome.ok ? [] : [outcome.error ?? 'Not saved.']), ...describePlan(outcome.plan), 'Nothing was saved.'];
+  if (outcome.plan) return [...(outcome.ok ? [] : [outcome.error ?? 'Not saved.']), ...describePlan(outcome.plan), ...(outcome.leftToDo ?? []), 'Nothing was saved.'];
   if (outcome.ok && outcome.updated) return describeUpdate(outcome);
   if (!outcome.ok || !outcome.receipt) {
     const lines = (outcome.failures ?? []).map((f) => `${f.input}:\n${describeValidation(f.validation)}`);
@@ -629,7 +630,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
     const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
     lines.push(`Storage: ${mb(used)} of ${mb(limit)} MB used, and this adds ${adds ? `at most ${mb(adds)} MB` : 'nothing'}.${used + adds > limit ? ' That does not fit: make the files smaller.' : ''}`);
   }
-  if (!plan.refused) lines.push('Off air: a save takes nothing, stops nothing and publishes nothing.');
+  if (!plan.refused) lines.push(production.published ? 'A save takes nothing and stops nothing. The outputs show it when the production is next published: Publish changes, or at once when automatic updates are on.' : 'Off air: a save takes nothing, stops nothing and publishes nothing.');
   return lines;
 }
 
@@ -644,7 +645,7 @@ function describeUpdate(outcome: SaveOutcome): string[] {
   if (graphics.length) lines.push('Added as new cues, Off:', ...graphics.map(line));
   if (kept.length) lines.push('Already this version, left as they were:', ...kept.map((g) => `${line(g)}${g.edited ? ' (edited in the studio since)' : ''}`));
   lines.push(...(outcome.leftOut ?? []));
-  if (updated.length) lines.push('Nothing on air changed. The outputs show a new version when the production is next published, and a graphic already on air keeps its frame until its next Take.');
+  if (updated.length) lines.push('Nothing on air changed. The outputs show a new version when the production is next published: Publish changes, or at once when automatic updates are on. A graphic already on air keeps its frame until its next Take.');
   return lines;
 }
 
