@@ -29,6 +29,7 @@ import { replaceDefinitionInHtml } from '../../model/spxDefinition';
 import type { SpxTemplate, TemplateType } from '../../model/types';
 import { expandInset } from '../../assets/cssCompat';
 import { spxTextScript } from '../spxText';
+import { casparDataScript } from '../casparData';
 
 /**
  * The operator page's file name in an SPX package. SPX's template browser lists every `.htm` and
@@ -202,6 +203,9 @@ export async function buildStarterInto(
   // HTML-escaped as typed (spxText.ts).
   const steps = Number(template.settings.steps);
   if (steps >= 2) html = appendToBody(html, spxStepGuardScript(steps));
+  // A CasparCG server loads this same file, and its client may send XML (#4305). Under the text
+  // script, which hands anything but JSON on untouched.
+  html = appendToBody(html, casparDataScript(template));
   html = appendToBody(html, spxTextScript(template));
   for (const { id, js } of bakeAppearance(opts?.appearance)) html = appendToBody(html, `<script id="${id}">\n${js}\n</script>`);
   root.file(fileName, html);

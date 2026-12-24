@@ -300,6 +300,10 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
   // Text stays text: the typed <b> is a character, not an element.
   expect(await air.locator('#f1 b').count()).toBe(0);
+  // A CasparCG server loads this same file, and its client may send XML (#4305).
+  await update(air, '<templateData><componentData id="f0"><data id="text" value="Anna &amp; Ben"/></componentData></templateData>');
+  expect(await air.locator('#f0').textContent()).toBe('Anna & Ben');
+  expect(await air.locator('#f1').textContent()).toBe('Line one\nLine two <b>');
 
   await air.goto('http://spx-text.local/news_strip/news_strip.html', { waitUntil: 'load' });
   await spxUpdate({ f0: 'First story&lt;br&gt;Second story &amp; more' });
@@ -319,6 +323,17 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   });
   expect(imported).not.toContain('noacg-spx-text');
   expect(imported).not.toContain('asTyped');
+  expect(imported).not.toContain('templateData');
+
+  // An imported template that reads the XML itself is handed the XML.
+  const readsXml = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { spxTarget } = await __noacgImport('/src/export/targets/spxStarter.ts');
+    const template = variantById('lt01')!.create({});
+    const zip = await spxTarget.build({ ...template, settings: { ...template.settings, dataformat: 'xml' } });
+    return zip.file('hairline/hairline.html')!.async('string');
+  });
+  expect(readsXml).not.toContain('noacg-caspar-data');
 });
 
 test('a Picture and a CasparCG single file played from SPX show what was picked and typed', async ({ page, context }) => {

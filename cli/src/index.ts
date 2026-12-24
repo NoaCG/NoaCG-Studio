@@ -119,8 +119,11 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  Validate, then write the library record save would send, and the
                                  package zip beside it, without saving anything. --review refuses
                                  unless every picture of the current coverage has its verdict.
-  pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
-                                 Several graphics as one package: --save sends it to your NoaCG Home to Install.
+  pack <dir|zip>... --name N [--save] [--out <folder|file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
+                                 One graphic or several as one package: --save sends it to your NoaCG
+                                 Home to Install. --out <new folder> writes it ready for OBS or vMix on this
+                                 computer, with an operator page and no account, and prints each address;
+                                 a .noacgpack.json written earlier can be the package.
                                  --rundown takes a list of cues, or {"cues": [...], "folders": [{"name",
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
                                  or {"folder": name}]} to hand the operator folders and pins as well.

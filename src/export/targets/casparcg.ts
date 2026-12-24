@@ -1,8 +1,7 @@
 // CasparCG export: one SELF-CONTAINED HTML file — CasparCG's `CG ADD … "name"` loads
 // templates/<name>.html directly, so everything (CSS, GSAP, template JS, images, fonts)
-// is inlined into a single file. A small data shim on top of the template's update()
-// accepts both JSON strings and CasparCG's classic XML templateData format, so the
-// template works with any CasparCG client out of the box.
+// is inlined into a single file. The data shim (casparData.ts) accepts CasparCG's classic XML
+// templateData as well as JSON, so the template works with any CasparCG client out of the box.
 //
 // The package also carries controlpanel.html and the receiver that answers it, the way the SPX
 // folder package and the HTML-overlay package do. A CasparCG server drives the graphic through
@@ -21,36 +20,12 @@ import type { AppliedAppearance } from '../../control/cueAdjust';
 import { addControlPanel, appendToBody, withControlReceiver } from '../common';
 import { bakeAppearance } from '../../control/appearanceRuntime';
 import { spxTextScript } from '../spxText';
+import { CASPAR_DATA_SCRIPT_ID, CASPAR_DATA_SHIM } from '../casparData';
 import { slug } from '../../model/slug';
 import { onAirGuideMd } from '../onAirGuide';
 import { casparClientStepsMd, dataFields, fieldReferenceMd } from '../fieldReference';
 import type { ExportContext, ExportTarget } from '../registry';
 import { casparReportedFieldRulesMd } from '../spxLeftBehind';
-
-// Wraps the template's own update() so CasparCG XML payloads work too. Teachable ES5,
-// same voice as the generated template code.
-const CASPAR_DATA_SHIM = `// ── CasparCG data shim ────────────────────────────────────────────────────
-// CasparCG clients send template data either as JSON ({"f0":"…"}) or as XML:
-//   <templateData><componentData id="f0"><data id="text" value="…"/></componentData>…
-// This wrapper converts the XML form into the JSON form the template understands.
-(function () {
-  var jsonUpdate = window.update;
-  window.update = function (raw) {
-    if (typeof raw === 'string' && raw.replace(/^\\s+/, '').charAt(0) === '<') {
-      var fields = {};
-      var doc = new DOMParser().parseFromString(raw, 'text/xml');
-      var components = doc.getElementsByTagName('componentData');
-      for (var i = 0; i < components.length; i++) {
-        var id = components[i].getAttribute('id');
-        var data = components[i].getElementsByTagName('data')[0];
-        if (id && data) fields[id] = data.getAttribute('value') || '';
-      }
-      jsonUpdate(JSON.stringify(fields));
-    } else {
-      jsonUpdate(raw);
-    }
-  };
-})();`;
 
 /** Build the single-file HTML: strip external refs, inline everything (shared composer).
  *  The control receiver lands first - it goes at the end of the body and the composer appends
@@ -60,7 +35,7 @@ const CASPAR_DATA_SHIM = `// ── CasparCG data shim ────────�
  *  play this file from SPX. A CasparCG client's XML passes it untouched to the shim under it. */
 export async function composeCasparHtml(template: SpxTemplate, appearance?: AppliedAppearance): Promise<string> {
   const html = await composeSelfContainedHtml(withControlReceiver(template), [
-    { id: 'noacg-caspar-data', js: CASPAR_DATA_SHIM },
+    { id: CASPAR_DATA_SCRIPT_ID, js: CASPAR_DATA_SHIM },
     ...bakeAppearance(appearance),
   ]);
   return appendToBody(html, spxTextScript(template));

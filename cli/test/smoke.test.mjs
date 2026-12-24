@@ -2,7 +2,7 @@
 // an offline `npm test` is honest, not green by accident. Run `npm run build` first.
 
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import JSZip from 'jszip';
@@ -265,6 +265,80 @@ test('pack reads a spreadsheet rundown with the studio\'s own import', { skip },
   const wrong = JSON.parse((await pack()).stdout);
   assert.equal(wrong.reason, 'bad-rundown');
   assert.match(wrong.error, /^guests\.csv: The first row must name columns/);
+});
+
+test('pack --out <folder> goes on air from this computer: the folder\'s own launcher, page and addresses', { skip }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
+  const strap = path.join(dir, 'strap');
+  const s = await run(['scaffold', '--fields', 'Name:text=Guest,Title:text=Role', '--name', 'Guest strap', '--out', strap, '--json']);
+  assert.equal(s.code, 0, s.stderr);
+  const sheet = path.join(dir, 'guests.csv');
+  await fs.writeFile(sheet, 'Name;Title\nAnna;Host\n');
+
+  // A folder with anything else in it is left alone.
+  const refused = await run(['pack', strap, '--name', 'Talk', '--out', strap, '--json']);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stdout + refused.stderr, /has other files in it/);
+
+  // Straight from the graphic, and from the package file of the same show.
+  const file = path.join(dir, 'talk.noacgpack.json');
+  const show = path.join(dir, 'show');
+  assert.equal((await run(['pack', strap, '--name', 'Talk', '--rundown', sheet, '--out', file, '--json'])).code, 0);
+  const wrote = await run(['pack', strap, '--name', 'Talk', '--rundown', sheet, '--out', show, '--json']);
+  assert.equal(wrote.code, 0, wrote.stdout + wrote.stderr);
+  const outcome = JSON.parse(wrote.stdout);
+  assert.deepEqual(outcome.sources.map((x) => [x.name, x.url, x.width, x.height]), [
+    ['Guest strap', 'http://localhost:8787/guest_strap/guest_strap.html?stream=program', 1920, 1080],
+  ]);
+  // Written again over itself, now from the file.
+  const again = await run(['pack', file, '--out', show, '--json']);
+  assert.equal(again.code, 0, again.stdout + again.stderr);
+  assert.deepEqual(JSON.parse(again.stdout).sources, outcome.sources);
+  // Another show never goes over this one; a name given with the file is the show's name.
+  const other = await run(['pack', file, '--name', 'Late talk', '--out', show, '--json']);
+  assert.notEqual(other.code, 0);
+  assert.match(other.stdout + other.stderr, /holds the show "Talk"/);
+  const late = path.join(dir, 'late');
+  assert.equal((await run(['pack', file, '--name', 'Late talk', '--out', late, '--json'])).code, 0);
+  assert.equal(JSON.parse(await fs.readFile(path.join(late, 'payload.json'), 'utf8')).show.name, 'Late talk');
+  // A graphic the show no longer has leaves the folder.
+  const bug = path.join(dir, 'bug');
+  assert.equal((await run(['scaffold', '--fields', 'Word:text=LIVE', '--name', 'Bug', '--out', bug, '--json'])).code, 0);
+  assert.equal((await run(['pack', strap, bug, '--name', 'Late talk', '--out', late, '--json'])).code, 0);
+  assert.ok(await fs.stat(path.join(late, 'bug', 'bug.html')));
+  assert.equal((await run(['pack', strap, '--name', 'Late talk', '--out', late, '--json'])).code, 0);
+  await assert.rejects(fs.stat(path.join(late, 'bug')));
+
+  const python = ['python3', 'python'].find((p) => spawnSync(p, ['--version'], { stdio: 'ignore' }).status === 0);
+  if (!python) return;
+  const port = 18787 + Math.floor(Math.random() * 1000);
+  const relay = spawn(python, [path.join(show, 'relay.py'), String(port)], { stdio: 'ignore', env: { ...process.env, BROWSER: 'true' } });
+  const { chromium } = await import('playwright-core');
+  // Two browsers, as OBS and the operator's are: only the launcher connects them.
+  const browsers = await Promise.all([0, 1].map(() => chromium.launch({ executablePath: process.env.NOACG_BROWSER || undefined })));
+  try {
+    const base = `http://localhost:${port}`;
+    for (let i = 0; i < 50 && !(await fetch(`${base}/relay/ping`).catch(() => null)); i++) await new Promise((r) => setTimeout(r, 100));
+    const source = await browsers[0].newPage();
+    await source.goto(outcome.sources[0].url.replace('http://localhost:8787', base));
+    const panel = await browsers[1].newPage();
+    await panel.goto(`${base}/controller.html`);
+    const onAir = () => source.evaluate(() => {
+      const name = document.getElementById('f0');
+      return name.textContent.trim() === 'Anna' && name.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    });
+    assert.equal(await onAir(), false, 'nothing is on before the operator takes it');
+    await panel.click('#v-take');
+    for (let i = 0; i < 50 && !(await onAir()); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await onAir(), true, 'the cue the sheet gave is on after Take');
+    // Nothing is written under a running show.
+    const during = await run(['pack', file, '--out', show, '--json']);
+    assert.notEqual(during.code, 0);
+    assert.match(during.stdout + during.stderr, /launcher in .* is running/);
+  } finally {
+    await Promise.all(browsers.map((b) => b.close()));
+    relay.kill();
+  }
 });
 
 test('a third-party OGraf package is inspected and driven in the OGraf host', { skip }, async () => {

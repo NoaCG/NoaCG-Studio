@@ -7,7 +7,8 @@
 // Everything here is the code the studio itself runs - the type registry, `publishGate`, the
 // runtime bench, `composeDocument`, the exporters, the importer, the control generator - so an
 // external agent is validated by the deployment it will save into, never by a copy. The page
-// holds no account, no key and no store; it answers questions about bytes it was handed.
+// holds no account and no key; it answers questions about bytes it was handed. `overlayPackage`
+// alone writes to the browser's store, for the length of one export: the CLI's own throwaway one.
 //
 // PROTOCOL: `hello()` reports `{channel, v}` - the player-host idiom (one spec module, a numeric
 // version on the wire, additive fields never bump, a breaking change bumps). A CLI refuses a `v`
@@ -37,7 +38,10 @@ import { SHOW_ROW_KINDS } from '../model/deliveredCues';
 import { sheetFields } from '../control/deliveredSheets';
 import type { SpxTemplate } from '../model/types';
 import { paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
-import { packGraphicEntry, type PackGraphicFile } from '../packs/graphicsPack';
+import { installPack, packGraphicEntry, parsePack, type PackGraphicFile } from '../packs/graphicsPack';
+import { hydrateDurableStore } from '../model/durableStore';
+import { deleteGraphics } from '../model/library';
+import { deleteShow, type Show } from '../model/shows';
 import { composeDocument } from '../preview/composeDocument';
 import { ANIMATION_MARK_OPEN } from '../templates/lowerThirds/animPresets';
 import { convertToDataRegion } from '../templates/shared/standard';
@@ -666,6 +670,42 @@ export function packEntry(template: SpxTemplate, opts: { name?: string; layer?: 
   return packGraphicEntry(template, opts);
 }
 
+/** The production with cue ids made from what each cue is, not from this install. The operator page
+ *  finds what is on air by them after a restart, so a show written again must keep them. */
+function withStableCueIds(show: Show): Show {
+  const names = new Map(show.graphics.map((g) => [g.id, g.name]));
+  const taken = new Map<string, number>();
+  let json = JSON.stringify(show);
+  for (const cue of show.cues ?? []) {
+    // Exact, whatever the script it is written in: two cues must never share or swap an id.
+    const key = [names.get(cue.sourceId), cue.label].map((part) => encodeURIComponent(part ?? '')).join('/');
+    const n = (taken.get(key) ?? 0) + 1;
+    taken.set(key, n);
+    json = json.split(JSON.stringify(cue.id)).join(JSON.stringify(`cue/${key}/${n}`));
+  }
+  return JSON.parse(json) as Show;
+}
+
+/** A pack file as the folder the studio's HTML overlay production export writes: every graphic, the
+ *  operator page with the rundown, and the launcher that runs them on one computer with no account
+ *  (export/localControl.ts). Installed and exported by the studio's own code, then taken back out. */
+export async function overlayPackage(packJson: string): Promise<{ zipBase64: string; notices: string[] }> {
+  const { pack, error } = parsePack(packJson);
+  if (!pack) throw new Error(error ?? 'That file is not a NoaCG graphics pack.');
+  const { buildShowZipFor, CONTROLLER_TARGET } = await import('../export/showExport');
+  await hydrateDurableStore();
+  // Every graphic a copy of its own: one already delivered here would be pooled, then deleted below.
+  const show = await installPack({ ...pack, graphics: pack.graphics.map(({ origin: _origin, ...g }) => g) });
+  try {
+    const notices: string[] = [];
+    const zip = await buildShowZipFor(withStableCueIds(show), CONTROLLER_TARGET, { onNotice: (line) => notices.push(line) });
+    return { zipBase64: await zip.generateAsync({ type: 'base64' }), notices };
+  } finally {
+    deleteShow(show.id);
+    deleteGraphics(show.graphics.flatMap((g) => (g.graphicId ? [g.graphicId] : [])));
+  }
+}
+
 /** The library record for a template (model/graphicDoc.ts - the same shape the studio saves). */
 export function graphicDoc(
   template: SpxTemplate,
@@ -728,6 +768,7 @@ export const bridgeApi = {
   readPackage,
   exportPackage,
   packEntry,
+  overlayPackage,
   graphicDoc,
   sheetCues,
   timesCues,

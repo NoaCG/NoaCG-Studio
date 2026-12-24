@@ -12,6 +12,17 @@ internal names.
 
 ## Unreleased
 
+- Without a NoaCG account your graphics now go on air in OBS or vMix too. `noacg pack ./opener ./strap
+  --name "My show" --out ./show` writes the folder the website exports: double-click its launcher, and an
+  operator page opens with your rundown. The command prints the exact address and size for each Browser
+  source. It needs no internet. One graphic is enough, and a `.noacgpack.json` you made earlier can be
+  the input. `--out` with a name ending in `.json` still writes the package file; any other name is now a
+  folder. An account is only needed to control the show from another computer, or to keep it in NoaCG.
+
+- A package from `noacg scaffold` takes CasparCG's XML template data, as its FIELDS.md says. Before, the
+  server answered OK and the graphic went on air with its sample text. A package you made earlier gets
+  this from `noacg validate`.
+
 - `noacg save --production` can deliver a whole running order, not only its graphics. A cue in the
   `--rundown` file can be an OSC, HTTP or MIDI message, a Bitfocus Companion button, or a place for
   a clip or sound, and `devices` lists the desks the OSC cues send to. Every message arrives locked:
