@@ -5,7 +5,7 @@
 // (through the shared components/fields control), and the standalone controlpanel.html export.
 
 import type { AppliedAppearance, PlaceHint } from './cueAdjust';
-import type { CountState } from './countRecovery';
+import type { CountState } from '../model/countRecovery';
 import type { SpxField } from '../model/types';
 import type { FieldDescriptor, FieldKind } from '../model/fieldModel';
 import type { TypedActionCall, TypedFollowMark, TypedValues } from '../model/ografTyped';

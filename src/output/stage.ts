@@ -40,7 +40,7 @@ import { readTypedWire, typedValuesOf } from '../model/ografTyped';
 import { fittedTransform, mountForeignOgraf, type ForeignFit, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
 import { ografLoadData, type OgrafOutcome } from '../control/ografOutcome';
 import { UNKNOWN_REMOUNTED, UNKNOWN_STEP } from '../control/ografRecovery';
-import { countState } from '../control/countRecovery';
+import { countState } from '../model/countRecovery';
 import { heldList } from '../control/outputRecovery';
 import { ografCallFor } from '../control/ografContract';
 import type { SpxTemplate, SoundAssetRef } from '../model/types';

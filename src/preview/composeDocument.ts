@@ -34,7 +34,7 @@ import {
   CANVAS_RECTS_TYPE,
   CANVAS_MARK,
 } from './canvasControlProtocol';
-import { COUNT_RECOVERY_JS } from '../control/countRecovery';
+import { COUNT_RECOVERY_JS } from '../model/countRecovery';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
 

@@ -229,7 +229,7 @@ Timers arm afterwards by default (recovery semantics: a snapped-into ticker resu
 the editor's preview passes `{ timers: false }` so a parked design view stays parked.
 A state's own calls run again, so a countdown's `startClock` counts its full length. A rebuild
 therefore puts the count back in the same task, from the `count` reported beside the pose
-(`src/control/countRecovery.ts`); an operator's Snap does not, and starts the count again.
+(`src/model/countRecovery.ts`); an operator's Snap does not, and starts the count again.
 
 The **canonical path** to a state: for a main-group waypoint, the default-path prefix; otherwise
 BFS shortest path from the group's initial over the walk's own edges plus authored transitions,

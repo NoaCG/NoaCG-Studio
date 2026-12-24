@@ -12,7 +12,7 @@
  */
 
 import type { JsonValue } from '../model/productionData';
-import type { CountState } from '../control/countRecovery';
+import type { CountState } from '../model/countRecovery';
 
 export const PREVIEW_CMD_TYPE = 'spx-preview-cmd';
 export const PREVIEW_BOX_TYPE = 'spx-preview-box';
@@ -236,7 +236,7 @@ export interface PreviewStateMessage {
    * already. A rebuild that writes the field's newest value alone would take the newest (#2075).
    */
   held?: Record<string, string> | null;
-  /** A COUNTDOWN UNDER WAY (control/countRecovery.ts): null when none is, or none is there. */
+  /** A COUNTDOWN UNDER WAY (model/countRecovery.ts): null when none is, or none is there. */
   count?: CountState | null;
   /**
    * HOW FAR THE DOCUMENT'S ANIMATIONS HAVE RUN — the summed playhead of every animation GSAP

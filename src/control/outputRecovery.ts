@@ -41,7 +41,7 @@
 // re-animation is recoverable, a lost take is not.
 
 import type { ControlEventRow, ControlSendItem, LiveReportMap } from './hostedControl';
-import { countState, type CountState } from './countRecovery.ts';
+import { countState, type CountState } from '../model/countRecovery.ts';
 import { typedOutputGate, typedValuesOf, type TypedOutputState, type TypedValues } from '../model/ografTyped.ts';
 
 export interface OutputRecoveryPlan {

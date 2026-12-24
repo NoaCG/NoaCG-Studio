@@ -1,4 +1,4 @@
-// guards: src/templates/shared/clock.ts, src/control/countRecovery.ts
+// guards: src/templates/shared/clock.ts, src/model/countRecovery.ts
 //
 // TIME ON A RUNNING COUNTDOWN (#3427, #786). The shared clock runtime, run in a bare VM with a
 // clock the test moves by hand. Two rules: a length changed while a count runs or is held moves
@@ -21,7 +21,7 @@ const { output } = await bundle.generate({ format: 'esm', codeSplitting: false }
 await bundle.close();
 const { clockRuntimeJs } = await import(`data:text/javascript;base64,${Buffer.from(output[0].code, 'utf8').toString('base64')}`);
 
-const { COUNT_RECOVERY_JS, countState } = await import('../src/control/countRecovery.ts');
+const { COUNT_RECOVERY_JS, countState } = await import('../src/model/countRecovery.ts');
 
 /** A page holding one clock: its fields, its readout and its root, on a clock moved by `advance`. */
 function page({ minutes = '4', target, at = Date.UTC(2026, 11, 13, 12, 0, 0), runtime } = {}) {

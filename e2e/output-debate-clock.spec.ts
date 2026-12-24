@@ -4,7 +4,7 @@
 // in output-typed-recovery.spec.ts, and it serves the rows a production page writes. Every Take and
 // ✎ Update resends the cue's whole value set, and the cue keeps its plain allowance for both clocks.
 // Each row's time is set back from now, so a minute of debate takes no minute of test.
-// covers: src/output/main.ts, src/control/countRecovery.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
+// covers: src/output/main.ts, src/model/countRecovery.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
