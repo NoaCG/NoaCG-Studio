@@ -236,6 +236,10 @@ internal names.
   says plainly that nothing was sent. Before, it said the package may or may not have arrived. Nothing
   to do.
 
+- A spreadsheet given to `--rundown` reads right in more cases. A CSV that Excel saved without
+  UTF-8 keeps its accented letters, and an Excel cell holding an error such as `#DIV/0!` is left
+  empty and named, where the error used to become the cue's text.
+
 ## 0.13.0 - 2026-12-12
 
 `noacg preview <dir>` is new: it shows the graphic playing on a local page while you or your
