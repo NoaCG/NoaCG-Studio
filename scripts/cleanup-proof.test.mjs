@@ -1,0 +1,272 @@
+// guards: scripts/db-push.mjs, scripts/live-surface.mjs
+//
+// AC-7 of docs/work-specs/live-safe-migrations/spec.md: a cleanup applies only when nothing running
+// depends on what it removes. Each of the four checks, failed alone, holds it and is the one named.
+// Git is real (a throwaway repository with its own origin/main); the database's answer and the live
+// site are fixtures. The half that needs a hosted project (a renderer opened and closed) is not here.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test, { after } from 'node:test';
+
+import { CHECKS, PROOF_DAYS, cleanupProof, namedIn, readRunning, repository, rollbackFloor, sourceProblems } from './cleanup-proof.mjs';
+import {
+  CLEANUP_ALARM_DAYS, cleanupBuildProblems, cleanupOf, classifyMigration, holdAlarms, isCleanup, liveHold, migrationObjects, objectCatalog,
+  readQuietWindow, reportHold, rollbackLine, waitingForQuiet,
+} from './db-push.mjs';
+
+// ── A repository: old code calls control_old, then main stops, slips once, and stops again ───────
+
+const root = mkdtempSync(join(tmpdir(), 'noacg-cleanup-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+const git = (...args) => {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+const write = (file, text) => { mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), text); };
+const commit = (files, message = 'x') => {
+  for (const [file, text] of Object.entries(files)) write(file, text);
+  git('add', '-A');
+  git('commit', '-q', '--allow-empty', '-m', message);
+  return git('rev-parse', 'HEAD');
+};
+const calls = (name) => `export const send = () => sb.rpc('${name}', {});\n`;
+git('init', '-q', '-b', 'main');
+const OLD = commit({
+  'src/output/main.ts': "import { send } from './send';\nsend();\n",
+  'src/output/send.ts': calls('control_old'),
+  'src/output/row.ts': 'export {};\n',
+  'cli/src/index.ts': calls('control_bridge_only'),
+  'companion-module/src/main.ts': calls('control_new'),
+});
+git('tag', 'bridge-v0.1.0');
+git('tag', 'companion-v0.1.0');
+const SINCE = commit({ 'src/output/send.ts': `// control_old is not called any more\n${calls('control_new')}`, 'cli/src/index.ts': calls('control_new') });
+git('tag', 'bridge-v0.2.0');
+const SLIP = commit({ 'src/editor.ts': calls('control_slip') });
+const LATER = commit({ 'src/editor.ts': calls('control_new') });
+git('checkout', '-q', '-b', 'side', SINCE);
+const SIDE = commit({ 'src/side.ts': 'export {};\n' });
+git('checkout', '-q', 'main');
+git('update-ref', 'refs/remotes/origin/main', 'main');
+const repo = repository(root);
+
+// ── What runs: everyone on SINCE or later, and a whole record ────────────────────────────────────
+
+const NOW = 1_800_000_000;
+const DAY = 86_400;
+const short = (id) => id.slice(0, 7);
+const client = (over = {}) => ({ show: 'show-1', role: 'production', client: 'aaaaaaaa', build: short(LATER), seen: NOW - 60, ...over });
+const send = (over = {}) => ({ show: 'show-1', stamped: true, build: short(LATER), at: NOW - 90, ...over });
+const running = (over = {}) => ({
+  now: NOW,
+  oldest: NOW - 20 * DAY,
+  clients: [client(), client({ role: 'output', client: 'bbbbbbbb', build: short(SINCE) }), client({ role: 'bridge', build: '0.2.0' }), client({ role: 'panel', build: '0.1.0' })],
+  sends: [send(), send({ stamped: false, build: null })],
+  ...over,
+});
+const add = (...clients) => running({ clients: [...running().clients, ...clients] });
+const fn = (name, gone = true) => ({ kind: 'function', name, gone });
+const cleanup = (over = {}) => ({ since: short(SINCE), takes: [fn('control_old')], bodies: new Map([['control_new', 'select 1']]), ...over });
+const prove = (over = {}, run = running(), serving = { commit: LATER }) => cleanupProof(cleanup(over), { repo, running: run, serving });
+/** The proof held it by `check` alone; returns what it said. */
+const heldBy = (check, problems) => {
+  assert.deepEqual([...new Set(problems.map((p) => p.check))], [check], JSON.stringify(problems));
+  return problems.map((p) => p.why).join('\n');
+};
+
+test('nothing running depends on it: the proof passes', () => {
+  assert.deepEqual(prove(), []);
+});
+
+test('check 1 alone: code or a database function that stays still names what goes', () => {
+  // A new caller in the checkout that main has not seen.
+  write('src/output/row.ts', calls('control_old'));
+  try {
+    assert.match(heldBy(CHECKS.now, prove()), /still named: control_old in src\/output\/row\.ts/);
+    write('src/output/row.ts', 'export const send = (v) => sb.rpc(`control_${v}`, {});\n');
+    assert.match(heldBy(CHECKS.now, prove()), /control_old in src\/output\/row\.ts/, 'a template that can spell the name');
+  } finally {
+    write('src/output/row.ts', 'export {};\n');
+  }
+  assert.match(heldBy(CHECKS.now, prove({ bodies: new Map([['control_new', 'perform public.control_old(1);']]) })), /the database function control_new/);
+  assert.deepEqual(prove({ bodies: new Map([['control_new', '-- was control_old\nselect control_older();']]) }), [], 'a comment or a longer name is not a use');
+  assert.match(heldBy(CHECKS.now, prove({ takes: null })), /cannot be read/);
+});
+
+test('check 2 alone: the commit is on main, and nothing from it on names what goes', () => {
+  assert.match(heldBy(CHECKS.history, prove({ since: short(SIDE) })), /is not on main/);
+  assert.match(heldBy(CHECKS.history, prove({ since: null })), /is not on main/);
+  assert.match(heldBy(CHECKS.history, prove({ since: short(OLD) })), new RegExp(`main's ${OLD.slice(0, 9)} names control_old in src/output/send\\.ts`));
+  // Gone at the commit and gone now, but used in between.
+  assert.match(heldBy(CHECKS.history, prove({ takes: [fn('control_slip')] })), new RegExp(`main's ${SLIP.slice(0, 9)} names control_slip`));
+  assert.deepEqual(prove({ since: short(LATER), takes: [fn('control_slip')] }, running({ clients: [client()] })), []);
+});
+
+test('check 3 alone: a client from before the commit holds it, by role, production and build', () => {
+  const old = heldBy(CHECKS.registry, prove({}, add(client({ show: 'show-9', role: 'output', client: 'cccccccc', build: short(OLD), seen: NOW - DAY }))));
+  assert.match(old, new RegExp(`output on build ${short(OLD)}, from before ${SINCE.slice(0, 9)} on production show-9 \\(cccccccc, last seen `));
+  assert.ok(old.includes(`Clear on ${new Date((NOW + (PROOF_DAYS - 1) * DAY) * 1000).toISOString().slice(0, 10)}`), old);
+  for (const [build, said] of [['unknown', /unknown build/], ['dev', /unrecognised build dev/], ['abcdef0', /unrecognised build abcdef0/], [null, /unknown build/], [short(SIDE), /not on main/]]) {
+    assert.match(heldBy(CHECKS.registry, prove({}, add(client({ build })))), said, String(build));
+  }
+});
+
+test('check 3: a released program is judged by its own source, and the site by what it serves', () => {
+  // Bridge 0.1.0 is older than the commit but never called it.
+  assert.deepEqual(prove({}, add(client({ role: 'bridge', build: '0.1.0' }))), []);
+  assert.match(heldBy(CHECKS.registry, prove({ takes: [fn('control_bridge_only')] }, add(client({ role: 'bridge', build: '0.1.0' })))), /NoaCG Bridge 0\.1\.0 names control_bridge_only/);
+  assert.match(heldBy(CHECKS.registry, prove({}, add(client({ role: 'panel', build: '9.9.9' })))), /panel of unknown version 9\.9\.9/);
+  assert.match(heldBy(CHECKS.registry, prove({}, add(client({ role: 'panel', build: 'unknown' })))), /panel of unknown version on production/);
+  // Nobody old is open, but the site itself is still behind: the next page opened would be.
+  assert.match(heldBy(CHECKS.registry, prove({}, running(), { commit: OLD })), /what the site serves now is on build/);
+  assert.match(heldBy(CHECKS.registry, prove({}, running(), { error: 'offline' })), /what the site serves now could not be read \(offline\)/);
+});
+
+test('check 4 alone: a record that went silent, is too young, or misses a sender is no proof', () => {
+  // Its page keeps sending after its reports stopped, while its output still reports (AC-6).
+  const silent = running({ clients: [client({ seen: NOW - DAY }), client({ role: 'output', build: short(LATER) })] });
+  assert.match(heldBy(CHECKS.health, prove({}, silent)), /not whole for 1 production\(s\): show-1 \(a page sent a command at/);
+  assert.match(heldBy(CHECKS.health, prove({}, running({ sends: [send({ show: 'show-2', stamped: false, build: null })] }))), /show-2 \(a command at .*nothing of it on record/);
+  assert.match(heldBy(CHECKS.health, prove({}, running({ oldest: NOW - 2 * DAY }))), /does not cover the last 14 days/);
+  assert.match(heldBy(CHECKS.health, prove({}, running({ oldest: null }))), /is empty/);
+  // Every client on record is new, yet a command came from an old page.
+  assert.match(heldBy(CHECKS.health, prove({}, running({ sends: [send({ build: short(OLD) })] }))), /commands were sent by a page on build .*from before/);
+  // A project nobody uses has nothing to miss.
+  assert.deepEqual(prove({}, running({ oldest: null, clients: [], sends: [] })), []);
+});
+
+test('an answer the database did not give holds both runtime checks', async () => {
+  for (const read of [async () => { throw new Error('function control_running_clients does not exist'); }, async () => [], async () => [{ running: { now: 1 } }]]) {
+    const answer = await readRunning(read);
+    assert.ok(answer.error);
+    assert.deepEqual(prove({}, answer).map((p) => p.check), [CHECKS.registry, CHECKS.health]);
+  }
+  assert.deepEqual(await readRunning(async () => [{ running: running() }]), running());
+});
+
+test('a git that cannot answer holds', () => {
+  const lost = repository(root, 'origin/gone');
+  assert.match(heldBy(CHECKS.history, cleanupProof(cleanup(), { repo: lost, running: running(), serving: { commit: LATER } })), /could not be read: origin\/gone is not here/);
+});
+
+test('a column counts only where a live page reads it, a topic only as its own prefix', () => {
+  const tree = (files) => ({ read: (f) => files[f] ?? null, list: (d) => Object.keys(files).filter((f) => f.startsWith(`${d}/`)) });
+  const files = { 'src/output/main.ts': 'export const f = (row) => row.live_cue;\n', 'src/editor.ts': "export const g = (row) => [row.title, 'live-pill', `live-${row.id}`];\n" };
+  const column = (name) => ({ kind: 'column', table: 'control_shows', name, gone: true });
+  assert.deepEqual(namedIn(tree(files), [column('live_cue'), column('title')]).map((f) => f.item.name), ['live_cue']);
+  assert.deepEqual(namedIn(tree(files), [{ kind: 'topic', name: 'live-' }, { kind: 'topic', name: 'log-' }]).map((f) => f.item.name), ['live-']);
+  assert.deepEqual(namedIn(tree({ 'src/a.ts': "// 'control_old'\n", 'src/a.test.ts': calls('control_old') }), [fn('control_old')]), [], 'comments and tests ship nothing');
+});
+
+// ── db-push: what a cleanup file takes, and how the hold treats it ───────────────────────────────
+
+const TIMED = "set lock_timeout = '100ms';\nset statement_timeout = '150ms';\n";
+const V = '9998';
+const file = (sql, since = short(SINCE)) => `-- live-path cleanup: fixture; unused since ${since}\n${TIMED}${sql}`;
+const takes = (sql) => cleanupOf(V, file(sql)).takes;
+
+test('what a file removes is read in the names a client could use', () => {
+  assert.deepEqual(takes('drop function public.control_output_seen(text);'), [fn('control_output_seen')]);
+  assert.deepEqual(takes('revoke execute on function public.control_send_many(text, jsonb) from anon;'), [fn('control_send_many', false)]);
+  assert.deepEqual(takes('alter table public.control_shows drop column live_cue;'), [{ kind: 'column', table: 'control_shows', name: 'live_cue', gone: true }]);
+  assert.deepEqual(takes('drop table public.control_clients;'), [{ kind: 'table', name: 'control_clients', gone: true }]);
+  assert.deepEqual(takes('drop policy "control_events_read" on public.control_events;'), [{ kind: 'table', name: 'control_events', gone: false }]);
+  assert.deepEqual(takes('drop policy "live_topic_readable" on realtime.messages;'), [{ kind: 'topic', name: 'live-', gone: false }]);
+  // What cannot be read cannot be proven.
+  for (const sql of [
+    'drop table public.control_clients cascade;',
+    'alter table public.control_shows drop column live_cue cascade;',
+    'revoke usage on sequence public.control_events_id_seq from anon;',
+    "drop function public.control_output_seen(text);\ndo $$ begin execute 'drop table ' || 'x'; end $$;",
+    'drop function public.control_output_seen(text);\ndo $$ begin drop table public.control_clients; end $$;',
+  ]) assert.equal(takes(sql), null, sql);
+  assert.equal(cleanupOf(V, file('drop function public.control_output_seen(text);')).since, short(SINCE));
+  const { bodies } = cleanupOf(V, file('drop function public.control_output_seen(text);'));
+  assert.ok(bodies.has('control_send_seq') && !bodies.has('control_output_seen'));
+});
+
+test('the build refuses a cleanup whose code is still there, and lets a narrowing wait for its proof', () => {
+  const real = repository();
+  const problems = (sql, options) => cleanupBuildProblems(V, file(sql, real.main()), { repo: real, ...options }).map((p) => `${p.check}: ${p.why}`);
+  assert.ok(problems('drop function public.control_output_seen(text);').some((w) => /build, now: still named: control_output_seen in src\/control\/hostedControl\.ts/.test(w)));
+  assert.deepEqual(problems('revoke execute on function public.control_output_seen(text) from anon;'), []);
+  assert.ok(problems('drop table public.control_clients cascade;').some((w) => /cannot be read/.test(w)));
+  // Landed long ago, and a later file made the name again.
+  assert.deepEqual(problems('drop function public.control_output_seen(text);', { landed: true }), []);
+});
+
+const catalog = objectCatalog(['create table public.control_x (id uuid primary key, n int);\ncreate table public.billing (id uuid primary key);']);
+const pending = (version, sql, over = {}) => ({
+  ...classifyMigration(version, 'm', sql), file: `${version}_m.sql`, objects: migrationObjects(sql, catalog), ...over,
+});
+const removal = (over) => pending('9996', file('alter table public.control_x drop column n;'), { needsAllow: false, ...over });
+const quiet = await readQuietWindow(async () => []);
+const busy = await readQuietWindow(async () => [{ id: 'show-1' }]);
+const proven = new Map([['9996', []]]);
+const unproven = new Map([['9996', [{ check: CHECKS.registry, why: 'output on build abc on production show-9' }]]]);
+
+test('a cleanup waits for its proof even when no show is on air, and only what touches it waits with it', () => {
+  const list = [removal(), pending('9997', 'alter table public.billing add column n int;'), pending('9998', 'update public.control_x set n = 0 where false;')];
+  assert.ok(isCleanup(list[0]) && !isCleanup(list[1]));
+  const hold = liveHold(list, { window: quiet, proofs: unproven });
+  assert.deepEqual(hold.held.map((m) => m.version), ['9996', '9998']);
+  assert.deepEqual(hold.apply.map((m) => m.version), ['9997']);
+  assert.deepEqual(waitingForQuiet(hold), [], 'the dashboard promises nothing for the next window');
+  // No answer is no proof.
+  assert.deepEqual(liveHold([removal()], { window: quiet }).held.length, 1);
+  // Proven, it applies at the next run with nobody acting, but still outside a show.
+  assert.deepEqual(liveHold([removal()], { window: quiet, proofs: proven }).held, []);
+  const waits = liveHold([removal()], { window: busy, proofs: proven });
+  assert.deepEqual(waits.why.get('9996'), { live: true });
+  assert.equal(waitingForQuiet(waits).length, 1);
+  // The emergency path names it.
+  assert.deepEqual(liveHold([removal()], { live: new Set(['9996']), window: busy, proofs: unproven }).held, []);
+  // What only --allow accepts holds the file, never the others.
+  assert.deepEqual(liveHold([removal({ needsAllow: true })], { window: quiet, proofs: proven }).why.get('9996'), { allow: true });
+});
+
+test('a file that removes something under another kind needs the proof too', () => {
+  const sql = `-- live-path change: fixture\n${TIMED}drop table public.control_clients;`;
+  assert.ok(isCleanup(classifyMigration(V, 'm', sql)));
+});
+
+test('a cleanup in its two weeks alarms nobody; one missing only a yes, or stuck, does', () => {
+  const now = Date.parse('2027-01-20T12:00:00Z');
+  const daysAgo = (n) => new Date(now - n * DAY * 1000).toISOString();
+  assert.ok(CLEANUP_ALARM_DAYS > PROOF_DAYS);
+  assert.deepEqual(holdAlarms([removal()], daysAgo(PROOF_DAYS), now), []);
+  assert.match(holdAlarms([removal()], daysAgo(CLEANUP_ALARM_DAYS + 1), now).join(), /cleanup 9996 held for more than 21 days/);
+  assert.match(holdAlarms([removal()], null, now).join(), /more than 21 days/, 'an unknown start stays loud');
+  assert.match(holdAlarms([removal()], daysAgo(1), now, new Map([['9996', { allow: true }]])).join(), /9996 removes something and is proven unused/);
+  // Another live-path file held beside it keeps its own day.
+  const other = pending('9997', `-- live-path add: x\n${TIMED}create table public.control_y (id uuid primary key);`);
+  assert.match(holdAlarms([removal(), other], (m) => daysAgo(m === other ? 2 : 5), now).join(), /^held for more than 24 hours$/);
+});
+
+test('the report names the check, the client and what naming the file would skip', () => {
+  const said = [];
+  const real = console.error;
+  console.error = (line) => said.push(line);
+  try {
+    assert.equal(reportHold(liveHold([removal()], { window: quiet, proofs: unproven }), { quiet, ref: 'prod', target: '', dryRun: false, since: new Date().toISOString() }), 0);
+  } finally {
+    console.error = real;
+  }
+  const text = said.join('\n');
+  assert.match(text, /HELD: 9996_m\.sql .* waiting for proof that nothing uses what it removes:\n {4}runtime, registry: output on build abc on production show-9/);
+  assert.match(text, /Naming it skips the proof/);
+  assert.doesNotMatch(text, /productions were live/);
+});
+
+test('L14: after cleanups, production may be rolled back to the newest commit any of them names', () => {
+  assert.deepEqual(rollbackFloor([short(SINCE), LATER], repo), [LATER]);
+  assert.deepEqual(rollbackFloor([SIDE, LATER], repo).sort(), [SIDE, LATER].sort());
+  const texts = new Map([['0200', file('select 1;')], ['0201', file('select 1;', short(LATER))], ['0202', '-- live-path add: x\nselect 1;']]);
+  assert.match(rollbackLine(['0200', '0201', '0202'], { texts, repo }), new RegExp(`no further than ${LATER.slice(0, 9)}:`));
+  assert.equal(rollbackLine(['0202'], { texts, repo }), null);
+  assert.deepEqual(sourceProblems(cleanup({ takes: [] }), repo), [], 'a file that takes no name still needs its commit on main');
+});

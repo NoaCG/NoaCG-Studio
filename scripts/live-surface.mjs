@@ -544,10 +544,10 @@ export function checkoutTree(root = ROOT) {
   };
 }
 
-/** A commit's files, read in one `git cat-file --batch`, for the history seed. */
-export function gitTree(rev, root = ROOT) {
+/** A commit's files under `dirs`, read in one `git cat-file --batch`. */
+export function gitTree(rev, root = ROOT, dirs = ['src', 'companion-module/src', 'api', MIGRATIONS]) {
   const git = (args, input) => spawnSync('git', args, { cwd: root, input, maxBuffer: 1 << 30, windowsHide: true });
-  const listing = git(['ls-tree', '-r', rev, '--', 'src', 'companion-module/src', 'api', MIGRATIONS]).stdout.toString();
+  const listing = git(['ls-tree', '-r', rev, '--', ...dirs]).stdout.toString();
   const blobs = new Map();
   for (const line of listing.split('\n')) {
     const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line);
