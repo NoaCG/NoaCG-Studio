@@ -84,6 +84,7 @@ export const DEPLOY_AFFECTING_SCRIPTS = new Set([
   // generators and what they read, the catalog index, /panel.json, the Skew Protection
   // pinning (deploy-affecting-paths.test.mjs walks the imports).
   'scripts/agent-prompt.mjs',
+  'scripts/docs-text.mjs',
   'scripts/behaviour-docs.mjs',
   'scripts/catalog-pages.mjs',
   'scripts/catalogIndexPlugin.mjs',
