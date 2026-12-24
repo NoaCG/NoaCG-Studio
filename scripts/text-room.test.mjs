@@ -83,6 +83,8 @@ test('each field says how much text it takes, and what the design does with more
       assert.deepEqual([got.widens.room.takes, got.widens.warned], [['wider panel'], []]);
       assert.equal(got.wraps.room.takes.at(-1), 'more rows');
       assert.equal(got.wraps.room.limit, undefined);
+      // Nothing past 120 characters was tried, so nothing is said about it.
+      assert.match(got.wraps.line, /^Headline: at least 120 characters, the longest measured; on the way there it .*takes more rows/);
       assert.deepEqual(got.wraps.warned, []);
     });
     await t.test('lost text is a warning that names the length', () => {

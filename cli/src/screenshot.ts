@@ -400,6 +400,10 @@ export interface SequenceShot {
  *  in an event handler must not hold `screenshot` or `validate` for ever (browser.ts). */
 const SEQUENCE_DEADLINE_MS = 90_000;
 
+/** Time enough for one frame, in which a dispatched event reaches the machine. */
+const FIRST_FRAME_MS = 20;
+const SLICE_MS = 100;
+
 async function machineState(page: Page): Promise<MachineState | null> {
   return page.evaluate(() => {
     try {
@@ -415,23 +419,39 @@ async function machineState(page: Page): Promise<MachineState | null> {
 /** Move the document's time on by `ms`: Playwright's clock for the template's timers, frames and
  *  GSAP, and the same amount for the CSS animations and transitions, which that clock does not
  *  drive. Those are HELD (paused by us) between advances and moved by hand, so real time spent
- *  in round trips never reaches them; one that starts during a step joins the held set at its end. */
+ *  in round trips never reaches them. One that starts during a step joins the held set at its end,
+ *  from its beginning. So a step stops first after one frame, where a press lands, and then every
+ *  100 ms for two seconds, where a timer starts the next fade: each then runs for the rest of it. */
 async function advance(page: Page, ms: number): Promise<void> {
-  if (ms <= 0) return;
+  for (let at = 0; at < ms; ) {
+    const slice = Math.min(ms - at, at === 0 ? FIRST_FRAME_MS : at < 2000 ? SLICE_MS : Infinity);
+    await step(page, slice);
+    at += slice;
+  }
+}
+
+async function step(page: Page, ms: number): Promise<void> {
   // step = 0 holds what is running now (an op may just have started it); then, after the clock
   // has run, every held animation moves by the step and any that started during it is held.
   const hold = (step: number) =>
     page.evaluate((step) => {
-      const w = window as unknown as { __noacgHeld?: WeakSet<Animation> };
+      // The document's own timeline: real time, which the paused clock does not hold.
+      const w = window as unknown as { __noacgHeld?: WeakSet<Animation>; __noacgHeldAt?: number };
+      const now = Number(document.timeline.currentTime ?? 0);
       const held = (w.__noacgHeld ??= new WeakSet<Animation>());
       const all = document.getAnimations?.() ?? [];
       for (const a of all) if (step && held.has(a) && a.playState === 'paused' && typeof a.currentTime === 'number') a.currentTime += step;
       for (const a of all) {
         if (a.playState === 'running') {
           a.pause();
+          // What real time a new one ran since the last hold is no part of the run's own time. One
+          // further along than that was put there by the graphic (a ring that resumes half way).
+          const css = a instanceof CSSTransition || a instanceof CSSAnimation;
+          if (css && !held.has(a) && typeof a.currentTime === 'number' && a.currentTime > 0 && a.currentTime <= now - (w.__noacgHeldAt ?? 0) + 1) a.currentTime = 0;
           held.add(a);
         }
       }
+      w.__noacgHeldAt = now;
     }, step);
   await hold(0);
   await page.clock.runFor(ms);
@@ -640,7 +660,8 @@ async function runPresses(own: BenchContext, appOrigin: string, html: string, op
     if (op.kind === 'wait') await advance(page, op.ms);
     else {
       ({ threw, answered } = await runOp(page, op, data, opts.buttons));
-      await advance(page, Math.max(STEP_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
+      await advance(page, FIRST_FRAME_MS);
+      await advance(page, Math.max(STEP_MS - FIRST_FRAME_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
     }
     await rasterPausedFrame(page);
     const frame = await capture(page, undefined, opts);
@@ -668,7 +689,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const data = { ...opts.data };
   const ops = fromTake(opts.ops);
   // At least a frame, even for --at 0: a dispatched event lands a frame later.
-  const shutters = (list: number[]) => [...new Set(list.map((ms) => Math.max(ms, 20)))].sort((a, b) => a - b);
+  const shutters = (list: number[]) => [...new Set(list.map((ms) => Math.max(ms, FIRST_FRAME_MS)))].sort((a, b) => a - b);
   let offsets = shutters(opts.offsets?.length ? opts.offsets : [opts.atMs ?? STEP_MS]);
   let atMs = offsets[0];
   for (let i = 0; i < ops.length; i++) {
@@ -681,12 +702,14 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
     const before = op.kind === 'event' ? await machineState(page) : null;
     const { threw, carried, answered } = await runOp(page, op, data, opts.buttons);
     for (const message of threw) notes.push(`${describeOp(op)}: ${message}`);
-    const endsIn = opts.settleAt === undefined ? 0 : Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
+    // What the press starts is running one frame later, not yet at the press.
+    await advance(page, FIRST_FRAME_MS);
+    const endsIn = opts.settleAt === undefined ? 0 : Math.min(FIRST_FRAME_MS + Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
     if (last && opts.settleAt !== undefined) {
       offsets = shutters(offsets.map((ms) => (ms === opts.settleAt ? Math.max(ms, endsIn) : ms)));
       atMs = offsets[0];
     }
-    await advance(page, last ? atMs : Math.max(STEP_MS, endsIn));
+    await advance(page, (last ? atMs : Math.max(STEP_MS, endsIn)) - FIRST_FRAME_MS);
     if (op.kind === 'event') {
       const after = await machineState(page);
       const same = before && after && JSON.stringify(before.groups) === JSON.stringify(after.groups);
