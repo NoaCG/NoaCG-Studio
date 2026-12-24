@@ -67,14 +67,20 @@ export class Studio {
    */
   constructor({ scratch, answer = answerOf }) { Object.assign(this, { scratch, answer }); }
 
-  /** Which account the graphics would go to. */
+  /** Whether the person is signed in. Whose account it is stays with the command. */
   async account() {
-    const { ok, loggedIn, account, url, error } = await this.answer(['whoami']);
-    return { signedIn: ok === true && loggedIn === true, name: account?.email ?? null, studio: url ?? null, error: error ?? null };
+    const { ok, loggedIn } = await this.answer(['whoami']);
+    return { signedIn: ok === true && loggedIn === true };
   }
 
-  /** Opens the person's browser, where they allow it. Creator never sees a password. */
-  signIn(onLine) { return this.answer(['login', '--name', 'NoaCG Creator'], { onLine }); }
+  /** Opens the person's browser, where they allow it. Creator never sees a password. What the command says
+   *  names the account and a part of the key, so nothing of it goes on but the page that it opens.
+   *  @param {(page: string) => void} [onPage]
+   *  @returns {Promise<{ signedIn: boolean }>} */
+  async signIn(onPage) {
+    const { ok } = await this.answer(['login', '--name', 'NoaCG Creator'], { onLine: (line) => { if (/^https?:\/\/\S+$/.test(line)) onPage?.(line); } });
+    return { signedIn: ok === true };
+  }
 
   /**
    * What adding would do, and nothing done.

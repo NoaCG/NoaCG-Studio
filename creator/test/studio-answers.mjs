@@ -7,8 +7,10 @@ export const THERE = 'Late show';
 
 /** @param {string} root what was added is written to studio.json there */
 export function studioAnswers(root) {
+  let signedIn = false;
   return {
-    account: async () => ({ signedIn: true }),
+    account: async () => ({ signedIn }),
+    signIn: async (onPage) => { onPage('https://noacg.studio/app?agent=1'); signedIn = true; return { signedIn }; },
     plan: async ({ graphics, production, repeat }) => {
       const isNew = production !== THERE;
       const planned = graphics.map((name, i) => ({

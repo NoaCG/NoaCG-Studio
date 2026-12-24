@@ -21,6 +21,7 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
   /** The last plan the person saw. What it left out, the add leaves out too. */
   let seen = null;
   let added = null;
+  let page = null;
   // Only graphics that are really there: the names come from the window.
   const folderOf = (name) => path.basename(bench.graphic(String(name)).folder);
   const what = ({ graphics, production, repeat }) => ({
@@ -41,7 +42,9 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
     also: () => ({ studio: able }),
     actions: {
       account: () => studio.account(),
-      signinstudio: () => studio.signIn((line) => bench.say(line)),
+      signinstudio: () => studio.signIn((address) => { page = address; }).finally(() => { page = null; }),
+      /** The page of the sign-in once more, for a browser that did not open or was closed. */
+      signinpage: () => (page ? open(page) : undefined),
       /** Where the graphics of this project went last. */
       production: () => bench.project?.production ?? null,
       /** Puts one cue in another place, as one step of undo. */

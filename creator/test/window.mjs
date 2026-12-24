@@ -75,7 +75,10 @@ async function press(selector) {
 async function studio() {
   const added = path.join(root, 'studio.json');
   await window.click('#tostudio');
+  await window.click('#studioplan button:has-text("Sign in")');
+  await window.waitForSelector('#signed:has-text("Signed in")');
   await window.waitForSelector('#studioplan:has-text("A new production")');
+  await see('5a signed in');
   assert.equal(await window.inputValue('#production'), 'Evening news');
   assert.equal(await window.locator('#studioplan ol li').count(), 2);
   await see('5b to studio');

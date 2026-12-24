@@ -311,14 +311,20 @@ changed since then, and checked only with a stand-in agent:
 - A new graphic was on the disk for five minutes before the window showed it, while Antigravity said
   nothing. The window now looks after every step of the agent, and says in a few words what it does.
 - A press beside the text of the message went nowhere, and what was typed after it was lost.
+- After the sign-in to NoaCG Studio the window showed what the command says, with the account's address and
+  the start of its key. It was only on the screen, in no file and in no conversation. The window now says
+  "Signed in", and nothing of that text leaves the part that runs the command.
 - Tables in answers read as tables, an export says that the file is there, and a warning with words for
   programmers is folded away.
 
-Not tried with real agents or a real computer: sign-in and Transcribe, a
+Add to Studio worked there with a real account: two graphics into a new production in the chosen order,
+nothing twice when added again, and an update with a new color and a 4 MB picture. That was read from what
+NoaCG stored. A package of two graphics opened in Studio on a development computer.
+
+Not tried with real agents or a real computer: "Open in Studio", "Add again", an agent's own sign-in and Transcribe, a
 waiting message, another model with every agent, a drawing or a spreadsheet with
 Codex and Antigravity, dragging files in, the motion of the Cinematic look, several parts pointed at in
-one message, a used-up plan limit, a clean computer, macOS, and Add to Studio, which came after this
-version. The owner's own walk is also still to come.
+one message, a used-up plan limit, a clean computer and macOS. The owner's own walk is also still to come.
 
 For the phases after it:
 

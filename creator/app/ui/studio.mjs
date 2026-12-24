@@ -66,9 +66,12 @@ async function add() {
 
 async function signIn() {
   const mine = asked += 1;
-  say(line('Go on in your browser…', { class: 'now' }));
-  await act('signinstudio');
-  if (mine === asked) await opened();
+  by('signed').textContent = '';
+  say(line('Go on in your browser…', { class: 'now' }), make('div', { class: 'row' }, action('Open the page again', () => act('signinpage'), false)));
+  const result = await act('signinstudio');
+  if (mine !== asked) return;
+  by('signed').textContent = result?.signedIn ? 'Signed in' : 'The sign-in was not finished.';
+  await opened();
 }
 
 async function opened() {
@@ -97,7 +100,7 @@ export function startStudio(ask) {
   act = ask;
   const list = by('studio');
   list.addEventListener('toggle', ({ newState }) => {
-    by('saved').textContent = '';
+    by('saved').textContent = by('signed').textContent = '';
     if (newState !== 'open') { asked += 1; return; }
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });

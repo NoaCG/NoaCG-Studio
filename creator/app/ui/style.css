@@ -192,4 +192,5 @@ h2 { font-size: 14px; font-weight: 600; }
 #studioplan .row { margin-top: 4px; }
 #studio .files { display: flex; gap: 4px; margin: 12px -8px -6px; padding-top: 8px; border-top: 1px solid var(--line); }
 #studio .files button { color: var(--dim); }
+#signed:not(:empty) { margin-bottom: 10px; }
 #saved:not(:empty) { margin-top: 8px; overflow-wrap: anywhere; }

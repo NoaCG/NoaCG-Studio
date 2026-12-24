@@ -75,8 +75,24 @@ test('the arrangement: none, a plain list, a broken file, and a cue moved', asyn
   assert.deepEqual(moved(RUN, 9, 0).cues, RUN.cues);
 });
 
-test('who is signed in', async () => {
+test('whether someone is signed in', async () => {
   answers = [{ ok: true, loggedIn: true, url: 'https://studio', account: { email: 'a@b.c' } }, { ok: false, loggedIn: false, url: 'https://studio' }];
-  assert.deepEqual(await studio().account(), { signedIn: true, name: 'a@b.c', studio: 'https://studio', error: null });
+  assert.deepEqual(await studio().account(), { signedIn: true });
   assert.equal((await studio().account()).signedIn, false);
+});
+
+test('nothing of the account or its key comes back from a sign-in', async () => {
+  const said = ['Open this page in your browser', 'https://studio/app?agent=1', 'Logged in as a@b.c - key "NoaCG Creator" (noacg_ak_1234)'];
+  const one = new Studio({ scratch: root, answer: async (args, { onLine }) => { said.forEach((line) => onLine(line)); return { ok: true, prefix: 'noacg_ak_1234', account: { email: 'a@b.c' } }; } });
+  const pages = [];
+  assert.deepEqual(await one.signIn((page) => pages.push(page)), { signedIn: true });
+  assert.deepEqual(pages, ['https://studio/app?agent=1']);
+});
+
+test('graphics that are there already are updated or added again, as the person chose', async () => {
+  for (const [repeat, flag] of [['update', '--update'], ['add', '--again']]) {
+    answers = [{ ok: true, production: { name: 'News', url: 'u' } }];
+    assert.equal((await studio().add({ project: root, ...what, repeat })).ok, true);
+    assert.ok(asked.at(-1).args.includes(flag), JSON.stringify(asked.at(-1)));
+  }
 });
