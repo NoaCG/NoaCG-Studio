@@ -9,6 +9,7 @@ import type { SpxTemplate, ProductionSounds } from './types';
 import { firstIndexById, type SavedGraphic } from './packets';
 import type { ProjectBrand } from './brand';
 import {
+  collected,
   collectionFields,
   externalReadOnly,
   recipeEnvelopeError,
@@ -18,6 +19,7 @@ import {
   selectionKeep,
   selectionReadOnly,
   type SelectionWrite,
+  sourceInUse,
   sourcePaths,
   withBindings,
   type BindingEntry,
@@ -3178,14 +3180,10 @@ export function setOwnReaderStops(showId: string, edit: { add?: readonly string[
   });
 }
 
-/** Whether a collection recipe reads a source (E7.2b): a use though no field binds it. */
-const collected = (show: Pick<Show, 'collections'>, sourceId: string): boolean =>
-  (show.collections ?? []).some((c) => c && typeof c === 'object' && c.sourceId === sourceId);
-
 /** Drop the sources nothing reads, except one registered for its agent. */
 function pruneSources(show: Show): void {
   if (!show.sources) return;
-  const sources = show.sources.filter((s) => (s.kind === 'external' && s.registered) || s.inbox || collected(show, s.id) || sourcePaths(show.bindings, s.id).length > 0);
+  const sources = show.sources.filter((s) => sourceInUse(show, s));
   if (sources.length > 0) show.sources = sources;
   else delete show.sources;
 }

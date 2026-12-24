@@ -26,6 +26,13 @@ internal names.
   an example. It also says that a press writes its values into the fields without calling `update()`,
   and what a button's `add` and `remove` do to a list.
 
+- A graphic made from a one-line request no longer comes out as the same dark box with an amber edge.
+  The plain scaffold is now a grey wireframe, and the skill has the agent settle which show the
+  graphic belongs to and compare three directions before it builds. A brief or a brand you give still
+  decides the look.
+
+- The plain scaffold no longer cuts the tails off letters like "g" and "y" in some typefaces.
+
 - `noacg coverage` lists a picture once when several states look exactly the same, and names every
   state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
   many buttons had the same picture to open again and again, and `noacg record --review` asked for a
