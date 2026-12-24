@@ -348,7 +348,7 @@ test('a production moved into another library at sign-in takes its sound files a
    const carried=JSON.parse(JSON.stringify(await carryProduction(read(show.id))));
    // The library it arrives in has never held the file.
    await writeAudioBlob(ref.hash,new Blob([]));
-   const made=await installProduction(carried);
+   const {show:made}=await installProduction(carried);
    return { refs: JSON.stringify(read(made.id).graphics[0]).includes(ref.hash), bytes: (await readAudioBlob(ref.hash)).size, expected: ref.bytes };
   })(${JSON.stringify(wave())})`) as { refs: boolean; bytes: number; expected: number };
   expect(found.refs).toBe(true);

@@ -3,6 +3,7 @@ import { commitDurableKey, readBringSlot, writeBringSlot } from '../../model/dur
 import { loadShows, type Show } from '../../model/shows';
 import { BRING_KEY, bringFor, readBringStash, type BringNote, type BringStash } from './bringOnSignIn';
 import { carryProduction, installProduction } from './bringProduction';
+import { raiseStorageAlert } from '../../store/storageAlert';
 import { clearBringSlotFor, pendingBring, setPublishOnOpen, spendBring } from './signInBringNote';
 
 /**
@@ -53,7 +54,7 @@ export function useBroughtProduction(io: {
     spendBring();
     setMoving(true);
     void (async () => {
-      let made: Show;
+      let made: Awaited<ReturnType<typeof installProduction>>;
       try {
         const stash = readBringStash(await readBringSlot(), due.token);
         if (stash) await clearBringSlotFor(due.token);
@@ -64,8 +65,16 @@ export function useBroughtProduction(io: {
         setError(`This production could not be moved into your account (${e instanceof Error ? e.message : String(e)}). It is still on this device: sign out to find it there.`);
         return;
       }
-      if (due.publish) setPublishOnOpen(made.id);
-      open(made.id);
+      const { show, liveDataKept } = made;
+      // Publishing now would air the seed instead of what the page showed (#4048).
+      if (!liveDataKept) {
+        raiseStorageAlert({
+          action: `Moving “${show.name}” into your account`,
+          error: 'This browser had no room for the shared data.',
+          outcome: 'The production is in your account, but its shared data is back at its starting values. Check it before you publish.',
+        });
+      } else if (due.publish) setPublishOnOpen(show.id);
+      open(show.id);
     })();
   }, [routeId, found, authoring, open]);
   return { bringing: (waiting || moving) && !error, error };

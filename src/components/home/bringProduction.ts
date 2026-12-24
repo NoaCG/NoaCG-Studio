@@ -51,8 +51,10 @@ export async function carryProduction(show: Show): Promise<CarriedProduction> {
 /**
  * Save a carried production in the open library: its graphics as library records, then the record
  * itself in one write. Throws with a sentence for the user when storage refuses one.
+ * `liveDataKept` is false when this browser had no room for the shared data as it runs: the
+ * production is saved, but its page starts from the seed.
  */
-export async function installProduction({ show, library, sounds, liveData }: CarriedProduction): Promise<Show> {
+export async function installProduction({ show, library, sounds, liveData }: CarriedProduction): Promise<{ show: Show; liveDataKept: boolean }> {
   for (const { ref, data } of sounds) {
     const kept = await rememberSound({ path: ref.name, data: dataUrlToBlob(data) });
     if (kept.hash !== ref.hash) throw new Error(`its sound “${ref.name}” could not be read`);
@@ -88,5 +90,7 @@ export async function installProduction({ show, library, sounds, liveData }: Car
   const refused = await kept;
   if (refused) throw new Error(refused);
   saveLiveData(adopted.id, liveData);
-  return adopted;
+  // The write says nothing when storage refuses it, so it is read back.
+  const liveDataKept = JSON.stringify(loadLiveData(adopted.id, adopted.data)) === JSON.stringify(liveData);
+  return { show: adopted, liveDataKept };
 }

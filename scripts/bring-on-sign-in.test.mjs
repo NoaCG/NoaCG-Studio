@@ -132,7 +132,8 @@ test('the whole production moves: every kind of cue, shortcut, typed value, fold
   const carried = JSON.parse(JSON.stringify(await carryProduction(loadShows()[0])));
   const signedOut = new Map(stored);
   stored.clear();
-  const made = await installProduction(carried);
+  const { show: made, liveDataKept } = await installProduction(carried);
+  assert.equal(liveDataKept, true);
 
   assert.deepEqual(loadShows().map((s) => s.id), [made.id]);
   const [kept] = loadShows();
@@ -154,6 +155,15 @@ test('the whole production moves: every kind of cue, shortcut, typed value, fold
   assert.deepEqual(library[0].entries.map((e) => e.id), ['entry-1']);
   assert.deepEqual(library[0].fromPack, { packId: 'pack-1', version: 1 });
   assert.deepEqual(loadLiveData(made.id), { guest: { name: 'As it runs' } });
+
+  // No room for the shared data: the production is saved, and the answer says so.
+  stored.clear();
+  const { setItem } = globalThis.localStorage;
+  globalThis.localStorage.setItem = (k, v) => { if (k === 'spx-gfx-production-data') throw new Error('full'); setItem(k, v); };
+  const full = await installProduction(carried);
+  globalThis.localStorage.setItem = setItem;
+  assert.equal(full.liveDataKept, false);
+  assert.deepEqual(loadShows().map((s) => s.id), [full.show.id]);
 
   // The original stays in the signed-out library as it was.
   stored.clear();

@@ -25,7 +25,7 @@
 // covers: src/components/home/{signInAtOpen,useSignInCarry}.ts
 //
 // SIGN IN AND BRING THIS PRODUCTION (#2948): a signed-out production that holds work moves into the
-// account through its package, from the chip and from Publish, and the signed-out copy stays.
+// account whole, from the chip and from Publish, and the signed-out copy stays.
 // covers: src/components/home/{bringOnSignIn,bringProduction,signInBringNote,useSignInBring}.ts
 //
 // READS ONLY ACCOUNTS MAY MAKE (#2800): a signed-out production page and its OBS dock take the
@@ -612,7 +612,7 @@ test.describe('signing up (configured)', () => {
       const cue = S.loadShows().find((s: { id: string }) => s.id === made).cues[0];
       S.updateShowCue(made, cue.id, { label: 'Opening guest' });
       S.setShowLoudnessTarget(made, -16);
-      // Place and size live on the production, applied at playout: the package alone resets them.
+      // Place and size live on the production, applied at playout: never baked into a design.
       S.setGraphicAdjust(made, cue.sourceId, { x: 40 });
       S.setCueAdjust(made, cue.id, { scale: 1.2 });
       // What a package leaves out: a video cue with its server item, a shortcut, a typed value (#4116).
