@@ -47,7 +47,7 @@ import { settleOgrafCues } from './ografItem.ts';
 import { settleFolders } from './showFolders.ts';
 import { keepAlsoInScenes, pruneAlsoIn } from './obsScenes.ts';
 import { freeName } from './poolIdentity.ts';
-import { withRenamedGraphic } from './profile.ts';
+import { withRenamedGraphics } from './profile.ts';
 import { scrubAudienceCues } from './quizCues.ts';
 
 /** A top-level field's readable name, for the "your change to … was replaced" line. */
@@ -467,24 +467,28 @@ function alignNames(base: Show, ours: Show, theirs: Show, given: readonly string
     return { ...g, name: free, ...(g.template ? { template: { ...g.template, name: free } } : {}) };
   });
   if (!added.size && !ofBase.size) return { base, ours, theirs, renamed };
-  const read = (side: Show, names: Map<string, string>, nameOf = (name: string) => names.get(name) ?? name, recipeOf: (name: string, id: unknown) => string = nameOf): Show => ({
-    ...side,
-    // What a removed graphic left under a name that is given again goes, as in `renamePoolGraphic`.
-    ...(side.bindings ? { bindings: Object.fromEntries(Object.entries(side.bindings)
-      .filter(([name]) => names.has(name) || ![...names.values()].includes(name) || side.graphics.some((g) => g.name === name))
-      .map(([name, fields]) => [nameOf(name), fields])) } : {}),
-    ...(side.profile ? { profile: [...names].reduce((profile, [from, to]) => (from === to ? profile : withRenamedGraphic(profile, from, to)), side.profile) } : {}),
-    ...(side.collections ? { collections: side.collections.map((recipe) => {
-      const name = recipe.graphic as string, next = recipeOf(name, recipe.id);
-      return next === name ? recipe : { ...recipe, graphic: next };
-    }) } : {}),
-  });
+  const read = (side: Show, names: Map<string, string>, nameOf = (name: string) => names.get(name) ?? name, recipeOf: (name: string, id: unknown) => string = nameOf, panelOf = nameOf): Show => {
+    const given = new Set(names.values());
+    /** What a removed graphic left under a name that is given again goes, as in `renamePoolGraphic`. */
+    const left = (name: string) => given.has(name) && !names.has(name) && !side.graphics.some((g) => g.name === name);
+    return {
+      ...side,
+      ...(side.bindings ? { bindings: Object.fromEntries(Object.entries(side.bindings)
+        .filter(([name]) => !left(name)).map(([name, fields]) => [nameOf(name), fields])) } : {}),
+      ...(side.profile ? { profile: withRenamedGraphics(side.profile, (name) => (left(name) ? null : panelOf(name))) } : {}),
+      ...(side.collections ? { collections: side.collections.map((recipe) => {
+        const name = recipe.graphic as string, next = recipeOf(name, recipe.id);
+        return next === name ? recipe : { ...recipe, graphic: next };
+      }) } : {}),
+    };
+  };
   // What the base already held by a name belongs to a graphic before ours, unless that one moved aside.
   const ourName = (name: string, held: boolean) => ofOurs.get(name) ?? (held && !ofBase.has(name) ? name : added.get(name) ?? name);
   const recipes = new Set<unknown>((base.collections ?? []).map((recipe) => recipe.id));
   return {
     base: read(base, ofBase),
-    ours: { ...read(ours, ofOurs, (name) => ourName(name, !!base.bindings?.[name]), (name, id) => ourName(name, recipes.has(id))), graphics },
+    ours: { ...read(ours, new Map([...added, ...ofOurs]), (name) => ourName(name, !!base.bindings?.[name]), (name, id) => ourName(name, recipes.has(id)),
+      (name) => ourName(name, base.graphics.some((g) => g.name === name))), graphics },
     theirs: read(theirs, ofTheirs),
     renamed,
   };

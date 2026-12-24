@@ -466,6 +466,19 @@ test('a pin made while a graphic moved aside is kept beside its own', () => {
   }
 });
 
+test('a pin of a new graphic follows it to the name it gets, and never lands on another graphic', () => {
+  const pins = (...names) => ({ profile: { v: 1, arrange: {}, pinnedGraphics: names } });
+  const pinned = ({ doc, lost }) => {
+    assert.deepEqual(lost, []);
+    return doc.profile.pinnedGraphics.map((name) => doc.graphics.find((g) => g.name === name)?.id);
+  };
+  const lib = (id, name = 'Logo') => ({ ...logo, id, name });
+  const mine = (name) => ({ ...pic(name), id: 'mine' });
+  assert.deepEqual(pinned(mergeTeamShow(show([pic('Logo')], pins('Logo')), show([pic('Logo 2'), lib('my')], pins('Logo 2', 'Logo')), show([pic('Logo 2'), lib('ben')], pins('Logo 2')), AT)), ['pic', 'my']);
+  assert.deepEqual(pinned(mergeTeamShow(show([pic('Logo')]), show([pic('Logo'), mine('Logo 2')], pins('Logo 2')), show([pic('Logo 2'), lib('ben')]), AT)), ['mine']);
+  assert.deepEqual(pinned(mergedTwice(show([]), show([mine('Bug')], pins('Bug')), show([lib('ben', 'Bug')]), show([mine('Bug 2'), lib('later', 'Bug')], pins('Bug 2')))), ['mine']);
+});
+
 test('a graphic an older page renamed keeps its connection where that page left it', () => {
   const base = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a' } } });
   const theirs = show([pic('Logo 2'), logo], { bindings: base.bindings });

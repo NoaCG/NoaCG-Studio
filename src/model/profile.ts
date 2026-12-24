@@ -388,14 +388,17 @@ export function withGraphicArrange(
   return serializeShowProfile({ ...base, arrange }, pool);
 }
 
-/** A profile with one graphic's arrangement and pin under its new name; what the new name held goes. A
- *  profile a newer build wrote stays byte for byte. */
-export function withRenamedGraphic(profile: ShowProfile, from: string, to: string): ShowProfile {
+/** A profile with each graphic's arrangement and pin under the name `nameOf` gives it, all in one pass;
+ *  a name it answers null for goes. A profile a newer build wrote stays byte for byte. */
+export function withRenamedGraphics(profile: ShowProfile, nameOf: (name: string) => string | null): ShowProfile {
   const read = readShowProfile(profile);
   if (read.status !== 'ok') return profile;
   const arrange: ProfileArrange = {};
-  for (const [name, entries] of Object.entries(read.profile.arrange)) if (name !== to) put(arrange, name === from ? to : name, entries);
-  const pinned = read.profile.pinnedGraphics?.filter((name) => name !== to).map((name) => (name === from ? to : name));
+  for (const [name, entries] of Object.entries(read.profile.arrange)) {
+    const now = nameOf(name);
+    if (now !== null) put(arrange, now, entries);
+  }
+  const pinned = read.profile.pinnedGraphics?.map(nameOf).filter((name) => name !== null);
   return serializeShowProfile({ ...read.profile, arrange, ...(pinned ? { pinnedGraphics: pinned } : {}) });
 }
 

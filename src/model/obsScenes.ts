@@ -6,7 +6,7 @@
 import type { Show } from './shows';
 import { emptyFolderIds, folderIdOf, liveFolderIds, membersByFolder } from './showFolders.ts';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
-import { readShowProfile, withGraphicArrange, withRenamedGraphic } from './profile.ts';
+import { readShowProfile, withGraphicArrange, withRenamedGraphics } from './profile.ts';
 import { deterministicUuid } from './id.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { isGraphicCue } from './controlCue.ts';
@@ -388,5 +388,5 @@ export function renamePoolGraphic(show: SceneRecord, index: number, name: string
   if (show.collections?.some((recipe) => recipe.graphic === from)) {
     show.collections = show.collections.map((recipe) => (recipe.graphic === from ? { ...recipe, graphic: name } : recipe));
   }
-  if (show.profile) show.profile = withRenamedGraphic(show.profile, from, name);
+  if (show.profile) show.profile = withRenamedGraphics(show.profile, (key) => (key === from ? name : key === name ? null : key));
 }
