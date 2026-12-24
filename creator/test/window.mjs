@@ -158,11 +158,21 @@ try {
     graphics: [{ id: 'one', template: { name: 'Reporter', type: 'lower-third', html: part(fs.readdirSync(reporter).find((one) => one.endsWith('.html') && one !== 'controlpanel.html')), css: part('css', 'template.css'), js: part('js', 'template.js') } }],
     tables: [{ name: 'people', columns: [{ key: 'a', label: 'Nr' }, { key: 'b', label: 'Name' }], rows: [{ id: 'r', values: { a: '1', b: 'Maya' } }], selected: 'r', links: [{ graphicId: 'one', field: 'f0', column: 'b' }] }],
   }));
+  fs.writeFileSync(path.join(root, 'no-agent'), '');
   await open();
 
+  // Without an agent the first screen says what to do, and sees by itself when it is done.
+  await window.waitForSelector('#agents.needed h2');
+  await see('0 no agent');
+  fs.rmSync(path.join(root, 'no-agent'));
+  await window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await window.waitForSelector('#agents:not(.needed)');
+  // The first thing to do is to write, so the cursor is there.
+  await until(() => window.evaluate(() => document.activeElement.id), 'name');
   await window.fill('#name', 'Evening news');
   await window.click('#new button');
   await window.waitForSelector('#work');
+  await until(() => window.evaluate(() => document.activeElement.id), 'message');
   await say('Make a lower third');
   await window.waitForSelector('text=Looked at the result');
   await window.waitForSelector('text=Changed Strap');

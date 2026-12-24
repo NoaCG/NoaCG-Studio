@@ -3,13 +3,14 @@
 // look of the window and keeps the values it remembers in step with the files.
 
 const LOOK = `
-  :root { --bg:#0d0f13; --panel:#0d0f13; --line:#33394a; --text:#e8edf2; --dim:#8b98a8; --accent:#f6a623; }
+  :root { color-scheme:dark; scrollbar-width:thin; scrollbar-color:#33394a transparent; --bg:#0d0f13; --panel:#0d0f13; --line:#33394a; --text:#e8edf2; --dim:#8b98a8; --accent:#f6a623; }
   body { font:14px/1.5 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
   header, .nolisten, .card > h2 { display:none !important; }
   main { max-width:none; padding:2px; }
   .card { border:0; padding:0; border-radius:0; box-shadow:none !important; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
   .card > div:has(> .field) { flex:1 1 380px; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
   .field { flex:1 1 180px; min-width:0; border:0; padding:0; }
+  ::placeholder { color:var(--dim); opacity:1; }
   .field > label { text-transform:none; letter-spacing:0; font-size:12.5px; margin-bottom:5px; }
   input, textarea, select, button { border-radius:8px; }
   input, textarea, select { background:#0e1014; }
@@ -69,6 +70,9 @@ function panel(look, files) {
     const style = document.createElement('style');
     style.textContent = look;
     document.head.append(style);
+    // The window makes room for the fields: how many lines they take depends on its width.
+    const main = document.querySelector('main');
+    if (main) new ResizeObserver(() => parent.postMessage({ creatorPanel: Math.ceil(main.getBoundingClientRect().bottom + scrollY) }, '*')).observe(main);
   }
   let again = false;
   for (const { channel, controls } of graphics) {

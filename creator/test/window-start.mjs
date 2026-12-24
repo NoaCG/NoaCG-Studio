@@ -17,7 +17,7 @@ start({
     documents: path.join(root, 'documents'),
     home: root,
     agents: [{ id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in', asks: 'It asks before every command. Commands run on this computer.' }],
-    look: async () => ({ version: '1.2.3', problem: null, help: '' }),
+    look: async () => (fs.existsSync(path.join(root, 'no-agent')) ? { version: null, problem: 'Stand-in is not installed', help: 'https://noacg.studio' } : { version: '1.2.3', problem: null, help: '' }),
     connect: (options) => AgentSession.start({
       ...options, mcpServers: [],
       start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },

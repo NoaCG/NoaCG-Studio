@@ -120,7 +120,8 @@ const DRAW = {
     entry.places.length > 0 && make('div', { class: 'places' }, entry.places.join('\n')),
     open && entry.command && make('pre', {}, entry.command),
     open
-      ? make('div', { class: 'row' }, make('button', { class: 'first', onclick: () => act('answer', entry.id, 'allow') }, 'Allow once'), entry.untilDone && make('button', { title: 'All commands and web pages until this message is done, also outside this project', onclick: () => act('answer', entry.id, 'until') }, 'Allow until done'), make('button', { onclick: () => act('answer', entry.id, 'refuse') }, 'Don’t allow'))
+      ? make('div', { class: 'answers' }, make('button', { class: 'first', onclick: () => act('answer', entry.id, 'allow') }, 'Allow once'), make('button', { onclick: () => act('answer', entry.id, 'refuse') }, 'Don’t allow'),
+        entry.untilDone && make('button', { class: 'wide', onclick: () => act('answer', entry.id, 'until') }, make('span', {}, 'Allow until done', make('small', {}, 'Every command and web page for this message, also outside this project'))))
       : make('div', { class: 'did' }, { allow: 'Allowed once', until: 'Allowed until done', refuse: 'Not allowed' }[entry.answer] ?? 'Not answered'),
     more(entry.details)),
   asked,
@@ -227,10 +228,16 @@ function drawPicture() {
   keep(by('picture'), frames, drawn.map((one) => ({ ...one, src: `${one.origin}/${encodeURIComponent(one.entry)}?v=${one.stamp}` })));
   keep(by('panels'), panels, drawn.filter((one) => one.panel).map((one) => ({ ...one, src: `${one.origin}/controlpanel.html?v=${one.panelStamp}` })));
   for (const [name, { element }] of panels) element.classList.toggle('behind', name !== shown);
+  roomForPanel();
   by('whose').hidden = !together;
   by('whose').textContent = graphic?.title ?? '';
   by('glass').hidden = !together;
   fit();
+}
+
+function roomForPanel() {
+  const { height } = panels.get(shown) ?? {};
+  if (height) by('panels').style.setProperty('--panel', `${height}px`);
 }
 
 let scale = 1;
@@ -256,6 +263,11 @@ function tell(name, message) {
 
 // The graphic's side of this is in the preview (cli/src/preview/frame.ts).
 window.addEventListener('message', ({ source, origin, data }) => {
+  const panel = [...panels.values()].find((one) => one.element.contentWindow === source);
+  if (panel) {
+    if (origin === panel.origin && Number.isFinite(data?.creatorPanel)) { panel.height = data.creatorPanel; roomForPanel(); }
+    return;
+  }
   const [name, frame] = [...frames].find(([, one]) => one.element.contentWindow === source) ?? [];
   if (!frame || origin !== frame.origin || data?.noacgPreview !== 1) return;
   if (data.ready) {
@@ -378,7 +390,8 @@ const NAMES = { look: 'Look', motion: 'Motion' };
 function drawStyle() {
   if (!fresh('style', view.project.id, view.style)) return;
   const set = Object.values(view.style).filter((value) => value !== 'Auto').join(' · ');
-  by('style').replaceChildren(icon('M2 5h5M11 5h3M2 11h2M8 11h6M9 3v4M6 9v4'), ...(set ? [set] : []));
+  by('style').replaceChildren(icon('M2 5h5M11 5h3M2 11h2M8 11h6M9 3v4M6 9v4'), ...(set ? [make('span', {}, set)] : []));
+  by('style').ariaLabel = `Look and motion: ${set || 'Auto'}`;
   if (by('styles').childElementCount) {
     for (const input of by('styles').querySelectorAll('input')) input.checked = view.style[input.name] === input.value;
     return;
@@ -404,8 +417,8 @@ function drawAgent() {
   by('who').replaceChildren(
     make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem }) => make('label', { title: problem ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, problem && make('small', {}, 'Not ready')))),
     ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name }) => make('option', { value, selected: value === chosen?.value }, name))))] : []),
-    make('button', { onclick: () => { by('who').hidePopover(); void act('fresh'); } }, 'New conversation'),
-    make('button', { onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, 'Sign in'),
+    make('div', { class: 'rare' }, make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('fresh'); } }, 'New conversation'),
+      make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, 'Sign in')),
   );
 }
 above(by('agent'), by('who'));
@@ -438,7 +451,10 @@ function drawProjects() {
   if (fresh('list', view.projects)) by('list').replaceChildren(...view.projects.map((one) => make('li', {}, make('button', { onclick: () => act(one.missing ? 'find' : 'open', one.id) },
     one.name, make('small', {}, one.missing ? 'Folder not found. Show where it is' : new Date(one.opened).toLocaleDateString())),
     make('button', { class: 'quiet about', ariaLabel: `Rename or remove ${one.name}`, onclick: ({ currentTarget }) => openAbout(currentTarget, one.name, 'Take off the list', 'The folder with the graphics stays', (next) => act('renameproject', one.id, next), () => act('removeproject', one.id)) }, '⋯'))));
+  const needed = view.agents.length > 0 && !view.agent;
+  by('agents').classList.toggle('needed', needed);
   if (fresh('agents', view.agents)) by('agents').replaceChildren(
+    ...(needed ? [make('h2', {}, 'Install one of these to start')] : []),
     ...view.agents.map((one) => make('div', { class: 'row' }, one.name, make('small', {}, one.problem ?? 'Ready'), one.help && make('button', { onclick: () => act('help', one.id) }, 'Install'), !one.problem && make('button', { class: 'quiet', onclick: () => act('signin', one.id) }, 'Sign in'))),
     ...(view.agents.some((one) => one.problem) ? [make('button', { onclick: () => act('agents') }, 'Look again')] : []),
   );
@@ -479,7 +495,7 @@ function draw() {
   const graphic = !together && view.graphics.find((one) => one.name === shown);
   by('which').hidden = !graphic;
   by('which').disabled = state !== 'idle';
-  by('which').textContent = graphic ? `${graphic.title} ⌄` : '';
+  by('which').textContent = graphic ? `${graphic.title} ⋯` : '';
   drawAgent();
   drawMaterial(view, current());
   drawStudio(view, current());
@@ -491,14 +507,20 @@ let project = null;
 creator.onView((next) => {
   view = next;
   // Another project: nothing of the last one stays.
-  if (project !== view.project?.id) { project = view.project?.id; shown = null; together = false; selected = null; points = []; about = null; seen = null; }
+  const other = project !== view.project?.id;
+  if (other) { project = view.project?.id; shown = null; together = false; selected = null; points = []; about = null; seen = null; }
   draw();
+  if (other) begin();
 });
 new ResizeObserver(fit).observe(by('room'));
 
+/** The first thing to do on each screen is to write: a message, or the name of a project. */
+const begin = () => by(project ? 'message' : 'name').focus();
+
 const send = async () => {
   const text = by('message').value;
-  if (!text.trim() || !view.agent) return;
+  if (!text.trim()) return;
+  if (!view.agent) return void told(async () => { throw new Error('No agent is ready yet.'); });
   by('message').value = '';
   by('talk').scrollTop = by('talk').scrollHeight;
   const sent = await act('send', text, [...points, selected].filter(Boolean).map((one) => ({ graphic: one.graphic, selector: one.selector, text: one.text })));
@@ -524,15 +546,20 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     return void act('press', shown, event.key === ' ' && frames.get(shown)?.onAir ? 'Stop' : name);
   }
-  if (!(event.ctrlKey || event.metaKey) || /^(INPUT|TEXTAREA)$/.test(event.target.tagName)) return;
+  // In a field these keys belong to its text. An empty message has none.
+  if (!(event.ctrlKey || event.metaKey) || (/^(INPUT|TEXTAREA)$/.test(event.target.tagName) && !(event.target.id === 'message' && !event.target.value))) return;
   const key = event.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;
   event.preventDefault();
   void act(key === 'y' || event.shiftKey ? 'redo' : 'undo');
 });
 
+// Someone who installed an agent comes back to the window.
+window.addEventListener('focus', () => { if (view?.agents.length && !view.agent) void act('agents'); });
+
 startMaterial(act, (files) => told(() => creator.add(files)));
 startStudio(act);
 view = await act('view');
 project = view?.project?.id;
 draw();
+begin();
