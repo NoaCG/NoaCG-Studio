@@ -26,7 +26,7 @@ import { parseCssColor } from '../../../model/cssVars';
 import { transformedBox } from '../../../assets/svgGeometry';
 import { PANEL_SAFE, SVG_ALIGN_TOL, SVG_ALIGN_WORD, SVG_BACKPLATE_SHARE, SVG_LINE_HEIGHT, isSvgFigure } from '../../../templates/importedDesign/svg';
 import { SVG_CANDIDATE_ATTR, SVG_WRAPPED_LINE_ATTR, isHiddenNode, type SvgImportResult } from '../../../assets/svgImport';
-import { drawnStep, emTrim, figureTurn, lineSitsIn, oneDigitMore, roomAlignOf, roomsOf, stackSide, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
+import { drawnStep, emTrim, endsBefore, figureTurn, lineSitsIn, oneDigitMore, roomAlignOf, roomsOf, stackSide, type RoomAlign, type RoomLine, type SaidAlign } from './stageRoom';
 import { CREDITS_RENDERED, creditsPreview, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
 import { CREDITS_DEFINES_SELECTOR, CREDITS_DRAWN_SELECTOR } from '../../../templates/importedDesign/creditsArtwork';
 import type { DesignSvgAlign } from '../../../templates/importedDesign/designTypes';
@@ -656,7 +656,7 @@ function panelOf(node: Element, shapes: Element[], frameArea: number): Element |
     }, null);
   const best =
     pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && holds(p.box)), false) ??
-    pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && lineSitsIn(r, p.box)), true) ??
+    pick(plates.filter((p) => !isBig(p.box) && bigger(p.box) && lineSitsIn(r, p.box) && !endsBefore(p.el, r)), true) ??
     pick(plates.filter((p) => isBig(p.box) && bigger(p.box) && holds(p.box)), false);
   return best?.el ?? null;
 }
