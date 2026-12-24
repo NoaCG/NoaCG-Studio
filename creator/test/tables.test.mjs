@@ -144,3 +144,7 @@ test('values are written into the page and its list of fields', async (t) => {
   assert.equal(about.type, 'lower-third');
   assert.equal(about.fields.length, 2);
 });
+
+test('a text file is no table', () => {
+  assert.deepEqual(['notes.txt', 'a.csv', 'a.tsv', 'a.xlsx', 'a.json'].map((name) => isTable(name)), [false, true, true, true, true]);
+});

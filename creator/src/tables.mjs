@@ -10,7 +10,7 @@ import { fieldsOf } from './handedit.mjs';
 const norm = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 const filled = (cells) => cells.some((cell) => cell.trim() !== '');
 
-export const isTable = (name) => fileFormatOf(name) !== null || /\.json$/i.test(name);
+export const isTable = (name) => ['csv', 'xlsx'].includes(fileFormatOf(name)) || /\.json$/i.test(name);
 
 /** @returns {{ sheetId: string, gid: string|null }|null} when the whole text is a link to a Google Sheet */
 export function sheetLink(text) {
@@ -31,7 +31,7 @@ async function fromFile(file) {
     if (error) throw new Error(`${name} is not a table. A table in JSON is a list of rows with the same names in each.`);
     return { name, rows: [header, ...rows] };
   }
-  if (fileFormatOf(name) !== 'xlsx') return { name, rows: parseCsvFile(csvText(bytes)) };
+  if (fileFormatOf(name) !== 'xlsx') return { name, rows: parseCsvFile(csvText(bytes), name) };
   const read = await parseXlsx(bytes);
   if (!read.ok) throw new Error(`${name}: ${read.error}. ${read.fix}`);
   const workbook = await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml')?.async('string') ?? '';

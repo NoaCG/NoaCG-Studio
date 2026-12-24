@@ -453,11 +453,11 @@ var XLSX_MAX_CELLS = 5e5;
 var XLSX_MAX_CHARS = 2e7;
 function fileFormatOf(name) {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
-  return ext === "csv" || ext === "tsv" ? "csv" : ext === "xlsx" ? "xlsx" : null;
+  return ext === "csv" || ext === "tsv" ? "csv" : ext === "xlsx" ? "xlsx" : ext === "txt" ? "text" : null;
 }
-function parseCsvFile(text) {
+function parseCsvFile(text, name = "") {
   const src = text.charCodeAt(0) === 65279 ? text.slice(1) : text;
-  return parseDelimited(src, detectSeparator(src));
+  return parseDelimited(src, /\.tsv$/i.test(name) && src.includes("	") ? "	" : detectSeparator(src));
 }
 var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 function xmlText(raw) {
@@ -513,7 +513,12 @@ var columnOf = (ref) => {
 };
 var TOO_LARGE = { ok: false, error: "the workbook is too large to read", fix: "Keep the file under 1 MB, or move older rows to another file." };
 var NOT_A_WORKBOOK = { ok: false, error: "can’t read it as an Excel workbook", fix: "Save it again as .xlsx or CSV." };
-async function parseXlsx(bytes) {
+var sheetGone = (sheet) => ({
+  ok: false,
+  error: `can’t find the sheet “${sheet}”`,
+  fix: "Give the sheet that name again, or choose another one with Connect data… and pick its values there."
+});
+async function parseXlsx(bytes, sheet) {
   const JSZip = (await import("jszip")).default;
   let zip;
   try {
@@ -527,22 +532,35 @@ async function parseXlsx(bytes) {
   const workbook = await part("xl/workbook.xml");
   if (!workbook) return NOT_A_WORKBOOK;
   const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*"(1|true)"/.test(workbook);
-  const first = /<(?:\w+:)?sheet\b([^>]*?)\/?>/.exec(workbook);
-  const rid = first ? attrs(first[1])["r:id"] : void 0;
-  const rels = await part("xl/_rels/workbook.xml.rels") ?? "";
-  let target;
-  for (const m of rels.matchAll(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g)) {
+  const parts = /* @__PURE__ */ new Map();
+  for (const m of (await part("xl/_rels/workbook.xml.rels") ?? "").matchAll(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g)) {
     const a = attrs(m[1]);
-    if (a.Id === rid) target = a.Target;
+    parts.set(a.Id, a);
   }
-  const sheetPath = target ? target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}` : "xl/worksheets/sheet1.xml";
-  const sheetFile = zip.file(sheetPath) ?? zip.file("xl/worksheets/sheet1.xml");
+  const listed = [...workbook.matchAll(/<(?:\w+:)?sheet\b([^>]*?)\/?>/g)].map((m) => {
+    const a = attrs(m[1]);
+    return { name: xmlText(a.name ?? ""), hidden: /hidden$/i.test(a.state ?? ""), rel: parts.get(a["r:id"]) };
+  });
+  if (sheet === void 0) return parseSheet(zip, listed[0]?.rel?.Target, true, date1904);
+  const cells = listed.filter((s) => !/\/(chart|dialog)sheet$/i.test(s.rel?.Type ?? ""));
+  const visible = cells.filter((s) => !s.hidden);
+  const chosen = sheet === null ? visible[0] ?? cells[0] : cells.find((s) => s.name === sheet);
+  const sheets = visible.map((s) => s.name);
+  if (!chosen) return sheet === null ? NOT_A_WORKBOOK : { ...sheetGone(sheet), workbook: { sheets, sheet } };
+  return { ...await parseSheet(zip, chosen.rel?.Target, listed.length === 1, date1904), workbook: { sheets, sheet: chosen.name } };
+}
+async function parseSheet(zip, target, only, date1904) {
+  const part = async (path) => await zip.file(path)?.async("string") ?? null;
+  const usual = "xl/worksheets/sheet1.xml";
+  const sheetPath = target ? target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\//, "")}` : only ? usual : "";
+  const sheetFile = zip.file(sheetPath) ?? (only ? zip.file(usual) : null);
   if (!sheetFile) return NOT_A_WORKBOOK;
   const sheet = await sheetFile.async("string");
   if (sheet.length > XLSX_MAX_CHARS) return TOO_LARGE;
   const shared = [...(await part("xl/sharedStrings.xml") ?? "").matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g)].map((m) => runs(m[1]));
   const formats = cellFormats(await part("xl/styles.xml"));
   const filled = /* @__PURE__ */ new Map();
+  const noValue = [];
   let width = 0;
   let height = 0;
   let nextRow = 0;
@@ -557,12 +575,17 @@ async function parseXlsx(bytes) {
       nextCol = col + 1;
       const inner = c[2] ?? "";
       const v = /<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v>/.exec(inner)?.[1];
+      const unsaved = !v?.trim() && a.t !== "str" && a.t !== "inlineStr" && /<(?:\w+:)?f\b/.test(inner);
+      if (a.t === "e" || unsaved) {
+        noValue.push({ row: at, col, why: unsaved ? "no saved result" : xmlText(v ?? "").trim() });
+        continue;
+      }
       let text;
       if (a.t === "inlineStr") text = runs(/<(?:\w+:)?is\b[^>]*>([\s\S]*?)<\/(?:\w+:)?is>/.exec(inner)?.[1] ?? "");
-      else if (v === void 0) text = "";
+      else if (!v?.trim()) text = v ?? "";
       else if (a.t === "s") text = shared[Number(v)] ?? "";
       else if (a.t === "b") text = v.trim() === "1" ? "TRUE" : "FALSE";
-      else if (a.t === "str" || a.t === "e") text = xmlText(v);
+      else if (a.t === "str") text = xmlText(v);
       else {
         const n = Number(v);
         const f = formats[Number(a.s ?? 0)];
@@ -581,7 +604,7 @@ async function parseXlsx(bytes) {
     const cells = filled.get(at);
     rows.push(Array.from({ length: width }, (_, col) => cells?.get(col) ?? ""));
   }
-  return { ok: true, rows };
+  return { ok: true, rows, ...noValue.length > 0 ? { noValue } : {} };
 }
 
 // src/assets/assetUtils.ts
@@ -750,6 +773,23 @@ function createActionButtons(words) {
 var actionButtons = createActionButtons({ controlName, labelCarriesDelta });
 var ACTION_BUTTONS_PAGE_JS = `var actionButtons = (${String(createActionButtons)})({ controlName: (${String(controlName)}), labelCarriesDelta: (${String(labelCarriesDelta)}) });`;
 
+// src/control/adjustedValue.ts
+function adjustedValue(current, delta, min) {
+  const read = (value) => {
+    const found = /^\s*([+-]?\d*)(?:\.(\d+)|,(\d{1,2})(?!\d))?(?:e([+-]?\d{1,2}))?/i.exec(value);
+    const whole = found && found[1] || "";
+    const part = found && (found[2] || found[3]) || "";
+    const power = Number(found && found[4] || 0);
+    const sized = /\d/.test(whole + part) ? (/\d/.test(whole) ? whole : whole + "0") + "." + (part || "0") + "e" + power : "0";
+    return { figure: Number(sized), places: Math.max(0, part.length - power) };
+  };
+  const from = read(current === null || current === void 0 ? "" : String(current));
+  const by = read(String(delta));
+  if (delta < 0 && typeof min === "number" && from.figure + delta < min) return String(Math.min(from.figure, min));
+  return String(Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places)))));
+}
+var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});`;
+
 // src/control/controlModel.ts
 function kindForField(f) {
   switch (f.ftype) {
@@ -813,10 +853,13 @@ var NEEDS = {
   folderLoop: { feature: "sequence-loop", capability: "sequence", what: "starts over after its last clip", undo: "set At the end to As the last clip says" }
 };
 
+// src/model/ografItem.ts
+var OGRAF_MANIFEST_MAX_BYTES = 64 * 1024;
+
 // src/control/serverState.ts
 var FINAL_S = 5;
 
-// src/control/cueAuto.ts
+// src/model/cueLength.ts
 var AFTER_MIN_S = 0.5;
 var AFTER_MAX_S = 86400;
 function cleanAfter(seconds) {
@@ -825,6 +868,9 @@ function cleanAfter(seconds) {
   if (tenth < AFTER_MIN_S || tenth > AFTER_MAX_S) return null;
   return tenth;
 }
+var DURATION_RULE = `\`duration\` must be a number of seconds from ${AFTER_MIN_S} to ${AFTER_MAX_S}.`;
+
+// src/control/cueAuto.ts
 var WARN_MS = FINAL_S * 1e3;
 
 // src/control/quizSheet.ts
@@ -847,6 +893,9 @@ function quizFields(template) {
   const clear = ["selected answer", "audience results"].map((t) => byTitle.get(t)).filter((f) => !!f);
   return { question, answers, correct, ...count ? { count } : {}, clear };
 }
+function emptyAnswersHide(js, fields) {
+  return parseBehaviourData(js)?.kinds?.[fields.correct]?.inUse !== void 0;
+}
 function columnOf2(cell, max) {
   const name = norm(cell);
   if (name === "question") return { kind: "question" };
@@ -866,9 +915,9 @@ var lettersText = (n) => {
   const l = LETTERS.slice(0, n).split("");
   return `${l.slice(0, -1).join(", ")} or ${l[l.length - 1]}`;
 };
-function readQuizSheet(rows, fields) {
+function readQuizSheet(rows, fields, noValue = []) {
   const max = fields.answers.length;
-  const min = fields.count ? 2 : max;
+  const min = fields.count || fields.fewer ? 2 : max;
   const filled = rows.map((cells, i) => ({ row: i + 1, cells: cells.map((c) => c.trim()) })).filter((r) => r.cells.some((c) => c !== ""));
   const first = filled[0]?.cells ?? [];
   const columns = first.map((cell) => columnOf2(cell, max));
@@ -909,7 +958,7 @@ function readQuizSheet(rows, fields) {
     } else {
       const end = cells.reduce((at2, c, i) => c !== "" ? i + 1 : at2, 0);
       question = cells[0];
-      correct = end > 1 ? cells[end - 1] : "";
+      correct = end > 1 && !noValue.some((c) => c.row === row - 1 && c.col >= end) ? cells[end - 1] : "";
       slots = cells.slice(1, Math.max(1, end - 1));
       if (correct && !/^[a-z]$/i.test(correct)) {
         return { ok: false, error: `Row ${row}: without a header row the last cell is the correct answer, as a letter ${lettersText(Math.max(2, Math.min(slots.length, max)))}.` };
@@ -950,6 +999,7 @@ function quizCueValues(base, fields, q) {
 function sheetFields(template) {
   return template.foreign ? [] : fieldDescriptors(template.fields);
 }
+var cellError = (row, column, cell) => `Row ${row}: ${column} cannot be "${cell}".`;
 function cellValue(d, cell, images) {
   if (cell === "") return d.kind === "color" || d.kind === "select" || d.kind === "toggle" ? void 0 : "";
   if (d.kind === "text") return cell.replace(/\s*[\r\n]+\s*/g, " ");
@@ -992,7 +1042,7 @@ function readCueSheet(rows, fields, images = []) {
       }
       for (const d of column.fields) {
         const value = cellValue(d, cell, images);
-        if (value === null) return { ok: false, error: `Row ${row}: ${column.name} cannot be "${cell}".` };
+        if (value === null) return { ok: false, error: cellError(row, column.name, cell) };
         if (value !== void 0) values[d.key] = value;
         first ||= cell;
         if (d.kind === "text" || d.kind === "lines") label ||= cell;
@@ -1009,22 +1059,42 @@ function readCueSheet(rows, fields, images = []) {
 }
 
 // src/control/sheetCues.ts
-function readGraphicSheet(rows, template) {
+function readGraphicSheet(rows, template, noValue) {
+  const fields = sheetFields(template);
+  const images = template.assets.map((a) => a.path).filter(isImageAsset);
   const quiz = quizFields(template);
   if (quiz) {
-    const sheet2 = readQuizSheet(rows, quiz);
-    if (!sheet2.ok) return sheet2;
-    return {
-      ok: true,
-      cues: sheet2.questions.map((q, i) => ({ label: `${i + 1}. ${q.question}`, values: quizCueValues({}, quiz, q), ...q.duration === void 0 ? {} : { duration: q.duration } })),
-      ignored: sheet2.ignored
-    };
+    const board = { ...quiz, fewer: emptyAnswersHide(template.js ?? "", quiz) };
+    const sheet2 = readQuizSheet(rows, board, noValue);
+    return sheet2.ok ? quizCues(rows, sheet2, board, fields, images) : sheet2;
   }
-  const fields = sheetFields(template);
   if (!fields.length) return { ok: false, error: "This graphic has no fields a file can fill." };
-  const sheet = readCueSheet(rows, fields, template.assets.map((a) => a.path).filter(isImageAsset));
+  const sheet = readCueSheet(rows, fields, images);
   if (!sheet.ok) return sheet;
   return { ok: true, cues: sheet.cues.map(({ row: _row, ...cue }) => cue), ignored: sheet.ignored };
+}
+function quizCues(rows, sheet, quiz, fields, images) {
+  const own = /* @__PURE__ */ new Set([quiz.question, ...quiz.answers, quiz.correct, quiz.count, ...quiz.clear]);
+  const head = sheet.ignored.length ? rows.find((r) => r.some((c) => c.trim() !== "")) ?? [] : [];
+  const columns = head.flatMap((cell, at) => {
+    const name = cell.trim();
+    const named = sheet.ignored.includes(name) ? fields.filter((d) => !own.has(d.key) && norm(d.label) === norm(name)) : [];
+    return named.length === 1 ? [{ name, at, field: named[0] }] : [];
+  });
+  const twice = columns.find((c, i) => columns.slice(0, i).some((other) => other.field === c.field));
+  if (twice) return { ok: false, error: `The header row has ${twice.name} twice.` };
+  const cues = [];
+  for (const [i, q] of sheet.questions.entries()) {
+    const values = quizCueValues({}, quiz, q);
+    for (const { name, at, field } of columns) {
+      const cell = (rows[q.row - 1][at] ?? "").trim();
+      const value = cellValue(field, cell, images);
+      if (value === null) return { ok: false, error: cellError(q.row, name, cell) };
+      if (value !== void 0) values[field.key] = value;
+    }
+    cues.push({ label: `${i + 1}. ${q.question}`, values, ...q.duration === void 0 ? {} : { duration: q.duration } });
+  }
+  return { ok: true, cues, ignored: sheet.ignored.filter((name) => !columns.some((c) => c.name === name)) };
 }
 export {
   FILE_MAX_BYTES,
