@@ -30,6 +30,9 @@ export interface ExportContext {
    *  off from load until a play (an on-demand scene graphic, obs-scene-operations AC-8). Absent: the
    *  file is today's. */
   settled?: boolean | 'off';
+  /** The HTML overlay only: this graphic's folder ships inside a production, whose controller takes
+   *  it, so its own texts give no address that plays by itself (#4154). */
+  inProduction?: boolean;
   /** Called with one short line the user should read beside the success message, such as a font
    *  licence that could not be fetched (export/googleFontLicences.ts). The export still completes. */
   onNotice?: (line: string) => void;

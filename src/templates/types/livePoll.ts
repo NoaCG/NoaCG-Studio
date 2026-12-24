@@ -27,8 +27,8 @@ import { pl02 } from '../poll/pl02';
 import { pl03 } from '../poll/pl03';
 import { pl04 } from '../poll/pl04';
 import { pl05, PL05_SAMPLES } from '../poll/pl05';
-import { POLL_CONTENT } from '../poll/shared';
-import type { GraphicType, TypeControlEvent, TypeMachine } from './graphicType';
+import { POLL_CLOSED_TITLE, POLL_CONTENT } from '../poll/shared';
+import type { GraphicType, TypeControlEvent, TypeField, TypeMachine } from './graphicType';
 
 /**
  * THE LIVE VOTE'S ARC, exported so imported artwork can walk it too
@@ -48,8 +48,8 @@ export const LIVE_POLL_MACHINE: TypeMachine = {
       {
         id: 'closed',
         name: 'Voting closed',
-        // Closing the vote takes the badge away and nothing else — the figures are still the
-        // result's job. Real keyframes, so a snap into this state lands the same pose.
+        // Closing the vote trades the badge for the closed one and nothing else — the figures are
+        // still the result's job. Real keyframes, so a snap into this state lands the same pose.
         timeline: {
           name: 'Close voting',
           duration: 0.35,
@@ -59,6 +59,7 @@ export const LIVE_POLL_MACHINE: TypeMachine = {
               opacity: [{ time: 0, value: 1 }, { time: 0.35, value: 0 }],
               y: [{ time: 0, value: 0 }, { time: 0.35, value: -10 }],
             },
+            closed: { opacity: [{ time: 0, value: 0 }, { time: 0.2, value: 0 }, { time: 0.35, value: 1 }] },
           },
         },
         edges: [
@@ -96,6 +97,12 @@ export const LIVE_POLL_CONTROLS: TypeControlEvent[] = [
   { event: 'call', label: 'Call the winner', section: 'Vote', order: 3 },
 ];
 
+/** What takes the badge's place once voting is over. Every vote board declares it last, after its
+ *  own fields, where the assembler emits it (poll/shared.ts). */
+export const CLOSED_BADGE_FIELD: TypeField = {
+  key: 'closed', label: POLL_CLOSED_TITLE, kind: 'text', value: POLL_CONTENT.closed, role: 'data',
+};
+
 export const livePollType: GraphicType = {
   id: 'live-poll',
   name: 'Live vote',
@@ -107,6 +114,7 @@ export const livePollType: GraphicType = {
       { id: 'box', selector: '.poll-box', kind: 'panel', required: true },
       { id: 'question', selector: '#f0', kind: 'line', required: true },
       { id: 'cue', selector: '.poll-cue', kind: 'block', required: true },
+      { id: 'closed', selector: '.poll-closed', kind: 'line', required: true },
       { id: 'rows', selector: '#poll-rows', kind: 'block', required: true },
     ],
   },
@@ -122,6 +130,7 @@ export const livePollType: GraphicType = {
     // says "HANDS UP", and neither is English everywhere. Only the badge LEAVING is
     // choreography (a keyframe on .poll-cue), and that is untouched by the wording.
     { key: 'cue', label: 'Vote badge', kind: 'text', value: POLL_CONTENT.cue, role: 'line' },
+    CLOSED_BADGE_FIELD,
   ],
   machine: LIVE_POLL_MACHINE,
   controls: LIVE_POLL_CONTROLS,

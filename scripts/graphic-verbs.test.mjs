@@ -63,7 +63,7 @@ const sel = (extra = {}) => ({
  * One session, one verbs module, a scripted page and wire. `wire` answers each send with a held
  * promise; `flushes` holds each save wait. `log` records every call in order.
  */
-function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, stepOutputs = null, ioWith = {} } = {}) {
+function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, unread = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, stepOutputs = null, ioWith = {} } = {}) {
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
@@ -137,6 +137,8 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     voteFigures: (graphic) => voteFigures[graphic] ?? [],
     // A cue's live candidate as control/selectionAir.ts would answer it (E7.1): none by default.
     selectionFor: (cue) => selections[cue.id] ?? { status: 'none' },
+    // Its connected fields with nothing to show yet, as control/unreadFields.ts would answer (#4119).
+    unreadFor: (cue) => unread[cue.id] ?? null,
     // What a typed cue sends (model/ografTyped.ts `typedForSend`, E1.2a): a page that sends none
     // has no `typedFor`, unless the test gives it answers.
     ...(typedSends ? { typedFor: (cue) => typedSends[cue.id] ?? { status: 'none' } } : {}),
@@ -2068,6 +2070,20 @@ test('a Take of a live candidate airs its resolved values over the cue and the t
   assert.equal(r.liveCue().Strap, 'a', 'the marker moved by then');
 });
 
+test('a cue whose connected field would air the graphic\'s sample is not taken, and an Update leaves that field as air has it (#4119)', async () => {
+  const unread = { a: { reason: 'Not ready: “Headline” has nothing from headlines.csv yet.', fields: ['f0'] } };
+  const r = rig({ unread });
+  await r.verbs.take(graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'typed' }));
+  assert.equal(r.sends.length, 0);
+  assert.deepEqual(r.notes, ['A: Not ready: “Headline” has nothing from headlines.csv yet.']);
+
+  const u = rig({ unread, liveCue: { Strap: 'a' } });
+  const cue = graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'typed' });
+  void u.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Strap', editingIsLive: true }));
+  await settle();
+  assert.deepEqual(u.sends[0].batches.flat().find((i) => i.msg.t === 'update').msg.data, { f1: 'typed' });
+});
+
 test('a Take of a candidate that is not ready sends nothing and says why; a failed send gives the capture back', async () => {
   const r = rig({ selections: { b: { status: 'refused', reason: 'Not ready: revision 4 has no district "D2", candidate 7.' } } });
   await r.verbs.take(graphicCue('b', 'Strap', { f0: 'prepared' }));
@@ -2146,6 +2162,14 @@ test('Snap and an event on an aired candidate send what its instance shows, neve
   assert.deepEqual(bare.sends[0].batches[0][1].msg.data, { f2: 'own' });
   bare.sends[0].answer.resolve({ ...noneLeft });
   await again;
+});
+
+test('Snap sends a connected field from the production data, and leaves one with nothing there as air has it (#4119)', async () => {
+  const airCue = graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'Sample name', f2: 'own' });
+  const r = rig({ liveCue: { Strap: 'a' }, bound: { Strap: { f0: 'file.s.f0', f1: 'file.s.f1' } }, tree: { Strap: { f0: 'Real headline' } } });
+  void r.verbs.snap(sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue }), null);
+  await settle();
+  assert.deepEqual(r.sends[0].batches[0][1].msg.data, { f0: 'Real headline', f2: 'own' });
 });
 
 test('Snap and an event on an ordinary cue leave alone the fields of a candidate whose Take is out on the layer (E7.1)', async () => {
@@ -4604,6 +4628,58 @@ test('a Re-take of older text on another page is not a correction: Update puts t
   await press();
   assert.deepEqual(figuresSent(r).map((d) => d.f0), ['Mine', 'Mine']);
   assert.deepEqual(r.notes, []);
+});
+
+test('a live button\'s figure from another page is kept, back to an earlier one too; what its event only read is not (#4168)', async () => {
+  const goal = correctedRig();
+  goal.page.eventMoves = (graphic, event) => (graphic === 'Strap' && event === 'goalA' ? ['f1'] : []);
+  const air = (values) => goal.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { ...parts.air.aired.Strap, ...values } } } }));
+  // Another page scores, takes the goal back, and both of its saves arrive here.
+  goal.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '1' } } }]);
+  goal.cue.values = { f0: 'Older', f1: '1' };
+  goal.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '0' } } }]);
+  goal.cue.values = { f0: 'Older', f1: '0' };
+  // Scored again, with a field its event only reads: that page's older copy of this cue's text.
+  goal.draft.c1 = { f0: 'Mine' };
+  let updating = goal.update();
+  await settle();
+  goal.sends[0].answer.resolve({ ...noneLeft });
+  await updating;
+  goal.cue.values = { f0: 'Mine', f1: '0' };
+  air({ f0: 'Mine' });
+  goal.hear([{ graphic: 'Strap', msg: { t: 'event', event: 'goalA', payload: { f1: '1', f0: 'Older' } } }]);
+  air({ f0: 'Older', f1: '1' });
+  updating = goal.update();
+  await settle();
+  assert.deepEqual(figuresSent(goal)[1], { f0: 'Mine', f1: '1' });
+  goal.sends[1].answer.resolve({ ...noneLeft });
+  await updating;
+});
+
+test('a Reset on another page is kept over an earlier figure; a vote\'s own figure, an unknown event and a field typed here are not (#4168)', async () => {
+  const pressed = async ({ typed, event = 'reset', votes = [] } = {}) => {
+    const r = correctedRig({ aired: { Strap: { f0: 'Older', f1: '0' } }, voteFigures: { Strap: votes } });
+    r.page.eventMoves = (_graphic, name) => (name === 'reset' ? ['f1'] : []);
+    r.cue.values = { f0: 'Older', f1: '0' };
+    r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '3' } } }]);
+    r.cue.values = { f0: 'Older', f1: '3' };
+    if (typed) {
+      r.page.savedValues = () => r.cue.values;
+      r.draft.c1 = { f1: typed };
+      r.session.apply((parts) => ({ ...parts, draft: { cueId: 'c1', label: 'C1', note: '', values: { f0: 'Older', f1: typed } } }));
+    }
+    r.verbs.heard([{ graphic: 'Strap', msg: { t: 'event', event, payload: { f1: '0' } } }]);
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { f0: 'Older', f1: '0' } } } }));
+    const updating = r.update();
+    await settle();
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await updating;
+    return figuresSent(r)[0].f1;
+  };
+  assert.equal(await pressed(), '0');
+  assert.equal(await pressed({ votes: ['f1'] }), '3');
+  assert.equal(await pressed({ event: 'elsewhere' }), '3');
+  assert.equal(await pressed({ typed: '7' }), '7');
 });
 
 test('typing goes through the draft: a refused Update keeps its claim on what was typed, over a correction heard since (#3990)', async () => {

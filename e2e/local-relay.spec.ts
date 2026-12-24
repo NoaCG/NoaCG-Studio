@@ -139,12 +139,12 @@ test('the production controller: preview shows the cue without airing it, Take a
   const zip = await JSZip.loadAsync(b64, { base64: true });
   const files = new Map<string, string>();
   for (const n of Object.keys(zip.files)) {
-    if (!zip.files[n].dir && /\.(html|json)$/.test(n)) {
+    if (!zip.files[n].dir && /\.(html|json|md)$/.test(n)) {
       files.set(n.replace(/^controller_show\//, ''), await zip.file(n)!.async('string'));
     }
   }
   expect([...files.keys()]).toContain('controller.html');
-  const manifest = JSON.parse(files.get('payload.json')!) as { graphics: { file: string }[] };
+  const manifest = JSON.parse(files.get('payload.json')!) as { graphics: { file: string; source: string }[] };
   const graphicFile = manifest.graphics[0].file;
   expect([...files.keys()]).toContain(graphicFile);
 
@@ -155,7 +155,19 @@ test('the production controller: preview shows the cue without airing it, Take a
   // NOT autoplay; it waits for the log.
   const air = await context.newPage();
   await routeOrigin(air, origin, serve);
-  await air.goto(`${origin}/${graphicFile}?stream=program`, { waitUntil: 'load' });
+  // The address is the one the package's own guide gives (#4154).
+  const { source } = manifest.graphics[0];
+  expect(source).toBe(`${graphicFile}?stream=program`);
+  expect(files.get('GETTING-ON-AIR.md')).toContain(`http://localhost:8787/${source}`);
+  expect(files.get('README.md')).toContain('?stream=program');
+  // No text in the package, the graphic's own folder included, gives one that airs it by itself.
+  for (const [name, text] of files) {
+    if (name.endsWith('payload.json')) for (const g of (JSON.parse(text) as typeof manifest).graphics) expect(g.source, name).toMatch(/\?stream=program$/);
+    if (!name.endsWith('.md')) continue;
+    for (const [url] of text.matchAll(/(?:http:\/\/localhost|file:\/\/\/)\S*\.html[^\s`]*/g)) expect(url, name).toMatch(/\?stream=program$|controlpanel\.html$/);
+    expect(text, name).not.toContain('Tick **Local file**');
+  }
+  await air.goto(`${origin}/${source}`, { waitUntil: 'load' });
   await air.waitForTimeout(600);
   expect(await air.locator('.lower-third').evaluate((el) => getComputedStyle(el).opacity)).toBe('0');
 
@@ -1193,6 +1205,55 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   await second.reload({ waitUntil: 'load' });
   await expect(second.locator('#live-line')).toHaveText('○ nothing on air');
   for (const p of [ctl, second, ...outputs]) await p.close();
+});
+
+// ── THE RELAY STOPS MID-SHOW (#4155) ──
+test('the exported controller says that its relay stopped and which presses are not confirmed, and carries on when it is back (#4155)', async ({ page, context }) => {
+  await page.goto('/');
+  const controller = await page.evaluate(async () => {
+    const { emitGraphic } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { renderProductionControllerHtml } = await __noacgImport('/src/control/productionControllerHtml.ts');
+    const strap = { name: 'Strap', fields: [{ field: 'f0', ftype: 'textfield' as const, title: 'Name', value: 'Anna' }], js: '', assets: [], html: '<div id="f0">Anna</div>' };
+    return renderProductionControllerHtml({
+      show: 'Relay show', width: 1920, height: 1080,
+      graphics: [{ ...emitGraphic(strap, null), file: 'g0.html', layer: 1 }],
+      cues: [{ id: 'c1', label: 'Anna', graphic: 'Strap', values: { f0: 'Anna' }, note: '' }],
+    });
+  });
+  const files = new Map([['controller.html', controller], ['g0.html', '<p>g</p>']]);
+  const relay = relayServe(files);
+  let stopped = false;
+  let hung = false;
+  const origin = 'http://stopped-relay.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, (route) => (stopped ? route.abort() : hung ? new Promise<void>(() => {}) : relay.serve(route)));
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  const mode = ctl.locator('#mode');
+  const last = ctl.locator('#feed-last');
+  await expect(mode).toHaveText('● SHOW');
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('#cue-c1')).toHaveClass(/on-air/);
+
+  stopped = true;
+  await expect(mode).toHaveText('○ RELAY NOT ANSWERING');
+  const before = relay.rows.length;
+  await ctl.locator('#v-retake').click();
+  await expect(last).toContainText('NOT CONFIRMED, check the output: ⟳ Take: Anna · Strap');
+
+  // Back with the same log: SHOW again, the cue still on air, and the lost press stays lost.
+  stopped = false;
+  await expect(mode).toHaveText('● SHOW');
+  await expect(last).toContainText('The relay is answering again');
+  await expect(ctl.locator('#cue-c1')).toHaveClass(/on-air/);
+  expect(relay.rows.length).toBe(before);
+
+  // A relay that takes the connection and never answers (a suspended process) counts as well.
+  hung = true;
+  await ctl.locator('#v-out').click();
+  await expect(mode).toHaveText('○ RELAY NOT ANSWERING', { timeout: 10_000 });
+  await expect(last).toContainText('NOT CONFIRMED, check the output: ■ Out: Strap', { timeout: 10_000 });
+  await ctl.unrouteAll({ behavior: 'ignoreErrors' });
+  await ctl.close();
 });
 
 // ── THE EXPORTED PAGES' IMPORTED CLOCK (#1887) ──────────────────────────────────────────────

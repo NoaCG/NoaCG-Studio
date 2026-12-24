@@ -2088,6 +2088,7 @@
      {
       "id": "g1",
       "label": "Strap 2",
+      "ownName": "Strap",
       "hidden": false
      }
     ],
@@ -4730,26 +4731,31 @@
      {
       "id": "g1",
       "label": "Question 2",
+      "ownName": "Question",
       "hidden": false
      },
      {
       "id": "g2",
       "label": "Answer A 2",
+      "ownName": "Answer A",
       "hidden": false
      },
      {
       "id": "g3",
       "label": "Answer B 2",
+      "ownName": "Answer B",
       "hidden": false
      },
      {
       "id": "g4",
       "label": "Answer C 2",
+      "ownName": "Answer C",
       "hidden": false
      },
      {
       "id": "g5",
       "label": "Answer D 2",
+      "ownName": "Answer D",
       "hidden": false
      }
     ],
@@ -13691,6 +13697,7 @@
      {
       "id": "g15",
       "label": "Letters 5",
+      "ownName": "Letters",
       "hidden": false
      }
     ],
@@ -21395,21 +21402,25 @@
      {
       "id": "g2",
       "label": "Answer A 2",
+      "ownName": "Answer A",
       "hidden": false
      },
      {
       "id": "g3",
       "label": "Answer B 2",
+      "ownName": "Answer B",
       "hidden": false
      },
      {
       "id": "g4",
       "label": "Answer C 2",
+      "ownName": "Answer C",
       "hidden": false
      },
      {
       "id": "g5",
       "label": "Answer D 2",
+      "ownName": "Answer D",
       "hidden": false
      }
     ],
