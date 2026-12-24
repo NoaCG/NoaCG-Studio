@@ -29,3 +29,10 @@ jobs:
       # Not from PowerShell 7, whose module folders the script's own Windows PowerShell cannot load.
       - run: node cli/scripts/data-file-proof/prove.mjs
         shell: bash
+      # What was on the screen when a step failed.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: data-file-proof
+          path: data-file-proof.png
+          retention-days: 3
