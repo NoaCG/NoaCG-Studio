@@ -154,7 +154,7 @@ export default function CueRundown({
   pinnedItems,
   onPinItem,
   onPin,
-  candidateValues,
+  takeValues,
   typedSummaryOf,
   accentPreview,
   onAccentPreview,
@@ -225,8 +225,9 @@ export default function CueRundown({
   refreshRundown,
   refreshing,
 }: {
-  /** A live candidate cue's resolved values (E7.1), which its row reads instead of its prepared ones. */
-  candidateValues?: (cue: ShowCue) => Record<string, string> | null;
+  /** The values a Take of a cue would air, given its own: its row and the find read those, so a
+   *  connected field or a live candidate (E7.1) never shows the cue's prepared text (#4123). */
+  takeValues: (cue: ShowCue, own: Record<string, string>) => Record<string, string>;
   /** A cue with typed OGraf data names itself from those values (E2.1, control/ografForm.ts
    *  `typedSummary`, which leaves out what the schema marks `hidden`); null for any other cue. */
   typedSummaryOf?: (cue: ShowCue) => string | null;
@@ -459,7 +460,7 @@ export default function CueRundown({
       return isOgrafItem(item) ? typedWords || ografGraphicName(item) : item?.name ?? 'missing graphic';
     }
     if (typedWords != null) return typedWords || cueGraphic || '';
-    const shown = { ...viewOf(typed, cue).values, ...candidateValues?.(cue) };
+    const shown = takeValues(cue, viewOf(typed, cue).values);
     return (wordFields.get(poolEntry.id) ?? [])
       .map((d) => (shown[d.key] ?? d.defaultValue).split('\n')[0].replace(/\s+/g, ' ').trim())
       .filter(Boolean)

@@ -259,8 +259,14 @@ internal names.
   to do.
 
 - A spreadsheet given to `--rundown` reads right in more cases. A CSV that Excel saved without
-  UTF-8 keeps its accented letters, and an Excel cell holding an error such as `#DIV/0!` is left
-  empty and named, where the error used to become the cue's text.
+  UTF-8 keeps its accented letters, and a cell holding an Excel error such as `#DIV/0!`, in a workbook
+  or a CSV, is left empty and named, where the error used to become the cue's text.
+
+- Four more recipes for the graphic skill: `scoreboard`, `poll`, `winner` and `question-qr`. A
+  scoreboard gets a button that takes a point back, and Final and Reopen. A poll can close the vote,
+  show the result and call the winner. A winner graphic holds the name back until you press the
+  button. A question with a QR code can shrink to a corner and show that questions are closed. Your
+  agent reads the one it needs by itself, so there is nothing to do.
 
 ## 0.13.0 - 2026-12-12
 

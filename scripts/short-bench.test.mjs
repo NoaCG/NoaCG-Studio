@@ -227,6 +227,12 @@ test('the timer recipe round: five briefs that never name an end time, scored fr
   // A number labelled "End" is a length, not a clock time; a graphic not handed in fails every item.
   assert.equal(scoreCell(CHECKLISTS.timer, { descriptors: [{ label: 'Minutes to end', kind: 'number' }], buttons: [] }).items['target time input'], false);
   assert.equal(scoreCell(CHECKLISTS.timer, null).all, false);
+  // The winner recipe's own names for its inputs and buttons (references/recipes/winner.md).
+  const winner = {
+    descriptors: [{ label: 'What was won', kind: 'text' }, { label: 'Winner', kind: 'text' }, { label: 'Detail', kind: 'text', defaultValue: '' }, { label: 'Picture', kind: 'image', defaultValue: '' }],
+    buttons: [{ event: 'reveal', label: 'Reveal' }, { event: 'hide', label: 'Hide name' }],
+  };
+  assert.equal(scoreCell(CHECKLISTS.winner, winner).all, true);
 });
 
 test('Codex requires a subscription, a fresh directory and one engine per stage', async () => {
