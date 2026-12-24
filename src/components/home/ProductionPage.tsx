@@ -4586,7 +4586,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     wire: () => armWire.current,
     selectionAired,
     offOutputs: (graphic) => !!offOutputsWhy(graphic),
-    press: (cue, label) => verbs.takeGraphic(cue, label),
+    press: (cue, label, after) => verbs.takeGraphic(cue, label, false, after),
   };
   /** H, or a chip: hold a counting lane, or resume a held one. */
   const toggleHold = (graphic: string | null) => armEngine.current?.hold(graphic);

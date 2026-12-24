@@ -394,17 +394,22 @@ test('a timed end hands a cue the outputs may not have to a press\'s own Take, a
   }
 });
 
-test('a timed end whose Out failed does not press the next cue (#4120)', async () => {
-  const r = rig({ published: true, cues: [timed('a', 2, 'out-next'), manual('b')] });
-  const pressed = [];
-  r.page.offOutputs = () => true;
-  r.page.press = async (cue) => (pressed.push(cue.id), { ok: true, note: '' });
-  r.page.send = async () => ({ ok: false, note: 'Not sent: offline.' });
-  await r.engine.fire('A', { cue: 'a', then: 'out-next', takenAt: 0, next: 'b', phase: 'counting' });
-  await settle();
-  assert.deepEqual(pressed, []);
-  assert.deepEqual(r.notes, ['Not sent: offline.']);
-  r.engine.stop();
+test('a timed end presses the next cue as it fires, to go only behind an Out that landed (#4120)', async () => {
+  for (const ok of [true, false]) {
+    const r = rig({ published: true, cues: [timed('a', 2, 'out-next'), manual('b')] });
+    let answer;
+    let after;
+    r.page.offOutputs = () => true;
+    r.page.press = async (_cue, _label, wait) => ((after = wait), { ok: false, note: '', replaced: true });
+    r.page.send = () => new Promise((resolve) => (answer = resolve));
+    const done = r.engine.fire('A', { cue: 'a', then: 'out-next', takenAt: 0, next: 'b', phase: 'counting' });
+    assert.ok(after, 'pressed while the Out is still out');
+    answer(ok ? { ok, skipped: [], superseded: [], pressedAgain: [] } : { ok, note: 'Not sent: offline.' });
+    assert.equal(await after, ok);
+    await done;
+    assert.deepEqual(r.notes, ok ? [] : ['Not sent: offline.']);
+    r.engine.stop();
+  }
 });
 
 test('a next cue that is gone takes nothing, and a send left alone is not written over', async () => {

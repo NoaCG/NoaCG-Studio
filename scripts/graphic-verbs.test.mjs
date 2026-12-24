@@ -857,6 +857,33 @@ test('a later Take the outputs could not play does not cancel the one still aski
   }
 });
 
+test('a Take pressed to follow an Out carries its own press: All out, or a later Take on its layer, stands over it', async () => {
+  let generation = 1;
+  for (const [between, sent] of [
+    [() => {}, ['j1:1']],
+    // The real sender refuses what was made before an All out (`madeIn`).
+    [() => (generation = 2), ['j1:1']],
+    [(r) => void r.verbs.take(graphicCue('j2', 'Strap')), ['j2:1']],
+  ]) {
+    generation = 1;
+    const r = rig({ ioWith: { stopGeneration: () => generation } });
+    r.page.layerPeers = (graphic) => ['Score', 'Strap'].filter((g) => g !== graphic);
+    const out = held();
+    void r.verbs.takeGraphic(graphicCue('j1', 'Score'), 'Auto Next cue', false, out.promise);
+    await settle();
+    assert.deepEqual(r.sends, [], 'nothing before the Out has landed');
+    between(r);
+    await settle();
+    out.resolve(true);
+    await settle();
+    assert.deepEqual(r.sends.map((s) => `${s.batches.flat().find((i) => i.msg.t === 'cue' && i.msg.cue).msg.cue}:${s.madeIn}`), sent);
+  }
+  const failed = rig();
+  const taken = await failed.verbs.takeGraphic(graphicCue('j1', 'Score'), 'Auto Next cue', false, Promise.resolve(false));
+  assert.deepEqual([taken.ok, taken.replaced], [false, true], 'the failed Out has already said why');
+  assert.deepEqual(failed.sends, []);
+});
+
 test('a failed Take marks nothing, forgets no misses, notes no step and says why once', async () => {
   const r = rig();
   const taking = r.verbs.take(graphicCue('c1', 'Strap'));
