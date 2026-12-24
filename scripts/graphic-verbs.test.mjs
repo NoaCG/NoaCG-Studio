@@ -4630,6 +4630,58 @@ test('a Re-take of older text on another page is not a correction: Update puts t
   assert.deepEqual(r.notes, []);
 });
 
+test('a live button\'s figure from another page is kept, back to an earlier one too; what its event only read is not (#4168)', async () => {
+  const goal = correctedRig();
+  goal.page.eventMoves = (graphic, event) => (graphic === 'Strap' && event === 'goalA' ? ['f1'] : []);
+  const air = (values) => goal.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { ...parts.air.aired.Strap, ...values } } } }));
+  // Another page scores, takes the goal back, and both of its saves arrive here.
+  goal.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '1' } } }]);
+  goal.cue.values = { f0: 'Older', f1: '1' };
+  goal.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '0' } } }]);
+  goal.cue.values = { f0: 'Older', f1: '0' };
+  // Scored again, with a field its event only reads: that page's older copy of this cue's text.
+  goal.draft.c1 = { f0: 'Mine' };
+  let updating = goal.update();
+  await settle();
+  goal.sends[0].answer.resolve({ ...noneLeft });
+  await updating;
+  goal.cue.values = { f0: 'Mine', f1: '0' };
+  air({ f0: 'Mine' });
+  goal.hear([{ graphic: 'Strap', msg: { t: 'event', event: 'goalA', payload: { f1: '1', f0: 'Older' } } }]);
+  air({ f0: 'Older', f1: '1' });
+  updating = goal.update();
+  await settle();
+  assert.deepEqual(figuresSent(goal)[1], { f0: 'Mine', f1: '1' });
+  goal.sends[1].answer.resolve({ ...noneLeft });
+  await updating;
+});
+
+test('a Reset on another page is kept over an earlier figure; a vote\'s own figure, an unknown event and a field typed here are not (#4168)', async () => {
+  const pressed = async ({ typed, event = 'reset', votes = [] } = {}) => {
+    const r = correctedRig({ aired: { Strap: { f0: 'Older', f1: '0' } }, voteFigures: { Strap: votes } });
+    r.page.eventMoves = (_graphic, name) => (name === 'reset' ? ['f1'] : []);
+    r.cue.values = { f0: 'Older', f1: '0' };
+    r.hear([{ graphic: 'Strap', msg: { t: 'update', data: { f1: '3' } } }]);
+    r.cue.values = { f0: 'Older', f1: '3' };
+    if (typed) {
+      r.page.savedValues = () => r.cue.values;
+      r.draft.c1 = { f1: typed };
+      r.session.apply((parts) => ({ ...parts, draft: { cueId: 'c1', label: 'C1', note: '', values: { f0: 'Older', f1: typed } } }));
+    }
+    r.verbs.heard([{ graphic: 'Strap', msg: { t: 'event', event, payload: { f1: '0' } } }]);
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Strap: { f0: 'Older', f1: '0' } } } }));
+    const updating = r.update();
+    await settle();
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await updating;
+    return figuresSent(r)[0].f1;
+  };
+  assert.equal(await pressed(), '0');
+  assert.equal(await pressed({ votes: ['f1'] }), '3');
+  assert.equal(await pressed({ event: 'elsewhere' }), '3');
+  assert.equal(await pressed({ typed: '7' }), '7');
+});
+
 test('typing goes through the draft: a refused Update keeps its claim on what was typed, over a correction heard since (#3990)', async () => {
   const r = correctedRig();
   r.page.savedValues = () => ({ f0: 'Older', f1: 'Host' });

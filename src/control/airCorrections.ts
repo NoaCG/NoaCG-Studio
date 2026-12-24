@@ -13,7 +13,7 @@
 //   page re-sent its older copy (a Re-take there, which waits for nothing), and this page's Update
 //   puts the newer text back. Each field's values on air are remembered in order for that (`past`).
 //   Another page's whole value set going back to such a value on purpose looks the same and is not
-//   held either; a figure moved alone (`alone`: a ± press) is always on purpose, and is;
+//   held either; a figure moved alone (`alone`: a ± press, a Goal) is always on purpose, and is;
 // - a value that was on air already: it corrects nothing.
 //
 // A hold ends when this page's cue agrees with air (the save arrived), when somebody types in the
@@ -47,9 +47,9 @@ export interface AirCorrectionsIo {
 
 export interface AirCorrections {
   /** Another page's figures for a cue on a graphic, before this page applies them. The cue is the
-   *  one on air, or the one a Take in the same commands puts there. `alone`: the figures were moved
-   *  by themselves, not sent with the cue's whole value set. */
-  heard: (graphic: string, cueId: string, figures: Values, alone?: boolean) => void;
+   *  one on air, or the one a Take in the same commands puts there. `alone`: the figures that were
+   *  moved by themselves, not sent with the cue's whole value set. */
+  heard: (graphic: string, cueId: string, figures: Values, alone?: readonly string[]) => void;
   /** This page sends figures for `cueId`, before it applies them. `moved`: the ones a press moved.
    *  Returns what to call if they did not reach the output: its text is unsent again. */
   sent: (graphic: string, cueId: string, figures: Values, moved?: Values) => () => void;
@@ -123,7 +123,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   };
 
   return {
-    heard: (graphic, cue, figures, alone = false) => {
+    heard: (graphic, cue, figures, alone = []) => {
       const stands = standing(graphic);
       const hold = stands?.cue === cue ? stands : { cue, fields: new Map() };
       for (const [key, raw] of Object.entries(figures)) {
@@ -142,7 +142,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const prepared = fresh && reached && !notLanded.has(field);
         const unsent = mine !== undefined && !prepared && (mine === null || mine === shown) && (aired !== shown || notLanded.has(field));
         const listed = list.includes(figure);
-        const older = !alone && figure !== shown && ((listed && list.lastIndexOf(shown) > list.lastIndexOf(figure))
+        const older = !alone.includes(key) && figure !== shown && ((listed && list.lastIndexOf(shown) > list.lastIndexOf(figure))
           || ((!listed || fresh) && !!replaced.get(field)?.has(figure))
           || (fresh && !!outdated.get(field)?.has(figure)));
         if (older) {
