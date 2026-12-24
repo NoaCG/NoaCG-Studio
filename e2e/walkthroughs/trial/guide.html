@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Dashboard trial</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#0a0c10;color:#e8edf4;font:16px/1.4 system-ui,'Segoe UI',sans-serif}
+#bar{display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 16px;background:#f3f0e6;color:#14171c}
+#bar b{font-size:18px;flex:1}#bar .n{opacity:.65;white-space:nowrap}
+button{font:600 15px system-ui,'Segoe UI',sans-serif;padding:10px 18px;border:1px solid #14171c;border-radius:6px;background:#fff;color:#14171c;cursor:pointer;white-space:nowrap}button.main{background:#14171c;color:#fff}
+iframe{flex:1;border:0;width:100%;background:#0a0c10}#page{flex:1;overflow:auto;padding:32px;max-width:760px;width:100%;margin:0 auto}
+h1{font-size:28px;margin:0 0 12px}label{display:block;margin:14px 0}textarea{width:100%;min-height:64px;font:inherit;padding:8px;border-radius:6px;margin-top:6px}[hidden]{display:none!important}
+</style></head><body>
+<div id="bar" hidden><span class="n"></span><b></b><span class="acts" style="display:flex;gap:8px"></span></div>
+<div id="page"></div><iframe id="studio" title="NoaCG Studio" hidden></iframe>
+<script type="module">
+// Two rounds of the same kind of requests, one with the ordinary rundown and one with the dashboard.
+// The clock of a request runs from when it is shown until Done is pressed, in both rounds alike.
+const REQUESTS = {
+  A: ['Put the count status and the headlines on air.', 'Show the name of the host, Maria Lind. Then take it off.', 'Put the district map and the district result on air.', 'Change both to Southport, while they stay on air.', 'Take the district map and result off. Put the planned candidate Aino Example, Northfield on air.', 'The presenter asks for someone nobody planned: Emma Salo, candidate 109 in district 05. Put them on air.', 'Go back to the running order: put Sara Laine, Northfield on air.', 'The guest has changed. Instead of Eva Sand it is Nora Falk, Deputy mayor. Show the name.', 'The name was misspelt. Correct it on air to Nora Falck.', 'Take everything off air.'],
+  B: ['Put the headlines and the count status on air.', 'Show the name of the analyst, Tom Aalto. Then take it off.', 'Put the district map and the district result on air.', 'Change both to Riverbend, while they stay on air.', 'Take the district map and result off. Put the planned candidate Aino Example, Northfield on air.', 'The presenter asks for someone nobody planned: Sara Mäki, candidate 103 in district 08. Put them on air.', 'Go back to the running order: put Sara Laine, Northfield on air.', 'The guest has changed. Instead of Eva Sand it is Pia Lindh, City manager. Show the name.', 'The name was misspelt. Correct it on air to Pia Lind.', 'Take everything off air.'],
+};
+const QUESTIONS = ['Which one would you use in a live show, and why?', 'Where did you hesitate, or press the wrong thing?', 'What was missing from the dashboard?', 'Did you always know what was on air and what was next?'];
+const $ = (s) => document.querySelector(s);
+const studio = $('#studio');
+const post = (path, body = '') => fetch(path, { method: 'POST', headers: { 'x-trial': '1' }, body });
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const show = await (await fetch('/trial/show.json')).json();
+const results = [];
+
+/** Puts the made-up show back as it was, and opens it in one view. */
+async function load(view) {
+  studio.src = 'about:blank';
+  await pause(400);
+  await post('/trial/reset');
+  await new Promise((resolve, reject) => {
+    const open = indexedDB.open('noacg-studio', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const change = open.result.transaction('kv', 'readwrite');
+      const store = change.objectStore('kv');
+      store.clear();
+      for (const [k, v] of show.kv) store.put(v, k);
+      change.oncomplete = () => { open.result.close(); resolve(); };
+      change.onerror = () => reject(change.error);
+    };
+  });
+  localStorage.clear();
+  for (const [k, v] of Object.entries(show.local)) localStorage.setItem(k, v);
+  const settings = JSON.parse(localStorage.getItem('spx-gfx-caspar'));
+  localStorage.setItem('spx-gfx-caspar', JSON.stringify({ ...settings, agentUrl: 'http://127.0.0.1:4598' }));
+  localStorage.setItem(`spx-gfx-dashboard-view:${show.id}`, JSON.stringify({ view, dashboard: null }));
+  studio.src = `/app#/production/${show.id}`;
+}
+/** One line in the bar with its buttons; resolves with the one pressed. Keys then go to Studio. */
+function bar(note, text, actions) {
+  $('#bar .n').textContent = note;
+  $('#bar b').textContent = text;
+  return new Promise((done) => {
+    $('#bar .acts').replaceChildren(...actions.map((label, i) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      if (!i) b.className = 'main';
+      b.addEventListener('click', () => { studio.contentWindow.focus(); done(i); });
+      return b;
+    }));
+  });
+}
+function page(html, on) {
+  $('#bar').hidden = studio.hidden = on;
+  $('#page').hidden = !on;
+  if (on) $('#page').innerHTML = html;
+}
+
+async function round(view, requests) {
+  const name = view === 'rundown' ? 'Rundown' : 'Dashboard';
+  page('', false);
+  await load(view);
+  await bar(name, view === 'rundown' ? 'Practice for about three minutes. Take cues, change them, take them off.' : 'Practice for about three minutes. A key takes its cue, and again takes it off. The Results tab has the districts.', ['Start']);
+  await load(view);
+  for (const [i, text] of requests.entries()) {
+    const note = `${name} ${i + 1}/${requests.length}`;
+    await bar(note, 'Ready?', ['Show the request']);
+    const from = performance.now();
+    const gaveUp = await bar(note, text, ['Done', 'Could not do it']);
+    const seconds = ((performance.now() - from) / 1000).toFixed(1);
+    const wrong = gaveUp || (await bar(note, 'Did it go right on air?', ['Yes', 'Something went wrong']));
+    results.push({ name, i, seconds, how: gaveUp ? 'not done' : wrong ? 'went wrong' : 'ok' });
+  }
+}
+
+const saved = (answers) => [
+  `Dashboard trial, ${new Date().toISOString().slice(0, 16)}, window ${innerWidth}x${innerHeight}`, '',
+  ...['Rundown', 'Dashboard'].map((n) => { const r = results.filter((x) => x.name === n); return `${n}: ${r.reduce((s, x) => s + Number(x.seconds), 0).toFixed(1)} s in all, ${r.filter((x) => x.how !== 'ok').length} not right`; }), '',
+  ...results.map((r) => `${r.name} ${r.i + 1}: ${r.seconds} s, ${r.how}`), '',
+  ...QUESTIONS.flatMap((q, i) => [q, answers[i] || '-', '']),
+].join('\n');
+
+page(`<h1>Dashboard trial</h1>
+<p>About half an hour. You run a made-up election night twice, once with the rundown and once with the dashboard, and answer four questions.</p>
+<p>Everything stays on this computer. No clip, sound or light is sent anywhere, and your own NoaCG productions are not touched.</p>
+<p>Use a large window. The requests come one at a time in the bar at the top.</p>
+<label>Start with <select id="first"><option value="rundown">the rundown</option><option value="dashboard">the dashboard</option></select></label>
+<p>If two people try it, the second one starts with the dashboard.</p>
+<button class="main" id="go">Start</button>`, true);
+await new Promise((r) => $('#go').addEventListener('click', r));
+const order = $('#first').value === 'rundown' ? ['rundown', 'dashboard'] : ['dashboard', 'rundown'];
+await round(order[0], REQUESTS.A);
+await round(order[1], REQUESTS.B);
+
+page(`<h1>Four questions</h1>${QUESTIONS.map((q) => `<label>${q}<textarea></textarea></label>`).join('')}<button class="main" id="save">Save</button>`, true);
+await post('/trial/result', saved([]));
+await new Promise((r) => $('#save').addEventListener('click', r));
+const text = saved([...document.querySelectorAll('textarea')].map((t) => t.value.trim()));
+await post('/trial/result', text);
+page('<h1>Thank you</h1><p>The result is saved as result.txt in the trial folder. Copy it into the project chat.</p><textarea id="out" readonly style="min-height:320px"></textarea><p><button class="main" id="copy">Copy</button></p>', true);
+$('#out').value = text;
+$('#copy').addEventListener('click', async () => { await navigator.clipboard.writeText(text); $('#copy').textContent = 'Copied'; });
+</script></body></html>
