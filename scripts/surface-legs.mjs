@@ -42,6 +42,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyMigration, livePathKind, normalize, splitStatements, LIVE_PATH_FUNCTIONS, LIVE_PATH_PREFIX, LIVE_PATH_TABLES } from './db-push.mjs';
+import { productionCommit } from './cleanup-proof.mjs';
 import { clientSurface, gitTree, LIVE_CLIENTS, ROOT, scanSource } from './live-surface.mjs';
 import { assertLocal } from './live-path-stall.mjs';
 
@@ -51,7 +52,7 @@ const MIGRATION_FILE = /^(\d+)_(.+)\.sql$/;
 export const LEGS_FILES = [
   'scripts/surface-legs.mjs', 'scripts/surface-legs.seeded.mjs', 'scripts/surface-legs-fixtures/',
   // What the legs stand on: the surface, the kinds, the stack and the job itself.
-  'scripts/live-surface.mjs', 'scripts/db-push.mjs', 'scripts/configured-stack.mjs', 'scripts/local-stack.mjs', '.github/actions/configured-stack/', '.github/workflows/ci.yml',
+  'scripts/live-surface.mjs', 'scripts/db-push.mjs', 'scripts/cleanup-proof.mjs', 'scripts/configured-stack.mjs', 'scripts/local-stack.mjs', '.github/actions/configured-stack/', '.github/workflows/ci.yml',
 ];
 export const COMPANION_ENTRY = 'companion-module/src/main.ts';
 export const KINDS = ['add', 'change', 'cleanup'];
@@ -593,15 +594,6 @@ export function applyMigration(dbUrl, file) {
 }
 
 // ── The run ──────────────────────────────────────────────────────────────────────────────────
-
-/** Production's build commit, from its version.json. */
-export async function productionCommit(url = 'https://noacg.studio/version.json') {
-  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  const { commit } = await res.json();
-  if (!/^[0-9a-f]{40}$/.test(commit ?? '')) throw new Error(`${url} names no commit`);
-  return commit;
-}
 
 /** The newest released Companion module's tag. */
 export function companionTag(root = ROOT) {

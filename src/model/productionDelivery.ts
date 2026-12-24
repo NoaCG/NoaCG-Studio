@@ -26,7 +26,7 @@ import { gatheredOrder, handoverRows, hasHandover, resolveHandover, type Handove
 // Imports nothing at runtime either: the pins go into the profile's own canonical form.
 import { outAfter } from './cueLength.js';
 import { withPinnedItem, type ShowProfile } from './profile.js';
-import { hasDeliveredData, type DeliveredData } from './deliveredData.js';
+import { connectSheets, hasDeliveredData, type DeliveredData, type DeliveredSource } from './deliveredData.js';
 import type { JsonObject, ProductionBindings } from './productionData.js';
 import { deliveredControl, deliveredDestinations, type DeliveredDevice, type ShowRow } from './deliveredCues.js';
 import type { HeldControlV1, OscDestination, WantedFileV1 } from './controlCue.js';
@@ -88,6 +88,8 @@ export interface DeliveredShow {
   /** The handed-over shared data's starting tree and what follows it (./deliveredData.ts). */
   data?: JsonObject;
   bindings?: ProductionBindings;
+  /** The Google Sheets its bindings follow (`Show.sources`), only when there are any. */
+  sources?: DeliveredSource[];
   /** The devices its OSC cues send to (`Show.oscDestinations`), only when there are any. */
   oscDestinations?: OscDestination[];
   outputSetup: { v: 1; destinations: never[] };
@@ -232,7 +234,7 @@ export function deliveredProduction(input: {
     ...(folders ? { folders } : {}),
     ...(profile ? { profile } : {}),
     ...(request.data ? { data: request.data } : {}),
-    ...(request.bindings ? { bindings: request.bindings } : {}),
+    ...connectSheets(request, mintId),
     ...(destinations.length ? { oscDestinations: destinations } : {}),
     outputSetup: { v: 1, destinations: [] },
     updatedAt: at,

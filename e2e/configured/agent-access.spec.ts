@@ -804,15 +804,16 @@ test.describe('agent access (configured)', () => {
           { label: 'Film', clip: { name: 'Film' } },
         ],
         devices: [{ name: 'Desk' }],
+        sheets: [{ name: 'results', link: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMn/edit#gid=7', shape: 'values' }],
         data: { guest: { name: 'Anna Shared' } },
-        bindings: { [bigName]: { f0: 'guest.name' } },
+        bindings: { [bigName]: { f0: 'guest.name', f1: 'sheet.results.values.title' } },
       }));
       const bigEnv = { ...env, NOACG_AGENT_KEY: updateKey };
       const bigArgs = ['save', bigPkg, '--production', bigShow, '--rundown', bigRundown, '--no-bench', '--json'];
       const bigPlan = await noacg([...bigArgs, '--plan'], bigEnv);
       expect(bigPlan.code, bigPlan.stderr + bigPlan.stdout).toBe(0);
       const planned = (JSON.parse(bigPlan.stdout) as { plan: { production: object; graphics: object[]; bound: object; storage: { used: number; limit: number; adds: number } } }).plan;
-      expect(planned).toMatchObject({ production: { name: bigShow, isNew: true }, graphics: [{ name: bigName, action: 'add' }], bound: { fields: 1, graphics: 1 }, storage: { limit: 50 * 1024 * 1024 } });
+      expect(planned).toMatchObject({ production: { name: bigShow, isNew: true }, graphics: [{ name: bigName, action: 'add' }], bound: { fields: 2, graphics: 1 }, storage: { limit: 50 * 1024 * 1024 } });
       expect(planned.storage.adds).toBeGreaterThanOrEqual(photo.byteLength);
       expect(await libraryIds(page, bigName), 'a plan saves nothing').toEqual([]);
       const big = await noacg(bigArgs, bigEnv);
@@ -831,7 +832,7 @@ test.describe('agent access (configured)', () => {
         const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
         const sb = (await getSupabase())!;
         const show = await sb.from('documents').select('body').eq('id', id).maybeSingle();
-        const record = show.data!.body as { graphics: Array<{ graphicId: string; template: { css: string; assets: Array<{ path: string; data: string }> } }>; cues: Array<{ label: string; control?: object }>; oscDestinations?: Array<{ id: string }>; data?: object; bindings?: object; hostedSlug?: string; outputSlug?: string };
+        const record = show.data!.body as { graphics: Array<{ graphicId: string; template: { css: string; assets: Array<{ path: string; data: string }> } }>; cues: Array<{ label: string; control?: object }>; oscDestinations?: Array<{ id: string }>; sources?: Array<{ id: string; label: string }>; data?: object; bindings?: object; hostedSlug?: string; outputSlug?: string };
         const stored = record.graphics[0].template.assets.find((a) => a.path.endsWith('photo.png'))!.data;
         const key = stored.slice('spx-storage:'.length);
         const { data: file, error } = await sb.storage.from('user-assets').download(key);
@@ -843,13 +844,13 @@ test.describe('agent access (configured)', () => {
       expect(arrived.stored).toMatch(/^spx-storage:[0-9a-f-]{36}\/s256-[0-9a-f]{64}$/);
       expect(arrived.digest, 'the stored file is the file').toBe(createHash('sha256').update(photo).digest('hex'));
       expect(arrived.parts, 'no part is left behind').toBe(0);
-      expect([arrived.record.data, arrived.record.bindings]).toEqual([{ guest: { name: 'Anna Shared' } }, { [bigName]: { f0: 'guest.name' } }]);
+      expect([arrived.record.data, arrived.record.bindings]).toEqual([{ guest: { name: 'Anna Shared' } }, { [bigName]: { f0: 'guest.name', f1: `sheet.${arrived.record.sources?.[0].id}.values.title` } }]);
       // The device cue is locked and the clip waits for its file; the save says so.
       expect(arrived.record.cues.map((c) => c.label)).toEqual(['Guest', 'Lights', 'Film']);
       const desk = arrived.record.oscDestinations?.[0].id;
       expect(arrived.record.cues[1].control).toEqual({ v: 1, kind: 'held', message: { v: 1, kind: 'osc', destinationId: desk, address: '/cue/go', args: [] } });
       expect(arrived.record.cues[2].control).toEqual({ v: 1, kind: 'wanted', file: 'clip', name: 'Film' });
-      expect((JSON.parse(big.stdout) as { leftToDo: string[] }).leftToDo).toHaveLength(3);
+      expect((JSON.parse(big.stdout) as { leftToDo: string[] }).leftToDo).toHaveLength(4);
       // The next version, without the rundown: asked about first, then updated in place.
       await appendFile(path.join(bigPkg, 'css', 'template.css'), '\n.v2-large { opacity: 1; }\n');
       const nextArgs = ['save', bigPkg, '--production', bigShow, '--no-bench', '--json'];

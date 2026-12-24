@@ -159,6 +159,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  graphic, one of "osc", "http", "midi", "companion" or "clip" in place of
                                  "graphic", and "devices": [{"name", "host", "port"}] for the OSC ones. Each
                                  message stays locked until the user tests or allows it in the studio.
+                                 "sheets": [{"name", "link", "shape"}] connects Google Sheet tabs that
+                                 "bindings" follow, as "sheet.<name>.values.<name in column A>".
                                  --plan says what the save would do there, and saves nothing.
                                  A graphic saved into it before is never added twice unasked:
                                  --update brings it to this version, --again adds it as new.
