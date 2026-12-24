@@ -1348,7 +1348,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // A typed envelope goes whole, so it cannot leave a field as air has it.
     if (unread && typed.status === 'ok') {
       s.note(`${editingCue.label}: ${unread.reason}`);
-      return;
+      return refused(`${editingCue.label}: ${unread.reason}`);
     }
     // Same overlay as Take: ✎ Update must not push a bound field back to its prepared value.
     const { data, typed: envelope } = sendData(p, editingCue, graphic, selection, typed, kept.values);
