@@ -2141,7 +2141,7 @@ test('a workbook with several sheets asks which one, and a text file fills the f
 
 test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on after it is started again (#1507)', async ({ page }) => {
   test.setTimeout(120_000);
-  const disk = { running: true, text: 'Name;Value\nName;Ann Lee\nRole;Editor\n', at: 1, chosen: new Set<string>(), sent: 0 };
+  const disk = { running: true, windowOpen: false, text: 'Name;Value\nName;Ann Lee\nRole;Editor\n', at: 1, chosen: new Set<string>(), sent: 0 };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' };
   await page.route(`${BRIDGE}/**`, async (route) => {
     if (!disk.running) return route.abort('connectionrefused');
@@ -2153,6 +2153,7 @@ test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on a
     if (!path.startsWith('/data-file/')) return say({});
     const { production, source, size, modified } = req.postDataJSON() as { production: string; source: string; size?: number; modified?: number };
     const file = { name: 'results.csv', size: Buffer.byteLength(disk.text), modified: disk.at };
+    if (path === '/data-file/choose' && disk.windowOpen) return;
     if (path === '/data-file/choose') disk.chosen.add(`${production} ${source}`);
     if (path === '/data-file/forget') disk.chosen.delete(`${production} ${source}`);
     if (path !== '/data-file/read') return say({ file });
@@ -2165,6 +2166,7 @@ test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on a
   await page.addInitScript(() => delete (window as unknown as Record<string, unknown>).showOpenFilePicker);
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'Bridge File Show');
+  await addCatalogGraphic(page, showId, 'Underline');
   const openCue = () => page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
   await openCue();
 
@@ -2198,8 +2200,22 @@ test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on a
   await openCue();
   await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
 
-  // The Bridge has lost its choice: one click opens its window again.
+  // The Bridge has lost its choice, and the page meets it stopped: started, one click opens its window
+  // again, and leaving the cue meanwhile closes that window.
   disk.chosen.clear();
+  await expect(line.getByTestId('source-file-ask')).toBeVisible({ timeout: 12_000 });
+  disk.running = false;
+  await line.getByTestId('source-file-ask').click();
+  await expect(line.getByTestId('source-file-unsupported')).toContainText('start NoaCG Bridge');
+  disk.running = true;
+  disk.windowOpen = true;
+  await line.getByTestId('source-file-ask').click({ timeout: 12_000 });
+  await expect(line).toContainText('in the window NoaCG Bridge opened');
+  const closed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/data-file/choose'));
+  await page.getByTestId('cue-list').locator('.pd-cue').nth(1).locator('.pd-cue-label').click();
+  await closed;
+  disk.windowOpen = false;
+  await openCue();
   await line.getByTestId('source-file-ask').click({ timeout: 12_000 });
   await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
 

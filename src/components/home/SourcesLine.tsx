@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import LibMenu from './LibMenu';
 import { hasReaderLine, noacgReads, setShowSourcePaused, sourceKindWord, type Show, type ShowSource } from '../../model/shows';
 import { SHEET_READ_MS, type SheetStatus, type SourceStatusStore } from '../../control/sheetSource';
@@ -131,16 +131,22 @@ export function readerWords(paused: boolean | undefined, status: SheetStatus | u
   return status.closedPage ? `${page}; ${server} by the server once every page is closed` : `${page}; closed-page reading is off`;
 }
 
+/** How often a browser that needs the Bridge looks whether it has been started. */
+const BRIDGE_ASK_MS = 5000;
+
 /** Whether this browser's NoaCG Bridge can link a file: null until it has answered. A press that finds
- *  the Bridge gone turns it off, so the next one uses the browser's own window. */
+ *  the Bridge gone turns it off, so the next one uses the browser's own window. A browser with none is
+ *  told to start the Bridge, so there it is asked again until it is running. */
 export function useBridgeFiles(wanted: boolean): [boolean | null, () => void] {
   const [ready, setReady] = useState<boolean | null>(null);
   useEffect(() => {
     if (!wanted) return;
     let gone = false;
-    void bridgeReadsFiles().then((yes) => { if (!gone) setReady(yes); });
-    return () => { gone = true; };
-  }, [wanted]);
+    const ask = () => void bridgeReadsFiles().then((yes) => { if (!gone) setReady(yes); });
+    if (ready === null) ask();
+    const again = ready === false && !canPickFiles() ? setInterval(ask, BRIDGE_ASK_MS) : undefined;
+    return () => { gone = true; clearInterval(again); };
+  }, [wanted, ready]);
   return [ready, () => setReady(false)];
 }
 
@@ -153,6 +159,9 @@ export function FileAskButton({ production, source, status, store }: { productio
   const [refused, setRefused] = useState<string | null>(null);
   /** NoaCG Bridge has its file window open. */
   const [choosing, setChoosing] = useState(false);
+  /** That window closes when the operator leaves this line: only one can be open on the computer. */
+  const bridgeWindow = useRef<AbortController | null>(null);
+  useEffect(() => () => bridgeWindow.current?.abort(), []);
   // Only this page's own reason: another page's line is that page's to fix.
   const ask = source.kind === 'file' && !source.paused && status?.state === 'failing' && status.reader === 'this' ? fileAsk(status.error) : null;
   const [bridge, bridgeGone] = useBridgeFiles(ask === 'choose');
@@ -177,7 +186,10 @@ export function FileAskButton({ production, source, status, store }: { productio
       return;
     }
     setChoosing(Boolean(bridge));
-    const picked = bridge ? await pickBridgeFile(production, source.id, { name }) : await pickFile();
+    bridgeWindow.current?.abort();
+    const leave = (bridgeWindow.current = new AbortController()).signal;
+    const picked = bridge ? await pickBridgeFile(production, source.id, { name, leave }) : await pickFile();
+    if (leave.aborted) return;
     setChoosing(false);
     if (!picked) return;
     if (bridge && 'error' in picked) {
