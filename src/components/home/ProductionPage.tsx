@@ -1626,6 +1626,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     if (autoPublish.active) return autoPublish.view?.line ?? ADDING_AGAIN;
     return newGraphicsAdds && !newGraphicsAdds.refusal ? ADDING_AGAIN : notOnOutputsWhy(newGraphicsAdds);
   };
+  /** The same, asked of the server first: this page's own stamp can be behind another page's publish. */
+  const askOutputs = (graphic: string): Promise<string | null> | null => {
+    const why = offOutputsWhy(graphic);
+    if (!why) return null;
+    return storedNames(graphic, () => readPublishedStamp(id)).then((has) => (has || graphic in (heldStamp.current.stamp?.g ?? {}) ? null : why));
+  };
   // The outputs have it now: its Take can go, so the line saying it did not is done.
   useEffect(() => {
     const g = publishedStamp?.g;
@@ -3674,10 +3680,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     owed: setSendOwed,
     loggedAt: setLoggedAt,
     noOutput: () => setNoOutputTake(true),
-    offOutputs: (graphic) => {
-      const why = offOutputsWhy(graphic);
-      return why ? storedNames(graphic, () => readPublishedStamp(id)).then((has) => (has ? null : why)) : null;
-    },
+    offOutputs: askOutputs,
     note: setNote,
   };
   const verbPage = useRef<GraphicPage | null>(null);
@@ -4578,7 +4581,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     note: setNote,
     wire: () => armWire.current,
     selectionAired,
-    offOutputs: offOutputsWhy,
+    offOutputs: (graphic) => !!offOutputsWhy(graphic),
+    press: (cue, label) => verbs.takeGraphic(cue, label),
   };
   /** H, or a chip: hold a counting lane, or resume a held one. */
   const toggleHold = (graphic: string | null) => armEngine.current?.hold(graphic);
@@ -4950,6 +4954,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     folderName,
     takeBlocker: takeBlockerFor,
     stepBlocker,
+    offOutputs: (cue) => {
+      const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
+      return graphic ? askOutputs(graphic) : null;
+    },
     together: {
       items: playoutItems, addressOf: addressOfItem, graphicOf: graphicOfCue, ability: playbackAbility,
       blockerOf: c => cueServerOff(c) ? null : takeBlockerFor(c),

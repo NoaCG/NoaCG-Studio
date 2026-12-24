@@ -370,14 +370,28 @@ test('an Out whose layer no longer holds the cue sends nothing and says so', asy
   assert.deepEqual(r.logs, ['A: Auto Out: nothing to send']);
 });
 
-test('a timed end does not take a cue whose graphic the outputs do not have yet (#4120)', async () => {
-  const r = rig({ published: true, cues: [timed('a', 2, 'out-next'), manual('b')] });
-  r.page.offOutputs = (graphic) => (graphic === 'B' ? 'It is being added now.' : null);
-  await r.engine.fire('A', { cue: 'a', then: 'out-next', takenAt: 0, next: 'b', phase: 'counting' });
-  assert.deepEqual(r.sent.map((s) => s.batches.flat().map((i) => `${i.graphic}:${i.msg.t}`)), [['A:stop', 'A:cue']], 'the Out still runs');
-  assert.deepEqual(r.took, []);
-  assert.deepEqual(r.notes, ['b was not taken: it is not on the outputs yet. It is being added now.']);
-  r.engine.stop();
+test('a timed end hands a cue the outputs may not have to a press\'s own Take, and its Out never waits for it (#4120)', async () => {
+  for (const [taken, took, notes] of [
+    [{ ok: false, note: 'b was not taken.' }, [], ['b was not taken.']],
+    [{ ok: true, note: '' }, ['b'], []],
+  ]) {
+    const r = rig({ published: true, cues: [timed('a', 2, 'out-next'), manual('b')] });
+    let answer;
+    const pressed = [];
+    r.page.offOutputs = (graphic) => graphic === 'B';
+    r.page.press = (cue) => {
+      pressed.push(cue.id);
+      return new Promise((resolve) => (answer = resolve));
+    };
+    await r.engine.fire('A', { cue: 'a', then: 'out-next', takenAt: 0, next: 'b', phase: 'counting' });
+    assert.deepEqual(r.sent.map((s) => s.batches.flat().map((i) => `${i.graphic}:${i.msg.t}`)), [['A:stop', 'A:cue']], 'the Out has gone, alone');
+    assert.deepEqual(pressed, ['b']);
+    answer(taken);
+    await settle();
+    assert.deepEqual(r.took, took);
+    assert.deepEqual(r.notes, notes);
+    r.engine.stop();
+  }
 });
 
 test('a next cue that is gone takes nothing, and a send left alone is not written over', async () => {

@@ -57,7 +57,6 @@ import { clearCueItems, takeCueItems } from './cueItems.ts';
 import { withPeersOff } from './ografOutcome.ts';
 import { leftAlone, reachedOutput, withLiveCue } from './liveCue.ts';
 import { isGraphicCue } from '../model/controlCue.ts';
-import { notTakenNote } from './offOutputs.ts';
 
 /** The shortest timer the engine sets, in ms. */
 const MIN_TIMER_MS = 15;
@@ -84,9 +83,11 @@ export interface CueArmPage {
   /** The cue as the operator currently sees it, draft over record. */
   cueView: (cue: ShowCue) => { values: Record<string, string> };
   withBoundValues: (graphic: string, values: Record<string, string>) => Record<string, string>;
-  /** Published: why the outputs cannot play this graphic yet, as this page knows it, or null. A timed
-   *  end does not take it, as a press does not (./graphicVerbs.ts `VerbSender.offOutputs`, #4120). */
-  offOutputs?: (graphic: string) => string | null;
+  /** Published: this page believes the outputs do not have this graphic yet (#4120). A timed end then
+   *  sends its Out alone and takes the cue with `press`, a press's own Take, which asks the server
+   *  first and says why when it does not go. */
+  offOutputs?: (graphic: string) => boolean;
+  press?: (cue: ShowCue, label: string) => Promise<{ ok: boolean; note: string; replaced?: true } | null>;
   /** What a Take of the cue carries for place and size, and what settles it once the outputs have
    *  it, as a pressed Take does (./graphicVerbs.ts `GraphicPage`): with the place hint, a cue not
    *  measured yet airs on time and the output resolves its preset. Absent, none. */
@@ -176,8 +177,8 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const named = arm.next ? p.cues.find((c) => c.id === arm.next && isGraphicCue(c)) : undefined;
     const candidate = named?.selection !== undefined || named?.typed !== undefined ? named : undefined;
     const namedGraphic = named && !candidate ? p.graphicOf(named) : null;
-    const off = namedGraphic && p.published ? (p.offOutputs?.(namedGraphic) ?? null) : null;
-    const next = candidate || off ? undefined : named;
+    const asks = !!namedGraphic && p.published && !!p.press && !!p.offOutputs?.(namedGraphic);
+    const next = candidate || asks ? undefined : named;
     const nextGraphic = next ? namedGraphic : null;
     /** The next cue's Take left with its preset still to resolve: the page settles it too. */
     let settlePlace: ((latest: () => boolean) => void) | undefined;
@@ -198,11 +199,18 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     }
     const words = `Auto ${END_WORDS[arm.then]}`;
     if (candidate) p.note(candidate.selection !== undefined ? `${candidate.label} shows a live candidate, so a timed end does not take it.` : `${candidate.label} has typed data, so a timed end does not take it.`);
-    if (named && off) p.note(notTakenNote(named.label, off));
-    const gone = !!arm.next && !candidate && !off && !(next && nextGraphic);
+    /** After the Out has gone, never waited for by it. */
+    const pressNext = async () => {
+      if (!named || !asks) return;
+      const taken = await p.press!(named, words);
+      if (taken?.ok) p.took(named);
+      else if (taken && !taken.replaced) p.note(taken.note);
+    };
+    const gone = !!arm.next && !candidate && !asks && !(next && nextGraphic);
     // Published, the server's fire row says "Auto Out sent" on every page; this one only adds what
     // went wrong here.
     if (!items.length) {
+      void pressNext();
       if (!p.published) p.log(graphic, `${words}: nothing to send`);
       if (gone) p.note('The cue armed to be taken next is gone, so nothing was taken.');
       return;
@@ -212,6 +220,7 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const captured = next && nextGraphic ? p.selectionAired?.(nextGraphic, next.id, { status: 'none' }, true) : undefined;
     const cleared = out && graphic !== nextGraphic ? p.selectionAired?.(graphic, '', { status: 'none' }, true) : undefined;
     const sending = p.send(items, words);
+    void pressNext();
     const latest = nextGraphic ? p.lookStands?.(nextGraphic) : undefined;
     const sent = await sending;
     if (!sent.ok) {

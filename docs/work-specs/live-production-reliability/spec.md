@@ -172,7 +172,8 @@ AC-4: such a cue wears NOT ON OUTPUTS in the rundown, its tooltip saying what it
 status reads amber "Adding Join" meanwhile. Its Take is not sent (#4120): the outputs would drop it
 while every page read ON AIR. The note line says so ("Join was not taken: it is not on the outputs
 yet. It is being added now. Take it again in a few seconds.") and goes once the outputs have it. A
-timed end does not take such a cue either; its Out still runs. A graphic never goes up late by
+timed end does not take such a cue either; its Out still runs. A One-by-one folder's step sends
+nothing. A graphic never goes up late by
 itself. The page asks the server before it refuses, since a teammate's page may have added it
 (`src/control/offOutputs.ts`).
 

@@ -820,6 +820,24 @@ test('an Out pressed while a Take asks what the outputs have stands: the Take do
   assert.deepEqual(r.sends.map((s) => s.batches.flat().map((i) => i.msg.t).join('+')), ['stop+cue']);
 });
 
+test('a Take that asked what the outputs have never follows a later one of its graphic or its layer', async () => {
+  for (const later of ['Score', 'Strap']) {
+    const r = rig();
+    r.page.layerPeers = (graphic) => ['Score', 'Strap'].filter((g) => g !== graphic);
+    const read = held();
+    let asked = 0;
+    r.sender.offOutputs = (graphic) => (graphic === 'Score' && (asked += 1) === 1 ? read.promise : null);
+    const first = r.verbs.take(graphicCue('j1', 'Score'));
+    await settle();
+    void r.verbs.take(graphicCue('j2', later));
+    await settle();
+    read.resolve(null);
+    await first;
+    assert.deepEqual(r.sends.map((s) => s.batches.flat().filter((i) => i.msg.t === 'cue' && i.msg.cue).map((i) => i.msg.cue).join()), ['j2'], later);
+    assert.deepEqual(r.notes, []);
+  }
+});
+
 test('a failed Take marks nothing, forgets no misses, notes no step and says why once', async () => {
   const r = rig();
   const taking = r.verbs.take(graphicCue('c1', 'Strap'));
