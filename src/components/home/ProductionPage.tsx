@@ -110,7 +110,7 @@ import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type C
 import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
-import { claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programItems, rememberAired, restoreItems, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programItems, rememberAired, reportedPoses, restoreItems, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -306,7 +306,7 @@ import { type ProgramStageHandle } from './ProgramStage';
 import PlayoutMonitors, { type PreviewCompanionFrame } from './PlayoutMonitors';
 import type { MultiviewHandle } from './Multiview';
 import { useLocalPayload } from './ProgramStage';
-import { multiviewCards, multiviewMode, outMoved, outRows, poseClock } from '../../control/multiview';
+import { multiviewCards, multiviewMode, outdatedPoses, outMoved, outRows, poseClock } from '../../control/multiview';
 import { composeDocument } from '../../preview/composeDocument';
 import { previewCompanions } from '../../control/previewScene';
 import { isBackendConfigured } from '../../backend/config';
@@ -1904,9 +1904,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         return [];
       }
       // PROGRAM, or in its place the multiview's cards (obs-scene-operations AC-5): one is mounted.
-      // The answer is the graphics no card's stage took (`deliverItems`).
+      // The answer is the graphics whose last pose is not theirs any more (`poses`): those no card's
+      // stage took (`deliverItems`), and those PROGRAM has not answered for since (`outdatedPoses`).
       programRef.current?.apply(out);
-      return multiviewRef.current?.apply(out) ?? [];
+      const cards = multiviewRef.current;
+      return [...(cards?.apply(out) ?? []), ...outdatedPoses(out, !!(cards ?? programRef.current))];
     },
     [session, clockSpecsOf],
   );
@@ -3093,6 +3095,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           .catch(() => {})
           .finally(() => setTypedFollowTurn((n) => n + 1));
       }
+      bootPoses.current = reportedPoses(resolved.live);
       // Seed each graphic's machine state from its last published report — the page may be
       // opening onto a production another operator drove mid-sequence.
       for (const [graphic, report] of Object.entries(resolved.live)) {
@@ -3187,12 +3190,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  boot the reports and the rows after them, later what this page aired. */
   const restoreProgram = useCallback(
     (only?: LiveCueMap, to?: (out: ControlSendItem[]) => void, states = machineStatesRef.current) =>
-      foldProgram((air, specs, now) => {
+      poses.missed(foldProgram((air, specs, now) => {
         const restore = restoreItems(air, states, specs, only);
         return programItems(restore.air, restore.items, specs, now);
-      }, to),
-    [foldProgram],
+      }, to)),
+    [foldProgram, poses],
   );
+  /** The poses the boot's rebuild snaps to, from the wire's answer (the `bootLive` effect below). */
+  const bootPoses = useRef<ReturnType<typeof reportedPoses>>({});
   /** The boot's rebuild of what is on air has run (the `bootLive` effect below). */
   const bootRebuilt = useRef(false);
   /** A multiview card's stage is new (first drawn, or back in view): its own on-air graphics are
@@ -3214,8 +3219,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const programReady = useCallback(() => {
     setProgramWaits({});
     session.apply((parts) => ({ ...parts, air: monitorFresh(parts.air) }));
-    restoreProgram();
-  }, [restoreProgram, session]);
+    restoreProgram(undefined, undefined, poses.fresh(machineStatesRef.current));
+  }, [restoreProgram, poses, session]);
   // The boot half: the wire resolve lands after the stage is already up, so the first time the
   // WIRE says a layer is live there is nothing to have signalled.
   //
@@ -3234,7 +3239,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     recoveredRef.current = true;
     bootRebuilt.current = true;
     if (!Object.values(bootLive).some(Boolean)) return;
-    restoreProgram(bootLive);
+    restoreProgram(bootLive, undefined, bootPoses.current);
   }, [bootLive, restoreProgram]);
 
   // The header clock ticks on its own — the heartbeat poll above is every 30 s, far too slow

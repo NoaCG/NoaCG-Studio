@@ -537,6 +537,17 @@ export function seedOffAirClocks(
 }
 
 /**
+ * THE POSES THE BOOT'S REBUILD MAY SNAP TO (#4124): what renderers reported, as the resolve read it.
+ * Never this page's own monitor, idle since before the Take: snapping to its "off" left PROGRAM
+ * black while the graphic was on air. A graphic with no reported pose plays in.
+ */
+export function reportedPoses(live: LiveReportMap): Record<string, NonNullable<NonNullable<LiveReportMap[string]>['state']>> {
+  const poses: ReturnType<typeof reportedPoses> = {};
+  for (const [graphic, report] of Object.entries(live)) if (report?.state?.groups) poses[graphic] = report.state;
+  return poses;
+}
+
+/**
  * WHAT REBUILDS A FRESH PROGRAM STAGE: each live layer replayed with the full recipe - data, snap
  * to the state, data again - never a bare play(), which left the monitor at the entrance while air
  * sat mid-sequence. At boot, air is the report plus the rows after it, rebuilt as the renderer
