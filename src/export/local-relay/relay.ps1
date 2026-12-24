@@ -5,17 +5,33 @@
 # BroadcastChannel can never cross). Windows PowerShell 5.1, standard library only.
 #
 # Protocol v1 (shared with relay.py -- keep them in agreement):
-#   GET  /relay/ping           -> {"ok":true,"v":1,"head":N}
-#   GET  /relay/head           -> {"head":N}
-#   GET  /relay/log?after=N    -> {"rows":[{"id","graphic","stream","msg"}...],"head":N} (max 500)
+#   GET  /relay/ping           -> {"ok":true,"v":1,"head":N,"log":L}
+#   GET  /relay/head           -> {"head":N,"log":L}
+#   GET  /relay/log?after=N    -> {"rows":[{"id","at","graphic","stream","msg"}...],"head":N,"log":L} (max 500)
 #   POST /relay/send           -> body {"graphic","msg","stream"?} or {"items":[...]} -> {"head":N}
 #   anything else              -> a file from this folder (the package is the web root)
-# Rows persist to relay-log.jsonl beside this script, so a relay restart keeps the history.
+# "at" is when the row was sent, in milliseconds. L tells one log from another: the "at" of its
+# first row, 0 while it is empty.
+# Rows persist to relay-log.jsonl beside this script, so a relay restart keeps the history. A relay
+# that was off for $newShowHours or longer starts a new show: the old log is moved aside to
+# relay-log.previous.jsonl and the graphics start clean. The log file's modified time says when a
+# relay last ran: a running relay renews it every minute.
 
 param([int]$Port = 8787)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $logFile = Join-Path $root 'relay-log.jsonl'
+$newShowHours = 2
+$newShow = $false
+try {
+  $old = Get-Item -LiteralPath $logFile -ErrorAction SilentlyContinue
+  if ($old -and $old.Length -gt 0 -and ([DateTime]::UtcNow - $old.LastWriteTimeUtc).TotalHours -ge $newShowHours) {
+    Move-Item -LiteralPath $logFile -Destination (Join-Path $root 'relay-log.previous.jsonl') -Force
+    $newShow = $true
+    # So it carries on as it was if someone puts it back.
+    [IO.File]::SetLastWriteTimeUtc((Join-Path $root 'relay-log.previous.jsonl'), [DateTime]::UtcNow)
+  }
+} catch { } # it cannot be moved: carry on with what is there
 
 $rows = New-Object System.Collections.ArrayList
 $script:head = 0
@@ -60,6 +76,8 @@ try {
     Write-Host "  http://localhost:$Port/$($g.source)$note"
   }
 } catch { }
+if ($newShow) { Write-Host 'New show. The last one is kept in relay-log.previous.jsonl. A picture still up from it stays until you take it off.' }
+elseif ($script:head -gt 0) { Write-Host 'Carrying on: what was on air comes back.' }
 
 # Open the operator page: the production CONTROLLER when the package has one, else the
 # aggregated show panel, else the single graphic's panel.
@@ -88,11 +106,16 @@ function Send-Json($ctx, $obj, $status) {
   $ctx.Response.Close()
 }
 
+function Get-LogId {
+  if ($rows.Count -gt 0 -and $rows[0].at) { return $rows[0].at }
+  return 0
+}
+
 function Append-Row($item) {
   $script:head = $script:head + 1
   $stream = 'program'
   if ($item.PSObject.Properties['stream'] -and $item.stream) { $stream = [string]$item.stream }
-  $row = [pscustomobject]@{ id = $script:head; graphic = [string]$item.graphic; stream = $stream; msg = $item.msg }
+  $row = [pscustomobject]@{ id = $script:head; at = [long]([DateTime]::UtcNow - [DateTime]'1970-01-01').TotalMilliseconds; graphic = [string]$item.graphic; stream = $stream; msg = $item.msg }
   [void]$rows.Add($row)
   Add-Content -Path $logFile -Value ($row | ConvertTo-Json -Depth 12 -Compress) -Encoding utf8
   return $row
@@ -112,19 +135,30 @@ function Get-RowsAfter($after) {
   return $rows.GetRange($low, [Math]::Min(500, $rows.Count - $low))
 }
 
+$fresh = [DateTime]::MinValue
 while ($listener.IsListening) {
-  try { $ctx = $listener.GetContext() } catch { break }
+  try {
+    # Waits in short turns, so the log's time is renewed when nothing asks.
+    $next = $listener.GetContextAsync()
+    do {
+      if (([DateTime]::UtcNow - $fresh).TotalSeconds -ge 60) {
+        $fresh = [DateTime]::UtcNow
+        try { [IO.File]::SetLastWriteTimeUtc($logFile, $fresh) } catch { } # nothing sent yet, or the file is held
+      }
+    } until ($next.Wait(1000))
+    $ctx = $next.Result
+  } catch { break }
   try {
     $path = $ctx.Request.Url.AbsolutePath
     if ($path -eq '/relay/ping') {
-      Send-Json $ctx @{ ok = $true; v = 1; head = $script:head }
+      Send-Json $ctx @{ ok = $true; v = 1; head = $script:head; log = Get-LogId }
     } elseif ($path -eq '/relay/head') {
-      Send-Json $ctx @{ head = $script:head }
+      Send-Json $ctx @{ head = $script:head; log = Get-LogId }
     } elseif ($path -eq '/relay/log') {
       $after = 0
       $q = $ctx.Request.QueryString['after']
       if ($q) { $after = [int]$q }
-      Send-Json $ctx @{ rows = @(Get-RowsAfter $after); head = $script:head }
+      Send-Json $ctx @{ rows = @(Get-RowsAfter $after); head = $script:head; log = Get-LogId }
     } elseif ($path -eq '/relay/send' -and $ctx.Request.HttpMethod -eq 'POST') {
       $body = [IO.StreamReader]::new($ctx.Request.InputStream, [Text.Encoding]::UTF8).ReadToEnd()
       $parsed = $body | ConvertFrom-Json
