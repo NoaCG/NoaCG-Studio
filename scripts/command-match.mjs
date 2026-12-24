@@ -221,21 +221,30 @@ export function shellReadings(command, depth = 3) {
 
 /**
  * What Bash runs out of a command's heredocs and here-strings: `$(...)` and backquotes in a body
- * whose tag is not quoted, and the here-string an interpreter reads as its script. It takes what
- * `plainShell` returns, and gives that text `alone` and `after` the command without its heredocs,
- * or null when there is none.
+ * whose tag is not quoted, the here-string an interpreter reads as its script, and either one piped
+ * into an interpreter (`cat <<EOF | bash`, #4063). It takes what `plainShell` returns, and gives
+ * that text `alone` and `after` the command without its heredocs, or null when there is none.
  */
 function fedCommands({ marked, plain, hereStrings }) {
   if (!marked.includes('<<') && hereStrings.size === 0) return null;
   const { text, docs } = takeHeredocs(joinContinuations(plain));
-  const fed = docs.flat().filter(({ quoted }) => !quoted).flatMap(({ body }) => substitutionsIn(body));
-  // `2>&1` would end the command at its `&`.
-  for (const { words, heredocs } of shellCommands(marked.replace(/\d*>&\d|&>/g, (at) => (at === '&>' ? '>' : ' ')))) {
+  const fed = docs.flat().filter(({ quoted }) => !quoted).flatMap(({ body }) => splitSubstitutions(body).inside);
+  const byTag = heredocsByTag(docs);
+  for (const { words, heredocs, feeder } of shellCommands(withoutDuplicatedOutput(marked))) {
     const { program, script, before } = scriptOnStdin(words, hereStrings);
     if (!program) continue;
     const shell = SHELL_INTERPRETERS.includes(program);
     const limited = before.includes('timeout');
     const scripts = script === null ? [] : [script];
+    if (script === null && openedBy(words, byTag).length === 0) {
+      // What stands earlier in the pipeline is the script, up to a program that writes one of its own.
+      for (let from = feeder; from; from = from.feeder) {
+        const source = commandOnStdin(from.words, hereStrings);
+        if (interpreterOf(source.words[source.at] ?? '')) break;
+        scripts.push(...openedBy(from.words, byTag).map(({ body }) => body));
+        if (source.script !== null) scripts.push(source.script);
+      }
+    }
     // A here-string inside a script a shell reads from a heredoc is one more level down.
     if (shell) scripts.push(...heredocs.map(({ body }) => body).filter((body) => body.includes('<<<')));
     for (const text of scripts) {
@@ -250,6 +259,53 @@ function fedCommands({ marked, plain, hereStrings }) {
   return { alone, after: `${text.replace(HEREDOC_OPENER, ' ')}\n${alone}` };
 }
 
+/** The text with `2>&1` and `&>` taken out, whose `&` would end the command for `simpleCommands`. */
+const withoutDuplicatedOutput = (text) => text.replace(/\d*>&\d|&>/g, (at) => (at === '&>' ? '>' : ' '));
+
+/** The heredocs of a text whose tags are all different, as `plainShell` makes them, by tag. */
+const heredocsByTag = (docs) => new Map(docs.flat().map((doc) => [doc.tag, doc]));
+
+/** The heredocs a simple command opens itself, not another command on its line. */
+function openedBy(words, byTag) {
+  return [...words.join(' ').matchAll(/<<-?(\w+)/g)].map(([, tag]) => byTag.get(tag)).filter(Boolean);
+}
+
+/**
+ * Each simple command that is given text on a heredoc or a here-string in which the shell expands
+ * variables: `{ words, text, toFile }`, its words from the program on, that text without its
+ * `$(...)`, whose output is what lands there, and without what a backslash keeps literal, and
+ * whether its output goes to a file.
+ */
+export function expandedStdin(command) {
+  const { marked, hereStrings } = plainShell(command);
+  if (!marked.includes('<<') && hereStrings.size === 0) return [];
+  const { docs } = takeHeredocs(joinContinuations(marked));
+  const byTag = heredocsByTag(docs);
+  const found = [];
+  for (const { words } of shellCommands(withoutDuplicatedOutput(marked))) {
+    const texts = [
+      ...openedBy(words, byTag).filter(({ quoted }) => !quoted).map(({ body }) => body),
+      ...words.filter((word) => hereStrings.has(word)).map((word) => withoutSingleQuoted(hereStrings.get(word).typed)),
+    ];
+    if (texts.length === 0) continue;
+    const own = commandOnStdin(words, hereStrings);
+    found.push({ words: own.words.slice(own.at), text: texts.map((text) => splitSubstitutions(text).outside).join('\n'), toFile: writesFile(words) });
+  }
+  return found;
+}
+
+/** Does a simple command's standard output go to a file (`> out.txt`, `1>>out.txt`), not to the terminal? */
+function writesFile(words) {
+  const targets = words.flatMap((word, i) => {
+    const to = /^1?>[>|]?([^>&]*)$/.exec(word);
+    return to ? [to[1] || (words[i + 1] ?? '')] : [];
+  });
+  return targets.length > 0 && !/^(?:$|\/dev\/(?:std|tty|fd))/.test(targets.at(-1));
+}
+
+/** A shell word without what stands in single quotes, where nothing is expanded; one inside `"` is a letter. */
+const withoutSingleQuoted = (word) => word.replace(/(\\[\s\S]|"(?:\\[\s\S]|[^"\\])*")|'[^']*'/g, (_, kept) => kept ?? '');
+
 /** Programs that run the command after them, and the shell words that stand in front of one. */
 const RUNS_NEXT = new Set(['sudo', 'nohup', 'time', 'exec', 'command', 'builtin', 'env', 'timeout', 'nice', 'npx', 'do', 'then', 'else', 'if', 'while', 'until', '{', '!']);
 /** Interpreter flags whose value is the next word. */
@@ -261,23 +317,7 @@ const FLAG_WITH_VALUE = /^(?:[-+]\w*o|-O|--rcfile|--init-file|--require|--import
  * of the interpreter, with nulls for what there is none of. An interpreter given a script file or inline code reads its stdin as data.
  */
 function scriptOnStdin(all, hereStrings) {
-  const words = [];
-  let script = null;
-  for (let i = 0; i < all.length; i += 1) {
-    const typed = /^\d*<<<(.*)$/s.exec(all[i]); // inside a `bash -c` payload, which `plainShell` leaves as it is
-    if (hereStrings.has(all[i])) {
-      script = hereStrings.get(all[i]);
-      if (words.at(-1) === '0') words.pop(); // `0<<<`
-      i += 1;
-    } else if (typed) script = typed[1] || (all[(i += 1)] ?? '');
-    else if (/^\d*[<>]>?$/.test(all[i])) i += 1;
-    else if (!/^\d*[<>]/.test(all[i])) words.push(all[i]);
-  }
-  let at = 0;
-  for (let wrapped = false; at < words.length; at += 1) {
-    if (RUNS_NEXT.has(words[at])) wrapped = true;
-    else if (!/^[A-Za-z_]\w*=/.test(words[at]) && !(wrapped && /^(?:-|\d)/.test(words[at]))) break;
-  }
+  const { words, script, at } = commandOnStdin(all, hereStrings);
   const sources = words[at] === 'source' || words[at] === '.';
   const program = sources ? 'bash' : interpreterOf(words[at] ?? '');
   const none = { program: null, script: null };
@@ -294,6 +334,31 @@ function scriptOnStdin(all, hereStrings) {
   return sources ? none : found;
 }
 
+/**
+ * A simple command's words without its redirections, where its program stands in them (past
+ * `sudo`, `VAR=x` and the like), and the here-string it reads, or null: `{ words, script, at }`.
+ */
+function commandOnStdin(all, hereStrings) {
+  const words = [];
+  let script = null;
+  for (let i = 0; i < all.length; i += 1) {
+    const typed = /^\d*<<<(.*)$/s.exec(all[i]); // inside a `bash -c` payload, which `plainShell` leaves as it is
+    if (hereStrings.has(all[i])) {
+      script = hereStrings.get(all[i]).script;
+      if (words.at(-1) === '0') words.pop(); // `0<<<`
+      i += 1;
+    } else if (typed) script = typed[1] || (all[(i += 1)] ?? '');
+    else if (/^\d*[<>]>?$/.test(all[i])) i += 1;
+    else if (!/^\d*[<>]/.test(all[i])) words.push(all[i]);
+  }
+  let at = 0;
+  for (let wrapped = false; at < words.length; at += 1) {
+    if (RUNS_NEXT.has(words[at])) wrapped = true;
+    else if (!/^[A-Za-z_]\w*=/.test(words[at]) && !(wrapped && /^(?:-|\d)/.test(words[at]))) break;
+  }
+  return { words, script, at };
+}
+
 /** The text with a quote it leaves open closed, so that it hides nothing after it. */
 function closeQuote(text) {
   let quote = null;
@@ -301,20 +366,29 @@ function closeQuote(text) {
   return text + (quote ?? '');
 }
 
-/** The shell text inside each `$(...)` and pair of backquotes in a heredoc body, whose own quotes do not count. */
-function substitutionsIn(body) {
-  const found = [];
+/**
+ * A heredoc body, whose own quotes do not count, as the shell text `inside` each `$(...)` and pair of
+ * backquotes, and as what stands `outside` them, less the characters a backslash keeps literal.
+ */
+function splitSubstitutions(body) {
+  const inside = [];
+  let outside = '';
   for (let i = 0; i < body.length; i += 1) {
     if (body[i] === '\\') {
       i += 1;
+      outside += ' ';
       continue;
     }
-    if (body[i] !== '`' && !body.startsWith('$(', i)) continue;
+    if (body[i] !== '`' && !body.startsWith('$(', i)) {
+      outside += body[i];
+      continue;
+    }
     const end = substitutionEnd(body, i, true);
-    found.push(body.slice(i + (body[i] === '`' ? 1 : 2), end));
+    inside.push(body.slice(i + (body[i] === '`' ? 1 : 2), end));
+    outside += ' ';
     i = end;
   }
-  return found;
+  return { inside, outside };
 }
 
 /** What a shell word in quotes (`"a \"b\""`, `$'a\nb'`) says once Bash has read it. */
@@ -351,7 +425,7 @@ function substitutionEnd(text, i, quotes = false) {
  * read some of them as real ones. A shell's `-c` payload is itself shell text, so its `<<` stays.
  *
  * Returns it as `plain`, and as `marked`, where a word that is a key of `hereStrings` stands for each
- * `<<<`; its value is the text of that here-string. Those words and the plain tags start with a name
+ * `<<<`; its value is that here-string, as `typed` and as the `script` it says. Those words and the plain tags start with a name
  * the command does not contain, so no line of a body is one.
  */
 function plainShell(command) {
@@ -428,7 +502,7 @@ function plainShell(command) {
       HERE_STRING.lastIndex = i;
       const word = HERE_STRING.exec(command)?.[1];
       const mark = `${prefix}STRING${hereStrings.size}`;
-      if (word) hereStrings.set(mark, unquote(word));
+      if (word) hereStrings.set(mark, { typed: word, script: unquote(word) });
       out += word ? ` ${mark} ` : '   ';
       i += 3;
     } else if (rest.startsWith('<<')) {
@@ -523,7 +597,7 @@ const HEREDOC_OPENER = /<<-?\s*(['"]?)([A-Za-z_]\w*)\1/g;
 
 /**
  * Heredoc bodies taken out of the text, each kept with the line that opened it: `{ text, docs }`,
- * where `docs[i]` lists `{ body, quoted }` for line i of `text`. A quoted tag (`<<'EOF'`) is not
+ * where `docs[i]` lists `{ tag, body, quoted }` for line i of `text`. A quoted tag (`<<'EOF'`) is not
  * expanded. `perLine` is how many openers of one line are followed.
  */
 function takeHeredocs(command, perLine = Infinity) {
@@ -538,7 +612,7 @@ function takeHeredocs(command, perLine = Infinity) {
       const body = [];
       while (i + 1 < all.length && all[i + 1].trim() !== tag) body.push(all[(i += 1)]);
       i += 1; // the terminator
-      mine.push({ body: body.join('\n'), quoted: quote !== '' });
+      mine.push({ tag, body: body.join('\n'), quoted: quote !== '' });
     }
   }
   return { text: lines.join('\n'), docs };
@@ -546,10 +620,10 @@ function takeHeredocs(command, perLine = Infinity) {
 
 /**
  * The simple commands of one shell text, in order, read as the shell reads it: a quoted argument
- * may span lines. Each is `{ words, expands, nested, scope, heredocs }`: its words with quotes
+ * may span lines. Each is `{ words, expands, nested, scope, heredocs, feeder }`: its words with quotes
  * removed, the variables the shell expands in it (single quotes excepted), the shell text inside
- * `$(...)` or backticks (judged as commands of their own), the subshell it runs in, and the
- * heredocs opened on the lines it spans.
+ * `$(...)` or backticks (judged as commands of their own), the subshell it runs in, the
+ * heredocs opened on the lines it spans, and the command whose output is piped into it, or null.
  *
  * `scope` is a path: `( ... )` opens a child of the scope it is in, so what an `unset` or `cd`
  * changes inside a subshell does not reach the commands after it.
@@ -562,6 +636,7 @@ function simpleCommands(text, docs = [], root = '0') {
   let cur = { words: [], expands: [], nested: [], from: 0 };
   let word = null;
   let quote = null;
+  let feeder = null;
   const endWord = () => {
     if (word !== null) cur.words.push(word);
     word = null;
@@ -571,6 +646,8 @@ function simpleCommands(text, docs = [], root = '0') {
     if (cur.words.length > 0) {
       cur.scope = scopes.at(-1);
       cur.heredocs = docs.slice(cur.from, line + 1).flat();
+      cur.feeder = feeder;
+      feeder = null;
       out.push(cur);
     }
     cur = { words: [], expands: [], nested: [], from: line };
@@ -611,6 +688,7 @@ function simpleCommands(text, docs = [], root = '0') {
       if (scopes.length > 1) scopes.pop();
     } else if (/[;|&\n]/.test(c)) {
       endCommand();
+      if (c === '|' && text[i + 1] !== '|' && text[i - 1] !== '|') feeder = out.at(-1) ?? null;
     } else if (/\s/.test(c)) {
       endWord();
     } else {

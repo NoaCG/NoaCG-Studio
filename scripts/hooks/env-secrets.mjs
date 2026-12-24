@@ -10,7 +10,8 @@
 // `grep KEY .env`, `Get-Content .env`), input redirected from one, inline or heredoc code that
 // names one or prints what `--env-file` loaded, a recursive grep over a folder that holds one, a
 // wholesale dump of the environment (`printenv`, `env`, `Get-ChildItem env:`), and printing a
-// variable whose name says it is a secret (`echo $SUPABASE_ACCESS_TOKEN`).
+// variable whose name says it is a secret (`echo $SUPABASE_ACCESS_TOKEN`, or the same in a heredoc
+// given to `cat`).
 //
 // What it leaves alone: loading the file for a program (`node --env-file=.env script.mjs`,
 // `set -a; . ./.env`, dotenv inside a script), copying, listing, editing or testing it, a search
@@ -20,7 +21,7 @@
 import { readdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import {
-  CODE_INTERPRETERS, INLINE_CODE_FLAGS, SHELL_INTERPRETERS, interpreterOf, joinContinuations, shellCommands, splitShell, stripHeredocBodies,
+  CODE_INTERPRETERS, INLINE_CODE_FLAGS, SHELL_INTERPRETERS, expandedStdin, interpreterOf, joinContinuations, shellCommands, splitShell, stripHeredocBodies,
 } from '../command-match.mjs';
 import { targetDir } from '../command-target.mjs';
 
@@ -85,6 +86,12 @@ export function showsEnvSecrets(command, baseDir) {
 }
 
 function showsAsRead(command, baseDir) {
+  // A heredoc or a here-string in which the shell expands a secret, given to a program that prints it (#4063).
+  for (const { words, text, toFile } of expandedStdin(command)) {
+    const program = programName(words[0] ?? '');
+    const secret = (program === 'tee' || (READERS.has(program) && !toFile)) && !printsNoLines(program, words) && expandedSecret(text);
+    if (secret) return `${program} would print ${secret}`;
+  }
   // A script fed to an interpreter on a heredoc: the segmenter below drops heredoc bodies.
   if (HEREDOC_CODE.test(command)) {
     const named = readByCode(command);
@@ -120,7 +127,7 @@ function showsAsRead(command, baseDir) {
 
     for (const part of parts(segment)) {
       const words = part.match(/(?:"(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"']+)+/g) ?? [''];
-      const program = words[0].replace(/["']/g, '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+      const program = programName(words[0].replace(/["']/g, ''));
       const args = words.slice(1);
       const why = READERS.has(program) ? readerShows(program, args, command, baseDir) : environmentDump(program, args, part);
       if (why) return why;
@@ -170,12 +177,19 @@ function unwrap(piece) {
   return at;
 }
 
+/** The program a word runs: `/bin/cat` and `cat.exe` are `cat`. */
+const programName = (word) => word.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+
+/** A search that prints only names or counts (rg's -L follows links, grep's lists files). */
+function printsNoLines(program, args) {
+  const quiet = program === 'rg' ? /^-[a-zA-Z]*[qlc]/ : /^-[a-zA-Z]*[qlLc]/;
+  return GREPS.has(program) && args.some((arg) => quiet.test(arg) || /^--(?:quiet|silent|count|files-with(?:out)?-match)/.test(arg));
+}
+
 /** Why a reader given these arguments would print a .env value, or null. */
 function readerShows(program, args, command, baseDir) {
-  // A search that prints only names or counts, and an in-place edit, show no value (rg's -L follows
-  // links, grep's lists files).
-  const quiet = program === 'rg' ? /^-[a-zA-Z]*[qlc]/ : /^-[a-zA-Z]*[qlLc]/;
-  if (GREPS.has(program) && args.some((arg) => quiet.test(arg) || /^--(?:quiet|silent|count|files-with(?:out)?-match)/.test(arg))) return null;
+  // A search that prints no line of the file, and an in-place edit, show no value.
+  if (printsNoLines(program, args)) return null;
   if (program === 'sed' && args.some((arg) => /^-[a-zA-Z]*i|^--in-place/.test(arg))) return null;
   // Writing INTO a .env file (`cat .env.example > .env`) is not reading one, excluding one is not
   // either, and nor is a search FOR the text ".env": a pattern or a script is not a file.
@@ -252,11 +266,15 @@ function environmentDump(program, args, part) {
   const drive = /^(?:get-childitem|gci|ls|dir|get-item|gi)\s+(?:-path\s+)?["']?env:[\\/]?([\w*?]*)/i.exec(part)?.[1];
   if (drive !== undefined && (drive === '' || /[*?]/.test(drive) || SECRET_NAME.test(drive))) return `it would print env:${drive}`;
   if (/^(?:echo|printf|write-output|write-host|write-information)$/.test(program) || /^["']?\$env:\w+\b(?!\s*=)/i.test(part)) {
-    // `${NAME:+set}` says whether it is set without printing it.
-    const secret = [...part.matchAll(/\$(?:env:)?\{?(\w+)(:?\+)?/gi)].find((match) => !match[2] && SECRET_NAME.test(match[1]));
-    if (secret) return `it would print ${secret[1]}`;
+    const secret = expandedSecret(part);
+    if (secret) return `it would print ${secret}`;
   }
   return null;
+}
+
+/** The secret-named variable whose value the shell puts in this text. `${NAME:+set}` only says whether it is set. */
+function expandedSecret(text) {
+  return [...text.matchAll(/\$(?:env:)?\{?(\w+)(:?\+)?/gi)].find((match) => !match[2] && SECRET_NAME.test(match[1]))?.[1] ?? null;
 }
 
 /** Why a Read or Grep call would show a .env value, or null. A Grep that lists files shows none. */
