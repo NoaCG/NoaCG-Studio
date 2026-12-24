@@ -123,6 +123,7 @@
         "id": "answer.row",
         "label": "Row",
         "kind": "layer",
+        "atRest": true,
         "paint": [
           "look"
         ],

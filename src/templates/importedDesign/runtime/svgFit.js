@@ -2915,17 +2915,26 @@ function svgRereadAlign() {
 // late, read a revealed answer or a cloud's words as its neighbours and gave its title less room.
 // So the lines outside the looks are measured with the looks off. A line inside one can only be
 // measured while it shows, so everything is measured as it stands first.
+//
+// A ROW'S OWN PLATE IS THE OTHER WAY ROUND: a look, so it is off until its row has text, and yet
+// part of the board as drawn (`data-noacg-at-rest`). Measured without it, an answer found no plate
+// under it, took one line's height and the room up to whatever was drawn next, and ran over the
+// answer beside it (#4183). So every plate shows while the room is read, its row in use or not.
 function svgRestAndMeasure() {
   if (typeof svgLayoutRest === 'function') svgLayoutRest();
+  var off = [].slice.call(document.querySelectorAll('.__PREFIX__-art [data-noacg-at-rest]:not(.__PREFIX__-on)'));
+  off.forEach(function (plate) { plate.classList.add('__PREFIX__-on'); });
   svgMeasure();
-  var looks = [].slice.call(document.querySelectorAll('.__PREFIX__-art .__PREFIX__-look.__PREFIX__-on'));
-  if (!looks.length) return;
-  var owed = svgFitOwed;
-  svgFitOwed = {};
-  looks.forEach(function (look) { look.classList.remove('__PREFIX__-on'); });
-  svgMeasure();
-  looks.forEach(function (look) { look.classList.add('__PREFIX__-on'); });
-  svgFitOwed = owed;                            // a line inside a look keeps what it was owed
+  var looks = [].slice.call(document.querySelectorAll('.__PREFIX__-art .__PREFIX__-look.__PREFIX__-on:not([data-noacg-at-rest])'));
+  if (looks.length) {
+    var owed = svgFitOwed;
+    svgFitOwed = {};
+    looks.forEach(function (look) { look.classList.remove('__PREFIX__-on'); });
+    svgMeasure();
+    looks.forEach(function (look) { look.classList.add('__PREFIX__-on'); });
+    svgFitOwed = owed;                          // a line inside a look keeps what it was owed
+  }
+  off.forEach(function (plate) { plate.classList.remove('__PREFIX__-on'); });
 }
 function svgMeasure() {
   measureSvgBudgets();
