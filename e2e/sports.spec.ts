@@ -335,7 +335,7 @@ test('the match state groups move independently and refuse illegal moves', async
     w.noacgDispatch('final');
     const settled = groups();
 
-    // The result group is one-way: a match does not un-finish, so the repeat is dropped.
+    // A second press of Full time is dropped.
     w.noacgDispatch('final');
     const repeatDropped = groups().result === 'final';
     return { dataMovedNothing, score: d.getElementById('f1').textContent, settled, repeatDropped };
@@ -381,12 +381,29 @@ test('Interval and Full time leave Start clock offered, and a goal press raises 
     const scores = [d.getElementById('f1').textContent, d.getElementById('f3').textContent];
     press('final');
     const afterFinal = { clock: state().groups.clock, startOffered: startOffered() };
-    // A match does not un-finish: a goal after Full time is refused, score and all.
+    // A goal after Full time is refused, score and all.
     press('goalA');
     await sleep(200);
+    const afterFinalScore = d.getElementById('f1').textContent;
+    // Extra time (#4177): Resume play leads back to live, look and goals too, and moves no clock.
+    const look = () => ['final', 'break'].filter((name) => d.querySelector('.scoreboard-' + name)).join();
+    const looks = [look()];
+    press('interval');
+    await sleep(200);
+    looks.push(look());                       // still over, on every output
+    const resumeOffered = cm.isEventLegal(legality, 'resumePlay', state());
+    press('resumePlay');
+    await sleep(200);
+    looks.push(look());
+    const extraTime = { ...state().groups };
+    press('goalA');
+    press('interval');
+    press('goalA');
+    await sleep(200);
+    looks.push(look());                       // a goal in the interval leaves its look alone
     return {
-      afterInterval, restarted, scores, afterFinal,
-      afterFinalScore: d.getElementById('f1').textContent,
+      afterInterval, restarted, scores, afterFinal, looks, resumeOffered, extraTime, afterFinalScore,
+      extraTimeScore: d.getElementById('f1').textContent,
       goalSections: buttons.filter((b) => b.event.startsWith('goal')).map((b) => b.section + ':' + JSON.stringify(b.adjust)),
     };
   })()`);
@@ -395,7 +412,11 @@ test('Interval and Full time leave Start clock offered, and a goal press raises 
     restarted: 'running',
     scores: ['2', '1'],
     afterFinal: { clock: 'stopped', startOffered: true },
+    looks: ['final', 'final', '', 'break'],
+    resumeOffered: true,
+    extraTime: { main: 'enter', clock: 'stopped', play: 'inPlay', result: 'live' },
     afterFinalScore: '2',
+    extraTimeScore: '4',
     goalSections: ['Goal:{"f1":1}', 'Goal:{"f3":1}'],
   });
 });

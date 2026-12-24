@@ -624,7 +624,7 @@ function clockEffectFor(g, values, event, at) {
   var clock = g && g.clock;
   if (!clock || clock.events) return null;
   var effect = clockRowStep(clock, { t: 'event', event: event }, values[clock.field], at);
-  return effect ? { field: clock.field, value: effect.value, when: effect.when, stop: effect.stop } : null;
+  return effect ? { field: clock.field, value: effect.value, when: effect.when, press: effect.press } : null;
 }
 
 // AN IMPORTED CLOCK ON THE WIRE (#1887), per stream and graphic: where it stands (clockFollower,
@@ -681,7 +681,7 @@ function withClocks(items, at) {
     var clockRow = { graphic: it.graphic, stream: it.stream, msg: { t: 'update', data: cd } };
     if (effect.when === 'before') out.push(clockRow);
     out.push(it);
-    if (effect.stop) out.push({ graphic: it.graphic, stream: it.stream, msg: { t: 'event', event: effect.stop } });
+    if (effect.press) out.push({ graphic: it.graphic, stream: it.stream, msg: { t: 'event', event: effect.press } });
     if (effect.when === 'after') out.push(clockRow);
   });
   return { items: out, failed: function () { fails.forEach(function (fail) { fail(); }); } };
@@ -1167,7 +1167,7 @@ function fireEvent(g, cue, e, offAir) {
       var clockRow = { graphic: cue.graphic, stream: 'program', msg: { t: 'update', data: cd } };
       if (effect.when === 'before') items.push(clockRow);
       items.push(eventRow);
-      if (effect.stop) items.push({ graphic: cue.graphic, stream: 'program', msg: { t: 'event', event: effect.stop } });
+      if (effect.press) items.push({ graphic: cue.graphic, stream: 'program', msg: { t: 'event', event: effect.press } });
       if (effect.when === 'after') items.push(clockRow);
     } else {
       items.push(eventRow);
