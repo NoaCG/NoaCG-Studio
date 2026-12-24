@@ -114,7 +114,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  "cues": [cue labels], "mode": "manual"|"together"}], "pins": [{"cue": label}
                                  or {"folder": name}]} to hand the operator folders and pins as well.
                                  With one graphic it also takes a .csv, .tsv or .xlsx: a cue per row,
-                                 its first row naming the graphic's fields by their labels.
+                                 its first row naming the graphic's fields by their labels. A cue's
+                                 "duration", or a Duration column, is its seconds on air, then Out.
   docs [skill|contract|package|validator|control|preview|setup|self-check|critique|hand-in|share|design-notes]
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).

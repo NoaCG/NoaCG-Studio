@@ -436,7 +436,7 @@ set, ready to open, with no Install step. Without `--production` the delivery is
 makes no production, whatever the key may do.
 
 ```
- -> POST /api/me/graphic-sets { graphics: [...], production: { name, layers?, cues?: [{ graphic, label, values?, note? }], folders?, pins? } }
+ -> POST /api/me/graphic-sets { graphics: [...], production: { name, layers?, cues?: [{ graphic, label, values?, note?, duration? }], folders?, pins? } }
     201 { ..., production: { id, name, url: <origin>/app#/production/<id> }, receipt }
     receipt.destination 'production'; resources: the graphics, then { kind: 'production', state: 'saved' }; link: the production
 ```
@@ -451,10 +451,16 @@ personal production of the key's account, unpublished: no slug, nothing on air.
 `save` and `pack`, not the MCP tools) makes a cue per row. The deployment's bridge reads the file with
 the studio's own import (`sheetCues`, `src/control/sheetCues.ts`): the first row names the graphic's
 fields by label, a quiz board takes Question, Answer A, Answer B and Correct, and the first wrong row
-refuses the file before anything is sent. A field with no column keeps the graphic's default. A delivered
-cue has no timing, so a filled Duration column is refused.
+refuses the file before anything is sent. A field with no column keeps the graphic's default. A filled
+`Duration` cell is the cue's `duration` (below).
 `noacg pack ./guest --name Guests --rundown guests.csv --out guests.noacgpack.json` shows the cues without
 sending them.
+
+**Timing** (#764): a cue's optional `duration`, seconds on air from 0.5 to 86400, makes it a timed cue
+that goes Out when the time is up (`ShowCue.auto`, docs/RUNDOWN_AUTOMATION_PLAN.md §2), as the studio's own
+import times a manual cue. It never takes the next cue: that is set in the studio. Anything that is not
+such a number is refused, naming the cue. A package's cue takes the same key and Install applies it. A tool
+from before it still has a filled Duration column refused by the bridge, since it would drop the timing.
 
 **Folders and pins** (show-control-surfaces AC-6): a `--rundown` file in the form
 `{ cues, folders, pins }` (MCP: the same object as `rundown`) hands them over with the production,

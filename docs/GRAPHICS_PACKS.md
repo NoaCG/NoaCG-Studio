@@ -69,6 +69,10 @@ through `model/shows.ts setShowCues` (one write); a pool graphic the rundown nev
 keeps a seeded default cue at the end, so nothing becomes unreachable in the rundown. A file
 carrying BOTH forms is refused. A pack without the list behaves exactly as before.
 
+**A cue's length (optional, additive).** A cue in either form may carry `"duration": 8`: seconds on air, 0.5 to
+86400, then the graphic goes out by itself (`src/model/cueLength.ts`). A length that cannot be read refuses the
+file. A production export does not write it yet.
+
 **Folders and pins (optional, additive; show-control-surfaces AC-6).** Beside the top-level
 rundown a pack may carry the folders and pins its operator needs, by cue label and folder name:
 

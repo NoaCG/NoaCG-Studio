@@ -24,6 +24,7 @@ import type { SpxTemplate, TemplateType } from './types';
 // Pure and import-free (./productionHandover.ts), so the server still typechecks this file alone.
 import { gatheredOrder, handoverRows, hasHandover, resolveHandover, type HandoverMode, type HandoverFolder, type HandoverPin } from './productionHandover.js';
 // Imports nothing at runtime either: the pins go into the profile's own canonical form.
+import { outAfter } from './cueLength.js';
 import { withPinnedItem, type ShowProfile } from './profile.js';
 
 // The record's shapes, written out: model/shows.ts `Show`, `ShowCue` and packets.ts `SavedGraphic`,
@@ -54,6 +55,8 @@ export interface DeliveredCueRow {
   note?: string;
   /** The folder it is in (`ShowCue.folderId`), when the delivery handed folders over. */
   folderId?: string;
+  /** Its timed end (`ShowCue.auto`), when the delivery gave it a duration. */
+  auto?: { after: number; then: 'out' };
 }
 
 /** A folder the delivery handed over (`ShowFolder`): never `collapsed`, which is per browser. */
@@ -85,6 +88,8 @@ export interface DeliveredCue {
   label: string;
   values?: Record<string, string>;
   note?: string;
+  /** Seconds on air, then Out; only when given, so a request without it hashes as before. */
+  duration?: number;
 }
 
 /** What a delivery asks for: a production of this name (an existing one of the account's, by name
@@ -130,18 +135,19 @@ function seedValues(template: SpxTemplate): Record<string, string> {
  * took. A row naming none of them is answered as its reason.
  */
 function rundownCues(entries: DeliveredPoolEntry[], graphics: DeliveredGraphic[], request: ProductionRequest, mintId: () => string): DeliveredCueRow[] | string {
-  const cue = (i: number, label: string, values?: Record<string, string>, note?: string): DeliveredCueRow => ({
+  const cue = (i: number, label: string, given: Pick<DeliveredCue, 'values' | 'note' | 'duration'> = {}): DeliveredCueRow => ({
     id: mintId(),
     sourceId: entries[i].id,
     label,
-    values: { ...seedValues(graphics[i].template), ...(values ?? {}) },
-    ...(note ? { note } : {}),
+    values: { ...seedValues(graphics[i].template), ...(given.values ?? {}) },
+    ...(given.note ? { note: given.note } : {}),
+    ...(given.duration !== undefined ? { auto: outAfter(given.duration) } : {}),
   });
   const cues: DeliveredCueRow[] = [];
   for (const c of request.cues ?? []) {
     const i = graphics.findIndex((g) => g.name === c.graphic);
     if (i < 0) return `The cue "${c.label}" names "${c.graphic}", which is not in this delivery.`;
-    cues.push(cue(i, c.label.trim() || entries[i].name, c.values, c.note));
+    cues.push(cue(i, c.label.trim() || entries[i].name, c));
   }
   const covered = new Set((request.cues ?? []).map((c) => c.graphic));
   graphics.forEach((g, i) => {

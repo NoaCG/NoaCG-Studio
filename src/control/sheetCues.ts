@@ -55,16 +55,17 @@ function shortLabel(label: string): string {
 }
 
 /**
- * A file's cues for a delivery (`--rundown guests.csv` on `noacg save` and `noacg pack`). A
- * delivered cue has no timing, so a file that sets one is refused rather than losing it.
+ * A file's cues for a delivery (`--rundown guests.csv` on `noacg save` and `noacg pack`). `timed`
+ * says the caller sends each cue's Duration on: a command line tool from before that would drop
+ * it, so a file that sets one is refused there rather than losing it.
  */
-export async function deliveredSheetCues(template: Parameters<typeof readGraphicSheet>[1], file: SheetFile): Promise<GraphicSheet> {
+export async function deliveredSheetCues(template: Parameters<typeof readGraphicSheet>[1], file: SheetFile, timed = false): Promise<GraphicSheet> {
   const read = await readSheetFile(file);
   if (!read.ok) return read;
   const sheet = readGraphicSheet(read.rows, template);
   if (!sheet.ok) return withNote(sheet, read.note);
-  if (sheet.cues.some((c) => c.duration !== undefined)) {
-    return { ok: false, error: 'Duration can only be set in the studio. Leave that column out here, or import the file from the cue\'s menu in the rundown.' };
+  if (!timed && sheet.cues.some((c) => c.duration !== undefined)) {
+    return { ok: false, error: 'This version of the noacg tool cannot set Duration. Update it, or leave that column out.' };
   }
   return withNote({ ...sheet, cues: sheet.cues.map((c) => ({ ...c, label: shortLabel(c.label) })) }, read.note);
 }

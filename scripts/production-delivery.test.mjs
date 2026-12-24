@@ -45,7 +45,7 @@ test('an ordered rundown interleaves graphics, values over the defaults, and a g
       layers: [30, 20],
       cues: [
         { graphic: 'Score', label: 'Kick-off 0-0', values: { f0: '0-0' } },
-        { graphic: 'Strap', label: 'Anna', values: { f0: 'Anna' }, note: 'host' },
+        { graphic: 'Strap', label: 'Anna', values: { f0: 'Anna' }, note: 'host', duration: 8 },
         { graphic: 'Score', label: 'Half time', values: {} },
       ],
     },
@@ -58,6 +58,7 @@ test('an ordered rundown interleaves graphics, values over the defaults, and a g
     ['Score', 'Half time', 'Score default', null],
     ['Clock', 'Clock', 'Clock default', null],
   ]);
+  assert.deepEqual(show.cues.map((c) => c.auto), [undefined, { after: 8, then: 'out' }, undefined, undefined], 'a duration is a timed Out');
   assert.equal(new Set([...show.graphics.map((g) => g.id), ...show.cues.map((c) => c.id)]).size, 7, 'every pool and cue id is its own');
   assert.throws(
     () => deliveredProduction({ id: 'p', at: AT, graphics, mintId: minted(), request: { name: 'x', cues: [{ graphic: 'Nope', label: 'a' }] } }),

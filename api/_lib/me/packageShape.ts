@@ -15,6 +15,7 @@ import { LICENCE_COPYRIGHT_MAX, LICENCE_TEXT_MAX } from '../../../src/model/goog
 import { SHAPE_LIMITS, shapeOrigin } from './graphicShape.js';
 import type { GraphicOrigin } from '../../../src/model/graphicDoc.js';
 import type { ProductionRequest } from '../../../src/model/productionDelivery.js';
+import { deliveredDuration, DURATION_RULE } from '../../../src/model/cueLength.js';
 import { handoverProblem, readHandover, type Handover } from '../../../src/model/productionHandover.js';
 
 /** Caps a whole package adds on top of the per-graphic ones in SHAPE_LIMITS. The body itself is
@@ -48,6 +49,8 @@ export interface ShapedCue {
   label: string;
   values: Record<string, string>;
   note?: string;
+  /** Seconds on air, after which the graphic goes out by itself (src/model/cueLength.ts). */
+  duration?: number;
 }
 
 /** One graphic entry of the pack file, narrowed. */
@@ -116,7 +119,9 @@ export function shapeCue(raw: unknown, where: string, withGraphic: boolean): Sha
   if (raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > PACKAGE_LIMITS.cueNote)) {
     return `${where}: \`note\` must be a string of at most ${PACKAGE_LIMITS.cueNote} characters.`;
   }
-  const cue: ShapedCue = { label, values, ...(typeof raw.note === 'string' && raw.note ? { note: raw.note } : {}) };
+  const duration = raw.duration === undefined ? undefined : deliveredDuration(raw.duration);
+  if (duration === null) return `${where}: ${DURATION_RULE}`;
+  const cue: ShapedCue = { label, values, ...(typeof raw.note === 'string' && raw.note ? { note: raw.note } : {}), ...(duration !== undefined ? { duration } : {}) };
   if (withGraphic) {
     if (typeof raw.graphic !== 'string' || !raw.graphic.trim()) return `${where} must name the graphic it cues.`;
     cue.graphic = raw.graphic.trim();
@@ -378,7 +383,7 @@ export function productionRequestShape(raw: unknown, names: string[]): Productio
       const cue = shapeCue(c, `Production cue ${i + 1}`, true);
       if (typeof cue === 'string') return { ok: false, reason: cue };
       if (!names.includes(cue.graphic!)) return { ok: false, reason: `Production cue ${i + 1} points at "${cue.graphic}", which is not a graphic in this set.` };
-      cues.push({ graphic: cue.graphic!, label: cue.label, values: cue.values, ...(cue.note ? { note: cue.note } : {}) });
+      cues.push({ graphic: cue.graphic!, label: cue.label, values: cue.values, ...(cue.note ? { note: cue.note } : {}), ...(cue.duration !== undefined ? { duration: cue.duration } : {}) });
     }
   }
   if (raw.first !== undefined && typeof raw.first !== 'boolean') return { ok: false, reason: '`production.first` must be true or false.' };
