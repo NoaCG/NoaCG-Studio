@@ -716,6 +716,55 @@ test('a line-up with its substitutes stays in the picture, and an eleven is draw
   }
 });
 
+test('a typed list on an infographic stays in the picture at thirteen rows, and a short one is drawn as before (#4313)', async ({ page }) => {
+  type Read = { rows: number; top: number; bottom: number; smallest: number; right: number };
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const out = [];
+    await pool(Object.values(CATALOG).flat().map((variant) => async () => {
+      const tpl = variant.create({});
+      if (tpl.type !== 'infographic' || !/id="infographic-(rows|bars)"/.test(tpl.html) || !/function rebuildInfographic/.test(tpl.js)) return;
+      const { win, doc, frame } = await mount(tpl);
+      frame.style.cssText += 'width:1920px;height:1080px;border:0;';
+      await doc.fonts.ready;
+      const lines = tpl.fields[0].value.split('\\n').filter((l) => l.trim());
+      const host = doc.querySelector('#infographic-rows, #infographic-bars');
+      const read = (n) => {
+        const rows = n ? Array.from({ length: n }, (_, i) => lines[i % lines.length]) : lines;
+        win.update(JSON.stringify({ [tpl.fields[0].field]: rows.join('\\n') }));
+        const box = doc.querySelector('.infographic-box').getBoundingClientRect();
+        const texts = [...host.querySelectorAll('*')].filter((el) => [...el.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.trim()));
+        return {
+          rows: host.children.length,
+          top: box.top,
+          bottom: box.bottom,
+          smallest: Math.min(...texts.map((el) => parseFloat(win.getComputedStyle(el).fontSize))),
+          right: Math.max(...texts.map((el) => { const r = doc.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().right - box.right; })),
+        };
+      };
+      const own = read(0);
+      const thirteen = read(13);
+      win.play();
+      const size = parseFloat(win.getComputedStyle(host).getPropertyValue('--scale'));
+      win.noacgSnap(null);
+      const snapped = parseFloat(win.getComputedStyle(host).getPropertyValue('--scale'));
+      out.push({ id: variant.id, own, thirteen, back: read(0), taken: [size, snapped] });
+    }), 4);
+    return out;
+  })()`) as ({ id: string; taken: number[] } & Record<'own' | 'thirteen' | 'back', Read>)[];
+  expect(run.length, 'the designs with a typed list were found').toBeGreaterThan(20);
+  for (const { id, own, thirteen, back, taken } of run) {
+    expect(back, `${id}: the drawn size comes back`).toEqual(own);
+    expect(taken[1], `${id}: a snap keeps the fit`).toBe(taken[0]);
+    expect(thirteen.top, `${id}: the first row is in the picture`).toBeGreaterThanOrEqual(0);
+    expect(thirteen.bottom, `${id}: the last row is in the picture`).toBeLessThanOrEqual(1080);
+    expect(thirteen.smallest, `${id}: never under the type floor`).toBeGreaterThanOrEqual(20 - 0.01);
+    expect(thirteen.right, `${id}: no text runs out of the panel`).toBeLessThanOrEqual(0);
+  }
+});
+
 test('a table or a timing tower of twenty stays in the picture with its columns in line (#4197)', async ({ page }) => {
   type Read = { rows: number; top: number; bottom: number; size: number; smallest: number; columns: number[]; off: number };
   await toApp(page);
