@@ -97,7 +97,7 @@ production page   -> agent_* functions as the signed-in person
 
 The page may not call a function that production does not have yet (`scripts/surface-legs.mjs`), so this
 lands twice: first the tables, functions and the server route (0182), which no page uses; then the page
-and the command, with 0183, which puts the page's functions on the live surface.
+and the command, with 0184, which puts the page's functions on the live surface.
 
 ## Preserved behaviour
 

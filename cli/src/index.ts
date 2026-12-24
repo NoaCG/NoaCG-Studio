@@ -155,7 +155,10 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  delivery; the same command again resumes it, never a second copy.
                                  --production also makes a production of them, ready to open,
                                  and says how to take it to air in --player. --rundown as for pack:
-                                 folders and pins come with a new production.
+                                 folders and pins come with a new production. So do cues that are no
+                                 graphic, one of "osc", "http", "midi", "companion" or "clip" in place of
+                                 "graphic", and "devices": [{"name", "host", "port"}] for the OSC ones. Each
+                                 message stays locked until the user tests or allows it in the studio.
                                  --plan says what the save would do there, and saves nothing.
                                  A graphic saved into it before is never added twice unasked:
                                  --update brings it to this version, --again adds it as new.
