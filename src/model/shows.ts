@@ -422,7 +422,7 @@ export interface FeedShowSource {
 }
 
 /**
- * A LOCAL FILE source (issue #2184): a CSV, .xlsx or .txt file on the operator's computer, linked in
+ * A LOCAL FILE source (issue #2184): a CSV, .xlsx, .txt or .json file on the operator's computer, linked in
  * Chrome's file picker and re-read while the production page is open (control/fileSource.ts). The
  * record holds only the file's name, format and shape; the handle that reads it is this browser's,
  * kept in its IndexedDB (control/fileHandles.ts), so another computer asks
@@ -433,15 +433,22 @@ export interface FileShowSource {
   kind: 'file';
   label: string;
   config: {
-    /** The file's name; for a chosen sheet the file and the sheet, which no page may take for a
+    /** The file's name; for a chosen sheet or a JSON file something more, which no page may take for a
      *  file's name (control/fileSource.ts `fileChoice`). */
     name: string;
     /** The file's own name, when `name` is not it. */
     file?: string;
-    format: 'csv' | 'xlsx' | 'text';
+    format: 'csv' | 'xlsx' | 'text' | 'json';
     /** The workbook's sheet, by name. Absent on a source saved before one could be chosen: the first. */
     sheet?: string;
+    /** A JSON file's is `values`: its lists are named below. */
     shape: SheetShowSource['config']['shape'];
+    /** A JSON file's settings, as a connector's registration holds them (control/externalSource.ts
+     *  `readFileSettings`): a later `v` or recipe `v` is held read-only. */
+    v?: number;
+    configRevision?: number;
+    lists?: Record<string, 'lines' | 'schedule' | 'credits'>;
+    mapping?: SourceRecipe | { v: number; [later: string]: unknown };
   };
   paused?: boolean;
   /** A file never feeds Messages. */
@@ -3341,7 +3348,8 @@ export function connectShowSource(
 }
 
 /**
- * CONNECT DATA's one confirmation for a CONNECTOR (docs/work-specs/playout-api-mapping/spec.md,
+ * CONNECT DATA's one confirmation for a CONNECTOR, or for a JSON file, which holds the same
+ * settings (docs/work-specs/playout-api-mapping/spec.md,
  * E5.2): the registration, new or reused with its new configuration (the recipe), and the reviewed
  * mapping, in one write. Called by control/connectorReview.ts `connectConnector` only, which builds
  * the configuration and lets through only a recipe `readSourceRecipe` reads (no other key can sit
@@ -3355,7 +3363,7 @@ export function connectShowSource(
  */
 export function connectConnectorSource(
   showId: string,
-  source: Extract<ShowSource, { kind: 'external' }>,
+  source: ExternalShowSource | FileShowSource,
   entries: BindingEntry[],
   fence: string | null,
 ): { shows: Show[]; error: string | null; refused: BindingEntry[] } {
@@ -3363,18 +3371,19 @@ export function connectConnectorSource(
   const result = patchShowChecked(showId, (show) => {
     const at = show.sources?.findIndex((s) => s.id === source.id) ?? -1;
     const existing = at < 0 ? null : show.sources![at];
-    if (existing && (existing.kind !== 'external' || externalReadOnly(existing))) return 'This connector was set up by a later version, so it is read-only here.';
-    if ((existing ? JSON.stringify(existing.config) : null) !== fence) return 'This connector changed while the review was open. Read it again.';
+    const noun = source.kind === 'file' ? 'file' : 'connector';
+    if (existing && (existing.kind !== source.kind || externalReadOnly(existing))) return `This ${noun} was set up by a later version, so it is read-only here.`;
+    if ((existing ? JSON.stringify(existing.config) : null) !== fence) return `This ${noun} changed while the review was open. Read it again.`;
     // This build writes only a registration and recipe of its own versions, made for this source
     // and its config revision (the outputs' own grammar is connectorReview's `readSourceRecipe`).
-    if (externalReadOnly(source)) return 'This build cannot save a connector of a later version.';
+    if (externalReadOnly(source)) return `This build cannot save a ${noun} of a later version.`;
     const { v, configRevision, mapping } = (source.config ?? {}) as { v?: unknown; configRevision?: unknown; mapping?: unknown };
-    if (v !== 1 || typeof configRevision !== 'number' || !Number.isInteger(configRevision) || configRevision < 1) return 'This connector has no configuration this build reads.';
+    if (v !== 1 || typeof configRevision !== 'number' || !Number.isInteger(configRevision) || configRevision < 1) return `This ${noun} has no configuration this build reads.`;
     const problem = mapping === undefined || mapping === null ? null : recipeEnvelopeError(mapping, source.id, configRevision);
     if (problem) return `This mapping cannot be saved: ${problem}.`;
     const before = JSON.stringify([show.bindings, show.sources]);
     // A reused source keeps its Pause and id; its name and configuration are the review's.
-    const next = existing ? { ...existing, label: source.label.trim() || existing.label, config: source.config } : source;
+    const next = existing ? { ...existing, label: source.label.trim() || existing.label, config: source.config } as ShowSource : source;
     show.sources = existing ? show.sources!.map((s, i) => (i === at ? next : s)) : [...(show.sources ?? []), next];
     refused = applyBindings(show, entries).refused;
     pruneSources(show);
