@@ -4,17 +4,25 @@
 // read-only.
 
 import type { ControlRecord, OscDestination, OscMessage } from '../model/controlCue.ts';
-import { readLocked } from '../model/controlCue.ts';
-import { stillLocked, openedCue } from '../model/heldCue.ts';
+import { readLocked, readWanted } from '../model/controlCue.ts';
+import { noFileYet, openedCue, stillLocked } from '../model/heldCue.ts';
 import type { ShowCue } from '../model/shows';
 import { companionBlocker, companionControlOf, companionRowSummary } from './companionSend.ts';
 import { httpBlocker, httpControlOf, httpRowSummary } from './httpSend.ts';
 import { midiBlocker, midiControlOf, midiDetails, midiRowSummary } from './midiSend.ts';
 import { oscBlocker, oscRowSummary } from './oscSend.ts';
 
+/** Why nothing may send this cue, whatever its message: it is locked, or it waits for its file. Null for
+ *  a cue that may be sent. Judged on the cue as stored, here and once more at the send. */
+export function neverSent(cue: Pick<ShowCue, 'label' | 'control'>): string | null {
+  if (readLocked(cue.control)) return stillLocked(cue.label);
+  return readWanted(cue.control) ? noFileYet(cue.label) : null;
+}
+
 /** Why a control cue of any kind cannot be taken now, or null. */
 export function controlBlocker(cue: Pick<ShowCue, 'label' | 'source' | 'control'>, destinations: readonly OscDestination[] | undefined, paired: boolean): string | null {
-  if (readLocked(cue.control)) return stillLocked(cue.label);
+  const never = neverSent(cue);
+  if (never) return never;
   if (companionControlOf(cue)) return companionBlocker(cue, paired);
   if (midiControlOf(cue)) return midiBlocker(cue, paired);
   return httpControlOf(cue) ? httpBlocker(cue, paired) : oscBlocker(cue, destinations, paired);
@@ -26,6 +34,8 @@ export const testBlocker = (cue: Pick<ShowCue, 'label' | 'source' | 'control'>, 
 
 /** The rundown row's dim summary for a control cue of any kind. */
 export function controlRowSummary(row: Pick<ShowCue, 'label' | 'source' | 'control'>, destinations: readonly OscDestination[] | undefined): string {
+  const wanted = readWanted(row.control);
+  if (wanted) return wanted.name;
   const cue = openedCue(row);
   if (companionControlOf(cue)) return companionRowSummary(cue);
   if (midiControlOf(cue)) return midiRowSummary(cue);
@@ -34,6 +44,8 @@ export function controlRowSummary(row: Pick<ShowCue, 'label' | 'source' | 'contr
 
 /** What a control cue is called on its rundown row. */
 export function controlKindName(row: Pick<ShowCue, 'source' | 'control'>): string {
+  const wanted = readWanted(row.control);
+  if (wanted) return wanted.file === 'sound' ? 'Audio, no file yet' : 'Video, no file yet';
   const cue = openedCue(row);
   if (companionControlOf(cue)) return 'Companion cue';
   if (midiControlOf(cue)) return 'MIDI cue';

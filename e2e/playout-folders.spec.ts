@@ -3335,7 +3335,7 @@ test('a winner graphic and a lighting cue go together on one folder Take, with n
 
   await expect.poll(() => fake.osc.length, { timeout: 5000 }).toBe(1);
   expect(fake.osc[0]).toMatchObject({ host: '192.168.1.40', port: 8830, address: '/zeros/cue/go' });
-  await expect(page.getByTestId('production-note')).toContainText('1 of 1 on air, 1 of 1 OSC sent');
+  await expect(page.getByTestId('production-note')).toContainText('1 of 1 on air, 1 of 1 sent to devices');
   await expect(cue(page, 'Winner').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(1);
   await expect(cue(page, 'Lights')).not.toContainText('ON AIR');
   await page.waitForTimeout(300);

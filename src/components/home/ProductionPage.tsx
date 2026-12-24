@@ -33,6 +33,7 @@ import {
   setCueAlsoInScene,
   setShowObsScenes,
   setFolderPlayback,
+  fillWantedFile,
   allowLockedCues,
   recordCueTest,
   setCueDelay,
@@ -395,14 +396,15 @@ import { epochTag, readRun, withoutRun, type RunReport } from '../../control/run
 import { gatherBridgeFacts } from '../../control/prepareBridge';
 import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
-import { isControlCue, isGraphicCue, isServerCue, readLocked } from '../../model/controlCue.ts';
+import { isControlCue, isGraphicCue, isServerCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
 import { companionControlOf, companionTake, companionWarning } from '../../control/companionSend';
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
-import { controlBlocker, testBlocker } from '../../control/controlSend';
-import { openedCue, stillLocked, testAddress, testsNeeded } from '../../model/heldCue';
+import { controlBlocker, neverSent, testBlocker } from '../../control/controlSend';
+import { openedCue, testAddress, testsNeeded } from '../../model/heldCue';
 import OscCueEditor from './OscCueEditor';
+import WantedFileEditor from './WantedFileEditor';
 import CompanionCueEditor from './CompanionCueEditor';
 import HttpCueEditor from './HttpCueEditor';
 import { useCompanionLook } from './useCompanionLook';
@@ -1057,6 +1059,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Ends every press this session still sends when the session ends (#2655 R3): one per session,
    *  so a page mounted again in its place keeps its own presses. */
   const sessionStop = useMemo(() => stopOf(session), [session]);
+  /** Opens the server's file list for a cue that waits for its file (home/CueRundown). */
+  const fillingRef = useRef<((cue: ShowCue) => void) | null>(null);
   /** The Send tests of locked cues, and the saves they wait for (control/heldTest.ts). */
   const [lockedTests] = useState(heldTests);
   /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
@@ -4615,8 +4619,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const onScreen = oscPending.current?.(cue.id) ?? null;
     onScreen?.flush();
     const record = stored?.cues?.find((c) => c.id === cue.id) ?? cue;
-    // A locked cue goes on as its record, which no sender reads: its editor's open view is for its test.
-    if (readLocked(record.control)) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: stillLocked(record.label) }));
+    // Judged on its record as stored: a locked cue's editor shows its message in the open for its test.
+    const never = neverSent(record);
+    if (never) return oscMarks.send(cue.id, which, async () => ({ ok: false, note: `${label} was not sent: ${never}` }));
     const now = onScreen?.cue ?? record;
     if (which === 'take') takenAs.current.set(cue.id, now);
     return sendMessage(now, label, which, stored?.oscDestinations ?? show?.oscDestinations);
@@ -7013,9 +7018,21 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           />
         )}
 
+        {/* A cue that waits for its clip or sound file (home/WantedFileEditor). */}
+        {editingCue && readWanted(editingCue.control) && (
+          <WantedFileEditor
+            key={editingCue.id}
+            show={show}
+            cue={editingCue}
+            cueNo={editingCueNo}
+            canChoose={vmixOn ? vmixMediaReady : casparOn && playoutConfigured(playoutSettings)}
+            onChoose={() => fillingRef.current?.(editingCue)}
+            writeRundown={writeRundown}
+          />
+        )}
         {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
             cannot read shows there read-only. */}
-        {deviceCue && isControlCue(deviceCue) && !httpControlOf(deviceCue) && !midiControlOf(deviceCue) && !companionControlOf(deviceCue) && (
+        {deviceCue && isControlCue(deviceCue) && !readWanted(deviceCue.control) && !httpControlOf(deviceCue) && !midiControlOf(deviceCue) && !companionControlOf(deviceCue) && (
           <OscCueEditor
             key={deviceCue.id}
             show={show}
@@ -7108,6 +7125,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         newEmptyFolder={newEmptyFolder}
         duplicateCues={duplicateCues}
         importSheet={importSheet}
+        fillingRef={fillingRef}
+        fillFile={(cueId, item, output) => writeRundown(() => fillWantedFile(show.id, cueId, item, { output }), 'Choose file', 'The file was not chosen')}
         takeOutOfFolders={takeOutOfFolders}
         removeFolder={removeFolderOf}
         obsScenes={
