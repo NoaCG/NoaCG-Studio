@@ -294,6 +294,8 @@ function CueConnectReview({
   const content = rows ? sheetContent(shape, rows, read && 'noValue' in read ? read.noValue : undefined) : null;
   /** A new workbook's sheets, to choose from. A linked one keeps its sheet: another is another source. */
   const sheets = !reuse && read && 'file' in read && read.workbook ? { file: read.file, workbook: read.workbook } : null;
+  /** A text file with nothing in it offers its value all the same, an empty one. */
+  const emptyText = Boolean(content && read && 'file' in read && read.file.format === 'text' && Object.values(content.leaves).every((v) => v.trim() === ''));
   const api = Boolean(read && 'api' in read);
   const json = read && 'json' in read ? read : null;
   const fields = descriptors.filter((d) => d.kind !== 'image');
@@ -517,6 +519,8 @@ function CueConnectReview({
     if (no !== readNo.current) return;
     setReading(false);
     setSheetPicked(null);
+    // A field picked while another sheet was being read names what the last one held.
+    setChoices({});
     const { workbook } = answer;
     if (answer.ok) setRead({ file, rows: answer.rows, noValue: answer.noValue, workbook });
     else setRead({ error: answer.error, fix: answer.fix, ...(workbook ? { file, workbook } : {}) });
@@ -683,7 +687,7 @@ function CueConnectReview({
   const matchesRead = id !== '' && mapping.some((r) => r.status !== 'refused' && isSourcePath(id, chosen(r) ?? ''));
   // A list's warnings sit on its preview rows (a missing header row, a short row), a values tab's in
   // `problems`: either holds the review open.
-  const clean = Boolean(content) && matchesRead && !(sheets && sheets.workbook.sheets.length > 1) && torn === 0 && content!.problems.length === 0 && content!.preview.every((r) => !r.problem);
+  const clean = Boolean(content) && matchesRead && !emptyText && !(sheets && sheets.workbook.sheets.length > 1) && torn === 0 && content!.problems.length === 0 && content!.preview.every((r) => !r.problem);
   useEffect(() => {
     if (!auto || reading || !read) return;
     setAuto(false);
@@ -843,7 +847,10 @@ function CueConnectReview({
           <span>Sheet</span>
           <select value={sheetPicked ?? sheets.workbook.sheet} disabled={saving} onChange={(e) => chooseSheet(sheets, e.target.value)} data-testid="cue-connect-sheet">
             {sheets.workbook.sheets.map((s) => (
-              <option key={s}>{s}</option>
+              // The value is given: the text alone would lose a name's extra spaces.
+              <option key={s} value={s}>
+                {s}
+              </option>
             ))}
           </select>
         </label>
@@ -984,7 +991,7 @@ function CueConnectReview({
               ))}
             </ol>
           )}
-          {content?.empty && (
+          {(content?.empty || emptyText) && (
             <p className="hint" data-testid="cue-connect-empty">
               {kind === 'feed' ? 'The feed has no headlines' : kind === 'file' ? 'The file is empty' : 'The tab is empty'}: connected, it clears the field.
             </p>

@@ -849,6 +849,9 @@ test('a text file fills a list line by line, or is one value named after the fil
   assert.deepEqual(offers.map((o) => [o.path, o.label, o.sample]), [['file.f1.values.home score', 'home score', '3']]);
   const fields = [{ key: 'f1', label: 'Home score' }, { key: 'f2', label: 'Away score' }];
   assert.deepEqual(proposeMapping(fields, offers, {}, () => false).map((m) => m.path), ['file.f1.values.home score', null]);
+  // Excel saves text files too, with its error words: such a cell has no value here either.
+  assert.deepEqual(sheetContent('values', readTextFile('#N/A\n', 'home_score.txt', 'values').rows, readTextFile('#N/A\n', 'home_score.txt', 'values').noValue).leaves, {});
+  assert.deepEqual(readTextFile('Ann\t#N/A\n', 'table.txt', 'standings').rows, [['Ann', '']]);
   // Whatever the file is called or says, it is that one value.
   assert.deepEqual(sheetContent('values', readTextFile('value', 'field.txt', 'values').rows).leaves, { 'values.field': 'value' });
   assert.deepEqual(sheetContent('values', readTextFile('a\tb\nc\n\n', '7.txt', 'values').rows).leaves, { 'values.7 txt': 'a\tb\nc' });
@@ -866,6 +869,13 @@ test('one value from a text file holds while the file is written and clears once
   r.reader.stop();
 });
 
-test('a .tsv file’s cells are apart at its tabs, whatever else they hold', () => {
-  assert.deepEqual(parseCsvFile('Smith, J\nDoe, K\n', 'names.tsv'), [['Smith, J'], ['Doe, K']]);
+test('a .tsv file’s cells are apart at its tabs, whatever else they hold', async () => {
+  const text = 'a, b, c\t1\nd, e, f\t2\n';
+  assert.deepEqual(parseCsvFile(text, 'names.tsv'), [['a, b, c', '1'], ['d, e, f', '2']]);
+  // One without a tab reads as it always has.
+  assert.deepEqual(parseCsvFile('Ann;1\nBo;2\n', 'names.tsv'), [['Ann', '1'], ['Bo', '2']]);
+  // The reader goes by the file's name.
+  const handle = fakeHandle('names.tsv', text);
+  const read = await fileRead({ handle: async () => handle, format: 'csv', name: 'names.tsv', wait: async () => {} }).read(signal());
+  assert.deepEqual(read.rows, [['a, b, c', '1'], ['d, e, f', '2']]);
 });

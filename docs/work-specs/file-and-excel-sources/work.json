@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "specSha256": "aa4f6a2a36f8262937dbf7f362db978208123a8ff89cb6353b85fdf5a8a9df3c",
+  "specSha256": "febce5807e92c272ef7bad05cca5c2e7fdec56f258a003b4231f81c3a7c81c7f",
   "authority": {
     "status": "agreed",
     "source": "Issue #1507 records the request of 2026-10-19, and issue #2184 the route for a local file of 2026-11-05. On 2026-12-24 the owner approved phases 2 to 4 at no new cost and, for Excel Online, no Microsoft sign-in and only a timing test on the owner's computer, later."

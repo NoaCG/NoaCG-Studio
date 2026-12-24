@@ -135,10 +135,10 @@ export function fileAsk(error: string | null | undefined): 'allow' | 'choose' | 
 // ── Parsing ───────────────────────────────────────────────────────────────────
 
 /** A CSV file's rows: a BOM dropped, and its separator found (a comma, or the semicolon European
- *  Excel writes, or a tab, which a .tsv always has). Blank rows stay where they are, as in a Sheet's export. */
+ *  Excel writes, or a tab, which wins in a .tsv that has one). Blank rows stay where they are, as in a Sheet's export. */
 export function parseCsvFile(text: string, name = ''): string[][] {
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  return parseDelimited(src, /\.tsv$/i.test(name) ? '\t' : detectSeparator(src));
+  return parseDelimited(src, /\.tsv$/i.test(name) && src.includes('\t') ? '\t' : detectSeparator(src));
 }
 
 /**
@@ -147,15 +147,15 @@ export function parseCsvFile(text: string, name = ''): string[][] {
  * `home_score.txt` holds "home score".
  */
 export function readTextFile(text: string, name: string, shape: SheetShape): SheetRead & { ok: true } {
-  if (shape !== 'values') return { ok: true, rows: pastedCells(text) };
+  if (shape !== 'values') return withoutErrors(pastedCells(text));
   const words = (s: string) => s.replace(/[_.]+/g, ' ').trim();
   const stem = words(name.replace(/\.[^.]*$/, ''));
   // A name of digits alone cannot be a value's (sheetSource `keyOf`), so it keeps its extension.
   const label = stem === '' || /^\d+$/.test(stem) ? words(name) : stem;
-  return { ok: true, rows: [['Name', 'Value'], [label, text.replace(/[\r\n]+$/, '')]] };
+  return withoutErrors([['Name', 'Value'], [label, text.replace(/[\r\n]+$/, '')]]);
 }
 
-/** The words Excel writes for a failed formula when it saves a sheet as CSV: in its own language,
+/** The words Excel writes for a failed formula when it saves a sheet as CSV or text: in its own language,
  *  so the Finnish ones too. Only a whole cell in these very letters is one: any other text that
  *  begins with # is text. */
 const ERROR_WORDS = new Set([
@@ -163,10 +163,10 @@ const ERROR_WORDS = new Set([
   '#JAKO/0!', '#PUUTTUU!', '#VIITTAUS!', '#ARVO!', '#NIMI?', '#LUKU!', '#TYHJÄ!', '#LEVITTYMINEN!',
 ]);
 
-/** A CSV file's cells as `parseXlsx` gives a workbook's: an error is empty and named in `noValue`. */
-export function readCsvFile(text: string, name?: string): SheetRead & { ok: true } {
+/** Cells as `parseXlsx` gives a workbook's: an error is empty and named in `noValue`. */
+function withoutErrors(all: string[][]): SheetRead & { ok: true } {
   const noValue: NoValueCell[] = [];
-  const rows = parseCsvFile(text, name).map((cells, row) =>
+  const rows = all.map((cells, row) =>
     cells.map((cell, col) => {
       const why = cell.trim();
       if (!ERROR_WORDS.has(why)) return cell;
@@ -176,6 +176,8 @@ export function readCsvFile(text: string, name?: string): SheetRead & { ok: true
   );
   return { ok: true, rows, ...(noValue.length > 0 ? { noValue } : {}) };
 }
+
+export const readCsvFile = (text: string, name?: string): SheetRead & { ok: true } => withoutErrors(parseCsvFile(text, name));
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
@@ -260,7 +262,7 @@ const NOT_A_WORKBOOK: SheetRead = { ok: false, error: 'can’t read it as an Exc
 const sheetGone = (sheet: string): SheetRead & { ok: false } => ({
   ok: false,
   error: `can’t find the sheet “${sheet}”`,
-  fix: 'Give the sheet that name again, or choose another one with Connect data….',
+  fix: 'Give the sheet that name again, or choose another one with Connect data… and pick its values there.',
 });
 
 /**

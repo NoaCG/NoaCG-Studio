@@ -140,7 +140,9 @@ on this computer: Excel, CSV or text. It is read again whenever it changes."
 
 As built: the review shows the **Sheet** list only for a workbook with more than one visible sheet, and
 such a source is named after its sheet, `scores.xlsx (Results)`. Only sheets with cells are offered, so
-not a chart on a sheet of its own. A `.tsv` is always split at its tabs.
+not a chart on a sheet of its own. A `.tsv` with a tab in it is split at its tabs. A cell that
+is exactly one of Excel's error words has no value in a text file either, and an empty text file is asked
+about before it is connected.
 Checked once with a real stored file handle in a persistent Chromium profile: a chosen sheet reads on
 after a reload with no new choice. The handle was the browser's own storage, not a file from the picker.
 

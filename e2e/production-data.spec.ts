@@ -2031,7 +2031,7 @@ test('a workbook with several sheets asks which one, and a text file fills the f
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'Workbook Show');
   const people = (name: string) => [['Name', 'Value'], ['Name', name], ['Role', 'Editor']];
-  await saveLocalFile(page, await workbookFile({ '.Raw': people('Raw'), Friday: people('Ann Lee'), Saturday: people('Bo Ek') }));
+  await saveLocalFile(page, await workbookFile({ '.Raw': people('Raw'), Friday: people('Ann Lee'), 'Late  show ': people('Eve'), Saturday: people('Bo Ek') }));
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
 
   // Everything matches, and still nothing links until the sheet is confirmed.
@@ -2040,8 +2040,11 @@ test('a workbook with several sheets asks which one, and a text file fills the f
   await review.getByTestId('cue-connect-file-pick').click();
   const sheet = review.getByTestId('cue-connect-sheet');
   await expect(sheet).toHaveValue('Friday');
-  await expect(sheet.locator('option')).toHaveText(['Friday', 'Saturday']);
+  await expect(sheet.locator('option')).toHaveText(['Friday', 'Late show', 'Saturday']);
   await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Ann Lee');
+  // Spaces in a sheet's name are part of it.
+  await sheet.selectOption({ index: 1 });
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Eve');
   await sheet.selectOption('Saturday');
   await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Bo Ek');
   await expect(review.getByTestId('cue-connect-label')).toHaveValue('show.xlsx (Saturday)');
@@ -2076,8 +2079,14 @@ test('a workbook with several sheets asks which one, and a text file fills the f
   await stubFilePicker(page, 'name.txt');
   await settleDurableWrites(page);
   await page.reload();
-  await saveLocalFile(page, 'Eva Holm\r\n');
+  await saveLocalFile(page, '');
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('cue-connect').click();
+  await review.getByTestId('cue-connect-file-pick').click();
+  // An empty one would clear the field, so it says so first.
+  await expect(review.getByTestId('cue-connect-empty')).toBeVisible();
+  await review.getByTestId('cue-connect-cancel').click();
+  await saveLocalFile(page, 'Eva Holm\r\n');
   await page.getByTestId('cue-connect').click();
   await review.getByTestId('cue-connect-file-pick').click();
   await expect(review).toBeHidden();
