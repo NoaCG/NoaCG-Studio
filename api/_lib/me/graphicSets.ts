@@ -64,6 +64,7 @@ import { libraryRecord, stampedOrigin, MAX_SAVE_BODY_BYTES, type GraphicsDeps } 
 import { accountFor } from './deliveries.js';
 import { buildReceipt, graphicLink, isUuid, productionLink, type DeliveryReceipt } from './deliveryReceipt.js';
 import { productionRequestShape } from './packageShape.js';
+import { sheetFields } from '../../../src/control/deliveredSheets.js';
 import { permits } from '../../../src/entitlements/permissions.js';
 import { hasLiveData } from '../../../src/model/liveDataMark.js';
 import type { GraphicDocBase } from '../../../src/model/graphicDoc.js';
@@ -223,7 +224,7 @@ export function createGraphicSetsHandler(deps: GraphicsDeps = {}): { fetch(req: 
         let request: ProductionRequest | undefined;
         if (asked !== undefined && asked !== null) {
           if (!permits(principal, 'productions:create') && !permits(principal, 'productions:edit')) return apiError('forbidden', NO_PRODUCTION_SCOPE, 403);
-          const shaped = productionRequestShape(asked, docs.map((d) => ({ name: d.name, fields: d.template.fields.map((f) => f.field), ownReader: hasLiveData(d.template.js) })));
+          const shaped = productionRequestShape(asked, docs.map((d) => ({ name: d.name, fields: d.template.fields.map((f) => f.field), ownReader: hasLiveData(d.template.js), sheetFields: sheetFields({ type: d.template.type, template: d.template }) })));
           if (!shaped.ok) return refusedSet(shaped.reason);
           request = shaped.request;
           wantsProduction = true;

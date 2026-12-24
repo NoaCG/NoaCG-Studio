@@ -189,7 +189,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   const found = await resolveKey(origin);
   if (!found) return { ok: false, reason: 'not-logged-in', error: notLoggedIn(origin) };
 
-  const prepared: Array<Prepared & { type: string; item: string; fields: string[]; ownReader: boolean; validation: BridgeValidation }> = [];
+  const prepared: Array<Prepared & { type: string; item: string; fields: string[]; ownReader: boolean; sheetFields?: Record<string, string[]>; validation: BridgeValidation }> = [];
   const failures: NonNullable<SaveOutcome['failures']> = [];
   for (const input of inputs) {
     const { bytes, fileName } = await readPackageInput(input);
@@ -212,7 +212,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     }
     const origin = { tool: 'noacg-cli', version: cliVersion(), item: itemIdentity(template) };
     const doc = await bridge.graphicDoc(template, { name, ...(opts.folder ? { folder: opts.folder } : {}), origin });
-    prepared.push({ input, name, doc, type: template.type, item: origin.item, fields: template.fields.map((f) => f.field), ownReader: template.js.includes(LIVE_DATA_OPEN), validation });
+    prepared.push({ input, name, doc, type: template.type, item: origin.item, fields: template.fields.map((f) => f.field), ownReader: template.js.includes(LIVE_DATA_OPEN), ...(opts.production?.sheets && (await bridge.rundownTakes()).includes('sheets') ? { sheetFields: await bridge.sheetFields(template) } : {}), validation });
   }
   const single = inputs.length === 1 ? failures[0]?.validation : undefined;
   if (failures.length) {
@@ -237,7 +237,7 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   }
   const session: Session = { origin, key: found.key, log };
   if (!opts.production) return deliverSet(session, prepared, opts, reports);
-  const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item, ...(opts.production!.bindings ? { fields: p.fields, ...(p.ownReader ? { ownReader: true as const } : {}) } : {}) }));
+  const planned = prepared.map((p) => ({ name: p.name, type: p.type, item: p.item, ...(opts.production!.bindings ? { fields: p.fields, ...(p.ownReader ? { ownReader: true as const } : {}), ...(p.sheetFields ? { sheetFields: p.sheetFields } : {}) } : {}) }));
   const ask = async (): Promise<DeliveryPlan | SaveOutcome | null> => {
     try {
       return await planDelivery(origin, found.key, planned, opts.production!, opts.repeat, filesOf(docs));
