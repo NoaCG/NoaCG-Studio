@@ -686,6 +686,8 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
   await expect(clock).toHaveText('0:00');
   await expect.poll(async () => (await groups()).clock).toBe('held');
   // Part seconds add up over many short runs: only the paint rounds (#4111).
+  // The snap drops the held state's own call, which may still be waiting for its first tick.
+  await call('noacgSnap', null);
   const ran = await page.evaluate(async () => {
     const w = (document.getElementById('contract-5e') as HTMLIFrameElement).contentWindow as unknown as Record<string, () => void>;
     let total = 0;
