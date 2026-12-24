@@ -950,6 +950,11 @@ test('a match board reaches every one of its controls from the cockpit: both clo
   await start.click();
   await expect(chip).toContainText('Clock running');
   await expect(reset).toBeEnabled();
+  // Taken off for a replay and back on, the clock has run on, and Stop is still offered (#4164).
+  await page.getByTestId('verb-out').click();
+  await expect(chip).not.toContainText('Clock running');
+  await page.getByTestId('verb-take').click();
+  await expect(chip).toContainText('Clock running');
   await stop.click();
   await expect(chip).toContainText('Clock stopped');
   await reset.click();
@@ -1352,6 +1357,15 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await ctl.locator('#v-take').click();
   await expect.poll(plays).toBe(before + 2);
   await expect(card).toHaveClass(/on-air/);
+
+  // A reload reads the card back from the log, which never says it left: PROGRAM does again.
+  await expect(card).not.toHaveClass(/on-air/, { timeout: 15_000 });
+  await ctl.reload({ waitUntil: 'load' });
+  await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
+  await expect(card).not.toHaveClass(/on-air/, { timeout: 20_000 });
+  await card.click();
+  await ctl.locator('#v-take').click();
+  await expect.poll(plays).toBe(before + 3);
 
   await ctl.close();
   await air.close();

@@ -62,6 +62,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  fields and behaviour; prints the mapping. --as says what it is
                                  (quiz, score, vote, none...) when you know. --fill fills empty boxes from layer positions.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
+                                 [--zip <file.zip>], the checked package as one file: an OGraf Graphic
+                                 for any OGraf renderer, and a NoaCG package.
   validate --rundown <cues.json> Whether every folder and pin of the rundown names one cue or folder.
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   inspect --rundown <cues.json>  The rundown's cues, folders and pins, as the operator will meet them.
@@ -72,8 +74,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  or wait:<time>; --at is how long after the last one: 1.5s, 800ms,
                                  2m or 1:30.
   screenshot <dir|zip> --event <op>... --screenshots <dir>
-                                 A frame after EVERY op, all from one Take: presses.jpg shows them
-                                 side by side, and the text says what each press moved, that it was
+                                 A settled frame after EVERY op, all from one Take (for a moment
+                                 part way through a move, use --at): presses.jpg shows them side
+                                 by side, and the text says what each press moved, that it was
                                  refused, and which of the graphic's actions were not pressed.
   preview <dir>... [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
@@ -128,12 +131,16 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  favourite copies one into a new folder to adapt and save as new.
   save <dir|zip>... [--name N] [--folder F] [--no-bench] [--brief-file <txt>]
        [--production N [--rundown <cues.json>] [--layer n[,n...]]
+                       [--plan] [--update | --again]
                        [--player obs|vmix|browser|casparcg]]
                                  Validate, then put the graphics in your NoaCG library in one
                                  delivery; the same command again resumes it, never a second copy.
                                  --production also makes a production of them, ready to open,
                                  and says how to take it to air in --player. --rundown as for pack:
                                  folders and pins come with a new production.
+                                 --plan says what the save would do there, and saves nothing.
+                                 A graphic saved into it before is never added twice unasked:
+                                 --update brings it to this version, --again adds it as new.
                                  --brief-file: what the user asked for, kept for review only when
                                  whoami says the account allows it.
   status <id>                    What a save or pack --save delivered, and whether it is there now.
