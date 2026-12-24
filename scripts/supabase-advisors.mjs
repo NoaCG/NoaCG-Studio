@@ -118,7 +118,9 @@ const ACCEPTED_CLASSES = {
     'privilege revoked and the absence asserted by 0176\'s self-check. ' +
     'unused_files and unused_files_check (0181, #4047) hold the stored files no record names; only ' +
     '0181\'s functions read or write them, with every client and service role privilege revoked and the ' +
-    'absence on both tables asserted by its self-check.',
+    'absence on both tables asserted by its self-check. ' +
+    'agent_passes and agent_presses (0182, an agent allowed to play a rehearsal, and its presses) are ' +
+    'read and written only by the agent_pass_* functions, with every client privilege revoked.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
@@ -271,6 +273,9 @@ const ACCEPTED_CLASSES = {
     'signed-in output too. ' +
     '#2615 (0124): team_production_save_v2 and team_production_patch_v2 are those two saves with the same ' +
     'checks and the same compare-and-swap, answering a refusal with its token alone. ' +
+    'agent_pass_look, agent_pass_allow, agent_pass_end, agent_pass_beat and agent_pass_record (0182) are the ' +
+    'production page\'s side of agent operation: each first checks that the caller owns the production or is ' +
+    'in its team now and is not suspended, and refuses or ends the pass of one that is published. ' +
     '#3436 (0178): review_share, review_share_state and review_unshare each act only on the caller\'s own ' +
     'graphic, found by auth.uid(). The table they write has no client privilege, and 0178\'s self-check calls all three as someone else.',
   auth_leaked_password_protection:

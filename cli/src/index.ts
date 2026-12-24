@@ -80,6 +80,11 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  part way through a move, use --at): presses.jpg shows them side
                                  by side, and the text says what each press moved, that it was
                                  refused, and which of the graphic's actions were not pressed.
+  screenshot <dir|zip> --panel [--state off] [--data k=v]... [--event <op>]... --out <png>
+                                 The operator's control panel instead of the graphic, after the
+                                 Take and each op was pressed on it: the buttons as grouped, the
+                                 ones greyed at that moment, and the numbers a press moved.
+                                 --state off shows it before the first Take.
   preview <dir>... [--open] [--port N] [--foreground]
                                  The graphic playing on a local page with its own control panel,
                                  following every edit to the folder. Prints the address and returns;
