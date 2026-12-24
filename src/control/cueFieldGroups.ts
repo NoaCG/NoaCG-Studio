@@ -123,7 +123,7 @@ function bandsFor(
     if (overlap < MIN_PER_SIDE) return null;
   }
   const groups: CueFieldGroup[] = used.map((s) => ({ id: `${idPrefix}-${s}`, side: s, keys: byToken.get(s)! }));
-  if (shared.length > 0) groups.push({ id: 'shared', side: null, keys: shared });
+  if (shared.length > 0) groups.push({ id: `${idPrefix}-shared`, side: null, keys: shared });
   return groups;
 }
 
@@ -193,7 +193,9 @@ function looksLikeName(value: string): boolean {
  * titles never said.
  */
 export function groupHeading(group: CueFieldGroup, values: Record<string, unknown>): string | null {
-  if (!group.side) return group.id === 'shared' ? 'Both' : null;
+  if (group.id === 'side-shared') return 'Both';
+  if (group.id === 'row-shared') return 'All rows';
+  if (!group.side) return null;
   for (const key of group.keys) {
     const value = String(values[key] ?? '').trim();
     if (looksLikeName(value)) return value;

@@ -2499,7 +2499,7 @@ test.describe('the cue editor groups fields by what they belong to', () => {
     // directly, with the shape that gets PAST the threshold: a poll whose options each carry a
     // colour. Without the lettered-list rule it groups A against B and hides C in "Both".
     const decided = await page.evaluate(async () => {
-      const { groupCueFields } = await __noacgImport('/src/control/cueFieldGroups.ts');
+      const { groupCueFields, groupHeading } = await __noacgImport('/src/control/cueFieldGroups.ts');
       const lettered = ['Option A', 'Option A colour', 'Option B', 'Option B colour', 'Option C', 'Option C colour']
         .map((label, i) => ({ key: `f${i}`, label }));
       const sided = ['Team A', 'Score A', 'Team B', 'Score B', 'Period'].map((label, i) => ({ key: `f${i}`, label }));
@@ -2507,16 +2507,23 @@ test.describe('the cue editor groups fields by what they belong to', () => {
       // thing. The sides of a real board are described by the SAME words.
       const unmirrored = ['Camera A', 'Camera A note', 'Sponsor B', 'Sponsor B url', 'Title']
         .map((label, i) => ({ key: `f${i}`, label }));
+      const rows = ['Name 1', 'Share 1', 'Name 2', 'Share 2', 'Name 3', 'Share 3', 'Status']
+        .map((label, i) => ({ key: `f${i}`, label }));
       return {
         lettered: groupCueFields(lettered).length,
         sided: groupCueFields(sided).length,
         unmirrored: groupCueFields(unmirrored).length,
+        shared: groupHeading(groupCueFields(sided).at(-1)!, {}),
+        rows: groupHeading(groupCueFields(rows).at(-1)!, {}),
       };
     });
     expect(decided.lettered, 'a lettered list must not be split into two sides').toBe(1);
     expect(decided.unmirrored, 'an unrelated A and B must not be drawn as two sides').toBe(1);
     // …and the same call still groups a real board, so this is a rule and not a switched-off one.
     expect(decided.sided).toBe(3);
+    // What the sides share is "Both"; three numbered rows are not two of anything (#4315).
+    expect(decided.shared).toBe('Both');
+    expect(decided.rows).toBe('All rows');
   });
 });
 
