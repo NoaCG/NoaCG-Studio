@@ -441,7 +441,10 @@ function fitOneStagedLine(el) {
       // design's. One row is the honest answer for a row - that is what a row is - and it is
       // what a board does with a long club name: keep the row, shrink the name. A row that IS one
       // row already fits it, so it is left exactly as the Take drew it (#4190).
-      if (stageRowCount(el) <= 1 && (wholeWord || !(contentW > 0 && stageTextWidth(el) > contentW * 1.005))) return;
+      if (stageRowCount(el) <= 1 && (wholeWord || !(contentW > 0 && stageTextWidth(el) > contentW * 1.005))) {
+        el.style.height = '';                 // a pin from a face that has since landed
+        return;
+      }
       if (cs.display === 'inline') el.style.display = 'inline-block';
       var row = stageOneRow(el, cs);
       room = row.room;
