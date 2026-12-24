@@ -235,6 +235,20 @@ test('a message written while the agent works goes out afterwards, unless it is 
   assert.deepEqual(said, ['Explain in about', 'Three', 'Two', 'Four']);
 });
 
+test('a message written after a stop goes out by itself, before what waited', async () => {
+  await open();
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).state === 'working');
+  await bench.send('Before');
+  const stopped = bench.stop();
+  await bench.send('Instead');
+  await stopped;
+  await first;
+  const { entries, later } = await bench.view();
+  assert.deepEqual(entries.filter(({ type }) => type === 'person').map(({ text }) => text), ['Explain in about', 'Instead', 'Before']);
+  assert.deepEqual(later, []);
+});
+
 test('a message is not lost when its project is left just then, and a waiting one is sent by hand', async () => {
   const id = await open({ checkAfter: 1 });
   const edit = bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });

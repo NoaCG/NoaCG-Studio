@@ -7,8 +7,8 @@ import { packagesIn } from './check.mjs';
 import { explain } from './explain.mjs';
 import { answersIn, lacksNumber } from './form.mjs';
 import { writeWhole } from './history.mjs';
-import { madeAt, madePicture } from './pictures.mjs';
-import { noacgCall } from './policy.mjs';
+import { madeAt, madePicture, savedPicture } from './pictures.mjs';
+import { commandOf, pathsOf, realPlace } from './policy.mjs';
 import { styleNote } from './style.mjs';
 import { plainly } from './trouble.mjs';
 
@@ -55,7 +55,8 @@ const without = (all, name) => Object.fromEntries(Object.entries(all).filter(([i
 const differs = (a, b) => a.size !== b.size || [...b].some(([name, mark]) => a.get(name) !== mark);
 
 /**
- * Whether the agent looked at its work: 'after' its last change, only 'before' it, or 'never'.
+ * Whether the agent looked at its work: 'after' its last change, only 'before' it, or 'never'. 'unsure'
+ * when it looked, and nobody can tell how old that picture was.
  * @param {{ at: number, changed: boolean, picture: boolean, made: number|null }[]} log finished calls in order
  */
 export function looked(log) {
@@ -63,7 +64,25 @@ export function looked(log) {
   if (!seen.length) return 'never';
   const last = log.findLastIndex(({ changed }) => changed);
   const since = last < 0 ? 0 : log[last].at;
-  return log.slice(last + 1).some(({ picture, made }) => picture && made !== null && made >= since) ? 'after' : 'before';
+  const later = log.slice(last + 1).filter(({ picture }) => picture);
+  if (later.some(({ made }) => made !== null && made >= since)) return 'after';
+  return later.some(({ made }) => made === null) ? 'unsure' : 'before';
+}
+
+/** A NoaCG command that the agent runs in a shell, and nothing beside it. */
+const checksInShell = (call) => call.kind === 'execute' && /^\s*(npx\s+(-\S+\s+)*)?(@noacg\/cli|noacg(\.cmd)?)\s+(validate|inspect|screenshot|docs|types)\b[^;&|<>\r\n]*$/i.test(commandOf(call.rawInput));
+
+/** One form for a file's name, however an agent writes it. */
+const place = (project, file) => { const at = realPlace(path.resolve(project, file)); return process.platform === 'win32' ? at.toLowerCase() : at; };
+
+/** Whether a finished call changed the project. A NoaCG command renews files too, also beside other calls:
+ *  that is no change that has to be looked at again. So an edit answers only for the files it names. */
+function changedBy(call, project, checking, before, now) {
+  if (call.byNoacg || checksInShell(call)) return false;
+  const named = ['edit', 'delete', 'move'].includes(call.kind) ? pathsOf(call).map((file) => place(project, file)) : [];
+  if (!named.length) return !checking && differs(before, now);
+  const other = [...new Set([...before.keys(), ...now.keys()])].filter((file) => before.get(file) !== now.get(file)).map((file) => place(project, file));
+  return other.some((file) => named.some((one) => file === one || file.startsWith(one + path.sep)));
 }
 
 /** The graphics that some changed files belong to. */
@@ -89,6 +108,8 @@ export class Conversation {
   #speaking = null;
   #sent = false;
   #refused = false;
+  /** The agent said or did nothing since a no. */
+  #silent = false;
   #running = Promise.resolve();
   /** Ends the wait for an agent that is still starting. */
   #halt = Promise.withResolvers();
@@ -165,11 +186,13 @@ export class Conversation {
     const { points = [], material } = about;
     this.#begin();
     this.#refused = false;
+    this.#silent = false;
     this.#sent = false;
     this.free = false;
     try {
       const noticed = await this.history.notice();
-      if (noticed) this.#add({ type: 'noticed', ...noticed });
+      // An agent's program can finish what it had begun a moment after it was stopped.
+      if (noticed) this.#add({ type: 'noticed', ...(this.#session && this.entries.at(-1)?.end === 'stopped' && { late: true }), ...noticed });
       this.#add({ type: 'person', text, ...(points.length && { points }), ...(material?.names.length && { given: material.names }) });
       await this.#save();
       const before = this.#graphics();
@@ -196,7 +219,7 @@ export class Conversation {
     const question = this.#questions.find(({ entry }) => entry.id === id);
     if (!question) return;
     if (question.entry.type === 'asked' && answer && lacksNumber(question.request, answer)) throw new Error('This answer needs a number.');
-    if (answer === 'refuse') this.#refused = true;
+    if (answer === 'refuse') this.#refused = this.#silent = true;
     if (answer !== 'until') return question.resolve(answer);
     if (!question.entry.untilDone) return;
     this.free = true;
@@ -259,12 +282,16 @@ export class Conversation {
       }
     }
     this.#set('checking');
+    if (this.stopped && session) await this.#quiet(session);
     const done = this.#add({
       type: 'done',
       agent: agent.id,
-      // 'refused': some agents end their turn at a no, so the person can be offered to go on.
-      end: this.stopped ? 'stopped' : end === 'cancelled' && this.#refused ? 'refused' : end,
+      // 'refused': some agents end their turn at a no, some of them without a word. The person can be
+      // offered to go on.
+      end: this.stopped ? 'stopped' : (end === 'cancelled' && this.#refused) || (end === 'end_turn' && this.#silent) ? 'refused' : end,
       looked: looked(this.#log),
+      // In what order it happened, to find out why when the line above is wrong.
+      ...(!['after', 'never'].includes(looked(this.#log)) && { order: this.#log.slice(-40) }),
       pictures: this.#log.filter(({ picture }) => picture).length,
       checks: [],
     });
@@ -277,6 +304,17 @@ export class Conversation {
       this.#tell(done, { checks: [...done.checks, { graphic, ok, ...(!ok && { output: output.slice(-4000) }) }] });
     }
     return done;
+  }
+
+  /** After a stop, a command of the agent can still be writing. Its last files belong to this step. */
+  async #quiet(session) {
+    let was = touched(this.project);
+    for (const end = Date.now() + 6000; Date.now() < end;) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const now = touched(this.project);
+      if (!differs(was, now) && !(session.checking && Date.now() < end - 3000)) return;
+      was = now;
+    }
   }
 
   /** The agent of this message, started when it is not running. It goes on with its own conversation.
@@ -334,6 +372,7 @@ export class Conversation {
 
   #hear(agent, event) {
     if (event.type === 'text') {
+      this.#silent = false;
       const words = this.#session?.text.slice(this.#said) ?? '';
       this.#said += words.length;
       if (this.#speaking) this.#tell(this.#speaking, { text: this.#speaking.text + words });
@@ -345,16 +384,17 @@ export class Conversation {
       }
     } else if (event.type === 'tool') {
       this.#speaking = null;
+      if (event.call.status === 'completed') this.#silent = false;
       const at = performance.timeOrigin + performance.now();
       // Opening a file or a picture changes nothing. When files differ then, a NoaCG command that runs
       // beside it is writing them.
       const reads = event.call.picture || ['read', 'search'].includes(event.call.kind);
       const now = reads ? this.#files : touched(this.project);
-      // A NoaCG command rewrites files too. That is not a change that has to be looked at again.
-      const changed = !reads && !noacgCall(event.call) && differs(this.#files, now);
+      const changed = !reads && changedBy(event.call, this.project, this.#session?.checking, this.#files, now);
       this.#files = now;
-      this.#log.push({ at, changed, picture: Boolean(event.call.picture), made: madeAt(event.call, this.project, at) });
-      const made = event.call.status === 'completed' && madePicture(event.call.raw ?? event.call);
+      const { kind = null, name = null, byNoacg = false } = event.call;
+      this.#log.push({ at, kind, name, byNoacg, changed, picture: Boolean(event.call.picture), made: madeAt(event.call, this.project, at) });
+      const made = event.call.status === 'completed' && (madePicture(event.call.raw ?? event.call) ?? savedPicture(event.call, this.#session?.pictures));
       const picture = made && this.shrink(made);
       if (picture) this.#add({ type: 'made', agent: agent.id, picture });
     } else if (event.type === 'notice') {

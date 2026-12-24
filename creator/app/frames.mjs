@@ -9,6 +9,8 @@ const LOOK = `
   main { max-width:none; padding:2px; }
   .card { border:0; padding:0; border-radius:0; box-shadow:none !important; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
   .card > div:has(> .field) { flex:1 1 380px; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:flex-end; }
+  .num-input { min-width:56px; }
+  .field:has(.num-input) { flex-basis:250px; }
   .field { flex:1 1 180px; min-width:0; border:0; padding:0; }
   ::placeholder { color:var(--dim); opacity:1; }
   .field > label { text-transform:none; letter-spacing:0; font-size:12.5px; margin-bottom:5px; }

@@ -101,7 +101,8 @@ test('looking before the last change is not looking after it', () => {
   assert.equal(looked([change(1), look(2), change(3)]), 'before');
   assert.equal(looked([change(1), look(2), change(3), look(4)]), 'after');
   assert.equal(looked([change(3), look(4, 2)]), 'before');
-  assert.equal(looked([change(3), look(4, null)]), 'before');
+  assert.equal(looked([change(3), look(4, null)]), 'unsure');
+  assert.equal(looked([look(1, null), change(3)]), 'before');
   assert.equal(looked([look(1)]), 'after');
   assert.equal(looked([change(1)]), 'never');
 });
@@ -380,6 +381,40 @@ test('pictures opened while a NoaCG check writes files are looked at after the l
   const conversation = await talk();
   await conversation.send(agent, 'Look while it is checked');
   assert.equal(last(conversation, 'done').looked, 'after');
+});
+
+test('what a NoaCG check writes beside other calls is no change by the agent', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Look beside the check');
+  assert.equal(last(conversation, 'done').looked, 'after', JSON.stringify(last(conversation, 'done').order));
+  // The picture was opened, and its age cannot be told any more.
+  await conversation.send(agent, 'Look beside the check, gone');
+  assert.equal(last(conversation, 'done').looked, 'unsure');
+});
+
+test('an agent that ends at a no without a word is named, one that says something is not', async () => {
+  const conversation = await talk();
+  for (const [message, answer, end] of [['Say nothing at a no', 'refuse', 'refused'], ['Say nothing at a no', 'allow', 'end_turn'], [outside(), 'refuse', 'end_turn']]) {
+    const sent = conversation.send(agent, message);
+    await until(() => conversation.waiting.length);
+    conversation.answer(conversation.waiting[0].id, answer);
+    await sent;
+    assert.equal(last(conversation, 'done').end, end, message);
+  }
+});
+
+test('what a stopped agent still writes belongs to its own step', async () => {
+  const conversation = await talk();
+  const sent = conversation.send(agent, 'Write after the stop');
+  await until(() => conversation.state === 'working');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await conversation.stop();
+  await sent;
+  assert.deepEqual([last(conversation, 'done').end, last(conversation, 'done').changed], ['stopped', ['lower-third']]);
+  // Later than that it is still said truly.
+  fs.writeFileSync(path.join(project, 'opening', 'index.html'), 'later');
+  await conversation.send(agent, 'Hello');
+  assert.equal(last(conversation, 'noticed').late, true);
 });
 
 test('a copy of a graphic in the top folder hides nothing', () => {

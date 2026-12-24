@@ -275,17 +275,26 @@ stand-in agent (`npm run test:window`) covers it except for the real agents and 
 and a second graphic, and Stop and a new message worked with each. Undo and redo, a color, size and
 typeface by hand, templates, a spreadsheet with a refresh, a logo and a drawing worked too. After "Don't
 allow" no file was written outside the project by Codex and Claude Code. AC-3 still does not hold.
-Against its criteria:
+Against its criteria. Each point was changed on the same day and checked with a stand-in agent, not yet
+with a real one or on Windows:
 
 - Antigravity looked at its pictures after its last change, and the window said twice that it had not.
-- No system message was seen while the window was in the background. The cause is not proven.
-- After "Don't allow" Antigravity ends without a word, and the window does not say so either.
-- A message sent right after Stop, during the check, waits until the person sends it once more.
+  The cause is not proven. Now an edit answers only for the files it names, nothing that changes while a
+  NoaCG command runs counts, and a picture whose age cannot be told is called that. When the window
+  still says "before", the saved conversation holds the order of the calls (`order`), to find out why.
+- No system message was seen while the window was in the background. The likely cause is that Windows
+  knew no Start menu entry for the program, so the packaged program now makes one.
+- After "Don't allow" Antigravity ends without a word. The window now says that it stopped at the no,
+  and offers to go on without it.
+- A message sent right after Stop, during the check, waited until the person sent it once more. It now
+  goes out by itself, before what waited from earlier.
 - Antigravity's own picture needed a question, see [the feature list](features.md).
-- "Ask me questions first" gave a plain list with Claude Code, without buttons.
-- What the window says about asking is not exact. Codex and Antigravity search the web without a
-  question, and Claude Code runs some harmless commands without one. The wording has to follow what each
-  agent really does.
+- "Ask me questions first" gave a plain list with Claude Code, without buttons. The note to the agent now
+  asks for its own question tool.
+- What the window said about asking was not exact. Codex and Antigravity search the web without a
+  question, and Claude Code runs some harmless commands without one. The window now says this for each.
+- After a stop, the window called the agent's own late files "Changed outside Creator". It now waits
+  until they are written.
 - An agent also sees the connections that the person set up in its own program.
 
 Not tried with real agents or a real computer: sign-in and Transcribe, "Allow until done" with Codex, a

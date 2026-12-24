@@ -26,12 +26,12 @@ export const AGENTS = {
     update: 'claude update',
     signIn: 'Open a terminal, run "claude" and sign in with your subscription.',
     signInArgs: ['auth', 'login', '--claudeai'],
-    asks: 'edits this project freely and asks before every command on this computer. One that you allow can do anything your account can.',
+    asks: 'edits this project freely. It asks before it uses the web and before most commands on this computer. One that you allow can do anything your account can.',
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
       : 'A command that you allow can do everything your account can.',
     // The line that always shows says the rest of it already.
-    more: process.platform === 'win32' ? 'Claude Code has no shell protection on Windows.' : '',
+    more: `It runs simple commands that only read, such as a list of files, without asking.${process.platform === 'win32' ? ' Claude Code has no shell protection on Windows.' : ''}`,
   },
   codex: {
     id: 'codex',
@@ -47,7 +47,7 @@ export const AGENTS = {
     signInArgs: ['login'],
     // Where its image model puts what it makes.
     pictures: (env) => path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images'),
-    asks: 'edits this project freely and runs commands on this computer in its own sandbox. It asks before one leaves it, and that one can do anything your account can.',
+    asks: 'edits this project freely, searches the web and runs commands on this computer in its own sandbox. It asks before one leaves it, and that one can do anything your account can.',
     unprotected: 'Codex holds its own commands in its sandbox. A command that you allow runs outside it.',
   },
   antigravity: {
@@ -61,7 +61,10 @@ export const AGENTS = {
     update: 'agy update',
     signIn: 'Open a terminal and run "agy acp --login".',
     signInArgs: ['acp', '--login'],
-    asks: 'edits this project freely and asks before every command on this computer. One that you allow can do anything your account can.',
+    // Each conversation has a folder of its own in it. The others belong to other work of the person.
+    pictures: () => path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'),
+    picturesByConversation: true,
+    asks: 'edits this project freely and searches the web. It asks before every command on this computer. One that you allow can do anything your account can.',
     unprotected: 'Not known yet how far Antigravity holds a command that you allow. It also does not tell how it is signed in.',
   },
 };

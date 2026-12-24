@@ -56,7 +56,16 @@ const until = async (what, wanted) => {
 const shown = (selector) => () => graphicFrame().locator(selector).evaluate((element) => (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? element.innerText : 'not on air'));
 /** Presses on the picture where the element is. The frame is drawn smaller than it is. */
 async function press(selector) {
-  const at = await graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [x + width / 2, y + height / 2, innerWidth]; });
+  // The graphic can be loading again just now, after an undo. A click into a page that goes away is never
+  // answered, so it has to stay the same page for a moment first.
+  let at = null;
+  await until(async () => {
+    const page = () => graphicFrame().locator(selector).evaluate((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return [x + width / 2, y + height / 2, innerWidth, performance.timeOrigin]; });
+    const before = await page();
+    await window.waitForTimeout(400);
+    at = await page();
+    return at[3] === before[3];
+  }, true);
   const box = await window.locator('#picture').boundingBox();
   await window.mouse.click(box.x + at[0] * box.width / at[2], box.y + at[1] * box.width / at[2]);
 }
@@ -185,6 +194,12 @@ try {
 
   await say('Paint a stage');
   await until(() => window.evaluate(() => document.querySelector('#talk .made')?.naturalWidth > 0), true);
+  await until(async () => (await view()).state, 'idle');
+
+  // A link reads as its words, and a file on the disk is no link.
+  await say('Where is it from');
+  await until(async () => (await window.locator('#talk .agent').last().innerText()).trim(), 'From the museum and https://example.org/c. See index.html.');
+  assert.deepEqual(await window.locator('#talk .agent').last().locator('a').evaluateAll((all) => all.map((one) => one.href)), ['https://example.org/a_(b)', 'https://example.org/c']);
   await until(async () => (await view()).state, 'idle');
 
   // How strong it should look goes to the agent with the message, and stays with the project.
@@ -338,11 +353,11 @@ try {
 
   // A graphic is renamed and removed, and undo brings it back.
   await window.click('#which');
-  await window.fill('#called', 'Name strap');
+  await window.fill('#called', 'Name & strap');
   await window.press('#called', 'Enter');
-  await window.waitForSelector('#strip button:has-text("Name strap")');
+  await window.waitForSelector('#strip button:has-text("Name & strap")');
   // The check gives the files their new name a moment later.
-  await until(async () => fs.existsSync(path.join(strap, 'name_strap.html')), true);
+  await until(async () => fs.readdirSync(strap).some((one) => /^name_(amp_)?strap\.html$/.test(one)), true);
   await until(shown('#f0'), 'Anna Virtanen');
   await window.click('#which');
   await see('4b name');
@@ -351,7 +366,7 @@ try {
   await until(async () => fs.existsSync(strap), false);
   await window.click('#undo');
   await until(async () => (await view()).graphics.length, 2);
-  await until(async () => (await view()).undo, 'Name: Name strap');
+  await until(async () => (await view()).undo, 'Name: Name & strap');
   await window.click('#undo');
   await window.waitForSelector('#strip button:has-text("Strap")');
 

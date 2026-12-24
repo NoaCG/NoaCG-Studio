@@ -9,7 +9,7 @@ const NOACG_VERBS = new Set(['types', 'scaffold', 'picture', 'validate', 'inspec
 const ASK_VERBS = new Set(['save', 'pack']);
 
 /** The real place of a path, links followed, also when its last parts do not exist yet. */
-function realPlace(file) {
+export function realPlace(file) {
   const rest = [];
   for (let at = file; ; at = path.dirname(at)) {
     let link;
@@ -35,6 +35,8 @@ export function insideProject(project, file) {
   const parts = relative.split(path.sep);
   return !parts.some((part) => part.startsWith('.') || part.includes(':'));
 }
+
+const within = (folder, file) => { const relative = path.relative(folder, file); return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative); };
 
 /** The arguments of a NoaCG tool call, or null when the call is something else. */
 export function noacgCall(call) {
@@ -87,18 +89,22 @@ export function pathsOf(call) {
   return [...new Set(paths.filter((file) => typeof file === 'string' && file))];
 }
 
-/** @returns {{ allow: boolean, what: 'noacg'|'picture'|'web'|'edit'|'read'|'command'|'other', why: string }} */
-export function decide(call, project) {
+/** @param {string|null} [pictures] the only folder outside the project that `noacg picture` may read without a
+ *   question, for an agent that keeps the pictures of all its conversations beside each other
+ *  @returns {{ allow: boolean, what: 'noacg'|'picture'|'web'|'edit'|'read'|'command'|'other', why: string }} */
+export function decide(call, project, pictures = null) {
   const args = noacgCall(call);
   if (args) {
     const what = 'noacg';
     if (!NOACG_VERBS.has(args.command)) return { allow: false, what, why: 'unknown NoaCG command' };
     if (ASK_VERBS.has(args.command)) return { allow: false, what, why: `noacg ${args.command} can send work out of the project` };
-    // `file` is not looked at: the tool server itself reads pictures only from the project and from the
-    // folder where the agent's own image model puts them (src/connect.mjs).
+    // The tool server itself reads pictures only from the project and from the folder where the agent's
+    // own image model puts them (src/connect.mjs). `file` is looked at when that folder is wider.
     // `background` is a word or a colour, or an image file.
     const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
-    const outside = [args.path, args.out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
+    const own = pictures && typeof args.file === 'string' && within(realPlace(pictures), realPlace(path.resolve(project, args.file)));
+    const file = pictures && !own ? args.file : undefined;
+    const outside = [args.path, file, args.out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
     return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
   }
   if (makesPicture(call)) {

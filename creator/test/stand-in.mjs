@@ -152,6 +152,28 @@ async function answer(sessionId, prompt) {
     write('lower-third/css/template.css', 'b { color: pink }')();
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: picture } }, false, OPENS['opens-text'][0]);
     await act(sessionId, noacg('validate'), true, () => []);
+  } else if (/^Look beside the check/.test(text)) {
+    // The check runs beside other calls, and tells at its end only that it ended.
+    await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
+    const toolCallId = `call-${nextCall++}`;
+    update(sessionId, { sessionUpdate: 'tool_call', toolCallId, status: 'in_progress', kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'validate', path: path.join(project, 'lower-third') } } });
+    const picture = path.join(project, '..', 'media_9.jpg');
+    fs.writeFileSync(picture, 'x');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    write('lower-third/css/template.css', 'b { color: pink }')();
+    await act(sessionId, { kind: 'other', name: 'command_status', title: 'Status' }, false, () => []);
+    await act(sessionId, { kind: 'edit', title: 'Notes', locations: [{ path: path.join(project, '..', 'notes.md') }] }, false, () => []);
+    write('lower-third/css/template.css', 'b { color: gold }')();
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', kind: 'other', name: 'done', rawInput: { result: 'ok' } });
+    await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: text.includes('gone') ? `${picture}.gone.jpg` : picture } }, false, OPENS['opens-text'][0]);
+  } else if (/^Say nothing at a no/.test(text)) {
+    await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []);
+  } else if (/^Write after the stop/.test(text)) {
+    return new Promise((resolve) => {
+      stop = () => { setTimeout(write('lower-third/index.html', '<b>LATE</b>'), 300); resolve('cancelled'); };
+    });
+  } else if (/^Where is it from/.test(text)) {
+    talk('From [the museum](https://example.org/a_(b)) and **https://example.org/c**. See [index.html](/C:/x/index.html).');
   } else if (/^Which model/.test(text)) {
     talk(model);
   } else if (/^Explain in about/.test(text)) {

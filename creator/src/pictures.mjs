@@ -33,6 +33,21 @@ export function madePicture(call) {
   return found && Buffer.from(found, 'base64');
 }
 
+/** The same picture from the folder where the agent's program keeps it, when the result only speaks of
+ *  it. Antigravity names the file after the picture: "<name>_<time>.jpg". @returns {Buffer|null} */
+export function savedPicture(call, folder) {
+  if (!folder || !makesPicture(call)) return null;
+  const name = call.rawInput?.ImageName;
+  try {
+    const [newest] = fs.readdirSync(folder)
+      .filter((file) => IMAGE_FILE.test(file) && (typeof name !== 'string' || file.startsWith(name)))
+      .map((file) => ({ file: path.join(folder, file), ...fs.lstatSync(path.join(folder, file)) }))
+      .filter(({ mode, size, mtimeMs }) => (mode & fs.constants.S_IFMT) === fs.constants.S_IFREG && size < 50e6 && mtimeMs >= (call.began ?? 0) - 2000)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    return newest ? fs.readFileSync(newest.file) : null;
+  } catch { return null; }
+}
+
 /** The files a call names, also under a field that only its own program knows. Never its free text. */
 const namedFiles = (call) => [...pathsOf(call), ...Object.entries(call.rawInput ?? {}).filter(([name]) => /path|file|uri/i.test(name)).map(([, file]) => file)].filter((file) => typeof file === 'string');
 

@@ -62,7 +62,9 @@ fs.writeFileSync(path.join(target, 'Read me first.txt'), [
   '',
   'Your projects are ordinary folders in Documents, in "NoaCG Creator".',
   '',
-  'Nothing is installed. To remove it, delete this folder and the folder "NoaCG Creator" in %APPDATA%.',
+  'It puts one entry in the Start menu, because Windows shows messages only for programs that are there.',
+  'Nothing else is installed. To remove it, delete this folder, that entry and the folder "NoaCG Creator"',
+  'in %APPDATA%.',
   '',
 ].join('\r\n'));
 console.log(target);

@@ -34,16 +34,27 @@ async function page(request) {
   return bytes ? new Response(bytes, { headers: { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream', 'content-security-policy': POLICY } }) : new Response('Not found', { status: 404 });
 }
 
+/** Windows shows messages only for a program that it knows from the Start menu. */
+const ID = 'studio.noacg.creator';
+function inStartMenu() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const link = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'NoaCG Creator.lnk');
+  let there = null;
+  try { there = shell.readShortcutLink(link); } catch { /* the first start */ }
+  // The folder of the program can have moved.
+  if (there?.target !== process.execPath || there.appUserModelId !== ID) shell.writeShortcutLink(link, there ? 'replace' : 'create', { target: process.execPath, cwd: path.dirname(process.execPath), appUserModelId: ID, description: 'NoaCG Creator' });
+}
+
 /** @param {object} options replaces parts of the workbench, for the tests */
 export async function start(options = {}) {
   app.setName('NoaCG Creator');
-  // Windows shows messages only for a program with a name of this kind.
-  app.setAppUserModelId('studio.noacg.creator');
+  app.setAppUserModelId(ID);
   if (options.data) app.setPath('userData', options.data);
   // Two windows on one project would undo each other's work.
   if (!app.requestSingleInstanceLock()) return app.quit();
   protocol.registerSchemesAsPrivileged([{ scheme: 'noacg-creator', privileges: { standard: true, secure: true } }]);
   await app.whenReady();
+  inStartMenu();
 
   // In memory: what a graphic's own pages store is gone when Creator closes.
   const own = session.fromPartition('creator');
@@ -149,6 +160,8 @@ export async function start(options = {}) {
     rename: (graphic, name) => bench.renameGraphic(String(graphic), String(name)),
     remove: (graphic) => bench.removeGraphic(String(graphic)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
+    /** A link in an answer, in the person's own browser. */
+    link: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(new URL(url).href) : undefined),
     style: (name, value) => bench.setStyle({ [String(name)]: String(value) }),
     send: async (text, points = []) => {
       await bench.send(String(text), points.map(({ graphic, selector, text: shows }) => ({ graphic: String(graphic), selector: String(selector), text: String(shows) })));

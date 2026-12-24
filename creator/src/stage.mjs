@@ -72,7 +72,7 @@ export class Stage {
   async #read(dir) {
     const { entry, name: title, width, height } = await readPreviewPackage(dir);
     return {
-      title, width, height, entry,
+      title: words(title), width, height, entry,
       panel: fs.existsSync(path.join(dir, 'controlpanel.html')),
     };
   }
@@ -125,6 +125,14 @@ export class Stage {
     await preview.close();
   }
 }
+
+/** A title as it reads, not as it is written in a page. */
+const SIGNS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' };
+const words = (title) => title.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d{1,6})|#x([0-9a-f]{1,5}));/gi, (all, name, ten, hex) => {
+  if (name) return SIGNS[name.toLowerCase()];
+  const code = ten ? Number(ten) : Number.parseInt(hex, 16);
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+});
 
 const folderAt = (dir) => fs.statSync(dir, { throwIfNoEntry: false, bigint: true });
 const same = (a, b) => Boolean(a && b) && a.ino === b.ino && a.dev === b.dev && a.birthtimeNs === b.birthtimeNs;

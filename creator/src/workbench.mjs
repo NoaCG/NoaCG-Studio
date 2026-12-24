@@ -234,7 +234,8 @@ export class Workbench {
     const message = { id: randomUUID(), text: text.trim(), points, material: await this.own.take(open.project) };
     if (this.#gone(open)) return this.#keep(open, message);
     if (open.talk.state !== 'idle' || open.sending) {
-      await this.remember({ later: [...open.project.later ?? [], message] });
+      // Written after a stop, it is what the person wants instead, so it goes first.
+      await this.remember({ later: [...open.project.later ?? [], { ...message, ...(open.talk.stopped && { instead: true }) }] });
       return this.onChange();
     }
     await this.#deliver(message);
@@ -275,10 +276,13 @@ export class Workbench {
   /** Sends what waits, one after another. After a stop or a fault the person decides, so it stays. */
   async #sendLater() {
     const open = this.#open;
-    const goOn = () => this.#open === open && open.talk.state === 'idle' && !open.sending && !open.talk.stopped && open.project.later?.length > 0;
-    while (goOn() && (open.talk.entries.at(-1)?.end ?? 'end_turn') === 'end_turn' && open.talk.entries.at(-1)?.type !== 'trouble') {
-      await this.#deliver(open.project.later[0]);
-    }
+    const next = () => {
+      if (this.#open !== open || open.talk.state !== 'idle' || open.sending || !open.project.later?.length) return null;
+      const last = open.talk.entries.at(-1);
+      if (open.talk.stopped) return last?.type === 'trouble' ? null : open.project.later.find((one) => one.instead) ?? null;
+      return (last?.end ?? 'end_turn') === 'end_turn' && last?.type !== 'trouble' ? open.project.later[0] : null;
+    };
+    for (let message; (message = next());) await this.#deliver(message);
   }
 
   async #deliver(message) {
@@ -313,7 +317,12 @@ export class Workbench {
 
   answer(id, answer) { this.#need().talk.answer(id, answer); }
   askAgain() { this.#need().talk.askAgain(); }
-  stop() { return this.#need().talk.stop(); }
+  async stop() {
+    const { talk, project } = this.#need();
+    // Pressed again: what was written after the first stop waits too.
+    if (project.later?.some((one) => one.instead)) await this.remember({ later: project.later.map(({ instead: _, ...one }) => one) });
+    await talk.stop();
+  }
 
   undo() { return this.#move('undo'); }
   redo() { return this.#move('redo'); }

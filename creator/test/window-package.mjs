@@ -20,6 +20,11 @@ try {
   await window.waitForSelector('#empty');
   // The keys for voice typing reach Windows, so what they need came with the package.
   if (process.platform === 'win32') await window.evaluate(() => window.creator.do('dictate'));
+  // Without this entry Windows shows none of its messages.
+  if (process.platform === 'win32') {
+    const link = await app.evaluate(({ app: program, shell }) => shell.readShortcutLink(`${program.getPath('appData')}\\Microsoft\\Windows\\Start Menu\\Programs\\NoaCG Creator.lnk`));
+    assert.deepEqual([link.appUserModelId, path.resolve(link.target).toLowerCase()], ['studio.noacg.creator', path.resolve(executablePath).toLowerCase()]);
+  }
   if (pictures) { fs.mkdirSync(pictures, { recursive: true }); await window.screenshot({ path: path.join(pictures, 'package.png') }); }
 } finally {
   await app.close();

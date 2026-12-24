@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { AGENTS, agentEnv, codexProtection, findAgent, fits, startable } from '../src/agents.mjs';
 import { onlyLabel } from '../src/files.mjs';
-import { corrections, gotPicture, madeAt, openedPicture } from '../src/pictures.mjs';
+import { corrections, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
 import { explain } from '../src/explain.mjs';
 import { decide, insideProject, webCall } from '../src/policy.mjs';
 
@@ -78,6 +78,25 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
   ];
   for (const call of allowed) assert.equal(decide(call, project).allow, true, JSON.stringify(call));
   for (const call of asked) assert.equal(decide(call, project).allow, false, JSON.stringify(call));
+});
+
+test('a picture comes from the folder of the running conversation only', () => {
+  const brain = path.join(elsewhere, 'brain');
+  const [own, other] = ['one', 'two'].map((name) => path.join(brain, name));
+  for (const folder of [own, other]) { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, 'stage_1.jpg'), folder); }
+  const take = (file, pictures = own) => decide(antigravity({ command: 'picture', file, path: path.join(project, 'x') }), project, pictures).allow;
+  assert.equal(take(path.join(own, 'stage_1.jpg')), true);
+  assert.equal(take(path.join(project, 'logo.png')), true);
+  assert.equal(take(path.join(other, 'stage_1.jpg')), false);
+  assert.equal(take(path.join(own, '..', 'two', 'stage_1.jpg')), false);
+  // The person sees the same one in the chat.
+  const made = { name: 'generate_image', kind: 'other', status: 'completed', began: Date.now(), rawInput: { ImageName: 'stage' } };
+  assert.equal(String(savedPicture(made, own)), own);
+  assert.equal(savedPicture({ ...made, rawInput: { ImageName: 'crowd' } }, own), null);
+  assert.equal(savedPicture({ ...made, began: Date.now() + 60_000 }, own), null, 'one from before');
+  assert.equal(savedPicture({ ...made, name: 'read_file' }, own), null);
+  assert.equal(savedPicture(made, null), null);
+  assert.ok(AGENTS.antigravity.pictures().endsWith(path.join('.gemini', 'antigravity-cli', 'brain')));
 });
 
 test('the web is named as what it is, and only for the agent\'s own tools', () => {

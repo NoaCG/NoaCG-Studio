@@ -39,7 +39,16 @@ const did = (path, text, bad = false) => make('div', { class: bad ? 'did bad' : 
 
 /** The little formatting that agents use in an answer. Nothing in it is ever run as HTML. */
 function formatted(text) {
-  const words = (line) => line.split(/(\*\*[^*]+\*\*|`[^`]+`)/).filter(Boolean).map((part) => (part.startsWith('**') && part.length > 4 ? make('b', {}, part.slice(2, -2)) : part.startsWith('`') && part.length > 2 ? make('code', {}, part.slice(1, -1)) : part));
+  const words = (line) => line.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\][]+\]\((?:[^\s()]|\([^\s()]*\))+\)|https?:\/\/[^\s<>"')\]]+)/).filter(Boolean).flatMap((part) => {
+    if (part.startsWith('**') && part.length > 4) return make('b', {}, words(part.slice(2, -2)));
+    if (part.startsWith('`') && part.length > 2) return make('code', {}, part.slice(1, -1));
+    const [, name, to] = /^\[([^\][]+)\]\((.*)\)$/.exec(part) ?? [];
+    const url = to ?? (/^https?:/.test(part) ? part.replace(/[.,;:!?]+$/, '') : null);
+    if (!url) return part;
+    // Anything else than a web address, such as a file, is only named.
+    if (!/^https?:\/\//i.test(url)) return name;
+    return [make('a', { href: url, title: url, onclick: (event) => { event.preventDefault(); void act('link', url); } }, name ?? url), name ? '' : part.slice(url.length)];
+  });
   const out = [];
   for (const block of text.trim().split(/\n{2,}/)) {
     let list = null;
@@ -70,6 +79,7 @@ function done(entry, open, last) {
   if (changed.length) lines.push(did(PEN, `Changed ${listOf(changed.map(titleOf))}.${untouched.length ? ` Untouched: ${listOf(untouched.map(titleOf))}.` : ''}`));
   if (gone.length) lines.push(did(PEN, `Removed ${listOf(gone)}.`));
   if (changed.length && entry.looked === 'after') lines.push(did(EYE, 'Looked at the result'));
+  if (changed.length && entry.looked === 'unsure') lines.push(did(EYE, 'Looked at a picture, maybe from before its last change'));
   if (changed.length && entry.looked === 'before') lines.push(did(EYE, 'Did not look again after its last change', true));
   if (changed.length && entry.looked === 'never') lines.push(did(EYE, 'Did not look at the result', true));
   for (const check of bad) lines.push(did(WARN, `The check found problems in ${titleOf(check.graphic)}`, true), more(check.output));
@@ -129,7 +139,7 @@ const DRAW = {
   made: (entry) => make('img', { class: 'made', src: entry.picture, alt: `A picture that ${agentName(entry.agent)} made` }),
   done,
   fresh: (entry) => did(PEN, `New conversation with ${agentName(entry.agent)}. The graphics stay.`),
-  noticed: (entry) => did(PEN, `Changed outside Creator: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),
+  noticed: (entry) => did(PEN, `${entry.late ? 'Changed after the stop' : 'Changed outside Creator'}: ${listOf([...new Set([...entry.added, ...entry.removed, ...entry.changed].map((file) => titleOf(view.graphics.find((one) => file.startsWith(`${one.name}/`))?.name ?? file.split('/')[0])))])}`),
   forgot: (entry) => did(WARN, `${agentName(entry.agent)} started a new conversation and does not know the earlier one`),
   trouble,
   warned: (entry) => did(WARN, `${agentName(entry.agent)}: ${entry.text}`),
@@ -200,7 +210,7 @@ function keep(host, kept, wanted) {
 }
 
 function tile(title, pictures, pressed, onclick) {
-  const button = make('button', { onclick }, make('i', {}, pictures.filter(Boolean).map((src) => make('img', { src, alt: '' }))), make('span', {}, title));
+  const button = make('button', { title, onclick }, make('i', {}, pictures.filter(Boolean).map((src) => make('img', { src, alt: '' }))), make('span', {}, title));
   button.setAttribute('aria-pressed', String(pressed));
   return button;
 }

@@ -1,11 +1,12 @@
 // One lasting conversation with one agent program, over ACP (Agent Client Protocol: JSON messages
 // on the program's standard input and output). Every way it can end has a name in `state`.
 import { execFile, spawn } from 'node:child_process';
+import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import * as acp from '@agentclientprotocol/sdk';
 import { answersIn, contentOf, readForm } from './form.mjs';
 import { gotPicture } from './pictures.mjs';
-import { decide } from './policy.mjs';
+import { decide, noacgCall } from './policy.mjs';
 
 const START_LIMIT = 120_000;
 const STOP_LIMIT = 15_000;
@@ -53,6 +54,7 @@ export class AgentSession {
   #stderr = '';
   #replaying = false;
   #inTurn = false;
+  #turns = 0;
 
   /**
    * @param {object} options
@@ -169,9 +171,23 @@ export class AgentSession {
   /** Everything told about one tool call so far. It stays one object, so what is told later is seen
    *  by those who already hold it. */
   #know(told) {
-    if (!this.#calls.has(told.toolCallId)) this.#calls.set(told.toolCallId, {});
-    return Object.assign(this.#calls.get(told.toolCallId), Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)));
+    if (!this.#calls.has(told.toolCallId)) this.#calls.set(told.toolCallId, { began: Date.now(), turn: this.#turns });
+    const call = Object.assign(this.#calls.get(told.toolCallId), Object.fromEntries(Object.entries(told).filter(([, value]) => value != null)));
+    // Kept: what an agent tells at the end of a call can leave out what the call was.
+    call.byNoacg ||= noacgCall(call) !== null;
+    return call;
   }
+
+  /** Whether a NoaCG command of this turn is still running. It writes files of its own. */
+  get checking() { return [...this.#calls.values()].some((call) => call.byNoacg && !call.done && call.turn === this.#turns); }
+
+  /** Where the agent's own image model puts the pictures of this conversation, or null. */
+  get pictures() {
+    const all = this.agent.pictures?.(process.env);
+    return all && this.agent.picturesByConversation ? this.sessionId && path.join(all, this.sessionId) : all ?? null;
+  }
+
+  #decide(call) { return decide(call, this.project, this.agent.picturesByConversation ? this.pictures : null); }
 
   /** An old message that is told again, or one of another conversation. */
   #notNow(sessionId) {
@@ -212,7 +228,7 @@ export class AgentSession {
         call.done = true;
         // An agent's own settings can allow things before this program hears of them.
         if (!call.asked) {
-          const { what } = decide(call, this.project);
+          const { what } = this.#decide(call);
           this.unasked[what] = (this.unasked[what] ?? 0) + 1;
         }
         this.onEvent({ type: 'tool', call });
@@ -224,7 +240,7 @@ export class AgentSession {
     // The request can be short: what the call does was told when the call began.
     const call = this.#know(toolCall);
     call.asked = true;
-    const rule = decide(call, this.project);
+    const rule = this.#decide(call);
     const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow ? 'rule' : 'person', answer: rule.allow ? 'allow' : 'none' };
     // What an unknown agent tells about a call, by name only, to make sense of a question later.
     if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
@@ -315,6 +331,7 @@ export class AgentSession {
     // Checked again each time: an agent can change its own mode.
     if (this.mode !== this.agent.mode) await this.#useMode({ currentModeId: this.mode, availableModes: [{ id: this.agent.mode }] });
     this.#inTurn = true;
+    this.#turns += 1;
     this.text = '';
     this.#set('working');
     const turn = Promise.race([
