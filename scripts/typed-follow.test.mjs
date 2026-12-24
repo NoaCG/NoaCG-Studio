@@ -14,7 +14,7 @@ import './lib/tsResolve.mjs';
 
 const { OGRAF_STANDARD, TYPED_VERSION, TYPED_READER, describeOgraf, readOgrafDeclared } = await import('../src/model/ografTyped.ts');
 const { typedSendFor, typedOutputsFor } = await import('../src/control/typedSend.ts');
-const { connectedSince, createTypedFollow } = await import('../src/control/typedFollow.ts');
+const { connectedSince, createTypedFollow, stillConnected } = await import('../src/control/typedFollow.ts');
 
 const manifest = { id: 'stranger-score', name: 'Score', main: 'graphic.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, round: { type: 'integer', minimum: 0 } } } };
 const declared = readOgrafDeclared({ v: 1, manifest });
@@ -898,6 +898,15 @@ test('an untouched seed: only a field connected or pointed elsewhere since the p
   assert.deepEqual(connectedSince(undefined, start), start, 'nothing was connected at the start');
   assert.deepEqual(connectedSince({}, { constructor: { valueOf: 'a.b' } }), { constructor: { valueOf: 'a.b' } }, 'names Object already has');
   assert.deepEqual(connectedSince(start, undefined), {});
+
+  // Pointed elsewhere and back, or disconnected and connected again: still the operator's.
+  for (const between of [{ ...start, Results: { ...start.Results, round: 'final.round' } }, { Results: { title: 'match.name' }, Other: start.Other }, undefined]) {
+    const kept = stillConnected(start, between);
+    assert.equal(connectedSince(kept, start).Results.round, 'match.round');
+    assert.equal(connectedSince(stillConnected(kept, start), start).Results.round, 'match.round');
+  }
+  assert.deepEqual(stillConnected(start, start), start);
+  assert.deepEqual(stillConnected(undefined, start), {});
 
   // As the page asks: the title's shared value is another than the one on air, and stays there.
   const p = page();

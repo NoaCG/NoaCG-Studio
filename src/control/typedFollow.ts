@@ -55,9 +55,10 @@
 // (`readable`): it is not the production's until it lands.
 //
 // An unpublished production that still holds the seed it started from follows only the fields
-// connected, or pointed at another value, since (`connectedSince`, #4066): connecting a field is the
-// operator's act, while the seed never overwrites by itself what is on air. The first change of any
-// value makes the tree the production's, and every bound field follows it again.
+// connected, or pointed at another value, since (`connectedSince`, #4066), one pointed back included
+// (`stillConnected`): connecting a field is the operator's act, while the seed never overwrites by
+// itself what is on air. The first change of any value makes the tree the production's, and every
+// bound field follows it again.
 //
 // The follow asks again at every pass: a refusal (an output that cannot read typed data yet, a
 // value the schema refuses) is said once per reason and tried again when anything changes.
@@ -100,6 +101,13 @@ export function connectedSince(before: ProductionBindings | undefined, now: Prod
     if (moved.length > 0) out[graphic] = Object.fromEntries(moved);
   }
   return out;
+}
+
+/** `before` without the fields that read another path in `now`, or none: once a field was moved it is
+ *  the operator's for as long as the seed is held, also when it is pointed back. */
+export function stillConnected(before: ProductionBindings | undefined, now: ProductionBindings | undefined): ProductionBindings {
+  const same = (graphic: string, field: string, path: string) => entryOf(entryOf(now, graphic), field) === path;
+  return Object.fromEntries(Object.entries(before ?? {}).map(([graphic, fields]) => [graphic, Object.fromEntries(Object.entries(fields).filter(([field, path]) => same(graphic, field, path)))]));
 }
 
 type Heard = readonly { graphic: string; msg: unknown; id?: number }[];
