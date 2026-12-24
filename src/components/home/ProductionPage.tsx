@@ -6267,10 +6267,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           if (!ids.length) return false;
           void removeCues(ids); return true;
         }
+        // Undo takes the newest of the two back: a rundown edit, or a New game on air (#4201).
+        const undoReset = () => {
+          const reset = key === 'undo' ? verbs.resetAt() : null;
+          if (reset === null || history.newerThan(reset)) return false;
+          void verbs.undoReset();
+          return true;
+        };
+        if (undoReset()) return true;
         return history.press(key, () => {
           window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
           return flushDraft();
-        });
+        }, verbs.resetAt() === null ? undefined : undoReset);
       }}
       renders={renders.current}
       bring={bring && (() => bring(false))}
