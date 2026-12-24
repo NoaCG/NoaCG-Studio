@@ -31,7 +31,7 @@
 import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField } from '../../model/types';
 import { EVERY_FILE, replaceDefinitionInHtml } from '../../model/spxDefinition';
-import { paletteById, type ResolvedOptions, type TemplateVariant, type WizardOptions } from '../../model/wizard';
+import { type Palette, type ResolvedOptions, type TemplateVariant, type WizardOptions } from '../../model/wizard';
 import { DATA_SOURCE_CLASS, dataSourceCss } from '../shared/base';
 import { lineMasksFor, makeDefineVariant, type CategorySpec, type StandardDesign } from '../shared/standard';
 import { defineVariant as defineLowerThirdVariant } from '../lowerThirds/shared';
@@ -45,6 +45,32 @@ import { defineQuizVariant, showBoardRowsHtml, SHOW_BOARD_CONTENT, type QuizCont
 import { typeFieldsToSpx, typeLines, type GraphicType, type TypeDesign, type TypeField } from './graphicType';
 
 type StandardFactory = ReturnType<typeof makeDefineVariant>;
+
+/**
+ * The scaffold's placeholder colours: plain greys that read on air and look undesigned. They used
+ * to be the house palette (near-black panel, amber accent), and an author who starts from a
+ * finished-looking graphic hands in that graphic: of sixteen one-line requests, fourteen came back
+ * on a near-black panel and half of them with an amber or gold accent (#3433).
+ */
+const WIREFRAME: Palette = {
+  id: 'wireframe',
+  name: 'Wireframe',
+  styleTags: [],
+  accent: '#c9cdd1',
+  text: '#ffffff',
+  textDim: '#e4e6e8',
+  panel: '#54585e',
+};
+
+/** The shared `:root` comments offer a finished look to retint; a scaffold's values are blanks. */
+function wireframeNotes<T extends { css: string }>(template: T): T {
+  return {
+    ...template,
+    css: template.css
+      .replace('change these variables to retint the whole graphic.', "placeholders. Set them from your design; NoaCG's Style panel edits them.")
+      .replace('/* the one accent color */', '/* placeholder accent */'),
+  };
+}
 
 /** The categories whose assembler is the shared standard one, by `type.structure.category`. */
 const STANDARD_FACTORIES: Record<string, StandardFactory> = {
@@ -152,15 +178,15 @@ export function neutralDesignFor(type: GraphicType): TypeDesign | null {
       `The ${type.name} type's fields, state machine, controls and runtime on a plain, valid spine - ` +
       'a scaffold to design on, not a look.',
     styleTag: 'minimal',
-    palette: paletteById('noacg'),
+    palette: WIREFRAME,
     fontId: 'inter',
     create: (t, options) =>
-      (category === 'scoreboard'
+      wireframeNotes((category === 'scoreboard'
         ? neutralScoreboardVariant(t)
         : category === 'quiz'
           ? neutralQuizVariant(t, QUIZ_CONTENT[t.id])
           : neutralStandardVariant(t, STANDARD_FACTORIES[category])
-      ).create(options),
+      ).create(options)),
   };
 }
 
@@ -179,7 +205,7 @@ function specFor(type: GraphicType): Omit<TemplateVariant, 'create'> {
     suggestedLines: typeLines(type.fields),
     logo: type.capabilities.logo,
     animationPresets: type.capabilities.animationPresets,
-    defaultPalette: paletteById('noacg'),
+    defaultPalette: WIREFRAME,
     defaultFontId: 'inter',
     defaultZone: type.capabilities.defaultZone,
     ...(type.capabilities.defaultSteps ? { defaultSteps: true } : {}),
@@ -269,7 +295,7 @@ function neutralStandardDesign(type: GraphicType, o: ResolvedOptions): StandardD
 /** The plain stylesheet: every colour through the :root vars, every size through --scale and
  *  --type-scale, readable sizes, no composition beyond a stack in a panel. */
 function neutralCss(p: string, has: { accent: boolean; holders: boolean; media?: boolean }): string {
-  return `/* NEUTRAL SCAFFOLD - plain and valid, not a look. Replace freely; keep the class names the
+  return `/* WIREFRAME - placeholder geometry, not a design. Write your own; keep the class names the
    structure contract names (.${p}-box, .${p}-mask${has.accent ? `, .${p}-accent` : ''}) and the
    :root variables above, and the editor, the Style panel and the timeline keep working. */
 .${p}-box {
@@ -279,8 +305,7 @@ function neutralCss(p: string, has: { accent: boolean; holders: boolean; media?:
   padding: calc(20px * var(--scale)) calc(28px * var(--scale));
   background: var(--panel-bg);     /* the panel behind the text */
   color: var(--text-color);
-  border-radius: calc(6px * var(--scale));
-}
+  }
 ${has.accent ? `.${p}-accent {
   flex: 0 0 auto;
   width: calc(6px * var(--scale));  /* a plain accent bar - the one accent colour */
@@ -455,7 +480,7 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
       `    </div>`,
       ...holders,
     ].join('\n'),
-    css: `/* NEUTRAL SCAFFOLD - plain and valid, not a look. Replace freely; keep .${p}-box, the masks${clockOnField ? `,
+    css: `/* WIREFRAME - placeholder geometry, not a design. Write your own; keep .${p}-box, the masks${clockOnField ? `,
    .${p}-clock on the clock field (the element the match clock ticks)` : ''} and the ids${drivesAccent ? `, and the machine keeps driving .${p}-accent` : ''}. */
 .${p}-box {
   display: flex;
@@ -464,8 +489,7 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
   padding: calc(16px * var(--scale)) calc(24px * var(--scale));
   background: var(--panel-bg);
   color: var(--text-color);
-  border-radius: calc(6px * var(--scale));
-}
+  }
 ${hasAccent ? `.${p}-accent {
   flex: 0 0 auto;
   width: calc(6px * var(--scale));  /* ${drivesAccent ? 'the marker the machine animates' : 'a plain accent bar'} */
@@ -577,7 +601,7 @@ function neutralQuizDesign(question: string, content: QuizContent): QuizDesign {
       `      </div>`,
       `    </div>`,
     ].join('\n'),
-    css: `/* NEUTRAL SCAFFOLD - plain and valid, not a look. Replace freely; keep the class names above
+    css: `/* WIREFRAME - placeholder geometry, not a design. Write your own; keep the class names above
    (the runtime marks the rows through .quiz-option and paints their .quiz-face) and the :root
    variables. The presets move the ROWS, so style the faces. */
 .quiz-box {
@@ -724,7 +748,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
         : [{ title: 'Text', sample: 'Text' }],
       logo: 'none',
       animationPresets: ['fade', 'slide-up', 'mask-wipe', 'slide-down', 'flip-3d'],
-      defaultPalette: paletteById('noacg'),
+      defaultPalette: WIREFRAME,
       defaultFontId: 'inter',
       defaultZone: 'bottom-left',
     },
@@ -772,7 +796,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
       return { html, css: neutralCss(p, { accent: false, holders: holders.length > 0 }), hasAccent: false, extraFields };
     },
   );
-  const template = variant.create(options);
+  const template = wireframeNotes(variant.create(options));
   // The assembler emits the lines first and the other fields after; put the definition back in
   // the order the author declared. A field no declaration made (none today) keeps its place.
   const declared = template.fields.filter((f) => rankById.has(f.field));
