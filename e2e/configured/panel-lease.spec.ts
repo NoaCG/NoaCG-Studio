@@ -470,7 +470,8 @@ test('the Live dock names its production, and its bound Take and Out never becom
   });
   await row.getByTestId('dock-take').click();
   await expect(row).toHaveAttribute('data-on', 'true', { timeout: 30_000 });
-  expect(dropped, 'the answer was dropped').toBe(true);
+  // The row reads on as soon as it is pressed, before the page has sent the command.
+  await expect.poll(() => dropped, { message: 'the answer was dropped' }).toBe(true);
   rows = await quiet(from, 'the lost answer\'s Take is in the log');
   const lost = new Set(rows.filter((r) => r.kind === 'play').map((r) => r.oid));
   expect(lost.size, 'one press is one command id').toBe(1);

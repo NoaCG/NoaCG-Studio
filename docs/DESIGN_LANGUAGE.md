@@ -282,6 +282,10 @@ Nine anchor zones snapped to safe areas (5 % inset at 1080p ≈ 96 px sides / 54
 use the tighter classic 120 px left inset for lower-left thirds). Zone sets the anchoring edges
 (`left/right/top/bottom` + transforms for centered zones); a nudge offset adds to them.
 
+In a family that has tickers, a name and a ticker share the bottom of the frame: the tickers rest on
+the 5 % inset and the lower thirds start above a one-line strip (`STACKED_BOTTOM_INSET`,
+`src/templates/contract.ts`). Every other bottom zone rests at 11 %.
+
 **THE SAFE AREA BINDS INFORMATION, NOT DECORATION** (owner-ratified 2026-08-23):
 
 > Decorative bars and backgrounds may extend beyond the safe area or bleed to the frame edge.

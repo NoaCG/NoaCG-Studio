@@ -3,12 +3,17 @@
 // marked failed after their deadline) and expired outputs (blob deleted, row kept for
 // accounting). Inline finalization in status/complete is the primary path — this only
 // has to be eventually right.
+//
+// The nightly run also deletes the stored files nothing has used for 30 days (_lib/unusedFiles.ts).
+// Its failure is reported beside the render sweep's result and never stops it.
 
 import { apiError, json, methodGuard } from '../_lib/http.js';
 import { getJobStore, isTerminal } from '../_lib/jobStore.js';
 import { getExecutor } from '../_lib/executor.js';
 import { deleteOutput } from '../_lib/outputStorage.js';
 import { endJob } from '../_lib/reconcile.js';
+import { adminConfigured, adminDb } from '../_lib/adminAuth.js';
+import { deleteUnusedFiles, type UnusedFilesDb } from '../_lib/unusedFiles.js';
 
 export default {
   async fetch(req: Request): Promise<Response> {
@@ -39,6 +44,16 @@ export default {
       }
     }
 
-    return json({ ok: true, timedOut, expired });
+    let unusedFiles: number | 'failed' = 0;
+    if (adminConfigured()) {
+      try {
+        unusedFiles = await deleteUnusedFiles((await adminDb()) as unknown as UnusedFilesDb);
+      } catch (error) {
+        unusedFiles = 'failed';
+        console.error('Unused files were not all deleted:', error instanceof Error ? error.message : error);
+      }
+    }
+
+    return json({ ok: true, timedOut, expired, unusedFiles });
   },
 };

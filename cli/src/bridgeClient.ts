@@ -78,6 +78,8 @@ export interface ControlButton {
   payload?: string[];
   /** Field ids whose current value, moved by the delta, rides the event (a goal's +1). */
   adjust?: Record<string, number>;
+  /** The lowest figure a lowering press leaves in an `adjust` field. */
+  min?: Record<string, number>;
   /** Field ids set to the figure the control declares (a "New game" back to 0). */
   set?: Record<string, string>;
   /** List field id -> source field id whose value is added as a line / taken out. */
@@ -197,6 +199,13 @@ export interface BridgeFontSummary {
 
 // ── The client ───────────────────────────────────────────────────────────────
 
+/** The number fields the bench's stress pass widens, for the message of a bench that never came
+ *  back: a graphic that draws one element per count stops the page there. */
+const stressedNumbers = (template: SpxTemplate): string => {
+  const numbers = template.fields.filter((f) => f.ftype === 'number').map((f) => `${f.title || f.field} (${f.field})`);
+  return numbers.length ? `, which also sets every number field to a value one digit wider, at least 188 (${numbers.join(', ')}),` : '';
+};
+
 export class BridgeClient {
   private constructor(
     readonly origin: string,
@@ -286,7 +295,7 @@ export class BridgeClient {
     return withTimeout(
       this.call<BridgeValidation>('validate', template, { ...opts, timeoutMs }),
       timeoutMs * 2 + 10_000,
-      'the runtime bench',
+      `the runtime bench${stressedNumbers(template)}`,
       () => this.bench.close(),
     );
   }

@@ -57,13 +57,13 @@ test('two members who each add a "Lower third" from the same base both keep it, 
     ['anna-copy', 'Lower third', 'Lower third', 20],
     ['ben-copy', 'Lower third 2', 'Lower third 2', 21],
   ]);
-  // Ours' binding moves with its graphic and never lands on theirs. Both sides changed the bindings,
-  // so theirs stands, as for any field both changed, and the loss is reported.
+  // Ours' binding moves with its graphic and never lands on theirs, so both graphics keep
+  // the connection each member made (#4219).
   const { doc: onlyOurs } = mergeTeamShow(base, ours, { ...theirs, bindings: undefined }, '2026-11-05T00:00:00.000Z');
   assert.deepEqual(onlyOurs.bindings, { 'Lower third 2': { f0: 'ben.name' } });
   const { doc: both, lost } = mergeTeamShow(base, ours, theirs, '2026-11-05T00:00:00.000Z');
-  assert.deepEqual(both.bindings, { 'Lower third': { f0: 'anna.name' } });
-  assert.ok(lost.includes('the field bindings'));
+  assert.deepEqual(both.bindings, { 'Lower third': { f0: 'anna.name' }, 'Lower third 2': { f0: 'ben.name' } });
+  assert.deepEqual(lost, []);
 });
 
 const dir = mkdtempSync(path.join(tmpdir(), 'same-name-graphics-'));
@@ -119,6 +119,28 @@ test('two members’ same-named graphics both stay in the production and both re
     // Each graphic's seeded cue reaches the output, addressed to its own graphic.
     assert.deepEqual(payload.cues.map((c) => c.graphic), ['Lower third', 'Lower third 2']);
     assert.deepEqual(store.buildPanelSpec(saved, []).map((g) => g.name), ['Lower third', 'Lower third 2']);
+  });
+});
+
+test('the picture graphic a library graphic moves aside takes what is kept by its name along (#4223)', async () => {
+  await withStore(async (store) => {
+    const { id } = store.createShowNamed('Logos');
+    store.addGraphicToShow(id, { ...template('Logo', '<p>ours</p>'), type: 'picture' });
+    store.setFieldBinding(id, 'Logo', 'f0', 'api.logo');
+    store.setShowProfile(id, { v: 1, arrange: { Logo: { next: { name: 'Swap' } } }, pinnedGraphics: ['Logo'] });
+    // Its live candidate cue follows its recipe, which names it.
+    const recipe = { v: 1, id: 'people', sourceId: 'api', schemaRevision: 1, graphic: 'Logo', from: 'people', key: ['id'], fields: { f0: { path: 'name' } } };
+    const selection = { v: 1, recipe: 'people', key: [7] };
+    const cueId = store.loadShows().find((s) => s.id === id).cues[0].id;
+    assert.equal(store.setShowSelections(id, [recipe], new Map([[cueId, selection]]), () => null).error, null);
+    const { shows, error } = store.addGraphicToShow(id, template('Logo', '<p>library</p>'), { graphicId: 'lib' });
+    const saved = shows.find((s) => s.id === id);
+    assert.deepEqual(saved.graphics.map((g) => [g.name, g.graphicId]), [['Logo 2', undefined], ['Logo', 'lib']]);
+    assert.equal(error, null);
+    assert.deepEqual(saved.bindings, { 'Logo 2': { f0: 'api.logo' } });
+    assert.deepEqual(saved.collections, [{ ...recipe, graphic: 'Logo 2' }]);
+    assert.deepEqual(saved.cues.map((c) => c.selection), [selection, undefined]);
+    assert.deepEqual(saved.profile, { v: 1, arrange: { 'Logo 2': { next: { name: 'Swap' } } }, pinnedGraphics: ['Logo 2'] });
   });
 });
 

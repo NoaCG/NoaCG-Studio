@@ -182,6 +182,10 @@ export function ografContract(manifest: unknown): OgrafControlContract {
       }
     }
     if (Object.keys(adjust).length) button.adjust = adjust;
+    if (isRecord(vendor?.min)) {
+      const min = Object.fromEntries(Object.entries(vendor.min).filter((e): e is [string, number] => e[0] in adjust && typeof e[1] === 'number' && Number.isFinite(e[1])));
+      if (Object.keys(min).length) button.min = min;
+    }
     // The SET figures (a score board's "New game") ride the same vendor object, and their fields
     // are schema properties too - so they come out of the plain payload keys for the same reason.
     const set: Record<string, string> = {};
