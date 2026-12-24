@@ -107,11 +107,12 @@ export const h2rTarget: ExportTarget = {
     const zip = new JSZip();
     const name = slug(template.name);
     const root = zip.folder(name)!;
-    // The GDD block rides in <head>; the toggle shim lands after the template JS.
+    // The GDD block rides in <head>; the toggle shim lands after the template JS. A function, since
+    // `$&` or `$'` in a name or value means something in a replacement string.
     const withGdd = {
       ...template,
       html: /<\/head>/i.test(template.html)
-        ? template.html.replace(/<\/head>/i, `${gddScript(template)}</head>`)
+        ? template.html.replace(/<\/head>/i, () => `${gddScript(template)}</head>`)
         : gddScript(template) + template.html,
     };
     root.file(`${name}.html`, await composeSelfContainedHtml(withGdd, [{ id: 'noacg-h2r-toggle', js: H2R_TOGGLE_SHIM }, ...bakeAppearance(ctx?.appearance)]));

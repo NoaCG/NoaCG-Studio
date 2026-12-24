@@ -203,6 +203,11 @@ test('a package folder is read for its graphic, its name and its authored size',
   await assert.rejects(readPreviewPackage(dir), /2 pages at its top/);
 });
 
+test('the title is read as the app reads it', async () => {
+  const [cli, app] = await Promise.all(['../src/htmlText.ts', '../../src/model/htmlText.ts'].map((f) => fs.readFile(path.join(here, f), 'utf8')));
+  assert.equal(cli, app, 'cli/src/htmlText.ts and src/model/htmlText.ts have drifted - copy one over the other');
+});
+
 test('a folder that is not a package is refused in words a person can act on', async () => {
   const empty = await tempDir('noacg-preview-empty-');
   await assert.rejects(readPreviewPackage(empty), /has no graphic in it/);
