@@ -17,6 +17,7 @@
 // Every write is one synchronous `apply(fold)`, parts set in a fixed order (D4). No React and only
 // `.ts` runtime imports, so a Node test drives it as it is.
 
+import type { SelfClearPart } from './selfClear';
 import type { TypedValues } from '../model/ografTyped.ts';
 import type { AppliedOnce } from './commandRoads';
 import type { CueArms } from './cueAuto';
@@ -144,6 +145,9 @@ export interface AirPart {
    *  read, so it is never reset; it holds one number per field a graphic ever aired. ADDITIVE
    *  OPTIONAL. */
   carried?: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  /** What says a graphic took itself off, by its timer or a Continue (./selfClear.ts, whose folds
+   *  write it). ADDITIVE OPTIONAL: absent is none. */
+  selfClear?: SelfClearPart;
 }
 
 export const NO_AIR: AirPart = { liveCue: {}, moves: 0, aired: {}, clocks: {}, speaking: {}, commands: 0, reports: null, bootReplay: null, bootLive: null };
