@@ -1147,39 +1147,3 @@ test('a hosted graphic reports a style-only appearance and restores it from its 
   await graphic.close();
 });
 
-
-// A COUNTDOWN SURVIVES A HOSTED GRAPHIC'S RELOAD (#4174): the pose says only that it is up, and a
-// snap starts the count at its full length, so the receiver reports the count and puts it back.
-test('a hosted countdown goes on from its reported count on boot, and reports it', async ({ page, context }) => {
-  const block = await receiverBlock(page);
-  const clock = await page.evaluate(async () => {
-    const { clockRuntimeJs } = await __noacgImport('/src/templates/shared/clock.ts');
-    return clockRuntimeJs('probe', 'f1') as string;
-  });
-  const machine = `
-    function noacgSnap() { startClock(); }
-    function noacgMachineState() { return { groups: { main: 'on' } }; }`;
-  const html = receiverHost(block).replace('<script>', `<div class="probe"><div id="f1">10</div><div class="probe-clock"></div></div><script>${clock}${machine}</script><script>`);
-  const reports: { p_state?: { count?: { s?: string; d?: number } } }[] = [];
-  const d = Date.now() + 200_000;
-  const graphic = await context.newPage();
-  let socket: import('@playwright/test').WebSocketRoute | null = null;
-  await graphic.routeWebSocket('wss://bootref.supabase.co/**', (ws) => { socket = ws; });
-  await graphic.route('https://bootref.supabase.co/**', (route) => {
-    const name = new URL(route.request().url()).pathname.split('/').pop();
-    if (name === 'control_show_by_slug') {
-      const mine = { data: { f0: 'ON AIR' }, state: { groups: { main: 'on' }, count: { s: 'run', d, l: 0, a: 0, h: false, f: '10' } } };
-      return route.fulfill({ json: [{ id: 'show-1', last_event_id: 5, live: { Board: mine } }] });
-    }
-    if (name === 'control_report') reports.push(route.request().postDataJSON() as never);
-    return route.fulfill({ json: [] });
-  });
-  await graphic.route('http://hosted-count.local/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
-  await graphic.goto('http://hosted-count.local/board.html', { waitUntil: 'load' });
-  await expect(graphic.locator('#f0')).toHaveText('ON AIR', { timeout: 30_000 });
-  await expect(graphic.locator('.probe-clock'), 'never the full 10:00').toHaveText(/^[0-3]:\d\d$/);
-  await expect.poll(() => socket !== null).toBe(true);
-  socket!.send(JSON.stringify({ event: 'postgres_changes', payload: { data: { record: { id: 6, graphic: 'Board', msg: { t: 'update', data: { f0: 'B' } } } } } }));
-  await expect.poll(() => reports.at(-1)?.p_state?.count, { timeout: 10_000 }).toMatchObject({ s: 'run', d });
-  await graphic.close();
-});

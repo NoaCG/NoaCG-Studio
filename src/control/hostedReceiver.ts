@@ -14,7 +14,6 @@ import { loadBackendConfig } from '../backend/config';
 import { CONTROL_POLL_MS } from './hostedControl';
 import { RECEIVER_FOLLOW_FROM_JS } from './outputRecovery';
 import { APPEARANCE_REFIT_JS, APPEARANCE_RUNTIME_JS } from './appearanceRuntime';
-import { COUNT_RECOVERY_JS } from './countRecovery';
 import { refFromSupabaseUrl } from './realtimeControl';
 
 const OPEN = '/* == HOSTED CONTROL (Supabase log) — edit or delete this whole block == */';
@@ -90,9 +89,6 @@ export function hostedReceiverBlock(cfg: HostedReceiverConfig): string {
   // An appearance-only update (phase 3's send to on-air graphics, empty data) has no values of its
   // own to fit with: the refit gives the values this document shows (./appearanceRuntime.ts).
   ${APPEARANCE_REFIT_JS}
-
-  // A COUNTDOWN'S COUNT (./countRecovery.ts), reported with the machine state and put back on boot.
-  ${COUNT_RECOVERY_JS}
 
   // AN RPC EITHER ANSWERED OR FAILED, and this block must never confuse the two. A dropped
   // request says nothing about the show, so it is reported AS a failure (the ok flag) and the
@@ -216,13 +212,11 @@ export function hostedReceiverBlock(cfg: HostedReceiverConfig): string {
     clearTimeout(reportTimer);
     reportTimer = setTimeout(function () {
       var state = (typeof noacgMachineState === 'function') ? noacgMachineState() : null;
-      var count = state ? noacgCountNow() : null;
-      if (look || count) {
-        var more = {}, key;
-        for (key in (state || {})) more[key] = state[key];
-        if (look) more.appearance = look;
-        if (count) more.count = count;
-        state = more;
+      if (look) {
+        var withLook = {}, key;
+        for (key in (state || {})) withLook[key] = state[key];
+        withLook.appearance = look;
+        state = withLook;
       }
       rpc('control_report', { p_slug: SLUG, p_graphic: GRAPHIC, p_data: harvest(), p_state: state });
     }, 800);
@@ -387,7 +381,6 @@ export function hostedReceiverBlock(cfg: HostedReceiverConfig): string {
         // is handed on, as control/outputRecovery.ts reportedSnap does for the output renderer.
         var awards = mine.state.awards;
         noacgSnap(mine.state.groups, awards && typeof awards === 'object' && !Array.isArray(awards) ? { awards: awards } : undefined);
-        noacgCountBack(mine.state.count);
         // Snap resets the graphic first, clearing every inline style — including the ones the
         // DATA layer owns (an image field with no picture is hidden inline). Restate the data.
         if (mine.data && typeof update === 'function') update(JSON.stringify(mine.data));

@@ -9,6 +9,7 @@
 //   node --test scripts/countdown-add-time.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,7 @@ const { clockRuntimeJs } = await import(`data:text/javascript;base64,${Buffer.fr
 const { COUNT_RECOVERY_JS, countState } = await import('../src/control/countRecovery.ts');
 
 /** A page holding one clock: its fields, its readout and its root, on a clock moved by `advance`. */
-function page({ minutes = '4', target, at = Date.UTC(2026, 11, 13, 12, 0, 0) } = {}) {
+function page({ minutes = '4', target, at = Date.UTC(2026, 11, 13, 12, 0, 0), runtime } = {}) {
   const el = (text = '') => {
     const classes = new Set();
     return { textContent: text, classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) } };
@@ -48,13 +49,13 @@ function page({ minutes = '4', target, at = Date.UTC(2026, 11, 13, 12, 0, 0) } =
       readyState: 'complete',
       addEventListener() {},
       getElementById: (id) => nodes[id] ?? null,
-      querySelector: (sel) => (sel === '.game-timer-clock' ? readout : sel === '.game-timer' ? rootEl : null),
+      querySelector: (sel) => (/^\.(game-timer|imported-design)-clock$/.test(sel) ? readout : /^\.(game-timer|imported-design)$/.test(sel) ? rootEl : null),
     },
     setInterval: (cb, ms) => { timers.push({ id: ++seq, cb, every: ms, at: now + ms }); return seq; },
     clearInterval: (id) => { timers = timers.filter((t) => t.id !== id); },
   };
   vm.createContext(context);
-  vm.runInContext(clockRuntimeJs('game-timer', 'f1', target !== undefined ? 'f2' : undefined), context);
+  vm.runInContext(runtime ?? clockRuntimeJs('game-timer', 'f1', target !== undefined ? 'f2' : undefined), context);
   return {
     run: (code) => vm.runInContext(code, context),
     advance(ms) {
@@ -68,7 +69,7 @@ function page({ minutes = '4', target, at = Date.UTC(2026, 11, 13, 12, 0, 0) } =
     update(id, text) { nodes[id].textContent = text; vm.runInContext('clockDataUpdated()', context); },
     get now() { return now; },
     get shows() { return readout.textContent; },
-    get done() { return rootEl.classList.contains('game-timer-done'); },
+    get done() { return rootEl.classList.contains('game-timer-done') || rootEl.classList.contains('imported-design-done'); },
   };
 }
 
@@ -225,10 +226,10 @@ test('an end-time count: a length edit changes nothing, +1 min ends it a minute 
 
 /** The same clock on a page rebuilt `later` ms after: its data, the snap's own calls, the count as
  *  the report banked it, and the data again, as an output boots a graphic (#4174). */
-function rebuilt(p, later, { calls = ['startClock()'], minutes = '4', target } = {}) {
+function rebuilt(p, later, { calls = ['startClock()'], minutes = '4', target, runtime } = {}) {
   p.run(COUNT_RECOVERY_JS);
   const count = countState(JSON.parse(JSON.stringify(p.run('noacgCountNow()'))));
-  const q = page({ minutes, target, at: p.now + later });
+  const q = page({ minutes, target, runtime, at: p.now + later });
   q.run(COUNT_RECOVERY_JS);
   for (const call of calls) q.run(call);
   q.run(`noacgCountBack(${JSON.stringify(count)})`);
@@ -304,6 +305,48 @@ test('#4174: a count kept going past its end time comes back too, without the ti
   assert.ok(!r.done);
   r.advance(1000);
   assert.equal(r.shows, '4:50');
+});
+
+/** The clock of a graphic saved in November 2026: it holds 0:00, with no clockRunOut or addClockTime. */
+const SAVED = (() => {
+  const { js } = JSON.parse(readFileSync(path.join(root, 'scripts/fixtures/pre-tl2/countdown.json'), 'utf8'));
+  const end = '} else {\n  paintIdleClock();';
+  const from = js.indexOf('// ── Countdown clock');
+  return js.slice(from, js.indexOf('\n}', js.indexOf(end, from) + end.length) + 2);
+})();
+
+test('#4174: a graphic saved on an older clock goes on too, running, held and finished', () => {
+  const p = page({ runtime: SAVED });
+  at210(p);
+  assert.equal(rebuilt(p, 5000, { runtime: SAVED }).shows, '2:05');
+  p.run('pauseClock()');
+  assert.equal(rebuilt(p, 5000, { runtime: SAVED, calls: ['startClock()', 'pauseClock()'] }).shows, '2:10');
+  p.run('resumeClock()');
+  const ended = rebuilt(p, 200_000, { runtime: SAVED });
+  p.advance(200_000);
+  assert.ok(p.done);
+  for (const q of [ended, rebuilt(p, 5000, { runtime: SAVED })]) {
+    q.advance(2000);
+    assert.equal(q.shows, '0:00');
+    assert.ok(q.done);
+  }
+});
+
+test('#4174: a count that ended while the page was down does not sound its end on the rebuild', () => {
+  const p = page();
+  at210(p);
+  p.run(COUNT_RECOVERY_JS);
+  const count = JSON.stringify(p.run('noacgCountNow()'));
+  // As assets/productionSoundHooks.ts wraps it: the end sounds on the tick that reaches zero.
+  const hook = 'var ends = 0, tick = tickClock; tickClock = function () { var left = clockSecondsLeft; tick(); if (left > 0 && clockSecondsLeft <= 0) ends++; };';
+  for (const [later, ends] of [[600_000, 0], [129_000, 1]]) {
+    const q = page({ at: p.now + later });
+    q.run(COUNT_RECOVERY_JS + hook);
+    q.run(`startClock(); noacgCountBack(${count})`);
+    q.advance(2000);
+    assert.equal(q.shows, '0:00');
+    assert.equal(q.run('ends'), ends);
+  }
 });
 
 test('#4174: a clock not started answers no count, and nothing but a count is put back', () => {

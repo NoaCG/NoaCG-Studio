@@ -50,6 +50,9 @@ export const COUNT_RECOVERY_JS = `function noacgCountNow() {
   }
   function noacgCountBack(c) {
     if (!c || typeof c.d !== 'number' || typeof c.l !== 'number' || !noacgHasCount()) return;
+    // A runtime that cannot say it has finished would paint the full length over 0:00 on the next
+    // data write, and stand still there: it starts again, as it always did.
+    if (typeof clockFinished === 'undefined' && c.s === 'run' && c.d <= Date.now()) return;
     if (c.s === 'run' || c.s === 'held') {
       if (!clockTimer && !clockPaused) startClock();
       // Its start time or deadline has passed, and +1 min or Pause kept the count going past it:
@@ -59,23 +62,31 @@ export const COUNT_RECOVERY_JS = `function noacgCountNow() {
         addClockTime(1);
       }
       if (c.s === 'run') {
-        if (!clockTimer) resumeClock();
+        // resumeClock() starts nothing at zero, and a runtime without addClockTime() is still there.
+        if (!clockTimer) { clockSecondsLeft = 1; resumeClock(); }
         clockDeadline = c.d;
       } else {
         pauseClock();
         clockPaused = true;
         clockSecondsLeft = c.l;
       }
-    } else if (c.s === 'out' && typeof clockRunOut === 'function') {
-      clockRunOut();
-      clockSecondsLeft = 0;
+    } else if (c.s === 'out') {
+      clockDeadline = Date.now();
+      noacgCountEnded();
       if (typeof clockHeldOut !== 'undefined') clockHeldOut = c.h === true;
     } else return;
     if (typeof clockAdded !== 'undefined' && c.s !== 'out') clockAdded = typeof c.a === 'number' ? c.a : 0;
     if (typeof clockArmedFrom !== 'undefined' && typeof c.f === 'string') clockArmedFrom = c.f;
     // The time it ran on while nothing painted it is counted here, a count that has ended included.
-    if (c.s === 'run') tickClock();
-    else renderClock();
+    if (c.s !== 'run') renderClock();
+    else if (c.d <= Date.now()) noacgCountEnded();
+    else tickClock();
+  }
+  // Its deadline is behind it: the runtime finishes it, with no time-up sound for a moment long gone
+  // (assets/productionSoundHooks.ts plays it on the tick that takes a count to zero).
+  function noacgCountEnded() {
+    clockSecondsLeft = 0;
+    tickClock();
   }
   function noacgHasCount() {
     return typeof clockDeadline === 'number' && typeof clockTimer !== 'undefined' && typeof clockPaused !== 'undefined' &&
