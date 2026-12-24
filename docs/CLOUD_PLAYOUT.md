@@ -918,7 +918,7 @@ busiest minute of 24 December was 5 a second.
 
 | surface | Realtime connections | requests |
 |---|---|---|
-| operator page | 1 | 30 a minute |
+| operator page | 1 | 22 a minute (30 before `team_overview`, migration 0192) |
 | `/output` | 1 | 5 a minute, and 1 per Take or Out |
 | phone on `/join` | 0: **HTTP polling, never Realtime** (`src/audience/audienceData.ts` - an authorization decision, not a performance one: the capability model cannot be expressed to Realtime row filters) | 12 a minute, paused while hidden |
 
@@ -926,10 +926,10 @@ What that carries, a press every 10 s in each show:
 
 | each show has | requests/s per show | held on the local copy | plan for production |
 |---|---|---|---|
-| 2 operator pages, 1 output, no phones | 1.25 | 250 shows; 600 with #4318 fixed | about 125 shows; 300 with #4318 fixed |
-| the same and 30 phones | 7.25 | 100 shows | about 50 shows, 1,500 phones |
-| 5 operator pages, 2 outputs, 20 phones | 6.9 | 100 shows, with #4318 fixed | about 50 shows |
-| five people editing one production at once | 19 | not run at scale | counts as 15 quiet shows |
+| 2 operator pages, 1 output, no phones | 1.0 | 600 shows | about 300 shows |
+| the same and 30 phones | 7.0 | 100 shows | about 50 shows, 1,500 phones |
+| 5 operator pages, 2 outputs, 20 phones | 6.3 | 100 shows | about 50 shows |
+| five people editing one production at once | 19 | not run at scale | counts as 19 quiet shows |
 
 Limits in the order they are met:
 
@@ -937,8 +937,9 @@ Limits in the order they are met:
    seconds late or "Send it again"; a phone keeps its last picture and a vote takes seconds.
    Supabase's Medium size has the same 2 shared cores as Small and twice the memory, so it is not the
    answer to this one. Large has 2 cores of its own, XL has 4.
-2. **Teams that exist, live or not** (#4318): every page's team reads slow down with each one. At
-   1,000 teams the database works almost three times as hard; at 3,000 the local copy stopped with 100 shows.
+2. **Teams that exist, live or not, for pages that do not use `team_overview`** (#4318): their three team
+   reads slow down with each one, and at 3,000 the local copy stopped with 100 shows. With it, 3,000
+   teams make no difference.
 3. **Realtime messages: 2,500 a second**, sends and deliveries together. A show above costs about 2.2,
    so about 1,100 shows.
 4. **Realtime connections: 10,000** on every paid plan, with or without the spend cap ([limits](https://supabase.com/docs/guides/realtime/limits),
@@ -959,8 +960,7 @@ first frame. Latency, not quota, is the reason to slim it.
 
 **The early warning is requests a second**: `sum(calls)` of the statements starting
 `select set_config('search_path'` in `extensions.pg_stat_statements` counts one per request; read it
-twice and divide by the seconds between. Yellow at 100, red at 200. Beside it the number of teams,
-yellow at 500.
+twice and divide by the seconds between. Yellow at 100, red at 200.
 
 ## People on one production (tested numbers, not limits)
 

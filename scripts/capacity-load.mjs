@@ -15,7 +15,8 @@
 // as the hosted database machine holds both (every size up to Medium has 2 shared cores).
 //
 // THE REQUEST MIX (`PAGE_READS`, `OUTPUT_READS`) was counted from real pages on 2026-12-24
-// (docs/research/capacity-2026-12-24.md). Count it again when a poll changes.
+// (docs/research/capacity-2026-12-24.md), and its three team reads became `team_overview` that day.
+// Count it again when a poll changes.
 //
 // It writes thousands of rows and changes Realtime's limits, so it refuses anything but a local
 // stack: there is no option that lets it reach a hosted project.
@@ -47,10 +48,8 @@ const get = (path) => ({ method: 'GET', path });
 
 /** One production page's regular requests: how many a minute, and what each asks. Measured. */
 export const PAGE_READS = [
-  { kind: 'team_productions', perMinute: 4, ask: () => get('/team_productions?select=id,team_id,updated_at,updated_by&order=created_at.asc') },
+  { kind: 'team_overview', perMinute: 4, ask: () => rpc('team_overview', {}) },
   { kind: 'team_production_rev', perMinute: 2, ask: (n) => get(`/team_productions?select=rev,identity:updated_at&id=eq.${ids.show(n)}`) },
-  { kind: 'team_members', perMinute: 4, ask: () => get('/team_members?select=team_id,user_id,display_name,role,joined_at&order=joined_at.asc') },
-  { kind: 'teams', perMinute: 4, ask: () => get('/teams?select=id,name,join_code,owner_id,created_at&order=created_at.asc') },
   { kind: 'control_shows', perMinute: 4, ask: (n) => get(`/control_shows?select=output_seen_at&id=eq.${ids.show(n)}`) },
   { kind: 'audience_list', perMinute: 4, ask: (n) => rpc('audience_list', { p_slug: slugs(n).control }) },
   { kind: 'auto_publish_state', perMinute: 2, ask: () => rpc('auto_publish_state', {}) },

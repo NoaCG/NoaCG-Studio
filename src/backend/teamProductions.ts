@@ -19,7 +19,7 @@
 // controller is only started by components/teams/TeamSync.tsx behind `useTeamsAvailable()`.
 
 import { getSupabase, hasSession, NO_SESSION } from './supabase';
-import { listMyTeamMembers, listMyTeams, type Team, type TeamMember } from './teams';
+import { listMyTeamMembers, listMyTeams, toMember, toTeam, type MemberRow, type Team, type TeamMember, type TeamRow } from './teams';
 import { deleteShow, readablePersonalShowIds, separateMergedScenes, type Show } from '../model/shows';
 import {
   applyServerTeamShow,
@@ -341,6 +341,38 @@ export async function listTeamProductionHeads(): Promise<{ heads: TeamProduction
     .order('created_at', { ascending: true });
   if (error) return { heads: [], error: error.message };
   return { heads: ((data ?? []) as HeadRow[]).map(toHead), error: null };
+}
+
+interface TeamOverview {
+  teams: Team[];
+  members: TeamMember[];
+  heads: TeamProductionHead[];
+  error: string | null;
+}
+
+/** False once the server has said it has no `team_overview`: an instance behind on migrations. */
+let overviewInstalled = true;
+
+/** Everything a pass reads of the account's teams, in one request (0192). The three lists answer the
+ *  same rows, but without a filter: each costs the server more with every team that exists (#4318). */
+async function readTeamOverview(): Promise<TeamOverview> {
+  const failed = (error: string | null): TeamOverview => ({ teams: [], members: [], heads: [], error });
+  const sb = await getSupabase();
+  if (!sb) return failed(null);
+  if (overviewInstalled) {
+    if (!(await hasSession(sb))) return failed(NO_SESSION);
+    const { data, error } = await sb.rpc('team_overview');
+    if (!error) {
+      const held = data as { teams: TeamRow[]; members: MemberRow[]; productions: HeadRow[] } | null;
+      if (!Array.isArray(held?.teams) || !Array.isArray(held.members) || !Array.isArray(held.productions)) return failed('Your teams could not be loaded.');
+      return { teams: held.teams.map(toTeam), members: held.members.map(toMember), heads: held.productions.map(toHead), error: null };
+    }
+    if (error.code !== 'PGRST202') return failed(error.message);
+    overviewInstalled = false;
+  }
+  const [teams, members, heads] = await Promise.all([listMyTeams(), listMyTeamMembers(), listTeamProductionHeads()]);
+  const errors = [teams.error, members.error, heads.error].filter((e) => e !== null);
+  return { teams: teams.teams, members: members.members, heads: heads.heads, error: errors.find((e) => e !== NO_SESSION) ?? errors[0] ?? null };
 }
 
 /** How many productions one question names: they travel in the URL, and the next read asks the rest. */
@@ -1019,14 +1051,9 @@ async function refreshOnce(): Promise<void> {
   const owner = running;
   // What this tab held when the pass began; see #2565 below.
   const before = new Map(server);
-  const [teamsAnswer, membersAnswer, headsAnswer] = await Promise.all([
-    listMyTeams(),
-    listMyTeamMembers(),
-    listTeamProductionHeads(),
-  ]);
+  const overview = await readTeamOverview();
   if (running !== owner || !owner) return; // Signed out or switched account meanwhile.
-  const errors = [teamsAnswer.error, membersAnswer.error, headsAnswer.error].filter((e) => e !== null);
-  const loadError = errors.find((e) => e !== NO_SESSION) ?? errors[0] ?? null;
+  const loadError = overview.error;
   if (loadError) {
     // Keep what is on screen: a failed tick must not empty Home. Say so, once it matters. A missing
     // session asked the server nothing, so it is no reason to wait longer for it.
@@ -1035,7 +1062,7 @@ async function refreshOnce(): Promise<void> {
     if (!state.loaded) setTeamShowsStatus('ready');
     return;
   }
-  const heads = headsAnswer.heads;
+  const heads = overview.heads;
   // Restore only after fresh RLS-filtered membership and heads. Revoked/deleted drafts are
   // retained for recovery, never uploaded into a different team.
   const open = await openTabs();
@@ -1157,11 +1184,11 @@ async function refreshOnce(): Promise<void> {
   setState({
     loaded: true,
     loadError: null,
-    teams: teamsAnswer.teams,
-    members: membersAnswer.members,
+    teams: overview.teams,
+    members: overview.members,
     heads: shown,
   });
-  announcePresent(owner.userId, heads, teamsAnswer.teams);
+  announcePresent(owner.userId, heads, overview.teams);
   // A save stopped before it was sent goes on the next good read; a sent save that failed has its
   // own retry timer (scheduleRetry), which this skips.
   for (const id of dirty) if (!timers.has(id) && !inflight.has(id)) scheduleSave(id);

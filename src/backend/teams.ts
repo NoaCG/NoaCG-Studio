@@ -69,7 +69,7 @@ export interface TeamMember {
   joinedAt: string;
 }
 
-interface TeamRow {
+export interface TeamRow {
   id: string;
   name: string;
   join_code: string;
@@ -77,7 +77,7 @@ interface TeamRow {
   created_at: string;
 }
 
-interface MemberRow {
+export interface MemberRow {
   team_id: string;
   user_id: string;
   display_name: string;
@@ -85,7 +85,7 @@ interface MemberRow {
   joined_at: string;
 }
 
-function toTeam(row: TeamRow): Team {
+export function toTeam(row: TeamRow): Team {
   return {
     id: row.id,
     name: row.name,
@@ -95,7 +95,7 @@ function toTeam(row: TeamRow): Team {
   };
 }
 
-function toMember(row: MemberRow): TeamMember {
+export function toMember(row: MemberRow): TeamMember {
   return {
     teamId: row.team_id,
     userId: row.user_id,

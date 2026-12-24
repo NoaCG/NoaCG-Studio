@@ -1,3 +1,5 @@
+-- live-path add: a new function team_overview
+--
 -- A PAGE'S TEAMS IN ONE READ (issue #4318).
 --
 -- WHY. Every signed-in page reads its teams, their members and their productions every 15 seconds,
@@ -14,7 +16,8 @@
 -- for today, so they hide nothing the plain selects show. A policy that lets more people read one of
 -- these tables must widen the filter here in the same migration.
 --
--- A show on air: a new name that no open page calls. Open pages keep the three selects.
+-- A show on air: a new name that no open page calls. A page opened before this has applied is told the
+-- function is missing once, and keeps the three selects until it is loaded again.
 -- Revert: drop function public.team_overview().
 
 set lock_timeout = '100ms';
