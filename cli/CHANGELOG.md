@@ -16,7 +16,8 @@ internal names.
   findings: a basketball scoreboard with 14 buttons takes 50 seconds instead of 114.
 
 - The graphic contract explains how to build a clock that counts up and keeps counting off air, with
-  an example. It also says that a press writes its values into the fields without calling `update()`.
+  an example. It also says that a press writes its values into the fields without calling `update()`,
+  and what a button's `add` and `remove` do to a list.
 
 - `noacg coverage` lists a picture once when several states look exactly the same, and names every
   state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
