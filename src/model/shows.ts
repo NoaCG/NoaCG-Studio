@@ -2449,7 +2449,7 @@ export function setCueShortcut(showId: string, cueId: string, value: string | nu
  */
 export function setShowCues(
   showId: string,
-  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto }>,
+  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number }>,
 ): { shows: Show[]; error: string | null } {
   let error: string | null = null;
   const shows = patchShow(showId, (show) => {
@@ -2469,6 +2469,7 @@ export function setShowCues(
         ...(c.note ? { note: c.note } : {}),
         ...(accentColor(c.accentColor) ? { accentColor: accentColor(c.accentColor) } : {}),
         ...(c.auto ? { auto: { ...c.auto } } : {}),
+        ...(c.delayMs ? { delayMs: c.delayMs } : {}),
       };
     });
     // A pack carries no folders, so the new rundown is in none, and a folder left naming no cue goes,

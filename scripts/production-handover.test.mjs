@@ -292,6 +292,85 @@ test('folders and pins naming a shared label are left out and named, so the expo
   assert.equal(store.packLeftOutNote([]), '');
 });
 
+test('an exported cue keeps its timed end and its folder delay, and the import reads them back', async () => {
+  const store = await packStore();
+  const show = production(store, 'Timed', ['Out', 'Next', 'Both', 'Manual']);
+  Object.assign(show.cues[0], { auto: { after: 8, then: 'out' } });
+  Object.assign(show.cues[1], { auto: { after: 2.5, then: 'next' }, delayMs: 300 });
+  Object.assign(show.cues[2], { auto: { after: 90, then: 'out-next' } });
+  const left = [];
+  const file = await store.buildPack(show, (lines) => left.push(...lines));
+  assert.deepEqual(left, []);
+  const extras = ({ duration, ends, delayMs }) => JSON.parse(JSON.stringify({ duration, ends, delayMs }));
+  const want = [
+    { duration: 8 },
+    { ends: { after: 2.5, then: 'next' }, delayMs: 300 },
+    { ends: { after: 90, then: 'out-next' } },
+    {},
+  ];
+  assert.deepEqual(file.cues.map(extras), want);
+  assert.equal(file.version, 1, 'additive: an older build still opens the file');
+  const { pack, error } = store.parsePack(JSON.stringify(file));
+  assert.equal(error, null);
+  assert.deepEqual(pack.rundown.map(extras), want);
+});
+
+test('a pack cue whose timing cannot be read refuses the file, naming the cue', async () => {
+  const store = await packStore();
+  const file = await store.buildPack(production(store, 'Bad', ['Open', 'Host']));
+  const refusal = (extra) => store.parsePack(JSON.stringify({ ...file, cues: [{ ...file.cues[0], ...extra }] })).error;
+  assert.match(refusal({ ends: { after: 0, then: 'next' } }), /“Open”: `ends` must be/);
+  assert.match(refusal({ ends: { after: 5, then: 'later' } }), /“Open”: `ends` must be/);
+  assert.match(refusal({ ends: null }), /“Open”: `ends` must be/);
+  assert.match(refusal({ duration: 5, ends: { after: 5, then: 'next' } }), /both `duration` and `ends`/);
+  assert.match(refusal({ delayMs: 10_001 }), /`delayMs` must be from 0 to 10000/);
+  assert.equal(refusal({ ends: { after: 5, then: 'out' }, delayMs: 0 }), null);
+  // The install puts Bug's row after the last cue, and a graphic's own cues apart from each other.
+  const next = { after: 5, then: 'next' };
+  assert.match(refusal({ ends: next }), /“Open”, takes the next cue, which would put “Bug” on air by itself/);
+  const own = { ...file, cues: undefined, graphics: [{ ...file.graphics[0], cues: [{ label: 'Own', ends: next }] }] };
+  assert.match(store.parsePack(JSON.stringify(own)).error, /“Own”: `ends` needs the top-level rundown/);
+});
+
+test('an ending never takes a cue after the import that it would not take before it', async () => {
+  const store = await packStore();
+  const build = async (show) => {
+    const left = [];
+    const file = await store.buildPack(show, (lines) => left.push(...lines));
+    return { timing: file.cues.map(({ duration, ends }) => duration ?? ends?.then ?? null), left };
+  };
+  // A timed end never takes a cue with typed data, which the pack cannot carry.
+  const typed = production(store, 'Typed', ['A', 'B', 'C']);
+  typed.cues[0].auto = { after: 5, then: 'out-next' };
+  typed.cues[1].auto = { after: 6, then: 'next' };
+  typed.cues[1].typed = { v: 1 };
+  assert.deepEqual(await build(typed), { timing: [5, 'next', null], left: ['the cues’ typed data', 'Next cue after “A”'] });
+  // The import adds a row for a graphic with no cue, after a last cue that took nothing.
+  const uncued = production(store, 'Uncued', ['A']);
+  uncued.cues[0].auto = { after: 5, then: 'next' };
+  assert.deepEqual(await build(uncued), { timing: [null], left: ['Next cue after “A”'] });
+  // With every graphic in the rundown the last cue keeps its ending as it is.
+  const last = production(store, 'Last', ['A', 'B']);
+  last.cues[1].auto = { after: 5, then: 'next' };
+  assert.deepEqual(await build(last), { timing: [null, 'next'], left: [] });
+  // A timing a later version wrote is named, not dropped.
+  last.cues[1].auto = { after: 5, then: 'later' };
+  assert.deepEqual(await build(last), { timing: [null, null], left: ['timing of “B”'] });
+});
+
+test('the export names what a pack never carries: cues that are not graphics, and shortcuts', async () => {
+  const store = await packStore();
+  const show = production(store, 'Others', ['Open', 'Host']);
+  show.cues.push({ id: 'clip', sourceId: 'gone', source: 'playout', label: 'Clip', values: {} });
+  const left = [];
+  await store.buildPack(show, (lines) => left.push(...lines));
+  show.cues[0].hotkey = 'v';
+  show.cues.push({ id: 'osc', sourceId: '', source: 'control', label: 'Lights', values: {} });
+  const file = await store.buildPack(show, (lines) => left.push(...lines));
+  assert.deepEqual(left, ['1 cue that is not a graphic', '2 cues that are not graphics', 'the cues’ shortcuts']);
+  assert.equal(file.cues.length, 2);
+});
+
 test('a production without folders or pins exports exactly the file it always did', async () => {
   const store = await packStore();
   const show = production(store, 'Plain', ['Open', 'Host']);

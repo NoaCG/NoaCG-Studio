@@ -26,6 +26,7 @@ import {
   graphicLayer,
   loadShows,
   setFieldBindings,
+  setCueAccentColor,
   setCueAuto,
   setShowCues,
   setShowSeedData,
@@ -38,6 +39,7 @@ import {
   setShowBrand,
   setFolderMode,
   setShowProfile,
+  type CueAuto,
   type Show,
   type ShowCue,
 } from '../model/shows';
@@ -63,9 +65,12 @@ import {
 } from '../model/types';
 import { publishGate } from '../validation/publishGate';
 import { readCollectionRecipe, selectionCheck, selectionWriteError } from '../control/sourceMapping';
+import { nextGraphicCue, playsOut, readAuto, takesNext } from '../control/cueAuto';
 import type { CollectionRecipe, CueSelection, JsonObject, ProductionBindings } from '../model/productionData';
 import { clearLiveData, saveLiveData } from '../model/productionState';
-import { deliveredDuration, DURATION_RULE, outAfter } from '../model/cueLength';
+import { AFTER_MAX_S, AFTER_MIN_S, deliveredDuration, DURATION_RULE, outAfter } from '../model/cueLength';
+import { isGraphicCue } from '../model/controlCue';
+import { MAX_TOGETHER_DELAY_MS, togetherDelayMs } from '../model/showFolders';
 import { HANDOVER_LIMITS, handoverProblem, handoverRows, hasHandover, readHandover, resolveHandover, type Handover, type HandoverFolder, type HandoverPin } from '../model/productionHandover';
 import { pinnedItemsOf, withPinnedItem, type ShowProfile } from '../model/profile';
 
@@ -167,6 +172,12 @@ export interface RundownCue extends PackCue {
   /** The cue's live candidate (format v3, E7.2a): a recipe of the pack's `collections` and the
    *  entity's key, kept outside the cue's values. */
   selection?: CueSelection;
+  /** A timed end that takes the next cue, which `duration` cannot say. A field of its own, so a build
+   *  from before it installs the cue as manual, never with an Out nobody asked for. Never beside
+   *  `duration`, and only here: a graphic's own cues do not stand together once installed. */
+  ends?: CueAuto;
+  /** How long after an All together folder's Take it goes (`ShowCue.delayMs`). */
+  delayMs?: number;
 }
 
 /** A parsed, normalized pack — what `installPack` consumes. */
@@ -309,7 +320,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
       ...(Number.isFinite(layerNum) && layerNum >= 1 && layerNum <= 100 ? { layer: Math.round(layerNum) } : {}),
       ...(color ? { accentColor: color } : {}),
     };
-    const untimed = badDuration(entry.cues);
+    const untimed = badTiming(entry.cues, false);
     if (untimed) return { pack: null, error: untimed };
     const cues = packCues(entry.cues);
 
@@ -386,7 +397,7 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
   // carrying BOTH forms would leave one of them silently ignored, so it is refused instead.
   const rundown: RundownCue[] = [];
   if (Array.isArray(raw.cues) && raw.cues.length) {
-    const untimed = badDuration(raw.cues);
+    const untimed = badTiming(raw.cues, true);
     if (untimed) return { pack: null, error: untimed };
     if (graphics.some((g) => g.cues.length)) {
       return {
@@ -413,10 +424,18 @@ export function parsePack(json: string): { pack: GraphicsPack | null; error: str
         values: stringValues(entry.values),
         ...(asString(entry.note) ? { note: asString(entry.note) } : {}),
         ...cueDuration(entry),
+        ...(entry.ends !== undefined ? { ends: endsOf(entry)! } : {}),
+        ...(togetherDelayMs(entry) ? { delayMs: togetherDelayMs(entry) } : {}),
         ...(accentColor(entry.accentColor) ? { accentColor: accentColor(entry.accentColor) } : {}),
       });
     }
   }
+
+  // Install adds a row for each graphic the rundown never names, after its last cue: that one must
+  // not take the next cue, or an unprepared graphic would air with nobody pressing anything.
+  const last = rundown[rundown.length - 1];
+  const unnamed = last?.ends && takesNext(last.ends.then) ? graphics.find((g) => !rundown.some((c) => c.graphic === g.template.name)) : undefined;
+  if (unnamed) return { pack: null, error: `The last cue, “${last.label}”, takes the next cue, which would put “${unnamed.template.name}” on air by itself. Give “${unnamed.template.name}” a cue in the rundown.` };
 
   // Folders and pins name the rundown's cues: they need the top-level one, and each name must find
   // exactly one cue or folder of the production as it will be built.
@@ -512,16 +531,35 @@ export function installOverlap(
   return deliveryOverlap(pack.graphics.map((g) => ({ name: g.template.name, origin: g.origin, template: g.template })), library, shows);
 }
 
-/** A cue's length as the file carries it, for a file `badDuration` let through. */
+/** A cue's length as the file carries it, for a file `badTiming` let through. */
 function cueDuration(cue: Record<string, unknown>): Pick<PackCue, 'duration'> {
   const duration = deliveredDuration(cue.duration);
   return duration === null ? {} : { duration };
 }
 
-/** The refusal of a cue whose length cannot be read, so none is installed untimed; null when all can. */
-function badDuration(cues: unknown): string | null {
-  const bad = (Array.isArray(cues) ? cues : []).find((c) => isRecord(c) && c.duration !== undefined && deliveredDuration(c.duration) === null);
-  return bad ? `The cue “${asString(bad.label).trim() || '?'}”: ${DURATION_RULE}` : null;
+const endsOf = (cue: Record<string, unknown>): CueAuto | null => readAuto({ auto: cue.ends as CueAuto | undefined });
+
+/** The refusal of a cue whose timing cannot be read, so none is installed untimed; null when all can. */
+function badTiming(cues: unknown, inRundown: boolean): string | null {
+  for (const c of Array.isArray(cues) ? cues : []) {
+    if (!isRecord(c)) continue;
+    const delay = c.delayMs;
+    const why =
+      c.duration !== undefined && deliveredDuration(c.duration) === null ? DURATION_RULE
+      : c.ends !== undefined && !inRundown ? '`ends` needs the top-level rundown (`cues`), where the next cue is the one listed after it.'
+      : c.ends !== undefined && !endsOf(c) ? `\`ends\` must be { "after": seconds from ${AFTER_MIN_S} to ${AFTER_MAX_S}, "then": "out", "next" or "out-next" }.`
+      : c.ends !== undefined && c.duration !== undefined ? 'it has both `duration` and `ends` - use one.'
+      : delay !== undefined && !(typeof delay === 'number' && delay >= 0 && delay <= MAX_TOGETHER_DELAY_MS) ? `\`delayMs\` must be from 0 to ${MAX_TOGETHER_DELAY_MS}.`
+      : null;
+    if (why) return `The cue “${asString(c.label).trim() || '?'}”: ${why}`;
+  }
+  return null;
+}
+
+/** The timed end a pack cue installs with. */
+function packCueAuto(cue: PackCue & Pick<RundownCue, 'ends'>): { auto?: CueAuto } {
+  const auto = cue.ends ?? (cue.duration !== undefined ? outAfter(cue.duration) : undefined);
+  return auto ? { auto } : {};
 }
 
 /** A graphic's prepared cues as the file carries them; a row without a label is skipped. */
@@ -707,7 +745,8 @@ export async function installPack(
         values: cue.values,
         ...(cue.note ? { note: cue.note } : {}),
         ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
-        ...(cue.duration !== undefined ? { auto: outAfter(cue.duration) } : {}),
+        ...packCueAuto(cue),
+        ...(cue.delayMs ? { delayMs: cue.delayMs } : {}),
       }));
       const covered = new Set(pack.rundown.map((c) => c.graphic));
       for (const p of installed.graphics) {
@@ -739,9 +778,10 @@ export async function installPack(
             label: first.label,
             values: first.values,
             ...(first.note ? { note: first.note } : {}),
-            ...(accentColor(first.accentColor) ? { accentColor: accentColor(first.accentColor) } : {}),
           });
-          if (first.duration !== undefined) setCueAuto(show.id, seeded.id, outAfter(first.duration));
+          if (first.accentColor) setCueAccentColor(show.id, seeded.id, first.accentColor);
+          const { auto } = packCueAuto(first);
+          if (auto) setCueAuto(show.id, seeded.id, auto);
         } else {
           addPackCue(show.id, pooled.id, first);
         }
@@ -776,7 +816,7 @@ export async function installPack(
 
 /** One of the pack's prepared cues, last in the rundown. Throws when it is refused. */
 function addPackCue(showId: string, graphicId: string, cue: PackCue): void {
-  const { error } = addShowCue(showId, graphicId, { ...cue, ...(cue.duration !== undefined ? { auto: outAfter(cue.duration) } : {}) });
+  const { error } = addShowCue(showId, graphicId, { ...cue, ...packCueAuto(cue) });
   if (error) throw new Error(error);
 }
 
@@ -961,6 +1001,32 @@ export function packHandover(
   return { handover, leftOut };
 }
 
+/**
+ * Each exported cue's timed end as the pack writes it, and what had to be left out. The rule: an
+ * imported cue never takes by itself a cue the original would not. The import could, where the row
+ * after it is a typed cue (which a timed end never takes, and whose typed data stays behind) or the
+ * default row of a graphic with no cue (which import adds last). Such an ending keeps its Out, if it
+ * has one, and loses its Next, which took nothing here either.
+ */
+function packTimings(show: Show, exported: readonly ShowCue[]): { timings: Pick<RundownCue, 'duration' | 'ends'>[]; leftOut: string[] } {
+  const leftOut: string[] = [];
+  const addsRow = show.graphics.some((g) => !exported.some((c) => c.sourceId === g.id));
+  const timings = exported.map((cue, i): Pick<RundownCue, 'duration' | 'ends'> => {
+    const auto = readAuto(cue);
+    if (!auto) {
+      if (cue.auto) leftOut.push(`timing of “${cue.label}”`);
+      return {};
+    }
+    if (!takesNext(auto.then)) return { duration: auto.after };
+    const after = exported[i + 1];
+    const wouldTake = after ? after.selection === undefined : addsRow;
+    if (!wouldTake || (after && after.id === nextGraphicCue(show.cues ?? [], cue.id))) return { ends: auto };
+    leftOut.push(`Next cue after “${cue.label}”`);
+    return playsOut(auto.then) ? { duration: auto.after } : {};
+  });
+  return { timings, leftOut };
+}
+
 /** The export dialog's one line naming what the pack left out, or '' when nothing was. */
 export function packLeftOutNote(leftOut: readonly string[]): string {
   if (!leftOut.length) return '';
@@ -971,7 +1037,7 @@ export function packLeftOutNote(leftOut: readonly string[]): string {
 
 export async function buildPack(
   show: Show,
-  /** Told what the pack leaves out: the adjustments, and the folders and pins `packHandover` could not carry. */
+  /** Told what the pack leaves out of the rundown. */
   onLeftOut?: (leftOut: string[]) => void,
 ): Promise<Record<string, unknown>> {
   const library = loadGraphics();
@@ -996,20 +1062,21 @@ export async function buildPack(
   const byId = new Map(show.graphics.map((g) => [g.id, g.name]));
   // An orphaned cue has nothing to import into.
   const exported = (show.cues ?? []).filter((cue) => byId.has(cue.sourceId));
-  const cues = exported.flatMap((cue) => {
-    const graphic = byId.get(cue.sourceId)!;
-    return [
-      {
-        graphic,
-        label: cue.label,
-        // A live candidate travels as its record; a later version's is left as it is, and the
-        // importing build judges it.
-        ...(cue.selection !== undefined ? { selection: structuredClone(cue.selection) } : {}),
-        values: { ...cue.values },
-        ...(cue.note ? { note: cue.note } : {}),
-        ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
-      },
-    ];
+  const { timings, leftOut: untimed } = packTimings(show, exported);
+  const cues = exported.map((cue, i) => {
+    const delayMs = togetherDelayMs(cue);
+    return {
+      graphic: byId.get(cue.sourceId)!,
+      label: cue.label,
+      // A live candidate travels as its record; a later version's is left as it is, and the
+      // importing build judges it.
+      ...(cue.selection !== undefined ? { selection: structuredClone(cue.selection) } : {}),
+      values: { ...cue.values },
+      ...(cue.note ? { note: cue.note } : {}),
+      ...timings[i],
+      ...(delayMs ? { delayMs } : {}),
+      ...(accentColor(cue.accentColor) ? { accentColor: accentColor(cue.accentColor) } : {}),
+    };
   });
   // The production's data (v3): its seed, its bindings and its recipes, never a source, so the
   // file carries no connector, address or credential and an import rebinds explicitly.
@@ -1028,6 +1095,11 @@ export async function buildPack(
   const { handover, leftOut } = packHandover(show, cues, exported);
   // Never carried (docs/work-specs/playout-adjustments/spec.md, "Lifecycle").
   if (show.graphics.some((g) => g.adjust !== undefined) || show.cues?.some((c) => c.adjust !== undefined)) leftOut.unshift('the cues’ adjustments');
+  leftOut.push(...untimed);
+  if (exported.some((c) => c.typed !== undefined || c.typedArgs !== undefined)) leftOut.unshift('the cues’ typed data');
+  if (exported.some((c) => c.hotkey)) leftOut.push('the cues’ shortcuts');
+  const others = (show.cues ?? []).filter((c) => !isGraphicCue(c)).length;
+  if (others) leftOut.unshift(others === 1 ? '1 cue that is not a graphic' : `${others} cues that are not graphics`);
   if (leftOut.length) onLeftOut?.(leftOut);
   return {
     format: PACK_FORMAT,

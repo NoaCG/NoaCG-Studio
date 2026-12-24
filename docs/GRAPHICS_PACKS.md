@@ -71,7 +71,15 @@ carrying BOTH forms is refused. A pack without the list behaves exactly as befor
 
 **A cue's length (optional, additive).** A cue in either form may carry `"duration": 8`: seconds on air, 0.5 to
 86400, then the graphic goes out by itself (`src/model/cueLength.ts`). A length that cannot be read refuses the
-file. A production export does not write it yet.
+file. A timed end that takes the next cue is `"ends": { "after": 8, "then": "next" }` instead (or `"out-next"`: Out
+and next cue), never beside `duration`; a build from before it installs that cue as manual. A cue may also carry
+`"delayMs"`, 0 to 10000, its delay in an All together folder. Both are for the top-level rundown only, and its last
+cue may take the next one only when every graphic has a cue in it, since install adds a row for each that has none.
+`noacg pack` and the save door take `duration` only.
+
+A production export writes all three. An ending loses its Next, and the export says so, where the import would take a
+cue the production never did: before a cue with typed OGraf data, or last when a graphic has no cue. Typed data, cue
+shortcuts and cues that are not graphics (server items, OSC, HTTP and MIDI) are not carried, and the export says so.
 
 **Folders and pins (optional, additive; show-control-surfaces AC-6).** Beside the top-level
 rundown a pack may carry the folders and pins its operator needs, by cue label and folder name:
@@ -91,7 +99,7 @@ default) or `together` (All together). Install makes each folder with New folder
 and the production data. A folder is never written collapsed: that is per browser. A pack with
 folders or pins installs only as a new production. The one rule is `src/model/productionHandover.ts`;
 the CLI's copy (`cli/src/handover.ts`) is held to it by `scripts/production-handover.test.mjs`.
-A production export does not write them yet.
+A production export writes them too, and says which it had to leave out (`packHandover`).
 
 **The export half.** Any production round-trips: `buildPack(show)` serializes the live
 records back into this shape (rundown as the top-level list), downloadable from the
