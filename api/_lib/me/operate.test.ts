@@ -1,0 +1,112 @@
+// /api/me/operate: only an agent key that may read productions gets past the door, the pass functions
+// are called with THAT key's id and account whatever the request says, no request can allow, and a
+// refusal comes back as an answer the command can read.
+
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, test } from 'node:test';
+import { createOperateHandler, OperateUnavailable, REFUSALS } from './operate.js';
+import { memoryAgentAccessStore } from '../agentAccessStore.js';
+import { sha256 } from '../http.js';
+import { AGENT_KEY_PREFIX } from '../../../src/entitlements/permissions.js';
+
+const ENV = ['SUPABASE_URL', 'VITE_SUPABASE_URL', 'SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'AGENT_OPERATE_RATE_MAX'] as const;
+const original = new Map(ENV.map((name) => [name, process.env[name]]));
+beforeEach(() => {
+  for (const name of ENV) delete process.env[name];
+  process.env.AGENT_OPERATE_RATE_MAX = '1000';
+});
+afterEach(() => {
+  for (const [name, value] of original) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
+
+const USER = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+const KEY = `${AGENT_KEY_PREFIX}${'ab'.repeat(32)}`;
+const OLD_KEY = `${AGENT_KEY_PREFIX}${'cd'.repeat(32)}`;
+const NEWS = 'aaaaaaaa-1111-4111-8111-111111111111';
+const row = (id: string, name: string) => ({ id, name, updatedAt: '2026-12-24T10:00:00.000Z', brandId: null });
+
+async function rig(reply: Record<string, unknown> | Error = {}) {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const store = memoryAgentAccessStore();
+  await store.createKey({ userId: USER, name: 'Codex', keyHash: sha256(KEY), prefix: 'a', scopes: ['graphics:create', 'productions:read'] });
+  await store.createKey({ userId: USER, name: 'Older key', keyHash: sha256(OLD_KEY), prefix: 'b', scopes: ['graphics:create'] });
+  const keyId = store.keys[0].id;
+  const handler = createOperateHandler({
+    store,
+    configured: () => true,
+    productions: async () => ({ productions: [row(NEWS, 'Evening news'), row('b', 'Match'), row('c', 'match ')], teams: [] }),
+    call: async (fn, args) => {
+      calls.push([fn, args]);
+      if (reply instanceof Error) throw reply;
+      return reply;
+    },
+  });
+  const send = async (method: string, input: unknown, key: string | null = KEY) => {
+    const query = method === 'GET' ? `?${new URLSearchParams(input as Record<string, string>)}` : '';
+    const res = await handler.fetch(new Request(`https://noacg.test/api/me/operate${query}`, {
+      method,
+      headers: key ? { authorization: `Bearer ${key}` } : {},
+      ...(method === 'GET' ? {} : { body: JSON.stringify(input) }),
+    }));
+    return { status: res.status, body: (await res.json()) as Record<string, any> };
+  };
+  return { calls, send, keyId };
+}
+
+test('without a key, or with one that may not read productions, nothing reaches the database', async () => {
+  const { calls, send } = await rig();
+  assert.equal((await send('POST', { do: 'ask', production: 'Evening news' }, null)).status, 401);
+  const refused = await send('POST', { do: 'press', production: NEWS, verb: 'take' }, OLD_KEY);
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error.message, /noacg login/);
+  assert.deepEqual(calls, []);
+});
+
+test('an ask by name reaches the one production of that name, and an unclear name none', async () => {
+  const { calls, send, keyId } = await rig({ status: 'asked' });
+  assert.deepEqual((await send('POST', { do: 'ask', production: ' evening NEWS ' })).body, { production: { id: NEWS, name: 'Evening news' }, status: 'asked' });
+  assert.deepEqual(calls, [['agent_pass_ask', { p_user: USER, p_key: keyId, p_production: NEWS }]]);
+  assert.equal((await send('POST', { do: 'ask', production: 'Match' })).status, 404);
+  assert.equal((await send('POST', { do: 'ask', production: 'Nothing' })).status, 404);
+  assert.equal(calls.length, 1);
+});
+
+test('a press, a look and a stop carry the id of the key that sent them, whatever the body claims', async () => {
+  const { calls, send, keyId } = await rig({ n: 4 });
+  await send('POST', { do: 'press', production: NEWS, verb: 'take', target: 'c1', press: { rev: 'x' }, key: 'k9', p_key: 'k9' });
+  await send('GET', { production: NEWS, press: '4' });
+  await send('GET', { production: NEWS });
+  await send('POST', { do: 'stop', production: NEWS });
+  assert.deepEqual(calls, [
+    ['agent_pass_press', { p_key: keyId, p_production: NEWS, p_verb: 'take', p_target: 'c1', p_press: { rev: 'x' } }],
+    ['agent_pass_read', { p_key: keyId, p_production: NEWS, p_n: 4 }],
+    ['agent_pass_read', { p_key: keyId, p_production: NEWS, p_n: null }],
+    ['agent_pass_stop', { p_key: keyId, p_production: NEWS }],
+  ]);
+});
+
+test('no request can allow', async () => {
+  const { calls, send } = await rig();
+  for (const verb of ['allow', 'agent_pass_allow', 'beat', 'end', undefined]) {
+    assert.equal((await send('POST', { do: verb, production: NEWS })).status, 400);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('a refusal is an answer with its reason in words', async () => {
+  const { send } = await rig({ refused: 'published' });
+  const r = await send('POST', { do: 'press', production: NEWS, verb: 'take' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { refused: 'published', message: REFUSALS.published });
+});
+
+test('a database without the functions says so, and a failure never repeats its own words', async () => {
+  const old = await (await rig(new OperateUnavailable())).send('GET', { production: NEWS });
+  assert.deepEqual([old.status, old.body.error.code], [503, 'unavailable']);
+  const failed = await (await rig(new Error('relation secret'))).send('GET', { production: NEWS });
+  assert.equal(failed.status, 500);
+  assert.doesNotMatch(failed.body.error.message, /secret/);
+});
