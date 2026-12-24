@@ -270,7 +270,9 @@ const ACCEPTED_CLASSES = {
     'images the caller\'s own productions name. The output-slug reads above are reached by a ' +
     'signed-in output too. ' +
     '#2615 (0124): team_production_save_v2 and team_production_patch_v2 are those two saves with the same ' +
-    'checks and the same compare-and-swap, answering a refusal with its token alone.',
+    'checks and the same compare-and-swap, answering a refusal with its token alone. ' +
+    '#3436 (0178): review_share, review_share_state and review_unshare each act only on the caller\'s own ' +
+    'graphic, found by auth.uid(). The table they write has no client privilege, and 0178\'s self-check calls all three as someone else.',
   auth_leaked_password_protection:
     'HaveIBeenPwned checking requires a paid plan. Revisit when the project moves to Pro. ' +
     '(Enabled on 2026-08-13, so this class should stay empty - a member returning means it was ' +

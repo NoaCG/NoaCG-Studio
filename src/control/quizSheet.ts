@@ -13,6 +13,7 @@
 //
 // Pure apart from the file read, so scripts/quiz-sheet.test.mjs runs it in Node.
 
+import { parseBehaviourData } from '../blocks/behaviourData.js';
 import type { CueAuto } from '../model/shows';
 import type { SpxTemplate } from '../model/types';
 import { AFTER_MAX_S, AFTER_MIN_S, cleanAfter } from './cueAuto';
@@ -31,6 +32,9 @@ export interface QuizFields {
   correct: string;
   /** "Answers shown", when the graphic takes its answer count from data (the show board). */
   count?: string;
+  /** An imported board that shows an answer's row only while the answer has text
+   *  (`emptyAnswersHide`), so a question may leave its last answers empty. */
+  fewer?: boolean;
   /** The fields a new question starts empty: the pick and any audience result. */
   clear: string[];
 }
@@ -57,6 +61,12 @@ export function quizFields(template: Pick<SpxTemplate, 'fields' | 'foreign'>): Q
   const count = byTitle.get('answers shown');
   const clear = ['selected answer', 'audience results'].map((t) => byTitle.get(t)).filter((f): f is string => !!f);
   return { question, answers, correct, ...(count ? { count } : {}), clear };
+}
+
+/** Does an imported board hide the row of an answer with no text? Its recipe says so on the answer
+ *  key's own field, in the table the board plays by (templates/behaviours/quiz.ts `pickSpec`). */
+export function emptyAnswersHide(js: string, fields: Pick<QuizFields, 'correct'>): boolean {
+  return parseBehaviourData(js)?.kinds?.[fields.correct]?.inUse !== undefined;
 }
 
 /** One question as read from the file. */
@@ -111,15 +121,17 @@ const lettersText = (n: number) => {
  *
  * A HEADER is a first row with a cell named "Question"; its other columns are named Answer A (or
  * just A) and so on, and Correct (or Correct answer), in any order. A Duration column is optional
- * and sets a question's seconds on air. Any other column is ignored and reported. With NO header each row is the question, then its answers, then the
- * correct letter in its last filled cell, so a fixed-width export and a ragged one read alike.
+ * and sets a question's seconds on air. Any other column is reported as ignored (./sheetCues.ts
+ * then fills the board's other fields from those). With NO header each row is the question, then its
+ * answers, then the correct letter in its last filled cell, so a fixed-width export and a ragged one
+ * read alike.
  *
  * `rows[i]` is spreadsheet row i + 1; blank rows are skipped and keep the numbering. `noValue` names
  * the empty cells that hold an error, which may have been the correct letter.
  */
 export function readQuizSheet(rows: readonly (readonly string[])[], fields: QuizFields, noValue: readonly NoValueCell[] = []): QuizSheet {
   const max = fields.answers.length;
-  const min = fields.count ? 2 : max;
+  const min = fields.count || fields.fewer ? 2 : max;
   const filled = rows.map((cells, i) => ({ row: i + 1, cells: cells.map((c) => c.trim()) })).filter((r) => r.cells.some((c) => c !== ''));
   const first = filled[0]?.cells ?? [];
   const columns = first.map((cell) => columnOf(cell, max));
@@ -204,13 +216,13 @@ export type SheetFile = Pick<FileLike, 'name' | 'size' | 'arrayBuffer'>;
  *  cells that hold an error, or a formula saved without its result: they are read as empty. */
 export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: string[][]; noValue?: NoValueCell[]; note?: string } | { ok: false; error: string }> {
   const format = fileFormatOf(file.name);
-  if (!format) return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
+  if (!format || format === 'text') return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
   if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1_000_000} MB.` };
   try {
     const bytes = await file.arrayBuffer();
     const text = format === 'csv' ? decodeText(bytes) : '';
     if (text === null) return { ok: false, error: CUT_FILE };
-    const read = format === 'csv' ? readCsvFile(text) : await parseXlsx(bytes);
+    const read = format === 'csv' ? readCsvFile(text, file.name) : await parseXlsx(bytes);
     return read.ok ? { ok: true, rows: read.rows, ...(read.noValue ? { noValue: read.noValue, note: `No value in ${cellNames(read.noValue)}, read as empty.` } : {}) } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
   } catch {
     // A damaged workbook part, or a file changed or removed since it was chosen.

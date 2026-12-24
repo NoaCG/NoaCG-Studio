@@ -100,6 +100,10 @@ export interface SvgGroupCandidate {
   id: string;
   /** Operator-facing label, prefilled from the layer name like a text candidate's. */
   label: string;
+  /** The name as the designer wrote it, kept when `label` had to be numbered because something
+   *  drawn INSIDE this group took the group's name (the live letter in `Answer row C`). The type
+   *  proposal reads it (templates/behaviours/naming.ts); a picker shows `label`. */
+  ownName?: string;
   /** True when the designer had this layer hidden — the usual shape of a drawn state. */
   hidden: boolean;
 }
@@ -2005,6 +2009,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
   // is normally hidden in Illustrator (that is how the designer sees their base look), so
   // hidden is a hint here rather than a disqualification. A group inside <defs>/<symbol> is
   // still excluded — nothing there is a layer.
+  const bindable = [...candidates, ...images, ...outlines];
   const groups: SvgGroupCandidate[] = Array.from(svg.querySelectorAll('g'))
     .filter((el) => !el.hasAttribute(SVG_CANDIDATE_ATTR))
     .filter((el) => !isInNonRendered(el, svg))
@@ -2014,7 +2019,8 @@ export function importSvgMarkup(source: string): SvgImportResult {
       const id = `g${i}`;
       el.setAttribute(SVG_CANDIDATE_ATTR, id);
       const { label } = stripFieldPrefix(layerName(el));
-      return { id, label, hidden: isHiddenSubtree(el, svg) };
+      const lentName = bindable.some((c) => c.label === label && el.querySelector(`[${SVG_CANDIDATE_ATTR}="${c.id}"]`));
+      return { id, label, ...(lentName ? { ownName: label } : {}), hidden: isHiddenSubtree(el, svg) };
     });
 
   // PANEL SHAPES: the rectangles a graphic could grow (plan §3, the hug). Tagged after every
@@ -2137,7 +2143,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
   // Shapes are deliberately NOT numbered with the rest: they share a name with the group they
   // sit in ("Panel"), so numbering the whole set would start the rectangle list at "Panel 2".
   // The picker prints each one's size beside its name, which is what tells them apart anyway.
-  numberRepeats([...candidates, ...images, ...outlines, ...groups]);
+  numberRepeats([...bindable, ...groups]);
   // ONE ELEMENT, ONE NAME. The exclusion above is about shapes that are ONLY shapes; a dual-role
   // backplate is a numbered picture row too, so leaving its shape label as first computed would
   // print "Backplate 2" in Pictures and plain "Backplate" in the growth picker for the very

@@ -95,6 +95,7 @@ export interface BridgeTypeSummary {
     section?: string;
     payload?: string[];
     adjust?: Record<string, number>;
+    min?: Record<string, number>;
     set?: Record<string, string>;
     add?: Record<string, string>;
     remove?: Record<string, string>;
@@ -127,6 +128,7 @@ function summarize(type: GraphicType): BridgeTypeSummary {
       ...(c?.section ? { section: c.section } : {}),
       ...(c?.payload?.length ? { payload: c.payload } : {}),
       ...(c?.adjust && Object.keys(c.adjust).length ? { adjust: c.adjust } : {}),
+      ...(c?.min && Object.keys(c.min).length ? { min: c.min } : {}),
       ...(c?.set && Object.keys(c.set).length ? { set: c.set } : {}),
       ...(c?.add && Object.keys(c.add).length ? { add: c.add } : {}),
       ...(c?.remove && Object.keys(c.remove).length ? { remove: c.remove } : {}),

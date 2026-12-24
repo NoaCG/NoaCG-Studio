@@ -697,6 +697,18 @@ export function sourcePaths(bindings: ProductionBindings | undefined, sourceId: 
   return out;
 }
 
+/** Whether a collection recipe reads a source (E7.2b): a use though no field binds it. */
+export const collected = (show: { collections?: readonly unknown[] }, sourceId: string): boolean =>
+  (show.collections ?? []).some((c) => (c as { sourceId?: unknown } | null)?.sourceId === sourceId);
+
+/** Whether anything reads a source: a field, a recipe or Messages. One registered for its agent
+ *  counts as used until the operator removes it. */
+export const sourceInUse = (
+  show: { bindings?: ProductionBindings; collections?: readonly unknown[] },
+  source: { id: string; kind: string; inbox?: unknown; registered?: unknown },
+): boolean =>
+  (source.kind === 'external' && !!source.registered) || !!source.inbox || collected(show, source.id) || sourcePaths(show.bindings, source.id).length > 0;
+
 /** One binding write: a path to set, or `null` to unbind. */
 export interface BindingEntry {
   graphic: string;

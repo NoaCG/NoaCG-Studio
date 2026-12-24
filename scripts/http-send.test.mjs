@@ -100,6 +100,17 @@ test('one press is one send under a fresh id, and each outcome becomes the mark 
   assert.equal(sent.length, 4);
 });
 
+test("Companion's 204 (no button there) is a failed press; 204 from any other address is success", async () => {
+  const take = (url, method = 'POST', status = 204) =>
+    httpTake(http('Key', { control: { v: 1, kind: 'http', method, url } }), 'Take', 'take', { sendId: () => 's', send: async () => ({ state: 'sent', to: '127.0.0.1:8000', status, repeat: false }) });
+  const place = 'http://127.0.0.1:8000/api/location/2/0/-1';
+  assert.deepEqual(await take(`${place}/press`), { ok: false, failed: true, note: 'Key: Companion has no button at page 2, row 0, column -1. Nothing was pressed.' });
+  assert.equal((await take(`${place}/down/?x=1`)).failed, true);
+  assert.equal((await take(`${place}/press`, 'POST', 200)).ok, true);
+  for (const other of ['http://127.0.0.1:8000/api/custom-variable/a/value', 'http://192.168.1.50/api/go', 'http://192.168.1.50/x/api/location/1/0/0/press', `${place}/step`]) assert.equal((await take(other)).ok, true, other);
+  assert.equal((await take(`${place}/press`, 'PUT')).ok, true);
+});
+
 // ── The page's call to the Bridge ──────────────────────────────────────────────────────────────
 
 function fakeBridge(reply, { features = ['osc', 'http'] } = {}) {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { asSpaceMode, SPACE_FACES, spaceAction, type SpaceAction, type SpaceMode } from '../control/spaceMode';
 import { loadPrefs, savePrefs } from '../model/prefs';
-import { cueShortcutBindings, normalizeCueShortcut, pressIdentities } from '../model/cueShortcuts';
+import { cueShortcutBindings, normalizeCueShortcut, pressIdentities, type OperatorKey } from '../model/cueShortcuts';
 import type { ShowCue } from '../model/shows';
 
 /**
@@ -91,8 +91,9 @@ export function typingInto(target: EventTarget | null): boolean {
   return el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
 }
 
-/** key -> verb. `arrowup`/`arrowdown` walk the rundown; SPACE is the take TOGGLE. */
-const KEY_MAP: Record<string, PlayoutVerb> = {
+/** key -> verb. `arrowup`/`arrowdown` walk the rundown; SPACE is the take TOGGLE. A key added here is
+ *  added to model/cueShortcuts.ts OPERATOR_KEYS, or this does not compile. */
+const VERB_BY_KEY: Record<Exclude<OperatorKey, typeof FIND_KEY>, PlayoutVerb> = {
   // There is no PREVIEW key, and no Preview button on the two React surfaces (2026-08-22).
   // Their PVW monitor is a local stage that already follows the selection, so the verb only
   // ever re-selected the cue that was on it - and it was sitting second-loudest on a live bar
@@ -125,6 +126,7 @@ const KEY_MAP: Record<string, PlayoutVerb> = {
   arrowdown: 'select-next',
   escape: 'select-clear',
 };
+const KEY_MAP: Record<string, PlayoutVerb> = VERB_BY_KEY;
 
 /** Ctrl (Cmd on a Mac) with a key: the rundown's clipboard. */
 const MOD_MAP: Record<string, PlayoutVerb> = { c: 'copy', x: 'cut', v: 'paste' };
@@ -142,9 +144,6 @@ const NO_REPEAT = new Set<PlayoutVerb>(['take', 'retake', 'update', 'next', 'out
  *  firing, so it is matched only after the cue shortcuts. By character, whatever Shift: `/` is
  *  Shift+7 on a Finnish or German keyboard. */
 const FIND_KEY = '/';
-
-/** The operator's own keys, by character: no cue shortcut may take one, with or without Shift. */
-export const VERB_KEYS: ReadonlySet<string> = new Set([...Object.keys(KEY_MAP), FIND_KEY]);
 
 export function cueShortcutReserved(key: string): boolean {
   return !normalizeCueShortcut(key) || !!KEY_MAP[key.replace('shift+', '')];

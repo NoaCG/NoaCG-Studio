@@ -1,4 +1,5 @@
 import { storedCopy } from './heldRecords.ts';
+import type { CueFields } from './cueDraftCommit';
 import { sameDesign, stamped } from './copySettle.ts';
 import type { Show, ShowCue, ShowFolder, PlayoutItem } from './shows';
 import type { SavedGraphic } from './packets';
@@ -76,6 +77,8 @@ function sameKey(a: unknown, b: unknown): boolean {
   for (const key of Object.keys(two)) if (!absent(two[key])) count--;
   return count === 0;
 }
+/** Two JSON-shaped members alike, whatever order their own members are in. */
+export const sameValue = (a: unknown, b: unknown): boolean => absent(a) || absent(b) ? absent(a) && absent(b) : sameKey(a, b);
 export const sameRundown = (a: RundownSlice, b: RundownSlice): boolean => sameKey(a, b);
 
 /** A cue's TEXT as the cue draft writes it (control/cueDraft.ts `fieldsOf`): label, note and values,
@@ -87,6 +90,51 @@ export const cueTextKey = (rundown: Pick<Show, 'cues'>, cueId: string): string |
   const cue = rundown.cues?.find((c) => c.id === cueId);
   return cue ? cueFieldsKey(cue) : null;
 };
+
+/** A text's parts as one flat map: its label, its note and each value. */
+const textParts = (text: CueFields): Map<string, string | null> =>
+  new Map<string, string | null>([['label', text.label], ['note', text.note || null], ...Object.entries(text.values).map(([k, v]) => [`value ${k}`, v] as const)]);
+
+/** The typed text `mine`, begun over `from`, carried onto `to`, where a teammate changed other parts
+ *  of the same cue (#4125): both sides' parts. Null when both changed one part to different things, or,
+ *  with `oneText` (a question's result cue), when both changed the name or a value at all. */
+export function carriedCueText(from: CueFields, mine: CueFields, to: CueFields, oneText = false): CueFields | null {
+  const [was, typed, now] = [textParts(from), textParts(mine), textParts(to)];
+  const next = new Map(now);
+  const theirsMoved = oneText && [...new Set([...was.keys(), ...now.keys()])].some(part => part !== 'note' && now.get(part) !== was.get(part));
+  for (const part of new Set([...was.keys(), ...typed.keys()])) {
+    if (typed.get(part) === was.get(part) || typed.get(part) === now.get(part)) continue;
+    if (now.get(part) !== was.get(part) || (theirsMoved && part !== 'note')) return null;
+    if (typed.has(part)) next.set(part, typed.get(part)!);
+    else next.delete(part);
+  }
+  return {
+    label: next.get('label')!, note: next.get('note') ?? null,
+    values: Object.fromEntries([...next].filter(([k]) => k.startsWith('value ')).map(([k, v]) => [k.slice(6), v!])),
+  };
+}
+/** Whether `now` holds every part `typed` changed from `before`, whatever else changed beside it. */
+export function textLanded(before: CueFields, typed: CueFields, now: CueFields): boolean {
+  const [was, mine, is] = [textParts(before), textParts(typed), textParts(now)];
+  return [...new Set([...was.keys(), ...mine.keys()])].every(part => mine.get(part) === was.get(part) || is.get(part) === mine.get(part));
+}
+
+/** Cue members that say how the cue looks or runs, apart from its text. Members in one row are
+ *  written against each other (a folder that plays through takes only some endings), so they go
+ *  together; the rows are independent. */
+export const CUE_SETTINGS: readonly (readonly (keyof ShowCue)[])[] = [
+  ['hotkey'], ['accentColor'], ['imageFit'], ['adjust'], ['playback', 'auto', 'delayMs', 'folderId', 'alsoIn'],
+];
+const MERGED_APART = new Set<string>(['id', 'label', 'note', 'values', ...CUE_SETTINGS.flat()]);
+/** Whether a change from `was` to `now` touched a member written together with the cue's values (a
+ *  message's receipt, a live candidate, what the cue drives, one a later version added): two edits of
+ *  the cue are then not joined, by a team merge or by the typing (#4125). */
+export function cueTakenWhole(was: object, now: object): boolean {
+  const [a, b] = [was as Record<string, unknown>, now as Record<string, unknown>];
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].some(key => !MERGED_APART.has(key) && !sameValue(a[key], b[key]));
+}
+/** The text a `cueFieldsKey` was made from. */
+export const cueKeyFields = (key: string): CueFields => JSON.parse(key) as CueFields;
 /** Whether a change made elsewhere left the text of the cue being typed as `expected` held it, the
  *  cue still there (#2572, D1). A move, a folder change or any other cue is elsewhere; its label,
  *  note, any of its values or its removal is not (D3). */

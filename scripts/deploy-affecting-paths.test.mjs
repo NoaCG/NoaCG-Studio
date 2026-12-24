@@ -25,6 +25,7 @@ import {
   maturedMainCommit,
   changedFiles,
 } from './deploy-affecting-paths.mjs';
+import { loadUpdates } from './whats-new.mjs';
 
 test('maturity ignores older side-branch merges while genuine stale production still fails', () => {
   const repo = mkdtempSync(join(tmpdir(), 'noacg-matured-main-'));
@@ -182,6 +183,18 @@ test('what the build makes the Template Library downloads from builds, though it
   }
   assert.equal(affectsDeployment('docs/template-library/names.json'), false);
   assert.equal(affectsDeployment('docs/tutorials/first-graphic/script.md'), false);
+});
+
+test("a What's new note and a roadmap change build, the files beside them do not", () => {
+  // The build makes /whats-new, /roadmap and part of the landing page from these. A landed note
+  // once stayed off the site until an unrelated change triggered a build.
+  const notes = loadUpdates();
+  assert.ok(notes.length > 0, 'expected the notes the page shows');
+  for (const { file } of notes) assert.equal(affectsDeployment(`docs/whats-new/${file}`), true, file);
+  assert.equal(affectsDeployment('ROADMAP.md'), true);
+  for (const file of ['docs/whats-new/README.md', 'docs/whats-new/next.md', 'docs/GOALS.md']) {
+    assert.equal(affectsDeployment(file), false, file);
+  }
 });
 
 test('paths are normalised before matching', () => {

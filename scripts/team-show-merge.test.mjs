@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { guardMergedCueDrafts, mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+const { answerFromAir, guardMergedCueDrafts, mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { cueTextKey } = await import('../src/model/rundownHistory.ts');
 
 const AT = '2026-09-27T00:00:00.000Z';
@@ -86,7 +86,7 @@ const rundown = (cues, folders) => show([graphic('g', 20)], { cues, ...(folders 
 /** The rundown as `A(F) C B(F)`: each cue, and its folder in brackets. */
 const order = (doc) => doc.cues.map((c) => (c.folderId ? `${c.id}(${c.folderId})` : c.id)).join(' ');
 
-test('only a checked draft can retain text over metadata on the same cue', () => {
+test('text and settings of one cue merge, with or without a checked draft', () => {
   const original = { ...cue('A'), values: { f0: 'Original', f1: 'Untouched' } };
   const base = rundown([original, cue('B')]);
   const edited = { ...original, label: 'Local', values: { ...original.values, f0: 'Draft' } };
@@ -100,13 +100,18 @@ test('only a checked draft can retain text over metadata on the same cue', () =>
 
   for (const proof of [[], [{ ...draft, after: draft.before }]]) {
     const ordinary = mergeTeamShow(base, ours, theirs, AT, proof);
-    assert.deepEqual(ordinary.doc.cues[0], meta);
-    assert.deepEqual(ordinary.lost, ['the rundown']);
+    assert.deepEqual(ordinary.doc.cues[0], { ...edited, folderId: 'F' });
+    assert.deepEqual(ordinary.lost, []);
   }
-  const conflict = { ...meta, values: { ...meta.values, f1: 'Teammate' } };
+  // Another field of the same cue: both kept (#4125). The same field: theirs stands.
+  const beside = { ...meta, values: { ...meta.values, f1: 'Teammate' } };
+  const kept = mergeTeamShow(base, ours, { ...theirs, cues: [beside, cue('B', 'F')] }, AT, [draft]);
+  assert.deepEqual(kept.doc.cues[0], { ...beside, label: 'Local', values: { f0: 'Draft', f1: 'Teammate' } });
+  assert.deepEqual(kept.lost, []);
+  const conflict = { ...meta, values: { ...meta.values, f0: 'Teammate' } };
   const remoteEdit = mergeTeamShow(base, ours, { ...theirs, cues: [conflict, cue('B', 'F')] }, AT, [draft]);
   assert.deepEqual(remoteEdit.doc.cues[0], conflict);
-  assert.deepEqual(remoteEdit.lost, ['the rundown']);
+  assert.deepEqual(remoteEdit.lost, ['the name and “f0” in the cue “A”']);
   const removed = mergeTeamShow(base, ours, rundown([cue('B')]), AT, [draft]);
   assert.deepEqual(removed.doc.cues.map(c => c.id), ['B']);
 });
@@ -121,13 +126,13 @@ test('a teammate mapping a connected field blocks a draft edit to that field', (
   const { doc, lost } = mergeTeamShow(base, ours, theirs, AT, [draft]);
   assert.deepEqual(doc.cues[0], original);
   assert.deepEqual(doc.collections, theirs.collections);
-  assert.deepEqual(lost, ['the rundown']);
+  assert.deepEqual(lost, ['“f0” in the cue “A”']);
 
   // A later local edit can attach the mapping after the first merge accepted the text.
   const later = { ...ours, collections: theirs.collections };
   const newer = { ...ours, cues: [{ ...original, values: { f0: 'Newer draft' } }] };
   const newerProof = { ...draft, after: cueTextKey(newer, 'A') };
-  assert.deepEqual(guardMergedCueDrafts(later, base, [draft, newerProof]), ['the rundown']);
+  assert.deepEqual(guardMergedCueDrafts(later, base, [draft, newerProof]), ['“f0” in the cue “A”']);
   assert.deepEqual(later.cues[0], original);
   assert.deepEqual(later.collections, theirs.collections);
 });
@@ -226,7 +231,7 @@ test('our prepared message and their binding on its field: the binding is droppe
   const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
   assert.deepEqual(doc.cues, [prepared]);
   assert.deepEqual(doc.bindings, { 'House Q&A': { f2: 'feed.name' } });
-  assert.deepEqual(lost, ['the field bindings']);
+  assert.deepEqual(lost, ['the data connection of “House Q&A”']);
 });
 
 test('their prepared message and our binding on its field: the binding is dropped and reported', () => {
@@ -236,7 +241,7 @@ test('their prepared message and our binding on its field: the binding is droppe
   const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
   assert.deepEqual(doc.cues, [prepared]);
   assert.equal(doc.bindings, undefined);
-  assert.deepEqual(lost, ['the field bindings']);
+  assert.deepEqual(lost, ['the data connection of “House Q&A”']);
 });
 
 test('stopped Sheet readers merge by name: an added stop is never lost to a teammate clearing another', () => {
@@ -268,11 +273,168 @@ test('a binding the merge leaves on a stopped graphic is dropped and reported', 
   const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
   assert.deepEqual(doc.ownReaderStops, ['G']);
   assert.equal(doc.bindings, undefined);
-  assert.deepEqual(lost, ['the field bindings']);
+  assert.deepEqual(lost, ['the data connection of “G”']);
   // Unpublished, a stop holds nothing and the binding stays.
   const quiet = (extra) => show(base.graphics, extra);
   const kept = mergeTeamShow(quiet({}), quiet({ bindings: { G: { f0: 'guest.name' } } }), quiet({ ownReaderStops: ['G'] }), AT);
   assert.deepEqual(kept.doc.bindings, { G: { f0: 'guest.name' } });
+});
+
+// CONNECT DATA by two people at once (#4219).
+const live = { id: 'live', name: 'House Live', layer: 20 };
+const strap = { id: 'strap', name: 'House Strap', layer: 21 };
+const sheetOf = (id, extra = {}) => ({ id, kind: 'sheet', label: id, config: { tab: id }, ...extra });
+
+test('two people who connect two graphics at once keep both connections and both sources', () => {
+  const base = show([live, strap]);
+  const theirs = show([live, strap], { bindings: { 'House Live': { f0: 'api.home' } } });
+  const ours = show([live, strap], { bindings: { 'House Strap': { f0: 'sheet.s1.n' } }, sources: [sheetOf('s1')] });
+  for (const [mine, stored] of [[ours, theirs], [theirs, ours]]) {
+    const { doc, lost } = mergeTeamShow(base, mine, stored, AT);
+    assert.deepEqual(doc.bindings, { 'House Live': { f0: 'api.home' }, 'House Strap': { f0: 'sheet.s1.n' } });
+    assert.deepEqual(doc.sources, [sheetOf('s1')]);
+    assert.deepEqual(lost, []);
+  }
+});
+
+test('different fields of one graphic keep both connections, and a disconnected field stays disconnected', () => {
+  const base = show([live], { bindings: { 'House Live': { f0: 'api.a', f1: 'api.b' } } });
+  const theirs = show([live], { bindings: { 'House Live': { f0: 'api.a', f1: 'api.b', f2: 'api.c' } } });
+  const ours = show([live], { bindings: { 'House Live': { f1: 'api.x' } } });
+  const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+  assert.deepEqual(doc.bindings, { 'House Live': { f1: 'api.x', f2: 'api.c' } });
+  assert.deepEqual(lost, []);
+});
+
+test('one field connected by both: theirs stands for that graphic, the notice names it, the other graphic is kept', () => {
+  const base = show([live, strap]);
+  const theirs = show([live, strap], { bindings: { 'House Live': { f0: 'api.home' } } });
+  const ours = show([live, strap], { bindings: { 'House Live': { f0: 'api.away', f1: 'api.clock' }, 'House Strap': { f0: 'api.n' } } });
+  const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+  assert.deepEqual(doc.bindings, { 'House Live': { f0: 'api.home' }, 'House Strap': { f0: 'api.n' } });
+  assert.deepEqual(lost, ['the data connection of “House Live”']);
+  // The same connection made twice is no loss.
+  assert.deepEqual(mergeTeamShow(base, theirs, theirs, AT).lost, []);
+});
+
+test('a source one side dropped with its last field stays when the other just connected to it', () => {
+  const base = show([live, strap], { bindings: { 'House Live': { f0: 'sheet.s1.a' } }, sources: [sheetOf('s1')] });
+  const left = show([live, strap]);
+  const joined = show([live, strap], { bindings: { 'House Live': { f0: 'sheet.s1.a' }, 'House Strap': { f0: 'sheet.s1.b' } }, sources: [sheetOf('s1')] });
+  for (const [ours, theirs] of [[left, joined], [joined, left]]) {
+    const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+    assert.deepEqual(doc.bindings, { 'House Strap': { f0: 'sheet.s1.b' } });
+    assert.deepEqual(doc.sources, [sheetOf('s1')]);
+    assert.deepEqual(lost, []);
+  }
+});
+
+test('a source whose last two fields were disconnected on two sides goes, one that feeds Messages stays', () => {
+  const both = { 'House Live': { f0: 'sheet.s1.a', f1: 'sheet.s2.a' }, 'House Strap': { f0: 'sheet.s1.b', f1: 'sheet.s2.b' } };
+  const sources = [sheetOf('s1'), sheetOf('s2', { inbox: true })];
+  const base = show([live, strap], { bindings: both, sources });
+  const ours = show([live, strap], { bindings: { 'House Strap': both['House Strap'] }, sources });
+  const theirs = show([live, strap], { bindings: { 'House Live': both['House Live'] }, sources });
+  const { doc } = mergeTeamShow(base, ours, theirs, AT);
+  assert.equal(doc.bindings, undefined);
+  assert.deepEqual(doc.sources, [sources[1]]);
+});
+
+test('a record the database handed back with its keys in another order is no change of theirs', () => {
+  const stored = { label: 's1', config: { tab: 's1' }, kind: 'sheet', id: 's1' };
+  const base = show([live], { bindings: { 'House Live': { f0: 'sheet.s1.a' } }, sources: [sheetOf('s1')] });
+  const { doc, lost } = mergeTeamShow(base, show([live]), show([live], { ...base, name: 'Renamed', sources: [stored] }), AT);
+  assert.equal(doc.sources, undefined);
+  assert.equal(doc.name, 'Renamed');
+  assert.deepEqual(lost, []);
+});
+
+test('a removed connector a teammate just connected to stays, and the removal is reported', () => {
+  const agent = { id: 'e1', kind: 'external', label: 'Results', config: { v: 1, configRevision: 1, endpoint: 'x' }, registered: true };
+  const base = show([live], { sources: [agent] });
+  const theirs = show([live], { sources: [agent], bindings: { 'House Live': { f0: 'external.e1.score' } } });
+  const { doc, lost } = mergeTeamShow(base, show([live]), theirs, AT);
+  assert.deepEqual(doc.sources, [agent]);
+  assert.deepEqual(lost, ['the data sources']);
+});
+
+test('one connector set up again on both sides: our connection goes with our settings and is named', () => {
+  const agent = (configRevision, outputs) => ({ id: 'e1', kind: 'external', label: 'Results', config: { v: 1, configRevision, endpoint: 'x', mapping: { v: 1, sourceId: 'e1', configRevision, outputs } } });
+  const base = show([live, strap], { sources: [agent(1, {})], bindings: { 'House Live': { f1: 'external.e1.team' } } });
+  const theirs = show([live, strap], { ...base, sources: [agent(2, { score: { from: 'a' } })], bindings: { 'House Live': { f1: 'external.e1.team', f0: 'external.e1.score' } } });
+  const ours = show([live, strap], { ...base, sources: [agent(2, { place: { from: 'b' } })], bindings: { ...base.bindings, 'House Strap': { f0: 'external.e1.place' } } });
+  const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+  assert.deepEqual(doc.sources, theirs.sources);
+  assert.deepEqual(doc.bindings, theirs.bindings);
+  assert.deepEqual(lost, ['the data sources', 'the data connection of “House Strap”']);
+  // A field connected to our settings while the save was out goes the same way.
+  const later = { ...ours, bindings: { ...ours.bindings, 'House Live': { f1: 'external.e1.team', f2: 'external.e1.place' } } };
+  assert.deepEqual(mergedTwice(base, ours, theirs, later).doc.bindings, theirs.bindings);
+});
+
+// AN EDIT MADE WHILE THE REFUSED SAVE WAS OUT is merged on top of the first result.
+const mergedTwice = (base, sent, theirs, now) => {
+  const first = mergeTeamShow(base, sent, theirs, AT);
+  return mergeTeamShow(sent, now, first.doc, AT, [], [], first.textLost, first.connections);
+};
+
+test('a field connected while the save was out follows our graphic to its new name, never theirs', () => {
+  const mine = { id: 'ben', name: 'Lower third', layer: 21 };
+  const theirs = show([{ id: 'anna', name: 'Lower third', layer: 20 }], { bindings: { 'Lower third': { f0: 'api.anna' } } });
+  for (const bindings of [{ 'Lower third': { f0: 'api.ben' } }, undefined]) {
+    const sent = show([mine], bindings ? { bindings } : {});
+    const now = show([mine], { bindings: { 'Lower third': { ...bindings?.['Lower third'], f1: 'api.title' } } });
+    const { doc, lost } = mergedTwice(show([]), sent, theirs, now);
+    assert.deepEqual(doc.bindings, { 'Lower third': { f0: 'api.anna' }, 'Lower third 2': { ...bindings?.['Lower third'], f1: 'api.title' } });
+    assert.deepEqual(lost, []);
+  }
+});
+
+test('a graphic their own edit renamed keeps our change to its connection where it was made', () => {
+  const pic = (name) => ({ id: 'pic', name, layer: 20 });
+  const base = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a' } } });
+  const theirs = show([pic('Logo 2'), { id: 'new', name: 'Logo', layer: 21 }], { bindings: base.bindings });
+  assert.equal(mergeTeamShow(base, show([pic('Logo')]), theirs, AT).doc.bindings, undefined);
+  assert.deepEqual(mergeTeamShow(base, show([pic('Logo')], { bindings: { Logo: { f0: 'api.b' } } }), theirs, AT).doc.bindings, { Logo: { f0: 'api.b' } });
+});
+
+test('a graphic whose connections went to theirs takes no more of ours while the save was out', () => {
+  const theirs = show([live], { bindings: { 'House Live': { f0: 'api.home' } } });
+  const sent = show([live], { bindings: { 'House Live': { f0: 'sheet.s1.a' } }, sources: [sheetOf('s1')] });
+  const now = { ...sent, bindings: { 'House Live': { f0: 'sheet.s1.a', f1: 'sheet.s1.b' } } };
+  const { doc, lost } = mergedTwice(show([live]), sent, theirs, now);
+  assert.deepEqual(doc.bindings, theirs.bindings);
+  assert.equal(doc.sources, undefined); // Nothing follows our file any more.
+  assert.deepEqual(lost, ['the data connection of “House Live”']);
+});
+
+test('a connector we set up again and connected stays when they disconnected its last field, with no loss', () => {
+  const agent = (endpoint) => ({ id: 'e1', kind: 'external', label: 'Results', config: { v: 1, configRevision: 1, endpoint } });
+  const base = show([live, strap], { sources: [agent('x')], bindings: { 'House Live': { f0: 'external.e1.a' } } });
+  const ours = show([live, strap], { sources: [agent('y')], bindings: { ...base.bindings, 'House Strap': { f0: 'external.e1.b' } } });
+  const { doc, lost } = mergeTeamShow(base, ours, show([live, strap]), AT);
+  assert.deepEqual(doc.sources, [agent('y')]);
+  assert.deepEqual(doc.bindings, { 'House Strap': { f0: 'external.e1.b' } });
+  assert.deepEqual(lost, []);
+});
+
+test('our live candidate recipe moves with our renamed graphic and leaves their connection alone', () => {
+  const recipe = { v: 1, id: 'r', sourceId: 'e1', schemaRevision: 1, graphic: 'Lower third', from: 'items', key: ['id'], fields: { f0: { from: 'name' } } };
+  const theirs = show([{ id: 'anna', name: 'Lower third', layer: 20 }], { bindings: { 'Lower third': { f0: 'api.anna' } } });
+  const { doc, lost } = mergeTeamShow(show([]), show([{ id: 'ben', name: 'Lower third', layer: 20 }], { collections: [recipe] }), theirs, AT);
+  assert.deepEqual(doc.bindings, theirs.bindings);
+  assert.equal(doc.collections[0].graphic, 'Lower third 2');
+  assert.deepEqual(lost, []);
+});
+
+test('our connection on a field their live candidate recipe fills is dropped and reported', () => {
+  const base = show([live]);
+  const recipe = { v: 1, id: 'r', sourceId: 'e1', schemaRevision: 1, graphic: 'House Live', from: 'items', key: ['id'], fields: { f0: { from: 'name' } } };
+  const theirs = show([live], { collections: [recipe] });
+  const ours = show([live], { bindings: { 'House Live': { f0: 'api.home', f1: 'api.clock' } } });
+  const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+  assert.deepEqual(doc.bindings, { 'House Live': { f1: 'api.clock' } });
+  assert.deepEqual(lost, ['the data connection of “House Live”']);
 });
 
 test('host page ticks merge graphic by graphic, and one both sides changed stands as theirs', () => {
@@ -302,4 +464,134 @@ test('one member’s newer definition of an OGraf graphic carries the other’s 
   const wider = show([], { playoutItems: [item(['name', 'team', 'title'])], cues: [cue(old)] });
   const without = show([], { playoutItems: base.playoutItems, cues: [cue({ ...old, values: { name: 'Grace' } }, 'Theirs')] });
   assert.deepEqual(mergeTeamShow(base, wider, without, AT).doc.cues[0].typed.values, { name: 'Grace', title: 'title!' }, 'a value they left out stays out');
+});
+
+// ── ONE CUE, TWO PEOPLE (#4125). Two people in one cue who changed different fields both keep their
+// edit; the same field is a conflict that names the cue and the field.
+
+const titled = { ...graphic('g', 20), template: { fields: [{ field: 'f0', title: 'Title' }, { field: 'f1', title: 'Kicker' }, { field: 'f2', title: 'Place' }] } };
+const guest = { ...cue('c'), label: 'Anna', values: { f0: 'Anna', f1: 'Host', f2: 'Oslo' } };
+/** Our change and theirs to one cue, merged from the same base. */
+const both = (ours, theirs, base = guest) => {
+  const of = (c) => show([titled], { cues: [c] });
+  const { doc, lost } = mergeTeamShow(of(base), of({ ...base, ...ours }), of({ ...base, ...theirs }), AT);
+  return { cue: doc.cues[0], lost };
+};
+const typed = (values) => ({ values: { ...guest.values, ...values } });
+
+test('two fields of one cue changed by two people are both kept (#4125)', () => {
+  const { cue: merged, lost } = both(typed({ f0: 'Ben' }), typed({ f1: 'Guest' }));
+  assert.deepEqual(merged.values, { f0: 'Ben', f1: 'Guest', f2: 'Oslo' });
+  assert.deepEqual(lost, []);
+  const renamed = both({ label: 'Ben' }, { note: 'late', ...typed({ f2: 'Rome' }) });
+  assert.deepEqual([renamed.cue.label, renamed.cue.note, renamed.cue.values.f2], ['Ben', 'late', 'Rome']);
+  assert.deepEqual(renamed.lost, []);
+});
+
+test('one field changed by both: their name and values stand whole, and the cue and our fields are named', () => {
+  // Two guests filled into one cue: never their name with our title.
+  const { cue: merged, lost } = both(typed({ f0: 'Ben', f1: 'Guest' }), typed({ f0: 'Cleo' }));
+  assert.deepEqual(merged.values, { f0: 'Cleo', f1: 'Host', f2: 'Oslo' });
+  assert.deepEqual(lost, ['“Title” and “Kicker” in the cue “Anna”']);
+  // The same change on both sides is no conflict.
+  assert.deepEqual(both(typed({ f0: 'Ben', f1: 'Guest' }), typed({ f0: 'Ben' })).lost, []);
+  // A note both wrote is its own loss, and our text beside it is kept.
+  const noted = both({ note: 'mine', ...typed({ f0: 'Ben' }) }, { note: 'theirs' });
+  assert.deepEqual([noted.cue.note, noted.cue.values.f0], ['theirs', 'Ben']);
+  assert.deepEqual(noted.lost, ['the note in the cue “Anna”']);
+});
+
+test('a cue\'s settings merge beside its text; how it runs goes together', () => {
+  const kept = both({ accentColor: '#6600CC', adjust: { v: 1, place: 'br' } }, { hotkey: 'v', ...typed({ f0: 'Ben' }) });
+  assert.deepEqual([kept.cue.accentColor, kept.cue.adjust, kept.cue.hotkey, kept.cue.values.f0], ['#6600CC', { v: 1, place: 'br' }, 'v', 'Ben']);
+  assert.deepEqual(kept.lost, []);
+  const run = both({ auto: { after: 5, then: 'out' }, ...typed({ f1: 'Guest' }) }, { delayMs: 200 });
+  assert.deepEqual([run.cue.auto, run.cue.delayMs, run.cue.values.f1], [undefined, 200, 'Guest']);
+  assert.deepEqual(run.lost, ['the settings in the cue “Anna”']);
+  // Text and settings both lost: both are said.
+  const all = both({ accentColor: '#111111', ...typed({ f0: 'Ben' }) }, { accentColor: '#222222', ...typed({ f0: 'Cleo' }) });
+  assert.deepEqual(all.lost, ['“Title” and the settings in the cue “Anna”']);
+});
+
+test('text typed after a save was sent never stands beside the teammate\'s text that save lost to', () => {
+  const of = (c) => show([titled], { cues: [{ ...guest, ...c }] });
+  const sent = of(typed({ f0: 'Ben' }));
+  const first = mergeTeamShow(of({}), sent, of(typed({ f0: 'Cleo' })), AT);
+  const again = mergeTeamShow(sent, of(typed({ f0: 'Ben', f2: 'Rome' })), first.doc, AT, [], [], first.textLost);
+  assert.deepEqual(again.doc.cues[0].values, { f0: 'Cleo', f1: 'Host', f2: 'Oslo' });
+  assert.deepEqual(again.lost, ['“Place” in the cue “Anna”']);
+});
+
+test('a template field may be called label or note', () => {
+  const odd = { ...guest, values: { label: 'x', note: 'n', b: 'y' } };
+  const { cue: merged, lost } = both({ values: { ...odd.values, label: 'mine', note: 'mine' } }, { values: { ...odd.values, b: 'theirs' } }, odd);
+  assert.deepEqual([merged.label, merged.note, merged.values], ['Anna', undefined, { label: 'mine', note: 'mine', b: 'theirs' }]);
+  assert.deepEqual(lost, []);
+});
+
+test('a cue whose message, candidate or source changed is still taken whole', () => {
+  const receipt = { stagedFrom: { candidateId: 'm1', fields: ['f0'], at: AT }, ...typed({ f0: 'A message' }) };
+  const filledThere = both(typed({ f1: 'Guest' }), receipt);
+  assert.deepEqual(filledThere.cue, { ...guest, ...receipt });
+  assert.deepEqual(filledThere.lost, ['the cue “Anna”']);
+  // Our fill never lands on a cue a teammate typed in: the message would be counted as used (#3176).
+  const filledHere = both(receipt, typed({ f1: 'Guest' }));
+  assert.equal(filledHere.cue.stagedFrom, undefined);
+  assert.equal(filledHere.cue.values.f0, 'Anna');
+  for (const member of [{ selection: { v: 1, recipe: 'r', key: ['D', 1] } }, { typed: { v: 1 } }, { later: 1 }]) {
+    assert.deepEqual(both(typed({ f1: 'Guest' }), member).cue, { ...guest, ...member });
+  }
+  // The same member, only stored in another order, is no change.
+  const stored = { ...guest, stagedFrom: { candidateId: 'm1', at: AT, fields: ['f0'] } };
+  assert.equal(both(typed({ f1: 'Guest' }), { ...typed({ f2: 'Rome' }), stagedFrom: { at: AT, fields: ['f0'], candidateId: 'm1' } }, stored).cue.values.f1, 'Guest');
+});
+
+test('a question\'s result cue never holds the results of one save beside the text of another', () => {
+  const of = (c) => show([titled], { cues: [{ ...guest, ...c }], resultCues: { q1: 'c' } });
+  const { doc, lost } = mergeTeamShow(of({}), of(typed({ f0: '45%' })), of(typed({ f1: '60%', f2: 'Next' })), AT);
+  assert.deepEqual(doc.cues[0].values, { f0: 'Anna', f1: '60%', f2: 'Next' });
+  assert.deepEqual(lost, ['“Title” in the cue “Anna”']);
+});
+
+test('many lost cues are counted, and an order both changed is its own loss', () => {
+  const cues = ['A', 'B', 'C', 'D'].map((id) => cue(id));
+  const as = (word) => rundown(cues.map((c) => ({ ...c, label: `${c.id} ${word}` })));
+  assert.deepEqual(mergeTeamShow(rundown(cues), as('mine'), as('theirs'), AT).lost, ['4 cues in the rundown']);
+  const [a, b, c, d] = cues;
+  assert.deepEqual(mergeTeamShow(rundown(cues), rundown([b, a, c, d]), rundown([a, b, d, c]), AT).lost, ['the order of the rundown']);
+});
+
+test('two people score for one team at once: the figure pressed last stands, whoever saved first, and nothing is called lost (#4187)', (t) => {
+  const cue = (values) => ({ id: 'c1', sourceId: 'anna', label: 'Score', values });
+  const at = (values, extra) => show([graphic('anna', 20)], { cues: [cue(values)], ...extra });
+  const base = at({ home: '6', away: '0', period: '1' });
+  const seven = at({ home: '7', away: '0', period: '1' });
+  const eight = at({ home: '8', away: '0', period: '1' });
+  const values = (merged) => merged.doc.cues[0].values;
+
+  assert.equal(values(mergeTeamShow(base, eight, seven, AT)).home, '7', 'air says nothing: theirs, as before');
+  const asked = [];
+  const stop = answerFromAir('show', (cueId, field, was, ours, theirs) => {
+    asked.push([cueId, field, was]);
+    return field !== 'home' ? null : ours === '8' ? 'ours' : theirs === '8' ? 'theirs' : null;
+  });
+  t.after(stop);
+  const mine = mergeTeamShow(base, eight, seven, AT);
+  assert.equal(values(mine).home, '8');
+  assert.deepEqual([mine.lost, mine.textLost], [[], []]);
+  const their = mergeTeamShow(base, seven, eight, AT);
+  assert.equal(values(their).home, '8');
+  assert.deepEqual(their.lost, []);
+  assert.deepEqual(asked, [['c1', 'home', '6'], ['c1', 'home', '6']], 'asked only about a field both changed');
+
+  // Another field each: both kept beside the figure. A field air does not settle keeps the old rule.
+  assert.deepEqual(values(mergeTeamShow(base, at({ home: '7', away: '0', period: '2' }), at({ home: '8', away: '1', period: '1' }), AT)), { home: '8', away: '1', period: '2' });
+  const typed = mergeTeamShow(base, at({ home: '8', away: '0', period: '2' }), at({ home: '7', away: '0', period: '3' }), AT);
+  assert.deepEqual(values(typed), { home: '7', away: '0', period: '3' });
+  assert.equal(typed.lost.length, 1);
+  // A question's result cue is written whole.
+  const result = { resultCues: { q1: 'c1' } };
+  assert.equal(values(mergeTeamShow({ ...base, ...result }, { ...eight, ...result }, { ...seven, ...result }, AT)).home, '7');
+  stop();
+  assert.equal(values(mergeTeamShow(base, eight, seven, AT)).home, '7');
 });

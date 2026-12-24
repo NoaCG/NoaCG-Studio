@@ -36,8 +36,9 @@ wants shown, `noacg types scorebug` has one. Add what is below on top of its mac
   says so. Basketball needs +1, +2 and +3 for each side. Each uses `adjust` on the score, never a
   value sent.
 - **Take one back per side**: `"-1 {f0|Home}"`, the same way with `-1`.
-  `adjust` has no lower limit, so -1 at 0 stores -1. Paint that as it is. A painted 0 would hide
-  it, and the next goal would only bring the score back to 0.
+  Give it `"min": { "f1": 0 }` beside its `adjust`, so a press at 0 leaves 0. Leave `min` out
+  where a score can go below 0 (golf, quiz penalties), and paint what is stored: a painted 0
+  would hide a stored -1, and the next goal would only bring the score back to 0.
 - **Next period**: adds 1 to the period. In a set sport, "Set to A" and "Set to B" add the set won.
 - **Final**: shows FINAL, keeps the score. **Reopen** goes back to live.
 - Scoring and taking back can be pressed in every state while on air, Final included.

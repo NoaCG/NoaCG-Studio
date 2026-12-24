@@ -4,7 +4,7 @@
 // in output-typed-recovery.spec.ts, and it serves the rows a production page writes. Every Take and
 // ✎ Update resends the cue's whole value set, and the cue keeps its plain allowance for both clocks.
 // Each row's time is set back from now, so a minute of debate takes no minute of test.
-// covers: src/output/main.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
+// covers: src/output/main.ts, src/model/countRecovery.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -47,17 +47,18 @@ interface Debate {
 const olderEngine = (name: string): string =>
   readFileSync(fileURLToPath(new URL(`../scripts/fixtures/debate-engine/${name}.js`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
-/** The real dc01 and its field defaults, and the stand-in backend following one growing log. With
+/** The real dc01 and its field defaults, and the stand-in backend following one growing log. `design`
+ *  is another catalog design in the board's place. With
  *  `savedOn`, the board is one saved on that older engine, as its library record still holds it. */
-async function openDebate(page: Page, savedOn?: string): Promise<Debate> {
+async function openDebate(page: Page, savedOn?: string, design = 'dc01'): Promise<Debate> {
   await page.goto('/app#/home');
-  const { spec, cue } = await page.evaluate(async () => {
+  const { spec, cue } = await page.evaluate(async (id) => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { seedValues } = await __noacgImport('/src/model/shows.ts');
-    const template = variantById('dc01')!.create({});
+    const template = variantById(id)!.create({});
     const { html, css, js, resolution, fps } = template;
     return { spec: { html, css, js, resolution, fps }, cue: seedValues(template.fields) as Record<string, string> };
-  }) as { spec: Spec; cue: Record<string, string> };
+  }, design) as { spec: Spec; cue: Record<string, string> };
   if (savedOn) {
     const start = spec.js.indexOf("// ---- The debate floor's two clocks");
     const tail = '} else {\n  paintIdleDebateClocks();\n}\n';
@@ -675,4 +676,40 @@ test('the production page\'s own ✎ Update resends the clocks, and PROGRAM keep
   await page.getByTestId('cue-field-f5').fill('02:30');
   await page.getByTestId('verb-update').click();
   await expect(a).toHaveText('02:30');
+});
+
+// A COUNTDOWN goes on through a reload of the output (#4174): the pose says only that it is up, and
+// its own entrance starts it at the full length again.
+test('a countdown on air goes on through a reload of the output, and a held one stays held', async ({ page }) => {
+  const show = await openDebate(page, undefined, 'gt01');
+  const digits = board(page).locator('.game-timer-clock');
+  const left = async () => {
+    const [m, s] = ((await digits.textContent()) ?? '').trim().split(':').map(Number);
+    return m * 60 + s;
+  };
+  type Count = { s: string; d: number; l: number };
+  const count = () => (show.report()?.state as { count?: Count } | null)?.count;
+
+  await page.goto('/output?production=debate-probe');
+  await expect(page.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
+  show.write({ t: 'update', data: { ...show.cue, f1: '10' } });
+  show.write({ t: 'play' });
+  await expect.poll(() => count()?.s, { timeout: 30_000 }).toBe('run');
+  // Four minutes in, without waiting for them: the report is what a reboot reads.
+  const banked = show.report()!;
+  const state = banked.state as { count: Count };
+  show.onAirWith({ ...banked, state: { ...state, count: { ...state.count, d: state.count.d - 240_000 } } });
+  await page.reload();
+  await expect.poll(left, { timeout: 30_000 }).toBeLessThanOrEqual(360);
+  const seen = await left();
+  expect(seen, 'and it lost only the time that passed').toBeGreaterThan(300);
+  await expect.poll(left, { timeout: 5_000 }).toBeLessThan(seen);
+
+  show.write({ t: 'event', event: 'pause' });
+  await expect.poll(() => count()?.s, { timeout: 20_000 }).toBe('held');
+  const held = count()!.l;
+  await page.reload();
+  await expect.poll(left, { timeout: 30_000 }).toBe(held);
+  await page.waitForTimeout(1_200);
+  expect(await left(), 'still held').toBe(held);
 });

@@ -9,6 +9,7 @@ import type { SpxTemplate, ProductionSounds } from './types';
 import { firstIndexById, type SavedGraphic } from './packets';
 import type { ProjectBrand } from './brand';
 import {
+  collected,
   collectionFields,
   externalReadOnly,
   recipeEnvelopeError,
@@ -18,6 +19,7 @@ import {
   selectionKeep,
   selectionReadOnly,
   type SelectionWrite,
+  sourceInUse,
   sourcePaths,
   withBindings,
   type BindingEntry,
@@ -419,10 +421,10 @@ export interface FeedShowSource {
 }
 
 /**
- * A LOCAL FILE source (issue #2184): a CSV or .xlsx file on the operator's computer, linked in
+ * A LOCAL FILE source (issue #2184): a CSV, .xlsx or .txt file on the operator's computer, linked in
  * Chrome's file picker and re-read while the production page is open (control/fileSource.ts). The
  * record holds only the file's name, format and shape; the handle that reads it is this browser's,
- * kept in its IndexedDB under the source's id (control/fileHandles.ts), so another computer asks
+ * kept in its IndexedDB (control/fileHandles.ts), so another computer asks
  * for the file again. Its paths are `file.<id>.…`. The server tick never reads it.
  */
 export interface FileShowSource {
@@ -430,8 +432,14 @@ export interface FileShowSource {
   kind: 'file';
   label: string;
   config: {
+    /** The file's name; for a chosen sheet the file and the sheet, which no page may take for a
+     *  file's name (control/fileSource.ts `fileChoice`). */
     name: string;
-    format: 'csv' | 'xlsx';
+    /** The file's own name, when `name` is not it. */
+    file?: string;
+    format: 'csv' | 'xlsx' | 'text';
+    /** The workbook's sheet, by name. Absent on a source saved before one could be chosen: the first. */
+    sheet?: string;
     shape: SheetShowSource['config']['shape'];
   };
   paused?: boolean;
@@ -958,14 +966,12 @@ export function createShowNamedChecked(name: string): { show: Show; error: strin
   return { show, error: saveAll(all) };
 }
 
-/** Personal rehearsal copy. Internal identifiers are production-scoped, so retaining them
- * keeps every folder, source and profile reference intact, as existing conflict copies do. */
-export function duplicateShowChecked(sourceId: string): { show: Show | null; error: string | null } {
-  const source = loadShows().find(s => s.id === sourceId);
-  if (!source) return { show: null, error: 'That production no longer exists.' };
+/** A copy of a production as a record of its own: a new id, unpublished and in no team. Internal
+ *  identifiers are production-scoped, so retaining them keeps every folder, source and profile
+ *  reference intact, as existing conflict copies do. */
+function unpublishedCopy(source: Show): Show {
   const copy = structuredClone(source);
   copy.id = uuid();
-  copy.name = `${source.name} copy`;
   copy.updatedAt = nowIso();
   delete copy.teamId;
   delete copy.hostedSlug;
@@ -977,6 +983,31 @@ export function duplicateShowChecked(sourceId: string): { show: Show | null; err
   delete copy.outputOpenedAt;
   delete copy.ownReaderStops;
   delete copy.deleted;
+  return copy;
+}
+
+/** Personal rehearsal copy. */
+export function duplicateShowChecked(sourceId: string): { show: Show | null; error: string | null } {
+  const source = loadShows().find(s => s.id === sourceId);
+  if (!source) return { show: null, error: 'That production no longer exists.' };
+  const copy = unpublishedCopy(source);
+  copy.name = `${source.name} copy`;
+  const all = loadAllShows();
+  all.push(copy);
+  return { show: copy, error: saveAll(all) };
+}
+
+/** A whole production from another library of this browser (the sign-in move,
+ *  components/home/bringProduction.ts) as a record of this one, in one write. `graphicIds` names each
+ *  pool graphic's record in THIS library by pool id; a graphic it leaves out keeps no link, because
+ *  the old one names a record this library does not hold. */
+export function adoptShowChecked(source: Show, graphicIds: ReadonlyMap<string, string>): { show: Show; error: string | null } {
+  const copy = unpublishedCopy(source);
+  for (const graphic of copy.graphics) {
+    const id = graphicIds.get(graphic.id);
+    if (id) graphic.graphicId = id;
+    else delete graphic.graphicId;
+  }
   const all = loadAllShows();
   all.push(copy);
   return { show: copy, error: saveAll(all) };
@@ -2453,20 +2484,19 @@ export function setCueShortcut(showId: string, cueId: string, value: string | nu
  */
 export function setShowCues(
   showId: string,
-  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number }>,
+  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number; hotkey?: string; typed?: TypedValues; typedArgs?: TypedArgs }>,
 ): { shows: Show[]; error: string | null } {
-  let error: string | null = null;
-  const shows = patchShow(showId, (show) => {
+  // Named before the write, so the typed gate allows these cues these bytes and nothing else.
+  const ids = cues.map(() => uuid());
+  const typedWrite = new Map(cues.flatMap((c, i) => (c.typed ? [[ids[i], JSON.stringify(c.typed)] as const] : [])));
+  return patchShowChecked(showId, (show) => {
     const bySource = new Map(show.graphics.map((g) => [g.id, g]));
     const missing = cues.find((c) => !bySource.has(c.sourceId));
-    if (missing) {
-      error = `The cue "${missing.label}" points at a graphic that is not in the pool.`;
-      return false;
-    }
-    show.cues = cues.map((c) => {
+    if (missing) return `The cue "${missing.label}" points at a graphic that is not in the pool.`;
+    show.cues = cues.map((c, i) => {
       const source = bySource.get(c.sourceId)!;
       return {
-        id: uuid(),
+        id: ids[i],
         sourceId: c.sourceId,
         label: c.label.trim() || source.name,
         values: { ...seedValues(source.template.fields), ...(c.values ?? {}) },
@@ -2474,6 +2504,9 @@ export function setShowCues(
         ...(accentColor(c.accentColor) ? { accentColor: accentColor(c.accentColor) } : {}),
         ...(c.auto ? { auto: { ...c.auto } } : {}),
         ...(c.delayMs ? { delayMs: c.delayMs } : {}),
+        ...(c.hotkey ? { hotkey: c.hotkey } : {}),
+        ...(c.typed ? { typed: structuredClone(c.typed) } : {}),
+        ...(c.typedArgs ? { typedArgs: structuredClone(c.typedArgs) } : {}),
       };
     });
     // A pack carries no folders, so the new rundown is in none, and a folder left naming no cue goes,
@@ -2481,8 +2514,7 @@ export function setShowCues(
     if (show.folders) show.folders = show.folders.filter((f) => f.empty !== true);
     pruneShowFolders(show);
     return true;
-  });
-  return { shows, error };
+  }, false, undefined, typedWrite);
 }
 
 /** Move a cue one slot up or down the rundown. One step never splits a folder (./showFolders.ts
@@ -3148,14 +3180,10 @@ export function setOwnReaderStops(showId: string, edit: { add?: readonly string[
   });
 }
 
-/** Whether a collection recipe reads a source (E7.2b): a use though no field binds it. */
-const collected = (show: Pick<Show, 'collections'>, sourceId: string): boolean =>
-  (show.collections ?? []).some((c) => c && typeof c === 'object' && c.sourceId === sourceId);
-
 /** Drop the sources nothing reads, except one registered for its agent. */
 function pruneSources(show: Show): void {
   if (!show.sources) return;
-  const sources = show.sources.filter((s) => (s.kind === 'external' && s.registered) || s.inbox || collected(show, s.id) || sourcePaths(show.bindings, s.id).length > 0);
+  const sources = show.sources.filter((s) => sourceInUse(show, s));
   if (sources.length > 0) show.sources = sources;
   else delete show.sources;
 }

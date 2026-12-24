@@ -11,6 +11,12 @@ import './lib/tsResolve.mjs';
 
 const { matchClockJs } = await import('../src/templates/shared/matchClock.ts');
 
+/** An on-air board's clock group, as the graphic's own machine holds it. */
+const MACHINE = `var noacgMachine = { groups: [{ id: 'main', initial: 'off' }, { id: 'clock', states: [
+    { id: 'running', timeline: { calls: [{ call: 'startMatchClock' }] } }, { id: 'stopped', timeline: { calls: [{ call: 'stopMatchClock' }] } }] }] };
+  var noacgCurrent = { main: 'on', clock: 'armed' }, noacgGroupTl = {};
+  function noacgMachinePlay() {} function noacgMachineStop() {} function noacgEnterTimeline() {} function noacgArmTimer() {}`;
+
 /** One clock on a driven page: its element, its wall clock and its timers. */
 function clock({ down = false, start = '0:00' } = {}) {
   let now = 1_800_000_000_000;
@@ -22,7 +28,7 @@ function clock({ down = false, start = '0:00' } = {}) {
   const setTimeout = (run, ms) => { timers.set(++id, { run, at: now + ms }); return id; };
   const clearTimeout = (key) => timers.delete(key);
   const api = new Function('document', 'Date', 'setTimeout', 'clearTimeout',
-    `${matchClockJs('scoreboard')}\nreturn { start: startMatchClock, stop: stopMatchClock, reset: resetMatchClock, update: function (v) { matchClockUpdate('f5', v); } };`,
+    `${MACHINE}\n${matchClockJs('scoreboard')}\nreturn { current: noacgCurrent, start: startMatchClock, stop: stopMatchClock, reset: resetMatchClock, update: function (v) { matchClockUpdate('f5', v); } };`,
   )(document, { now: () => now }, setTimeout, clearTimeout);
   return {
     ...api,
@@ -92,6 +98,15 @@ test('a countdown ends at zero, keeps nothing and does not start again', () => {
   assert.equal(c.timers(), 0);
   c.start(); c.wait(5000); reads(c, '0:00');
   c.send('0:10'); c.start(); c.wait(1000); reads(c, '0:09', 'a typed time runs from its own second');
+});
+
+test('Start pressed at zero leaves the clock stopped, so the next Start is not refused (#4175)', () => {
+  const c = clock({ down: true, start: '0:03' });
+  const press = () => { c.current.clock = 'running'; c.start(); };
+  press(); c.wait(4000); assert.equal(c.current.clock, 'stopped');
+  press(); c.wait(100); assert.equal(c.current.clock, 'stopped');
+  reads(c, '0:00');
+  assert.equal(c.timers(), 0);
 });
 
 test('one paint that throws costs that repaint, not the clock', () => {
