@@ -23,7 +23,7 @@ import { tk10 } from '../tickers/tk10';
 import { tk18 } from '../tickers/tk18';
 import { tk19 } from '../tickers/tk19';
 import { tk21, TK21_ITEMS_SAMPLE } from '../tickers/tk21';
-import type { GraphicType } from './graphicType';
+import type { GraphicType, TypeTimeline } from './graphicType';
 
 const ITEMS_SAMPLE = [
   'Welcome to tonight’s live show',
@@ -34,6 +34,33 @@ const ITEMS_SAMPLE = [
 
 /** How long each item holds before the next one takes over (speed-relative seconds). */
 const HOLD = 3.2;
+
+/** One change of item: the showing item lifts away, the next one rises in its place. The swap
+ *  happens at the midpoint, while nothing is visible. */
+const BEAT: TypeTimeline = {
+  name: 'Advance',
+  duration: 0.6,
+  ease: 'in',
+  calls: [
+    { time: 0, call: 'tickerStartChange' },
+    { time: 0.3, call: 'tickerShowNext' },
+  ],
+  layers: {
+    track: {
+      y: [
+        { time: 0, value: 0 },
+        { time: 0.3, value: -18 },
+        { time: 0.3, value: 18 },
+        { time: 0.6, value: 0 },
+      ],
+      opacity: [
+        { time: 0, value: 1 },
+        { time: 0.3, value: 0 },
+        { time: 0.6, value: 1 },
+      ],
+    },
+  },
+};
 
 export const tickerType: GraphicType = {
   id: 'ticker',
@@ -58,48 +85,46 @@ export const tickerType: GraphicType = {
         {
           id: 'advance',
           name: 'Next item',
-          // The beat: the showing item lifts away, the next one rises in its place. The swap
-          // happens at the midpoint, while nothing is visible.
-          timeline: {
-            name: 'Advance',
-            duration: 0.6,
-            ease: 'in',
-            calls: [{ time: 0.3, call: 'tickerShowNext' }],
-            layers: {
-              track: {
-                y: [
-                  { time: 0, value: 0 },
-                  { time: 0.3, value: -18 },
-                  { time: 0.3, value: 18 },
-                  { time: 0.6, value: 0 },
-                ],
-                opacity: [
-                  { time: 0, value: 1 },
-                  { time: 0.3, value: 0 },
-                  { time: 0.6, value: 1 },
-                ],
-              },
-            },
-          },
+          timeline: BEAT,
           edges: [
             // On air, wait, then start cycling — no operator input at all.
             { from: { waypoint: 0 }, to: 'advance', trigger: 'timer', after: HOLD },
             // Then keep going: a self-transition replays the beat for as long as it runs.
             { from: 'advance', to: 'advance', trigger: 'timer', after: HOLD },
-            // The operator can always jump ahead.
+            // The operator can always jump ahead, from the first item and from every later one;
+            // the wait for the following item starts again.
             { from: { waypoint: 0 }, to: 'advance', trigger: 'operator', event: 'skip' },
+            { from: 'advance', to: 'advance', trigger: 'operator', event: 'skip' },
           ],
         },
         {
-          // Pose-only: entering it plays nothing. Pausing IS entering it — the machine cancels
+          // Nothing moves: its one call puts up the item a change was bringing in, if Pause was
+          // pressed in the middle of one. Pausing IS entering it — the machine cancels
           // the armed timer on the way out of the cycling state, and nothing re-arms it.
           id: 'paused',
           name: 'Paused',
-          timeline: null,
+          timeline: {
+            name: 'Pause',
+            duration: 0.01,
+            ease: 'in',
+            calls: [{ time: 0, call: 'tickerFinishChange' }],
+            layers: {},
+          },
           edges: [
             { from: { waypoint: 0 }, to: 'paused', trigger: 'operator', event: 'pause' },
             { from: 'advance', to: 'paused', trigger: 'operator', event: 'pause' },
             { from: 'paused', to: 'advance', trigger: 'operator', event: 'resume' },
+          ],
+        },
+        {
+          // Next item while paused: the same beat, and no timer, so the ticker stays paused.
+          id: 'paused-next',
+          name: 'Paused on next item',
+          timeline: BEAT,
+          edges: [
+            { from: 'paused', to: 'paused-next', trigger: 'operator', event: 'skip' },
+            { from: 'paused-next', to: 'paused-next', trigger: 'operator', event: 'skip' },
+            { from: 'paused-next', to: 'advance', trigger: 'operator', event: 'resume' },
           ],
         },
       ],

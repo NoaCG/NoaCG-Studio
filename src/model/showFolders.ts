@@ -216,7 +216,7 @@ export function throughMisfit(
   cue: Pick<ShowCue, 'source' | 'sourceId' | 'control'>,
   items: readonly Pick<PlayoutItem, 'id' | 'kind' | 'mediaKind'>[],
 ): string | null {
-  if (isControlCue(cue)) return { osc: 'an OSC cue', http: 'an HTTP cue', midi: 'a MIDI cue' }[readControl(cue.control)?.kind ?? 'osc'];
+  if (isControlCue(cue)) return { osc: 'an OSC cue', http: 'an HTTP cue', midi: 'a MIDI cue', companion: 'a Companion cue' }[readControl(cue.control)?.kind ?? 'osc'];
   if (isGraphicCue(cue)) return 'a graphic';
   const item = items.find((i) => i.id === cue.sourceId);
   if (!item) return 'a server file this production no longer lists';

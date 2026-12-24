@@ -22,6 +22,37 @@ internal names.
   fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
   answers with the same Mapping.
 
+- `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
+  column and names that a Companion cue needs. An agent can use it to pick the right button when it
+  prepares a show. It never presses one.
+- `noacg productions` lets your agent see your shows: the list of your productions and your teams',
+  and for one of them its graphics, its rundown with every cue's texts, and what is on air. It only
+  reads, and cannot play, stop or publish anything. A key from before this version does not have it:
+  run `noacg login` once more and allow reading your productions. What is on air is known for
+  published productions, and not for clips played through NoaCG Bridge.
+
+- `noacg screenshot <package> --panel --out panel.png` shows the control panel the operator will
+  use, after the Take and any `--event` you give. You see how the buttons are grouped, which ones are
+  greyed out at that moment, and the numbers a press moved. `--state off` shows it before the Take.
+
+- `noacg screenshot --state stress --data f0=...` keeps the long test text in the other fields. It
+  used to drop all of it and show the short sample.
+
+- A picture field given a path outside the package, such as `file:///home/me/still.jpg`, is now named
+  with what to do instead. Before, the frame showed a broken picture and nothing said why.
+
+- "Survives text twice as long" says that only the last part of each line in a list was tried.
+
+- `noacg validate` fails when the SPX definition in the HTML cannot be read, for example after a
+  missing comma. It used to write an empty field list over it and answer OK. Your file now stays as
+  it is.
+
+- The warning about a field that is not drawn no longer says that typing into it changes nothing. A
+  field that holds a row number is not drawn and can still change the picture.
+
+- The scoreboard recipe says what a press of -1 at 0 followed by two goals reads: 2 with the lower
+  limit, 1 without it.
+
 ## 0.14.0 - 2026-12-24
 
 This version is about getting graphics into your show with fewer surprises, and about your agent
