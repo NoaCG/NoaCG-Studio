@@ -421,6 +421,51 @@ test('a graphic whose new name did not stand keeps its connections, and ours tak
   assert.deepEqual(doc.bindings, { Logo: { f0: 'api.a' }, 'Logo 2': { f0: 'api.new' } });
 });
 
+test('what a removed graphic left under the new name never hides a connection made at that moment', () => {
+  const base = show([pic('Logo')], { bindings: { 'Logo 2': { f0: 'api.old' }, Logo: { f0: 'api.a' } } });
+  const aside = show([pic('Logo 2'), logo], { bindings: { 'Logo 2': { f0: 'api.a' } } });
+  const joined = show([pic('Logo')], { bindings: { 'Logo 2': { f0: 'api.old' }, Logo: { f0: 'api.c', f1: 'api.b' } } });
+  for (const [ours, theirs] of [[aside, joined], [joined, aside]]) {
+    const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+    assert.deepEqual(doc.bindings, { 'Logo 2': { f0: 'api.c', f1: 'api.b' } });
+    assert.deepEqual(lost, []);
+  }
+});
+
+test('a graphic moved aside and disconnected still takes a connection made at that moment', () => {
+  const base = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a' } } });
+  const aside = show([pic('Logo 2'), logo]);
+  const joined = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a', f1: 'api.b' } } });
+  for (const [ours, theirs] of [[aside, joined], [joined, aside]]) {
+    assert.deepEqual(mergeTeamShow(base, ours, theirs, AT).doc.bindings, { 'Logo 2': { f1: 'api.b' } });
+  }
+});
+
+test('a graphic moved aside to the name of a new graphic of theirs takes the next free one, with its connection', () => {
+  const base = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a' } } });
+  const ours = show([pic('Logo 2'), logo], { bindings: { 'Logo 2': { f0: 'api.a' } } });
+  const theirs = show([pic('Logo'), { id: 'bens', name: 'Logo 2', layer: 22 }], { bindings: { Logo: { f0: 'api.a' }, 'Logo 2': { f0: 'api.ben' } } });
+  const want = { 'Logo 3': { f0: 'api.a' }, 'Logo 2': { f0: 'api.ben' } };
+  const { doc } = mergeTeamShow(base, ours, theirs, AT);
+  assert.deepEqual(Object.fromEntries(doc.graphics.map((g) => [g.id, g.name])), { pic: 'Logo 3', bens: 'Logo 2', new: 'Logo' });
+  assert.deepEqual(doc.bindings, want);
+  // An edit made while that save was out follows it there.
+  const now = { ...ours, bindings: { 'Logo 2': { f0: 'api.a', f1: 'api.late' } } };
+  assert.deepEqual(mergedTwice(base, ours, theirs, now).doc.bindings, { ...want, 'Logo 3': { f0: 'api.a', f1: 'api.late' } });
+});
+
+test('a pin made while a graphic moved aside is kept beside its own', () => {
+  const pins = (...names) => ({ profile: { v: 1, arrange: {}, pinnedGraphics: names } });
+  const base = show([pic('Logo'), live], pins('Logo'));
+  const aside = show([pic('Logo 2'), live, logo], pins('Logo 2'));
+  const pinned = show([pic('Logo'), live], pins('Logo', 'House Live'));
+  for (const [ours, theirs] of [[aside, pinned], [pinned, aside]]) {
+    const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+    assert.deepEqual(doc.profile.pinnedGraphics, ['Logo 2', 'House Live']);
+    assert.deepEqual(lost, []);
+  }
+});
+
 test('a graphic an older page renamed keeps its connection where that page left it', () => {
   const base = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a' } } });
   const theirs = show([pic('Logo 2'), logo], { bindings: base.bindings });

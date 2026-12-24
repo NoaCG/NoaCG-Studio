@@ -47,6 +47,7 @@ import { settleOgrafCues } from './ografItem.ts';
 import { settleFolders } from './showFolders.ts';
 import { keepAlsoInScenes, pruneAlsoIn } from './obsScenes.ts';
 import { freeName } from './poolIdentity.ts';
+import { withRenamedGraphic } from './profile.ts';
 import { scrubAudienceCues } from './quizCues.ts';
 
 /** A top-level field's readable name, for the "your change to … was replaced" line. */
@@ -423,6 +424,7 @@ function separateNewLayers(merged: Item[], base: unknown, theirs: unknown): Item
  * library graphic and the production's own picture graphic moved aside (`renamePoolGraphic`, #4223).
  * Each side's connections are read under the name the merged graphic has, so neither side's go to
  * another graphic. A page from before #4223 moved the name alone: those stay under the old one.
+ * Where the name one side gave it is a new graphic's on theirs, it takes the next free one.
  */
 function alignNames(base: Show, ours: Show, theirs: Show, given: readonly string[]): { base: Show; ours: Show; theirs: Show; renamed: string[] } {
   const byId = (show: Show) => new Map(show.graphics.map((g) => [g.id, g]));
@@ -435,11 +437,16 @@ function alignNames(base: Show, ours: Show, theirs: Show, given: readonly string
     if (!our || !their || (our.name === was.name && their.name === was.name)) continue;
     /** The name a side keeps this graphic's connections under. */
     const keptAs = (side: Show, name: string, sure = false) =>
-      name !== was.name && (sure || side.bindings?.[name] || !base.bindings?.[was.name]) ? name : was.name;
+      name !== was.name && (sure || side.bindings?.[name] || !side.bindings?.[was.name] || !base.bindings?.[was.name]) ? name : was.name;
     const [mine, stored] = [keptAs(ours, our.name), keptAs(theirs, their.name, given.includes(id))];
-    const name = (mergeGraphic(was, our, their).item as unknown as { name: string }).name;
+    let name = (mergeGraphic(was, our, their).item as unknown as { name: string }).name;
+    let now = name === their.name ? stored : name === our.name ? mine : was.name;
+    if (name !== their.name && theirs.graphics.some((g) => g.name === name)) {
+      const free = freeName([...ours.graphics, ...theirs.graphics].map((g) => g.name), was.name);
+      if (now === name) now = free;
+      name = free;
+    }
     settled.set(id, name);
-    const now = name === their.name ? stored : name === our.name ? mine : was.name;
     ofBase.set(was.name, now);
     ofOurs.set(mine, now);
     ofTheirs.set(stored, now);
@@ -449,31 +456,36 @@ function alignNames(base: Show, ours: Show, theirs: Show, given: readonly string
   const added = new Map<string, string>();
   const renamed: string[] = [];
   const graphics = ours.graphics.map((g) => {
-    if (!ourNew(g)) return g;
-    const free = freeName(used, g.name);
+    const isNew = ourNew(g);
+    // One of before that keeps a name: only a name of ours that theirs could not take changes here.
+    if (!isNew && (!settled.has(g.id) || [g.name, inTheirs.get(g.id)?.name].includes(settled.get(g.id)))) return g;
+    const free = isNew ? freeName(used, g.name) : settled.get(g.id)!;
     used.add(free);
     if (free === g.name) return g;
-    added.set(g.name, free);
+    if (isNew) added.set(g.name, free);
     renamed.push(g.id);
     return { ...g, name: free, ...(g.template ? { template: { ...g.template, name: free } } : {}) };
   });
   if (!added.size && !ofBase.size) return { base, ours, theirs, renamed };
-  const read = (side: Show, nameOf: (name: string) => string, recipeOf: (name: string, id: unknown) => string = nameOf): Show => ({
+  const read = (side: Show, names: Map<string, string>, nameOf = (name: string) => names.get(name) ?? name, recipeOf: (name: string, id: unknown) => string = nameOf): Show => ({
     ...side,
-    ...(side.bindings ? { bindings: Object.fromEntries(Object.entries(side.bindings).map(([name, fields]) => [nameOf(name), fields])) } : {}),
+    // What a removed graphic left under a name that is given again goes, as in `renamePoolGraphic`.
+    ...(side.bindings ? { bindings: Object.fromEntries(Object.entries(side.bindings)
+      .filter(([name]) => names.has(name) || ![...names.values()].includes(name) || side.graphics.some((g) => g.name === name))
+      .map(([name, fields]) => [nameOf(name), fields])) } : {}),
+    ...(side.profile ? { profile: [...names].reduce((profile, [from, to]) => (from === to ? profile : withRenamedGraphic(profile, from, to)), side.profile) } : {}),
     ...(side.collections ? { collections: side.collections.map((recipe) => {
       const name = recipe.graphic as string, next = recipeOf(name, recipe.id);
       return next === name ? recipe : { ...recipe, graphic: next };
     }) } : {}),
   });
-  const by = (names: Map<string, string>) => (name: string) => names.get(name) ?? name;
   // What the base already held by a name belongs to a graphic before ours, unless that one moved aside.
   const ourName = (name: string, held: boolean) => ofOurs.get(name) ?? (held && !ofBase.has(name) ? name : added.get(name) ?? name);
   const recipes = new Set<unknown>((base.collections ?? []).map((recipe) => recipe.id));
   return {
-    base: read(base, by(ofBase)),
-    ours: { ...read(ours, (name) => ourName(name, !!base.bindings?.[name]), (name, id) => ourName(name, recipes.has(id))), graphics },
-    theirs: read(theirs, by(ofTheirs)),
+    base: read(base, ofBase),
+    ours: { ...read(ours, ofOurs, (name) => ourName(name, !!base.bindings?.[name]), (name, id) => ourName(name, recipes.has(id))), graphics },
+    theirs: read(theirs, ofTheirs),
     renamed,
   };
 }
