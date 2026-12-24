@@ -167,12 +167,15 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({'head': HEAD})
 
 
+FALLBACK = '  (OBS scene fallback: only in its hidden group, see README.md)'
+
+
 def sources():
-    """The address part each graphic is loaded at in OBS or vMix, from the package's manifest."""
+    """What the window lists for each graphic: its address part, from the package's manifest."""
     try:
         with open(os.path.join(ROOT, 'payload.json'), 'r', encoding='utf-8') as f:
-            return [str(g['source']) for g in json.load(f)['graphics']]
-    except (OSError, ValueError, KeyError, TypeError):
+            return [g['source'] + (FALLBACK if g.get('fallback') else '') for g in json.load(f)['graphics']]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []
 
 

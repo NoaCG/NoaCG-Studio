@@ -246,7 +246,7 @@ async function runPresses(kind, basePort, olderIds) {
 async function runWindow(kind, basePort) {
   const dir = mkdtempSync(path.join(tmpdir(), `noacg-relay-window-${kind}-`));
   copyFileSync(path.join(relayDir, `relay.${kind}`), path.join(dir, `relay.${kind}`));
-  writeFileSync(path.join(dir, 'payload.json'), JSON.stringify({ v: 1, graphics: [{ source: 'strap/strap.html?stream=program' }, { source: 'clock/clock.html' }] }));
+  writeFileSync(path.join(dir, 'payload.json'), JSON.stringify({ v: 1, graphics: [{ source: 'strap/strap.html?stream=program' }, { source: 'clock/clock.html', fallback: true }] }));
   const proc = startRelay(kind, dir, basePort, ['ignore', 'pipe', 'ignore']);
   let said = '';
   proc.stdout.on('data', (d) => (said += d));
@@ -255,6 +255,7 @@ async function runWindow(kind, basePort) {
     assert.ok(port, `${kind}: relay did not answer /relay/ping`);
     const until = Date.now() + 5000;
     while (Date.now() < until && !said.includes('clock.html')) await new Promise((r) => setTimeout(r, 50));
+    assert.match(said, /clock\.html  \(OBS scene fallback/);
     assert.deepEqual(said.match(/http:\S+\.html\S*/g), [`http://localhost:${port}/strap/strap.html?stream=program`, `http://localhost:${port}/clock/clock.html`]);
   } finally {
     proc.kill();

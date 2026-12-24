@@ -44,7 +44,7 @@ import {
   type PackagedGraphic,
 } from './spxLeftBehind';
 import { showFieldReferenceMd, type ProductionFieldGraphic } from './fieldReference';
-import { addLocalControlBundle, type PackagedSource } from './localControl';
+import { addLocalControlBundle, productionSource, type PackagedSource } from './localControl';
 import {
   spxProjectFiles,
   spxProjectGuideNote,
@@ -334,8 +334,8 @@ export async function downloadShowZip(show: Show, opts?: ShowExportOptions): Pro
 const FLAVOR_NOTES: Record<string, string> = {
   'html-overlay':
     'Start the launcher and load each graphic in OBS or vMix at the address GETTING-ON-AIR.md\n' +
-    'lists for it, with ?stream=program at the end. It then stays off air until the controller\n' +
-    'takes it. Without that ending, or opened from disk, a graphic plays by itself with its\n' +
+    'lists for it. An address ending in ?stream=program stays off air until the controller takes\n' +
+    'the graphic. Without that ending, or opened from disk, a graphic plays by itself with its\n' +
     'sample text.',
   casparcg:
     'Each .html is one self-contained CasparCG template — copy them into the server\'s\n' +
@@ -394,6 +394,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
       entries,
       sampleData: activeEntryValues(graphic, library),
       graphicUsage: 'live',
+      inProduction: true,
       appearance: opts?.appearances?.graphics[graphic.id],
       // An on-demand graphic (obs-scene-operations AC-8) is settled but starts off, so an outage
       // fallback shows the scene's ready look and not every on-demand graphic.
@@ -470,17 +471,16 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
         height: first?.resolution.height ?? 1080,
       }),
     );
-    // A graphic waits for the controller (`?stream=program`), or the whole pool would go on air as
-    // OBS or vMix loads it (#4154). A settled scene file is a fallback, meant to show at once.
-    sources = panelGraphics.map(({ template }, i) => {
-      const file = `${slug(template.name)}/${slug(template.name)}.html`;
-      return {
-        name: template.name,
-        file,
-        layer: showGraphicLayer(show.graphics[i]),
-        source: sceneGraphics.has(show.graphics[i].name) ? file : `${file}?stream=program`,
-      };
-    });
+    sources = panelGraphics.map(({ template }, i) =>
+      productionSource(
+        {
+          name: template.name,
+          file: `${slug(template.name)}/${slug(template.name)}.html`,
+          layer: showGraphicLayer(show.graphics[i]),
+        },
+        sceneGraphics.has(show.graphics[i].name),
+      ),
+    );
     addLocalControlBundle(root, { v: 1, show: { name: show.name }, graphics: sources });
   }
   // Only the overlay flavour above actually bundled the relay + launchers, so only its guide

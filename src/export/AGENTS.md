@@ -90,8 +90,10 @@ export-time reflow, stretching, or cropping.
   `controlpanel.html` that was nowhere in the zip. **A production's addresses end in
   `?stream=program`** (`PackagedSource.source`, printed by the guide and by the launcher's
   window): at its plain address an overlay plays by itself, so the whole pool went on air at once
-  with sample text and the controller could not clear it (#4154). A settled scene file keeps the
-  plain address, and so does a single graphic, whose panel is optional.
+  with sample text and the controller could not clear it (#4154). Each graphic's own folder says
+  the same (`ExportContext.inProduction`). A settled scene file (`fallback`) keeps the plain
+  address and is listed apart, for its scene's hidden group; a single graphic, whose panel is
+  optional, keeps it too.
 - **fieldReference.ts** - FIELDS.md, the package's DATA CONTRACT: the ID/field/type/default
   table plus dropdown values, filelist/checkbox/hidden notes, the steps line, buttons, and
   paste-ready JSON + CasparCG `componentData` payloads built from the graphic's OWN ids.

@@ -59,9 +59,9 @@ test('a production guide lists each graphic at the address that waits for the co
   assert.ok(!guide.includes("point it at the graphic's .html"));
   assert.ok(!guide.includes('OBS scene fallback'));
   // A settled scene file is listed as it is, and the guide says why it differs.
-  const settled = onAirGuideMd({ localController: true, sources: [{ ...sources[1], source: 'clock/clock.html' }] });
-  assert.ok(settled.includes('`http://localhost:8787/clock/clock.html`'));
-  assert.ok(settled.includes('OBS scene fallback'));
+  const settled = onAirGuideMd({ localController: true, sources: [sources[0], { ...sources[1], source: 'clock/clock.html', fallback: true }] });
+  assert.ok(settled.indexOf('`http://localhost:8787/clock/clock.html`') > settled.indexOf('OBS scene fallback files'));
+  assert.ok(settled.indexOf('anchor_strap.html?stream=program') < settled.indexOf('OBS scene fallback files'));
 });
 
 test('a single graphic keeps its plain address in the guide', () => {

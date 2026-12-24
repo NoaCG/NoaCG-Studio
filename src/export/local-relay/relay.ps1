@@ -54,7 +54,11 @@ Write-Host 'Keep this window open. Ctrl+C stops it.'
 Write-Host 'Load the graphics in OBS or vMix at exactly these addresses:'
 try {
   $payload = [IO.File]::ReadAllText((Join-Path $root 'payload.json')) | ConvertFrom-Json
-  foreach ($g in $payload.graphics) { Write-Host "  http://localhost:$Port/$($g.source)" }
+  foreach ($g in $payload.graphics) {
+    $note = ''
+    if ($g.PSObject.Properties['fallback']) { $note = '  (OBS scene fallback: only in its hidden group, see README.md)' }
+    Write-Host "  http://localhost:$Port/$($g.source)$note"
+  }
 } catch { }
 
 # Open the operator page: the production CONTROLLER when the package has one, else the
