@@ -299,11 +299,12 @@ page's rules over it. Added while building:
 
 - **Settings ask the Bridge too before the server changes.** The production page knows its own cues. Settings
   opened anywhere else have none to ask, so they ask the Bridge what it still holds there, and Connect to
-  another server and Remove are refused while it holds a graphic. A server that does not answer holds
-  nothing back.
+  another server and Remove are refused while it holds a graphic, also in a place it could not read
+  just now. A server that does not answer at all holds nothing back, or a broken one could never be replaced.
 - A renderer whose places take more than one value, or a value that is not a list, gives a new cue no
   place: it reports only the places in use. The operator fills it in
-  and presses Play here, so a half-typed channel is never used. Until then Take says so.
+  and presses Play here, so a half-typed channel is never used, and every value
+  is asked for, whatever the schema requires. Until then Take says so.
 - "Loaded, may be on air" and "Not confirmed" are amber, never the red of ON AIR, on the row, the folder
   ("May be on air") and PROGRAM.
 - A graphic with no step to go to has no Next. Its room stays, so Out does not move.

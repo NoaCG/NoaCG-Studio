@@ -17,13 +17,14 @@ import './lib/tsResolve.mjs';
 
 const shows = await import('../src/model/shows.ts');
 const { cueKind, casparRouted, isServerCue } = await import('../src/model/controlCue.ts');
-const { OGRAF_NO_LAYER, ografPlaceName, sourceMatches } = await import('../src/model/ografItem.ts');
+const { OGRAF_NO_LAYER, settleOgrafCues, ografPlaceName, sourceMatches } = await import('../src/model/ografItem.ts');
 const { answersForItself, ografAirWords, ografAllOutOffered, ografClears, ografCueIdentity, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografPlacesToRead, ografServerRefusal } = await import('../src/control/ografCues.ts');
 const { applyOgrafReading, OGRAF_UNSURE_MS } = await import('../src/control/ografTally.ts');
 const { clearOgraf, runOgrafVerb } = await import('../src/control/ografVerbs.ts');
 const { ografDataOf } = await import('../src/control/ografCues.ts');
 const { act, actOgraf, connectOgraf, itemSlot, listOgraf, ografServerHeld, loadPlayoutSettings, readOgrafGraphic, readOgrafPlaces, savePlayoutSettings, MIN_PLAYOUT_V, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
 const { firstFreeOgrafPlace, ografAddress, ografPlaceOn, ografRendererFor, ografTargets } = await import('../src/control/ografSetup.ts');
+const { typedErrorsByPath } = await import('../src/control/ografForm.ts');
 const { slotAddress } = await import('../src/control/playoutSlots.ts');
 const { serverCueOffRefusal, serverCueAdapterMismatch, takeBlockerFor, directBlocker, stepBlocker } = await import('../src/control/takeBlockers.ts');
 const { serverFileReferences } = await import('../src/control/bridgeWatch.ts');
@@ -1056,6 +1057,8 @@ test('a graphic gets the first free place, or the last when none is; a place fil
   // Its listed places are only those in use, so none is offered as free.
   assert.equal(ografTargets(CHANNELS).kind, 'form');
   assert.equal(firstFreeOgrafPlace(CHANNELS, []), null);
+  const loose = { ...CHANNELS, renderTargetSchema: { ...CHANNELS.renderTargetSchema, required: [] } };
+  assert.deepEqual([...typedErrorsByPath(ografTargets(loose).node, { channel: 1 }).keys()], ['side']);
   assert.equal(ografPlaceOn(CHANNELS, { channel: 2, side: 'r' }).targetName, 'Channel 2, Right');
 });
 
@@ -1081,6 +1084,11 @@ test('a cue added while its graphic took no data gets the defaults of the defini
   assert.equal(readBack().cues[0].typed, undefined);
   assert.equal(shows.setOgrafManifest('p1', readBack().playoutItems[0].id, manifest()).error, null);
   assert.deepEqual(readBack().cues[0].typed.values, { name: 'Ada', runs: 3 });
+  // The same when the cue and the definition came from two browsers of a team.
+  const merged = structuredClone(readBack());
+  delete merged.cues[0].typed;
+  settleOgrafCues(merged);
+  assert.deepEqual(merged.cues[0].typed.values, { name: 'Ada', runs: 3 });
 }));
 
 test('PROGRAM names the place a graphic was taken to, though it was moved since, and says when it is not sure', () => {
@@ -1228,6 +1236,12 @@ test('joined: Connect finds the server with no scheme and under /api, and says w
   const r = joined({ ...bridge, settings });
   await r.press('take', 'a');
   assert.equal(await ografServerHeld(settings, library), 'Take Strap off first.');
+  // A renderer too slow to read still holds it; a server that does not answer at all does not.
+  bridge.fake.fault('target', 'hang');
+  assert.equal(await ografServerHeld(settings, library), 'Take Strap off first.');
+  bridge.fake.fault('server', 'drop');
+  assert.equal(await ografServerHeld(settings, library), null);
+  bridge.fake.clearFaults();
   await r.press('out', 'a');
   assert.equal(await ografServerHeld(settings, library), null);
 });

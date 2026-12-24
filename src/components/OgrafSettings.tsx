@@ -61,13 +61,15 @@ function OgrafSettingsForPairing({ held, wanted }: { held?: () => string | null;
       // The saved address stays as it is, whatever answered beside it.
       if (!current()) return;
       if (found?.baseUrl === asked.ograf.baseUrl) keep(found);
+      else if (found) setProblem(`The server now answers at ${found.baseUrl}. Connect to use it.`);
       else fault(result);
     });
     return () => { request.current += 1; };
   }, [ask]);
 
-  /** Why the server may not change now: this page's own cue, or one NoaCG Bridge took from another. */
-  const heldBy = async (asked: PlayoutSettings) => held?.() ?? await ografServerHeld(asked, server ?? undefined);
+  /** Why the server may not change now: a cue NoaCG Bridge took for any page, then this page's own, asked
+   *  last because a Take can start while the Bridge answers. */
+  const heldBy = async (asked: PlayoutSettings) => (await ografServerHeld(asked, server ?? undefined)) ?? held?.() ?? null;
 
   const connect = () => void ask(async (asked, current) => {
     setProblem(null);
@@ -124,7 +126,9 @@ function OgrafSettingsForPairing({ held, wanted }: { held?: () => string | null;
               value={chosen ?? ''}
               title="New cues play here"
               onChange={(e) => {
-                savePlayoutSettings({ ograf: { baseUrl: saved.baseUrl, rendererId: e.target.value } });
+                // Another tab may have changed the server meanwhile, and these are not its renderers.
+                const now = loadPlayoutSettings().ograf;
+                if (now?.baseUrl === saved.baseUrl) savePlayoutSettings({ ograf: { baseUrl: now.baseUrl, rendererId: e.target.value } });
                 setSaved(loadPlayoutSettings().ograf);
               }}
               data-testid="settings-ograf-renderer"

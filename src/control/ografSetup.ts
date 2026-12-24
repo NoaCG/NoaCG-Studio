@@ -58,7 +58,9 @@ function readTargets({ renderTargetSchema, targets }: PlayoutRenderer): OgrafTar
   const node = renderTargetSchema ? describeOgraf({ schema: renderTargetSchema }).fields : null;
   const properties = node?.properties ?? [];
   const [only] = properties;
-  if (properties.length > 1 || (only && !only.node.enum)) return { kind: 'form', node: node! };
+  // Every value is asked for, whatever the schema requires: a clear names the place by them, and one with a
+  // value left out could reach more places than this one.
+  if (properties.length > 1 || (only && !only.node.enum)) return { kind: 'form', node: { ...node!, properties: properties.map((p) => ({ ...p, required: true })) } };
   if (!only || !targets?.length) return null;
   const label = typedLabel(only.node, only.key);
   return { kind: 'list', targets, label: label && label !== only.key ? label : 'Layer' };

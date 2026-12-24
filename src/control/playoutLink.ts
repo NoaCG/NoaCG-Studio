@@ -2228,15 +2228,15 @@ function readOgrafRow(value: unknown): OgrafPlaceRow | null {
   const row = (value ?? {}) as Record<string, unknown>;
   const slot = row.slot as OgrafSlot | undefined;
   if (!slot || slot.adapter !== 'ograf' || !nonblank(slot.rendererId) || !isRenderTarget(slot.renderTarget) || typeof row.read !== 'boolean') return null;
-  if (!row.read) return { slot, read: false };
-  if (row.graphics !== undefined && !Array.isArray(row.graphics)) return null;
+  if (row.read && row.graphics !== undefined && !Array.isArray(row.graphics)) return null;
   return {
     slot,
-    read: true,
-    graphics: ((row.graphics ?? []) as unknown[]).map((g) => {
+    read: row.read,
+    // A place that could not be read still says what this Bridge took there.
+    ...(row.read ? { graphics: ((row.graphics ?? []) as unknown[]).map((g) => {
       const { graphic, graphicInstanceId } = (g ?? {}) as { graphic?: unknown; graphicInstanceId?: unknown };
       return { ...(nonblank(graphic) ? { graphic } : {}), ...(nonblank(graphicInstanceId) ? { graphicInstanceId } : {}) };
-    }),
+    }) } : {}),
     ...(nonblank(row.instance) ? { instance: row.instance } : {}),
     ...(nonblank(row.graphic) ? { graphic: row.graphic } : {}),
     ...(nonblank(row.cueId) ? { cueId: row.cueId } : {}),
@@ -2329,14 +2329,19 @@ export async function connectOgraf(settings: PlayoutSettings, typed: string): Pr
 
 /** Why the studio's OGraf server may not change or be removed as NoaCG Bridge knows it, or null: a
  *  graphic it took there is still up. This is what a page with no production open can ask; one that has
- *  a production open asks what it holds first (./ografCues.ts `ografServerRefusal`). A server that does
- *  not answer holds nothing back, since no press reaches it either. */
+ *  a production open asks what it holds too (./ografCues.ts `ografServerRefusal`). A place that could not
+ *  be read counts while its server answers: Out still reaches it. A server that does not answer holds
+ *  nothing back, or one that broke down could never be replaced. */
 export async function ografServerHeld(settings: PlayoutSettings, library?: OgrafLibrary): Promise<string | null> {
   const server = settings.ograf?.baseUrl;
   if (!server || !bridgePaired(settings)) return null;
   const { reply } = await readOgrafPlaces(settings, server, []);
-  const up = reply.places?.find((row) => row.read && row.instance && !row.stopped && !row.ended);
+  const up = reply.places?.filter((row) => row.instance && !row.stopped && !row.ended).sort((a, b) => Number(b.read) - Number(a.read))[0];
   if (!up) return null;
+  if (!up.read) {
+    const call = await callBridge(settings.agentUrl, '/status', { target: ografTarget(server) }, ACT_TIMEOUT_MS, settings.agentToken);
+    if (readReply(settings, call, server).result.state !== 'ok') return null;
+  }
   return `Take ${library?.graphics.find((g) => g.id === up.graphic)?.name ?? up.graphic ?? 'the graphic'} off first.`;
 }
 

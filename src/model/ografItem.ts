@@ -161,8 +161,10 @@ export function settleOgrafCues(show: Partial<Pick<Show, 'cues' | 'playoutItems'
     const declared = ografDeclared(item);
     if (declared.status !== 'ok') continue;
     for (const cue of show.cues ?? []) {
-      const made = sourceMatches(cue, item) ? typedValuesOf(cue.typed)?.schema : undefined;
-      if (!made || made === declared.description.schema) continue;
+      if (!sourceMatches(cue, item)) continue;
+      const made = typedValuesOf(cue.typed)?.schema;
+      // No values at all is a cue added while its graphic took none; values that cannot be read stay.
+      if (cue.typed !== undefined && (!made || made === declared.description.schema)) continue;
       const before = earlier.find((i) => {
         const read = i.id === item.id ? ografDeclared(i) : null;
         return read?.status === 'ok' && read.description.schema === made;
