@@ -3201,6 +3201,15 @@ test('a Companion cue is made by picking a button, presses it once on Take, and 
   await expect(editor.getByTestId('companion-page')).toHaveText('2 · Mixer');
   await expect(editor.getByTestId('companion-button-0-3')).toHaveAttribute('aria-pressed', 'true');
   expect(fake.companion).toHaveLength(1);
+
+  // An address moves every cue that has it, so a pause in the middle of typing saves nothing.
+  const address = editor.getByTestId('companion-address');
+  await address.fill('10.0.0.5');
+  await page.waitForTimeout(900);
+  await address.fill('10.0.0.50');
+  await address.press('Enter');
+  await expect.poll(() => fake.companionPagesFrom.at(-1)).toBe('10.0.0.50');
+  expect(fake.companionPagesFrom).not.toContain('10.0.0.5');
 });
 
 test('a winner graphic and a lighting cue go together on one folder Take, with no playout server', async ({ page }) => {
