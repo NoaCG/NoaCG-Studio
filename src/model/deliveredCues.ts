@@ -50,6 +50,13 @@ const stray = (raw: Raw, keys: readonly string[]): string | null => {
   return key === undefined ? null : `has no \`${key}\`. It takes ${keys.map((k) => `\`${k}\``).join(', ')}.`;
 };
 
+/** Whether a text in this value could not be stored: a NUL or half of a character pair. */
+const unstorable = (v: unknown): boolean =>
+  typeof v === 'string' ? /\0|[\ud800-\udfff]/u.test(v) : typeof v === 'object' && v !== null && Object.values(v).some(unstorable);
+
+/** A Companion text as the Bridge compares it: its line breaks and runs of space as one space. */
+const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
+
 /** The kinds of thing a raw row says it is, a graphic included. */
 export const rowKinds = (raw: unknown): string[] => (isRecord(raw) ? ['graphic', ...SHOW_ROW_KINDS].filter((k) => raw[k] !== undefined) : []);
 
@@ -92,6 +99,7 @@ const readers: { [K in ShowRowKind]: (raw: Raw, devices: readonly DeliveredDevic
     if (typeof method !== 'string' || !(HTTP_METHODS as readonly string[]).includes(method)) return `\`method\` is one of ${HTTP_METHODS.join(', ')}.`;
     if (typeof raw.url !== 'string') return 'needs a `url`.';
     if (raw.body !== undefined && typeof raw.body !== 'string') return '`body` is a text.';
+    if (raw.body && method === 'GET') return 'a GET has no `body`.';
     // Stored as the browser reads it, so the address a person reads is the one that is sent.
     let url = raw.url.trim();
     try { url = new URL(url).href; } catch { /* httpControlProblem says it */ }
@@ -105,6 +113,7 @@ const readers: { [K in ShowRowKind]: (raw: Raw, devices: readonly DeliveredDevic
     const type = raw.type as MidiType;
     if ((raw.show !== undefined) !== (type === 'show')) return type === 'show' ? 'a "show" message needs `show`: { command, cue?, list?, device?, format? }.' : '`show` goes with the type "show".';
     if (raw.port !== undefined && typeof raw.port !== 'string') return '`port` is the output\'s name, or left out for a person to choose.';
+    if (typeof raw.port === 'string' && raw.port.length > SHOW_ROW_LIMITS.name) return `\`port\` is at most ${SHOW_ROW_LIMITS.name} characters.`;
     const { v: _v, kind: _kind, ...empty } = emptyMidiControl();
     const midi: Omit<MidiControlV1, 'v' | 'kind'> = { ...empty, type, port: typeof raw.port === 'string' ? raw.port.trim() : '' };
     if (type === 'show') {
@@ -140,16 +149,19 @@ const readers: { [K in ShowRowKind]: (raw: Raw, devices: readonly DeliveredDevic
   companion(raw) {
     const bad = stray(raw, ['address', 'page', 'row', 'column', 'name', 'pageName', 'anyName']);
     if (bad) return bad;
-    const whole = (v: unknown, from: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= from;
-    if (!whole(raw.page, 1) || !whole(raw.row, 0) || !whole(raw.column, 0)) return 'needs the button\'s `page` (from 1), `row` and `column` (from 0), as `noacg companion` lists them.';
+    // The Bridge's own limits (cli/src/playout/companionRequest.ts).
+    const whole = (v: unknown, from: number, to: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= from && v <= to;
+    if (!whole(raw.page, 1, 9999) || !whole(raw.row, 0, 999) || !whole(raw.column, 0, 999)) return 'needs the button\'s `page` (from 1), `row` and `column` (from 0), as `noacg companion` lists them.';
     if (raw.address !== undefined && typeof raw.address !== 'string') return '`address` is Companion\'s address, such as "192.168.1.20:8000".';
     if (raw.anyName !== undefined && typeof raw.anyName !== 'boolean') return '`anyName` is true or false.';
     if ([raw.name, raw.pageName].some((n) => n !== undefined && (typeof n !== 'string' || n.length > SHOW_ROW_LIMITS.name))) return `\`name\` and \`pageName\` are texts of at most ${SHOW_ROW_LIMITS.name} characters.`;
     // Compared with the button before each press; a button without its name is one nobody checks.
     if (raw.name === undefined && raw.anyName !== true) return 'needs the button\'s `name`, so a press goes to the button you meant. Say `"anyName": true` when its text changes by itself.';
+    // Compared too, whatever the button says: without it no press would ever go through.
+    if (raw.pageName === undefined) return 'needs `pageName`, the name of the button\'s page as `noacg companion` lists it.';
     const address = typeof raw.address === 'string' && raw.address.trim() ? raw.address.trim() : COMPANION_ADDRESS;
     return companionAddressProblem(address) ?? {
-      address, page: raw.page, row: raw.row, column: raw.column, name: (raw.name as string | undefined) ?? '', pageName: (raw.pageName as string | undefined) ?? '',
+      address, page: raw.page, row: raw.row, column: raw.column, name: tidy((raw.name as string | undefined) ?? ''), pageName: tidy(raw.pageName as string),
       ...(raw.anyName === true ? { anyName: true as const } : {}),
     };
   },
@@ -168,7 +180,10 @@ export function readShowRow(raw: Raw, devices: readonly DeliveredDevice[]): Show
   const kinds = rowKinds(raw);
   const kind = kinds[0] as ShowRowKind;
   if (kinds.length !== 1) return `holds ${kinds.map((k) => `\`${k}\``).join(' and ')}. A cue is one of them.`;
-  if (raw.values !== undefined || raw.duration !== undefined) return '`values` and `duration` belong to a graphic.';
+  // Beside the message a key would be lost without a word: `out`, `channel`, a misspelt `note`.
+  const extra = Object.keys(raw).find((k) => k !== kind && k !== 'label' && k !== 'note' && raw[k] !== undefined);
+  if (extra !== undefined) return `has \`${extra}\` beside \`${kind}\`. Only \`label\` and \`note\` go there.`;
+  if (unstorable(raw)) return 'holds a character that cannot be stored.';
   const value = raw[kind];
   if (!isRecord(value)) return `\`${kind}\` must be an object.`;
   const read = readers[kind](value, devices);
@@ -190,6 +205,8 @@ export function readDevices(raw: unknown): DeliveredDevice[] | string {
     if (strayKey) return `Device "${name}" ${strayKey}`;
     if (devices.some((o) => o.name === name)) return `Two devices are both named "${name}".`;
     if (d.host !== undefined && typeof d.host !== 'string') return `Device "${name}": \`host\` is an IP address or a name.`;
+    if (unstorable(d)) return `Device ${i + 1} holds a character that cannot be stored.`;
+    if (typeof d.host === 'string' && d.host.includes(':')) return `Device "${name}": \`host\` is the address alone. Its port goes in \`port\`.`;
     const host = typeof d.host === 'string' ? d.host.trim() : '';
     const port = d.port === undefined ? DEFAULT_PORT : d.port;
     // Without an address only the port can be wrong yet.

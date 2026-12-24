@@ -102,12 +102,17 @@ export interface RundownInput extends Handover, SharedData {
   devices?: Array<Record<string, unknown>>;
 }
 
+/** What the object form takes: any other key would be lost without a word. */
+const RUNDOWN_KEYS = ['cues', 'folders', 'pins', 'data', 'bindings', 'devices'];
+
 /** Check a rundown as given: a list of cues, or `{ cues, folders?, pins?, data?, bindings?, devices? }` to hand
  *  those over with them (show-control-surfaces AC-6). `source` names where it came from in the
  *  refusal (`--rundown`, or the MCP argument). */
 export function rundownInput(raw: unknown, source: string): RundownInput {
   if (Array.isArray(raw)) return { cues: rundownFrom(raw, source) };
   if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...], "data"?: {...}, "bindings"?: {...}, "devices"?: [...] }.`);
+  const stray = Object.keys(raw).find((k) => !RUNDOWN_KEYS.includes(k));
+  if (stray !== undefined) throw new UsageError(`${source}: a rundown has no "${stray}". It takes ${RUNDOWN_KEYS.map((k) => `"${k}"`).join(', ')}.`);
   const object = raw as { cues: unknown; folders?: unknown; pins?: unknown; data?: unknown; bindings?: unknown; devices?: unknown };
   return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source), ...sharedFrom(object, source), ...devicesFrom(object.devices, source) };
 }

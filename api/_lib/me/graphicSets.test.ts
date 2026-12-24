@@ -398,6 +398,7 @@ test('a production request it cannot build is refused before any write', async (
   for (const key of ['control', 'held', 'sent', 'source']) {
     assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap', label: 'a', [key]: 'control' }] }), new RegExp(`\`${key}\` is written by the studio only`));
   }
+  assert.match(await refused({ name: 'x', oscDestinations: [] }), /has no `oscDestinations`/);
   assert.match(await refused({ name: 'x', devices: [{ name: 'Desk', host: 'a b' }] }), /Device "Desk"/);
   assert.match(await refused({ name: 'x', layers: [0] }), /layers/);
   assert.match(await refused({ name: 'x', layers: [20, 21, 22, 23] }), /layers/);

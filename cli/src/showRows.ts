@@ -30,8 +30,11 @@ export function readShowRow(raw: Record<string, unknown>): ShowRow | null | stri
   if (!kind || kind === 'graphic') return null;
   const value = raw[kind];
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return `"${kind}" must be an object.`;
-  const extra = ['values', 'duration'].find((k) => raw[k] !== undefined);
-  return extra ? `"${extra}" belongs to a graphic, not to "${kind}".` : { [kind]: value };
+  // Rebuilt from what is read here, so a key beside the message would be lost without a word.
+  const extra = Object.keys(raw).find((k) => k !== kind && k !== 'label' && k !== 'note');
+  if (extra !== undefined) return `has "${extra}" beside "${kind}". Only "label" and "note" go there.`;
+  if (raw.note !== undefined && typeof raw.note !== 'string') return '"note" must be a text.';
+  return { [kind]: value };
 }
 
 /** Why these rows cannot go to this deployment, or null: an older one would refuse or drop them. */
@@ -48,11 +51,13 @@ export function leftToDo(rows: ShowRows): string[] {
   const cues = (rows.cues ?? []).map(kindOf);
   const locked = cues.filter((k) => k && k !== 'clip').length;
   const files = cues.filter((k) => k === 'clip').length;
-  const nowhere = (rows.devices ?? []).filter((d) => !d.host).map((d) => `"${String(d.name)}"`);
+  const noOutput = (rows.cues ?? []).filter((c) => c.midi && !(typeof c.midi.port === 'string' && c.midi.port.trim())).length;
+  const nowhere = (rows.devices ?? []).filter((d) => !(typeof d.host === 'string' && d.host.trim())).map((d) => `"${String(d.name)}"`);
   const one = (n: number, singular: string, plural: string) => `${n} ${n === 1 ? singular : plural}`;
   return [
     ...(locked ? [`${one(locked, 'cue is', 'cues are')} locked: nothing reaches a device until the user tests ${locked === 1 ? 'it' : 'each'} or allows ${locked === 1 ? 'it' : 'them'} in the production.`] : []),
     ...(files ? [`${one(files, 'cue waits', 'cues wait')} for the user to choose ${files === 1 ? 'its file' : 'their files'} in the production.`] : []),
+    ...(noOutput ? [`The user chooses the MIDI output of ${one(noOutput, 'cue', 'cues')} in the production.`] : []),
     ...(nowhere.length ? [`The user fills in the address of ${nowhere.join(', ')} in the production.`] : []),
   ];
 }

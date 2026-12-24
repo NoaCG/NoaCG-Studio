@@ -14,7 +14,7 @@ const { shownControl } = await import('../src/model/heldCue.ts');
 const DESK = { name: 'Lighting desk', host: '192.168.1.40', port: 8000 };
 const row = (raw) => readShowRow({ label: 'Go', ...raw }, [DESK]);
 const http = (url, more = {}) => ({ http: { url, ...more } });
-const COMPANION = { page: 1, row: 0, column: 2, name: 'Wide' };
+const COMPANION = { page: 1, row: 0, column: 2, name: 'Wide', pageName: 'Cameras' };
 
 test('a rundown of graphics, device messages and clips keeps its order, and every message is locked', () => {
   const cues = [
@@ -79,7 +79,14 @@ test('a row says what is wrong with it, and nothing it holds is dropped in silen
     [{ clip: { name: '' } }, /which file is wanted/],
     [{ clip: { name: 'a', path: 'C:/film.mp4' } }, /has no `path`/],
     [{ clip: { name: 'a' }, osc: {} }, /holds `osc` and `clip`/],
-    [{ clip: { name: 'a' }, duration: 5 }, /belong to a graphic/],
+    [{ clip: { name: 'a' }, duration: 5 }, /has `duration` beside `clip`/],
+    [{ midi: { type: 'note-on', data1: 60 }, channel: 5 }, /has `channel` beside `midi`/],
+    [http('http://10.0.0.5/', { method: 'GET', body: 'x' }), /a GET has no `body`/],
+    [http('http://10.0.0.5/', { body: 'a\0' }), /cannot be stored/],
+    [{ clip: { name: 'a\ud800' } }, /cannot be stored/],
+    [{ midi: { type: 'note-on', data1: 60, port: 'x'.repeat(201) } }, /at most 200/],
+    [{ companion: { ...COMPANION, pageName: undefined } }, /needs `pageName`/],
+    [{ companion: { ...COMPANION, row: 5000 } }, /`row` and `column`/],
     [{ osc: 'go' }, /must be an object/],
   ];
   for (const [raw, why] of refused) {
@@ -89,6 +96,7 @@ test('a row says what is wrong with it, and nothing it holds is dropped in silen
   }
   // Stored as the browser reads it: a hidden character or another spelling of a host is not kept.
   assert.equal(row(http('http://2130706433/a b')).http.url, 'http://127.0.0.1/a%20b');
+  assert.equal(row({ companion: { ...COMPANION, name: 'Wide\nshot ' } }).companion.name, 'Wide shot');
   assert.equal(row({ companion: { ...COMPANION, name: undefined, anyName: true } }).companion.anyName, true);
 });
 
@@ -97,7 +105,7 @@ test('a device may come without its address, and its cue then waits for one; a w
   assert.deepEqual(readDevices(undefined), []);
   for (const [raw, why] of [
     ['x', /must be a list/], [[{}], /Device 1 needs a name/], [[{ name: 'a' }, { name: 'a' }], /both named "a"/],
-    [[{ name: 'a', port: 0 }], /Device "a": .*port/i], [[{ name: 'a', ip: '1' }], /has no `ip`/], [Array.from({ length: 51 }, (_, i) => ({ name: `${i}` })), /At most 50/],
+    [[{ name: 'a', port: 0 }], /Device "a": .*port/i], [[{ name: 'a', ip: '1' }], /has no `ip`/], [[{ name: 'a', host: '10.0.0.1:9000' }], /goes in `port`/], [Array.from({ length: 51 }, (_, i) => ({ name: `${i}` })), /At most 50/],
   ]) assert.match(readDevices(raw), why);
 });
 

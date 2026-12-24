@@ -140,6 +140,8 @@ export function shapeCue(raw: unknown, where: string, withGraphic: boolean): Sha
 export function packageSaveShape(body: unknown): PackageShapeResult {
   if (!isRecord(body) || body.format !== 'noacg-pack') return { ok: false, reason: 'The body must be a NoaCG graphics pack (`format: "noacg-pack"`).' };
   if (body.version !== 1) return { ok: false, reason: 'Only version 1 graphics packs are accepted.' };
+  const saveOnly = ['devices', 'sheets'].find((k) => body[k] !== undefined);
+  if (saveOnly) return { ok: false, reason: `A package carries graphics only, so \`${saveOnly}\` comes with a production made by a save.` };
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name || name.length > SHAPE_LIMITS.name) return { ok: false, reason: `\`name\` must be 1-${SHAPE_LIMITS.name} characters.` };
   const description = typeof body.description === 'string' ? body.description.trim() : '';
@@ -381,6 +383,9 @@ export function productionRequestShape(raw: unknown, graphics: readonly Bindable
     }
     layers = raw.layers as number[];
   }
+  // Keys of the record itself, and `sheets`, which this door does not take yet: never dropped in silence.
+  const untaken = ['sheets', 'sources', 'oscDestinations'].find((k) => raw[k] !== undefined);
+  if (untaken) return { ok: false, reason: `\`production\` has no \`${untaken}\`.` };
   const devices = readDevices(raw.devices);
   if (typeof devices === 'string') return { ok: false, reason: `\`production\`: ${devices}` };
   const cues: NonNullable<ProductionRequest['cues']> = [];
