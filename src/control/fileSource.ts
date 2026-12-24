@@ -1,5 +1,5 @@
-// A LOCAL FILE AS A SOURCE (issue #2184): a CSV or Excel (.xlsx) file on the operator's computer,
-// chosen in Chrome's file picker and re-read while the production page is open.
+// A LOCAL FILE AS A SOURCE (issue #2184): a CSV, Excel (.xlsx) or text file on the operator's
+// computer, chosen in Chrome's file picker and re-read while the production page is open.
 //
 // It is one more kind of source to the Sheet reader (./sheetSource.ts), the way a news feed is
 // (./feedSource.ts): the same 5-second cadence and 10-second timeout, the same lease, diff,
@@ -16,8 +16,13 @@
 // dropped.
 //
 // .xlsx is read here with JSZip, already a dependency for exports and imports: a workbook is a
-// zip of XML parts, and the first sheet's cells, its shared strings and its date formats are all a
+// zip of XML parts, and one sheet's cells, its shared strings and its date formats are all a
 // broadcast list needs. No spreadsheet library is added.
+//
+// The sheet is the one the operator chose, found by its name and by nothing else: a program that
+// writes the workbook anew can number its sheets differently (docs/work-specs/file-and-excel-sources,
+// D4). A source saved before there was a choice names no sheet and reads the first. A text file is
+// one list or one value (D2).
 //
 // A file is another program's, so it can be met at a bad moment (issue #4059). A changed file is
 // used once its size and time have stopped moving, one written all the time is used between two
@@ -29,13 +34,15 @@
 // Pure and Node-importable: scripts/file-source.test.mjs drives it with fake handles and a fake
 // clock.
 
+import type JSZipType from 'jszip';
 import { detectSeparator, parseDelimited } from '../model/csv.js';
 import { decodeText } from '../model/decodeText.js';
-import { createSheetReader, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions } from './sheetSource.js';
+import { pastedCells } from './contentFormats.js';
+import { createSheetReader, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions, type SheetShape } from './sheetSource.js';
 
 /** The largest file read, as the server reads at most this much of a Sheet tab (api/_lib/dataTick.ts READ_BYTES). */
 export const FILE_MAX_BYTES = 1_000_000;
-/** The most cells a workbook's first sheet may fill, empty ones between included: as many as a
+/** The most cells a workbook's sheet may fill, empty ones between included: as many as a
  *  1 MB CSV of one-character cells holds. */
 export const XLSX_MAX_CELLS = 500_000;
 /** The most text a workbook may unpack to: a small zip can hold a very large sheet. */
@@ -46,24 +53,51 @@ export const FILE_SETTLE_MS = 500;
 /** How many times one read looks again at a file that keeps changing. */
 const SETTLE_LOOKS = 5;
 
-export type FileFormat = 'csv' | 'xlsx';
+export type FileFormat = 'csv' | 'xlsx' | 'text';
 
 /** The formats the picker offers, by extension. */
 export const FILE_PICKER_TYPES = [
   {
-    description: 'CSV or Excel',
+    description: 'Excel, CSV or text',
     accept: {
       'text/csv': ['.csv'],
+      'text/tab-separated-values': ['.tsv'],
+      'text/plain': ['.txt'],
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
     },
   },
 ];
 
-/** A file's format from its name, or null when it is neither. */
+/** A file's format from its name, or null when it is none of them. */
 export function fileFormatOf(name: string): FileFormat | null {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
-  return ext === 'csv' || ext === 'tsv' ? 'csv' : ext === 'xlsx' ? 'xlsx' : null;
+  return ext === 'csv' || ext === 'tsv' ? 'csv' : ext === 'xlsx' ? 'xlsx' : ext === 'txt' ? 'text' : null;
 }
+
+/** What a file source's record says about its file (model/shows.ts `FileShowSource`). */
+export interface FileChoice {
+  name: string;
+  file?: string;
+  format: FileFormat;
+  sheet?: string;
+}
+
+/**
+ * The record of a chosen file. A production page opened before sheets could be chosen would read the
+ * first sheet in place of the chosen one, so for a chosen sheet `name`, which that page compares with
+ * the file it is given, holds what no Windows file can be called, and `file` the file's own name.
+ */
+export function fileChoice(file: string, format: FileFormat, sheet?: string): FileChoice {
+  return sheet === undefined ? { name: file, format } : { name: `${file} > ${sheet}`, file, format, sheet };
+}
+
+/** The file's own name. */
+export const fileNameOf = (c: Pick<FileChoice, 'name' | 'file'>): string => c.file ?? c.name;
+
+/** Where a source's handle is kept in this browser (./fileHandles.ts): one that an older page cannot
+ *  read right, a chosen sheet or a text file, under a key that page does not look for. */
+export const fileHandleKey = (sourceId: string, c: Pick<FileChoice, 'format' | 'sheet'>): string =>
+  c.sheet !== undefined || c.format === 'text' ? `${sourceId}:2` : sourceId;
 
 // ── The handle, as much of it as a read uses ──────────────────────────────────
 
@@ -101,13 +135,27 @@ export function fileAsk(error: string | null | undefined): 'allow' | 'choose' | 
 // ── Parsing ───────────────────────────────────────────────────────────────────
 
 /** A CSV file's rows: a BOM dropped, and its separator found (a comma, or the semicolon European
- *  Excel writes, or a tab). Blank rows stay where they are, as in a Sheet's export. */
-export function parseCsvFile(text: string): string[][] {
+ *  Excel writes, or a tab, which wins in a .tsv that has one). Blank rows stay where they are, as in a Sheet's export. */
+export function parseCsvFile(text: string, name = ''): string[][] {
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  return parseDelimited(src, detectSeparator(src));
+  return parseDelimited(src, /\.tsv$/i.test(name) && src.includes('\t') ? '\t' : detectSeparator(src));
 }
 
-/** The words Excel writes for a failed formula when it saves a sheet as CSV: in its own language,
+/**
+ * A text file's rows in the shape its graphic takes: for a list, its lines as Paste rows reads them;
+ * else one value, the whole text without its last line breaks, named after the file, so
+ * `home_score.txt` holds "home score".
+ */
+export function readTextFile(text: string, name: string, shape: SheetShape): SheetRead & { ok: true } {
+  if (shape !== 'values') return withoutErrors(pastedCells(text));
+  const words = (s: string) => s.replace(/[_.]+/g, ' ').trim();
+  const stem = words(name.replace(/\.[^.]*$/, ''));
+  // A name of digits alone cannot be a value's (sheetSource `keyOf`), so it keeps its extension.
+  const label = stem === '' || /^\d+$/.test(stem) ? words(name) : stem;
+  return withoutErrors([['Name', 'Value'], [label, text.replace(/[\r\n]+$/, '')]]);
+}
+
+/** The words Excel writes for a failed formula when it saves a sheet as CSV or text: in its own language,
  *  so the Finnish ones too. Only a whole cell in these very letters is one: any other text that
  *  begins with # is text. */
 const ERROR_WORDS = new Set([
@@ -115,10 +163,10 @@ const ERROR_WORDS = new Set([
   '#JAKO/0!', '#PUUTTUU!', '#VIITTAUS!', '#ARVO!', '#NIMI?', '#LUKU!', '#TYHJÄ!', '#LEVITTYMINEN!',
 ]);
 
-/** A CSV file's cells as `parseXlsx` gives a workbook's: an error is empty and named in `noValue`. */
-export function readCsvFile(text: string): SheetRead & { ok: true } {
+/** Cells as `parseXlsx` gives a workbook's: an error is empty and named in `noValue`. */
+function withoutErrors(all: string[][]): SheetRead & { ok: true } {
   const noValue: NoValueCell[] = [];
-  const rows = parseCsvFile(text).map((cells, row) =>
+  const rows = all.map((cells, row) =>
     cells.map((cell, col) => {
       const why = cell.trim();
       if (!ERROR_WORDS.has(why)) return cell;
@@ -128,6 +176,8 @@ export function readCsvFile(text: string): SheetRead & { ok: true } {
   );
   return { ok: true, rows, ...(noValue.length > 0 ? { noValue } : {}) };
 }
+
+export const readCsvFile = (text: string, name?: string): SheetRead & { ok: true } => withoutErrors(parseCsvFile(text, name));
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
@@ -209,13 +259,22 @@ const columnOf = (ref: string): number | null => {
 const TOO_LARGE: SheetRead = { ok: false, error: 'the workbook is too large to read', fix: 'Keep the file under 1 MB, or move older rows to another file.' };
 const NOT_A_WORKBOOK: SheetRead = { ok: false, error: 'can’t read it as an Excel workbook', fix: 'Save it again as .xlsx or CSV.' };
 
+const sheetGone = (sheet: string): SheetRead & { ok: false } => ({
+  ok: false,
+  error: `can’t find the sheet “${sheet}”`,
+  fix: 'Give the sheet that name again, or choose another one with Connect data… and pick its values there.',
+});
+
 /**
- * A workbook's first sheet as rows of text, as a Sheet's CSV export gives them: each cell as
+ * One sheet of a workbook as rows of text, as a Sheet's CSV export gives them: each cell as
  * Excel shows it plainly (shared and inline strings, numbers without float noise, TRUE/FALSE,
  * dates as 2026-11-06 and times as 19:30), missing rows and cells empty, every row as wide as
  * the widest. An error, and a formula saved without its result, is empty and named in `noValue`.
+ *
+ * `sheet` names the sheet; null asks for the first visible one, and either way the answer lists the
+ * sheets to choose from. Absent, it is the workbook's first sheet, whatever it is called.
  */
-export async function parseXlsx(bytes: ArrayBuffer | Uint8Array): Promise<SheetRead> {
+export async function parseXlsx(bytes: ArrayBuffer | Uint8Array, sheet?: string | null): Promise<SheetRead> {
   const JSZip = (await import('jszip')).default;
   let zip: InstanceType<typeof JSZip>;
   try {
@@ -231,16 +290,32 @@ export async function parseXlsx(bytes: ArrayBuffer | Uint8Array): Promise<SheetR
   const workbook = await part('xl/workbook.xml');
   if (!workbook) return NOT_A_WORKBOOK;
   const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*"(1|true)"/.test(workbook);
-  const first = /<(?:\w+:)?sheet\b([^>]*?)\/?>/.exec(workbook);
-  const rid = first ? attrs(first[1])['r:id'] : undefined;
-  const rels = (await part('xl/_rels/workbook.xml.rels')) ?? '';
-  let target: string | undefined;
-  for (const m of rels.matchAll(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g)) {
+  const parts = new Map<string, Record<string, string>>();
+  for (const m of ((await part('xl/_rels/workbook.xml.rels')) ?? '').matchAll(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g)) {
     const a = attrs(m[1]);
-    if (a.Id === rid) target = a.Target;
+    parts.set(a.Id, a);
   }
-  const sheetPath = target ? (target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`) : 'xl/worksheets/sheet1.xml';
-  const sheetFile = zip.file(sheetPath) ?? zip.file('xl/worksheets/sheet1.xml');
+  const listed = [...workbook.matchAll(/<(?:\w+:)?sheet\b([^>]*?)\/?>/g)].map((m) => {
+    const a = attrs(m[1]);
+    return { name: xmlText(a.name ?? ''), hidden: /hidden$/i.test(a.state ?? ''), rel: parts.get(a['r:id']) };
+  });
+  if (sheet === undefined) return parseSheet(zip, listed[0]?.rel?.Target, true, date1904);
+  // A chart on a sheet of its own has no cells.
+  const cells = listed.filter((s) => !/\/(chart|dialog)sheet$/i.test(s.rel?.Type ?? ''));
+  const visible = cells.filter((s) => !s.hidden);
+  const chosen = sheet === null ? (visible[0] ?? cells[0]) : cells.find((s) => s.name === sheet);
+  const sheets = visible.map((s) => s.name);
+  if (!chosen) return sheet === null ? NOT_A_WORKBOOK : { ...sheetGone(sheet), workbook: { sheets, sheet } };
+  return { ...(await parseSheet(zip, chosen.rel?.Target, listed.length === 1, date1904)), workbook: { sheets, sheet: chosen.name } };
+}
+
+/** One sheet's cells, from its part in the zip. `only`: with no part of its own to be found, it is the
+ *  usual first one. */
+async function parseSheet(zip: JSZipType, target: string | undefined, only: boolean, date1904: boolean): Promise<SheetRead> {
+  const part = async (path: string) => (await zip.file(path)?.async('string')) ?? null;
+  const usual = 'xl/worksheets/sheet1.xml';
+  const sheetPath = target ? (target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`) : only ? usual : '';
+  const sheetFile = zip.file(sheetPath) ?? (only ? zip.file(usual) : null);
   if (!sheetFile) return NOT_A_WORKBOOK;
   const sheet = await sheetFile.async('string');
   if (sheet.length > XLSX_MAX_CHARS) return TOO_LARGE;
@@ -326,7 +401,7 @@ const TIMED_OUT = { ok: false as const, error: 'the file did not open in 10 seco
 const NOT_NOW = { ok: false as const, error: 'can’t read the file just now', fix: 'Reading carries on by itself.' };
 const STILL_WRITTEN = { ok: false as const, error: 'the file is still being written', fix: 'Reading carries on by itself.' };
 const EMPTY_NOW = { ok: false as const, error: 'the file is empty', fix: 'If it still is at the next read, its fields clear.' };
-const CUT_LETTER = { ok: false as const, error: 'the file ends in the middle of a letter', fix: 'If this stays, save it again as CSV UTF-8.' };
+const CUT_LETTER = { ok: false as const, error: 'the file ends in the middle of a letter', fix: 'If this stays, save it again as UTF-8.' };
 
 const errorName = (error: unknown): string => (error && typeof error === 'object' && 'name' in error ? String((error as { name: unknown }).name) : '');
 
@@ -341,10 +416,11 @@ const unmoved = (a: FileStamp, b: FileStamp): boolean => a.lastModified === b.la
  *
  * `once` is a single read whose answer the operator looks at (the Connect review): an empty file is
  * then said to be empty at once, with no second read to wait for. `wait` is the clock, for the test.
+ * `sheet` is `parseXlsx`'s. A text file is read in its graphic's `shape`, under the file's `name`.
  *
  * `parses` counts the file's real reads, for the test.
  */
-export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; format: FileFormat; once?: boolean; wait?: (ms: number) => Promise<void> }): {
+export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; format: FileFormat; sheet?: string | null; shape?: SheetShape; name?: string; once?: boolean; wait?: (ms: number) => Promise<void> }): {
   read: (signal: AbortSignal) => Promise<SheetRead>;
   /** Why this page cannot read the file at all (no handle here, no permission yet), or null. */
   canRead: (signal: AbortSignal) => Promise<{ error: string; fix: string } | null>;
@@ -385,12 +461,13 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
   /** What a settled file's bytes hold. */
   const parse = async (bytes: ArrayBuffer, wasEmpty: boolean): Promise<SheetRead> => {
     parses += 1;
-    if (o.format === 'xlsx') return parseXlsx(bytes);
+    if (o.format === 'xlsx') return parseXlsx(bytes, o.sheet);
     const text = decodeText(bytes);
     const doubted = text?.trim() === '' && !wasEmpty && !o.once;
     foundEmpty = doubted;
     if (text === null) return CUT_LETTER;
-    return doubted ? EMPTY_NOW : readCsvFile(text);
+    if (doubted) return EMPTY_NOW;
+    return o.format === 'text' ? readTextFile(text, o.name ?? '', o.shape ?? 'values') : readCsvFile(text, o.name);
   };
   const read = async (signal: AbortSignal): Promise<SheetRead> => {
     // Only a file that is empty and still for this whole read counts as empty for the second time.
@@ -478,9 +555,9 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
  *  that cannot read the file (another computer, or no permission yet) never holds the lease, so on
  *  a published production it cannot keep the computer that has the file from reading it. */
 export function createFileReader(
-  o: Omit<SheetReaderOptions, 'link' | 'read'> & { handle: () => Promise<FileHandleLike | null>; format: FileFormat },
+  o: Omit<SheetReaderOptions, 'link' | 'read'> & { handle: () => Promise<FileHandleLike | null>; file: FileChoice },
 ): SheetReader & { parses: () => number } {
-  const { handle, format, ...rest } = o;
-  const file = fileRead({ handle, format, wait: (ms) => new Promise((resolve) => void o.io.setTimer(resolve, ms)) });
+  const { handle, file: choice, ...rest } = o;
+  const file = fileRead({ handle, format: choice.format, sheet: choice.sheet, shape: rest.shape, name: fileNameOf(choice), wait: (ms) => new Promise((resolve) => void o.io.setTimer(resolve, ms)) });
   return { ...createSheetReader({ ...rest, read: file.read, canRead: file.canRead }), parses: file.parses };
 }

@@ -4,7 +4,7 @@ import { hasReaderLine, noacgReads, setShowSourcePaused, sourceKindWord, type Sh
 import { SHEET_READ_MS, type SheetStatus, type SourceStatusStore } from '../../control/sheetSource';
 import { FEED_READ_MS } from '../../control/feedSource';
 import { jsonEveryMs } from '../../control/jsonSource';
-import { fileAsk } from '../../control/fileSource';
+import { fileAsk, fileHandleKey, fileNameOf } from '../../control/fileSource';
 import { allowFile, canPickFiles, pickFile, saveFileHandle } from '../../control/fileHandles';
 import { useNow } from './ClipClock';
 import { liveDataUrl, ownReaderGate, type OwnReaderGate } from '../../control/liveData';
@@ -141,35 +141,37 @@ export function FileAskButton({ source, status, store }: { source: ShowSource; s
   // Only this page's own reason: another page's line is that page's to fix.
   const ask = source.kind === 'file' && !source.paused && status?.state === 'failing' && status.reader === 'this' ? fileAsk(status.error) : null;
   if (!ask || source.kind !== 'file') return null;
+  const name = fileNameOf(source.config);
+  const key = fileHandleKey(source.id, source.config);
   // Firefox and Safari cannot hold a file: say where it can be read rather than offer a button.
   if (!canPickFiles()) {
     return (
       <span className="status-warn" data-testid="source-file-unsupported">
-        {' '}Open this production in Chrome or Edge on the computer that has {source.config.name}.
+        {' '}Open this production in Chrome or Edge on the computer that has {name}.
       </span>
     );
   }
   const press = async () => {
     setRefused(null);
     if (ask === 'allow') {
-      if (await allowFile(source.id)) store.poke(source.id);
+      if (await allowFile(key)) store.poke(source.id);
       else setRefused('Chrome did not allow it');
       return;
     }
     const picked = await pickFile();
     if (!picked) return;
     // The same file, so the line never names a file it is not reading.
-    if ('error' in picked || picked.handle.name !== source.config.name) {
-      setRefused(`Choose ${source.config.name}`);
+    if ('error' in picked || picked.handle.name !== name) {
+      setRefused(`Choose ${name}`);
       return;
     }
-    await saveFileHandle(source.id, picked.handle);
+    await saveFileHandle(key, picked.handle);
     store.poke(source.id);
   };
   return (
     <>
       <button type="button" className="primary" onClick={() => void press()} data-testid="source-file-ask">
-        {ask === 'allow' ? `Allow reading ${source.config.name}` : 'Choose the file…'}
+        {ask === 'allow' ? `Allow reading ${name}` : 'Choose the file…'}
       </button>
       {refused && <span className="status-warn"> {refused}.</span>}
     </>

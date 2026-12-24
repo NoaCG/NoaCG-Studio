@@ -173,7 +173,7 @@ export async function patchProductionDataBySlug(
 /** One press as the server takes it. A list press (migration 0137) carries `by` and `text` as null,
  *  so a database with only 0125 refuses it alone as "not a press". */
 export type BoundPressWire =
-  | { id: string; path: string; by: number }
+  | { id: string; path: string; by: number; min?: number }
   | { id: string; path: string; text: string }
   | { id: string; path: string; add: string; by: null; text: null }
   | { id: string; path: string; remove: string; by: null; text: null };

@@ -379,6 +379,15 @@ test('the exported controller is the same fixed shell: only its control area scr
   for (const part of ['header', 'monitors', 'verbs', 'rail'] as const) {
     expect(after[part], `${part} moved on the exported controller`).toBe(before[part]);
   }
+
+  // In a tall window the monitors give way to the verbs, never the verbs to the monitors (#4159).
+  for (const [width, height] of [[1366, 768], [1440, 900], [1728, 1117], [1920, 1200]]) {
+    await ctl.setViewportSize({ width, height });
+    const verbs = await ctl.locator('.verbs button').evaluateAll((els) =>
+      els.map((el) => ({ width: el.getBoundingClientRect().width, cut: el.scrollWidth - el.clientWidth })));
+    expect(Math.min(...verbs.map((v) => v.width)), `the narrowest verb at ${width}x${height}`).toBeGreaterThan(100);
+    expect(Math.max(...verbs.map((v) => v.cut)), `no label is cut at ${width}x${height}`).toBeLessThanOrEqual(1);
+  }
   await ctl.close();
 });
 

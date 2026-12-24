@@ -10,6 +10,7 @@
 
 import { useRef, useState } from 'react';
 import { clampToField, type FieldDescriptor, type FieldValue } from '../../model/fieldModel';
+import { adjustedValue } from '../../control/adjustedValue';
 import { OVERFLOW_FIELD_HINT, OVERFLOW_FIELD_MARK } from '../../control/controlModel';
 
 /** One pickable image for an `image` field. */
@@ -52,8 +53,7 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: Fiel
   const step = d.step ?? (parseFloat(operatorStep) || 1);
 
   const bump = (dir: number) => {
-    const base = Number(draft ?? value);
-    onChange(clampToField(d, (Number.isFinite(base) ? base : 0) + dir * step));
+    onChange(clampToField(d, Number(adjustedValue(draft ?? String(value), dir * step, d.pressMin))));
     setDraft(null);
   };
 
