@@ -256,6 +256,21 @@ test('a press keeps the Question an operator shortened on another graphic, and r
   assert.deepEqual([cue(lower).values.f0, cue(full).values.f0], ['Who wins it?', 'Who wins it?']);
 });
 
+test('a shortened Question is kept under each title a vote board may give it', async () => {
+  for (const title of ['Poll question', 'Prompt']) {
+    const own = board('g-a');
+    own.template.fields.find((x) => x.title === 'Question').title = title;
+    const s = store({ id: 's', graphics: [own, board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
+    const lower = (await press(s)).cueId;
+    const cue = s.record.cues.find((c) => c.id === lower);
+    cue.values.f0 = 'Winner?';
+    await press(s, { chosen: 'g-b' });
+    await press(s, { tally: tally(4, 1), closed: true, closeOnly: true });
+    const after = s.record.cues.find((c) => c.id === lower).values;
+    assert.deepEqual([after.f0, after.f1], ['Winner?', 'Home | 4\nAway | 1'], title);
+  }
+});
+
 test('another cue that no longer takes the result is left alone, and never asks for a closing write again (#4093)', async () => {
   const s = store({ id: 's', graphics: [board('g-a'), board('g-b', 'Sport Vote')], cues: [], resultTarget: 'g-a' });
   const first = (await press(s)).cueId;
@@ -624,6 +639,16 @@ const quizQ = (extra = {}) => ({ id: 'q1', type: 'quiz', text: 'Largest planet?'
 const quizShow = (graphics, question = quizQ()) => ({ id: 's', graphics, cues: [], questions: [question] });
 const quizPress = (s, input = {}) =>
   stageResults(s.record, { questionId: 'q1', round: quizRound, tally: quizTally, closed: true, liveFigures: false, label: 'Vote: Largest planet?', ...input }, s.deps);
+
+test('a shortened Question is kept on an answer board that also has a Prompt', async () => {
+  const own = answerBoard('g-a');
+  own.template.fields.push(f('f9', 'Prompt'));
+  const s = store(quizShow([own, quizBoard('g-b')]));
+  const first = (await quizPress(s, { chosen: 'g-a' })).cueId;
+  s.record.cues.find((c) => c.id === first).values.f0 = 'Largest?';
+  await quizPress(s, { chosen: 'g-b' });
+  assert.equal(s.record.cues.find((c) => c.id === first).values.f0, 'Largest?');
+});
 
 test('a quiz result carries no answer until its closed count is revealed, read from the record written (AC-3)', async () => {
   const s = store(quizShow([quizBoard('g-quiz')]));

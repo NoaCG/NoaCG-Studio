@@ -919,6 +919,32 @@ test.describe(() => {
     });
     await expect(boardOnAir).toContainText('5 votes', { timeout: 30_000 });
     await expect(onAir).toContainText('5 votes', { timeout: 30_000 });
+    // The result is shown on the board while voting is open, and the page is reloaded: it sends the
+    // counts again (the other tabs are out of view), to the donut only. The board's are the
+    // operator's (#4096).
+    const inView = async (shown: boolean) => {
+      for (const tab of [messages, host]) {
+        await tab.evaluate((shown) => {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (shown ? 'visible' : 'hidden') });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }, shown);
+      }
+    };
+    await page.getByTestId('verb-next').click();
+    await settleDurableWrites(page);
+    await inView(false);
+    await page.reload();
+    await expect(voteCue).toHaveCount(2, { timeout: 30_000 });
+    await messages.evaluate(() => {
+      const { __walkChat } = window as unknown as { __walkChat: { push(a: string, t: string, id: string, x: { voter: string }): void } };
+      __walkChat.push('Chat Six', '2', 'walk-6', { voter: 'tw:910006' });
+    });
+    await expect(onAir).toContainText('6 votes', { timeout: 30_000 });
+    // Longer than one reading of the counts, so a send to the board would have shown.
+    await page.waitForTimeout(5_000);
+    await expect(boardOnAir).toContainText('5 votes');
+    await inView(true);
+    await voteCue.nth(1).click();
     await page.getByTestId('verb-out').first().click();
     await voteCue.first().click();
     await airContext.close();

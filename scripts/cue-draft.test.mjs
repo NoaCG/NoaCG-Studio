@@ -1319,3 +1319,73 @@ test('#2885: a move of a committed save that held the first text again moves bot
   assert.deepEqual(recoveredCueFields(h.owed, prior, cueFieldsKey(moved)), h.owed.fields);
   stop();
 });
+
+test('#4125: a teammate\'s change to another field moves the draft onto their text; to the same field it answers false', async () => {
+  const h = harness();
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  h.draft.edit(OPENER, { values: { f0: 'Cleo' } });
+  assert.equal(h.draft.carried('c1', held({}), held({ f1: 'Guest' })), true);
+  assert.deepEqual(h.session.draft.get().values, { f0: 'Cleo', f1: 'Guest' });
+  assert.equal(h.draft.carried('c1', held({ f1: 'Guest' }), held({ f0: 'Dan', f1: 'Guest' })), false);
+  assert.deepEqual(h.session.draft.get().values, { f0: 'Cleo', f1: 'Guest' }, 'a refusal changes nothing');
+  assert.equal(h.draft.carried('c2', held({}), held({ f0: 'Dan' })), true, 'another cue is not typed in');
+
+  // While its save is out: the save still answers for the draft, so nothing is left over the record.
+  void h.draft.flush();
+  assert.equal(h.draft.carried('c1', held({ f0: 'Cleo', f1: 'Guest' }), held({ f0: 'Cleo', f1: 'Host again' })), true);
+  h.writes[0].answer(true);
+  await settle();
+  assert.equal(h.session.draft.get(), null);
+});
+
+test('#4125: a hide while the save is out, then a teammate\'s change: the confirmed draft goes, a refused hide stays owed', async () => {
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  for (const stored of [true, false]) {
+    const h = harness();
+    const answer = Promise.withResolvers();
+    h.retainOk = answer.promise;
+    const stop = h.draft.listen(h.adapters);
+    h.draft.edit(OPENER, { values: { f0: 'Cleo' } });
+    if (stored) void h.draft.flush();
+    for (const run of h.listeners.hide) run(true);
+    for (const run of h.listeners.shown) run();
+    assert.equal(h.draft.carried('c1', held(stored ? { f0: 'Cleo' } : {}), held({ ...(stored ? { f0: 'Cleo' } : {}), f1: 'Guest' })), true);
+    answer.resolve(stored);
+    if (stored) h.writes[0].answer(true);
+    await settle();
+    if (stored) {
+      assert.equal(h.session.draft.get(), null, 'nothing is left over the record');
+      assert.equal(h.owed, null);
+    } else {
+      void h.draft.flush();
+      assert.deepEqual(h.writes[0].fields.values, { f0: 'Cleo', f1: 'Guest' }, 'the refused save is owed again');
+    }
+    h.retainOk = true;
+    stop();
+  }
+});
+
+test('#4125: an edit recorded for a reload takes the teammate\'s change in, and stays applicable over a queued save', async () => {
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  const h = harness();
+  h.retainOk = false;
+  h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: 'One' } });
+  void h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: 'Two' } });
+  void h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: 'Three' } });
+  for (const run of h.listeners.hide) run(true);
+  // The first save came back joined with their change.
+  assert.equal(h.draft.carried('c1', held({ f0: 'One' }), held({ f0: 'One', f1: 'Guest' })), true);
+  assert.deepEqual(h.owed.fields.values, { f0: 'Three', f1: 'Guest' });
+  assert.ok(h.owed.bases.some(({ values }) => values.f0 === 'Two' && values.f1 === 'Guest'), 'the queued save, once it lands');
+  assert.ok(h.owed.bases.every(({ values }) => values.f1 === 'Guest'));
+});
+
+test('#4125: on a question\'s result cue only the note goes on beside a teammate\'s new results', () => {
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  const typing = (patch) => { const h = harness(); h.draft.edit(OPENER, patch); return h.draft.carried('c1', held({}), held({ f1: '60%' }), true) && h.session.draft.get(); };
+  assert.deepEqual(typing({ note: 'late' }), { cueId: 'c1', label: 'Opener', note: 'late', values: { ...OPENER.values, f1: '60%' } });
+  assert.equal(typing({ values: { f0: 'Typed' } }), false);
+});
