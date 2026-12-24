@@ -22,6 +22,8 @@ import { markFramesDir, readPackageInput } from '../workspace.js';
 const PLATES: Record<Ground, string> = GROUND_PLATES;
 /** Renders at once: each is a page of its own, and four is what `validate --screenshots` runs. */
 const PARALLEL = 4;
+/** The starts tried before a press nothing answers is called dead. */
+const MAX_STARTS = 8;
 /** Below this share of changed pixels, a press drew nothing: about 40 pixels of a full-HD frame.
  *  The same moment rendered twice differs by none; a stopped clock's last digit by about 300. */
 const NO_CHANGE_SHARE = 0.00002;
@@ -166,29 +168,49 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     }
 
     // An event that does not move the machine from the settled Take may undo another (Clear flag
-    // after Flag). It is pressed once more after each event that did move it, and it is a finding
-    // only when it moves the machine from none of those states; the strip that shows it working
-    // is kept as `event-<it>-after-<other>`.
+    // after Flag), or need two before it (Resume after Start and Pause). It is pressed again after
+    // each event that changed the state, then after pairs of them (the pairs already found first),
+    // and it is a finding only when it moves the machine from none of those states; the strip that
+    // shows it working is kept as `event-<it>-after-<others>`.
     const eventRender = (event: string) => plan.renders.find((r) => r.ops.length === 1 && r.ops[0].kind === 'event' && r.ops[0].event === event);
     const moved = inspection.buttons.filter((b) => {
       const shot = results.get(eventRender(b.event)?.name ?? '');
       return shot && !stillAfter(shot, b.event);
     });
+    type Press = (typeof inspection.buttons)[number];
+    /** Each press that needed others first, after the ones it needed. */
+    const reached: Press[][] = [];
+    const pressAfter = async (button: Press, starts: Press[][]) => {
+      const first = eventRender(button.event)!;
+      const tried = starts.slice(0, MAX_STARTS).map((start) => ({
+        start,
+        retry: { ...first, name: `${first.name}-after-${start.map((b) => safe(b.event, 'x')).join('-')}`, state: `${first.state}, after ${start.map((b) => b.label || b.event).join(' and ')}`, ops: [...start, button].map((b) => ({ kind: 'event' as const, event: b.event })) } satisfies CoverageRender,
+      }));
+      for (let i = 0; i < tried.length; i += PARALLEL) {
+        const shots = await Promise.all(tried.slice(i, i + PARALLEL).map((t) => renderOne(t.retry).catch(() => null)));
+        const hit = shots.findIndex((shot) => shot && !stillAfter(shot, button.event));
+        if (hit < 0) continue;
+        const { start, retry } = tried[i + hit];
+        await keep(retry, shots[hit]!);
+        reached.push([...start, button]);
+        return true;
+      }
+      return false;
+    };
+    // Only a press that changes the state can open the way for another.
+    const opens = moved.filter((b) => !results.get(eventRender(b.event)!.name)!.kept.includes(b.event));
+    const waiting: Press[] = [];
     for (const button of inspection.buttons) {
       const first = eventRender(button.event);
       const shot = results.get(first?.name ?? '');
       if (!first || !shot || !stillAfter(shot, button.event)) continue;
-      let answered = false;
-      for (const other of moved.filter((b) => b.event !== button.event).slice(0, PARALLEL)) {
-        const retry: CoverageRender = { ...first, name: `${first.name}-after-${safe(other.event, 'x')}`, state: `${first.state}, after ${other.label || other.event}`, ops: [{ kind: 'event', event: other.event }, { kind: 'event', event: button.event }] };
-        const again = await renderOne(retry).catch(() => null);
-        if (again && !stillAfter(again, button.event)) {
-          await keep(retry, again);
-          answered = true;
-          break;
-        }
-      }
-      if (!answered) findings.push(`${first.name}: ${shot.unmoved.find((u) => u.event === button.event)?.note}${moved.length ? ' It did not move it after any other event either.' : ''}`);
+      if (!(await pressAfter(button, opens.map((b) => [b])))) waiting.push(button);
+    }
+    const pairs = [...reached, ...opens.flatMap((a) => opens.filter((b) => b !== a).map((b) => [a, b]))];
+    for (const button of waiting) {
+      const first = eventRender(button.event)!;
+      const shot = results.get(first.name)!;
+      if (!(await pressAfter(button, pairs.filter((pair) => !pair.includes(button))))) findings.push(`${first.name}: ${shot.unmoved.find((u) => u.event === button.event)?.note}${moved.length ? ' It did not move it after any other event either.' : ''}`);
     }
     for (const [name, shot] of results) {
       for (const note of shot.notes) if (!shot.unmoved.some((u) => u.note === note)) findings.push(`${name}: ${note}`);
@@ -224,8 +246,10 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       // not: the comparison is shot again the way the unpressed one was.
       const same = moves ? await renderOne({ ...first, crops: undefined, offsets: moments }, false).catch(() => null) : null;
       if (same && (await shows(unpressed, same))) return false;
-      for (const other of moved.filter((b) => b.event !== button.event)) {
-        const prefix: FrameOp[] = [{ kind: 'event', event: other.event }];
+      const own = reached.filter((r) => r.at(-1) === button).map((r) => r.slice(0, -1));
+      for (const start of [...moved.map((b) => [b]), ...own, ...reached.filter((r) => r.length === 2)]) {
+        if (start.includes(button)) continue;
+        const prefix: FrameOp[] = start.map((b) => ({ kind: 'event', event: b.event }));
         const pressed = await renderOne({ ...first, crops: undefined, ops: [...prefix, { kind: 'event', event: button.event }], offsets: moments }, false).catch(() => null);
         if (!pressed || stillAfter(pressed, button.event)) continue;
         const without = await settledWithout(prefix).catch(() => null);
@@ -241,7 +265,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       const first = eventRender(button.event);
       const shot = results.get(first?.name ?? '');
       if (!first || !shot) continue;
-      if (await drawsNothing(button, first, shot, unpressed).catch(() => false)) findings.push(`${first.name}: ${button.label || button.event} shows no change on screen. It moves the machine, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
+      if (await drawsNothing(button, first, shot, unpressed).catch(() => false)) findings.push(`${first.name}: ${button.label || button.event} shows no change on screen. The machine answers it, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
     }
 
     findings.push(...tickerLabelProblems, ...sponsorStripProblems, ...standingsProblems);

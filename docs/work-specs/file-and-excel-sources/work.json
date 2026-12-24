@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "4c0c5fd6c2ed021974207a4a50b5c15edcc1cbc0fac777be0da0626124ec6b4f",
+  "authority": {
+    "status": "draft",
+    "source": "Issue #1507 records the request of 2026-10-19 and says it does not authorize implementation. The owner's route for a local file is on issue #2184 (2026-11-05). This plan waits for the owner's approval."
+  },
+  "review": null
+}
