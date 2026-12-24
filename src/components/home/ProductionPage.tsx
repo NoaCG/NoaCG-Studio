@@ -327,6 +327,8 @@ import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { followShowRecord } from '../../backend/savedRevision';
 import { useAuthUi } from '../auth/authUi';
 import ActionLog from './ActionLog';
+import { saveAsRun } from './saveAsRun';
+import type { AsRunNames } from '../../control/asRun';
 import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
@@ -5826,6 +5828,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     void pressDockCue(cue, action).then(({ judged }) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
   };
   const cueLabelOf = (cueId: string) => cues.find((c) => c.id === cueId)?.label ?? null;
+  /** What the saved list of what went to air names its rows by: the production as it is now. */
+  const asRunNames: AsRunNames = {
+    cue: cueLabelOf,
+    layer: (graphic) => {
+      const g = show.graphics.find((x) => x.name === graphic);
+      return g ? graphicLayer(g) : null;
+    },
+    field: (graphic, field) => fieldsOf(graphic)?.find((f) => f.key === field)?.label ?? null,
+    event: (graphic, event) => poolButtonsRef.current.get(graphic)?.find((b) => b.event === event)?.label ?? null,
+    selfClearing: (graphic) => selfClearingSpecs.has(graphic),
+  };
   /** A card's Out (control/multiview.ts `outRows`), judged on what is on air as it is pressed. */
   const pressCardOut = (graphic: string, seen: string | null) => {
     const onNow = session.air.get().liveCue[graphic] || null;
@@ -7117,7 +7130,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         </PanelBoundary>
         {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
-        <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} /></PanelBoundary>
+        <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} onSave={hostedSlug && backendConfigured ? () => saveAsRun(show, asRunNames) : undefined} /></PanelBoundary>
         </div>
       </section>
 

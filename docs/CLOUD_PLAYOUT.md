@@ -699,6 +699,9 @@ answer: the log read back in the words an operator would use, newest first.
 - **A verb is several rows and the log says so.** A Take is `update` + `play` + `cue`, and it
   prints as three lines. Collapsing them would mean inventing a grouping the log does not carry;
   the log's whole value is that it is what actually happened.
+- **It can be saved.** On a published production the panel's **Save as CSV** reads the log again, as
+  far back as it goes, and writes what was sent to air with one line per press (`src/control/asRun.ts`
+  holds the folding rules, #975). It says what was sent, never that a screen showed it.
 - **Cues are named, never numbered.** `describeLogRow` resolves a cue id to the label the
   operator wrote, and the id never reaches the screen. The lookup reads the DRAFT first, for the
   same reason a Take sends draft values: a verb runs in the same tick as its own `flushDraft()`,

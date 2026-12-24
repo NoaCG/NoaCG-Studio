@@ -571,6 +571,45 @@ test('a data feed that goes quiet warns in the header, an operator edit does not
   await expect(indicator).toHaveAttribute('data-tone', 'ok');
 });
 
+test('the list of what went to air is saved as a table, in the order the log numbers it (#975)', async ({ page }) => {
+  const press = { i: 'page', b: 'x', p: 2, at: 1 };
+  const created_at = '2026-12-24T20:00:00Z';
+  const row = (seq: number, msg: object) => ({ id: 100 - seq, seq, graphic: 'Lower third', created_at, msg });
+  const log = [row(1, { t: 'update', data: { f0: '=Änna' }, snd: press }), row(2, { t: 'play', snd: press }), row(3, { t: 'cue', cue: 'gone', snd: press }), row(4, { t: 'stop' }), row(5, { t: 'cue', cue: null })];
+  let down = true;
+  const asked: string[] = [];
+  const { numbered } = await publishedPage(page, (rpc) => (rpc === 'control_events' && down ? { status: 400, body: { message: 'down' } } : null));
+  await page.route('**/rest/v1/control_events?**', (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.search);
+    if (down) return route.fallback();
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const after = Number(url.searchParams.getAll('seq').find((v) => v.startsWith('gt.'))?.slice(3) ?? NaN);
+    // An instance that answers three rows at a time.
+    const rows = Number.isNaN(after) ? [{ seq: 5 }] : log.filter((r) => r.seq > after).slice(0, 3);
+    return route.fulfill({ status: 200, headers, body: JSON.stringify(rows) });
+  });
+  const panel = page.getByTestId('action-log');
+  await panel.locator('summary').click();
+  const save = page.getByTestId('as-run-save');
+  await save.click();
+  await expect(panel.getByRole('status')).toHaveText('The list did not load. Try again.');
+
+  down = false;
+  const [file] = await Promise.all([page.waitForEvent('download'), save.click()]);
+  expect(file.suggestedFilename()).toMatch(/ on air \d{4}-\d\d-\d\d\.csv$/);
+  const lines = readFileSync(await file.path(), 'utf8').trimEnd().split('\r\n');
+  expect(lines).toHaveLength(3);
+  expect(lines[0]).toBe('\ufeffTime,Action,Graphic,Layer,Cue,Values,Source');
+  expect(lines[1]).toContain(',Take,Lower third,');
+  expect(lines[1]).toContain('=Änna');
+  expect(lines[2]).toContain(',Out,Lower third,');
+  expect(asked.some((q) => q.includes('msg-%3E%3Et=not.in.'))).toBe(true);
+  // Reading it sent nothing.
+  expect(numbered).toEqual([]);
+});
+
 test('a press made before the resolve answers is not sent by row id (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
   const outage = { status: 503, body: { code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.', details: null, hint: null } };
