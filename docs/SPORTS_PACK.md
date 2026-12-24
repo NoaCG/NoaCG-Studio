@@ -240,6 +240,12 @@ fact from being paused mid-period. Without it, starting the second half means re
 graphic. A parallel group's initial state never plays its timeline at `play()`, so arming costs
 nothing on air.
 
+**A Take does not stop or reset the clock (#4164).** The clock runs on through an Out and through a
+second Take, but `play()` rests every group at its initial state, so the buttons said "at period
+start" over a running clock. The clock's runtime (`shared/matchClock.ts`) now moves its group to the
+state that is true: running, or stopped when it is held away from its start. The interval and
+full-time looks go with the states that put them there.
+
 ### Everything a sport differs about is DATA
 
 There is no football scorebug and no tennis scorebug. There is one scorebug, and the sport is
