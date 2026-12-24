@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- `noacg coverage` is about twice as fast on a graphic with many buttons, with the same pictures and
+  findings: a basketball scoreboard with 14 buttons takes 50 seconds instead of 114.
+
+- The graphic contract explains how to build a clock that counts up and keeps counting off air, with
+  an example. It also says that a press writes its values into the fields without calling `update()`.
+
 - `noacg coverage` lists a picture once when several states look exactly the same, and names every
   state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
   many buttons had the same picture to open again and again, and `noacg record --review` asked for a
