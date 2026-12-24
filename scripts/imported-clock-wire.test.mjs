@@ -161,6 +161,7 @@ const SETUP = (driven) => {
       const groups = w.noacgMachineState().groups;
       return {
         value: w.formatMatchClock(w.matchClockValue()),
+        painted: w.document.getElementById(field)?.textContent ?? null,
         held: out.held[field],
         expired: !!w.document.querySelector('.imported-design-expired'),
         clock: Object.entries(groups).find(([id]) => id.endsWith('clock'))?.[1] ?? null,
@@ -247,6 +248,9 @@ const HOLDS = ({ html, js }) => {
 /** Long enough for any state's transition, and its calls, to have run. */
 const SETTLE = 1500;
 
+/** How long each of twenty runs lasts: every one ends part-way into a second (#4112). */
+const RUNS = Array.from({ length: 20 }, (_, i) => 3000 + ((i * 370) % 1000) + 130);
+
 const runs = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   await page.evaluate(SETUP, DRIVEN_CLOCK);
@@ -287,7 +291,22 @@ const runs = await withBundledPage(SPECS, async (page) => {
     ['event', press], ['wait', 30000], ['read', 'pressed a second time'],
     ['update'], ['wait', SETTLE], ['read', 'a score after the second press'],
   ]);
+  /** Twenty stoppages (#4112), each stop part-way into a second, read just before and after each. */
+  const stoppages = (mode, type) => run(mode, [
+    ['lag', 'B', LAG], ...(type ? [['type', type]] : []), ['take'], ['wait', 1500],
+    ...RUNS.flatMap((ms, i) => [
+      ['event', native(mode) || typeof mode === 'object' ? 'clockStart' : 'clock_start'], ['wait', ms - LAG], ['read', `running ${i}`],
+      ['event', native(mode) || typeof mode === 'object' ? 'clockStop' : 'clock_pause'], ['wait', SETTLE], ['read', `stopped ${i}`],
+      ...(i === 9 ? [['report', 'B'], ['reload', 'B'], ['wait', 300]] : []),
+    ]),
+  ]);
   return {
+    stoppages: {
+      'a scorebug': await stoppages('native'),
+      'a scorebug saved before #3196': await stoppages(SAVED_SCOREBUG),
+      'an imported count-up': await stoppages('count-up'),
+      'an imported duration': await stoppages('duration', '5:00'),
+    },
     pauses: {
       'a scorebug, Interval': await paused('native', 'interval'),
       'a scorebug, Full time': await paused('native', 'final'),
@@ -392,6 +411,25 @@ test('only an event that always stops the clock holds it, and code nobody can re
     broken: null,
   });
 });
+
+for (const [name, r] of Object.entries(runs.stoppages)) {
+  test(`${name}: twenty stoppages cost no time, and no stop or start moves the clock it shows (#4112)`, () => {
+    // The duration's Take starts it, so its first Start finds it running already: 1.5 s and the hop.
+    let ran = name.includes('duration') ? 1500 + LAG : 0;
+    RUNS.forEach((ms, i) => {
+      ran += ms;
+      const whole = Math.floor(ran / 1000);
+      const shown = r.spec.countsDown ? 300 - whole : secs(r.spec.resetTo) + whole;
+      for (const label of [`running ${i}`, `stopped ${i}`]) {
+        const reading = at(r, label);
+        assert.equal(secs(reading.A.value), shown, `${label}: ${reading.A.value} after ${ran} ms`);
+        assert.equal(reading.A.painted, reading.A.value, `${label}: painted on the second it changes`);
+        assert.equal(reading.B.painted, reading.A.painted, `${label}: both outputs`);
+      }
+      assert.equal(at(r, `stopped ${i}`).B.held, at(r, `stopped ${i}`).A.held);
+    });
+  });
+}
 
 for (const [name, r] of Object.entries(runs.pauses)) {
   test(`${name}: the clock keeps the time of the press through a score, a reload and the next Start (#4114)`, () => {
@@ -503,7 +541,7 @@ test('a duration is stamped by its Take: both outputs count the server origin fr
   assert.equal(reloaded.B.clock, 'running');
   const paused = at(r, 'paused');
   agree(paused, 'paused');
-  assert.match(paused.A.held, /^\d+:\d{2}@\/0:30\/0:30$/, 'Pause banks the time and keeps the length');
+  assert.match(paused.A.held, /^\d+:\d{2}@(p\d{1,3})?\/0:30\/0:30$/, 'Pause banks the time and keeps the length');
   assert.equal(at(r, 'held').A.value, paused.A.value);
   const pausedResend = at(r, 'a resend while paused');
   agree(pausedResend, 'a resend while paused');
@@ -563,7 +601,7 @@ test('a duration preserves corrections and resends on air, and an off-air Take c
   const r = runs.corrections;
   const paused = at(r, 'paused after a correction');
   agree(paused, 'paused after a correction');
-  assert.match(paused.A.held, /^0:2\d@\/0:30\/0:25$/, 'paused below the correction, the length and the last time sent kept');
+  assert.match(paused.A.held, /^0:2\d@(p\d{1,3})?\/0:30\/0:25$/, 'paused below the correction, the length and the last time sent kept');
   const score = at(r, 'a score sent while paused');
   agree(score, 'a score sent while paused');
   assert.deepEqual([score.A.value, score.A.held], [paused.A.value, paused.A.held], 'a score sent with the cue\'s old correction never moves a paused clock');

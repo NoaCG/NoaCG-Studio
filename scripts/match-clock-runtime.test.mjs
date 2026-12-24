@@ -1,0 +1,106 @@
+// guards: src/templates/shared/matchClock.ts
+//
+// THE MATCH CLOCK WITH NOTHING BUT ITS OWN CODE (#4112): a package on another playout server has no
+// wire to stamp its starts, so the seconds it keeps through a stoppage are the runtime's alone. The
+// wire's half, on two outputs, is scripts/imported-clock-wire.test.mjs.
+//
+//   node --test scripts/match-clock-runtime.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
+
+const { matchClockJs } = await import('../src/templates/shared/matchClock.ts');
+
+/** One clock on a driven page: its element, its wall clock and its timers. */
+function clock({ down = false, start = '0:00' } = {}) {
+  let now = 1_800_000_000_000;
+  let id = 0;
+  const timers = new Map();
+  const el = { id: 'f5', textContent: start, getAttribute: (name) => (name === 'data-count' ? (down ? 'down' : 'up') : start) };
+  const root = { classList: { add() {}, remove() {} } };
+  const document = { readyState: 'complete', querySelector: (q) => (q === '.scoreboard-clock' ? el : root) };
+  const setTimeout = (run, ms) => { timers.set(++id, { run, at: now + ms }); return id; };
+  const clearTimeout = (key) => timers.delete(key);
+  const api = new Function('document', 'Date', 'setTimeout', 'clearTimeout',
+    `${matchClockJs('scoreboard')}\nreturn { start: startMatchClock, stop: stopMatchClock, reset: resetMatchClock, update: function (v) { matchClockUpdate('f5', v); } };`,
+  )(document, { now: () => now }, setTimeout, clearTimeout);
+  return {
+    ...api,
+    el,
+    /** What update() does: the raw text lands in the element first. */
+    send(value) { el.textContent = value; api.update(value); },
+    now: () => now,
+    timers: () => timers.size,
+    wait(ms) {
+      const until = now + ms;
+      for (;;) {
+        const [key, next] = [...timers].filter(([, t]) => t.at <= until).sort((a, b) => a[1].at - b[1].at)[0] ?? [];
+        if (!next) break;
+        timers.delete(key);
+        now = next.at;
+        next.run();
+      }
+      now = until;
+    },
+  };
+}
+const reads = (c, text, why) => assert.equal(c.el.textContent, text, why);
+
+test('sixty stoppages part-way into a second cost no time, either way, and a stop never moves what is shown', () => {
+  for (const [down, start, end] of [[false, '0:00', '5:30'], [true, '12:00', '6:30']]) {
+    const c = clock({ down, start });
+    for (let i = 0; i < 60; i += 1) {
+      c.start(); c.wait(5500);
+      const shown = c.el.textContent;
+      c.stop(); c.wait(700);
+      reads(c, shown, `stop ${i}`);
+    }
+    reads(c, end);
+    assert.equal(c.timers(), 0, 'a held clock repaints nothing');
+  }
+});
+
+test('a clock started again paints each second as it changes', () => {
+  const c = clock();
+  c.start(); c.wait(1700); c.stop(); c.wait(5000);
+  c.start(); c.wait(299); reads(c, '0:01');
+  c.wait(1); reads(c, '0:02');
+  c.wait(1000); reads(c, '0:03');
+});
+
+test('Reset and a typed time start on a whole second', () => {
+  const c = clock();
+  c.start(); c.wait(1700); c.reset();
+  c.start(); c.wait(999); reads(c, '0:00');
+  c.wait(1); reads(c, '0:01');
+  c.wait(700); c.stop();
+  c.send('4:30'); c.start(); c.wait(999); reads(c, '4:30');
+  c.wait(1); reads(c, '4:31');
+});
+
+test('a held value from the wire brings the part of its second, and a new origin moves the repaint', () => {
+  const c = clock();
+  c.send('1:05@p700/0:00/0:00'); reads(c, '1:05');
+  c.start(); c.wait(300); reads(c, '1:06');
+  c.send(`2:00@${c.now() - 900}/0:00/0:00`); reads(c, '2:00');
+  c.wait(100); reads(c, '2:01');
+});
+
+test('a countdown ends at zero, keeps nothing and does not start again', () => {
+  const c = clock({ down: true, start: '0:03' });
+  c.start(); c.wait(3400); reads(c, '0:00');
+  assert.equal(c.timers(), 0);
+  c.start(); c.wait(5000); reads(c, '0:00');
+  c.send('0:10'); c.start(); c.wait(1000); reads(c, '0:09', 'a typed time runs from its own second');
+});
+
+test('one paint that throws costs that repaint, not the clock', () => {
+  const c = clock();
+  c.start(); c.wait(1500);
+  let text = c.el.textContent;
+  let broken = true;
+  Object.defineProperty(c.el, 'textContent', { get: () => text, set(v) { if (broken) { broken = false; throw new Error('paint'); } text = v; } });
+  assert.throws(() => c.wait(1000));
+  c.wait(1000);
+  assert.ok(Number(text.split(':')[1]) >= 3, text);
+});
