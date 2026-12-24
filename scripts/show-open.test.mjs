@@ -16,7 +16,7 @@ const raw = [
   { label: 'Lights', osc: { device: 'Desk', address: '/go' } },
   { label: 'Lights off', osc: { device: 'Desk', address: '/off' } },
   { label: 'Fade', osc: { device: 'Sound', address: '/fade' } },
-  { label: 'Sting', midi: { type: 'note-on', data1: 60 } },
+  { label: 'Sting', midi: { type: 'note-on', channel: 1, data1: 60 } },
   { label: 'Film', clip: { name: 'Film' } },
 ];
 let n = 0;
