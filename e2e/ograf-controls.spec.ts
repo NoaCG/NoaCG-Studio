@@ -376,3 +376,56 @@ test('a typed cue on air follows a bound number the tree moves, as a number, wit
   await expect(shown).toHaveText('f0=string:"Anna" f1=number:7');
   await source.close();
 });
+
+test('unpublished, on shared values nobody has changed: a typed field connected while its graphic is up airs its value by itself (#4066)', async ({ page }) => {
+  await page.goto('/');
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await awaitDurableReady(page);
+  const manifest = { id: 'stranger-seed', name: 'Score', main: 'graphic.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', properties: { f0: { type: 'string' }, f1: { type: 'integer', minimum: 0 } } } };
+  const showId = await page.evaluate(
+    async ({ manifest, js }) => {
+      const { createShowNamedChecked, addGraphicToShow, updateShowCueChecked, setShowSeedData, loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { deleteGraphic, loadGraphics } = await __noacgImport('/src/model/library.ts');
+      const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+      const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+      const { useRouter } = await __noacgImport('/src/app/router.ts');
+      const { template } = useTemplateStore.getState();
+      for (const g of loadGraphics()) deleteGraphic(g.id);
+      const { show, error } = createShowNamedChecked(`Typed seed ${Date.now()}`);
+      if (error) throw new Error(error);
+      addGraphicToShow(show.id, { ...template, name: 'Results', html: '<div id="v"></div><div id="s">off</div>', css: '', js, ograf: { v: 1, manifest } });
+      const cue = loadShows().find((s) => s.id === show.id)!.cues![0];
+      updateShowCueChecked(show.id, cue.id, { values: { f0: 'Anna', f1: '0' } });
+      setShowSeedData(show.id, { match: { score: 4, other: 9 } });
+      const failure = await commitDurableWrites();
+      if (failure) throw new Error(failure);
+      useRouter.getState().navigate({ view: 'production', id: show.id });
+      await new Promise((resolve) => setTimeout(resolve));
+      return show.id;
+    },
+    { manifest, js: PROBE_JS },
+  );
+  await page.getByTestId('cue-typed-toggle').check();
+  await page.getByTestId('verb-take').click();
+  const shown = program(page).locator('#v');
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:0', { timeout: 20_000 });
+  const connect = (path: string) =>
+    page.evaluate(
+      async ({ id, path }) => {
+        const { setFieldBinding } = await __noacgImport('/src/model/shows.ts');
+        setFieldBinding(id, 'Results', 'f1', path);
+      },
+      { id: showId, path },
+    );
+  await connect('match.score');
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:4', { timeout: 5_000 });
+  // The page opened again starts from the seed with that connection. Pointed elsewhere by mistake and
+  // back, the field follows both ways.
+  await reload(page);
+  await page.getByTestId('verb-take').click();
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:4', { timeout: 20_000 });
+  await connect('match.other');
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:9', { timeout: 5_000 });
+  await connect('match.score');
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:4', { timeout: 5_000 });
+});
