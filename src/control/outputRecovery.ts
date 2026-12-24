@@ -41,6 +41,7 @@
 // re-animation is recoverable, a lost take is not.
 
 import type { ControlEventRow, ControlSendItem, LiveReportMap } from './hostedControl';
+import { countState, type CountState } from './countRecovery.ts';
 import { typedOutputGate, typedValuesOf, type TypedOutputState, type TypedValues } from '../model/ografTyped.ts';
 
 export interface OutputRecoveryPlan {
@@ -213,16 +214,19 @@ export function reportedTyped(report: { state?: unknown } | null | undefined): {
 
 /** The boot's visual half from a report: its pose, and beside it a score board's latched scoring
  *  rows (`awards`, figure group -> the field that scored, #1908), so the rebuilt output lights the
- *  team the one that stayed up shows. Null when the report has no pose. Only string entries of a
+ *  team the one that stayed up shows, and a countdown's count (`count`, #4174), so it goes on from
+ *  where it was. Null when the report has no pose. Only string entries of a
  *  plain object are kept; the graphic's own runtime checks each names a figure. */
-export function reportedSnap(report: { state?: unknown } | null | undefined): { t: 'snap'; snap: Record<string, string>; awards?: Record<string, string> } | null {
-  const state = report?.state as { groups?: unknown; awards?: unknown } | null | undefined;
+export function reportedSnap(report: { state?: unknown } | null | undefined): { t: 'snap'; snap: Record<string, string>; awards?: Record<string, string>; count?: CountState } | null {
+  const state = report?.state as { groups?: unknown; awards?: unknown; count?: unknown } | null | undefined;
   if (typeof state !== 'object' || state === null || typeof state.groups !== 'object' || state.groups === null) return null;
   const snap = state.groups as Record<string, string>;
+  const count = countState(state.count);
+  const pose = { t: 'snap' as const, snap, ...(count ? { count } : {}) };
   const given = state.awards;
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) return { t: 'snap', snap };
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) return pose;
   const awards = Object.fromEntries(Object.entries(given).filter(([, field]) => typeof field === 'string')) as Record<string, string>;
-  return Object.keys(awards).length > 0 ? { t: 'snap', snap, awards } : { t: 'snap', snap };
+  return Object.keys(awards).length > 0 ? { ...pose, awards } : pose;
 }
 
 /** A held list as a graphic answered it or a report banked it (field id -> list, #2075): the plain

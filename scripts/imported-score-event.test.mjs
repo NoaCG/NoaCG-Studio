@@ -537,6 +537,9 @@ test('a report\'s pose carries the scoring rows beside it, and nothing that is n
   for (const awards of ['f3', ['f3'], null, { score: 3 }, {}]) assert.deepEqual(reportedSnap({ state: { groups, awards } }), { t: 'snap', snap: groups }, JSON.stringify(awards));
   assert.equal(reportedSnap({ state: { awards: { score: 'f3' } } }), null, 'no pose, no snap');
   assert.equal(reportedSnap(null), null);
+  const count = { s: 'run', d: 5, l: 0, a: 0, h: false, f: '4' };
+  assert.deepEqual(reportedSnap({ state: { groups, count } }), { t: 'snap', snap: groups, count }, 'a countdown goes on (#4174)');
+  assert.deepEqual(reportedSnap({ state: { groups, count: { s: 'run' } } }), { t: 'snap', snap: groups });
 });
 
 test('a +1 bound to shared data lights its team at the press, and the figure arriving later moves nothing (S1, AC-21)', () => {

@@ -40,6 +40,7 @@ import { readTypedWire, typedValuesOf } from '../model/ografTyped';
 import { fittedTransform, mountForeignOgraf, type ForeignFit, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
 import { ografLoadData, type OgrafOutcome } from '../control/ografOutcome';
 import { UNKNOWN_REMOUNTED, UNKNOWN_STEP } from '../control/ografRecovery';
+import { countState } from '../control/countRecovery';
 import { heldList } from '../control/outputRecovery';
 import { ografCallFor } from '../control/ografContract';
 import type { SpxTemplate, SoundAssetRef } from '../model/types';
@@ -985,7 +986,9 @@ export function createOutputStage(
     const key = frame.key;
     // A held credits list rides the state the stage keeps, so the output's report banks it (#2075).
     const list = heldList(data.held);
-    const next = list ? { ...(data.state ?? {}), held: list } : (data.state ?? null);
+    // …and so does a countdown's count, beside the pose it belongs to (#4174).
+    const count = data.state ? countState(data.count) : null;
+    const next = list || count ? { ...(data.state ?? {}), ...(list ? { held: list } : {}), ...(count ? { count } : {}) } : (data.state ?? null);
     const nextOver = Array.isArray(data.overflow) ? data.overflow.map(String) : [];
     // Kept OUT of the `moved` test below: an animation playhead changes many times a second
     // and says nothing about applied truth, so it must never schedule a report. It is
