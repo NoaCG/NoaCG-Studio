@@ -20,6 +20,7 @@ export function oscBlocker(cue: Pick<ShowCue, 'label' | 'source' | 'control'>, d
   if (control?.kind !== 'osc') return `${cue.label} has no OSC message.`;
   const dest = (destinations ?? []).find((d) => d.id === control.destinationId);
   if (!dest) return control.destinationId ? `${cue.label} sends to a device this production no longer has. Choose a destination.` : `${cue.label} has no destination. Choose one.`;
+  if (!dest.host.trim()) return `${dest.name} has no address yet.`;
   if (!control.address.trim()) return `${cue.label} has no OSC address.`;
   const problem = oscMessageProblem(control);
   if (problem) return `${cue.label}: ${problem}`;
