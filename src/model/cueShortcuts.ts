@@ -82,6 +82,12 @@ export function pressIdentities(p: ShortcutPress): string[] {
   return logical && LOGICAL.test(logical) ? [physical, logical] : [physical];
 }
 
+/** The operator's own keys, by character: what the playout page's verb keys answer to
+ *  (`playoutKeys` VERB_BY_KEY) and `/`, the find box. No cue shortcut may take one, with or without Shift. */
+const OPERATOR_KEYS = [' ', 'r', 'u', 'n', '0', 'p', 'h', 'arrowup', 'arrowdown', 'escape', '/'] as const;
+export type OperatorKey = (typeof OPERATOR_KEYS)[number];
+export const VERB_KEYS: ReadonlySet<string> = new Set(OPERATOR_KEYS);
+
 const MODIFIER_CODES = /^(?:Shift|Control|Alt|Meta|OS|AltGraph|CapsLock|NumLock|ScrollLock|Fn)/;
 const BROWSER_F_KEYS = new Set(['F5', 'F11', 'F12']);
 const BROWSER_CTRL = new Set(['KeyN', 'KeyT', 'KeyW', 'Tab']);
@@ -105,11 +111,11 @@ function labelOf(p: ShortcutPress): string {
 /**
  * What a press in the shortcut dialog assigns, or why it cannot, in one line; null for a press
  * that is not an answer (a modifier on its own, Tab, Enter, Escape, Cmd). `verbKeys` are the
- * operator's own keys (`playoutKeys` KEY_MAP), which no cue may take, with or without Shift.
+ * operator's own keys, which no cue may take, with or without Shift.
  */
 export function shortcutFromPress(
   p: ShortcutPress & { meta?: boolean },
-  verbKeys: ReadonlySet<string>,
+  verbKeys: ReadonlySet<string> = VERB_KEYS,
 ): { value: string } | { refused: string } | null {
   if (p.meta || MODIFIER_CODES.test(p.code) || !p.code) return null;
   if (!p.ctrl && !p.alt && (p.code === 'Tab' || p.code === 'Enter' || p.code === 'NumpadEnter' || p.code === 'Escape')) return null;
@@ -125,6 +131,21 @@ export function shortcutFromPress(
   const label = labelOf(p);
   if (/[\s:@]/.test(label)) return { refused: 'That key cannot be a shortcut.' };
   return { value: `${p.ctrl ? 'ctrl+' : ''}${p.alt ? 'alt+' : ''}${p.shift ? 'shift+' : ''}@${p.code}:${label}` };
+}
+
+/** Why a SAVED shortcut from another file cannot be used here, or null: the dialog's own answer to
+ *  the press it stands for, so a file never brings a key the dialog refuses. */
+export function shortcutRefusal(stored: unknown): string | null {
+  const value = normalizeCueShortcut(stored);
+  const unusable = 'That key cannot be a shortcut.';
+  if (!value) return unusable;
+  const m = PHYSICAL.exec(value);
+  const char = value.slice(-1);
+  const press = m
+    ? { code: m[2], key: m[3], ctrl: m[1].includes('ctrl'), alt: m[1].includes('alt'), shift: m[1].includes('shift') }
+    : { code: /\d/.test(char) ? `Digit${char}` : `Key${char.toUpperCase()}`, key: char, ctrl: false, alt: false, shift: value.startsWith('shift+') };
+  const answer = shortcutFromPress(press);
+  return !answer ? unusable : 'refused' in answer ? answer.refused : null;
 }
 
 /** Where an operator key sits, so another layout cannot reach it by position: `r` is KeyR, `0`

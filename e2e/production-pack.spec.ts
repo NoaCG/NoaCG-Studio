@@ -269,19 +269,22 @@ test('a cue\'s duration installs as a timed cue, in the whole-show rundown and o
   }
 });
 
-test('a cue\'s ending and folder delay install, and the production exports them again unchanged', async ({ page }) => {
+test('a cue\'s ending, folder delay, shortcut and typed data install, and the production exports them again unchanged', async ({ page }) => {
   const fight = JSON.parse(readFileSync(FIGHT_NIGHT, 'utf8'));
   const [slate, card] = fight.graphics;
+  await page.goto('/app#/home/productions');
+  const standard = await page.evaluate(async () => (await __noacgImport('/src/model/ografTyped.ts')).OGRAF_STANDARD.commit);
+  const typed = { v: 1, kind: 'values', standard, schema: 'abc', values: { score: 3 } };
   const cues = [
     { graphic: slate.name, label: 'One', ends: { after: 8, then: 'next' } },
     { graphic: card.name, label: 'Two', ends: { after: 90, then: 'out-next' }, delayMs: 300 },
-    { graphic: slate.name, label: 'Three', duration: 5 },
+    { graphic: slate.name, label: 'Three', duration: 5, hotkey: 'v' },
+    { graphic: card.name, label: 'Four', typed, typedArgs: { v: 1, actions: { reveal: { schema: 'def', args: { fast: true } } } } },
   ];
-  await page.goto('/app#/home/productions');
   const file = { format: 'noacg-pack', version: 1, name: 'Endings', description: '', graphics: [slate, card], cues };
   await page.getByTestId('import-pack-card').getByTestId('import-pack-file').setInputFiles({ name: 'endings.noacgpack.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
   const rows = page.getByTestId('cue-list').locator('.pd-cue');
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
   await expect(rows.nth(0).getByTestId('cue-auto')).toHaveText('0:08 → Next cue');
   await expect(rows.nth(1).getByTestId('cue-auto')).toHaveText('1:30 → Out + next');
   await expect(rows.nth(2).getByTestId('cue-auto')).toHaveText('0:05 → Out');
