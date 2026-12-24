@@ -439,14 +439,14 @@ function changeBetween(base, head, root) {
 }
 
 /**
- * What landed between the end of the judged measurement and `base`, priced as each change was: it
+ * What landed between `since`, the moment the judged measurement ended, and `base`, priced as each change was: it
  * has used exception room that no measured cost shows yet. Null when git cannot say (no such
  * commit in this clone), which waives nothing. An offline spec counts at its table minutes, or the
  * median while the table lacks it, as `assess` prices one before a run.
  */
 export function landedSince({ since, base, root = ROOT, estimates, table = readTable() }) {
   try {
-    const rev = execFileSync('git', ['rev-list', '-1', '--first-parent', `--before=${since}T00:00:00Z`, base], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const rev = execFileSync('git', ['rev-list', '-1', '--first-parent', `--before=${since}`, base], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     if (!rev) return null;
     const { changed, edited } = specChanges(rev, root, base);
     const median = percentile(Object.values(table.minutes ?? {}), 0.5);
@@ -633,7 +633,7 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT, 
   if (repo) items.push(...stackAdditions({ base: stacksIn(repo.base.read('scripts/configured-shards.mjs')), head: stacksIn(repo.head.read('scripts/configured-shards.mjs')), estimates: ceilings.estimates }));
   const known = knownCoversOnDisk(root);
   // Only an active exception gives room that earlier landings can have used.
-  const landed = exceptionStatus(ceilings.exceptions, today, ceilings.exceptionMaxDays, known).active.length ? (base ? landedSince({ since: measurement.windowEnd, base, root, estimates: ceilings.estimates, table }) : null) : [];
+  const landed = exceptionStatus(ceilings.exceptions, today, ceilings.exceptionMaxDays, known).active.length ? (base ? landedSince({ since: measurement.measuredTo ?? `${measurement.windowEnd}T00:00:00Z`, base, root, estimates: ceilings.estimates, table }) : null) : [];
   const assessWith = (judged) => assessTiers({ ceilings, measurement, items: judged, today, stops, known, landed, trustEvidence: true });
   const tiers = assessWith(items);
   let status = tiers.status;

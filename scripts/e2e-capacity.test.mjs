@@ -454,7 +454,9 @@ test('#1885: the gate checks a new exception, shows it on its own, and takes off
     put('e2e/off.spec.ts', '// off '.repeat(20));
     put('e2e/new.spec.ts', '// new '.repeat(20));
     const off = commit('2026-12-09');
-    const spent = landedSince({ since: '2026-12-08', base: off, root, estimates: CEILINGS.estimates, table: { minutes: { 'off.spec.ts': 3, 'x.spec.ts': 1, 'y.spec.ts': 1 } } }).filter((i) => i.tier === 'offline');
+    const spent = landedSince({ since: '2026-12-08T00:00:00Z', base: off, root, estimates: CEILINGS.estimates, table: { minutes: { 'off.spec.ts': 3, 'x.spec.ts': 1, 'y.spec.ts': 1 } } }).filter((i) => i.tier === 'offline');
+    // What landed before the measurement ended, on its last day too, is in the measured cost.
+    assert.deepEqual(landedSince({ since: '2026-12-09T13:00:00Z', base: off, root, estimates: CEILINGS.estimates }), []);
     assert.deepEqual(spent.map((i) => [i.id, i.perLanding / CEILINGS.estimates.runsPerLanding.everyRun]).sort(), [['spec:e2e/new.spec.ts', 1], ['spec:e2e/off.spec.ts', 3]]);
     rmSync(report, { force: true });
   } finally {
