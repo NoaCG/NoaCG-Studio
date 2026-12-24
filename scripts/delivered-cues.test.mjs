@@ -20,8 +20,8 @@ test('a rundown of graphics, device messages and clips keeps its order, and ever
   const cues = [
     { label: 'Lights up', ...row({ osc: { device: 'Lighting desk', address: '/cue/go', args: ['main', 5, { f: 0.5 }], out: { address: '/cue/off' } } }), note: 'on the word' },
     { graphic: 'Strap', label: 'Anna' },
-    { label: 'Sting', ...row({ midi: { type: 'note-on', data1: 60 } }) },
-    { label: 'Desk', ...row({ midi: { type: 'show', show: { command: 'go', cue: 12.5 } } }) },
+    { label: 'Sting', ...row({ midi: { type: 'note-on', channel: 1, data1: 60 } }) },
+    { label: 'Desk', ...row({ midi: { type: 'show', show: { command: 'go', cue: '12.10' } } }) },
     { label: 'Wide shot', ...row({ companion: COMPANION }) },
     { label: 'Door', ...row(http('http://10.0.0.5/open', { body: 'x' })) },
     { label: 'Film', ...row({ clip: { name: 'Sponsor film, 20 s' } }) },
@@ -52,7 +52,7 @@ test('a rundown of graphics, device messages and clips keeps its order, and ever
     v: 1, kind: 'osc', destinationId: show.oscDestinations[0].id, address: '/cue/go',
     args: [{ type: 's', value: 'main' }, { type: 'i', value: '5' }, { type: 'f', value: '0.5' }], out: { address: '/cue/off', args: [] },
   });
-  assert.equal(shownControl(devices[2].control).show.cue, '12.5');
+  assert.equal(shownControl(devices[2].control).show.cue, '12.10');
   assert.deepEqual(readWanted(show.cues[6].control), { v: 1, kind: 'wanted', file: 'clip', name: 'Sponsor film, 20 s' });
 });
 
@@ -68,9 +68,11 @@ test('a row says what is wrong with it, and nothing it holds is dropped in silen
     [http('http://me:secret@10.0.0.5/'), /user name or password/],
     [http('http://10.0.0.5/', { headers: {} }), /has no `headers`/],
     [http('http://10.0.0.5/', { method: 'TRACE' }), /`method` is one of/],
-    [{ midi: { type: 'note-on' } }, /needs `data1`/],
-    [{ midi: { type: 'note-on', data1: 200 } }, /from 0 to 127/],
-    [{ midi: { type: 'control', data1: 7 } }, /needs `data2`/],
+    [{ midi: { type: 'note-on', channel: 1 } }, /needs `data1`/],
+    [{ midi: { type: 'note-on', data1: 60 } }, /needs its `channel`/],
+    [{ midi: { type: 'show', show: { command: 'go', cue: 12.5 } } }, /written as a text/],
+    [{ midi: { type: 'note-on', channel: 1, data1: 200 } }, /from 0 to 127/],
+    [{ midi: { type: 'control', channel: 1, data1: 7 } }, /needs `data2`/],
     [{ midi: { type: 'show' } }, /needs `show`/],
     [{ midi: { type: 'show', show: { command: 'fire' } } }, /`show\.command` is one of/],
     [{ companion: { ...COMPANION, page: 0 } }, /`page` \(from 1\)/],
@@ -80,11 +82,11 @@ test('a row says what is wrong with it, and nothing it holds is dropped in silen
     [{ clip: { name: 'a', path: 'C:/film.mp4' } }, /has no `path`/],
     [{ clip: { name: 'a' }, osc: {} }, /holds `osc` and `clip`/],
     [{ clip: { name: 'a' }, duration: 5 }, /has `duration` beside `clip`/],
-    [{ midi: { type: 'note-on', data1: 60 }, channel: 5 }, /has `channel` beside `midi`/],
+    [{ midi: { type: 'note-on', channel: 1, data1: 60 }, channel: 5 }, /has `channel` beside `midi`/],
     [http('http://10.0.0.5/', { method: 'GET', body: 'x' }), /a GET has no `body`/],
     [http('http://10.0.0.5/', { body: 'a\0' }), /cannot be stored/],
     [{ clip: { name: 'a\ud800' } }, /cannot be stored/],
-    [{ midi: { type: 'note-on', data1: 60, port: 'x'.repeat(201) } }, /at most 200/],
+    [{ midi: { type: 'note-on', channel: 1, data1: 60, port: 'x'.repeat(201) } }, /at most 200/],
     [{ companion: { ...COMPANION, pageName: undefined } }, /needs `pageName`/],
     [{ companion: { ...COMPANION, row: 5000 } }, /`row` and `column`/],
     [{ osc: 'go' }, /must be an object/],
