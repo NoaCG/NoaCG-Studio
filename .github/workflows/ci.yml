@@ -704,6 +704,9 @@ jobs:
         id: capacity
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         env:
+          # To look up the runs and the review a new budget record cites.
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: node scripts/e2e-capacity.mjs --changed "${MERGE_GROUP_BASE:-HEAD^1}" --growth "$RUNNER_TEMP/growth-report.json" --github-output --summary "$GITHUB_STEP_SUMMARY"
 

@@ -35,6 +35,7 @@ import { arrivingRecoveryLink, isRecoveryRequestUrl } from './backend/recoveryLi
 import { useDocKindStore } from './store/docKindStore';
 import { useTemplateStore } from './store/templateStore';
 import { parseRoute, useRouter, type Route } from './app/router';
+import { RouteTitle } from './app/pageTitle';
 import { raiseStorageAlert } from './store/storageAlert';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
 import StorageHealthNotice from './components/StorageHealthNotice';
@@ -447,6 +448,7 @@ export default function App() {
   // live in module stores, so mounting per surface would put two modals on screen at once.
   return (
     <>
+      <RouteTitle route={route} />
       {surface}
       <AccountAuthoringGate><CreationWizard /></AccountAuthoringGate>
       {/* The save dialogs mount ONCE, here, and AFTER the wizard on purpose. They used to be

@@ -383,6 +383,8 @@ test.describe('anonymous visitor (open editor)', () => {
     await page.goto('/app#access_token=not-a-real-token&expires_in=3600&token_type=bearer&type=recovery');
     await expect(page.getByTestId('password-recovery-page')).toBeVisible();
     await expect(page.getByTestId('recovery-expired')).toBeVisible();
+    // It names its own tab: the routed surface under this address must not.
+    await expect(page).toHaveTitle('NoaCG - reset your password');
   });
 });
 
