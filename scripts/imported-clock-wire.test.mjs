@@ -51,10 +51,12 @@ const LAG = 700;
 const SETUP = (driven) => {
   const { NOACG_SVG: R, NOACG_DRAFT: D, NOACG_IMPORTED: I, NOACG_CONTRACT: C, NOACG_WIRE: W, NOACG_CATALOG: K } = window;
 
-  /** The imported score+clock in `mode`, the house scorebug for `native`, or a saved graphic itself. */
+  /** The imported score+clock in `mode`, the house scorebug for `native`, the Arena Board, whose clock
+   *  sits in a box of its own (#4115), for `arena`, or a saved graphic itself. */
   window.__graphic = (markup, mode) => {
     if (typeof mode === 'object') return mode;
     if (mode === 'native') return K.variantById('sb05').create({});
+    if (mode === 'arena') return K.variantById('sb24').create({});
     const draft = window.__importDraft(R.importSvgMarkup(markup));
     const row = draft.svgFields.find((f) => f.on && f.clock);
     const id = (sample) => draft.svgFields.find((f) => f.sample === sample)?.candidateId ?? '';
@@ -255,7 +257,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   await page.evaluate(SETUP, DRIVEN_CLOCK);
   const run = (mode, script) => page.evaluate(RUN, { markup: SCORE_CLOCK, mode, script });
-  const native = mode => mode === 'native';
+  const native = mode => mode === 'native' || mode === 'arena';
   /** One walk for a clock the operator starts: the native scorebug's and the imported count-up's. */
   const started = (mode) => {
     const [start, pause, reset] = native(mode) ? ['clockStart', 'clockStop', 'clockReset'] : ['clock_start', 'clock_pause', 'clock_reset'];
@@ -295,7 +297,9 @@ const runs = await withBundledPage(SPECS, async (page) => {
   const stoppages = (mode, type) => run(mode, [
     ['lag', 'B', LAG], ...(type ? [['type', type]] : []), ['take'], ['wait', 1500],
     ...RUNS.flatMap((ms, i) => [
-      ['event', native(mode) || typeof mode === 'object' ? 'clockStart' : 'clock_start'], ['wait', ms - LAG], ['read', `running ${i}`],
+      ['event', native(mode) || typeof mode === 'object' ? 'clockStart' : 'clock_start'],
+      // One output reloads while the clock runs (#4115).
+      ...(i === 12 ? [['wait', 1000], ['report', 'B'], ['reload', 'B'], ['wait', ms - LAG - 1000]] : [['wait', ms - LAG]]), ['read', `running ${i}`],
       ['event', native(mode) || typeof mode === 'object' ? 'clockStop' : 'clock_pause'], ['wait', SETTLE], ['read', `stopped ${i}`],
       ...(i === 9 ? [['report', 'B'], ['reload', 'B'], ['wait', 300]] : []),
     ]),
@@ -303,6 +307,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   return {
     stoppages: {
       'a scorebug': await stoppages('native'),
+      'the Arena Board': await stoppages('arena'),
       'a scorebug saved before #3196': await stoppages(SAVED_SCOREBUG),
       'an imported count-up': await stoppages('count-up'),
       'an imported duration': await stoppages('duration', '5:00'),
@@ -310,6 +315,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
     pauses: {
       'a scorebug, Interval': await paused('native', 'interval'),
       'a scorebug, Full time': await paused('native', 'final'),
+      'the Arena Board, Interval': await paused('arena', 'interval'),
       'a scorebug saved before #3196, Interval': await paused(SAVED_SCOREBUG, 'interval'),
       'a scorebug saved before #3196, Full time': await paused(SAVED_SCOREBUG, 'final'),
     },
@@ -419,7 +425,7 @@ for (const [name, r] of Object.entries(runs.stoppages)) {
     RUNS.forEach((ms, i) => {
       ran += ms;
       const whole = Math.floor(ran / 1000);
-      const shown = r.spec.countsDown ? 300 - whole : secs(r.spec.resetTo) + whole;
+      const shown = name.includes('duration') ? 300 - whole : secs(r.spec.resetTo) + (r.spec.countsDown ? -whole : whole);
       for (const label of [`running ${i}`, `stopped ${i}`]) {
         const reading = at(r, label);
         assert.equal(secs(reading.A.value), shown, `${label}: ${reading.A.value} after ${ran} ms`);
@@ -434,19 +440,20 @@ for (const [name, r] of Object.entries(runs.stoppages)) {
 for (const [name, r] of Object.entries(runs.pauses)) {
   test(`${name}: the clock keeps the time of the press through a score, a reload and the next Start (#4114)`, () => {
     assert.deepEqual(r.spec.holds, ['final', 'interval']);
+    const ran = (reading) => Math.abs(secs(reading.A.value) - secs(r.spec.resetTo));
     for (const label of ['pressed', 'a score 15 minutes later', 'B reloaded', 'pressed again while held']) {
       const reading = at(r, label);
       agree(reading, label);
-      assert.equal(reading.A.value, '1:00', label);
+      assert.equal(ran(reading), 60, label);
       assert.ok(clockHeld(reading.A.held), `${label}: held on the wire, ${reading.A.held}`);
     }
     const again = at(r, 'started again');
     agree(again, 'started again');
-    assert.ok(secs(again.A.value) >= 64 && secs(again.A.value) <= 66, again.A.value);
+    assert.ok(ran(again) >= 64 && ran(again) <= 66, again.A.value);
     for (const label of ['pressed a second time', 'a score after the second press']) {
       const reading = at(r, label);
       agree(reading, label);
-      assert.ok(secs(reading.A.value) >= 64 && secs(reading.A.value) <= 66, `${label}: ${reading.A.value}`);
+      assert.ok(ran(reading) >= 64 && ran(reading) <= 66, `${label}: ${reading.A.value}`);
       assert.ok(clockHeld(reading.A.held), `${label}: held on the wire, ${reading.A.held}`);
     }
   });
