@@ -35,6 +35,7 @@ import { arrivingRecoveryLink, isRecoveryRequestUrl } from './backend/recoveryLi
 import { useDocKindStore } from './store/docKindStore';
 import { useTemplateStore } from './store/templateStore';
 import { parseRoute, useRouter, type Route } from './app/router';
+import { routeTitle, usePageTitle } from './app/pageTitle';
 import { raiseStorageAlert } from './store/storageAlert';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
 import StorageHealthNotice from './components/StorageHealthNotice';
@@ -183,6 +184,8 @@ export default function App() {
   // per-graphic control panels, productions, and direct graphic links — real history, so
   // Back/Forward walk between surfaces and a refresh restores the same place.
   const route = useRouter((s) => s.route);
+  // The sign-in and consent pages, which the address's query opens, name their own tab.
+  usePageTitle(queryCapabilityOwnsPage(bootQuery) ? null : routeTitle(route));
   // "Sign in and bring this production" (home/bringOnSignIn.ts): read once per page load on every
   // route, and forgotten when the dialog it opened closes with no session.
   useBringNoteLifetime(useAuthUi((s) => s.signInOpen));
