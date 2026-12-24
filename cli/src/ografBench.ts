@@ -6,6 +6,7 @@
 // origin, still inside the contained context (the mount is the one extra allowlist entry).
 
 import { randomBytes } from 'node:crypto';
+import type { BenchContext } from './browser.js';
 import type { BridgeClient, OgrafPackageRead } from './bridgeClient.js';
 import { paintBackground, shoot } from './screenshot.js';
 
@@ -44,6 +45,23 @@ export interface OgrafBenchResult {
   screenshot?: Uint8Array;
 }
 
+/** Serve a package's files under `base`, a path of the app origin, to one contained context. */
+export async function serveFiles(bench: BenchContext, base: string, files: Map<string, Uint8Array>, under = ''): Promise<void> {
+  bench.allow(new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  await bench.context.route(`${base}**`, (route) => {
+    const rel = decodeURIComponent(new URL(route.request().url()).pathname.slice(new URL(base).pathname.length));
+    const body = files.get(`${under}${rel}`) ?? files.get(rel);
+    if (!body) return route.fulfill({ status: 404, body: 'not in package' });
+    const ext = rel.slice(rel.lastIndexOf('.')).toLowerCase();
+    return route.fulfill({
+      status: 200,
+      contentType: CONTENT_TYPES[ext] ?? 'application/octet-stream',
+      headers: { 'access-control-allow-origin': '*' },
+      body: Buffer.from(body),
+    });
+  });
+}
+
 /** Drive one third-party Graphic end to end in the contained context. */
 export async function ografBench(
   bridge: BridgeClient,
@@ -54,19 +72,8 @@ export async function ografBench(
   const nonce = randomBytes(6).toString('hex');
   const base = `${bridge.origin}/__noacg-package/${nonce}/`;
   const manifestDir = read.manifestPath.includes('/') ? read.manifestPath.slice(0, read.manifestPath.lastIndexOf('/') + 1) : '';
-  bridge.bench.allow(new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
-  await bridge.bench.context.route(`${base}**`, (route) => {
-    const rel = decodeURIComponent(new URL(route.request().url()).pathname.slice(new URL(base).pathname.length));
-    const body = files.get(`${manifestDir}${rel}`) ?? files.get(rel);
-    if (!body) return route.fulfill({ status: 404, body: 'not in package' });
-    const ext = rel.slice(rel.lastIndexOf('.')).toLowerCase();
-    return route.fulfill({
-      status: 200,
-      contentType: CONTENT_TYPES[ext] ?? 'application/octet-stream',
-      headers: { 'access-control-allow-origin': '*' },
-      body: Buffer.from(body),
-    });
-  });
+  // A manifest may sit in a folder of the package, and its own paths start there.
+  await serveFiles(bridge.bench, base, files, manifestDir);
 
   const m = read.manifest;
   const main = typeof m.main === 'string' ? m.main : 'graphic.mjs';
