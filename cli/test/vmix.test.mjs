@@ -3496,7 +3496,7 @@ test('vMix refuses each clip setting it cannot honour by name, before sending an
   ]) {
     const reply = await f.adapter.act(f.target, { verb: 'take', slot: f.player(), item: media, playback, ...extra });
     assert.equal(reply.ok, false);
-    assert.equal(reply.error.detail, `This vMix Bridge cannot honour ${named}, so nothing was sent.`);
+    assert.equal(reply.error.detail, `This NoaCG Bridge cannot honour ${named}, so nothing was sent.`);
   }
   const still = await f.adapter.act(f.target, { verb: 'take', slot: f.player(), item: { kind: 'media', name: 'still.png' }, playback: { trim: { in: 1 } } });
   assert.match(still.error.detail, /trim, fades, level or Clear at the end on a still/);
@@ -4135,7 +4135,7 @@ test('vMix refuses a sequence it cannot play by name, and /status does not offer
   ]) {
     const reply = await playNext(f, entries);
     assert.equal(reply.ok, false);
-    assert.equal(reply.error.detail, `This vMix Bridge cannot honour ${named}, so nothing was sent.`);
+    assert.equal(reply.error.detail, `This NoaCG Bridge cannot honour ${named}, so nothing was sent.`);
   }
   assert.deepEqual(f.fake.lines, []);
   // The page offers Play next only for a target that lists `sequence`; vMix waits for the Studio side.

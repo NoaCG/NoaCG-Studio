@@ -22,8 +22,10 @@ listens only on that machine and never exposes your playout server to the intern
    browser you pair connects by itself and opens with the same setup.
 
 To pair another browser later, press Enter in the NoaCG Bridge window and copy the new link into
-it, or use the button for it in **Playout** settings. To put a production on air, open it and press
-**Put on air** in its **Playout** panel. The channels and the layer NoaCG's output goes on are in
+it, or use the button for it in **Playout** settings. To put a production on air, open its
+**Playout** panel. For CasparCG or vMix, switch on **CasparCG via Bridge** or **vMix via Bridge** and
+press **Publish**. If it is already published, press **Load**. For OBS, publish it, then press
+**Put on air**. The channels and the layer NoaCG's output goes on are in
 Playout settings. The guide, with what to do when something is not working:
 https://noacg.studio/docs#casparcg-connect
 

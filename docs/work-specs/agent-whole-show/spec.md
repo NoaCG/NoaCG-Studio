@@ -100,7 +100,7 @@ the output page, unchanged here. A file a person chose for a clip plays at its T
 - **D2, bindings name the sheet.** A binding path `sheet.<name>.<leaf>` becomes `sheet.<id>.<leaf>`, the leaf
   being the one the reader writes for that shape, such as `values.<key>`. A sheet's name is letters, digits,
   `-` and `_`. The server does not fetch the sheet. It checks the leaf against the shape where the shape
-  fixes it, and a keyed value is listed as open until the page has read it. A sheet no field follows is
+  fixes it, and a name the tab does not have is said on the sheet's own line once the page has read it. A sheet no field follows is
   refused, since the next edit of the sources would drop it.
 - **D3, no other source.** A news feed, a local file and a connector are not delivered in this phase, and no
   delivery carries a key. A person adds them in the studio.
@@ -118,9 +118,11 @@ the output page, unchanged here. A file a person chose for a clip plays at its T
 
 ### What is still open
 
-- **O1, one list, worked out from the show.** Locked cues, clips without a file, devices without an address,
-  MIDI cues without an output and sheets not read yet. It is computed (`src/model/showOpen.ts`), never
-  stored, so it cannot disagree with the show.
+- **O1, one list, worked out from the show.** Locked cues, clips without a file, and what keeps a locked cue
+  from its test: a device without an address, a MIDI cue without an output. It is computed
+  (`src/model/showOpen.ts`), never stored, so it cannot disagree with the show. A cue a person made is not
+  in it: its own row says what it lacks, as before. A sheet's own line says whether it has been read; the
+  command names each sheet it connected.
 - **O2, the same list in three places.** The answer of `noacg save` and of `--plan`; the production page,
   as one quiet line over the rundown that is gone when nothing is open and whose entries select their
   row; and `noacg productions show`, once that command is on main.
