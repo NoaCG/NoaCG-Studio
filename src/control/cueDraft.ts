@@ -38,6 +38,7 @@
 // drives it with fakes.
 
 import type { CueFields, DraftCommitId } from '../model/cueDraftCommit.ts';
+import { carriedCueText } from '../model/rundownHistory.ts';
 import type { DraftPart, PlayoutSession } from './playoutSession';
 
 /** How long typing must pause before the draft is saved. */
@@ -179,6 +180,10 @@ export interface CueDraft {
    *  recorded from here on may be applied over `to` on the next visit (#2885). A typing on another
    *  cue, or one the cue's old text does not hold, is left alone. */
   rebased: (from: CueRecord, to: CueRecord) => void;
+  /** A teammate changed `cueId`'s text from `from` to `to` while it was typed in (#4125). The typing
+   *  goes on over `to` when they changed other parts of it; answers false, and changes nothing, when
+   *  both changed the same part. True too when this cue is not the one typed in. */
+  carried: (cueId: string, from: CueFields, to: CueFields) => boolean;
 }
 
 /** A cue's text from the draft when the draft is this cue's, else from the record. */
@@ -240,7 +245,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
   let pending = false;
   /** The draft whose save is out through the history and not yet confirmed. The history writes
    *  it from its queue, a moment after `flush`, so the page going meanwhile still owes it. */
-  let out: DraftPart | null = null;
+  let out: { draft: DraftPart } | null = null;
   /** The texts the draft's cue may hold under it: the text when the draft started, then each
    *  part of the typing handed to the store (it may or may not have landed when the page goes).
    *  What a recorded edit may be applied over on the next visit, and nothing else. */
@@ -372,7 +377,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     // After the session's end nothing is owed: the end saved it, and an edit starts nothing.
     if (!d || !pending || !io.canWrite()) return Promise.resolve(true);
     pending = false;
-    out = d;
+    const sending = out = { draft: d };
     // The store may hold this text from here on, before the history confirms it (a team
     // production's local outbox lands before the server answers): typing on may be applied over it.
     const write = handed(d), commit = commits.get(d), finish = track(commit);
@@ -390,15 +395,15 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       }, commit?.id, typing ? () => typing.sends - turn : undefined);
     } catch (error) {
       // Never handed over: the text stays owed, and its stream does not count this save.
-      if (out === d) out = null;
+      if (out === sending) out = null;
       pending = true;
       finish();
       throw error;
     }
     const result = handedOver.then((saved) => {
-      if (out === d) out = null;
+      if (out === sending) out = null;
       // Typing went on during the save, or the session ended: the newer draft is still owed.
-      if (part.get() === d && session.alive()) {
+      if (part.get() === sending.draft && session.alive()) {
         if (saved) {
           replaceDraft(null);
           // The store holds the latest text: a record of it must never be applied over later work.
@@ -429,8 +434,8 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     const d = part.get();
     if (!d || !io.canWrite()) return;
     const fields = fieldsOf(d);
-    const queued = out === d && io.hasUnstoredDraft?.(d.cueId, fields);
-    if (!pending && !queued && !(hiding && out === d)) return;
+    const queued = out?.draft === d && io.hasUnstoredDraft?.(d.cueId, fields);
+    if (!pending && !queued && !(hiding && out?.draft === d)) return;
     // Recorded where a reload cannot drop it: the store's write may still be committing when the
     // page goes, and a reload aborts it.
     if (hiding && startedFrom && startedFrom.cueId === d.cueId) {
@@ -454,7 +459,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       return;
     }
     pending = false;
-    if (out === d) out = null;
+    if (out?.draft === d) out = null;
     if (saved !== true) {
       void saved.then(accepted => {
         if (accepted) {
@@ -607,6 +612,22 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       else return;
       // A record this page already wrote (a hide before the move) is moved with it.
       refreshOwn(to.id);
+    },
+    carried: (cueId, from, to) => {
+      const d = part.get();
+      if (!d || d.cueId !== cueId) return true;
+      const text = carriedCueText(from, fieldsOf(d), to);
+      if (!text) return false;
+      const next: DraftPart = { cueId, label: text.label, note: text.note ?? '', values: text.values };
+      // The save that is out answers for the draft it was given, which this one now stands for.
+      if (out?.draft === d) out.draft = next;
+      if (startedFrom?.cueId === cueId) {
+        startedFrom.original = to;
+        startedFrom.texts = [{ text: to }];
+        refreshOwn(cueId);
+      }
+      replaceDraft(next);
+      return true;
     },
     listen: (adapters) => {
       // Hidden, going or pausing: what is owed is saved; when the page may go it is also recorded

@@ -1319,3 +1319,21 @@ test('#2885: a move of a committed save that held the first text again moves bot
   assert.deepEqual(recoveredCueFields(h.owed, prior, cueFieldsKey(moved)), h.owed.fields);
   stop();
 });
+
+test('#4125: a teammate\'s change to another field moves the draft onto their text; to the same field it answers false', async () => {
+  const h = harness();
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  h.draft.edit(OPENER, { values: { f0: 'Cleo' } });
+  assert.equal(h.draft.carried('c1', held({}), held({ f1: 'Guest' })), true);
+  assert.deepEqual(h.session.draft.get().values, { f0: 'Cleo', f1: 'Guest' });
+  assert.equal(h.draft.carried('c1', held({ f1: 'Guest' }), held({ f0: 'Dan', f1: 'Guest' })), false);
+  assert.deepEqual(h.session.draft.get().values, { f0: 'Cleo', f1: 'Guest' }, 'a refusal changes nothing');
+  assert.equal(h.draft.carried('c2', held({}), held({ f0: 'Dan' })), true, 'another cue is not typed in');
+
+  // While its save is out: the save still answers for the draft, so nothing is left over the record.
+  void h.draft.flush();
+  assert.equal(h.draft.carried('c1', held({ f0: 'Cleo', f1: 'Guest' }), held({ f0: 'Cleo', f1: 'Host again' })), true);
+  h.writes[0].answer(true);
+  await settle();
+  assert.equal(h.session.draft.get(), null);
+});

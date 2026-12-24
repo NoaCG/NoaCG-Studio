@@ -16,6 +16,8 @@
 // adding a cue and Ben retyping another must both survive. `graphics`, `cues`, `datasets` and
 // `playoutItems` are arrays of objects with an `id`, and each item gets the same three-way rule.
 // Only the same ITEM changed differently on both sides is a conflict, and there theirs stands.
+// A cue goes one step further (`mergeCue`, #4125): two people in one cue who changed different
+// fields both keep their edit, and a real conflict names the cue and the fields.
 // A checked cue draft also has its own text baseline. When their cue still has that text, merge
 // the remaining cue changes normally and apply the draft's text to that result.
 //
@@ -35,7 +37,7 @@
 // is what lets Node resolve it.
 
 import type { Show, ShowCue } from './shows';
-import { cueFieldsKey, cueTextKey } from './rundownHistory.ts';
+import { cueFieldsKey, cueTextKey, sameValue } from './rundownHistory.ts';
 import { selectedFields, selectionReadOnly } from './productionData.ts';
 import { typedReadOnly } from './ografTyped.ts';
 import { settleOgrafCues } from './ografItem.ts';
@@ -68,7 +70,8 @@ const IGNORED = new Set(['updatedAt', 'version', 'teamId']);
 
 export interface TeamShowMerge {
   doc: Show;
-  /** Readable names of what this side changed and lost to the other side, one per field. */
+  /** Readable names of what this side changed and lost to the other side: one per field, and for the
+   *  rundown the cues themselves (`lostCues`). */
   lost: string[];
   /** A folder the two sides had torn apart, emptied or orphaned was put back together. */
   gathered: boolean;
@@ -116,7 +119,7 @@ export function guardMergedCueDrafts(
   }) };
   scrubAudienceCues(fallback);
   const fallbackById = new Map(fallback.cues.map(cue => [cue.id, cue]));
-  let refused = false;
+  const refused: LostCue[] = [];
   doc.cues = doc.cues.map(cue => {
     if (!checkedIds.has(cue.id)) return cue;
     const baseline = fallbackById.get(cue.id);
@@ -125,13 +128,107 @@ export function guardMergedCueDrafts(
     if (!drafts.some(proof => proof.cueId === cue.id && proof.after === after)
       || cueFieldsKey(baseline) === after
       || draftTextAllowed(cue, cue, baseline, doc.collections)) return cue;
-    refused = true;
+    refused.push({ cue: baseline, parts: textDiffers(cue, baseline) });
     return baseline;
   });
-  return refused ? [FIELD_LABEL.cues] : [];
+  return lostCues(refused, doc.graphics);
+}
+
+/** A cue this side lost a change on: the cue as it stands, and which of its texts were replaced
+ *  (`label`, `note` or a field id). None when the cue was replaced or kept whole. */
+interface LostCue {
+  cue: Pick<ShowCue, 'label' | 'sourceId'>;
+  parts: string[];
+}
+
+/** More cues than this in one merge are counted, not listed. */
+const NAMED_CUES = 3;
+
+/** The lost cues as the notice names them: `“Title” in the cue “Anna”` (#4125). */
+function lostCues(lost: readonly LostCue[], graphics: Show['graphics']): string[] {
+  if (lost.length > NAMED_CUES) return [`${lost.length} cues in the rundown`];
+  return lost.map(({ cue, parts }) => {
+    const fields = graphics?.find((g) => g.id === cue.sourceId)?.template?.fields ?? [];
+    const names = parts.map((part) => part === 'label' ? 'the name' : part === 'note' ? 'the note'
+      : `“${fields.find((f) => f.field === part)?.title || part}”`);
+    const listed = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    return `${listed ? `${listed} in ` : ''}the cue “${cue.label}”`;
+  });
+}
+
+/** Which texts of a cue differ between two versions of it: `label`, `note`, or a field id. */
+function textDiffers(a: ShowCue, b: ShowCue): string[] {
+  const values = [...new Set([...Object.keys(a.values ?? {}), ...Object.keys(b.values ?? {})])]
+    .filter((field) => a.values?.[field] !== b.values?.[field]);
+  return [...(a.label !== b.label ? ['label'] : []), ...values, ...((a.note || '') !== (b.note || '') ? ['note'] : [])];
+}
+
+/** Cue members that say how the cue looks or runs, apart from its text. Members in one row are
+ *  written against each other (a folder that plays through takes only some endings), so they go
+ *  together; the rows are independent. */
+const CUE_SETTINGS: readonly (readonly (keyof ShowCue)[])[] = [
+  ['hotkey'], ['accentColor'], ['imageFit'], ['adjust'], ['playback', 'auto', 'delayMs', 'folderId', 'alsoIn'],
+];
+const MERGED_APART = new Set<string>(['id', 'label', 'note', 'values', ...CUE_SETTINGS.flat()]);
+
+/**
+ * ONE CUE BOTH SIDES CHANGED (#4125): two people in one cue who changed different things both keep
+ * their edit. The three-way rule runs over its name and values, its note, and each row of settings.
+ *
+ * THE NAME AND VALUES ARE ONE SET when they collide. Both sides changing the same field differently
+ * can be two people filling the cue with two different guests, and theirs with one of our fields in
+ * it would name nobody. So one shared field means theirs stands for the name and all the values.
+ *
+ * EVERYTHING ELSE ON A CUE IS WRITTEN TOGETHER WITH ITS VALUES: a prepared message and its receipt, a
+ * live candidate and the name it gave, a typed OGraf value, what the cue drives. Where either side
+ * changed one of those, or a member a later version added, their whole cue stands, as it did before.
+ *
+ * A QUESTION'S RESULT CUE (`oneText`) is written whole each time its counts are staged, so its name and
+ * values never hold parts of both sides.
+ */
+function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boolean): Merged {
+  const [b, o, t] = [baseItem, ourItem, theirItem] as unknown as [ShowCue, ShowCue, ShowCue];
+  type Members = Record<string, unknown>;
+  const [bm, om, tm] = [b, o, t] as unknown as [Members, Members, Members];
+  const changedOf = (side: Members, key: string) => !sameValue(side[key], bm[key]);
+  const keys = new Set([...Object.keys(bm), ...Object.keys(om), ...Object.keys(tm)]);
+  if ([...keys].some((key) => !MERGED_APART.has(key) && (changedOf(om, key) || changedOf(tm, key)))) {
+    return { item: theirItem, conflict: true };
+  }
+  const merged: Members = { ...tm };
+  const take = (key: string, value: unknown) => {
+    if (value === undefined) delete merged[key];
+    else merged[key] = value;
+  };
+  let conflict = false;
+  for (const row of CUE_SETTINGS) {
+    if (!row.some((key) => changedOf(om, key)) || row.every((key) => sameValue(om[key], tm[key]))) continue;
+    if (row.some((key) => changedOf(tm, key))) conflict = true;
+    else for (const key of row) take(key, om[key]);
+  }
+  const ourText = textDiffers(o, b), theirText = new Set(textDiffers(t, b)), apart = new Set(textDiffers(o, t));
+  const parts: string[] = [];
+  if (ourText.includes('note') && apart.has('note')) {
+    if (theirText.has('note')) parts.push('note');
+    else take('note', o.note);
+  }
+  const ours = ourText.filter((part) => part !== 'note' && apart.has(part));
+  if (ours.some((part) => theirText.has(part)) || (oneText && ours.length > 0 && [...theirText].some((part) => part !== 'note'))) parts.unshift(...ours);
+  else {
+    const values = { ...t.values };
+    for (const part of ours) {
+      if (part === 'label') merged.label = o.label;
+      else if (o.values?.[part] === undefined) delete values[part];
+      else values[part] = o.values[part];
+    }
+    merged.values = values;
+  }
+  return { item: merged as unknown as Item, conflict: conflict || parts.length > 0, parts };
 }
 
 type Item = { id: string };
+/** One item both sides changed, merged. `parts`: which of its texts were lost (cues only). */
+type Merged = { item: Item; conflict: boolean; parts?: string[] };
 
 function isItemList(value: unknown): value is Item[] {
   return (
@@ -148,8 +245,8 @@ function mergeItems(
   base: unknown,
   ours: unknown,
   theirs: unknown,
-  mergeBoth?: (base: Item, ours: Item, theirs: Item) => { item: Item; conflict: boolean },
-): { value: Item[]; conflict: boolean } | null {
+  mergeBoth?: (base: Item, ours: Item, theirs: Item) => Merged,
+): { value: Item[]; lost: { item: Item; parts: string[] }[]; reordered: boolean } | null {
   const b = base ?? [];
   const o = ours ?? [];
   const t = theirs ?? [];
@@ -158,7 +255,9 @@ function mergeItems(
   const bm = byId(b);
   const om = byId(o);
   const tm = byId(t);
-  let conflict = false;
+  /** The items our side lost a change on, and whether our new order lost to theirs. */
+  const lost: { item: Item; parts: string[] }[] = [];
+  let reordered = false;
 
   // THEIR ORDER is the spine, since theirs is what is stored now.
   const result: Item[] = [];
@@ -170,16 +269,16 @@ function mergeItems(
       else if (same(theirItem, baseItem) || same(theirItem, ourItem)) result.push(ourItem);
       else if (mergeBoth && baseItem) {
         const merged = mergeBoth(baseItem, ourItem, theirItem);
-        if (merged.conflict) conflict = true;
+        if (merged.conflict) lost.push({ item: merged.item, parts: merged.parts ?? [] });
         result.push(merged.item);
       } else {
-        conflict = true;
+        lost.push({ item: theirItem, parts: [] });
         result.push(theirItem);
       }
     } else if (baseItem) {
       // We removed it. If they changed it meanwhile, their edit is kept and the removal is the loss.
       if (!same(theirItem, baseItem)) {
-        conflict = true;
+        lost.push({ item: theirItem, parts: [] });
         result.push(theirItem);
       }
     } else {
@@ -192,7 +291,7 @@ function mergeItems(
     if (tm.has(ourItem.id)) return;
     if (bm.has(ourItem.id)) {
       // They removed it. Our edit to it, if any, is the loss; an untouched item just goes.
-      if (!same(ourItem, bm.get(ourItem.id))) conflict = true;
+      if (!same(ourItem, bm.get(ourItem.id))) lost.push({ item: ourItem, parts: [] });
       return;
     }
     const before = o.slice(0, index).reverse().find((prev) => result.some((r) => r.id === prev.id));
@@ -213,10 +312,10 @@ function mergeItems(
         result[slot] = reordered[i];
       });
     } else if (!same(ourOrder, theirOrder)) {
-      conflict = true;
+      reordered = true;
     }
   }
-  return { value: result, conflict };
+  return { value: result, lost, reordered };
 }
 
 // THE LAYER RULE, as shows.ts states it (`graphicLayer`, `nextFreeLayer`, the PLAYOUT_LAYER
@@ -319,9 +418,13 @@ export function mergeTeamShow(
   const ours = renameOurNewGraphics(base, local, theirs);
   const doc: Record<string, unknown> = { ...theirs };
   const lost: string[] = [];
+  /** Cues this side lost a change on, by id, named once the whole record is merged. */
+  const cueLosses = new Map<string, LostCue>();
   const b = base as unknown as Record<string, unknown>;
   const o = ours as unknown as Record<string, unknown>;
   const t = theirs as unknown as Record<string, unknown>;
+  const resultCues = new Set([base, ours, theirs].flatMap((side) => Object.values(side.resultCues ?? {})));
+  const mergeOneCue = (was: Item, our: Item, their: Item) => mergeCue(was, our, their, resultCues.has(their.id));
   const keys = new Set([...Object.keys(b), ...Object.keys(o), ...Object.keys(t)]);
   for (const key of keys) {
     if (IGNORED.has(key)) continue;
@@ -347,10 +450,13 @@ export function mergeTeamShow(
       else doc[key] = o[key];
       continue;
     }
-    const items = mergeItems(b[key], o[key], t[key], key === 'graphics' ? mergeGraphic : undefined);
+    const items = mergeItems(b[key], o[key], t[key], key === 'graphics' ? mergeGraphic : key === 'cues' ? mergeOneCue : undefined);
     if (items) {
       doc[key] = key === 'graphics' ? separateNewLayers(items.value, b[key], t[key]) : items.value;
-      if (items.conflict) lost.push(FIELD_LABEL[key] ?? key);
+      if (key === 'cues') {
+        for (const { item, parts } of items.lost) cueLosses.set(item.id, { cue: item as unknown as ShowCue, parts });
+        if (items.reordered) lost.push('the order of the rundown');
+      } else if (items.lost.length > 0 || items.reordered) lost.push(FIELD_LABEL[key] ?? key);
       continue;
     }
     lost.push(FIELD_LABEL[key] ?? key); // Theirs stands; `doc` already holds it.
@@ -372,6 +478,7 @@ export function mergeTeamShow(
   // write ends it, so marking it again later brings nothing back.
   pruneAlsoIn(doc as unknown as Pick<Show, 'folders' | 'cues'>);
   const merged = doc as unknown as Show;
+  guardMergedCueText(merged, base, ours, theirs, cueLosses);
   const applied = new Map(inherited.filter(draft => cueTextKey(merged, draft.cueId) === draft.after)
     .map(draft => [draft.cueId, draft]));
   if (draftCues.size) {
@@ -380,15 +487,16 @@ export function mergeTeamShow(
       if (!draft) return cue;
       draftCues.delete(cue.id);
       if (!draftTextAllowed(cue, draft, cue, merged.collections)) {
-        if (!lost.includes(FIELD_LABEL.cues)) lost.push(FIELD_LABEL.cues);
+        cueLosses.set(cue.id, { cue, parts: textDiffers(draft, cue) });
         return cue;
       }
       const input = cueFieldsKey(draft);
       applied.set(cue.id, { cueId: cue.id, input, after: input });
       return overlayCueText(cue, draft);
     });
-    if (draftCues.size && !lost.includes(FIELD_LABEL.cues)) lost.push(FIELD_LABEL.cues);
+    for (const [id, cue] of draftCues) cueLosses.set(id, { cue, parts: [] });
   }
+  lost.unshift(...lostCues([...cueLosses.values()], merged.graphics));
   // W11 (interaction phase 6): a cue taken from one side cannot carry a word the merged question
   // list hides, whichever side hid it.
   // The three-way merge can reuse input cues. Keep the returned server baseline intact.
@@ -407,6 +515,21 @@ export function mergeTeamShow(
   return { doc: merged, lost, gathered: settled.changed, ...(appliedDrafts.length ? { appliedDrafts } : {}) };
 }
 
+/** A cue whose text now holds both sides' edits answers to the merged record, as a checked draft does:
+ *  a field their recipe now fills, or a cue only a later version can write, keeps their text. */
+function guardMergedCueText(merged: Show, base: Show, ours: Show, theirs: Show, losses: Map<string, LostCue>): void {
+  const byId = (show: Show) => new Map(show.cues?.map((cue) => [cue.id, cue]));
+  const [was, mine, stored] = [byId(base), byId(ours), byId(theirs)];
+  if (merged.cues) merged.cues = merged.cues.map((cue) => {
+    const [b, o, t] = [was.get(cue.id), mine.get(cue.id), stored.get(cue.id)];
+    if (!b || !o || !t || same(o, b) || same(t, b)) return cue;
+    const parts = textDiffers(cue, t);
+    if (!parts.length || draftTextAllowed(cue, cue, t, merged.collections)) return cue;
+    losses.set(cue.id, { cue: t, parts });
+    return overlayCueText(cue, t);
+  });
+}
+
 /**
  * A POOL GRAPHIC BOTH SIDES CHANGED (live-publishing W2, designs/G1.md section 3): the three-way rule
  * runs twice, once over its design members (`template` without its own name, `savedAt`, `designAt`,
@@ -415,7 +538,7 @@ export function mergeTeamShow(
  * the other both stand; the same part changed differently on both sides is a conflict where theirs
  * stands. The template's name is always the merged pool name.
  */
-function mergeGraphic(base: Item, ours: Item, theirs: Item): { item: Item; conflict: boolean } {
+function mergeGraphic(base: Item, ours: Item, theirs: Item): Merged {
   type G = { template: { name?: string } & Record<string, unknown>; savedAt?: unknown; designAt?: unknown; graphicId?: unknown; name?: string } & Record<string, unknown>;
   const split = (item: Item) => {
     const { template, savedAt, designAt, graphicId, ...placement } = item as unknown as G;
