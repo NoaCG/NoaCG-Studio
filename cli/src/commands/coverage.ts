@@ -30,6 +30,19 @@ const MAX_STARTS = 8;
  *  The same moment rendered twice differs by none; a stopped clock's last digit by about 300. */
 const NO_CHANGE_SHARE = 0.00002;
 
+/** `work` on every item, PARALLEL of them at once, the answers in the items' order. */
+async function pooled<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  const answers: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: PARALLEL }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      answers[i] = await work(items[i]);
+    }
+  }));
+  return answers;
+}
+
 const extOf = (bytes: Uint8Array) => (mimeTypeOf(bytes) === 'image/jpeg' ? 'jpg' : 'png');
 
 async function readStress(file: string | undefined): Promise<Record<string, string> | undefined> {
@@ -250,7 +263,10 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       const same = moves ? await renderOne({ ...first, crops: undefined, offsets: moments }, false).catch(() => null) : null;
       if (same && (await shows(unpressed, same))) return false;
       const own = reached.filter((r) => r.at(-1) === button).map((r) => r.slice(0, -1));
-      for (const start of [...moved.map((b) => [b]), ...own, ...reached.filter((r) => r.length === 2)]) {
+      // The likeliest start first, since one that shows a change ends the search: the press this
+      // one needed, then a press that changed the state (Start before Stop), then a score's +1.
+      const likely = [...own, ...[...opens, ...moved.filter((b) => !opens.includes(b))].map((b) => [b])];
+      for (const start of [...likely, ...reached.filter((r) => r.length === 2)]) {
         if (start.includes(button)) continue;
         const prefix: FrameOp[] = start.map((b) => ({ kind: 'event', event: b.event }));
         const pressed = await renderOne({ ...first, crops: undefined, ops: [...prefix, { kind: 'event', event: button.event }], offsets: moments }, false).catch(() => null);
@@ -264,11 +280,15 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       return moves;
     };
     const unpressed = inspection.buttons.length ? await settledWithout([]).catch(() => null) : null;
-    if (unpressed) for (const button of inspection.buttons) {
+    // Buttons are judged side by side: one after another, this took longer than the whole matrix.
+    const verdicts = await pooled(unpressed ? inspection.buttons : [], async (button) => {
       const first = eventRender(button.event);
       const shot = results.get(first?.name ?? '');
-      if (!first || !shot) continue;
-      if (await drawsNothing(button, first, shot, unpressed).catch(() => false)) findings.push(`${first.name}: ${button.label || button.event} shows no change on screen. The machine answers it, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
+      return Boolean(first && shot && (await drawsNothing(button, first, shot, unpressed!).catch(() => false)));
+    });
+    for (const [i, nothing] of verdicts.entries()) {
+      const button = inspection.buttons[i];
+      if (nothing) findings.push(`${eventRender(button.event)!.name}: ${button.label || button.event} shows no change on screen. The machine answers it, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
     }
 
     const pictureCheck = await checkPictures({

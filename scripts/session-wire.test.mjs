@@ -147,6 +147,7 @@ function fakePage(extra = {}) {
     recovered: (r) => said.push(`recovered ${Object.keys(r.live).join(',')}`),
     cues: () => [{ id: 'c1', values: { f0: 'STORED' } }],
     clocks: () => ({ clocks: new Map(), pairs: new Map() }),
+    selfClearing: () => new Map(),
     armWire: (w) => said.push(`armWire ${w ? 'set' : 'null'}`),
     armsServer: (s) => said.push(`arms ${s}`),
     fire: (g) => said.push(`fire ${g}`),
@@ -1596,5 +1597,28 @@ test('the hand-over waits for a join read that reached the end of the log, not o
   follow.opts.onBusy(false);
   await flush();
   assert.equal(wire.pings.length, 1, 'a read reached the end: the one ping goes');
+  stop();
+});
+
+test('a graphic that took itself off: its report on the followed log clears the marker (#4163)', async () => {
+  const wire = scriptedWire();
+  const session = createPlayoutSession('prod-1');
+  const page = fakePage({
+    selfClearing: () => new Map([['lt', { group: 'main', off: 'off' }]]),
+    hear: (items) => {
+      session.apply((parts) => ({ ...parts, air: claimAndApply(parts.air, items, session.applied, { clocks: new Map(), pairs: new Map() }, 0).air }));
+    },
+  });
+  const { stop } = start(wire, page, session);
+  const seq = { epoch: 'aaaaaaaa-1', from: 50, tail: async () => ({ epoch: 'aaaaaaaa-1', rows: [] }), session: {} };
+  await boot(wire, { ...RESOLVED, seq });
+  const { onRow } = wire.follows.at(-1).opts;
+  const report = (main, p) => ({ id: 1100 + p, seq: p + 1, graphic: 'lt', msg: { t: 'live', state: { groups: { main }, run: { o: 'A', p, h: {}, e: 'aaaaaaaa' } } } });
+  onRow({ id: 1101, seq: 51, graphic: 'lt', msg: { t: 'play', oid: 'a' } });
+  onRow({ id: 1102, seq: 52, graphic: 'lt', msg: { t: 'cue', cue: 'c2', oid: 'b' } });
+  onRow(report('enter', 52));
+  assert.deepEqual(session.air.get().liveCue, { lt: 'c2' });
+  onRow(report('off', 53));
+  assert.deepEqual(session.air.get().liveCue, {});
   stop();
 });

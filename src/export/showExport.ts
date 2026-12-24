@@ -44,7 +44,7 @@ import {
   type PackagedGraphic,
 } from './spxLeftBehind';
 import { showFieldReferenceMd, type ProductionFieldGraphic } from './fieldReference';
-import { addLocalControlBundle } from './localControl';
+import { addLocalControlBundle, packageBlob, productionSource, type PackagedSource } from './localControl';
 import {
   spxProjectFiles,
   spxProjectGuideNote,
@@ -317,7 +317,7 @@ function spxRundownEntries(
  *  callers previously named the same zip `_rundown` and `_production`. */
 export async function downloadShowZip(show: Show, opts?: ShowExportOptions): Promise<void> {
   const zip = await buildShowZip(show, opts);
-  const blob = await zip.generateAsync({ type: 'blob' });
+  const blob = await packageBlob(zip);
   saveAs(blob, `${slug(show.name)}_production.zip`);
 }
 
@@ -333,9 +333,10 @@ export async function downloadShowZip(show: Show, opts?: ShowExportOptions): Pro
 /** Per-flavor notes for the aggregated README — what controls this package, honestly. */
 const FLAVOR_NOTES: Record<string, string> = {
   'html-overlay':
-    'Each .html autoplays as a browser source (OBS/vMix). show_controlpanel.html drives every\n' +
-    'graphic — serve the folder over one http address and open panel + graphics from it\n' +
-    '(file:// pages cannot pair; see GETTING-ON-AIR.md).',
+    'Start the launcher and load each graphic in OBS or vMix at the address GETTING-ON-AIR.md\n' +
+    'lists for it. An address ending in ?stream=program stays off air until the controller takes\n' +
+    'the graphic. Without that ending, or opened from disk, a graphic plays by itself with its\n' +
+    'sample text.',
   casparcg:
     'Each .html is one self-contained CasparCG template — copy them into the server\'s\n' +
     'templates folder and drive them with CG ADD/PLAY/NEXT/STOP per layer (each README\n' +
@@ -378,6 +379,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
   const unreached = new Set<string>();
   const panelGraphics: { template: SpxTemplate; entries: ReturnType<typeof entriesForSavedGraphic> }[] = [];
   let subPanel = '';
+  let sources: PackagedSource[] | undefined;
   const faces = appearanceFaces(show, library, opts?.appearances);
   // The scene graphics a settled package draws at rest (M11): none unless asked, and none for a
   // target other than the overlay or with the switch off (obsScenesOf answers none then).
@@ -392,6 +394,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
       entries,
       sampleData: activeEntryValues(graphic, library),
       graphicUsage: 'live',
+      inProduction: true,
       appearance: opts?.appearances?.graphics[graphic.id],
       // An on-demand graphic (obs-scene-operations AC-8) is settled but starts off, so an outage
       // fallback shows the scene's ready look and not every on-demand graphic.
@@ -404,7 +407,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
       // OGraf, LiveOS and H2R flavours bring none, and the guide below may only name a file
       // that is really in the zip.
       if (path.endsWith('/controlpanel.html')) subPanel = path;
-      root.file(path, await file.async('uint8array'));
+      root.file(path, await file.async('uint8array'), { unixPermissions: file.unixPermissions });
     }
     panelGraphics.push({ template, entries });
   }
@@ -468,15 +471,17 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
         height: first?.resolution.height ?? 1080,
       }),
     );
-    addLocalControlBundle(root, {
-      v: 1,
-      show: { name: show.name },
-      graphics: panelGraphics.map(({ template }, i) => ({
-        name: template.name,
-        file: `${slug(template.name)}/${slug(template.name)}.html`,
-        layer: showGraphicLayer(show.graphics[i]),
-      })),
-    });
+    sources = panelGraphics.map(({ template }, i) =>
+      productionSource(
+        {
+          name: template.name,
+          file: `${slug(template.name)}/${slug(template.name)}.html`,
+          layer: showGraphicLayer(show.graphics[i]),
+        },
+        sceneGraphics.has(show.graphics[i].name),
+      ),
+    );
+    addLocalControlBundle(root, { v: 1, show: { name: show.name }, graphics: sources });
   }
   // Only the overlay flavour above actually bundled the relay + launchers, so only its guide
   // may describe them (the acceptance finding: a CasparCG package's guide named a
@@ -487,6 +492,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
     'GETTING-ON-AIR.md',
     onAirGuideMd({
       localController: targetId === 'html-overlay',
+      sources,
       controlPanel: (targetId === 'html-overlay' ? 'show_controlpanel.html' : subPanel) || undefined,
     }),
   );
@@ -544,6 +550,6 @@ function settledScenesMd(scenes: readonly ObsScene[], show: Show, templates: rea
 export async function downloadShowZipFor(show: Show, targetId: string, opts?: ShowExportOptions): Promise<void> {
   if (targetId === 'spx') return downloadShowZip(show, opts);
   const zip = await buildShowZipFor(show, targetId, opts);
-  const blob = await zip.generateAsync({ type: 'blob' });
+  const blob = await packageBlob(zip);
   saveAs(blob, `${slug(show.name)}_production_${targetId}.zip`);
 }

@@ -96,6 +96,16 @@ export interface GraphicOrigin {
   tool: string;
   version?: string;
   item?: string;
+  /** The design as the delivery stored it (api/_lib/me/designStamp.ts). Written by the server only,
+   *  and read back only by it: a later delivery compares it with the record's design now, to tell an
+   *  untouched graphic from one somebody edited in the studio since. Absent on earlier deliveries. */
+  design?: DesignStamp;
+}
+
+/** A stored design by its content: its code's digest, and each file's path with its two names. */
+export interface DesignStamp {
+  code: string;
+  files: Array<[path: string, sha256: string, short: string]>;
 }
 
 /** A delivered item's identity: a hex sha256, as the CLI writes it. */

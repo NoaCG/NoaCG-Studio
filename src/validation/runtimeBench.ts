@@ -1540,6 +1540,29 @@ export async function benchTemplateRuntime(
     // like its two neighbours, because what failed is the doubled value, not the design at rest.
     recordLayout(occlusionIssues(win, stressLeaves, exempt, doubled), doubled, 'bench-stress');
 
+    // A number can choose what is drawn (the next talk, a page): one digit wider points past the
+    // list, and the pass above then judged a frame with no rows. The doubled text is judged with
+    // the sample numbers too; the recorder merges what both passes find.
+    if (template.fields.some((f) => f.ftype === 'number')) {
+      const samples = benchValues(template, 'default');
+      const text = benchValues(template, 'stress');
+      for (const f of template.fields) if (f.ftype === 'number') text[f.field] = samples[f.field];
+      const waiting = new Set(win.document.getAnimations());
+      call('update', JSON.stringify(text));
+      await wait(160);
+      // The bench speeds up GSAP only, and a CSS fade between the two frames would show both at
+      // once. Only what this update started: an animation already waiting can be the graphic's own
+      // way off air.
+      for (const a of win.document.getAnimations()) {
+        if (!waiting.has(a) && a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+      }
+      const leaves = collectLeaves(win);
+      const sampled = `${doubled}, with every number at its sample`;
+      recordLayout(overlapIssues(leaves, exempt, sampled), sampled, 'bench-stress');
+      recordLayout(overflowIssues(leaves, exempt, win, { width, height }, sampled), sampled, 'bench-stress');
+      recordLayout(occlusionIssues(win, leaves, exempt, sampled), sampled, 'bench-stress');
+    }
+
     // Let any trailing async errors arrive before we detach.
     await wait(50);
   };

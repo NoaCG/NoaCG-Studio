@@ -101,7 +101,26 @@ export interface MidiControlV1 {
   show?: MidiShow;
 }
 
-export type ControlRecord = OscControlV1 | HttpControlV1 | MidiControlV1;
+/** Version 1 of a Companion cue's control record (docs/work-specs/companion-cues/spec.md D1): one
+ *  button of a Bitfocus Companion, pressed by NoaCG Bridge's `/companion/press` after a look that it is
+ *  still the button picked. A build older than this one keeps it unchanged. */
+export interface CompanionControlV1 {
+  v: 1;
+  kind: 'companion';
+  /** Companion's HTTP address as the Bridge's computer reaches it: `127.0.0.1:8000`. */
+  address: string;
+  /** Companion's own numbers: the page from 1 (0 while no button is picked), row and column from 0. */
+  page: number;
+  row: number;
+  column: number;
+  /** The button's text and its page's name when it was picked. */
+  name: string;
+  pageName: string;
+  /** The button's text changes by itself, so it is not compared before a press. */
+  anyName?: true;
+}
+
+export type ControlRecord = OscControlV1 | HttpControlV1 | MidiControlV1 | CompanionControlV1;
 
 /** One device an OSC cue can send to, saved with the production and shared by its team. */
 export interface OscDestination {
@@ -134,6 +153,12 @@ export function readControl(raw: unknown): ControlRecord | null {
     if (c.show === undefined ? c.type === 'show' : !isMidiShow(c.show)) return null;
     return c as unknown as MidiControlV1;
   }
+  if (c.v === 1 && c.kind === 'companion') {
+    if (![c.address, c.name, c.pageName].every((t) => typeof t === 'string')) return null;
+    if (![c.page, c.row, c.column].every((n) => Number.isInteger(n) && (n as number) >= 0)) return null;
+    if (c.anyName !== undefined && c.anyName !== true) return null;
+    return c as unknown as CompanionControlV1;
+  }
   if (c.v !== 1 || c.kind !== 'osc') return null;
   if (typeof c.destinationId !== 'string' || typeof c.address !== 'string') return null;
   if (!Array.isArray(c.args) || !c.args.every(isArg)) return null;
@@ -153,8 +178,8 @@ function isMessage(raw: unknown): raw is OscMessage {
   return typeof m.address === 'string' && Array.isArray(m.args) && m.args.every(isArg);
 }
 
-/** The message this OSC cue sends when its folder goes out, or null when it has none. HTTP and
- *  MIDI cues have none. */
+/** The message this OSC cue sends when its folder goes out, or null when it has none. The other
+ *  kinds have none. */
 export function oscOutMessage(control: ControlRecord): OscMessage | null {
   return control.kind === 'osc' && control.out && control.out.address.trim() ? control.out : null;
 }
@@ -348,6 +373,22 @@ export function midiMessage(control: MidiControlV1) {
   // A Note on with velocity 0 is a Note off by the MIDI standard.
   const data2 = whole(control.data2, type === 'note-on' ? 1 : 0, 127, `The ${second!.toLowerCase()}`);
   return { problem, message: { type, channel, data1, data2 } };
+}
+
+/** Where Companion listens on its own computer unless it was set up otherwise. */
+export const COMPANION_ADDRESS = '127.0.0.1:8000';
+
+/** A new Companion cue: no button picked yet. */
+export function emptyCompanionControl(address = COMPANION_ADDRESS): CompanionControlV1 {
+  return { v: 1, kind: 'companion', address, page: 0, row: 0, column: 0, name: '', pageName: '' };
+}
+
+/** Why NoaCG Bridge would refuse this Companion address, or null. The same rule as
+ *  cli/src/playout/companionRequest.ts `readAddress`. */
+export function companionAddressProblem(address: string): string | null {
+  const match = /^[a-z0-9.-]{1,253}(?::(\d{1,5}))?$/i.exec(address.trim());
+  if (match && Number(match[1] ?? 0) <= 65535) return null;
+  return 'Companion’s address is an IP address or name with its port, for example 192.168.1.20:8000.';
 }
 
 /** A new OSC cue's message: to `destinationId`, no address yet, no arguments. */

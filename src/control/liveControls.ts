@@ -120,6 +120,15 @@ export function pickFields(buttons: readonly ControlButton[], descriptors: reado
   return new Set(buttons.flatMap((b) => pickOptions(b, descriptors, pathEvents, buttons)?.field ?? []));
 }
 
+/** The fields these buttons of a graphic move: what each adjusts, sets, adds to or removes from, and
+ *  the field of a one-press pick. Never a field a payload only reads. */
+export function eventMoves(pressed: readonly ControlButton[], machine: { buttons: readonly ControlButton[]; descriptors: readonly FieldDescriptor[]; path: ReadonlySet<string> }): string[] {
+  return pressed.flatMap((b) => [
+    ...[b.adjust, b.set, b.add, b.remove].flatMap((m) => Object.keys(m ?? {})),
+    ...[pickOptions(b, machine.descriptors, machine.path, machine.buttons)?.field ?? []].flat(),
+  ]);
+}
+
 /** A press's label and what it put up, naming it once: a label that already ends in the name
  *  ("Play now C1", "Take of C1") is not followed by it again. */
 export function namedOnce(label: string, name: string): string {

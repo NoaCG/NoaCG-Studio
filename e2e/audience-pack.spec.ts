@@ -396,6 +396,75 @@ test('the vote board handles no votes, uneven options, and a dead heat', async (
   expect(r.live.widths[0], 'and the bars move to the new share instead of blanking').toBe('90%');
 });
 
+// VOTING CLOSED takes the badge's place (issue #4076). A badge that only left kept its line, an
+// empty band over the question through the result and the winner, and nothing said voting was over.
+test('every vote board says voting is closed where its badge was, until it is played again', async ({ page }) => {
+  await toApp(page);
+  const report = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const { RESULT_BOARDS } = await __noacgImport('/src/control/resultStaging.ts');
+    const out = [];
+    for (const { id } of RESULT_BOARDS) {
+      const { win, doc, frame } = await boot(id);
+      const look = () => {
+        const cue = doc.querySelector('.poll-cue'), closed = doc.querySelector('.poll-closed');
+        const shown = (el) => Number(win.getComputedStyle(el).opacity);
+        return {
+          cue: shown(cue), closed: shown(closed),
+          drop: Math.round(closed.getBoundingClientRect().top - cue.parentElement.getBoundingClientRect().top),
+          height: Math.round(doc.querySelector('.poll-box').offsetHeight),
+        };
+      };
+      win.gsap.globalTimeline.timeScale(40);   // real playback, every tween in its own order
+      const rest = async (at) => {
+        await waitFor(() => win.gsap.globalTimeline.getChildren(true, true, true).every((t) => !t.isActive()), id + ' ' + at);
+        return look();
+      };
+      win.play();
+      await waitFor(() => look().cue === 1, id + ' entrance');
+      await waitFor(() => doc.fonts.status === 'loaded', id + ' fonts', 10000);   // a late face moves the panel
+      const open = await rest('open');
+      win.noacgDispatch('close');
+      const closed = await rest('closed');
+      win.noacgDispatch('result');
+      const result = await rest('result');
+      win.play();
+      await waitFor(() => look().cue === 1, id + ' second entrance');
+      const replay = await rest('replay');
+      win.next();                       // straight to the result, with no Close voting
+      const next = await rest('next');
+      win.noacgSnap({ main: 'closed' });
+      const snapped = look();
+      const field = win.SPXGCTemplateDefinition.DataFields.find((f) => f.title === 'Closed badge').field;
+      win.update(JSON.stringify({ [field]: 'Äänestys päättyi' }));
+      const word = doc.querySelector('.poll-closed').textContent;
+      win.update(JSON.stringify({ [field]: '' }));
+      const empty = win.getComputedStyle(doc.querySelector('.poll-closed')).display;
+      win.update(JSON.stringify({ [field]: 'Closed' }));
+      const badges = ['.poll-cue', '.poll-closed'].map((sel) => doc.querySelector(sel).offsetHeight);
+      out.push({ id, open, closed, result, replay, next, snapped, word, empty, badges });
+      frame.remove();
+    }
+    return out;
+  })()`);
+
+  type Look = { cue: number; closed: number; drop: number; height: number };
+  const boards = report as Array<Record<'open' | 'closed' | 'result' | 'replay' | 'next' | 'snapped', Look> & { id: string; word: string; empty: string; badges: number[] }>;
+  expect(boards.length).toBeGreaterThan(10);
+  for (const b of boards) {
+    for (const at of ['open', 'replay'] as const) expect(b[at], `${b.id} ${at}: voting is open`).toMatchObject({ cue: 1, closed: 0 });
+    for (const at of ['closed', 'result', 'next', 'snapped'] as const) {
+      expect(b[at], `${b.id} ${at}: voting is over`).toMatchObject({ cue: 0, closed: 1 });
+      expect(Math.abs(b[at].drop), `${b.id} ${at}: in the badge's own place`).toBeLessThanOrEqual(6);
+      // A snap also clears the text fit's rounded-up line heights, a pixel or two on any board.
+      if (at !== 'snapped') expect(b[at].height, `${b.id} ${at}: the panel holds still`).toBe(b.open.height);
+    }
+    expect(b.word, `${b.id}: the operator's own word`).toBe('Äänestys päättyi');
+    expect(b.empty, `${b.id}: no word, no badge`).toBe('none');
+    expect(Math.abs(b.badges[0] - b.badges[1]), `${b.id}: both badges are drawn alike`).toBeLessThanOrEqual(1);
+  }
+});
+
 // ── The answer boards, at every row count ────────────────────────────────────
 
 test('two-, three- and four-answer boards all select, lock, and refuse a late change', async ({ page }) => {
@@ -1019,7 +1088,7 @@ test('result boards: three layouts by three placements take 2 and 8 options and 
         return variantById(id)!.create({ palette: paletteById(palette) });
       }, { id, palette });
       const fields = Object.fromEntries(tpl.fields.map((f) => [f.title, f.field]));
-      expect(Object.keys(fields), `${id}: the result fields`).toEqual(['Question', 'Options', 'Vote count', 'Vote badge', 'Figures']);
+      expect(Object.keys(fields), `${id}: the result fields`).toEqual(['Question', 'Options', 'Vote count', 'Vote badge', 'Figures', 'Closed badge']);
       await page.evaluate(async (t) => {
         document.getElementById('board')?.remove();
         const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');

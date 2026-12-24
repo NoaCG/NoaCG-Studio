@@ -878,7 +878,7 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
         await expect(design, 'held past the eight-second hold').not.toHaveCSS('opacity', '0');
         await page.getByTestId('cue-action-dismiss').click();
         await expect(design).toHaveCSS('opacity', '0', { timeout: 5_000 });
-        await page.getByTestId('verb-out').click();
+        await expect(page.getByTestId('verb-out'), 'it cleared itself, so nothing is left to take out').toBeDisabled();
         await page.getByTestId('verb-take').click();
         await expect(design).not.toHaveCSS('opacity', '0');
       } else {
@@ -886,7 +886,7 @@ async function runTemplate(page: Page, browser: Browser, t: Template): Promise<v
       }
       await page.getByTestId('verb-next').click();
       await expect(design).toHaveCSS('opacity', '0', { timeout: 5_000 });
-      await page.getByTestId('verb-out').click();
+      await expect(page.getByTestId('verb-out'), 'it cleared itself, so nothing is left to take out').toBeDisabled();
       // The next event: a new value and a take play it through its whole life (Event notification's
       // row, N5): it is on air with the new words, still up five seconds in, and gone by the hold's
       // end, eight seconds after the entrance.

@@ -101,6 +101,7 @@ const EXPECTED_ARGUMENTS = {
   rundown: ['save', 'pack'],
   production: ['save'],
   replace: ['save'],
+  repeat: ['save'],
   share: ['pack'],
 };
 
@@ -158,6 +159,7 @@ const TERMINAL_ONLY = {
   login: 'stores a key: a person does that once, in a terminal',
   logout: 'removes that key',
   whoami: 'reports that key',
+  companion: 'reads the network around this computer, for a rundown rather than a graphic',
   status: 'reads back a delivery later; the save and pack answers already carry the confirmed receipt',
   caspar: 'drives live playout hardware',
   bridge: 'drives a playout server',
@@ -168,6 +170,7 @@ const TERMINAL_ONLY = {
   // which every MCP session pays whether or not it touches a font, and adding a font is a
   // once-per-brand step the skill runs in a terminal.
   fonts: 'adds a font once per brand; the schema every session pays is at its ceiling',
+  productions: 'reads the logged-in account for an agent with a terminal, as profile does; the schema is at its ceiling',
   profile: "reads the logged-in key's account once per session, in the terminal beside whoami; the schema is at its ceiling",
 };
 
