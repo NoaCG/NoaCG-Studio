@@ -161,7 +161,7 @@ import { graphicButtons, receivesTypedActions } from '../../control/ografContrac
 import { declaredSteps } from '../../control/ografSteps';
 import type { OgrafStepsView } from './OgrafSteps';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, typedRowValues, TYPED_VALUES_PART } from '../../control/typedSend';
-import { createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
+import { connectedSince, createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, stillConnected, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
 import { createPublishedSchemas } from '../../control/publishedSchemas';
 import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourceIdOf, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay, type SampleField } from '../../control/unreadFields';
@@ -2295,6 +2295,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   startsFrom.current = hostedSlug ? undefined : show?.data;
   /** The seed this page holds as its live tree, until somebody changes a value. */
   const seedTree = useRef<JsonObject | null>(null);
+  /** What was connected when the page started from that seed, and is since (control/typedFollow.ts `stillConnected`). */
+  const seedBindings = useRef<Show['bindings']>(undefined);
   const dataSession = useMemo(
     () =>
       createProductionDataSession(session, {
@@ -2305,6 +2307,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         loadLiveData: (showId) => {
           const tree = loadLiveData(showId, startsFrom.current);
           seedTree.current = tree === startsFrom.current ? tree : null;
+          seedBindings.current = bindingsRef.current;
           return tree;
         },
         startsFrom: (tree) => tree === seedTree.current,
@@ -3872,14 +3875,17 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [typedFollow, hostedSlug, id]);
   useEffect(() => {
     const published = !!hostedSlug;
+    // Unpublished, an untouched seed: only the fields connected since the page started from it.
+    seedBindings.current = stillConnected(seedBindings.current, bindings);
+    const connected = !published && liveData === seedTree.current ? connectedSince(seedBindings.current, bindings) : null;
     typedFollow.pass(
       {
         typedAired,
         unpublished: !published,
-        readable: published ? treeRead && !treeOptimistic : liveData !== seedTree.current,
+        readable: !published || (treeRead && !treeOptimistic),
         // The values alone (`published: false`): the outputs are asked only when something moved.
         decide: (graphic, aired) =>
-          typedFollowMemo.current({ typed: aired }, { declared: declaredOf(graphic), bindings: bindings?.[graphic], tree: liveData, treeRead, published: false, presence: NO_PRESENCE, showId: id }),
+          connected && !Object.keys(connected).includes(graphic) ? { status: 'none' } : typedFollowMemo.current({ typed: aired }, { declared: declaredOf(graphic), bindings: (connected ?? bindings)?.[graphic], tree: liveData, treeRead, published: false, presence: NO_PRESENCE, showId: id }),
         outputs: () => typedOutputsFor({ published, presence: livePresence, showId: id }),
       },
       {
