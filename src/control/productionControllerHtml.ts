@@ -612,6 +612,8 @@ function post(items, said, at, cues, press, done) {
     setTimeout(function () {
       answer(false);
       if (press && press.unheard) press.unheard();
+      // The log may have shown it all the same.
+      followEvery();
     }, 0);
   }, SENT_HOLD_MS);
   fetch('/relay/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -988,29 +990,30 @@ function noteCues(items) {
   return items.filter(function (it) { return it.stream !== 'preview' && it.msg && it.msg.t === 'cue'; })
     .map(function (it) { return rule.cueSent(it.graphic, it.msg.cue || null); });
 }
-// Into the ledger, one entry per graphic that the send's program rows give figures; its stops noted
-// to settle with the answer.
+// Into the ledger, one entry per program row that gives figures, as the log shows them back one row
+// at a time: a clock's two rows in one send hold different times. Its stops are noted to settle with
+// the answer. The send's own press number is its first row's; stamp is its last.
 function noteSent(items) {
   var stamp = rule.stamp();
-  var figures = {};
+  var entries = [];
   var stops = [];
   items.forEach(function (it) {
     if (it.stream === 'preview' || !it.msg) return;
-    if (it.msg.t === 'stop') stops.push(it.graphic);
+    if (it.msg.t === 'stop') stops.push({ graphic: it.graphic, stamp: entries.length ? stamp + 1 : stamp });
     var data = programData(it.msg);
     if (!data) return;
-    var f = figures[it.graphic] || (figures[it.graphic] = {});
+    var f = {};
     for (var k in data) f[k] = String(data[k]);
+    if (entries.length) stamp = rule.stamp();
+    entries.push({ graphic: it.graphic, entry: rule.book(it.graphic, stamp, f) });
   });
-  var entries = [];
-  for (var g in figures) entries.push({ graphic: g, entry: rule.book(g, stamp, figures[g]) });
   return { stamp: stamp, entries: entries, stops: stops };
 }
 // A send that failed holds nothing: the newest send still out (if any) is the held figure again.
 // A cue row that never reached the relay names nothing; one that did counts until the log shows it.
 function settleSent(noted, cues, ok) {
   noted.entries.forEach(function (n) { rule.settle(n.graphic, n.entry, ok); });
-  if (ok) noted.stops.forEach(function (g) { rule.stopped(g, noted.stamp); });
+  if (ok) noted.stops.forEach(function (s) { rule.stopped(s.graphic, s.stamp); });
   cues.forEach(function (drop) { if (ok) setTimeout(drop, SENT_HOLD_MS); else drop(); });
 }
 // A row from the log: what a program row takes past is the rule's, then the record moves.
@@ -1638,7 +1641,7 @@ function applyRow(row) {
   if (bootLog) bootLog.live.push(row);
   airMoved = true;
   // The last this row leaves of the cue on the layer: an Out clears its values, a Take replaces them.
-  if (row.stream !== 'preview' && (m.t === 'stop' || (m.t === 'update' && m.cue && m.cue !== pgmLive[row.graphic]))) followAir(row.graphic);
+  if (row.stream !== 'preview' && (m.t === 'stop' || (m.t === 'update' && m.cue && m.cue !== pgmLive[row.graphic]))) followAir(row.graphic, true);
   noteRow(row);
   followClock(row);
   if (m.t !== 'cue') {
@@ -1684,20 +1687,27 @@ function recoverAir() {
       }
     }
   });
-  for (var g in pgmLive) followAir(g);
+  followEvery();
   paint();
 }
 // THE CUE ON AIR FOLLOWS AIR (#4153, #4169): what air holds goes into the cue, whichever page sent
 // it, so this page's next Take or ✎ Update sends that and never an older copy. A field typed here
 // and not sent yet stays as typed. What this page has sent counts before the log shows it back
-// (rule.base), unless that is a Take of another cue. An imported clock's field is the time the cue
+// (rule.base). Once this page's Take of another cue is out, the cue it replaces is left alone but for
+// the last read of what air held for it (last), from the log. An imported clock's field is the time the cue
 // last sent: the wire holds the rest (withClocks). A cue off air keeps the values it has: the
 // prepared ones on a page just opened, as the log also holds earlier shows.
 var airMoved = false;   // a row was heard or a send answered since the cues last followed
-function followAir(g) {
+function followEvery() {
+  if (bootLog) return;
+  airMoved = false;
+  for (var g in pgmLive) followAir(g);
+}
+function followAir(g, last) {
   var cue = cueById(pgmLive[g]);
   var due = rule.cueDue(g);
-  if (bootLog || !cue || (due && due !== cue.id) || (airedFor[g] && airedFor[g] !== cue.id)) return;
+  var leaving = !!due && !!cue && due !== cue.id;
+  if (bootLog || !cue || (leaving && !last) || (airedFor[g] && airedFor[g] !== cue.id)) return;
   var clock = (graphicByName(g) || {}).clock;
   var plain = function (k, value) {
     if (!clock || !clock.events || k !== clock.field) return value;
@@ -1712,8 +1722,9 @@ function followAir(g) {
   var kept = {};
   for (var k in aired) {
     if (clock && clock.events && clock.fixedInstant && k === clock.field) continue;
-    if (typed[k] && String(draft[k]) === plain(k, aired[k])) delete typed[k];
-    var value = plain(k, rule.base(g, k, aired[k]));
+    var value = plain(k, leaving ? aired[k] : rule.base(g, k, aired[k]));
+    // What was typed is on air, and nothing of this page's is still out to replace it.
+    if (typed[k] && String(draft[k]) === value && value === plain(k, aired[k])) delete typed[k];
     if (typed[k] || value === values[k]) continue;
     kept[k] = draft[k] = wrote[k] = value;
   }
@@ -1763,10 +1774,7 @@ function poll() {
       // Which clock row was followed last is counted in the old log's ids too.
       if (changed) { cursor = 0; clockRowAt = {}; return; }
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
-      if (airMoved && !bootLog) {
-        airMoved = false;
-        for (var g in pgmLive) followAir(g);
-      }
+      if (airMoved) followEvery();
     })
     .catch(function () {
       if (reading !== read) return;

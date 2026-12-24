@@ -1472,6 +1472,119 @@ test('a controller reloaded mid-show knows what is on air, takes the figures on 
   for (const p of [ctl, second, ...outputs]) await p.close();
 });
 
+// ── TWO WINDOWS, TWO CUES ON ONE CLOCK GRAPHIC (#4169): a duration's Take and a running correction
+// send the clock twice in one press, and both rows come back before the page follows air again. ──
+test('two exported controllers keep in step on a clock graphic: over a Take, a correction, a slow Update and a lost answer (#4169)', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  const controller = await page.evaluate(async () => {
+    const { emitGraphic } = await __noacgImport('/src/control/controlPanelHtml.ts');
+    const { renderProductionControllerHtml } = await __noacgImport('/src/control/productionControllerHtml.ts');
+    const board = {
+      name: 'Board', js: '', assets: [],
+      fields: [
+        { field: 'f0', ftype: 'textfield' as const, title: 'Team', value: 'HOME' },
+        { field: 'f1', ftype: 'number' as const, title: 'Score', value: '0' },
+        { field: 'f2', ftype: 'textfield' as const, title: 'Time', value: '10:00' },
+      ],
+      html: '<div id="f0">HOME</div><div id="f1">0</div><div class="cd-clock imported-design-clock" id="f2" data-count="down" data-start="10:00">10:00</div>',
+    };
+    return renderProductionControllerHtml({
+      show: 'Two windows', width: 1920, height: 1080,
+      graphics: [{ ...emitGraphic(board, null), file: 'g0.html', layer: 1 }],
+      cues: [
+        { id: 'c1', label: 'First', graphic: 'Board', values: { f0: 'ONE', f1: '88', f2: '10:00' }, note: '' },
+        { id: 'c2', label: 'Second', graphic: 'Board', values: { f0: 'TWO', f1: '5', f2: '10:00' }, note: '' },
+      ],
+    });
+  });
+  const { serve, rows } = relayServe(new Map([['controller.html', controller], ['g0.html', '<p>g</p>']]));
+  const origin = 'http://two-windows.local';
+  const open = async () => {
+    const p = await context.newPage();
+    await routeOrigin(p, origin, serve);
+    await p.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+    await expect(p.locator('#live-line')).toHaveText('○ nothing on air');
+    return p;
+  };
+  const a = await open();
+  const b = await open();
+  const field = (p: Page, key: string) => p.locator('.field', { hasText: `${key} ·` }).locator('input');
+  const plus = (p: Page) => p.locator('.field', { hasText: 'F1 ·' }).locator('button.step', { hasText: '+' });
+  const take = async (p: Page, id: string) => {
+    await p.locator(`#cue-${id}`).click();
+    await p.locator('#v-take').click();
+    for (const w of [a, b]) await expect(w.locator(`#cue-${id}`)).toHaveClass(/on-air/);
+  };
+  type Msg = { t: string; data?: Record<string, string> };
+  const lastWhole = () => rows.filter((r) => r.stream === 'program').map((r) => r.msg as Msg).filter((m) => m.data?.f0).at(-1)?.data;
+
+  // The window that took it hears the other's goal, also after it corrected the running time.
+  await take(a, 'c1');
+  await b.locator('#cue-c1').click();
+  await plus(b).click();
+  await expect(field(a, 'F1')).toHaveValue('89');
+  await field(a, 'F2').fill('9:00');
+  await a.locator('#v-update').click();
+  await expect(field(b, 'F2')).toHaveValue('9:00');
+  await plus(b).click();
+  await expect(field(a, 'F1')).toHaveValue('90');
+
+  // Another cue there and the first one back, taken by the other window with no Out between.
+  await take(a, 'c2');
+  await take(b, 'c1');
+  await a.locator('#cue-c1').click();
+  await expect(field(a, 'F0')).toHaveValue('ONE');
+  await a.locator('#v-retake').click();
+  await expect.poll(lastWhole).toMatchObject({ f0: 'ONE', f1: '90' });
+
+  // A name typed back while the Update before it is still out stays as typed.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await a.route(`${origin}/relay/send`, async (route) => { await held; return serve(route); }, { times: 1 });
+  await field(a, 'F0').fill('ASHBY');
+  await a.locator('#v-update').click();
+  await field(a, 'F0').fill('ONE');
+  await plus(b).click();
+  await expect(b.locator('#feed')).toContainText('+1');
+  await a.waitForTimeout(600);
+  await expect(field(a, 'F0')).toHaveValue('ONE');
+  answer();
+  await expect(field(b, 'F0')).toHaveValue('ASHBY');
+  await expect(field(a, 'F0')).toHaveValue('ONE');
+  await a.locator('#v-update').click();
+  await expect(field(b, 'F0')).toHaveValue('ONE');
+
+  // The other window's goal, unread when this one takes another cue, is in the cue it left.
+  const score = Number(await field(b, 'F1').inputValue());
+  await expect(field(a, 'F1')).toHaveValue(String(score));
+  let read = () => {};
+  const unread = new Promise<void>((resolve) => { read = resolve; });
+  await a.route((url) => url.origin === origin && url.pathname === '/relay/log', async (route) => { await unread; return serve(route); });
+  await a.waitForTimeout(300);
+  await plus(b).click();
+  await expect(field(b, 'F1')).toHaveValue(String(score + 1));
+  await a.locator('#cue-c2').click();
+  await a.locator('#v-take').click();
+  await expect(b.locator('#cue-c2')).toHaveClass(/on-air/);
+  read();
+  await expect(a.locator('#cue-c2')).toHaveClass(/on-air/);
+  await a.locator('#cue-c1').click();
+  await expect(field(a, 'F1')).toHaveValue(String(score + 1));
+
+  // A goal the relay took and never answered: the log has it, so the cue keeps it past the window.
+  await take(a, 'c1');
+  await a.route(`${origin}/relay/send`, async (route) => {
+    const { items } = route.request().postDataJSON() as { items: { graphic: string; stream: string; msg: unknown }[] };
+    for (const it of items) rows.push({ id: rows.length + 1, at: Date.now(), ...it });
+  }, { times: 1 });
+  await plus(a).click();
+  await expect(a.locator('#feed')).toContainText('NOT CONFIRMED', { timeout: 12_000 });
+  await a.waitForTimeout(300);
+  await expect(field(a, 'F1')).toHaveValue(String(score + 2));
+  for (const p of [a, b]) await p.close();
+});
+
 // ── THE RELAY STOPS MID-SHOW (#4155) ──
 test('the exported controller says that its relay stopped and which presses are not confirmed, and carries on when it is back (#4155)', async ({ page, context }) => {
   await page.goto('/');
