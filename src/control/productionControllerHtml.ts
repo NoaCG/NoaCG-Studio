@@ -1162,7 +1162,7 @@ function feedChanged(graphic) { feed('Nothing sent: the cue on ' + graphic + ' c
 // each unless the field was typed since (it no longer holds what it held at the press, nor what a
 // press last wrote there).
 function keepPressed(cue, pressed, stamp, was) {
-  var figures = rule.unreplaced(cue.graphic, pressed, stamp);
+  var figures = rule.unreplaced(cue.graphic, pressed, stamp, cue.id);
   var wrote = pressWrote[cue.id] || (pressWrote[cue.id] = {});
   for (var k in figures) {
     if (!has(figures, k) || !untyped(cue, was, k)) continue;

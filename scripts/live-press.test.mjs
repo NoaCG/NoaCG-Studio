@@ -257,6 +257,9 @@ for (const [name, create] of builds) {
     hear('Score', { t: 'update', data: { a: '6' }, cue: 'q2' });
     hear('Score', { t: 'update', data: { a: '7' }, cue: 'q2' });
     assert.equal(rule.base('Score', 'a', '7', 'q2'), '7');
+    // A Take of another cue answered first does not replace a press for the cue it left.
+    assert.deepEqual({ ...rule.unreplaced('Score', { a: '5' }, entry.stamp - 1, 'q1') }, { a: '5' });
+    assert.deepEqual({ ...rule.unreplaced('Score', { a: '5' }, entry.stamp - 1, 'q2') }, {});
     // A row that names no cue takes any.
     const later = send('Score', { a: '8' }).entry;
     later.cue = 'q2';

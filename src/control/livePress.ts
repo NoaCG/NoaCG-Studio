@@ -78,8 +78,9 @@ export type LivePress = {
   /** Air's figure is this page's own older send, logged after its newer one of that field: no later
    *  row has moved the field since (`byValue`). */
   overtaken: (graphic: string, key: string) => boolean;
-  /** The figures no send pressed after `stamp` replaced: what a late answer may still write. */
-  unreplaced: (graphic: string, figures: Record<string, string>, stamp: number) => Record<string, string>;
+  /** The figures no send pressed after `stamp` replaced: what a late answer may still write. With
+   *  `cue`, a send for another cue replaces none of them. */
+  unreplaced: (graphic: string, figures: Record<string, string>, stamp: number, cue?: string) => Record<string, string>;
   /** Capture the cue a live press acts on; `still()` asks again after a wait and calls `refused`
    *  once when the answer is no. `drawn` is the cue the press's selection drew, `named` the one its
    *  key named. */
@@ -255,8 +256,8 @@ export function createLivePress(io: LivePressIo): LivePress {
     const aired = io.air(graphic).aired;
     return aired && has(aired, key) && aired[key] !== undefined ? aired[key] : fallback;
   };
-  const unreplaced = (graphic: string, figures: Record<string, string>, stamp: number) => {
-    const newer = entries(graphic).filter((e) => e.landed && e.stamp > stamp);
+  const unreplaced = (graphic: string, figures: Record<string, string>, stamp: number, cue?: string) => {
+    const newer = entries(graphic).filter((e) => e.landed && e.stamp > stamp && sameCue(e, cue));
     const out: Record<string, string> = {};
     for (const key in figures) if (has(figures, key) && !newer.some((e) => has(e.figures, key))) out[key] = figures[key];
     return out;
@@ -402,7 +403,7 @@ export function createLivePress(io: LivePressIo): LivePress {
     const figures: Record<string, string> = {};
     const was: Record<string, unknown> = {};
     for (const p of rides.get(cue) || []) {
-      const kept = unreplaced(p.graphic, p.moved, p.stamp);
+      const kept = unreplaced(p.graphic, p.moved, p.stamp, cue);
       for (const key in kept) {
         if (!has(kept, key) || !untyped(p.was, key)) continue;
         figures[key] = kept[key];
