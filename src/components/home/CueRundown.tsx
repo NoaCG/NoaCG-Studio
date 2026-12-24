@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
+  addOgrafGraphic,
   addPlayoutItems,
+  loadShows,
   addSavedEntryCues,
   addShowCue,
   addHttpCue,
@@ -44,6 +46,8 @@ import {
   type PlayoutSettings,
 } from '../../control/playoutLink';
 import { obsSetUp } from '../../control/obsCues';
+import { ografAirWords, ografSetUp, ografSure } from '../../control/ografCues';
+import { isOgrafItem, ografGraphicName, ografPlaceName } from '../../model/ografItem';
 import type { LiveCueMap } from '../../control/hostedControl';
 import { serverCueOffRefusal } from '../../control/takeBlockers';
 import { serverCueLive, THROUGH_END, type ThroughRole } from '../../control/serverPlayout';
@@ -58,7 +62,7 @@ import LibMenu from './LibMenu';
 import { SlotRemaining } from './ClipClock';
 import FolderRow from './FolderRow';
 import { lengthText } from './clipLength';
-import PlayoutItemPicker from './PlayoutItemPicker';
+import PlayoutItemPicker, { OgrafPicker } from './PlayoutItemPicker';
 import { ArmedTag, RowAutoChip } from './CueTiming';
 import { armedNext, readAuto, type CueArms } from '../../control/cueAuto';
 import CueShortcutDialog from './CueShortcutDialog';
@@ -401,6 +405,7 @@ export default function CueRundown({
   }, [sceneCues, show.folders]);
   const serverPick = useRef<HTMLButtonElement>(null);
   const obsPick = useRef<HTMLButtonElement>(null);
+  const ografPick = useRef<HTMLButtonElement>(null);
   /** The hidden file input behind "＋ Add pictures…". */
   const pictureInput = useRef<HTMLInputElement>(null);
   const sheetInput = useRef<HTMLInputElement>(null);
@@ -420,6 +425,9 @@ export default function CueRundown({
   /** From OBS... (docs/work-specs/bridge-obs-adapter, Setup step 5): offered once OBS is set up. */
   const [obsPickerOpen, setObsPickerOpen] = useState(false);
   const obsReady = obsSetUp(playoutSettings);
+  /** From OGraf server... (docs/work-specs/bridge-ograf-cues): offered once a server is set up. */
+  const [ografPickerOpen, setOgrafPickerOpen] = useState(false);
+  const ografReady = ografSetUp(playoutSettings);
   const [pickerMedia, setPickerMedia] = useState<'movie' | 'audio' | undefined>();
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
@@ -445,8 +453,11 @@ export default function CueRundown({
     const poolEntry = graphicByPoolId.get(cue.sourceId);
     const cueGraphic = cueGraphicName(cue);
     if (isControlCue(cue)) return controlRowSummary(cue, show.oscDestinations);
-    if (!poolEntry) return playoutItemFor(cue)?.name ?? 'missing graphic';
     const typedWords = typedSummaryOf?.(cue);
+    if (!poolEntry) {
+      const item = playoutItemFor(cue);
+      return isOgrafItem(item) ? typedWords || ografGraphicName(item) : item?.name ?? 'missing graphic';
+    }
     if (typedWords != null) return typedWords || cueGraphic || '';
     const shown = { ...viewOf(typed, cue).values, ...candidateValues?.(cue) };
     return (wordFields.get(poolEntry.id) ?? [])
@@ -558,7 +569,7 @@ export default function CueRundown({
   };
   /** The channels the rundown plays on, when a server is set up. Rows say theirs only when there are
    *  two or more to tell apart (plan §20.3). */
-  const channelsUsed = playoutConfigured(playoutSettings) ? [...new Set(cues.map(channelOfCue))].sort((a, b) => a - b) : [];
+  const channelsUsed = playoutConfigured(playoutSettings) ? [...new Set(cues.filter((c) => !isOgrafItem(playoutItemFor(c))).map(channelOfCue))].sort((a, b) => a - b) : [];
   const toneChannels = channelsUsed.length > 1;
   /** The channel NoaCG's own graphics air on, when a server is set up. */
   const graphicsChannel = playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined;
@@ -766,7 +777,10 @@ export default function CueRundown({
       { id: 'add-from-vmix', label: 'From vMix…', help: undefined, disabled: false, footer: true, run: () => openMedia() },
     ] : []),
     ...(obsReady ? [
-      { id: 'add-from-obs', label: 'From OBS…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setObsPickerOpen(o => !o); } },
+      { id: 'add-from-obs', label: 'From OBS…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setOgrafPickerOpen(false); setObsPickerOpen(o => !o); } },
+    ] : []),
+    ...(ografReady ? [
+      { id: 'add-from-ograf', label: 'From OGraf server…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setObsPickerOpen(false); setOgrafPickerOpen(o => !o); } },
     ] : []),
     { id: 'add-osc', label: 'OSC cue', help: 'Sends one message to a lighting desk or show controller on Take.', disabled: false, footer: false, run: () => {
       const result = addOscCue(show.id, show.oscDestinations?.[0]?.id ?? '', selectedCue?.id, heldFolderId ?? undefined);
@@ -851,7 +865,7 @@ export default function CueRundown({
           <button
             aria-haspopup="menu"
             aria-expanded={addOpen}
-            onClick={() => { setPickerOpen(false); setObsPickerOpen(false); setAddOpen((o) => !o); }}
+            onClick={() => { setPickerOpen(false); setObsPickerOpen(false); setOgrafPickerOpen(false); setAddOpen((o) => !o); }}
             data-testid="rundown-add"
           >
             + Add
@@ -903,6 +917,18 @@ export default function CueRundown({
               const error = await kept;
               setRundownNote(error);
               return !error && cueIds.length > 0;
+            }}
+          />}
+          {ografReady && <OgrafPicker
+            open={ografPickerOpen}
+            triggerRef={ografPick}
+            onClose={() => setOgrafPickerOpen(false)}
+            itemsNow={() => loadShows().find((s) => s.id === show.id)?.playoutItems ?? []}
+            onAdd={async (graphic) => {
+              if (!authoring) return 'this account is paused.';
+              const { shows: next, error, kept } = keptWrite(() => addOgrafGraphic(show.id, graphic, { into: heldFolderId ?? undefined }));
+              setShows(next);
+              return error ?? await kept;
             }}
           />}
         </div>
@@ -1024,14 +1050,18 @@ export default function CueRundown({
           const poolEntry = graphicByPoolId.get(cue.sourceId);
           const playoutItem = playoutItemFor(cue);
           const vmixItem = playoutItem?.adapter === 'vmix';
-          const adapterOff = playoutItem ? serverCueOffRefusal(cue, casparOn, vmixOn, playoutItem, obsReady) : null;
+          const ografItem = isOgrafItem(playoutItem) ? playoutItem : null;
+          const adapterOff = playoutItem ? serverCueOffRefusal(cue, casparOn, vmixOn, playoutItem, obsReady, ografReady) : null;
           const cueIsLive = liveIds.has(cue.id);
           // ON AIR ONLY WHEN IT IS, as the program monitor says it (studio-day-playout AC-9): a server
           // cue plays through NoaCG Bridge whether or not the production is started (D16), a graphic
           // reaches air only once it is. Not started, a graphic that is up is UP, in the monitor's grey.
           // An OBS cue whose scene is not on program is up there, and no viewer sees it.
           const offProgram = cueIsLive && !!playoutItem && !!serverOnAir[playoutItem.id]?.offProgram;
-          const cueAirs = cueIsLive && !offProgram && (started || !!playoutItem);
+          // An OGraf cue says how it is up, and one only loaded or not confirmed is not said to be on air.
+          const ografLive = cueIsLive && ografItem ? serverOnAir[ografItem.id] : undefined;
+          const ografSays = ografAirWords(ografLive, ografItem);
+          const cueAirs = cueIsLive && !offProgram && (started || !!playoutItem) && ografSure(ografLive);
           const isSelected = cue.id === (selectedCueId ?? '');
           // The amber tally is the cue ON PREVIEW - the selection in 'take' mode, and in
           // 'preview-then-take' mode the cue SPACE put there, which the cursor may have left.
@@ -1049,7 +1079,7 @@ export default function CueRundown({
           // A clip of a Play-through folder plays on the folder's slot, not its own (plan §6.6), so
           // everything that says where it plays names the folder's.
           const through = playoutItem?.kind === 'media' ? throughRoleOf(cue) : null;
-          const address = through ? folderSlotOf(through.folder) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
+          const address = through ? folderSlotOf(through.folder) : ografItem ? ografPlaceName(ografItem) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
           const oscCue = isControlCue(cue);
           const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
           const kind = oscCue
@@ -1061,14 +1091,14 @@ export default function CueRundown({
                 : playoutItem.mediaKind === 'still' ? { glyph: '▧', tone: 'image', name: 'Server image' }
                 : playoutItem.mediaKind === 'movie' ? { glyph: '▶', tone: 'clip', name: 'Video' }
                 : { glyph: '?', tone: 'server', name: 'Server media (unspecified)' }
-              : playoutItem ? { glyph: 'T', tone: 'graphic', name: 'Server template' }
+              : playoutItem ? { glyph: 'T', tone: 'graphic', name: ografItem ? 'OGraf graphic' : 'Server template' }
                 : { glyph: '?', tone: 'missing', name: 'Missing graphic' };
           // THE BADGE NAMES THE LAYER (D10): the output word went; with CasparCG on, the slot the
           // graphics ride on there comes first, since that is where they air.
           const carrier = `${playoutSettings.channel}-${playoutSettings.layer}`;
           const graphicBadge = casparOn ? `${carrier} · G${layer}` : `G${layer}`;
           const graphicRouteHelp = `NoaCG graphic layer ${layer}${casparOn ? `; CasparCG ${carrier}` : ''}`;
-          const routeTone = playoutItem && !vmixItem ? routeColor(show.rundownColors, channelOfCue(cue)) : graphicsTone;
+          const routeTone = playoutItem && !vmixItem && !ografItem ? routeColor(show.rundownColors, channelOfCue(cue)) : graphicsTone;
           const summary = summaryOf(cue);
           // What the cue plays of its file: a trimmed clip reads its own length.
           const length = playoutItem?.kind === 'media' ? lengthText(segmentSeconds(cue, playoutItem)) : '';
@@ -1108,7 +1138,7 @@ export default function CueRundown({
           const takesRange = range.has(cue.id) && rangeCount > 1;
           const drop = markFor(row.id);
           /** The channel's tone on the slot, when the rundown has two or more channels. */
-          const ch = { 'data-ch': playoutItem ? channelOfCue(cue) : 'output', style: { '--pd-ch': routeTone } as CSSProperties };
+          const ch = { 'data-ch': playoutItem && !ografItem ? channelOfCue(cue) : 'output', style: { '--pd-ch': routeTone } as CSSProperties };
           return (
             <div
               key={cue.id}
@@ -1295,7 +1325,9 @@ export default function CueRundown({
                 </span>
               ))}
               {cueAirs ? (
-                <span className="pd-tag air">ON AIR</span>
+                <span className="pd-tag air" data-testid={ografSays ? 'cue-ograf-air' : undefined}>{ografSays ?? 'ON AIR'}</span>
+              ) : ografSays ? (
+                <span className="pd-tag unsent pd-tag--two-line" title="Look at the output. Take, Out and All out still reach it." data-testid="cue-ograf-air">{ografSays}</span>
               ) : offProgram ? (
                 <span className="pd-tag off pd-tag--two-line" data-testid="cue-off-program">Scene not on program</span>
               ) : cueIsLive ? (
@@ -1312,6 +1344,8 @@ export default function CueRundown({
                 <span className="pd-tag miss" title={miss} aria-label={`Not taken: ${miss}`} data-testid="cue-take-miss">
                   NOT TAKEN
                 </span>
+              ) : adapterOff && ografItem ? (
+                <span className="pd-tag off" title={adapterOff} data-testid="cue-ograf-off">{ografReady ? 'No place' : 'Not set up'}</span>
               ) : adapterOff ? (
                 <span className="pd-tag off" title={!vmixItem && !vmixOn ? 'Switch CasparCG on in the Playout panel to take this cue.' : adapterOff} data-testid={vmixItem ? 'cue-vmix-off' : 'cue-caspar-off'}>
                   {vmixItem ? 'vMix off' : 'CasparCG off'}
@@ -1359,13 +1393,14 @@ export default function CueRundown({
               {/* A server item wears its CasparCG address, channel and layer, the way the
                   server itself writes it (`2-10`): a rundown that airs on two channels has to
                   say which one at a glance. */}
-              {playoutItem && (
+              {playoutItem && address && (
                 <span
-                  className="pd-cue-layer"
+                  className={`pd-cue-layer${ografSays && !through ? ' pd-cue-layer--named' : ''}`}
                   {...ch}
                   title={
                     through
                       ? `${playoutItem.name} plays on ${address}, the slot of ${folderName(through.folder)}`
+                      : ografItem ? `${ografGraphicName(ografItem)} plays on ${address}`
                       : vmixItem ? `${playoutItem.name} plays on ${address}`
                         : `${playoutItem.name} plays on the playout server, ${channelTitle(playoutSettings, channelOf(playoutSettings, playoutItem))}, layer ${playoutItem.layer}`
                   }
@@ -1423,7 +1458,7 @@ export default function CueRundown({
                   })()}
                   {/* The graphic's colour, beside its pin: every cue of it wears it unless one sets its own. */}
                   {(poolEntry || playoutItem) && !isControlCue(cue) && (
-                    <GraphicColorControl show={show} sourceId={cue.sourceId} name={poolEntry?.name ?? playoutItem!.name} setShows={setShows} fallback={routeTone} />
+                    <GraphicColorControl show={show} sourceId={cue.sourceId} name={poolEntry?.name ?? (ografItem ? ografGraphicName(ografItem) : playoutItem!.name)} setShows={setShows} fallback={routeTone} />
                   )}
                   {(() => {
                     // A graphic in an OBS scene is base (its scene's ready look has it on) or on
@@ -1597,7 +1632,7 @@ export default function CueRundown({
                     }}
                     title={
                       siblingCues === 1
-                        ? `The last cue on ${cueGraphic ?? playoutItem?.name ?? 'this graphic'}. The graphic leaves the production with it.`
+                        ? `The last cue on ${cueGraphic ?? (ografItem ? ografGraphicName(ografItem) : playoutItem?.name) ?? 'this graphic'}. The graphic leaves the production with it.`
                         : undefined
                     }
                     data-testid="delete-cue"
@@ -1697,7 +1732,7 @@ export default function CueRundown({
         </div>
         {addActions.filter(action => action.footer).map(action => <button key={action.id}
           className="pd-new-graphic" disabled={action.disabled} title={action.help} data-testid={action.id}
-          ref={action.id === (vmixOn ? 'add-from-vmix' : 'add-from-server') ? serverPick : action.id === 'add-from-obs' ? obsPick : undefined} onClick={pickAdd(action.run)}>＋ {action.label}</button>)}
+          ref={action.id === (vmixOn ? 'add-from-vmix' : 'add-from-server') ? serverPick : action.id === 'add-from-obs' ? obsPick : action.id === 'add-from-ograf' ? ografPick : undefined} onClick={pickAdd(action.run)}>＋ {action.label}</button>)}
         <input
           ref={pictureInput}
           type="file"

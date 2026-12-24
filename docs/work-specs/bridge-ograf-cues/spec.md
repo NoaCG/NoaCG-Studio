@@ -292,6 +292,21 @@ and `src/model/ografItem.ts`; `scripts/ograf-cues.test.mjs` runs each rule. Adde
 - A newer definition gives a cue the defaults of its new fields only. A value the operator left out of a
   field that was already there stays out, unless the newer definition requires it.
 
+**Phase 3, the screens.** `src/components/OgrafSettings.tsx`, `home/OgrafCueEditor.tsx` and `OgrafPicker` in
+`home/PlayoutItemPicker.tsx`, over `src/control/ografSetup.ts` and `connectOgraf` in `playoutLink.ts`.
+`e2e/bridge-ograf.spec.ts` presses them against the real Bridge, and `scripts/ograf-cues.test.mjs` runs the
+page's rules over it. Added while building:
+
+- **Settings ask the Bridge too before the server changes.** The production page knows its own cues. Settings
+  opened anywhere else have none to ask, so they ask the Bridge what it still holds there, and Connect to
+  another server and Remove are refused while it holds a graphic. A server that does not answer holds
+  nothing back.
+- A renderer whose places take more than one value, or a value that is not a list, gives a new cue no
+  place: it reports only the places in use. The operator fills it in, and until then Take says so.
+- "Loaded, may be on air" and "Not confirmed" are amber, never the red of ON AIR.
+- A graphic with no step to go to has no Next. Its room stays, so Out does not move.
+- Data that does not fit names the field by its title, as the form does.
+
 ## Phase notes
 
 **Phase 1, NoaCG Bridge 0.16.0.** The shapes are in `cli/src/playout/protocol.ts`, the behaviour in

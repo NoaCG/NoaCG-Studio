@@ -12,6 +12,7 @@ import { overlapNames } from '../../control/previewScene';
 import type { PreviewStyle } from './measureCue';
 import { geometryOf, NO_GEOMETRY, type createMeasurer, type GeometryPart, type MeasureJob } from '../../control/adjustGeometry';
 import ProgramStage, { type ProgramStageHandle } from './ProgramStage';
+import { isOgrafItem, ografGraphicName } from '../../model/ografItem';
 import { lengthText } from './clipLength';
 import { useServerThumbnail } from './serverThumbnail';
 import { useCueView } from './CueEditor';
@@ -220,7 +221,7 @@ export default function PlayoutMonitors({
    *  has a live cue (`recue`; E3.2b, AC-3): the explicit re-cue a restart never makes by itself. */
   onRecue?: (name: string) => void;
   /** The server cues this page put up - named on PROGRAM's header. */
-  serverLayers: Pick<ServerLayer, 'slot' | 'label'>[];
+  serverLayers: Pick<ServerLayer, 'slot' | 'label' | 'where'>[];
   /** The server item on PREVIEW, when the previewed cue is one: its still and, for a clip, its
    *  length in the corner (plan §6.3). */
   previewServer?: PlayoutItem | null;
@@ -497,7 +498,7 @@ export default function PlayoutMonitors({
       data-testid="playout-on-air"
       data-stale={serverLost ? true : undefined}
     >
-      server: {serverLayers.map((l) => `${l.label} (${slotAddress(l.slot)})`).join(' · ')}
+      server: {serverLayers.map((l) => `${l.label} (${l.where ?? slotAddress(l.slot)})`).join(' · ')}
     </span>
   );
   const confirmedList = confirmed.length > 0 && (
@@ -624,7 +625,7 @@ export default function PlayoutMonitors({
             <div className="pd-frame pd-frame-empty" ref={setStageEl} style={{ aspectRatio: stageAspect }} data-testid="preview-server">
               <ServerStill thumb={previewThumb} testId="preview" />
               {companionStage}
-              <p className="hint pd-frame-server-name">{previewServer.name}</p>
+              <p className="hint pd-frame-server-name">{isOgrafItem(previewServer) ? ografGraphicName(previewServer) : previewServer.name}</p>
               {previewServer.kind === 'media' && lengthText(previewSeconds) && (
                 <span className="pd-frame-length" data-testid="preview-length">
                   {lengthText(previewSeconds)}

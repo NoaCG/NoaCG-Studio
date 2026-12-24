@@ -1172,6 +1172,8 @@ span.pd-mv-name { cursor: default; }
    narrow one. One cell rather than a verb of its own, so the stage head's block keeps its three
    rows under TAKE (the ratified height, below). */
 .pd-verb-step { display: flex; gap: 4px; min-width: 0; }
+/* A graphic with no step to go to: the cell stays, so Out never moves. */
+.pd-verb-step--none { visibility: hidden; }
 .pd-verb-step > .pd-verb:last-child { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
 .pd-verb.pd-verb-back { flex: 0 0 auto; padding: 0 7px; font-size: 16px; }
 /* In the stage head's narrowest block the pair's cell is about 100px, and Next's key chip is
@@ -1334,6 +1336,10 @@ span.pd-mv-name { cursor: default; }
 .pd-typed-invalid input, .pd-typed-invalid select, .pd-typed-invalid textarea { border-color: var(--danger); }
 .pd-typed-error { display: block; margin-top: 2px; font-size: 12px; color: var(--danger); font-weight: 600; }
 .pd-typed-kept input { opacity: 0.7; }
+/* An OGraf server's graphic: where it plays is laid out as one more row of its fields. */
+.pd-ograf-place { margin-top: 8px; }
+.pd-ograf-place .field-row > span { display: block; }
+.pd-ograf-target { grid-column: 1 / -1; }
 
 /* UNSENT CHANGES. Nothing on this surface airs by itself, which is deliberate - so the only way
    an operator learns that the values in front of them are not the values on air is if the
@@ -2540,6 +2546,9 @@ span.pd-mv-name { cursor: default; }
   font-size: 11px;
   color: var(--text-dim);
 }
+/* Beside the words for how it is up, a place by name (an OGraf server's) gives way before the cue's own
+   name does; its title has it whole. */
+.pd-rundown .pd-cue-layer--named { flex: 0 100 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* THE CLASH BADGE is a door, so it looks like one: an amber outline and a ⚠ that is not colour,
    for the eye that cannot tell amber from grey. Its title carries the sentence. */
 .pd-rundown button.pd-cue-layer.clash {
@@ -3260,7 +3269,8 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-add-field input { flex: 1; min-width: 0; }
 /* On the PROGRAM header, what is up on the server - a badge beside the layer badge, dimmer:
    it names a fact the monitor cannot show. */
-.pd-server-badge { opacity: 0.8; }
+/* It gives way before PROGRAM's own words do: a place on an OGraf server is a long name. */
+.pd-server-badge { opacity: 0.8; flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── TIMED CUES (docs/RUNDOWN_AUTOMATION_PLAN.md §2.0, §2.1) ───────────────────────────────────
    A timed row wears its length and end in the same mono figures as a clip's length; on air the

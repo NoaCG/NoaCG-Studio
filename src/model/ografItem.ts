@@ -70,6 +70,12 @@ export function ografPlaceName(item: ItemLike | null | undefined): string {
   return [rendererName?.trim() || rendererId, targetName?.trim()].filter(Boolean).join(' · ');
 }
 
+/** The graphic's own name, as its definition says it; its id when that names none. */
+export function ografGraphicName(item: ItemLike & { name: string }): string {
+  const name = item.ograf?.manifest?.name;
+  return typeof name === 'string' && name.trim() ? name.trim() : item.name;
+}
+
 /** The graphic's own declaration, in the shape a pool graphic's is read in. One object per manifest,
  *  because each is described once (`readOgrafDeclared`). */
 const declarations = new WeakMap<object, OgrafDeclared>();
