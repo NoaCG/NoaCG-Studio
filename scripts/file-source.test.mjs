@@ -1092,7 +1092,7 @@ test('a starter workbook is read back exactly as it was written, and stays text 
   const rows = [
     ['Name', 'Pts', 'Form', ...Array.from({ length: 24 }, (_, i) => `C${i + 4}`)],
     ['Järvinen & <Sons>', '007', '2-1', '=1+1'],
-    ['  two  spaces ', '', 'line one\nline two', '1e5'],
+    ['  two  spaces ', '', 'line one\nline two', '1e5', 'Team_x0041_', '_x005F_x000a_'],
   ];
   const bytes = await xlsxFile(rows);
   const { rows: back } = await parseXlsx(bytes);

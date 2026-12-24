@@ -12,12 +12,14 @@ const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
 export const XLSX_MIME = `${TYPE}.sheet`;
 
 /** Text as XML content. Control characters are not allowed in XML at all, and a bare carriage
- *  return is read back as a line break, so both go. */
+ *  return is read back as a line break, so both go. A spreadsheet reads `_x0041_` as the letter A,
+ *  so text that looks like that has its underscore written as one. */
 const xml = (text: string) =>
   text
     .replace(/\r\n?/g, '\n')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+    .replace(/_(?=x[0-9a-f]{4}_)/gi, '_x005F_')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
