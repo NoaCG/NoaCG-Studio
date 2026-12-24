@@ -18,7 +18,7 @@ usernames, no internal names, nothing about how the program is built.
 ## Unreleased
 
 When the renderer page of an OGraf server is not open, a Take now says that the renderer is not
-connected and that nothing was sent.
+connected, or has no such place, and that nothing was sent.
 
 ## 0.17.0 - 2026-12-24
 

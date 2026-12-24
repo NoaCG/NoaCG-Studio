@@ -986,7 +986,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
     channels: () => {
       const byServer = new Map<string, OgrafSlot[]>();
       const own = adapters.serverPlayout.ownership.get();
-      for (const { server, slot } of ografPlacesToRead(own, adapters.rundown().playoutItems, io.loadSettings().ograf?.baseUrl, performance.now())) {
+      for (const { server, slot } of ografPlacesToRead(own, adapters.rundown().playoutItems, io.loadSettings().ograf?.baseUrl)) {
         byServer.set(server, [...(byServer.get(server) ?? []), slot]);
       }
       // With no place to name it is asked all the same: the Bridge adds where it holds a take, and a

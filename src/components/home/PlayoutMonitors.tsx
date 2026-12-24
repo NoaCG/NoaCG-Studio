@@ -491,10 +491,11 @@ export default function PlayoutMonitors({
       {stale.tag}
     </span>
   );
-  const sureLayers = serverLayers.filter((l) => !l.unsure);
-  const serverUp = sureLayers.length
-    ? `On the server: ${sureLayers.map((l) => l.label).join(' · ')}`
-    : serverLayers.length ? `May be on air: ${serverLayers.map((l) => l.label).join(' · ')}` : undefined;
+  const serverNames = (says: string, unsure: boolean) => {
+    const names = serverLayers.filter((l) => !!l.unsure === unsure).map((l) => l.label);
+    return names.length ? [`${says}: ${names.join(' · ')}`] : [];
+  };
+  const serverUp = [...serverNames('On the server', false), ...serverNames('May be on air', true)].join('. ') || undefined;
   const serverBadge = serverLayers.length > 0 && (
     <span
       className={`pd-layer-badge pd-server-badge${serverLayers.some((l) => l.where) ? ' pd-server-badge--named' : ''}`}

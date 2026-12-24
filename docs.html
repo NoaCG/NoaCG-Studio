@@ -1612,6 +1612,9 @@ CG 1-20 STOP</code></pre>
             <li>If a graphic's fields change on the server, press <strong>Update fields</strong> on its cue.</li>
             <li>If the renderer page is closed or reloaded, its graphics leave ON AIR in NoaCG. Take them
               again.</li>
+            <li>If the renderer page only loses its connection, its graphics leave ON AIR too but can still
+              show, and Out cannot reach them. Look at the output, and hide the source if you need them
+              off.</li>
             <li>If the server stops, the renderer page can keep showing its graphics, and nothing in NoaCG
               can take them off until the server is back. Hide the source if you need them off at once.</li>
             <li>Several browsers can run the same cues when they are paired with the same Bridge. Operators

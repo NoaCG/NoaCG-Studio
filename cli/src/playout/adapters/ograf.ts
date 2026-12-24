@@ -333,7 +333,7 @@ export function createOgrafAdapter(options: { timeoutMs?: number } = {}): Playou
    *  only lost its connection still shows its graphic, and comes back holding it. */
   async function notConnected(api: string, error: AgentError, budget: Budget): Promise<{ ok: false; error: AgentError }> {
     const problem = await apiProblem(api, budget);
-    return { ok: false, error: problem ?? { ...error, detail: 'The renderer is not connected to the OGraf server, so nothing was sent. If its page is still open, it may still show the graphic.' } };
+    return { ok: false, error: problem ?? { ...error, detail: 'The renderer is not connected to the OGraf server, or has no such place, so nothing was sent. If its page is still open, it may still show the graphic.' } };
   }
 
   /** One instance call, read to the graphic's own answer. */

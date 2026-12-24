@@ -250,8 +250,9 @@ export function ografClears(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items
   return [...found.values()];
 }
 
-/** The places one round of readings asks about: every item's, and every other this page tracks. */
-export function ografPlacesToRead(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items: readonly PlayoutItem[], server: string | undefined, now: number): OgrafClear[] {
+/** The places one round of readings asks about: every item's, and every other this page tracks. A press
+ *  with no clear answer keeps its place here past its time, because only a reading takes it away. */
+export function ografPlacesToRead(own: Pick<ServerOwnership, 'onAir' | 'ograf'>, items: readonly PlayoutItem[], server: string | undefined): OgrafClear[] {
   const found = new Map<string, OgrafClear>();
   const add = (at: string, slot: OgrafSlot) => found.set(JSON.stringify([at, slotAddress(slot)]), { server: at, slot });
   for (const item of items) {
@@ -259,7 +260,7 @@ export function ografPlacesToRead(own: Pick<ServerOwnership, 'onAir' | 'ograf'>,
     if (slot && server) add(server, slot);
   }
   for (const live of Object.values(own.onAir)) if (live.ograf && live.slot.adapter === 'ograf') add(live.ograf.server, live.slot);
-  for (const place of Object.values(own.ograf ?? {})) if (mayHold(place, now)) add(place.server, place.slot);
+  for (const place of Object.values(own.ograf ?? {})) if (mayHold(place, 0)) add(place.server, place.slot);
   return [...found.values()];
 }
 

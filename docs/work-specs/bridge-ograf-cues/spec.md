@@ -320,7 +320,8 @@ by another controller. Places typed in were tried on the same server with its re
 a channel and a layer. It was not run inside CasparCG. What it changed:
 
 - **A Take that fails at the clear is not "Not confirmed".** The Bridge stops at the first failure and says
-  `cleared` of every later one, so its graphic was never sent. Only what was on the place is in doubt. A
+  `cleared` of every later one, so its graphic was never sent. Only what was on the place is in doubt,
+  a graphic that may just have come back with its renderer included. A
   place typed in wrong answered 500 each time, and the cue then stayed "Not confirmed" with its place
   locked until the page was reloaded. For the same reason a place that can never be read stops counting an
   unanswered press after its 30 s.

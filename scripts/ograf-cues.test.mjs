@@ -308,7 +308,7 @@ function rig({ cues, items, settings = SETTINGS, bridge = model(), showId = 'p1'
   r.allOut = () => clearOgraf(store, io, r.items);
   r.own = () => store.ownership.get();
   r.ask = () => {
-    const slots = ografPlacesToRead(r.own(), r.items, r.settings.ograf?.baseUrl, r.now).map((p) => p.slot);
+    const slots = ografPlacesToRead(r.own(), r.items, r.settings.ograf?.baseUrl).map((p) => p.slot);
     return { asked: r.own().ograf, slots };
   };
   r.fold = ({ asked }, reading) => store.apply((parts) => applyOgrafReading(parts, reading, { showId, cues: r.cues, items: r.items, now: r.now, asked }));
@@ -405,6 +405,35 @@ test('a Take that fails at the clear was never on its way: only what was there i
   assert.match(ografMoveRefusal(r.own(), strap, r.cues), /off first/);
   r.read();
   assert.deepEqual(r.up(), { a: 'ON AIR' });
+});
+
+test('a Take that fails at the clear where a graphic was just lost leaves All out able to reach it', async () => {
+  const r = rig(ONE());
+  await r.press('take', 'a');
+  r.bridge.gone = new Set([addressOf(strap)]);
+  r.read();
+  assert.deepEqual(r.up(), {});
+  // The renderer is back with its graphic, and no reading has seen it yet.
+  r.bridge.gone = null;
+  r.bridge.fault.take = 'unloaded';
+  await r.press('take', 'b');
+  assert.equal(ografAllOutOffered(r.own(), r.items), true);
+  await r.allOut();
+  assert.equal(r.bridge.sent.at(-1).verb, 'clear');
+});
+
+test('an unanswered clear does not keep All out lit for good once its cue has left the rundown', async () => {
+  const r = rig({ cues: [cue('a', 'strap')], items: [strap] });
+  await r.press('take', 'a');
+  r.bridge.fault.clear = 'lost';
+  await r.allOut();
+  r.bridge.places.clear(); r.bridge.mine.clear();
+  r.cues = []; r.items = [];
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), true);
+  r.now += OGRAF_UNSURE_MS;
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), false);
 });
 
 test('an unanswered clear on a place that cannot be read holds its graphic there for 30 s, not for good', async () => {

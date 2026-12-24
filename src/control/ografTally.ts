@@ -149,8 +149,9 @@ export function ografAnswered(parts: ServerParts, p: OgrafPress, r: PlayoutResul
       } else if (answer.loaded) {
         up({ state: 'loaded' });
       } else if (r.uncertain && answer.unloaded) {
-        // Its graphic was never sent. Only what was there is in doubt.
-        if (Object.values(onAir).some((live) => isUpAt(live, p.server, address))) unsure();
+        // Its graphic was never sent. Only what was there is in doubt, one that may just have come back
+        // with its renderer included: All out must reach it.
+        if (Object.values(onAir).some((live) => isUpAt(live, p.server, address)) || (was.lostUntil ?? 0) > p.now || was.holds !== undefined) unsure();
         doubt();
       } else if (r.uncertain) {
         const also = !answer.cleared && mineHere ? [mineHere.cueId, ...(mineHere.ograf?.also ?? [])].filter((id) => id !== p.cueId) : [];
