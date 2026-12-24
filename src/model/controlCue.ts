@@ -122,6 +122,23 @@ export interface CompanionControlV1 {
 
 export type ControlRecord = OscControlV1 | HttpControlV1 | MidiControlV1 | CompanionControlV1;
 
+/** One test of a locked cue that was sent: the whole message as it was then, and for an OSC cue the
+ *  address its destination had. */
+export interface HeldTest {
+  message: ControlRecord;
+  to?: string;
+}
+
+/** A LOCKED cue's record (docs/work-specs/agent-whole-show/spec.md L1): the message of a cue that came
+ *  with a delivery and that no person has tested. `readControl` never reads it, so nothing sends it, in
+ *  this build or an older one; ./heldCue.ts says how a test unlocks it. */
+export interface HeldControlV1 {
+  v: 1;
+  kind: 'held';
+  message: ControlRecord;
+  sent?: { take?: HeldTest; out?: HeldTest };
+}
+
 /** One device an OSC cue can send to, saved with the production and shared by its team. */
 export interface OscDestination {
   id: string;
@@ -164,6 +181,17 @@ export function readControl(raw: unknown): ControlRecord | null {
   if (!Array.isArray(c.args) || !c.args.every(isArg)) return null;
   if (c.out !== undefined && !isMessage(c.out)) return null;
   return c as unknown as OscControlV1;
+}
+
+/** The locked record, or null when it is not one this build reads. For the write gate, the editor, the
+ *  row and the test. A SENDER NEVER READS THIS (scripts/held-cue.test.mjs). */
+export function readLocked(raw: unknown): HeldControlV1 | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Record<string, unknown>;
+  if (c.v !== 1 || c.kind !== 'held' || !readControl(c.message)) return null;
+  const sent = c.sent as HeldControlV1['sent'];
+  if (sent !== undefined && (!sent || typeof sent !== 'object' || [sent.take, sent.out].some((t) => t !== undefined && !readControl(t?.message)))) return null;
+  return c as unknown as HeldControlV1;
 }
 
 function isMidiShow(raw: unknown): raw is MidiShow {
@@ -217,23 +245,27 @@ export const OSC_NOT_YET = (label: string): string => `${label} is a device cue,
 
 // ── The write gate ───────────────────────────────────────────────────────────────────────────
 
-/** What a write must not change, by cue id: a readable control cue's message, or the whole of a
- *  control cue this build cannot read. */
+/** What a write must not change, by cue id: a readable control cue's message, locked ones included, or
+ *  the whole of a control cue this build cannot read. `opens`: the bytes a locked cue may unlock to. */
 export interface ControlKept {
-  cues: Map<string, { bytes: string; whole: boolean }>;
+  cues: Map<string, { bytes: string; whole: boolean; opens?: string }>;
   held: Set<string>;
   ids: Set<string>;
 }
 
 type ControlRecordLike = { cues?: readonly ({ id: string; source?: unknown; control?: unknown })[] };
 
+/** A control cue of a later version: neither a message nor a locked one this build reads. */
+const unreadable = (cue: { source?: unknown; control?: unknown }): boolean => controlReadOnly(cue) && !readLocked(cue.control);
+
 export function controlKeep(show: ControlRecordLike): ControlKept | null {
-  const cues = new Map<string, { bytes: string; whole: boolean }>();
+  const cues: ControlKept['cues'] = new Map();
   const held = new Set<string>();
   for (const cue of show.cues ?? []) {
     if (cue.control === undefined && !isControlCue(cue)) continue;
-    const whole = controlReadOnly(cue);
-    cues.set(cue.id, { bytes: JSON.stringify(whole ? cue : (cue.control ?? null)), whole });
+    const locked = readLocked(cue.control);
+    const whole = unreadable(cue);
+    cues.set(cue.id, { bytes: JSON.stringify(whole ? cue : (cue.control ?? null)), whole, ...(locked ? { opens: JSON.stringify(locked.message) } : {}) });
     if (!whole) held.add(JSON.stringify(cue.control ?? null));
   }
   return cues.size ? { cues, held, ids: new Set((show.cues ?? []).map((c) => c.id)) } : null;
@@ -248,7 +280,8 @@ export const CONTROL_KEPT = 'This production has device cues this version cannot
  * of a control cue this build cannot read, or remove one; change a readable control cue's message
  * other than through its writer (`write`, cue id to the exact bytes it writes) or an undo or redo
  * (`restored`); or give a cue a control record it did not have, unless an undo brings it back or it
- * is a copy of a message this record already holds.
+ * is a copy of a message this record already holds. A write may turn a locked cue into an ordinary one
+ * only with the very message it held (./heldCue.ts `unlockedBy` and `allowedBy`).
  */
 export function controlFrozen(
   before: ControlKept | null,
@@ -259,7 +292,9 @@ export function controlFrozen(
   const now = new Map((after.cues ?? []).map((c) => [c.id, c] as const));
   for (const [id, bytes] of write) {
     const cue = now.get(id);
-    if (!cue || before?.cues.get(id)?.whole || JSON.stringify(cue.control ?? null) !== bytes) return CONTROL_KEPT;
+    const was = before?.cues.get(id);
+    if (!cue || was?.whole || JSON.stringify(cue.control ?? null) !== bytes) return CONTROL_KEPT;
+    if (was?.opens !== undefined && !readLocked(cue.control) && bytes !== was.opens) return CONTROL_KEPT;
   }
   for (const [id, kept] of before?.cues ?? []) {
     if (write.has(id)) continue;
@@ -276,7 +311,7 @@ export function controlFrozen(
   for (const cue of after.cues ?? []) {
     if (cue.control === undefined && !isControlCue(cue)) continue;
     if (before?.cues.has(cue.id) || restored.has(cue.id) || write.has(cue.id)) continue;
-    if (before?.ids.has(cue.id) || controlReadOnly(cue) || !before?.held.has(JSON.stringify(cue.control ?? null))) return CONTROL_KEPT;
+    if (before?.ids.has(cue.id) || unreadable(cue) || !before?.held.has(JSON.stringify(cue.control ?? null))) return CONTROL_KEPT;
   }
   return null;
 }

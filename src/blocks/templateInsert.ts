@@ -56,8 +56,8 @@ export type InsertResult = { template: SpxTemplate; selector: string } | { error
 // from a shared registry rather than a baked-in selector, so the surviving copy still fits BOTH
 // graphics. Without that, allowing them here would mean the inserted graphic silently stopped
 // being fitted - green tests, quietly wrong output. The measurement helpers beside them
-// (`stageTextWidth`, `stageContentWidth`) hold no state at all, and `stageFaceHeight` caches its
-// per-face ratios on the window for the same reason the box list lives there.
+// (`stageTextWidth`, `stageContentWidth`) hold no state at all. `stageFaceHeight`
+// is only in graphics saved before `stageOneRow` took its place, and those can still be inserted.
 //
 // ADDING A FUNCTION TO shared/stageFit.ts MEANS ADDING IT HERE. Leave it out and every insertion
 // involving a staged graphic is refused as "design-owned runtime" - which is what five
@@ -71,9 +71,9 @@ export type InsertResult = { template: SpxTemplate; selector: string } | { error
 const SCAFFOLD_FUNCTIONS = new Set([
   'keptWordOverflow', 'fitOneKeptLine', 'keptWordsChanged', 'fitKeptWords',
   'setFieldValue', 'pictureAddress', 'update', 'play', 'stop', 'next', 'motionSpeed',
-  'stageFitBoxes', 'stagedLines', 'stageLineHeight', 'stageFaceHeight', 'stageTextWidth',
+  'stageFitBoxes', 'stagedLines', 'stageLineHeight', 'stageFaceHeight', 'stageOneRow', 'stageTurn', 'stageRectWidth', 'stageTextWidth',
   'stageContentWidth', 'stageLayoutHeight', 'fitStagedText', 'fitOneStagedLine', 'stageUnpin',
-  'holdStageHeight', 'holdOneStageBox', 'drawnBoxOf', 'stageIsFigure', 'stageRowCount', 'stageForgetLateFaces',
+  'holdStageHeight', 'holdStageStrips', 'holdOneStageBox', 'drawnBoxOf', 'stagePaints', 'stageIsFigure', 'stageRowCount', 'stageForgetLateFaces',
   'stageOnPage', 'stageCalibrate', 'stageContentOf', 'stageSwapContent', 'stageHoldForPage', 'stageStillHeld',
 ]);
 

@@ -22,6 +22,7 @@
 
 import type { ResolvedOptions, TemplateVariant } from '../../../model/wizard';
 import type { AnimData } from '../../../blocks/animData';
+import { lateFaceRefitJs } from '../../shared/lateFace';
 import type { TypeField } from '../../types/graphicType';
 import {
   COMP_WIDTH,
@@ -44,6 +45,112 @@ export const RESULTS_CATEGORY: CompCategorySpec = {
 };
 
 export const P = RESULTS_CATEGORY.prefix;
+
+/** The rows' fit, shared by every board that grows by a row per line: line-up, table, tower. */
+const BOARD_ROWS_FIT_JS = `// fitBoardRows(): keep a long board in the picture. It grows by a row per line, which is right for
+// an eleven and wrong for an eleven with its substitutes or a table of twenty, so once it would come
+// closer to the picture's edge than ROWS_EDGE (or than the operator placed it) the ROWS shrink
+// together: their type and the air above and below it, never the heading. A board that fits is not
+// touched. Type stops at ROWS_TYPE_FLOOR and only the air goes on shrinking; a list too long even
+// for that still outgrows the picture.
+var ROWS_EDGE = 0.035;           // the room kept above and below, as a share of the picture
+var ROWS_TYPE_FLOOR = 20 / 1080; // the smallest type a row may carry: 20 px on a 1080 picture
+var ROWS_MIN_FIT = 0.25;         // how far the rows' air may close
+function fitBoardRows() {
+  var host = document.getElementById('${P}-rows');
+  var root = document.querySelector('.${P}');
+  if (!host || !root) return;
+  var rows = host.querySelectorAll('.${P}-row');
+  function asDrawn() {
+    host.style.removeProperty('--scale');
+    for (var i = 0; i < rows.length; i++) {
+      rows[i].style.columnGap = rows[i].style.paddingLeft = rows[i].style.paddingRight = '';
+      for (var c = 0; c < rows[i].children.length; c++) {
+        rows[i].children[c].style.removeProperty('--scale');
+        rows[i].children[c].style.removeProperty('--type-scale');
+        rows[i].children[c].style.lineHeight = '';
+        rows[i].children[c].style.marginLeft = rows[i].children[c].style.marginRight = '';
+      }
+    }
+  }
+  asDrawn();                                    // the drawn size before measuring
+  if (!rows.length) return;
+  var drawn = window.getComputedStyle(host);
+  var scale = parseFloat(drawn.getPropertyValue('--scale')) || 1;
+  var typeScale = parseFloat(drawn.getPropertyValue('--type-scale')) || 1;
+  var frame = (root.offsetParent || document.documentElement).clientHeight;
+  // The layout box plus the zone's own centering, not a rect: a rect would read the entrance.
+  function air() {
+    var shift = /^matrix\\(.*,([^,]+)\\)$/.exec(window.getComputedStyle(root).transform);
+    var top = root.offsetTop + (shift ? parseFloat(shift[1]) : 0);
+    return { above: top, below: frame - top - root.offsetHeight };
+  }
+  var edge = frame * ROWS_EDGE;
+  var own = air();
+  if (!frame || (own.above >= edge && own.below >= edge)) return;
+  var floor = frame * ROWS_TYPE_FLOOR;
+  // Only the height gives. Sideways every row keeps what it was drawn with, so the numbers, names
+  // and notes stay in the same columns.
+  var row = window.getComputedStyle(rows[0]);
+  var across = { columnGap: row.columnGap, paddingLeft: row.paddingLeft, paddingRight: row.paddingRight };
+  // A part's type is its own, or its figures' where it holds a row of them. A square part is a number
+  // chip: its box gives too, and margins keep the width it stood in.
+  var sizes = [];
+  var chips = [];
+  for (var s = 0; s < rows[0].children.length; s++) {
+    var shown = rows[0].children[s];
+    sizes.push(parseFloat(window.getComputedStyle(shown.firstElementChild || shown).fontSize) || floor);
+    chips.push(shown.offsetHeight > sizes[s] * 1.5 && Math.abs(shown.offsetHeight - shown.offsetWidth) <= 1 ? shown.offsetHeight : 0);
+  }
+  for (var r = 0; r < rows.length; r++) {
+    for (var side in across) rows[r].style[side] = across[side];
+    for (var k = 0; k < rows[r].children.length; k++) {
+      var part = rows[r].children[k];
+      if (window.getComputedStyle(part).lineHeight === 'normal') part.style.lineHeight = '1.15';
+    }
+  }
+  function apply(fit) {
+    host.style.setProperty('--scale', String(scale * fit));
+    for (var n = 0; n < rows.length; n++) {
+      for (var t = 0; t < rows[n].children.length; t++) {
+        var piece = rows[n].children[t];
+        var type = Math.max(fit, Math.min(1, floor / sizes[t]));
+        var box = chips[t] ? Math.max(fit, Math.min(1, sizes[t] * type * 1.4 / chips[t])) : 1;
+        piece.style.setProperty('--scale', String(scale * box));
+        piece.style.setProperty('--type-scale', String(typeScale * type / box));
+        if (chips[t]) piece.style.marginLeft = piece.style.marginRight = chips[t] * (1 - box) / 2 + 'px';
+      }
+    }
+  }
+  // A board the operator placed closer to an edge than that never gets further from it, however
+  // small its rows: there the room asked for is the room its place leaves.
+  apply(ROWS_MIN_FIT);
+  var most = air();
+  function fits(now) {
+    return now.above >= Math.min(edge, most.above) - 0.5 && now.below >= Math.min(edge, most.below) - 0.5;
+  }
+  if (fits(own)) return asDrawn();
+  var low = ROWS_MIN_FIT;
+  var high = 1;
+  for (var pass = 0; pass < 7; pass++) {        // halve towards the largest rows that fit
+    var middle = (low + high) / 2;
+    apply(middle);
+    if (fits(air())) low = middle; else high = middle;
+  }
+  apply(low);
+}
+// A list that arrived before the webfonts was measured in the fallback face: measure it again.
+if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+  document.fonts.ready.then(fitBoardRows);
+}
+// …and so was a name whose face landed later still.
+${lateFaceRefitJs('fitBoardRows();')}
+// A reset clears every inline style, the fitted rows among them, so they are fitted again.
+if (typeof noacgResetGraphic === 'function') {
+  (function (reset) {
+    noacgResetGraphic = function () { reset.apply(this, arguments); fitBoardRows(); };
+  })(noacgResetGraphic);
+}`;
 
 // ── The roster / line-up ─────────────────────────────────────────────────────
 
@@ -114,12 +221,15 @@ function compRebuild() {
           + '</div>';
   });
   host.innerHTML = html;
+  fitBoardRows();                  // a long line-up takes smaller rows, never the picture's edge
   // The rebuild replaced the lit row too. An update while a row is spotlit (a new note, a new
   // number) lights the row the field names now, without moving it again.
   var root = document.querySelector('.${P}');
   var lit = root && root.classList.contains('${P}-spotlit') ? spotlitRow() : null;
   if (lit) lit.classList.add('${P}-row-on');
 }
+
+${BOARD_ROWS_FIT_JS}
 
 // spotlitRow(): the row the spotlight field names, held to the line-up - the first row below
 // it, the last above it - so Focus row never presses into nothing. Null only with no rows.
@@ -264,6 +374,7 @@ function compRebuild() {
     head.querySelectorAll('.${P}-col').forEach(sizeColumn);
     host.querySelectorAll('.${P}-cell').forEach(sizeColumn);
   }
+  fitBoardRows();                  // a long table takes smaller rows, its columns where they were
   // The rebuild replaced the lit row too. An update while a row is highlighted (a live ± on its
   // number, the data half of a Back or a Reset) lights the row the field names now.
   var root = document.querySelector('.${P}');
@@ -271,6 +382,8 @@ function compRebuild() {
   var lit = root && root.classList.contains('${P}-spotlit') ? highlightedRow() : null;
   if (lit) lit.classList.add('${P}-row-on');
 }
+
+${BOARD_ROWS_FIT_JS}
 
 // Clamp outside the table, but never transfer a missing team's highlight to another team.
 function highlightedRow() {
@@ -601,7 +714,10 @@ function compRebuild() {
   if (!root) return;
   if (anyTag) root.classList.add('${P}-has-tags');
   else root.classList.remove('${P}-has-tags');
+  fitBoardRows();                  // a full field takes smaller rows, never the picture's edge
 }
+
+${BOARD_ROWS_FIT_JS}
 
 // focusedRow(): the row the focus field names, held to the order - the first row below it, the
 // last above it - so Focus competitor never presses into nothing. Null only with no rows.

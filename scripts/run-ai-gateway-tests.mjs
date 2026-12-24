@@ -37,6 +37,7 @@ const sources = [
   'api/_lib/templateVisibility.test.ts',
   'api/_lib/me/agentKeys.test.ts',
   'api/_lib/me/graphics.test.ts',
+  'api/_lib/me/operate.test.ts',
   'api/_lib/me/packages.test.ts',
   'api/_lib/me/deliveries.test.ts',
   'api/_lib/me/graphicSets.test.ts',
