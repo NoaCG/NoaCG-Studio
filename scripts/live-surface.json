@@ -5,6 +5,7 @@
     "agent_pass_end",
     "agent_pass_look",
     "agent_pass_record",
+    "audience_changes",
     "audience_clear_results",
     "audience_close_round",
     "audience_go_live",
