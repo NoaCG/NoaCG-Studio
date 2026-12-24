@@ -658,7 +658,7 @@ build ignores them and the reverted app runs on records that carry them.
 
 **Rules** (state rules written before code; each is observable):
 
-- S1. A question has at most one result cue. `Show.resultCues` maps the question's id to that
+- S1. A question has at most one result cue (one per graphic for a vote, S16 as amended). `Show.resultCues` maps the question's id to that
   cue's id and is saved and synced with the production, so a reload, another tab and another
   operator read the same mapping.
 - S2. Add results to rundown, when the question's mapped cue still exists and its graphic still
@@ -708,6 +708,13 @@ Added after the rules review (a fresh read-only `/so`, AGREE WITH CORRECTIONS), 
 - S16. Change, then picking a graphic, when the selected question already has a result cue on
   another graphic, adds a new result cue on the picked graphic and links it; the old cue stays in
   the rundown as an ordinary cue and the note says so (coordinator decision, 2026-11-09).
+  Amended by #4093 (2026-12-24): a vote, rating or quiz keeps one result cue per graphic. The old
+  cue stays the question's too: its counts follow the vote, and every write of the result (Add
+  results, Stop's final counts, a quiz's reveal) goes to all of them at once, but for a Question the
+  operator shortened on one of the others. They are kept in `Show.voteCues` (additive optional);
+  `Show.resultCues` still names the one the next press goes to. Change back to a
+  graphic that has one updates it and adds none. A Word question, an answer and a message list keep
+  one cue, and the one Change leaves is an ordinary cue as before.
 - S6, amended: a catalog board picked under S5 is added first, with its one cue; if the result
   write after it is refused, the board and its cue stay as an ordinary graphic and the note says
   the result was not written.

@@ -70,6 +70,12 @@ export function ografPlaceName(item: ItemLike | null | undefined): string {
   return [rendererName?.trim() || rendererId, targetName?.trim()].filter(Boolean).join(' · ');
 }
 
+/** The graphic's own name, as its definition says it; its id when that names none. */
+export function ografGraphicName(item: ItemLike & { name: string }): string {
+  const name = item.ograf?.manifest?.name;
+  return typeof name === 'string' && name.trim() ? name.trim() : item.name;
+}
+
 /** The graphic's own declaration, in the shape a pool graphic's is read in. One object per manifest,
  *  because each is described once (`readOgrafDeclared`). */
 const declarations = new WeakMap<object, OgrafDeclared>();
@@ -130,9 +136,10 @@ export function ografCarried(typed: unknown, item: ItemLike, before?: ItemLike):
 export function carriedCues(show: Partial<Pick<Show, 'cues'>>, item: PlayoutItem, before?: PlayoutItem): Map<string, TypedValues | null> {
   const typed = new Map<string, TypedValues | null>();
   for (const cue of show.cues ?? []) {
-    if (cue.sourceId !== item.id || cue.typed === undefined || typedReadOnly(cue)) continue;
+    if (cue.sourceId !== item.id || typedReadOnly(cue)) continue;
+    // A cue added while its graphic took no data has no values, and starts from the new defaults.
     const next = ografCarried(cue.typed, item, before);
-    if (JSON.stringify(next ?? null) !== JSON.stringify(cue.typed)) typed.set(cue.id, next);
+    if (JSON.stringify(next) !== JSON.stringify(cue.typed ?? null)) typed.set(cue.id, next);
   }
   return typed;
 }
@@ -154,8 +161,10 @@ export function settleOgrafCues(show: Partial<Pick<Show, 'cues' | 'playoutItems'
     const declared = ografDeclared(item);
     if (declared.status !== 'ok') continue;
     for (const cue of show.cues ?? []) {
-      const made = sourceMatches(cue, item) ? typedValuesOf(cue.typed)?.schema : undefined;
-      if (!made || made === declared.description.schema) continue;
+      if (!sourceMatches(cue, item)) continue;
+      const made = typedValuesOf(cue.typed)?.schema;
+      // No values at all is a cue added while its graphic took none; values that cannot be read stay.
+      if (cue.typed !== undefined && (!made || made === declared.description.schema)) continue;
       const before = earlier.find((i) => {
         const read = i.id === item.id ? ografDeclared(i) : null;
         return read?.status === 'ok' && read.description.schema === made;

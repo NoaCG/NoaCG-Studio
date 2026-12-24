@@ -168,7 +168,7 @@ export default function MultiviewPage({ id }: { id: string }) {
 
   /** The published output the cards draw, with the clocks its graphics run. */
   const draw = (next: OutputPayload | null) => {
-    specs.current = clockSpecsFrom((next?.graphics ?? []).map((g) => ({ key: g.key, html: g.html })));
+    specs.current = clockSpecsFrom((next?.graphics ?? []).map((g) => ({ key: g.key, html: g.html, js: g.js })));
     setOutput(next);
   };
   const page = useRef<SessionWirePage | null>(null);

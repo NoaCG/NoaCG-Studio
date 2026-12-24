@@ -371,6 +371,7 @@ test('a production request it cannot build is refused before any write', async (
   assert.match(await refused('Evening news'), /must be an object/);
   assert.match(await refused({ name: 'x', cues: [{ graphic: 'Nope', label: 'a' }] }), /"Nope", which is not a graphic in this set/);
   assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap' }] }), /label/);
+  assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap', label: 'a', duration: '0:30' }] }), /cue 1: `duration`/);
   assert.match(await refused({ name: 'x', layers: [0] }), /layers/);
   assert.match(await refused({ name: 'x', layers: [20, 21, 22, 23] }), /layers/);
   assert.match(await refused({ name: 'x' }, threeRecords(['Strap', 'Strap', 'Clock'])), /both named "Strap"/);

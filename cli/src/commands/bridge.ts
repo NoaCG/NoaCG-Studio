@@ -25,6 +25,7 @@ import { fileVmixOutputStore } from '../playout/vmixOutputs.js';
 import { allowedOrigins, createBridgeServer, DEFAULT_BRIDGE_PORT } from '../playout/server.js';
 import { isLoopbackHost } from '../playout/loopback.js';
 import { PLAYOUT_V } from '../playout/protocol.js';
+import { STOP_GRACE_MS, stopper } from '../playout/stopServer.js';
 import { PairingCodes, resolveToken } from '../playout/token.js';
 
 /** The page that pairs a browser with this Bridge: a query route the studio renders instead of
@@ -73,6 +74,8 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
     },
   );
 
+  const stopServer = stopper(server);
+
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', resolve);
@@ -115,11 +118,24 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
 
   // Run until killed. The Bridge is a foreground service, like a dev server.
   await new Promise<void>((resolve) => {
+    let since = 0;
     const stop = () => {
+      // Pressed again: the person does not want to wait for the answer being worked on. One press can
+      // arrive twice under npx, so a second one right after the first is the same press.
+      if (since) {
+        if (performance.now() - since > 250) process.exit(EXIT_OK);
+        return;
+      }
+      since = performance.now();
       if (keyboard) process.stdin.off('data', onLine).pause();
-      vmix.close();
-      obs.close();
-      server.close(() => resolve());
+      // vMix and OBS last, so an action in progress there can still finish.
+      stopServer(() => {
+        vmix.close();
+        obs.close();
+        // An action whose page has gone still finishes; a request to a server that never answers ends too.
+        setTimeout(() => process.exit(EXIT_OK), STOP_GRACE_MS).unref();
+        resolve();
+      });
     };
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);

@@ -48,6 +48,19 @@ function clockOrigin(raw) {
   return isFinite(stamp) && stamp > 0 ? stamp : null;
 }
 
+// clockPartAt(): the ms already run of the second the clock shows at "at", from a running value's
+// origin or what a held one keeps in its place ("1:05@p700/0:00/0:00"), so a stop
+// loses no time (#4112). None once a countdown has reached zero.
+function clockPartAt(raw, down, at) {
+  var origin = clockOrigin(raw);
+  if (origin === null) {
+    var part = /@p(\\d{1,3})(\\/|$)/.exec(String(raw == null ? '' : raw));
+    return part ? parseInt(part[1], 10) : 0;
+  }
+  var ran = Math.max(0, at - origin);
+  return down && ran >= clockSeconds(raw) * 1000 ? 0 : ran % 1000;
+}
+
 // clockSeconds(): "45:00" -> 2700 - "90" -> 90. The runtime's own parser, kept identical.
 function clockSeconds(raw) {
   var parts = clockPlain(raw).split(':');
@@ -116,7 +129,7 @@ function clockAfterUpdate(held, incoming) {
   return clockPlain(held) === clockPlain(incoming) ? held : incoming;
 }
 
-// clockRowStep(): what one row does to the clock, { value, when } or null. "held" is the clock
+// clockRowStep(): what one row does to the clock, { value, when } or null, with { stop } for a hold. "held" is the clock
 // field's value on the wire (the design's seed when nothing was sent), "at" the row's instant.
 function clockRowStep(clock, msg, held, at) {
   return clockSlottedStep(clock, msg, held == null ? clock.seed : held, at);
@@ -145,8 +158,17 @@ function clockSlottedStep(clock, msg, from, at) {
     return { value: clockSlotValue(clockValueAt(from, true, at), 'out', length, sent), when: 'after' };
   }
   if (msg.t === 'update') return read && read.slot === '0' ? { value: clockSlotValue(time, at, length, sent), when: 'after' } : null;
-  if (msg.event === events.start) return { value: clockSlotValue(clockValueAt(from, clock.countsDown, at), at, length, sent), when: 'before' };
-  if (msg.event === events.stop) return { value: clockSlotValue(clockValueAt(from, clock.countsDown, at), offAir ? 'out' : '', length, sent), when: 'after' };
+  // The second it stands in is kept through the stop and runs on at the start (#4112).
+  var part = clockPartAt(from, clock.countsDown, at);
+  if (msg.event === events.start) return { value: clockSlotValue(clockValueAt(from, clock.countsDown, at), at - part, length, sent), when: 'before' };
+  // Interval or Full time holds a running clock exactly as Stop does, and moves no other (#4114).
+  var holds = !!clock.holds && clock.holds.indexOf(msg.event) !== -1 && clockOrigin(from) !== null;
+  if (msg.event === events.stop || holds) {
+    var stopped = { value: clockSlotValue(clockValueAt(from, clock.countsDown, at), offAir ? 'out' : part ? 'p' + part : '', length, sent), when: 'after' };
+    // The graphic's own Stop, sent between the row and the value: it may have dropped the press.
+    if (holds) stopped.stop = events.stop;
+    return stopped;
+  }
   if (msg.event === events.reset) return { value: clockSlotValue(length, offAir ? 'out' : '', length, sent), when: 'after' };
   return null;
 }

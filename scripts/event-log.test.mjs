@@ -36,6 +36,16 @@ test('consecutive vote follow updates on a graphic fold into one line; a press b
   assert.equal(log[1].text, 'Updated the vote counts');
 });
 
+test('a vote on two graphics keeps one line for each, whatever order their updates come in (#4093)', () => {
+  let log = appendLogEntries([], [row(1, 'Board', { t: 'cue', cue: 'c1' })]);
+  for (let id = 2; id < 42; id += 1) log = appendLogEntries(log, [follow(id, id % 2 ? 'Strap' : 'Board')]);
+  assert.deepEqual(log.map((e) => [e.id, e.graphic, e.text]), [[41, 'Strap', 'Updated the vote counts 20 times'], [40, 'Board', 'Updated the vote counts 20 times'], [1, 'Board', 'Took “Vote”']]);
+  // Delivered again, nothing is counted twice; a press starts new lines.
+  assert.equal(appendLogEntries(log, [follow(20), follow(21, 'Strap')]), log);
+  log = appendLogEntries(log, [row(50, 'Strap', { t: 'stop' }), follow(51)]);
+  assert.equal(log[0].text, 'Updated the vote counts');
+});
+
 test('a folded row delivered again is not counted again, however long the vote ran', () => {
   let log = [];
   for (let id = 100; id < 400; id += 1) log = appendLogEntries(log, [follow(id)]);

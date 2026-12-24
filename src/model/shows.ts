@@ -44,7 +44,7 @@ import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
 import { dropRows, rewordRow } from './questionRows';
 import { scrubAudienceCues } from './quizCues';
-import { planResultCue, readResultCues, type ResultPlan, type ResultTargetKey } from './resultCues';
+import { mappedCueIds, mapResultCue, planResultCue, readResultCues, writeOtherVoteCues, type ResultPlan, type ResultTargetKey } from './resultCues';
 import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
 import { hasLiveData } from './liveDataMark';
 import { ownReaderHolds } from './ownReaderHolds';
@@ -78,7 +78,7 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
 /**
@@ -684,6 +684,10 @@ export interface Show {
    *  the production so a reload, another tab and another operator update the same cue. ADDITIVE
    *  OPTIONAL; absent = no result staged. */
   resultCues?: Record<string, string>;
+  /** Every cue a vote, rating or quiz has had its result put on, one per graphic: `voteCueKey` to
+   *  the Question last written there (model/resultCues.ts, #4093). All of them follow the vote.
+   *  ADDITIVE OPTIONAL. */
+  voteCues?: Record<string, string>;
   /** The production's QUESTION LIST (model/questions.ts; docs/work-specs/interaction/spec.md): the
    *  questions the operator prepares and puts live on phones, in the operator's order. ADDITIVE
    *  OPTIONAL; absent = none written. Read through `showQuestions`, which drops damaged entries and
@@ -1695,7 +1699,12 @@ export function addHttpCue(showId: string, after?: string, into?: string): { sho
   return addControlCue(showId, 'HTTP cue', emptyHttpControl(), after, into);
 }
 
-/** Replace a control cue's message (OSC or HTTP) with `control`, as the editor holds it. Refused for
+/** Append a MIDI cue (issue #3151): one message through NoaCG Bridge. */
+export function addMidiCue(showId: string, after?: string, into?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  return addControlCue(showId, 'MIDI cue', emptyMidiControl(), after, into);
+}
+
+/** Replace a control cue's message (OSC, HTTP or MIDI) with `control`, as the editor holds it. Refused for
  *  a cue this build cannot read, and for anything that is not a control record it reads. */
 export function setCueControl<C extends ControlRecord>(
   showId: string,
@@ -2444,7 +2453,7 @@ export function setCueShortcut(showId: string, cueId: string, value: string | nu
  */
 export function setShowCues(
   showId: string,
-  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string }>,
+  cues: Array<{ sourceId: string; label: string; values?: Record<string, string>; note?: string; accentColor?: string; auto?: CueAuto; delayMs?: number }>,
 ): { shows: Show[]; error: string | null } {
   let error: string | null = null;
   const shows = patchShow(showId, (show) => {
@@ -2463,6 +2472,8 @@ export function setShowCues(
         values: { ...seedValues(source.template.fields), ...(c.values ?? {}) },
         ...(c.note ? { note: c.note } : {}),
         ...(accentColor(c.accentColor) ? { accentColor: accentColor(c.accentColor) } : {}),
+        ...(c.auto ? { auto: { ...c.auto } } : {}),
+        ...(c.delayMs ? { delayMs: c.delayMs } : {}),
       };
     });
     // A pack carries no folders, so the new rundown is in none, and a folder left naming no cue goes,
@@ -3486,7 +3497,7 @@ export function setShowJoinPage(showId: string, patch: { title?: string; waiting
  * card's cues (model/joinCues.ts `planJoinCue`) still applies after that.
  */
 function sampleCue(show: Show, adopt: string | null | undefined): ShowCue | undefined {
-  if (!adopt || Object.values(readResultCues(show.resultCues)).includes(adopt)) return undefined;
+  if (!adopt || mappedCueIds(show).has(adopt)) return undefined;
   const cue = show.cues?.find((c) => c.id === adopt);
   const graphic = cue && show.graphics.find((g) => g.id === cue.sourceId);
   return graphic && untouchedSeed(cue as ShowCue & Record<string, unknown>, graphic.name, seedValues(graphic.template.fields)) ? cue : undefined;
@@ -3500,7 +3511,8 @@ function sampleCue(show: Show, adopt: string | null | undefined): ShowCue | unde
  * it cannot take them. `chosen` is a graphic the operator just picked, remembered in the same
  * write; `adopt` is a cue already on that graphic (a catalog board's seeded cue) to use as the
  * result cue instead of adding one. `closeOnly` (Stop, S7) writes only into an existing result cue
- * and never adds. Only result values are written (S9). Nothing airs: this writes the record.
+ * and never adds. Only result values are written (S9). A vote's cues on other graphics get the same
+ * result in the same write (#4093). Nothing airs: this writes the record.
  */
 export function stageShowResult(
   showId: string,
@@ -3592,7 +3604,8 @@ export function stageShowResult(
       if (receipt) held.stagedFrom = { ...receipt, fields: [...receipt.fields] };
       else delete held.stagedFrom;
     }
-    show.resultCues = { ...readResultCues(show.resultCues), [questionId]: cue.id };
+    mapResultCue(show, questionId, cue.id, opts.target);
+    writeOtherVoteCues(show, questionId, cue.id, (fields, html) => opts.valuesFor(fields, html, show), opts.target);
     // An explicit pick is remembered, whether it added a cue or landed on the one already there (S5).
     if (opts.chosen && opts.remember !== false && takes(show.graphics.find((g) => g.id === opts.chosen)?.template.fields ?? [])) show[opts.target ?? 'resultTarget'] = opts.chosen;
     return true;

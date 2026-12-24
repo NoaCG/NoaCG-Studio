@@ -86,7 +86,7 @@ export default function FolderRow({
   const cues = (n: number) => `${n} cue${n === 1 ? '' : 's'}`;
   const kind = `Folder · ${MODE_KIND[mode]} · ${cues(total)}`;
   const words = folderAirWords(air, missed);
-  const lit = !!air && air.onAir.length > 0;
+  const lit = !!air && air.onAir.length > 0 && words?.tone !== 'unsent';
   const loops = mode === 'through' && folder.end === 'loop';
   const dropAttr = drop ? ('refused' in drop ? 'refused' : drop.edge) : undefined;
   return (

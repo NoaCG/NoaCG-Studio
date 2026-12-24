@@ -241,6 +241,12 @@ test('the look line counts the reviewed frames a trace opened, from Managed Agen
   assert.deepEqual(framesOpened(sameReview, readsOf(thrice), readsOf(thrice, { back: true })), { reviewed: 4, opened: 3, unopened: ['take-sample-video-600ms.png'], all: false, fixed: 0 }, 'the take changed at the second run and was not read after it');
   assert.deepEqual(framesOpened(sameReview, readsOf(thrice)).unopened, ['off.png', 'take-sample-video-600ms.png', 'out-strip.jpg'], 'without the reads by run only a read after the last counts');
   assert.deepEqual(framesOpened({ fixed: 0, verdicts: [{ file: 'off.png', verdict: 'ok', carried: true }] }, [], readsOf(thrice, { back: true })).opened, 1, 'a carried verdict without its count: a read after any run');
+  // One picture stands for several states, and may have been listed under another of their names
+  // before: a look at it under any of them is a look at it.
+  const stood = { fixed: 0, verdicts: [{ file: 'sample.jpg', verdict: 'ok', standsFor: ['sample.jpg', 'pause.jpg'] }, { file: 'final.jpg', verdict: 'ok', carried: true, sameSince: 1, seenAs: [{ file: 'goal.jpg', ago: 1 }] }, { file: 'out.jpg', verdict: 'ok', standsFor: ['out.jpg', 'off.jpg'] }] };
+  assert.deepEqual(framesOpened(stood, ['/o/pause.jpg'], [['/o/pause.jpg'], ['/o/goal.jpg', '/o/pause.jpg']]), { reviewed: 3, opened: 2, unopened: ['out.jpg'], all: false, fixed: 0 });
+  // Read after the last coverage, the old name is another picture.
+  assert.deepEqual(framesOpened(stood, ['/o/pause.jpg', '/o/goal.jpg'], [['/o/pause.jpg', '/o/goal.jpg'], ['/o/pause.jpg', '/o/goal.jpg']]).unopened, ['final.jpg', 'out.jpg']);
   assert.deepEqual(transcriptReads(recovered, { back: true }), [['outputs/coverage/event-goal-1500ms.png']], 'a read before the first coverage is no look at its frames');
 });
 

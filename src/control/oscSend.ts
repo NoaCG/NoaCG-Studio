@@ -77,8 +77,8 @@ export type OscOutcome =
   | { state: 'refused' | 'uncertain' | 'no-bridge'; detail: string };
 
 /** The note line after a send. "Sent" says only that it left; the cue's help says the rest. */
-export function oscNote(label: string, destination: string, outcome: OscOutcome, which: 'take' | 'out' = 'take'): string {
-  if (outcome.state === 'sent') return `✓ ${label}: ${which === 'out' ? 'On Out ' : ''}OSC sent to ${destination}`;
+export function oscNote(label: string, destination: string, outcome: OscOutcome, which: 'take' | 'out' = 'take', kind: 'OSC' | 'MIDI' = 'OSC'): string {
+  if (outcome.state === 'sent') return `✓ ${label}: ${which === 'out' ? 'On Out ' : ''}${kind} sent to ${destination}`;
   const what = which === 'out' ? `${label}, On Out` : label;
   if (outcome.state === 'uncertain') return `${what}: ${outcome.detail}`;
   return `${what} was not sent: ${outcome.detail}`;

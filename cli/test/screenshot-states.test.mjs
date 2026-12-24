@@ -8,6 +8,7 @@
 // checks compare two renders that must show the SAME countdown digit by different roads, so they
 // prove the offset without reading any text off the frame.
 
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
@@ -442,6 +443,114 @@ test('sponsor strip coverage checks the painted strip with zero, one and three l
   assert.match(await check(three, '', true), /same image/);
   assert.match(await check(three, '#f3 { opacity:0 }'), /slot f3/);
   assert.match(await check({ ...one, f2: 'data:image/png;base64,AAAA' }), /slot f2/);
+});
+
+test('the same motion gives the same pictures on every run, on a busy machine too (#4053)', async (t) => {
+  const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
+  const { shootSequence, GROUND_PLATES } = await import('../dist/screenshot.js');
+  try {
+    await launchBrowser();
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return t.skip('no browser to shoot with');
+  }
+  t.after(closeBrowser);
+  // A bar that grows by the frame's own time, and the wall clock's milliseconds since the whole second.
+  const html = `<!doctype html><style>body { margin:0; font:20px monospace } i { display:block; height:40px; background:#c33 }</style><i></i><b></b>
+    <script>function play() {
+      const bar = document.querySelector('i'), from = Date.now();
+      const step = () => { bar.style.width = (Date.now() - from) / 2 + 'px'; document.querySelector('b').textContent = Date.now() % 1000; requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    }</script>`;
+  const run = async () => {
+    const shot = await shootSequence('https://example.test', html, undefined, {
+      width: 400, height: 100, data: {}, ops: [], buttons: [], offsets: [20, 120, 300, 600], compact: true, background: GROUND_PLATES.video,
+    });
+    return shot.strip.map((f) => createHash('sha256').update(f.image).digest('hex'));
+  };
+  const [first, ...others] = await Promise.all(Array.from({ length: 6 }, run));
+  assert.equal(new Set(first).size, 4, 'the bar moved between the moments');
+  for (const other of others) assert.deepEqual(other, first);
+});
+
+test('the picture check sees a real picture over the text, and leaves a well placed one alone (#4054)', async (t) => {
+  const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
+  const { shootSequence, GROUND_PLATES } = await import('../dist/screenshot.js');
+  const { checkPictures } = await import('../dist/commands/coverage.js');
+  try {
+    await launchBrowser();
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return t.skip('no browser to load a picture');
+  }
+  t.after(closeBrowser);
+  const out = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-pictures-'));
+  t.after(() => fs.rm(out, { recursive: true, force: true }));
+  const check = async (css, slot = '<img id="f1">', set = "if (d.f1) document.getElementById('f1').src = d.f1;", presses = []) => {
+    const html = `<!doctype html><style>
+      body { margin:0; font:20px sans-serif } h1 { position:absolute; left:20px; top:20px; margin:0; font-size:24px }
+      #f1 { position:absolute; left:20px; top:80px } #f1:not([src], .bg, image) { display:none } ${css}
+      </style><h1 id="f0">Best Nordic Short</h1>${slot}
+      <script>function update(data) { const d = JSON.parse(data); ${set} }
+      function noacgDispatch() { document.body.classList.add('pressed'); }</script>`;
+    const { findings, notes } = await checkPictures({
+      keys: ['f1'], sample: { f0: 'Best Nordic Short', f1: '' }, title: () => 'Still', presses, dir: out,
+      render: (ops, more) => shootSequence('https://example.test', html, undefined, {
+        width: 600, height: 400, data: { f1: '' }, ops, buttons: [], offsets: [1500], settleAt: 1500, compact: true, background: GROUND_PLATES.video, ...more,
+      }),
+    });
+    assert.deepEqual(notes, []);
+    return findings;
+  };
+  const box = '#f1 { width:320px; height:180px; object-fit:cover }';
+  assert.deepEqual(await check(box), []);
+  // No box: the picture takes its own size. Under the text it is a background, over it a fault.
+  assert.match((await check('#f1 { top:0 }')).join('\n'), /^picture-wide-take: after the Take, a 16:9 picture in Still covers the text "Best Nordic Short" \(100%\)\./);
+  assert.deepEqual(await check('#f1 { top:0; z-index:-1 }'), []);
+  assert.deepEqual(await check('#f1 { top:0; opacity:.2 }'), [], 'a tint leaves the text readable');
+  // Only a tall picture reaches the text here, and a contained one leaves its slot's bars open.
+  const tall = await check('#f1 { width:120px; top:auto; bottom:0; left:60px }');
+  assert.equal(tall.length, 0, '120 px wide is 213 px tall, clear of the title');
+  assert.match((await check('#f1 { width:240px; top:auto; bottom:0 }')).join('\n'), /^picture-tall-take: .*a tall 9:16 picture in Still covers/);
+  assert.deepEqual(await check('#f1 { left:0; top:0; width:600px; height:400px; object-fit:contain; object-position:100% 50% } h1 { left:0; width:150px; font-size:10px; top:2px }'), []);
+  // The other ways a template draws a picture.
+  const over = 'left:0; top:0; width:600px; height:400px';
+  assert.equal((await check(`#f1 { ${over}; background-size:cover }`, '<div id="f1" class="bg"></div>', "if (d.f1) document.getElementById('f1').style.backgroundImage = `url(${d.f1})`;".replaceAll('`', "'").replace("'url(${d.f1})'", "'url(' + d.f1 + ')'"))).length, 1);
+  assert.equal((await check(`svg { position:absolute; ${over} }`, '<svg viewBox="0 0 600 400"><image id="f1" width="600" height="400" preserveAspectRatio="xMidYMid slice"/></svg>', "if (d.f1) document.getElementById('f1').setAttribute('href', d.f1);")).length, 1);
+  const paint = (image) => `if (d.f1) document.getElementById('f1').style.backgroundImage = ${image};`;
+  const tinted = paint("'linear-gradient(transparent, rgba(0,0,0,.6)), url(' + d.f1 + ')'");
+  assert.equal((await check(`#f1 { ${over}; background-size:cover }`, '<div id="f1" class="bg"></div>', tinted)).length, 1, 'a photo under a tint of its own');
+  // Where a contained picture lies: at the left edge it reaches the title, at the right it does not.
+  const title = 'h1 { left:0; width:150px; font-size:10px; top:2px }';
+  const contained = `${over}; object-fit:contain; object-position`;
+  assert.match((await check(`#f1 { ${contained}:0 0 } ${title}`)).join('\n'), /^picture-wide-take: .*Best Nordic Short/);
+  const aligned = (at) => check(`svg { position:absolute; ${over} } ${title}`, `<svg viewBox="0 0 600 400"><image id="f1" width="600" height="400" preserveAspectRatio="${at} meet"/></svg>`, "if (d.f1) document.getElementById('f1').setAttribute('href', d.f1);");
+  assert.equal((await aligned('xMinYMin')).length, 1);
+  assert.equal((await aligned('xMaxYMax')).length, 0);
+  // A slot's own word gives way to its picture, and so does a title under a card laid over it.
+  const word = '<div style="position:absolute; left:20px; top:80px; width:320px; height:180px"><span>PHOTO</span><img id="f1" style="left:0; top:0"></div>';
+  assert.deepEqual(await check(box, word), []);
+  // A layout as large as the photo that fills it is no slot, so its own label counts.
+  const live = '<b style="position:absolute; left:450px; top:200px">LIVE</b><img id="f1">';
+  assert.match((await check(`#f1 { ${over} } body { height:400px } h1 { z-index:2 }`, live)).join('\n'), /covers the text "LIVE" \(100%\)/);
+  const card = '<div style="position:absolute; inset:0; background:#123"><img id="f1" style="left:0; top:0"></div>';
+  assert.deepEqual(await check('#f1 { width:300px }', card), []);
+  // A picture in the row pushes the words after it out of the frame.
+  assert.match((await check('h1, #f1 { position:static } body { display:flex; width:max-content } h1 { order:2 }')).join('\n'), /pushes out of the frame the text "Best Nordic Short"\./);
+  // A fault only a press shows, whose picture fades in from part way through the step.
+  const press = [[{ event: 'reveal', label: 'Reveal' }]];
+  const late = `${box} #f1 { opacity:0; transition:opacity .6s .25s } .pressed #f1 { opacity:1; top:0 }`;
+  assert.match((await check(late, undefined, undefined, press)).join('\n'), /^picture-wide-event-reveal: after Reveal, /);
+  // An alert with an endless pulse that takes itself off: read while it is up, not once it has gone.
+  const alert = `#f1 { top:0; animation:pulse 2s infinite } @keyframes pulse { 50% { opacity:.9 } }`;
+  assert.equal((await check(alert, undefined, `if (d.f1) { document.getElementById('f1').src = d.f1; setTimeout(() => { document.body.innerHTML = ''; }, 5000); }`)).length, 1);
+  // The same alert beside a line that stays: the last read holds only that line.
+  const beside = '<img id="f1"><p style="position:absolute; right:0; bottom:0; margin:0">Channel</p>';
+  const leaves = `if (d.f1) { document.getElementById('f1').src = d.f1; setTimeout(() => { document.getElementById('f0').remove(); document.getElementById('f1').remove(); }, 5000); }`;
+  assert.equal((await check(alert, beside, leaves)).length, 1);
+  await check(late, undefined, undefined, press);
+  const files = await fs.readdir(out);
+  assert.ok(files.includes('picture-wide-event-reveal.jpg'), 'the frame a finding names is on disk');
 });
 
 test('ticker label coverage reads the settled block independently of the story', async (t) => {
