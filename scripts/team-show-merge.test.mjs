@@ -375,7 +375,7 @@ test('one connector set up again on both sides: our connection goes with our set
 // AN EDIT MADE WHILE THE REFUSED SAVE WAS OUT is merged on top of the first result.
 const mergedTwice = (base, sent, theirs, now) => {
   const first = mergeTeamShow(base, sent, theirs, AT);
-  return mergeTeamShow(sent, now, first.doc, AT, [], [], first.textLost, first.connectionsLost);
+  return mergeTeamShow(sent, now, first.doc, AT, [], [], first.textLost, first.connections);
 };
 
 test('a field connected while the save was out follows our graphic to its new name, never theirs', () => {
@@ -388,6 +388,14 @@ test('a field connected while the save was out follows our graphic to its new na
     assert.deepEqual(doc.bindings, { 'Lower third': { f0: 'api.anna' }, 'Lower third 2': { ...bindings?.['Lower third'], f1: 'api.title' } });
     assert.deepEqual(lost, []);
   }
+});
+
+test('a graphic their own edit renamed keeps our change to its connection where it was made', () => {
+  const pic = (name) => ({ id: 'pic', name, layer: 20 });
+  const base = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a' } } });
+  const theirs = show([pic('Logo 2'), { id: 'new', name: 'Logo', layer: 21 }], { bindings: base.bindings });
+  assert.equal(mergeTeamShow(base, show([pic('Logo')]), theirs, AT).doc.bindings, undefined);
+  assert.deepEqual(mergeTeamShow(base, show([pic('Logo')], { bindings: { Logo: { f0: 'api.b' } } }), theirs, AT).doc.bindings, { Logo: { f0: 'api.b' } });
 });
 
 test('a graphic whose connections went to theirs takes no more of ours while the save was out', () => {
