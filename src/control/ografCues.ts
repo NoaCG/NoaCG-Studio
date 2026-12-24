@@ -12,6 +12,7 @@ import type { ServerOwnership } from './serverState';
 import { isServerCue } from '../model/controlCue.ts';
 import { completePlace, isOgrafItem, ografDeclared, ografPlaceName, ografPlaceOf, ografStartValues, ografStepCount } from '../model/ografItem.ts';
 import { typedForSend, type TypedSend } from '../model/ografTyped.ts';
+import { typedLabel } from './ografForm.ts';
 import { slotAddress } from './playoutSlots.ts';
 
 export const OGRAF_NOT_SET_UP = 'Connect an OGraf server in Settings > Playout to take this cue.';
@@ -99,7 +100,12 @@ export function ografOffRefusal(item: PlayoutItem | null | undefined, setUp: boo
 /** The typed values a Take or an Update carries, validated whole against the graphic's manifest. A cue
  *  with none of its own carries the manifest's defaults. */
 export function ografDataOf(cue: Pick<ShowCue, 'typed'>, item: PlayoutItem): TypedSend {
-  return typedForSend(cue.typed === undefined ? { typed: ografStartValues(item) ?? undefined } : cue, ografDeclared(item));
+  const declared = ografDeclared(item);
+  const send = typedForSend(cue.typed === undefined ? { typed: ografStartValues(item) ?? undefined } : cue, declared);
+  if (send.status !== 'refused' || declared.status !== 'ok') return send;
+  // The field as its form names it: a manifest's key is not on screen.
+  const named = declared.fields?.properties?.find((p) => p.node.title && /^[.[:]/.test(send.reason.slice(p.key.length)) && send.reason.startsWith(p.key));
+  return named ? { ...send, reason: typedLabel(named.node, named.key) + send.reason.slice(named.key.length) } : send;
 }
 
 /** Why the cue's data does not fit its graphic, or null. */
@@ -156,6 +162,16 @@ export function ografAirWords(live: ServerLive | undefined, item: PlayoutItem | 
   if (count === 1) return 'ON AIR';
   if (step === undefined) return 'ON AIR, step unknown';
   return count > 1 ? `Step ${step + 1} of ${count}` : `Step ${step + 1}`;
+}
+
+/** Whether an OGraf cue that is up is known to be on air, and not only loaded or not confirmed. */
+export const ografSure = (live: ServerLive | undefined): boolean => live?.ograf?.state !== 'loaded' && live?.ograf?.state !== 'unconfirmed';
+
+/** Where a cue that is up was taken, by name: the item's own place, unless it was moved since. */
+export function ografUpAt(live: ServerLive, item: PlayoutItem): string {
+  const slot = ografSlotOf(item);
+  if (slot && slotAddress(slot) === slotAddress(live.slot)) return ografPlaceName(item);
+  return live.slot.adapter === 'ograf' ? [live.slot.rendererId, ...Object.values(live.slot.renderTarget).map(String)].join(' · ') : slotAddress(live.slot);
 }
 
 const nameOf = (cues: readonly ShowCue[], live: ServerLive) => cues.find((c) => c.id === live.cueId)?.label ?? 'the graphic';

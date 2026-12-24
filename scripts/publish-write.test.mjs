@@ -167,3 +167,34 @@ test('a publish carries each graphic script once, in the payload, and the panel 
     globalThis.localStorage = previous;
   }
 });
+
+// AN OGRAF CUE GOES OUT BY NAME (docs/work-specs/bridge-ograf-cues, AC-8). The published record is
+// public: it says where the cue plays in words, and neither the server's address nor the graphic's
+// definition.
+test('a published OGraf cue has its place by name, and neither the server nor the manifest', async () => {
+  const stored = new Map();
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)), removeItem: (k) => stored.delete(k),
+    key: (i) => [...stored.keys()][i] ?? null, get length() { return stored.size; },
+  };
+  try {
+    const from = (file) => JSON.stringify(path.join(root, file));
+    const store = await load(`export { createShowNamed, addOgrafGraphic, loadShows } from ${from('src/model/shows.ts')};\n` +
+      `export { savePlayoutSettings } from ${from('src/control/playoutLink.ts')};\nexport { buildOutputPayload } from ${from('src/control/hostedControl.ts')};\n`);
+    store.savePlayoutSettings({ ograf: { baseUrl: 'http://gfx.private:8080', rendererId: 'studio-a' } });
+    const { id } = store.createShowNamed('Derby');
+    const { error } = store.addOgrafGraphic(id, {
+      id: 'strap', name: 'Strap',
+      manifest: { id: 'strap', name: 'Strap', description: 'only in the manifest', main: 'strap.mjs', supportsRealTime: true, supportsNonRealTime: false, stepCount: 1 },
+      place: { rendererId: 'studio-a', renderTarget: { layerId: '2' }, rendererName: 'Studio A', targetName: 'Layer 2' },
+    });
+    assert.equal(error, null);
+    const payload = await store.buildOutputPayload(store.loadShows().find((s) => s.id === id), []);
+    assert.deepEqual(payload.playoutCues.map((c) => [c.label, c.adapter, c.address]), [['Strap', 'ograf', 'Studio A · Layer 2']]);
+    const sent = JSON.stringify(payload);
+    for (const inside of ['gfx.private', 'manifest', 'strap.mjs', 'supportsRealTime', 'studio-a']) assert.ok(!sent.includes(inside), `${inside} is published`);
+  } finally {
+    globalThis.localStorage = previous;
+  }
+});

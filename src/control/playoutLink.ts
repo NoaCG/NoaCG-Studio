@@ -32,6 +32,7 @@ import type { ObsSceneAnswer } from './obsTally';
 import type { OgrafPlaceRow, OgrafReading } from './ografTally';
 import type { OgrafAction } from './ografVerbs';
 import { OGRAF_NO_PLACE, wholeOgrafSlot } from './ografCues';
+import { ografAddress, ografAddresses } from './ografSetup';
 import { isOgrafItem, ografManifestRefusal, ografPlaceOf, type OgrafItemData } from '../model/ografItem';
 import { counted, noteSendStarted } from './sendsInFlight';
 import { loadShows, productionPlayoutSystem, MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL, PLAYOUT_CLIP_LAYER, type PlayoutItem, type ShowCue, type ShowFolder } from '../model/shows';
@@ -66,6 +67,7 @@ import {
   type OscRequestWire,
   type HttpRequestWire,
   type PlayoutAction,
+  type PlayoutRenderer,
   type RememberedServer,
   type ServerChannel,
   type SlotState,
@@ -2280,15 +2282,15 @@ function readOgrafRow(value: unknown): OgrafPlaceRow | null {
   const row = (value ?? {}) as Record<string, unknown>;
   const slot = row.slot as OgrafSlot | undefined;
   if (!slot || slot.adapter !== 'ograf' || !nonblank(slot.rendererId) || !isRenderTarget(slot.renderTarget) || typeof row.read !== 'boolean') return null;
-  if (!row.read) return { slot, read: false };
-  if (row.graphics !== undefined && !Array.isArray(row.graphics)) return null;
+  if (row.read && row.graphics !== undefined && !Array.isArray(row.graphics)) return null;
   return {
     slot,
-    read: true,
-    graphics: ((row.graphics ?? []) as unknown[]).map((g) => {
+    read: row.read,
+    // A place that could not be read still says what this Bridge took there.
+    ...(row.read ? { graphics: ((row.graphics ?? []) as unknown[]).map((g) => {
       const { graphic, graphicInstanceId } = (g ?? {}) as { graphic?: unknown; graphicInstanceId?: unknown };
       return { ...(nonblank(graphic) ? { graphic } : {}), ...(nonblank(graphicInstanceId) ? { graphicInstanceId } : {}) };
-    }),
+    }) } : {}),
     ...(nonblank(row.instance) ? { instance: row.instance } : {}),
     ...(nonblank(row.graphic) ? { graphic: row.graphic } : {}),
     ...(nonblank(row.cueId) ? { cueId: row.cueId } : {}),
@@ -2311,13 +2313,98 @@ export async function readOgrafPlaces(settings: PlayoutSettings, server: string,
   return { result, reply: { server, slots, session: body!.session, places: rows.filter((row): row is OgrafPlaceRow => !!row) } };
 }
 
+const OGRAF_CONNECT_FIRST: PlayoutResult = { state: 'config', detail: 'Connect an OGraf server in Settings > Playout first.' };
+
+/** Why the paired Bridge cannot be asked about an OGraf server, or null: it is not there, or it is from
+ *  before OGraf cues (`outdated`). */
+export async function ografBridgeProblem(settings: PlayoutSettings): Promise<PlayoutResult | null> {
+  if (!bridgePaired(settings)) return { state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' };
+  const { unreachable, features } = await probeBridge(settings.agentUrl);
+  if (unreachable) return unreachable;
+  return (features as string[]).includes(OGRAF_CUES) ? null : { state: 'outdated', detail: 'Update NoaCG Bridge to use this server.' };
+}
+
+/** What an OGraf server holds: its graphics, and the renderers they can play on (absent when those could
+ *  not be read). */
+export interface OgrafLibrary {
+  graphics: { id: string; name: string }[];
+  renderers?: PlayoutRenderer[];
+}
+
+/** An OGraf server that answered: where, and what it calls itself. */
+export interface OgrafServer extends OgrafLibrary {
+  baseUrl: string;
+  name: string;
+}
+
+async function readOgrafLibrary(settings: PlayoutSettings, server: string): Promise<{ result: PlayoutResult; library?: OgrafLibrary }> {
+  const call = await callBridge(settings.agentUrl, '/list', { target: ografTarget(server), kind: 'template' }, LIST_TIMEOUT_MS, settings.agentToken);
+  const { result, body } = readReply(settings, call, server);
+  if (result.state !== 'ok') return { result };
+  const renderers = (body as { renderers?: unknown } | undefined)?.renderers;
+  return {
+    result,
+    library: {
+      graphics: (body?.items ?? []).flatMap((item) => (nonblank(item?.name) ? [{ id: item.name, name: item.label?.trim() || item.name }] : [])),
+      ...(Array.isArray(renderers) ? { renderers: (renderers as PlayoutRenderer[]).filter((r) => nonblank(r?.id)) } : {}),
+    },
+  };
+}
+
+/** The graphics on the studio's OGraf server and where they can play (From OGraf server..., Plays on). */
+export async function listOgraf(settings: PlayoutSettings): Promise<{ result: PlayoutResult; library?: OgrafLibrary }> {
+  const server = settings.ograf?.baseUrl;
+  if (!server) return { result: OGRAF_CONNECT_FIRST };
+  const problem = await ografBridgeProblem(settings);
+  return problem ? { result: problem } : readOgrafLibrary(settings, server);
+}
+
+/** IS AN OGRAF SERVER THERE? Reads only, and saves nothing: the caller keeps the address that answered.
+ *  With no API at the address it is asked once more under `/api` (./ografSetup.ts). */
+export async function connectOgraf(settings: PlayoutSettings, typed: string): Promise<{ result: PlayoutResult; server?: OgrafServer }> {
+  const address = ografAddress(typed);
+  if (!address) return { result: { state: 'config', detail: 'Give the server’s address, e.g. 192.168.1.20:8080.' } };
+  const problem = await ografBridgeProblem(settings);
+  if (problem) return { result: problem };
+  for (const baseUrl of ografAddresses(address)) {
+    const call = await callBridge(settings.agentUrl, '/status', { target: ografTarget(baseUrl) }, ACT_TIMEOUT_MS, settings.agentToken);
+    const { result, body } = readReply(settings, call, baseUrl);
+    if (result.state === 'ok') {
+      const { result: read, library } = await readOgrafLibrary(settings, baseUrl);
+      return library ? { result, server: { baseUrl, name: result.version ?? baseUrl, ...library } } : { result: read };
+    }
+    // Something answered there that is not the Server API: a 404, or a reply that is not one of its own.
+    const error = body?.error;
+    const noApi = error?.hop === 'target' && (error.code === 'not-found' || (error.code === 'refused' && !error.raw));
+    if (!noApi) return { result };
+  }
+  return { result: { state: 'server', detail: `There is no OGraf server at ${address}.` } };
+}
+
+/** Why the studio's OGraf server may not change or be removed as NoaCG Bridge knows it, or null: a
+ *  graphic it took there is still up. This is what a page with no production open can ask; one that has
+ *  a production open asks what it holds too (./ografCues.ts `ografServerRefusal`). A place that could not
+ *  be read counts while its server answers: Out still reaches it. A server that does not answer holds
+ *  nothing back, or one that broke down could never be replaced. */
+export async function ografServerHeld(settings: PlayoutSettings, library?: OgrafLibrary): Promise<string | null> {
+  const server = settings.ograf?.baseUrl;
+  if (!server || !bridgePaired(settings)) return null;
+  const { reply } = await readOgrafPlaces(settings, server, []);
+  const up = reply.places?.filter((row) => row.instance && !row.stopped && !row.ended).sort((a, b) => Number(b.read) - Number(a.read))[0];
+  if (!up) return null;
+  if (!up.read) {
+    const call = await callBridge(settings.agentUrl, '/status', { target: ografTarget(server) }, ACT_TIMEOUT_MS, settings.agentToken);
+    if (readReply(settings, call, server).result.state !== 'ok') return null;
+  }
+  return `Take ${library?.graphics.find((g) => g.id === up.graphic)?.name ?? up.graphic ?? 'the graphic'} off first.`;
+}
+
 /** One graphic's manifest as the server holds it, for a new cue and for Update fields. */
 export async function readOgrafGraphic(settings: PlayoutSettings, name: string): Promise<{ result: PlayoutResult; manifest?: OgrafItemData['manifest'] }> {
   const server = settings.ograf?.baseUrl;
-  if (!bridgePaired(settings) || !server) return { result: { state: 'config', detail: 'Connect an OGraf server in Settings > Playout first.' } };
-  const { unreachable, features } = await probeBridge(settings.agentUrl);
-  if (unreachable) return { result: unreachable };
-  if (!(features as string[]).includes(OGRAF_CUES)) return { result: { state: 'outdated', detail: 'Update NoaCG Bridge to play graphics on an OGraf server.' } };
+  if (!bridgePaired(settings) || !server) return { result: OGRAF_CONNECT_FIRST };
+  const problem = await ografBridgeProblem(settings);
+  if (problem) return { result: problem };
   const call = await callBridge(settings.agentUrl, '/graphic', { target: ografTarget(server), name }, LIST_TIMEOUT_MS, settings.agentToken);
   const { result, body } = readReply(settings, call, server);
   if (result.state !== 'ok') return { result };
