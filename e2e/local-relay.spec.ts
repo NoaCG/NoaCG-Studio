@@ -916,7 +916,11 @@ test('a controller left open across a new show still takes and takes off, and a 
   await expect(take).toContainText('TAKE OFF', { timeout: 10_000 });
 
   // The relay starts a new show: an empty log. Both pages stay open, and so does the picture.
+  // A clock row followed in the old log does not outrank the new log's rows, whose ids start at 1.
+  type Marks = { clockRowAt: Record<string, number> };
+  await ctl.evaluate(() => { (window as unknown as Marks).clockRowAt['program|Clock'] = 100; });
   rows.length = 0;
+  await expect.poll(() => ctl.evaluate(() => (window as unknown as Marks).clockRowAt), { timeout: 10_000 }).toEqual({});
   await ctl.waitForTimeout(1000);
   await expect(board).toHaveCSS('opacity', '1');
   await expect(take).toContainText('TAKE OFF');

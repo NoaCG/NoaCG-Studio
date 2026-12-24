@@ -1671,7 +1671,8 @@ function poll() {
       var log = data.log || 0;
       var changed = (logId && log !== logId) || data.head < cursor;
       logId = log;
-      if (changed) { cursor = 0; return; }
+      // Which clock row was followed last is counted in the old log's ids too.
+      if (changed) { cursor = 0; clockRowAt = {}; return; }
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
     })
     .catch(function () { if (reading === read) reading = null; });
