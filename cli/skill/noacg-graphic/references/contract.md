@@ -218,9 +218,14 @@ surface derives one from this list.
    guard - an event with no arrow from the current state is dropped, and the panel greys the
    button for the same reason. There is no expression language and never will be.
 3. **Controls metadata** (`machine.controls`), per event: the operator's word for it, its
-   section and order, what rides it (`payload`), what it moves (`adjust`), what it sets
+   section and order, what rides it (`payload`), what it moves (`adjust`) and where a lowering
+   press stops (`min`, as in `"adjust": { "f1": -1 }, "min": { "f1": 0 }`), what it sets
    (`set`), what it appends or takes back (`add`/`remove`), whether it is `destructive`. This
-   is what makes a goal one press and a reset red.
+   is what makes a goal one press and a reset red. A press writes those values into the fields'
+   elements and then fires its arrows; it never calls `update()`, so whatever `update()` works
+   out from a field, the state's `call` must work out too. `"add": { "f3": "f4" }` puts what `f4`
+   reads at the end of the list field `f3` as one line, unless the list has it already, and
+   `"remove": { "f3": "f4" }` takes that line out again.
 4. **Calls into the graphic's own runtime.** A state's timeline may `call` a function the
    template defines OUTSIDE the marked region - a comparison, a sort, a paint. That is the
    graphic's own logic and it belongs there. The ban on an expression language is a ban in the

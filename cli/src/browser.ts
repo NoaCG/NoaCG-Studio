@@ -131,12 +131,11 @@ export async function newBenchContext(b: Browser, appOrigin: string, extraAllow:
 export function withTimeout<T>(promise: Promise<T>, ms: number, label: string, onExpire?: () => Promise<void> | void): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(async () => {
-      try {
-        await onExpire?.();
-      } finally {
-        reject(new Error(`${label} did not finish within ${Math.round(ms / 1000)} s - the template may be blocking its main thread (a busy wait at load?).`));
-      }
+    timer = setTimeout(() => {
+      // Said before the clean-up: closing the page fails the waiting call with "Target page, context
+      // or browser has been closed", and that used to be all anyone read.
+      reject(new Error(`${label} did not finish within ${Math.round(ms / 1000)} s - the template may be blocking its main thread (a busy wait at load, or a value that makes it draw too much).`));
+      void Promise.resolve(onExpire?.()).catch(() => {});
     }, ms);
   });
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer)) as Promise<T>;

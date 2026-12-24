@@ -491,7 +491,7 @@ export function validateTemplate(template: SpxTemplate, options: ValidateOptions
             if (field && field.ftype !== 'number') {
               warnings.push({
                 rule: 'machine',
-                message: `Machine controls: "${control.event}" adjusts "${key}", which is a ${field.ftype} field, not a number.`,
+                message: `Machine controls: "${control.event}" adjusts "${key}", which is a ${field.ftype} field, not a number. A press counts from the figure its text starts with, or from 0. Make it a number field.`,
               });
             }
           }

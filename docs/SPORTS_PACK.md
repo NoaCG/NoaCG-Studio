@@ -240,6 +240,19 @@ fact from being paused mid-period. Without it, starting the second half means re
 graphic. A parallel group's initial state never plays its timeline at `play()`, so arming costs
 nothing on air.
 
+**A Take does not stop or reset the clock (#4164).** The clock runs on through an Out and through a
+second Take, but `play()` rests every group at its initial state, so the buttons said "at period
+start" over a running clock. The clock's runtime (`shared/matchClock.ts`) now moves its group to the
+state that is true: running, or stopped when it is held away from its start. The interval and
+full-time looks go with the states that put them there.
+
+**A countdown that has run out is a stopped clock (#4175).** The clock's state goes to stopped at 0:00,
+and a time typed then is the next period's and waits for Start clock. A time typed before 0:00 still
+corrects a running clock.
+
+**Resume play leads out of Full time too (#4177)**, back to live and in play, for extra time or a Full
+time pressed by mistake. It moves no clock.
+
 ### Everything a sport differs about is DATA
 
 There is no football scorebug and no tennis scorebug. There is one scorebug, and the sport is

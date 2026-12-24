@@ -13,7 +13,7 @@
 //   page re-sent its older copy (a Re-take there, which waits for nothing), and this page's Update
 //   puts the newer text back. Each field's values on air are remembered in order for that (`past`).
 //   Another page's whole value set going back to such a value on purpose looks the same and is not
-//   held either; a figure moved alone (`alone`: a ± press) is always on purpose, and is;
+//   held either; a figure moved alone (`alone`: a ± press, a Goal) is always on purpose, and is;
 // - a value that was on air already: it corrects nothing.
 //
 // A hold ends when this page's cue agrees with air (the save arrived), when somebody types in the
@@ -47,9 +47,9 @@ export interface AirCorrectionsIo {
 
 export interface AirCorrections {
   /** Another page's figures for a cue on a graphic, before this page applies them. The cue is the
-   *  one on air, or the one a Take in the same commands puts there. `alone`: the figures were moved
-   *  by themselves, not sent with the cue's whole value set. */
-  heard: (graphic: string, cueId: string, figures: Values, alone?: boolean) => void;
+   *  one on air, or the one a Take in the same commands puts there. `alone`: the figures that were
+   *  moved by themselves, not sent with the cue's whole value set. */
+  heard: (graphic: string, cueId: string, figures: Values, alone?: readonly string[]) => void;
   /** This page sends figures for `cueId`, before it applies them. `moved`: the ones a press moved.
    *  Returns what to call if they did not reach the output: its text is unsent again. */
   sent: (graphic: string, cueId: string, figures: Values, moved?: Values) => () => void;
@@ -61,6 +61,10 @@ export interface AirCorrections {
   /** This page's cues moved: a hold whose save arrived ends, and the saved text a cue had before is
    *  older than what it has now. */
   read: (cues?: readonly { id: string; values: Values }[]) => void;
+  /** Which of two values that replaced `base` in a cue's field is the newer: the one a press moved
+   *  the figure to last. Null unless presses alone (a ± press, a Goal) put both on air, one after the
+   *  other and after `base`, and the figure still stands there: any other text is somebody's words. */
+  newer: (graphic: string, cueId: string, key: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
   /** The held fields of `cueId`: those a press sends as they are on air, with what is there, and
    *  whether a hold lapsed that it therefore replaces. */
   held: (graphic: string, cueId: string) => { kept: Record<string, string>; lapsed: boolean };
@@ -72,6 +76,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   const holds = new Map<string, Hold>();
   /** Per cue and field, the values it had on air, oldest first. */
   const past = new Map<string, string[]>();
+  /** Per cue and field, the values presses moved it to since anything else last changed it on air. */
+  const pressed = new Map<string, string[]>();
   /** Per cue and field, the text typed here and not sent since; null for an edit whose value is
    *  whatever the cue shows (`edited`), made at `editedAt`. */
   const typed = new Map<string, string | null>();
@@ -107,6 +113,13 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     if (list[list.length - 1] !== value) list.push(value);
     if (list.length > PAST_MAX) list.shift();
   };
+  const wentOnAir = (field: string, figure: string, aired: string | undefined, byPress: boolean) => {
+    if (byPress) {
+      const run = pressed.get(field) ?? [];
+      add(run, figure);
+      pressed.set(field, run);
+    } else if (figure !== aired) pressed.delete(field);
+  };
 
   /** The holds on a graphic, without the ones that ended. */
   const standing = (graphic: string) => {
@@ -123,7 +136,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   };
 
   return {
-    heard: (graphic, cue, figures, alone = false) => {
+    heard: (graphic, cue, figures, alone = []) => {
       const stands = standing(graphic);
       const hold = stands?.cue === cue ? stands : { cue, fields: new Map() };
       for (const [key, raw] of Object.entries(figures)) {
@@ -133,6 +146,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const field = at(cue, key);
         const aired = onAir(graphic, cue, key);
         const list = pastOf(graphic, cue, key);
+        wentOnAir(field, figure, aired, alone.includes(key));
         if (figure === aired && figure !== shown) continue;
         const mine = typed.get(field);
         // A Take of a cue that was off air: what was prepared here, and has had the time to reach
@@ -142,7 +156,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         const prepared = fresh && reached && !notLanded.has(field);
         const unsent = mine !== undefined && !prepared && (mine === null || mine === shown) && (aired !== shown || notLanded.has(field));
         const listed = list.includes(figure);
-        const older = !alone && figure !== shown && ((listed && list.lastIndexOf(shown) > list.lastIndexOf(figure))
+        const older = !alone.includes(key) && figure !== shown && ((listed && list.lastIndexOf(shown) > list.lastIndexOf(figure))
           || ((!listed || fresh) && !!replaced.get(field)?.has(figure))
           || (fresh && !!outdated.get(field)?.has(figure)));
         if (older) {
@@ -177,11 +191,14 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         // page's older copy, sent once the hold lapsed.
         const own = key in moved || mine === null || mine === figure || (!held && figure !== aired);
         if (own || !list.includes(figure)) add(list, figure);
+        wentOnAir(field, figure, aired, key in moved);
         typed.delete(field);
         notLanded.delete(field);
         if (figure === aired) continue;
         if (held) hold!.fields.delete(key);
         undo.push(() => {
+          // A figure that never reached the output says nothing about which press was later.
+          pressed.delete(field);
           if (own) {
             if (!typed.has(field)) typed.set(field, figure);
             notLanded.add(field);
@@ -225,6 +242,13 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         for (const [key, text] of Object.entries(was ?? {})) if (values[key] !== text) into(outdated, at(id, key), text);
       }
       for (const graphic of [...holds.keys()]) standing(graphic);
+    },
+    newer: (graphic, cueId, key, base, ours, theirs) => {
+      const field = at(cueId, key);
+      const run = pressed.get(field);
+      if (!run || ours === theirs || typed.has(field) || notLanded.has(field) || run[run.length - 1] !== onAir(graphic, cueId, key)) return null;
+      const [before, mine, other] = [base, ours, theirs].map((value) => run.lastIndexOf(value));
+      return Math.min(mine, other) <= before ? null : mine > other ? 'ours' : 'theirs';
     },
     held: (graphic, cueId) => {
       const hold = standing(graphic);

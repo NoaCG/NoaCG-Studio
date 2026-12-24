@@ -18,6 +18,7 @@
 import { addressedPatch, applyPatch, diffResolved, formatValue, getPath, replacementPatch, SOURCE_KINDS, withTreeWrites, type JsonObject, type PathWrite, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
 import { SHARED_NOT_MOVED } from './liveControls.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
+import { adjustedValue } from './adjustedValue.ts';
 import type { ControlSendItem } from './hostedControl';
 import type { adjustProductionDataBySlug, BoundPressFailure, BoundPressWire, fetchProductionData, patchProductionData, patchProductionDataBySlug, productionDataKey } from './productionDataApi';
 import type { DataPart, PlayoutSession } from './playoutSession';
@@ -50,22 +51,23 @@ export const HELD_EDIT_MAX_AGE_MS = 24 * 60 * 60_000;
  *  keeps the older edit's age, so this bounds how early a fresh change can expire with it. */
 const HELD_FOLD_MS = 60_000;
 
-/** A press on a bound field: "add N to this path", "make this path this text", or an event's
+/** A press on a bound field: "add N to this path" (a lowering one
+ *  stopping at `min`), "make this path this text", or an event's
  *  list operation, "add this line to the list at this path" or "take the last such line off it". */
 export type BoundPress =
-  | { path: string; by: number }
+  | { path: string; by: number; min?: number }
   | { path: string; text: string }
   | { path: string; add: string }
   | { path: string; remove: string };
 
 const isList = (press: BoundPress): press is { path: string; add: string } | { path: string; remove: string } => 'add' in press || 'remove' in press;
 
-/** One press as the tree write it makes on `tree`, as the server folds it (migrations 0125, 0137):
+/** One press as the tree write it makes on `tree`, as the server folds it (migrations 0125, 0137, 0180):
  *  `adjustedValue`'s arithmetic, `addedValue` and `removedValue` on the list's lines, and
  *  `retypeLeaf`'s types. A list press answers null when the lines do not change (it writes nothing)
  *  and 'not a list' when the leaf holds something other than plain values. */
 function pressWrite(tree: JsonObject, press: BoundPress): TreeWrite | null | 'not a list' {
-  if ('by' in press) return { path: press.path, text: String((parseInt(String(getPath(tree, press.path) ?? ''), 10) || 0) + press.by), verb: 'adjust' };
+  if ('by' in press) return { path: press.path, text: adjustedValue(getPath(tree, press.path) as string | number | null | undefined, press.by, press.min), verb: 'adjust' };
   if ('text' in press) return { path: press.path, text: press.text, verb: 'set' };
   const leaf = getPath(tree, press.path);
   const lines = leaf === undefined || leaf === null || (Array.isArray(leaf) && leaf.length === 0) ? '' : formatValue(leaf);

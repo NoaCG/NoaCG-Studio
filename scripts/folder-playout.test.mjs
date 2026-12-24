@@ -913,6 +913,21 @@ test('Out during a step\'s graphics-off prevents the next Take', async () => {
   assert.deepEqual(r.folders().folderSteps, { M: null });
 });
 
+test('a step whose next graphic is not on the outputs clears nothing and says why; one they have goes on (#4120)', async () => {
+  for (const [why, log, notes] of [
+    ['It is being added now.', [], ['G2 was not taken: it is not on the outputs yet. It is being added now.']],
+    [null, ['send Out One', 'graphic g2 "Take"'], []],
+  ]) {
+    const r = folderRig({ folders: [MANUAL], cues: manualCues });
+    r.live({ One: 'g1' });
+    r.page.offOutputs = async (c) => (c.id === 'g2' ? why : null);
+    await r.fp.step(MANUAL);
+    assert.deepEqual(r.log.filter((l) => /^(send|graphic)/.test(l)), log);
+    assert.deepEqual(r.notes, notes);
+    assert.deepEqual(r.liveCue(), why ? { One: 'g1' } : { Two: 'g2' });
+  }
+});
+
 test('a folder\'s Out is a press on each live candidate layer it clears, settled by its answer (E7.1)', async () => {
   const r = folderRig({ folders: [MANUAL], cues: manualCues });
   const presses = [];
