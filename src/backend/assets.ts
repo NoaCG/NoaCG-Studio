@@ -51,6 +51,24 @@ function collectAssetNodes(value: unknown, out: AssetNode[]): void {
   for (const key of Object.keys(obj)) collectAssetNodes(obj[key], out);
 }
 
+/** How long a page trusts that a file it sent or read is still in Storage. Files nothing names are
+ *  deleted after 30 days (migration 0181), and a page can stay open for longer than that: a picture
+ *  put back must then be sent again. */
+export const STORED_TRUST_MS = 12 * 3_600_000;
+
+/** The keys this page knows Storage holds, each for `STORED_TRUST_MS`. */
+export class StoredKeys {
+  private readonly at = new Map<string, number>();
+  constructor(private readonly now: () => number = Date.now) {}
+  add(key: string): void {
+    this.at.set(key, this.now());
+  }
+  has(key: string): boolean {
+    const at = this.at.get(key);
+    return at !== undefined && this.now() - at < STORED_TRUST_MS;
+  }
+}
+
 export type Uploader = (key: string, dataUrl: string) => Promise<void>;
 export type Downloader = (key: string) => Promise<string | null>;
 

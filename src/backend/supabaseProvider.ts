@@ -23,7 +23,7 @@ import { NOT_ANSWERED, getSupabase, isNotAnswered } from './supabase';
 import { bodyUpdatedAt, isSingleton, markPutDeferred, markPutDenied, markPutStale, toStoredRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { diff, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
-import { externalizeAssets, rehydrateAssets, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal } from './assets';
+import { externalizeAssets, rehydrateAssets, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal, StoredKeys } from './assets';
 import { deterministicUuid } from '../model/id';
 
 const TABLE = 'documents';
@@ -90,8 +90,8 @@ async function readRecordBase(sb: SupabaseClient, id: string): Promise<RecordBas
 export class SupabaseProvider implements StorageProvider {
   constructor(private readonly options: SupabaseProviderOptions = {}) {}
 
-  /** Per-instance dedupe so the same asset (same hash → same key) uploads at most once a session. */
-  private uploaded = new Set<string>();
+  /** Per-instance dedupe so the same asset (same hash → same key) uploads once, until StoredKeys forgets it. */
+  private uploaded = new StoredKeys();
 
   /** Keys Storage refused permanently (too large), with the reason - never re-sent this session. */
   private refused = new Map<string, string>();
@@ -397,7 +397,7 @@ export class SupabaseProvider implements StorageProvider {
   }
 
   private async upload(sb: SupabaseClient, key: string, dataUrl: string): Promise<void> {
-    if (this.uploaded.has(key)) return; // already uploaded this session (content-hash dedupe)
+    if (this.uploaded.has(key)) return; // uploaded by this page lately (content-hash dedupe)
     // A file the cloud has already refused for its SIZE is refused for the same reason every pass,
     // and the key is a content hash - so the same bytes are never sent up the wire twice.
     const known = this.refused.get(key);

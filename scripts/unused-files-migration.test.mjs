@@ -48,10 +48,11 @@ test('the guards that stop a deletion', () => {
   const scan = body('unused_files_scan');
   assert.match(scan, /o\.name !~ '\/audio-\[\^\/\]\*\$'/, 'sounds are never listed');
   assert.match(scan, /v_in_use < v_last\.in_use \/ 2 then\s+raise exception/, 'a check that lost sight of the names fails');
-  assert.match(scan, /v_last\.checked_at < now\(\) - interval '2 days' then\s+update public\.unused_files f set since = now\(\)/, 'a break starts the count again');
+  assert.match(scan, /v_last\.checked_at is null or v_last\.checked_at < now\(\) - interval '2 days' then\s+update public\.unused_files f set since = now\(\)/, 'a break starts the count again');
   const due = body('unused_files_due');
   assert.match(due, /c\.checked_at > now\(\) - interval '6 hours'/, 'only on that night\'s check');
   assert.match(due, /f\.since <= now\(\) - interval '30 days'/);
+  assert.match(due, /greatest\(o\.created_at, o\.updated_at\) <= now\(\) - interval '30 days'/, 'a file sent again is new');
   assert.match(due, /not in \(select n\.file_name from public\.stored_file_names\(v_snapshot\) n\)/, 'checked again just before');
 });
 
@@ -59,4 +60,15 @@ test('no migration writes or deletes a stored file itself, and only the server j
   assert.doesNotMatch(sql.split(/\ndo \$\$/)[0], /(delete from|update|insert into) storage\./);
   assert.match(sql, /revoke all on function public\.unused_files_due\(integer\) from public, anon, authenticated;/);
   assert.equal(sql.match(/grant execute[^;]*;/g).length, 1);
+});
+
+test('a page that stays open sends a file again rather than trust a month-old upload', () => {
+  let now = 0;
+  const keys = new assets.StoredKeys(() => now);
+  keys.add('u/1');
+  now = assets.STORED_TRUST_MS - 1;
+  assert.equal(keys.has('u/1'), true);
+  now = assets.STORED_TRUST_MS;
+  assert.equal(keys.has('u/1'), false);
+  assert.ok(assets.STORED_TRUST_MS <= 24 * 3_600_000);
 });

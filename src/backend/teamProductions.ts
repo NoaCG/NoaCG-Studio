@@ -36,7 +36,7 @@ import { canAuthorAccount, commitDurableKey, isDurableStoreActive, libraryInUse 
 import { libraryHasArrived } from './sync';
 import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
-import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
+import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets, StoredKeys } from './assets';
 import { backoffDelay } from './pacing';
 import { applyPatch, applyToMap, diff, PatchRefused, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
@@ -194,6 +194,8 @@ const ASSET_BUCKET = 'user-assets';
 /** What this session already holds in Storage, by key. A save re-walks every asset; only a new one
  *  goes up the wire, and a document a teammate changed downloads only what is new to this tab. */
 const knownAssets = new Map<string, string>();
+/** Which of them Storage was seen to hold lately. An older one is checked or sent again. */
+let storedAssets = new StoredKeys();
 /** Keys Storage refused for a reason retrying will not fix. They stay inline this session. */
 const refusedAssets = new Set<string>();
 
@@ -203,7 +205,7 @@ type Backend = NonNullable<Awaited<ReturnType<typeof getSupabase>>>;
  *  lost one. */
 function withoutAssets(sb: Backend, doc: unknown, teamId: string, strongKeys = false): Promise<unknown> {
   return externalizeSharedAssets(doc, `team/${teamId}`, async (key, dataUrl) => {
-    if (knownAssets.has(key)) return true;
+    if (storedAssets.has(key)) return true;
     if (refusedAssets.has(key)) return false;
     try {
       // EACH IMAGE ONCE (live-publishing G4 section 3, R7): bytes Storage holds are not sent again.
@@ -211,6 +213,7 @@ function withoutAssets(sb: Backend, doc: unknown, teamId: string, strongKeys = f
         const held = await sb.storage.from(ASSET_BUCKET).exists(key).catch(() => ({ data: false }));
         if (held.data === true) {
           knownAssets.set(key, dataUrl);
+          storedAssets.add(key);
           return true;
         }
       }
@@ -222,6 +225,7 @@ function withoutAssets(sb: Backend, doc: unknown, teamId: string, strongKeys = f
         return false;
       }
       knownAssets.set(key, dataUrl);
+      storedAssets.add(key);
       return true;
     } catch {
       return false;
@@ -242,6 +246,7 @@ async function withAssets(sb: Backend, doc: Show, teamId: string): Promise<Show>
     if (data) {
       const dataUrl = await blobToDataUrl(data);
       knownAssets.set(key, dataUrl);
+      storedAssets.add(key);
       return dataUrl;
     }
     const { statusCode, message } = (error ?? {}) as { statusCode?: unknown; message?: unknown };
@@ -916,6 +921,7 @@ export function stopTeamSync(): void {
   localCueDrafts.clear();
   failureNotes.clear();
   knownAssets.clear();
+  storedAssets = new StoredKeys();
   refusedAssets.clear();
   teamReads.clear();
   deletedHere.clear();

@@ -6,14 +6,14 @@ set statement_timeout = '30s';
 -- WHY. A file in `user-assets` stays when the graphic that used it is deleted or its picture replaced,
 -- and still counts toward the account's 50 MB and the team's 200 MB, so deleting graphics freed nothing.
 --
--- public.unused_files          every file no record names now, and since when, without a break
+-- public.unused_files          every file no record names, and since when each nightly check has said so
 -- public.unused_files_check    one row: when the last nightly check ran, the snapshot it read, and
 --                              how many files it found in use
 -- public.stored_file_names()   every stored file name in any table, or only in rows written since a
 --                              snapshot
 -- public.unused_files_scan()   the nightly check, by pg_cron. It deletes no file
 -- public.unused_files_due()    names unused for 30 days, checked again against rows written since the
---                              nightly check. The nightly server job (api/render/cleanup.ts) deletes
+--                              nightly check, and stored more than 30 days ago. The nightly server job (api/render/cleanup.ts) deletes
 --                              them through the Storage API, which is the only way to remove the bytes
 --
 -- DOUBT COUNTS AS USE, because a deleted file cannot be brought back:
@@ -21,8 +21,9 @@ set statement_timeout = '30s';
 --     a change here: library records, team productions, what a production has on air, waiting
 --     packages, graphics shared for review, and deleted records until their row goes;
 --   * sounds are never listed: a browser that holds a sound's stored name does not send it again;
+--   * a file whose own name the search could not find is never listed either;
 --   * a table that cannot be read fails the check, and a check older than 6 hours deletes nothing;
---   * a break of more than 2 days in the checks starts every count again;
+--   * no earlier check, or one more than 2 days old, starts every count again;
 --   * a check that finds less than half the used files of the check before it fails, since that means
 --     names are written in a way it does not read. After a real drop: delete the row of
 --     unused_files_check.
@@ -84,7 +85,8 @@ begin
   stored as (
     select o.name, n.file_name is not null as used
     from storage.objects o left join named n on n.file_name = o.name
-    where o.bucket_id = 'user-assets' and o.name !~ '/audio-[^/]*$'
+    where o.bucket_id = 'user-assets' and o.name !~ '/audio-[^/]*$' and o.name !~ '\.$'
+      and o.name ~ '^(?:team/)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?:/[A-Za-z0-9._-]+)+$'
   )
   select coalesce(array_agg(s.name) filter (where not s.used), '{}'), count(*) filter (where s.used)
     into v_unused, v_in_use from stored s;
@@ -94,7 +96,7 @@ begin
   end if;
 
   delete from public.unused_files f where f.name <> all (v_unused);
-  if v_last.checked_at < now() - interval '2 days' then
+  if v_last.checked_at is null or v_last.checked_at < now() - interval '2 days' then
     update public.unused_files f set since = now() where true;
   end if;
   insert into public.unused_files (name) select unnest(v_unused) on conflict (name) do nothing;
@@ -118,6 +120,8 @@ begin
     select f.name from public.unused_files f
     join storage.objects o on o.bucket_id = 'user-assets' and o.name = f.name
     where f.since <= now() - interval '30 days'
+      -- A file sent again keeps its name: its count is as old as the file is now.
+      and greatest(o.created_at, o.updated_at) <= now() - interval '30 days'
     order by f.since, f.name limit p_limit) d;
   if v_due is null then
     return;
@@ -145,8 +149,9 @@ begin
      or has_function_privilege('anon', 'public.unused_files_due(integer)', 'execute')
      or has_function_privilege('service_role', 'public.unused_files_scan()', 'execute')
      or has_function_privilege('service_role', 'public.stored_file_names(xid8)', 'execute')
-     or has_table_privilege('authenticated', 'public.unused_files', 'select')
-     or has_table_privilege('service_role', 'public.unused_files', 'insert') then
+     or exists (select 1 from unnest(array['anon', 'authenticated', 'service_role']) r(role),
+                  unnest(array['public.unused_files', 'public.unused_files_check']) t(name)
+                where has_table_privilege(r.role, t.name, 'select, insert, update, delete, truncate, references, trigger')) then
     raise exception '0181 self-check failed: the wrong role can call or read';
   end if;
   if not exists (select 1 from cron.job j where j.jobname = 'noacg-unused-files-scan' and j.active) then
@@ -154,11 +159,13 @@ begin
   end if;
 
   begin
-    insert into storage.objects (bucket_id, name) values
-      ('user-assets', v_folder || '/old'), ('user-assets', v_folder || '/recent'), ('user-assets', v_folder || '/again');
+    insert into storage.objects (bucket_id, name, created_at, updated_at)
+      select 'user-assets', v_folder || '/' || n, now() - interval '40 days', now() - interval '40 days'
+      from unnest(array['old', 'recent', 'again', 'a b']) n;
+    insert into storage.objects (bucket_id, name) values ('user-assets', v_folder || '/sent-again');
     insert into public.unused_files (name, since) values
       (v_folder || '/old', now() - interval '31 days'), (v_folder || '/recent', now() - interval '29 days'),
-      (v_folder || '/again', now() - interval '31 days');
+      (v_folder || '/again', now() - interval '31 days'), (v_folder || '/sent-again', now() - interval '31 days');
     if exists (select 1 from public.unused_files_due(10)) then
       raise exception '0181 self-check failed: a file was due without a check that night';
     end if;
@@ -171,7 +178,7 @@ begin
     if pg_database_size(current_database()) < 100 * 1024 * 1024 then
       perform public.unused_files_scan();
       if (select array_agg(f.name order by f.name) from public.unused_files f where f.name like v_folder || '%')
-         is distinct from array[v_folder || '/old', v_folder || '/recent'] then
+         is distinct from array[v_folder || '/old', v_folder || '/recent', v_folder || '/sent-again'] then
         raise exception '0181 self-check failed: the scan did not keep exactly the unused files';
       end if;
     end if;
