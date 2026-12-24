@@ -76,22 +76,24 @@ function AtemForPairing() {
           </label>
         )}
       </div>
-      <button type="button" disabled={busy || !typed} onClick={() => void ask(typed, true)} data-testid="settings-atem-connect">
-        {busy ? 'Connecting…' : 'Connect'}
-      </button>
-      {saved && (
-        <button
-          type="button"
-          onClick={() => {
-            save(undefined);
-            setAddress('');
-            void ask(undefined, false);
-          }}
-          data-testid="settings-atem-remove"
-        >
-          Remove
+      <div className="playout-actions">
+        <button type="button" disabled={busy || !typed} onClick={() => void ask(typed, true)} data-testid="settings-atem-connect">
+          {busy ? 'Connecting…' : 'Connect'}
         </button>
-      )}
+        {saved && (
+          <button
+            type="button"
+            onClick={() => {
+              save(undefined);
+              setAddress('');
+              void ask(undefined, false);
+            }}
+            data-testid="settings-atem-remove"
+          >
+            Remove
+          </button>
+        )}
+      </div>
     </section>
   );
 }
