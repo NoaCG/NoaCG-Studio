@@ -113,7 +113,7 @@ const SETUP = (driven) => {
         w.noacgEventAt = W.rowInstant(row.created_at, w.Date.now());
         w.noacgDispatch(msg.event, msg.payload);
       }
-      if (effect?.stop) w.noacgDispatch(effect.stop);
+      if (effect?.press) w.noacgDispatch(effect.press);
       if (effect?.when === 'after') write(effect.value);
       out.seen = row.seq;
     };
@@ -316,6 +316,21 @@ const runs = await withBundledPage(SPECS, async (page) => {
       ] : []),
     ]);
   };
+  /** A period that runs out, the next one's time typed, and Start (#4175); then one typed as it reaches zero. */
+  const ranOut = (mode) => {
+    const [start, stop] = native(mode) ? ['clockStart', 'clockStop'] : ['clock_start', 'clock_pause'];
+    return run(mode, [
+      ['lag', 'B', LAG], ['type', '0:06'], ['take'], ['wait', 1500], ['event', start], ['wait', 9000], ['read', 'run out'],
+      ['report', 'B'], ['reload', 'B'], ['wait', 1500], ['read', 'B reloaded at zero'],
+      ['take'], ['wait', 1500], ...(native(mode) ? [['read', 'taken again at zero']] : [['wait', 9000]]),
+      ['type', '5:00'], ['wait', 3000], ['read', 'the next period'],
+      ['event', start], ['wait', 4000], ['read', 'started'],
+      ['event', stop], ['wait', SETTLE], ['type', '0:02'], ['wait', SETTLE], ['event', start], ['wait', 2000 - LAG], ['type', '4:00'], ['wait', 5000], ['read', 'typed as it reached zero'],
+      // Typed before zero, but B hears of it after its own clock ran out.
+      ['type', '0:06'], ['wait', SETTLE], ['event', start], ['wait', 4500], ['disconnect', 'B'], ['type', '1:00'], ['wait', 9000], ['reconnect', 'B'], ['wait', 1500], ['read', 'heard after zero'],
+      ['event', stop], ['wait', 5000], ['read', 'heard after zero, stopped'],
+    ]);
+  };
   /** B misses a press, an Out and a Take, and gets them all at once: online again, or from a reload. */
   const caughtUp = async (mode) => {
     const bug = native(mode) || typeof mode === 'object';
@@ -360,6 +375,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
       'a scorebug saved before #3196, Full time': await paused(SAVED_SCOREBUG, 'final'),
     },
     holds: await page.evaluate(HOLDS, SAVED_SCOREBUG),
+    ranOut: { 'the Arena Board': await ranOut('arena'), 'an imported duration': await ranOut('duration') },
     caughtUp: {
       'the house scorebug': await caughtUp('native'),
       'a scorebug saved before #3196': await caughtUp(SAVED_SCOREBUG),
@@ -536,6 +552,29 @@ for (const [name, r] of Object.entries(runs.taken)) {
       assert.deepEqual([at(r, label).A.look, at(r, label).B.look], ['', ''], label);
     }
     assert.equal(says('reset for the next match', 'armed'), 0);
+  });
+}
+
+for (const [name, r] of Object.entries(runs.ranOut)) {
+  test(`${name}: a clock that has run out is stopped, and the next period's time waits for Start (#4175)`, () => {
+    const says = (label, time, clock) => {
+      const reading = at(r, label);
+      agree(reading, label);
+      assert.deepEqual([reading.A.painted, reading.A.clock, reading.B.painted, reading.B.clock], [time, clock, time, clock], label);
+    };
+    says('run out', '0:00', 'stopped');
+    says('B reloaded at zero', '0:00', 'stopped');
+    if (r.readings.some((o) => o.label === 'taken again at zero')) says('taken again at zero', '0:00', 'stopped');
+    says('the next period', '5:00', 'stopped');
+    const started = at(r, 'started');
+    agree(started, 'started');
+    assert.deepEqual([started.A.clock, started.B.clock], ['running', 'running']);
+    assert.ok(secs(started.A.value) >= 295 && secs(started.A.value) <= 296, started.A.value);
+    says('typed as it reached zero', '4:00', 'stopped');
+    const heard = at(r, 'heard after zero');
+    agree(heard, 'heard after zero');
+    assert.deepEqual([heard.A.clock, heard.B.clock], ['running', 'running']);
+    says('heard after zero, stopped', plainOf(at(r, 'heard after zero, stopped').A.held), 'stopped');
   });
 }
 

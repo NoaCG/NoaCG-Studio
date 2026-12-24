@@ -42,6 +42,7 @@ import { clockRank, runTogether, togetherNote, togetherPlan } from './serverPlay
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { hasOscOut } from './oscSend.ts';
 import { storePart, type StorePart } from './storePart.ts';
+import { notTakenNote } from './offOutputs.ts';
 
 /** Why a run stopped: Out on its folder, All out (what lands after is cut), or the session's end
  *  (nothing more is sent at all). */
@@ -73,6 +74,9 @@ export interface FolderPage {
   takeBlocker: (target: ShowCue | ShowFolder) => string | null;
   /** Why a step's next cue would not go, or null. */
   stepBlocker: (cue: ShowCue) => string | null;
+  /** Why the outputs cannot play a cue's graphic yet, asked of the server when this page believes so,
+   *  or null (./offOutputs.ts, #4120). Absent: never asked. */
+  offOutputs?: (cue: ShowCue) => Promise<string | null> | null;
   /** The rundown as an All-together plan reads it. */
   together: FolderRundown;
   /** The store's ownership part as it stands now. */
@@ -455,6 +459,12 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       return;
     }
     await savedAfter(p, runFolder(folder.id, async (run) => {
+      const missing = cue ? await p.offOutputs?.(cue) : null;
+      if (cue && missing) {
+        p.note(notTakenNote(cue.label, missing));
+        return;
+      }
+      if (run.stop) return;
       const off = next.off.map((id) => p.cues.find((c) => c.id === id)).filter((c): c is ShowCue => !!c);
       if (!(await offWith(p, off))) return;
       if (!cue) {

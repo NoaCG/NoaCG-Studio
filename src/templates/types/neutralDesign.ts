@@ -87,8 +87,8 @@ function walkMachine(node: unknown, visit: (m: Record<string, unknown>) => void)
 }
 
 /** What the scoreboard assembler's own runtime defines for every design (shared/matchClock.ts):
- *  the match-clock verbs and the `mark*` state markers. */
-const SCOREBOARD_RUNTIME_CALL = /^(?:mark(?:InPlay|Break|Final|Live)|(?:start|stop|reset|paint|tick|init)MatchClock|matchClock\w*)$/;
+ *  the match-clock verbs, the `mark*` state markers and the repaint of both (scoreboards/shared.ts). */
+const SCOREBOARD_RUNTIME_CALL = /^(?:mark(?:InPlay|Break|Final|Live)|paintMatchState|(?:start|stop|reset|paint|tick|init)MatchClock|matchClock\w*)$/;
 
 /**
  * Scoreboard types whose catalog designs share a runtime of their own instead of the match
