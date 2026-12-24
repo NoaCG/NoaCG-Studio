@@ -155,6 +155,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   .mode { font-size:11px; font-weight:700; letter-spacing:.1em; padding:3px 10px; border-radius:99px;
     color:var(--dim); border:1px solid var(--line); white-space:nowrap; }
   .mode.on { color:var(--ok); background:rgba(74,222,128,.1); border-color:rgba(74,222,128,.4); }
+  .mode.down { color:#fff; background:var(--air); border-color:var(--air); }
   .clock { font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
   header .spacer { flex:1; }
   header a { color:var(--dim); font-size:12px; text-decoration:none; border-bottom:1px solid var(--line); }
@@ -196,7 +197,10 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
     /* STRETCH, not \`end\`: the monitors set the row height and the verb column takes exactly it,
        so the buttons share that height instead of each claiming 44px and making the stage head
        taller than the monitors it exists to hold. */
-    .stagehead { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:stretch; gap:14px; }
+    /* THE VERBS HAVE A FLOOR AND THE MONITORS GIVE WAY TO IT, as on the production page
+       (playout-dashboard.css): the monitors grow with the window's height, and in a tall one they
+       left the buttons a sliver (#4159). 221px is what a 1366x768 window gives them. */
+    .stagehead { display:grid; grid-template-columns:minmax(0,auto) minmax(221px,1fr); align-items:stretch; gap:14px; }
     /* TWO ACROSS, not a single stack: six verbs in one column are taller than the monitors at
        1536x814, and the stack would then set the stage head's height instead of the picture. */
     .stagehead .verbs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
@@ -427,7 +431,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   <span class="clock mono" id="clock">00:00:00</span>
   <span class="spacer"></span>
   <a href="show_controlpanel.html" title="The per-graphic panel: every field and event button of every graphic">per-graphic panel →</a>
-  <button class="allout" id="v-allout" disabled title="Play every live layer off and clear the frame">■ All out</button>
+  <button class="allout" id="v-allout" disabled title="Play every layer off and clear the frame">■ All out</button>
 </header>
 <div class="nolisten" id="nolisten">
   <strong>The relay is not answering.</strong> Start this page through the bundled launcher
@@ -538,21 +542,26 @@ function cueRow(cue, stream) {
 // is not cut off by the send's window: a late success still keeps a press's figures in the cue.
 // press.unheard(): the window ended with no answer. A send with a press is at its turn (inTurn), past
 // the boot read's hold, so it goes at once.
-function send(items, at, press) {
-  if (!relayOk) return Promise.resolve();
+// said: what the press did, for the Activity line, and once more if it did not reach the relay.
+function send(items, said, at, press) {
+  if (!relayOk) {
+    if (said) feed('Nothing sent, no relay: ' + said);
+    return Promise.resolve();
+  }
+  if (said) feed(said);
   if (at === undefined) at = Date.now();
   var cues = noteCues(items);
   var graphics = [];
   items.forEach(function (it) { if (it.stream !== 'preview' && graphics.indexOf(it.graphic) === -1) graphics.push(it.graphic); });
   // Out for the presses after it from here on: one still held is behind the presses held before it.
   var go = function () {
-    return rule.behind(graphics, new Promise(function (done) { post(items, at, cues, press, done); }));
+    return rule.behind(graphics, new Promise(function (done) { post(items, said, at, cues, press, done); }));
   };
   if (bootRead || press) return go();
   heldPresses.push(go);
   return Promise.resolve();
 }
-function post(items, at, cues, press, done) {
+function post(items, said, at, cues, press, done) {
   // A program row of a cue's whole value set carries that cue's presses still out: once accepted,
   // the cue keeps them too, so air and the cue agree whichever answer comes first.
   var carried = [];
@@ -580,6 +589,8 @@ function post(items, at, cues, press, done) {
     answered = true;
     settleSent(noted, cues, ok);
     if (ok) return;
+    // Never "not sent": a relay can take a press and stop before it answers.
+    if (said) feed('NOT CONFIRMED, check the output: ' + said);
     clocked.failed();
     wholes.forEach(function (w) { wholeSent[w.cue] = wholeSent[w.cue].filter(function (r) { return r !== w.sent; }); });
   };
@@ -1052,8 +1063,7 @@ function pressLive(g, cue, build, offAir) {
       off();
       if (editorCueId === cue.id) repaintFields(cue, made.moved);
     };
-    feed(made.said);
-    return send(made.items, at, {
+    return send(made.items, made.said, at, {
       then: function (ok, stamp) {
         if (ok) keepPressed(cue, made.moved, stamp, atPress);
         settle();
@@ -1455,14 +1465,12 @@ function takeTo(stream, pinned, word) {
     { graphic: cue.graphic, stream: stream, msg: { t: 'play' } },
     { graphic: cue.graphic, stream: stream, msg: { t: 'cue', cue: cue.id } },
   );
-  send(items);
-  feed((word || (stream === 'preview' ? '→ Preview: ' : '⟳ Take: ')) + cue.label + ' · ' + cue.graphic);
+  send(items, (word || (stream === 'preview' ? '→ Preview: ' : '⟳ Take: ')) + cue.label + ' · ' + cue.graphic);
 }
 function updateLive() {
   var cue = cueById(selectedId);
   if (!cue || pgmLive[cue.graphic] !== cue.id) return;
-  send([cueRow(cue, 'program')]);
-  feed('✎ Update: ' + cue.label);
+  send([cueRow(cue, 'program')], '✎ Update: ' + cue.label);
 }
 function nextLive() {
   var cue = cueById(selectedId);
@@ -1476,8 +1484,7 @@ function nextLive() {
   var acts = layerCue(cue.graphic);
   inTurn(cue.graphic, function () { return false; }, function () {
     if (!still() || (!early && layerCue(cue.graphic) !== acts)) { feedChanged(cue.graphic); return Promise.resolve(); }
-    feed('» Next: ' + cue.graphic);
-    return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }], undefined, {});
+    return send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'next' } }], '» Next: ' + cue.graphic, undefined, {});
   });
 }
 function outCue(stream, pinned) {
@@ -1486,17 +1493,17 @@ function outCue(stream, pinned) {
   send([
     { graphic: cue.graphic, stream: stream, msg: { t: 'stop' } },
     { graphic: cue.graphic, stream: stream, msg: { t: 'cue', cue: null } },
-  ]);
-  feed('■ Out: ' + cue.graphic);
+  ], '■ Out: ' + cue.graphic);
 }
 function allOut() {
+  // Every graphic, not only what this page knows is live: an overlay left open since an earlier
+  // show keeps a picture no log names (#4158).
   var items = [];
-  for (var g in pgmLive) {
-    items.push({ graphic: g, stream: 'program', msg: { t: 'stop', sound: false } });
-    items.push({ graphic: g, stream: 'program', msg: { t: 'cue', cue: null } });
-  }
-  if (items.length) send(items);
-  feed('■ All out');
+  PAYLOAD.graphics.forEach(function (g) {
+    items.push({ graphic: g.name, stream: 'program', msg: { t: 'stop', sound: false } });
+    items.push({ graphic: g.name, stream: 'program', msg: { t: 'cue', cue: null } });
+  });
+  send(items, '■ All out');
 }
 // THE TOGGLE. One control puts the selected cue on air and takes it off again - the SPX
 // gesture - and the button says which of the two it is about to do. Re-take (replaying a live
@@ -1652,20 +1659,53 @@ function keepAired(cue) {
 // One read at a time: a slow answer beside a second read would apply the same rows twice. A read
 // with no answer after 5 s is given up, and an answer that still comes is not used.
 var reading = null;
+// Which log the cursor counts in: the relay's "log". When it changes (a new show, #4158), the
+// cursor starts again. What is live here stays so: an overlay left open keeps its picture too.
+var logId = 0;
+// ── THE RELAY STOPPING MID-SHOW (#4155). The header says so once reads fail and none has been
+// answered for RELAY_DOWN_MS, or one hangs, and says SHOW again at the first answer. ──
+var RELAY_DOWN_MS = 1500;
+var heardAt = Date.now();
+var relayDown = false;
+function noteRelay(answered) {
+  if (answered) heardAt = Date.now();
+  else if (Date.now() - heardAt < RELAY_DOWN_MS) return;
+  if (relayDown === !answered) return;
+  relayDown = !answered;
+  paintMode();
+  feed(relayDown ? 'The relay is not answering' : 'The relay is answering again');
+}
+function paintMode() {
+  var mode = document.getElementById('mode');
+  mode.textContent = relayDown ? '○ RELAY NOT ANSWERING' : '● SHOW';
+  mode.className = relayDown ? 'mode down' : 'mode on';
+  mode.title = relayDown ? 'Presses may not reach air. If the relay window is closed, start the launcher again.' : '';
+}
 function poll() {
   // A clock send not back within its window stops counting (clockFollower).
   for (var ck in clocks) clocks[ck].settle(null);
   if (reading && Date.now() - reading.at < 5000) return;
+  if (reading) noteRelay(false);
   var read = reading = { at: Date.now() };
   fetch('/relay/log?after=' + cursor)
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
       if (reading !== read) return;
       reading = null;
+      noteRelay(!!(data && data.rows));
       if (!data || !data.rows) return;
+      var log = data.log || 0;
+      var changed = (logId && log !== logId) || data.head < cursor;
+      logId = log;
+      // Which clock row was followed last is counted in the old log's ids too.
+      if (changed) { cursor = 0; clockRowAt = {}; return; }
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
     })
-    .catch(function () { if (reading === read) reading = null; });
+    .catch(function () {
+      if (reading !== read) return;
+      reading = null;
+      noteRelay(false);
+    });
 }
 
 // ── Painting: rundown, tallies, the editor for the selected cue. ──
@@ -1725,7 +1765,7 @@ function paint() {
   document.getElementById('live-line').innerHTML = pgmNames.length
     ? 'on air: <b>● ' + esc(pgmNames.join(' · ')) + '</b>'
     : bootLog ? '' : '○ nothing on air';
-  document.getElementById('v-allout').disabled = pgmNames.length === 0;
+  document.getElementById('v-allout').disabled = !relayOk;
   // The toggle's faces, painted from the same decision the key runs.
   var selLive = !!(sel && pgmLive[sel.graphic] === sel.id);
   var next = spaceAction(spaceMode, { live: selLive, previewed: !!(sel && stagedId === sel.id) });
@@ -2033,11 +2073,11 @@ fetch('/relay/ping')
     if (!d || !d.ok) throw new Error('no relay');
     relayOk = true;
     cursor = d.head || 0;
+    logId = d.log || 0;
+    paint();
     readBoot(0, cursor);
     setTimeout(finishBootRead, 5000);
-    var mode = document.getElementById('mode');
-    mode.textContent = '● SHOW';
-    mode.className = 'mode on';
+    paintMode();
     setInterval(poll, ${RELAY_POLL_MS});
   })
   .catch(function () {

@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { liveSelection, liveBlocks, pickOptions, pickButton, liveNumberFields, pickFields, PICK_CAP } = await import('../src/control/liveControls.ts');
+const { eventMoves, liveSelection, liveBlocks, pickOptions, pickButton, liveNumberFields, pickFields, PICK_CAP } = await import('../src/control/liveControls.ts');
 
 const cue = (id, graphic, extra = {}) => ({ id, sourceId: `g-${graphic}`, label: id, values: {}, ...extra });
 
@@ -106,4 +106,14 @@ test('a pick press is the event with its field set to the option, the shape a se
 test('live numbers: number fields no event carries and no live candidate supplies', () => {
   const descriptors = [...quiz.descriptors, { key: 'f8', label: 'Points', kind: 'number', defaultValue: 0 }, { key: 'f9', label: 'Feed', kind: 'number', defaultValue: 0 }];
   assert.deepEqual(liveNumberFields(descriptors, quiz.buttons, ['f9']).map((d) => d.key), ['f8']);
+});
+
+test('what an event moves is what its buttons adjust, set, add to or remove from, or the option they pick; never what they only read (#4168)', () => {
+  const none = { buttons: [], descriptors: [], path: new Set() };
+  assert.deepEqual(eventMoves([{ event: 'goal', label: 'Goal', adjust: { f1: 1 }, set: { f4: 'GOAL' }, payload: ['f0'] }], none), ['f1', 'f4']);
+  assert.deepEqual(eventMoves([{ event: 'guess', label: 'Guess', add: { f2: 'f3' } }, { event: 'guess', label: 'Take back', remove: { f5: 'f3' } }], none), ['f2', 'f5']);
+  const descriptors = [{ key: 'f6', kind: 'select', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }];
+  const pick = { event: 'lock', label: 'Lock', payload: ['f6'] };
+  assert.deepEqual(eventMoves([pick], { buttons: [pick], descriptors, path: new Set() }), ['f6']);
+  assert.deepEqual(eventMoves([pick], { buttons: [pick], descriptors, path: new Set(['lock']) }), []);
 });

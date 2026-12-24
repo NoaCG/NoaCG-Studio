@@ -570,6 +570,7 @@ function compilePart(artworkFields: SpxField[], binding: BehaviourBinding, offse
               const own = (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
               if (!own.includes(LOOK_CLASS)) own.push(LOOK_CLASS);
               el.setAttribute('class', own.join(' '));
+              if (role.atRest) el.setAttribute('data-noacg-at-rest', '');
               clearDrawnHiding(el);
             }
           }

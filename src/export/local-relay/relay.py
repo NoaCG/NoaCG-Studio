@@ -7,12 +7,17 @@
 # Python 3 standard library only.
 #
 # Protocol v1 (shared with relay.ps1 -- keep them in agreement):
-#   GET  /relay/ping           -> {"ok":true,"v":1,"head":N,"folder":"<which package folder>"}
-#   GET  /relay/head           -> {"head":N}
-#   GET  /relay/log?after=N    -> {"rows":[{"id","graphic","stream","msg"}...],"head":N} (max 500)
+#   GET  /relay/ping           -> {"ok":true,"v":1,"head":N,"log":L,"folder":"<which package folder>"}
+#   GET  /relay/head           -> {"head":N,"log":L}
+#   GET  /relay/log?after=N    -> {"rows":[{"id","at","graphic","stream","msg"}...],"head":N,"log":L} (max 500)
 #   POST /relay/send           -> body {"graphic","msg","stream"?} or {"items":[...]} -> {"head":N}
 #   anything else              -> a file from this folder (the package is the web root)
-# Rows persist to relay-log.jsonl beside this script, so a relay restart keeps the history.
+# "at" is when the row was sent, in milliseconds. L tells one log from another: the "at" of its
+# first row, 0 while it is empty.
+# Rows persist to relay-log.jsonl beside this script, so a relay restart keeps the history. A relay
+# that was off for NEW_SHOW_HOURS or longer starts a new show: the old log is moved aside to
+# relay-log.previous.jsonl and the graphics start clean. The log file's modified time says when a
+# relay last ran: a running relay renews it every minute.
 # relay-port.txt holds the port, so a second start opens the relay that is already running.
 
 import hashlib
@@ -21,6 +26,7 @@ import json
 import os
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -31,6 +37,8 @@ PORT_FILE = os.path.join(ROOT, 'relay-port.txt')
 USUAL_PORT = 8787
 # Tells this folder's relay from another package's, without giving pages the path.
 FOLDER = hashlib.sha256(os.path.realpath(ROOT).encode('utf-8', 'surrogateescape')).hexdigest()[:16]
+PREVIOUS_FILE = os.path.join(ROOT, 'relay-log.previous.jsonl')
+NEW_SHOW_HOURS = 2
 
 ROWS = []
 HEAD = 0
@@ -39,20 +47,7 @@ HEAD = 0
 ORDERED = True
 LOCK = threading.Lock()
 
-if os.path.exists(LOG_FILE):
-    with open(LOG_FILE, 'r', encoding='utf-8') as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-                ROWS.append(row)
-                row_id = int(row.get('id', 0))
-                ORDERED = ORDERED and row_id > HEAD
-                HEAD = max(HEAD, row_id)
-            except ValueError:
-                pass
+NEW_SHOW = False
 
 TYPES = {
     '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -74,12 +69,54 @@ else:
     PANEL = 'controlpanel.html'
 
 
+def load_log():
+    """Runs once the port is this relay's: a relay still running here keeps its log, even one whose
+    file looks old because the computer slept."""
+    global HEAD, ORDERED, NEW_SHOW
+    try:
+        if os.path.getsize(LOG_FILE) and time.time() - os.path.getmtime(LOG_FILE) >= NEW_SHOW_HOURS * 3600:
+            os.replace(LOG_FILE, PREVIOUS_FILE)
+            NEW_SHOW = True
+            os.utime(PREVIOUS_FILE)  # so it carries on as it was if someone puts it back
+    except OSError:
+        pass  # no log yet, or it cannot be moved: carry on with what is there
+    if not os.path.exists(LOG_FILE):
+        return
+    with open(LOG_FILE, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+                ROWS.append(row)
+                row_id = int(row.get('id', 0))
+                ORDERED = ORDERED and row_id > HEAD
+                HEAD = max(HEAD, row_id)
+            except ValueError:
+                pass
+
+
+def log_id():
+    return (ROWS[0].get('at') or 0) if ROWS else 0
+
+
+def keep_log_fresh():
+    while True:
+        try:
+            os.utime(LOG_FILE)
+        except OSError:
+            pass  # nothing sent yet, or the file is held: the next minute tries again
+        time.sleep(60)
+
+
 def append_row(item):
     global HEAD
     with LOCK:
         HEAD += 1
         row = {
             'id': HEAD,
+            'at': int(time.time() * 1000),
             'graphic': str(item.get('graphic', '')),
             'stream': str(item.get('stream') or 'program'),
             'msg': item.get('msg'),
@@ -129,9 +166,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         if url.path == '/relay/ping':
-            return self.send_json({'ok': True, 'v': 1, 'head': HEAD, 'folder': FOLDER})
+            return self.send_json({'ok': True, 'v': 1, 'head': HEAD, 'log': log_id(), 'folder': FOLDER})
         if url.path == '/relay/head':
-            return self.send_json({'head': HEAD})
+            return self.send_json({'head': HEAD, 'log': log_id()})
         if url.path == '/relay/log':
             after = 0
             q = parse_qs(url.query).get('after')
@@ -141,8 +178,8 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     after = 0
             with LOCK:
-                out, head = rows_after(after), HEAD
-            return self.send_json({'rows': out, 'head': head})
+                out, head, log = rows_after(after), HEAD, log_id()
+            return self.send_json({'rows': out, 'head': head, 'log': log})
         # Static: this folder is the web root. Resolve inside it only (no .. escapes).
         rel = url.path.lstrip('/') or PANEL
         full = os.path.realpath(os.path.join(ROOT, rel))
@@ -246,6 +283,7 @@ def main():
             f.write(str(port))
     except OSError:
         pass
+    load_log()
     print('NoaCG local relay v1 -- http://localhost:%d/' % port)
     print('Keep this window open. Ctrl+C stops it.')
     others = ' or '.join(str(p) for p in sorted({first, last or first} - {port}))
@@ -257,7 +295,12 @@ def main():
     print('Load the graphics in OBS or vMix at exactly these addresses:')
     for source in sources():
         print('  http://localhost:%d/%s' % (port, source))
+    if NEW_SHOW:
+        print('New show. The last one is kept in relay-log.previous.jsonl. A picture still up from it stays until you take it off.')
+    elif HEAD:
+        print('Carrying on: what was on air comes back.')
     sys.stdout.flush()
+    threading.Thread(target=keep_log_fresh, daemon=True).start()
     # Beside the serving, not before it: a slow browser start would leave a second start unanswered.
     threading.Thread(target=open_panel, args=(port,), daemon=True).start()
     try:

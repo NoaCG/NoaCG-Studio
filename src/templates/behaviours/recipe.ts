@@ -63,6 +63,9 @@ export interface RecipeRole {
    *  row's key, `Story 2` and `Sponsor 2` with `Slide 2`: those fields stay operator fields in
    *  the Text layer and show only while their row's look does (the rotation's slides). */
   rowFields?: boolean;
+  /** A LOOK that is part of the board as drawn, not a moment over it: the text fit measures the
+   *  design with it showing (svgFit.js `svgRestAndMeasure`), whatever its rule says just then. */
+  atRest?: boolean;
   /** An attribute stamped on the bound FIELD's element, for a reader outside the table (the
    *  speaking timer's `data-speaking`); `{row}` stands for the row key in lower case. */
   attr?: { name: string; value: string };
@@ -85,6 +88,7 @@ interface WordsEntry {
     countdown?: boolean;
     distinctive?: boolean;
     rowFields?: boolean;
+    atRest?: boolean;
     attr?: { name: string; value: string };
     pool?: 'text' | 'drawn';
     words: string;
@@ -118,6 +122,7 @@ export function rolesOf(recipeId: string): RecipeRole[] {
     ...(r.countdown ? { countdown: true } : {}),
     ...(r.distinctive ? { distinctive: true } : {}),
     ...(r.rowFields ? { rowFields: true } : {}),
+    ...(r.atRest ? { atRest: true } : {}),
     ...(r.attr ? { attr: r.attr } : {}),
     ...(r.pool ? { pool: r.pool } : {}),
     words: new RegExp(r.words, 'i'),

@@ -115,8 +115,15 @@ export function cellNames(cells: readonly NoValueCell[]): string {
 }
 
 export type SheetRead =
-  | { ok: true; rows: string[][]; noValue?: NoValueCell[] }
-  | { ok: false; error: string; fix: string };
+  | { ok: true; rows: string[][]; noValue?: NoValueCell[]; workbook?: WorkbookSheets }
+  | { ok: false; error: string; fix: string; workbook?: WorkbookSheets };
+
+/** The sheets a workbook offers, in its order with the hidden ones left out, and the one read
+ *  (control/fileSource.ts `parseXlsx`, when a sheet is asked for). */
+export interface WorkbookSheets {
+  sheets: string[];
+  sheet: string;
+}
 
 /** What one read of any source answers: a Sheet read, or a JSON source's parsed payload
  *  (./jsonSource.ts), which the reader's `project` evaluates. */

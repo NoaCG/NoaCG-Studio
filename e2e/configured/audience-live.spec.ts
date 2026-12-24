@@ -16,7 +16,7 @@ import { build, preview } from 'vite';
 import { appCleanUrl } from '../../scripts/app-clean-url.mjs';
 import { qrReader } from '../_qr';
 import { publishProduction } from '../_publish';
-import { test, expect, type Browser } from '@playwright/test';
+import { test, expect, type Browser, type Locator } from '@playwright/test';
 import { openProductionWithCurrent } from '../_create';
 import { createGraphicInEditor, haveCreds, readyOf, settleSync, signIn, wipeMyGraphics, unpublishForCleanup } from './_helpers';
 import { openWorkspace } from '../_workspace';
@@ -241,6 +241,14 @@ test.describe(() => {
       }, showId);
       await expect(page.getByTestId('production-publish-changes'), 'the design edit waits for Publish changes').toBeVisible({ timeout: 20_000 });
 
+      // The write that puts it there is held, so the Take below is pressed before the outputs have it.
+      let letAddGo!: () => void;
+      const addMayGo = new Promise<void>((resolve) => (letAddGo = resolve));
+      await context.route('**/rest/v1/control_shows?*', async (route) => {
+        if (route.request().method() === 'PATCH') await addMayGo;
+        await route.continue();
+      });
+
       await join.getByTestId('join-card-add').click();
       const builtIns = join.getByTestId('join-choose-board');
       await expect(builtIns).toHaveText(['House Join Card', 'Join QR Code']);
@@ -263,16 +271,29 @@ test.describe(() => {
       // The graphic reaches this tab with its own cue first; the press then names it and fills its link.
       await expect.poll(joinCueHere, { message: 'the playout page holds the Join card cue', timeout: 20_000 }).not.toBeNull();
       const joinCue = await joinCueHere();
+      // A TAKE PRESSED TOO EARLY IS NOT SENT (#4120): the outputs would drop it, so nothing may read
+      // ON AIR and the page says it was not taken.
+      const joinRow = page.getByTestId('select-cue').filter({ hasText: joinCue!.label }).first();
+      const note = page.getByTestId('production-note').filter({ hasText: 'was not taken: it is not on the outputs yet' });
+      await expect(page.getByTestId('cue-off-outputs')).toHaveCount(1);
+      await joinRow.click();
+      await page.getByTestId('verb-take').click();
+      await expect(note).toBeVisible();
+      await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+      letAddGo();
       await expect.poll(async () => Object.keys((await storedStamp())?.g ?? {}).sort(), { timeout: 60_000 }).toEqual([edited, joinCue!.graphic].sort());
       const after = (await storedStamp())!;
       expect(after.g[edited], 'the pending design edit did not go out').toBe(before!.g[edited]);
       expect(after.n).toBe(before!.n + 1);
       // AC-4: the rundown's mark leaves once the outputs have it; the edit still waits.
       await expect(page.getByTestId('cue-off-outputs')).toHaveCount(0, { timeout: 30_000 });
+      await expect(note, 'the line goes with the mark').toHaveCount(0);
+      await context.unroute('**/rest/v1/control_shows?*');
+      expect(await air.locator('body').getAttribute('data-plays'), 'the early Take never airs late').toBe('0');
       await expect(page.getByTestId('production-publish-changes')).toBeVisible();
       // Take it: it plays on the output that was open before it existed, with no reload.
       await expect.poll(async () => (await readyOf(air))?.v?.n ?? 0, { timeout: 60_000 }).toBe(after.n);
-      await page.getByTestId('select-cue').filter({ hasText: joinCue!.label }).first().click();
+      await joinRow.click();
       await page.getByTestId('verb-take').click();
       await expect(air.locator(`iframe[title="${joinCue!.graphic}"]:not([data-prepared])`)).toHaveCount(1, { timeout: 30_000 });
       await expect.poll(() => air.locator('body').getAttribute('data-plays'), { timeout: 30_000 }).toBe('1');
@@ -762,6 +783,11 @@ test.describe(() => {
     const nothingOnAir = () => expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
     // Program holds one frame per layer: each check reads its own graphic's frame.
     const program = (title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
+    // A card just added reaches the outputs some seconds later, and is not taken before (#4120).
+    const takeAdded = async (cue: Locator) => {
+      await expect(cue.getByTestId('cue-off-outputs')).toHaveCount(0, { timeout: 30_000 });
+      await page.getByTestId('verb-take').click();
+    };
 
     const messages = await openWorkspace(page, 'audience');
     // The link a phone camera reads, from the QR code's pixels.
@@ -835,8 +861,9 @@ test.describe(() => {
     await expect(answerCue).toHaveCount(1, { timeout: 20_000 });
     await answerCue.click();
     await nothingOnAir();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(answerCue);
     await expect(program('House Q&A').locator('body')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
+    await expect(air.frameLocator('iframe[title="House Q&A"]:not([data-prepared])').locator('body')).toContainText('Sent from a phone on the walk', { timeout: 20_000 });
     // Taken, the message reaches the host page by itself (AC-2); Clear takes the note away (AC-5).
     await expect(presenter.getByTestId('host-item')).toContainText('Sent from a phone on the walk', { timeout: 5_000 });
     await testInfo.attach('host-page', { body: await presenter.screenshot(), contentType: 'image/png' });
@@ -890,7 +917,7 @@ test.describe(() => {
     const voteCue = page.locator('.pd-cue', { hasText: 'Vote —' });
     await expect(voteCue).toHaveCount(1, { timeout: 20_000 });
     await voteCue.click();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(voteCue);
     await expect(program('Result Donut Lower').locator('body')).toContainText('Who wins the walk?', { timeout: 20_000 });
     await expect(program('Result Donut Lower').locator('body')).toContainText('Away');
     // The donut's legend carries both options, under the question the room voted on.
@@ -912,7 +939,7 @@ test.describe(() => {
     await settleDurableWrites(messages);
     await expect(voteCue).toHaveCount(2, { timeout: 20_000 });
     await voteCue.nth(1).click();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(voteCue.nth(1));
     const boardOnAir = air.frameLocator('iframe[title="House Vote"]:not([data-prepared])').locator('body');
     await expect(boardOnAir).toContainText('4 votes', { timeout: 30_000 });
     await messages.evaluate(() => {
@@ -1002,7 +1029,7 @@ test.describe(() => {
     const wordCue = page.locator('.pd-cue', { hasText: 'Words:' });
     await expect(wordCue).toHaveCount(1, { timeout: 20_000 });
     await wordCue.click();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(wordCue);
     await expect(program('House Word Cloud').locator('.audience-word')).toHaveText(['Sparkling'], { timeout: 20_000 });
     await testInfo.attach('program-word-cloud', { body: await page.getByTestId('program-stage').screenshot(), contentType: 'image/png' });
     // Hidden after the press on a published production: off the cue at once, and the note says the

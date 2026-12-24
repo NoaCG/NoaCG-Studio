@@ -83,6 +83,11 @@ export interface CueArmPage {
   /** The cue as the operator currently sees it, draft over record. */
   cueView: (cue: ShowCue) => { values: Record<string, string> };
   withBoundValues: (graphic: string, values: Record<string, string>) => Record<string, string>;
+  /** Published: this page believes the outputs do not have this graphic yet (#4120). A timed end then
+   *  sends its Out alone and takes the cue with `press`, a press's own Take made then and sent once
+   *  `after` says the Out landed. It asks the server first and says why when it does not go. */
+  offOutputs?: (graphic: string) => boolean;
+  press?: (cue: ShowCue, label: string, after: Promise<boolean>) => Promise<{ ok: boolean; note: string; replaced?: true } | null>;
   /** Why a Take of this cue would air the graphic's sample in a connected field, or null
    *  (./unreadFields.ts, #4119): a timed end does not take it either. */
   notReady?: (cue: ShowCue, graphic: string) => string | null;
@@ -181,7 +186,8 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const candidate = named?.selection !== undefined || named?.typed !== undefined ? named : undefined;
     const namedGraphic = named && !candidate ? p.graphicOf(named) : null;
     const unread = named && namedGraphic ? (p.notReady?.(named, namedGraphic) ?? null) : null;
-    const next = candidate || unread ? undefined : named;
+    const asks = !unread && !!namedGraphic && p.published && !!p.press && !!p.offOutputs?.(namedGraphic);
+    const next = candidate || unread || asks ? undefined : named;
     const nextGraphic = next ? namedGraphic : null;
     /** The next cue's Take left with its preset still to resolve: the page settles it too. */
     let settlePlace: ((latest: () => boolean) => void) | undefined;
@@ -203,10 +209,17 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const words = `Auto ${END_WORDS[arm.then]}`;
     if (candidate) p.note(candidate.selection !== undefined ? `${candidate.label} shows a live candidate, so a timed end does not take it.` : `${candidate.label} has typed data, so a timed end does not take it.`);
     if (named && unread) p.note(`${named.label}: ${unread}`);
-    const gone = !!arm.next && !candidate && !unread && !(next && nextGraphic);
+    const pressNext = async (after: Promise<boolean>) => {
+      if (!named || !asks) return;
+      const taken = await p.press!(named, words, after);
+      if (taken?.ok) p.took(named);
+      else if (taken && !taken.replaced) p.note(taken.note);
+    };
+    const gone = !!arm.next && !candidate && !unread && !asks && !(next && nextGraphic);
     // Published, the server's fire row says "Auto Out sent" on every page; this one only adds what
     // went wrong here.
     if (!items.length) {
+      void pressNext(Promise.resolve(true));
       if (!p.published) p.log(graphic, `${words}: nothing to send`);
       if (gone) p.note('The cue armed to be taken next is gone, so nothing was taken.');
       return;
@@ -216,6 +229,7 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const captured = next && nextGraphic ? p.selectionAired?.(nextGraphic, next.id, { status: 'none' }, true) : undefined;
     const cleared = out && graphic !== nextGraphic ? p.selectionAired?.(graphic, '', { status: 'none' }, true) : undefined;
     const sending = p.send(items, words);
+    void pressNext(sending.then((s) => s.ok, () => false));
     const latest = nextGraphic ? p.lookStands?.(nextGraphic) : undefined;
     const sent = await sending;
     if (!sent.ok) {

@@ -203,6 +203,7 @@ function relayLogWalk(after, onRow, done) {
       clearTimeout(silent);
       var rows = data && data.rows ? data.rows : [];
       for (var i = 0; i < rows.length; i++) { after = rows[i].id; onRow(rows[i]); }
+      if (data && data.head < after) after = 0;   // another log began (a new show): from its first row
       if (rows.length > 0 && data.head > after) relayLogWalk(after, onRow, done);
       else end();
     })
