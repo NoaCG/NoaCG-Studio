@@ -12,7 +12,7 @@ import './lib/tsResolve.mjs';
 
 const { readControl, readLocked, controlReadOnly, controlKeep, controlFrozen, CONTROL_KEPT } = await import('../src/model/controlCue.ts');
 const { allowedBy, holdControl, openedCue, seenNow, stillLocked, testAddress, testsLeft, unlockedBy } = await import('../src/model/heldCue.ts');
-const { controlBlocker, controlDetails, testBlocker, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
+const { controlBlocker, neverSent, controlDetails, testBlocker, controlKindName, controlRowSummary } = await import('../src/control/controlSend.ts');
 const { oscRequest, hasOscOut } = await import('../src/control/oscSend.ts');
 const { httpTake } = await import('../src/control/httpSend.ts');
 const { midiTake } = await import('../src/control/midiSend.ts');
@@ -49,6 +49,12 @@ test('no sender gets a message out of a locked cue, whatever its kind', async ()
     for (const take of [httpTake, midiTake, companionTake]) assert.equal((await take(c, 'Take', 'take', never)).ok, false);
     assert.deepEqual(companionPlaces([c]), {}, 'nor is its button asked about');
   }
+});
+
+test('a send refuses a locked cue and one without its file, on the cue as stored, and no other', () => {
+  assert.equal(neverSent(locked('L')), stillLocked('L'));
+  assert.equal(neverSent(cue('Sting', { v: 1, kind: 'wanted', file: 'clip', name: 'Opening' })), 'Sting has no file yet. Choose one.');
+  for (const message of [osc(), http, midi, companion]) assert.equal(neverSent(cue('A', message)), null);
 });
 
 test('the modules that send never name the reader of locked cues', () => {
