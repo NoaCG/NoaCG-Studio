@@ -477,7 +477,7 @@ export interface TemplateVariant {
   defaultPalette: Palette;
   defaultFontId: string;
   defaultZone: Zone9;
-  /** Where the design's bottom zones rest, when neither its family nor `BOTTOM_INSET` fits. */
+  /** Where the design's bottom zones rest, when its family's place does not fit. */
   bottomInset?: number;
   /** Build the complete template. Every option is optional — defaults come from the variant. */
   create(options?: WizardOptions): SpxTemplate;
@@ -546,21 +546,23 @@ export function resolveStyleChoices(
   return resolved;
 }
 
-/** Where a bottom zone rests unless the family below says otherwise. */
+/** Where a bottom zone rests, except in the families below. */
 export const BOTTOM_INSET = 0.11;
 
 /**
- * The house family stacks: a name over a ticker is the usual news layout, so its tickers rest on
- * the 5% safe inset and its lower thirds start above a one-line strip, at every size step. A
- * double-decker (tk20) is taller than that room, and PREVIEW warns of it.
+ * A family that has tickers stacks: a name over a ticker is the usual news layout, so its tickers
+ * rest on the 5% safe inset and its lower thirds start above a one-line strip at its normal
+ * size. A double-decker (tk20, tk22) is not promised the room, and PREVIEW warns of an overlap.
  */
-const HOUSE_BOTTOM_INSET: Partial<Record<TemplateVariant['category'], number>> = {
+const STACKING_FAMILIES: StyleTag[] = ['noacg', 'glass', 'sport', 'minimal', 'editorial'];
+const STACKED_BOTTOM_INSET: Partial<Record<TemplateVariant['category'], number>> = {
   ticker: 0.05,
   'lower-third': 0.165,
 };
 
 function bottomInsetOf(variant: TemplateVariant): number {
-  return variant.bottomInset ?? (variant.styleTag === 'noacg' ? HOUSE_BOTTOM_INSET[variant.category] : undefined) ?? BOTTOM_INSET;
+  const stacked = STACKING_FAMILIES.includes(variant.styleTag) ? STACKED_BOTTOM_INSET[variant.category] : undefined;
+  return variant.bottomInset ?? stacked ?? BOTTOM_INSET;
 }
 
 export function resolveOptions(variant: TemplateVariant, options: WizardOptions = {}): ResolvedOptions {

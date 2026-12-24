@@ -31,7 +31,7 @@
 import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField } from '../../model/types';
 import { EVERY_FILE, replaceDefinitionInHtml } from '../../model/spxDefinition';
-import { paletteById, type ResolvedOptions, type TemplateVariant, type WizardOptions } from '../../model/wizard';
+import { BOTTOM_INSET, paletteById, type ResolvedOptions, type TemplateVariant, type WizardOptions } from '../../model/wizard';
 import { DATA_SOURCE_CLASS, dataSourceCss } from '../shared/base';
 import { lineMasksFor, makeDefineVariant, type CategorySpec, type StandardDesign } from '../shared/standard';
 import { defineVariant as defineLowerThirdVariant } from '../lowerThirds/shared';
@@ -182,6 +182,7 @@ function specFor(type: GraphicType): Omit<TemplateVariant, 'create'> {
     defaultPalette: paletteById('noacg'),
     defaultFontId: 'inter',
     defaultZone: type.capabilities.defaultZone,
+    bottomInset: BOTTOM_INSET, // a scaffold to design on, not one of the minimal family's looks
     ...(type.capabilities.defaultSteps ? { defaultSteps: true } : {}),
   };
 }
@@ -727,6 +728,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
       defaultPalette: paletteById('noacg'),
       defaultFontId: 'inter',
       defaultZone: 'bottom-left',
+      bottomInset: BOTTOM_INSET,
     },
     { name, description: 'A typeless graphic on the neutral spine.', uicolor: '7' },
     (o) => {
