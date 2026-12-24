@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { clearPublishedShows, deleteAccountByEmail, dismissWizard, E2E_EMAIL, haveCreds, haveServiceKey, mintAccount, serviceRoleKey, settleSync, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
+import { clearPublishedShows, deleteAccountByEmail, dismissWizard, E2E_EMAIL, haveCreds, haveServiceKey, mintAccount, ownBackendUrl, serviceRoleKey, settleSync, signIn, SUPABASE_URL, wipeMyGraphics } from './_helpers';
 
 test.skip(!haveCreds || !haveServiceKey, 'needs the test account and the service key');
 
@@ -91,7 +91,7 @@ test('an agent is allowed on the page, plays a rehearsal, and is stopped', async
     expect(await route({ do: 'ask', production: showId }, otherKey)).toMatchObject({ refused: 'taken' });
     const { data: ask } = await admin.from('agent_passes').select('id').eq('production_id', showId).single();
     const strangerId = await mintAccount(admin, stranger, 'operate-stranger-1');
-    const theirs = createClient(SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+    const theirs = createClient(ownBackendUrl(), process.env.VITE_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
     expect((await theirs.auth.signInWithPassword({ email: stranger, password: 'operate-stranger-1' })).error).toBeNull();
     expect((await theirs.rpc('agent_pass_look', { p_production: showId })).data).toBeNull();
     expect((await theirs.rpc('agent_pass_allow', { p_pass: ask!.id, p_page: 'a'.repeat(16) })).data).toEqual({ refused: 'gone' });
