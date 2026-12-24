@@ -10,7 +10,7 @@ import { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } from '../lowerThirds/animPr
 import { ANIM_DECLARATION, animSounds, isAnimData, locateAnimData, serializeAnimData, spliceAnimData, type AnimData } from '../../blocks/animData';
 import { SOUND_RUNTIME_V1_JS } from '../../assets/graphicSoundRuntimeV1';
 import { EARLIER_SOUND_RUNTIMES_JS, SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
+import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_HASH, ANIM_INTERPRETER_BEFORE_SOUND_PAGEHIDE_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
 import { NOACG_EASE_JS, needsEaseRuntime, needsHoldRuntime } from './easeRuntime';
 import { contentHash } from '../../model/contentHash';
 import { usesAuthoredLoops } from '../../model/animLoopClock';
@@ -1156,6 +1156,15 @@ function noacgSnap(assignments, opts) {${loopCode(`
   ${loopCode(`noacgRetireLoops(noacgLiveTimeline);
   noacgRetireGroupLoops();
   `)}gsap.killTweensOf('*');
+  // A state's calls run on the frame after its press and later, on the press's own timeline, so one
+  // left alone lands after the snap: a celebration on a board already taken Back. The snap runs its
+  // target states' calls itself, except in a group at its initial state: there a press the snap keeps
+  // (a point, one more minute, a clock reset) still counts, so its timeline is left to run.
+  noacgMachine.groups.forEach(function (group, index) {
+    var kept = index > 0 && want[group.id] === group.initial && noacgCurrent[group.id] === group.initial;
+    if (noacgGroupTl[group.id] && !kept) noacgGroupTl[group.id].kill();
+  });
+  if (noacgLiveTimeline) noacgLiveTimeline.kill(); // without a machine no group holds it
   noacgGroupTl = {};
   noacgResetGraphic();
   noacgStepsPlayed = 0;
@@ -1546,6 +1555,8 @@ const EARLIER_BODIES: Record<string, boolean> = {
   [ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH]: false,
   [ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH]: true,
   [ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH]: true,
 };
 
 /** A recorded body may already carry the current sound runtime: preview and export swap an earlier

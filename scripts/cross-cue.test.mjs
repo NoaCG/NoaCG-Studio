@@ -44,7 +44,7 @@ const near = (a, b, tolerance = 1e-3) => a === b || Math.abs(a - b) <= tolerance
 
 test('only a recognized generated interpreter upgrades when its first anchor track is written', () => {
   const original = fixture();
-  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), 'becbeb2b51f44', 'unkeyed emission keeps the shared interpreter bytes');
+  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), '4012e72806cb3', 'unkeyed emission keeps the shared interpreter bytes');
   // The publish gate reads any http URL in a graphic's script as a dependency on the network.
   assert.doesNotMatch(ANIM_INTERPRETER_JS, /\bhttps?:\/\//i, 'the shared interpreter names no URL');
   const generated = `var outside = 'keep';\n${emitAnimRegion(original)}\nvar tail = 'keep';`;
@@ -418,6 +418,7 @@ for (const [what, file, hash, loopsHash, added] of [
   ['a page restored from the back-forward cache kept its sound (#3554)', 'interpreter-before-sound-bfcache', legacy.ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_HASH, legacy.ANIM_INTERPRETER_BEFORE_SOUND_BFCACHE_LOOPS_HASH, 'noacgSoundPageShow'],
   // The body with authored loops was already right, so it has no earlier text to recognize.
   ['re-entering its only cue stopped counting as its exit (#2377)', 'interpreter-before-one-cue-reentry', legacy.ANIM_INTERPRETER_BEFORE_ONE_CUE_REENTRY_HASH, null, { removed: '(group.defaultPath || []).slice(-1)[0]' }],
+  ['a snap ended the presses still waiting to run (#2267)', 'interpreter-before-press-ends', legacy.ANIM_INTERPRETER_BEFORE_PRESS_ENDS_HASH, legacy.ANIM_INTERPRETER_BEFORE_PRESS_ENDS_LOOPS_HASH, 'without a machine no group holds it'],
 ]) test(`a graphic saved before ${what} upgrades once, with the capabilities it had`, () => {
   const recorded = name => readFileSync(path.join(root, 'e2e/fixtures', name), 'utf8').replace(/\r\n/g, '\n').trim();
   const before = recorded(`${file}.js`), beforeLoops = loopsHash && recorded(`${file}-loops.js`);
