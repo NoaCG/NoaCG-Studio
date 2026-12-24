@@ -75,7 +75,7 @@ import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { keptWrite } from '../../model/keptWrite';
-import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
+import { isControlCue, isGraphicCue, readLocked } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
@@ -220,6 +220,7 @@ export default function CueRundown({
   takeOutOfFolders,
   removeFolder,
   obsScenes,
+  reviewLocked,
   moveRundown,
   toggleFolder,
   setRundownNote,
@@ -368,6 +369,8 @@ export default function CueRundown({
     copyLink: ((folderId: string) => void) | null;
     copied: string | null;
   } | null;
+  /** Open the list of locked cues (home/LockedCuesDialog). */
+  reviewLocked: () => void;
   moveRundown: (what: Movable, place: Place) => Promise<unknown>;
   toggleFolder: (folderId: string) => void;
   setRundownNote: (note: string | null) => void;
@@ -435,6 +438,8 @@ export default function CueRundown({
   const [ografPickerOpen, setOgrafPickerOpen] = useState(false);
   const ografReady = ografSetUp(playoutSettings);
   const [pickerMedia, setPickerMedia] = useState<'movie' | 'audio' | undefined>();
+
+  const lockedCount = useMemo(() => cues.filter((c) => readLocked(c.control)).length, [cues]);
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
   const wordFields = useMemo(() => {
@@ -952,6 +957,13 @@ export default function CueRundown({
         </div>
       </div>
 
+      {lockedCount > 0 && authoring && (
+        <div className="pd-locked-line" data-testid="locked-line">
+          <span>{lockedCount} locked {lockedCount === 1 ? 'cue' : 'cues'}</span>
+          <button type="button" onClick={reviewLocked} data-testid="locked-review">Review…</button>
+        </div>
+      )}
+
       {cues.length === 0 && (
         <p className="hint pd-cues-empty" data-testid="no-cues">
           No cues yet. Add a graphic below, then add cues on it.
@@ -1338,6 +1350,7 @@ export default function CueRundown({
                   LOADING
                 </span>
               )}
+              {oscCue && readLocked(cue.control) && <span className="pd-tag osc-warn" title="Nothing sends this cue until it is tested or allowed." data-testid="cue-lock">LOCKED</span>}
               {companionWarns && <span className="pd-tag osc-warn" title={companionWarns.title} data-testid="cue-companion-warning">{companionWarns.text}</span>}
               {oscCue && oscTags(oscMarks[cue.id], oscOwed.has(cue.id)).map((t) => (
                 <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={t.title} data-testid={t.testid}>
