@@ -1326,6 +1326,60 @@ test('Back to a later step lands on its own look, not the look of the step it le
   expect(run.br01, 'a settle in place keeps the round under the crowned bracket').toEqual({ state: 'crowned', crowned: true, round: 'FINAL' });
 });
 
+test('a press overtaken by a snap in the same moment does not land after it, or land twice (#2267)', async ({ page }) => {
+  // A state's calls run on the frame after its press, so a snap can come in between: « Back
+  // pressed at once, or a renderer's skipAnimation, which is the action and then a snap to the
+  // state the action reached.
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const at = (win) => win.noacgMachineState().groups;
+    const counted = (win, name) => {
+      const own = win[name];
+      const seen = { times: 0 };
+      win[name] = function () { seen.times++; return own.apply(this, arguments); };
+      return seen;
+    };
+
+    const card = await boot('wn01');
+    card.win.play();
+    await settle();
+    card.win.next();
+    await settle();
+    const result = at(card.win).main;
+    card.win.noacgDispatch('celebrate');
+    card.win.noacgSnap({ main: result });
+    await settle();
+    const back = {
+      same: at(card.win).main === result,
+      result: card.doc.querySelector('.reveal').classList.contains('reveal-result-shown'),
+      celebrating: card.doc.querySelector('.reveal').classList.contains('reveal-celebrating'),
+    };
+
+    const ticker = await boot('tk07');
+    ticker.win.play();
+    await settle();
+    const items = counted(ticker.win, 'tickerShowNext');
+    ticker.win.noacgDispatch('skip');
+    ticker.win.noacgSnap(at(ticker.win));
+    await settle();
+
+    // A press in a group of its own, whose state the snap leaves alone, still counts.
+    const clock = await boot('gt01');
+    clock.win.play();
+    await settle();
+    const minutes = counted(clock.win, 'addClockMinute');
+    clock.win.noacgDispatch('addMinute');
+    clock.win.noacgSnap(at(clock.win));
+    await settle();
+    return { back, items: items.times, minutes: minutes.times };
+  })()`) as Record<string, unknown>;
+
+  expect(run.back, 'Back shows the result without the celebration').toEqual({ same: true, result: true, celebrating: false });
+  expect(run.items, 'a skipped Skip moves the ticker one item').toBe(1);
+  expect(run.minutes, 'the added minute is kept').toBe(1);
+});
+
 test('a board with no data, and an image field with no file, degrade quietly', async ({ page }) => {
   await toApp(page);
   const errors: string[] = [];
