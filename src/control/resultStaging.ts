@@ -18,7 +18,7 @@
 // Pure and Node-importable: the stores it writes through are handed in by the caller.
 
 import type { Show } from '../model/shows';
-import { planResultCue, type ResultPlan, type ResultTargetKey } from '../model/resultCues';
+import { planResultCue, voteCueIds, type ResultPlan, type ResultTargetKey } from '../model/resultCues.ts';
 import { isRatingRound, optionLetter, quizCorrectFor, ratingAverage, readQuestions } from '../model/questions';
 import { quizAnswerFields, QUIZ_CORRECT_TITLE } from '../model/quizCues';
 
@@ -293,7 +293,7 @@ export function rememberedResultTarget(show: Pick<Show, 'graphics' | 'resultTarg
  *  null (the press asks). The same planner the write uses, so the button never names one graphic
  *  and write another. */
 export function resultDestinationOf(
-  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'resultTarget' | 'ratingTarget' | 'quizTarget'>,
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues' | 'resultTarget' | 'ratingTarget' | 'quizTarget'>,
   questionId: string,
   kind: VoteKind = 'choice',
   options = 0,
@@ -310,6 +310,7 @@ export interface ClosableRound {
   kind: string;
   questionId: string | null;
   closedAt: string | null;
+  options?: readonly string[];
 }
 
 /** A result cue and its graphic's vote fields, or null when the cue is gone or its graphic is no
@@ -331,11 +332,18 @@ function cueSays(found: NonNullable<ReturnType<typeof resultCueMap>>, state: 'op
   return map.count ? countSays(cue.values[map.count] ?? '', state) : false;
 }
 
-/** Whether a question's result cue still says voting is open: its status token where the graphic
- *  has one, else its count line. False with no cue, or a graphic with neither field. */
-export function resultCueSaysOpen(show: Pick<Show, 'graphics' | 'cues' | 'resultCues'>, questionId: string): boolean {
-  const found = resultCueMap(show, show.resultCues?.[questionId]);
-  return found ? cueSays(found, 'open') : false;
+/** The cues a vote's result is written on: its own, and each other one that still takes it (#4093). */
+export function resultCueIds(show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues' | 'questions'>, questionId: string, options: readonly string[]): string[] {
+  return voteCueIds(show, questionId, (fields) => fitsResult(fields, voteKindOf(show, questionId, { options }), options.length));
+}
+
+/** Whether one of a question's result cues still says voting is open: its status token where the
+ *  graphic has one, else its count line. False with no cue, or a graphic with neither field. */
+export function resultCueSaysOpen(show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues' | 'questions'>, questionId: string, options: readonly string[] = []): boolean {
+  return resultCueIds(show, questionId, options).some((id) => {
+    const found = resultCueMap(show, id);
+    return found ? cueSays(found, 'open') : false;
+  });
 }
 
 /** The Options lines of a vote board's cue that says its vote closed, else null. Read while a vote
@@ -373,7 +381,7 @@ export function resultCueSaysClosed(show: Pick<Show, 'graphics' | 'cues'> | null
  * too (a close elsewhere that found no cue yet). The round just opened never is.
  */
 export function roundsToFinalise<R extends ClosableRound>(
-  show: Pick<Show, 'graphics' | 'cues' | 'resultCues'>,
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues' | 'voteCues' | 'questions'>,
   before: readonly ClosableRound[] | null,
   after: readonly R[],
   openedId: string | null,
@@ -381,7 +389,7 @@ export function roundsToFinalise<R extends ClosableRound>(
 ): R[] {
   const closedByCall = (r: R) => r.id === closingId || (before !== null && before.find((x) => x.id === r.id)?.closedAt !== r.closedAt);
   return after.filter(
-    (r) => r.closedAt && r.kind === 'poll' && r.questionId && r.id !== openedId && (closedByCall(r) || resultCueSaysOpen(show, r.questionId)),
+    (r) => r.closedAt && r.kind === 'poll' && r.questionId && r.id !== openedId && (closedByCall(r) || resultCueSaysOpen(show, r.questionId, r.options)),
   );
 }
 
@@ -522,5 +530,5 @@ export async function stageResults(
 function replacedWords(replaced: 'deleted' | 'no-fields' | 'moved'): string {
   if (replaced === 'deleted') return 'The earlier result cue was deleted, so this is a new one.';
   if (replaced === 'no-fields') return 'The earlier result cue’s graphic no longer has the result fields, so this is a new one.';
-  return 'The earlier result cue stays in the rundown as an ordinary cue.';
+  return 'The earlier result cue stays in the rundown and follows the vote too.';
 }

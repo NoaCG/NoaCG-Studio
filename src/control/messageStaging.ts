@@ -25,6 +25,7 @@
 import type { MessageReceipt, Show, ShowCue } from '../model/shows';
 import { wordCloudFields } from '../model/wordCloud.ts';
 import { VOTE_OPTIONS_TITLES, VOTE_QUESTION_TITLES } from '../model/voteFields.ts';
+import { UPVOTES_TITLE } from '../model/questionRows.ts';
 import { cueFieldsKey, RUNDOWN_CHANGED } from '../model/rundownHistory.ts';
 
 export { wordCloudFields };
@@ -164,13 +165,15 @@ export function messageValues(dest: Pick<MessageDestination, 'body' | 'nameField
   return values;
 }
 
-/** Fields that belong to one message, not to the card: a Q&A card's Answer and any Source. A
+/** Fields that belong to one message, not to the card: a Q&A card's Answer, any Source, and the
+ *  Upvotes a Questions and answers' question carries (control/questionStaging.ts). A
  *  prepared message never inherits the card's own default for them (#2334): the catalog sample
  *  answer would air under a viewer's question. The Label is the card's and keeps its default. */
-export const COMPANION_TITLES = ['answer', 'source'] as const;
+export const COMPANION_TITLES = ['answer', 'source', UPVOTES_TITLE] as const;
 
 /** The companion fields a prepare empties on the cue it writes: each one still holding the card's
- *  default (or nothing yet, which renders the default), and not the message's own field. A value
+ *  default (or nothing yet, which renders the default), and not the message's own field. Upvotes always
+ *  go: a count belongs to the question it was staged with, never to the next message. Another value
  *  the operator typed into this cue stays, and a field fed by live data or a collection is left to
  *  its source. */
 export function companionResets(
@@ -187,7 +190,7 @@ export function companionResets(
     if (f.field === dest.body || f.field === dest.nameField || bound[f.field]) continue;
     if (!(COMPANION_TITLES as readonly string[]).includes((f.title ?? '').trim().toLowerCase())) continue;
     const now = cue?.values[f.field];
-    if (now === undefined || now === (f.value ?? '')) out[f.field] = '';
+    if (now === undefined || now === (f.value ?? '') || (f.title ?? '').trim().toLowerCase() === UPVOTES_TITLE) out[f.field] = '';
   }
   return out;
 }
@@ -281,7 +284,7 @@ export async function stageMessage(
     const stagedFrom: MessageReceipt = { candidateId: candidate.id, fields: Object.keys(message), at };
     const label = messageLabel(candidate.air.body);
     // A team production's save merges with no compare, and a teammate's edit of the same cue wins
-    // that merge whole (model/teamShowMerge.ts `mergeItems`). The fill would then land on no cue
+    // that merge whole (model/teamShowMerge.ts `mergeCue`). The fill would then land on no cue
     // after the message was marked used (#3124), so there the message always takes a new cue.
     const sample = target.sample && !show.teamId ? target.cueId : undefined;
     const sampleCue = sample ? show.cues?.find((c) => c.id === sample) : undefined;

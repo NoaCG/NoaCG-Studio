@@ -10,17 +10,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { mustBeInside, pictureSource } from '../folderGuard.js';
 import { EXIT_OK, refuseStray, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { MAX_SET_BYTES } from './save.js';
 
 /** The studio's own ceilings for one graphic (src/validation/templateBench.ts): what its media may
  *  come to as data URLs, and how many files. Over either, `validate` refuses the package. */
 export const PACKAGE_LIMITS = { mediaBytes: 12 * 1024 * 1024, files: 24 };
 
-/** Media travels as base64, which adds a third. */
-const asFile = (dataUrlBytes: number): number => Math.floor((dataUrlBytes * 3) / 4);
-/** What one save leaves for pictures. The code and the two fonts every graphic carries take about
- *  0.3 MB of it (measured on a scaffolded graphic, whose 2.8 MB picture made 4.01 MB). */
-const SAVE_PICTURES = asFile(MAX_SET_BYTES - 400_000);
+/** The same ceiling as file bytes: a data URL is base64, which adds a third. */
+const MOST = Math.floor((PACKAGE_LIMITS.mediaBytes * 3) / 4);
 const mb = (bytes: number): string => (bytes < 1e5 ? `${Math.ceil(bytes / 1000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
 /** Whether a JPEG reaches its own end marker, segment by segment: the thumbnail inside a photo has
@@ -100,7 +96,7 @@ export interface AddedPicture {
   /** The path to write in the html, relative to the package folder. */
   path: string;
   bytes: number;
-  /** All files under `images/` now: a save carries them all, used or not. */
+  /** All files under `images/` now: they all count and are all saved, used or not. */
   imagesBytes: number;
 }
 
@@ -110,8 +106,7 @@ export async function addPicture(file: string, dir: string): Promise<AddedPictur
   if (!entries?.some((e) => /\.html$|\.ograf\.json$/i.test(e))) throw new UsageError(`${dir} is not a graphic's folder. Name the folder \`noacg scaffold\` made.`);
   const stat = await fs.stat(source).catch(() => null);
   if (!stat?.isFile()) throw new UsageError(`${file}: no such file.`);
-  const most = asFile(PACKAGE_LIMITS.mediaBytes);
-  if (stat.size > most) throw new UsageError(`${file} is ${mb(stat.size)}; the pictures and fonts of one graphic may come to ${mb(most)}. Make it smaller first.`);
+  if (stat.size > MOST) throw new UsageError(`${file} is ${mb(stat.size)}; the pictures, fonts and video of one graphic may come to ${mb(MOST)}. Make it smaller first.`);
   const bytes = await fs.readFile(source);
   const type = pictureType(bytes);
   if (!type) throw new UsageError(`${file} is not a whole PNG, JPEG, WebP or GIF picture.`);
@@ -127,8 +122,8 @@ export async function addPicture(file: string, dir: string): Promise<AddedPictur
 export function describePicture(p: AddedPicture): string {
   return [
     `${p.path} (from css/template.css: ../${p.path})`,
-    `${mb(p.bytes)}; images/ now holds ${mb(p.imagesBytes)}. One save carries about ${mb(SAVE_PICTURES)} of pictures, all its graphics together; one graphic holds at most ${mb(asFile(PACKAGE_LIMITS.mediaBytes))} in ${PACKAGE_LIMITS.files} files.`,
-    ...(p.imagesBytes > SAVE_PICTURES ? ['Too large to save as it is: every file in images/ is saved, used or not. Add a smaller picture (JPEG or WebP where nothing is transparent) and delete the one it replaces.'] : []),
+    `${mb(p.bytes)}; images/ now holds ${mb(p.imagesBytes)}. The pictures, fonts and video of one graphic may come to ${mb(MOST)}, in ${PACKAGE_LIMITS.files} files.`,
+    ...(p.imagesBytes > MOST ? ['Too large as it is: every file in images/ counts, used or not, and validate refuses the graphic. Add a smaller picture (JPEG or WebP where nothing is transparent) and delete the one it replaces.'] : []),
   ].join('\n');
 }
 

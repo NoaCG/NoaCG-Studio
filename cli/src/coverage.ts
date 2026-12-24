@@ -86,6 +86,8 @@ export interface CoveragePlan {
   notes: string[];
   /** Where each stress key's value went in the long frames, keyed as the stress gave it. */
   placement: Record<string, StressPlacement>;
+  /** The fields a picture check loads its stand-ins in; none for a sponsor row, which has its own. */
+  pictureKeys: string[];
 }
 
 /** Where a stress value went: the field id and the rule that put it there (`id`: the key is that
@@ -123,12 +125,37 @@ export function fixtureLogo(polarity: 'bright' | 'dark'): string {
   return svgDataUri(svg);
 }
 
-/** A stand-in photo for an image field nobody filled: a mid-tone square with a dark head and
- *  shoulders and a light rim, so it reads on the video ground and the light one alike. */
-export function fixturePhoto(): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="#7d8fa6"/><circle cx="200" cy="160" r="78" fill="#1d2633"/><path d="M60 400 C70 290 130 250 200 250 C270 250 330 290 340 400 Z" fill="#1d2633"/><rect x="6" y="6" width="388" height="388" fill="none" stroke="#f2f4f7" stroke-width="12"/></svg>`;
+/** A stand-in photo for an image field nobody filled: hills in haze under an evening sky, edge to
+ *  edge. It has to read as a photograph: a flat figure in a light border read as a missing image,
+ *  and reviewers failed graphics whose picture slot worked (#4077). The title inside the file says
+ *  whose it is, and names the field it fills, so two slots never hold the same picture. */
+export function fixturePhoto(key = '', width = 1000, height = 1000): string {
+  const x = (share: number) => Math.round(width * share);
+  const y = (share: number) => Math.round(height * share);
+  const ridge = (base: number, seed: number) => {
+    const at = (i: number) => (Math.sin(i * 2.1 + seed) + Math.sin(i * 0.9 + seed * 3)) * 0.035;
+    const curve = Array.from({ length: 12 }, (_, i) => `S${x((i - 0.5) / 11)} ${y(base + at(i) * 0.9)} ${x(i / 11)} ${y(base + at(i))}`).join('');
+    return `M${x(-0.1)} ${height}V${y(base)}${curve}H${x(1.1)}V${height}Z`;
+  };
+  const noise = (across: number, down: number, seed: number) =>
+    `<feTurbulence type="fractalNoise" baseFrequency="${(across / width).toFixed(5)} ${(down / height).toFixed(5)}" numOctaves="5" seed="${seed}"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><title>noacg coverage test photo ${safe(key, '')}</title><defs>`
+    + '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f79a8"/><stop offset=".45" stop-color="#c9b8ae"/><stop offset=".62" stop-color="#f4cf9c"/></linearGradient>'
+    + '<linearGradient id="field" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5c6b45"/><stop offset="1" stop-color="#2c3a24"/></linearGradient>'
+    + '<radialGradient id="sun"><stop offset="0" stop-color="#fffbe6"/><stop offset=".12" stop-color="#ffeebc"/><stop offset="1" stop-color="#ffd890" stop-opacity="0"/></radialGradient>'
+    + `<filter id="clouds" x="0" y="0" width="1" height="1">${noise(3, 11, 4)}<feColorMatrix values="0 0 0 0 1 0 0 0 0 .95 0 0 0 0 .9 1.9 0 0 0 -.8"/></filter>`
+    + `<filter id="trees">${noise(14, 14, 7)}<feDisplacementMap in="SourceGraphic" scale="${y(0.09)}" xChannelSelector="R" yChannelSelector="G"/><feGaussianBlur stdDeviation="${(Math.max(width, height) / 700).toFixed(2)}"/></filter>`
+    + `<filter id="grass" x="0" y="0" width="1" height="1">${noise(40, 60, 9)}<feColorMatrix values="0 0 0 0 .08 0 0 0 0 .1 0 0 0 0 .04 1.6 0 0 0 -.55"/><feComposite in2="SourceGraphic" operator="in"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode/></feMerge></filter></defs>`
+    + `<rect width="${width}" height="${height}" fill="url(#sky)"/><rect width="${width}" height="${y(0.6)}" filter="url(#clouds)" opacity=".75"/><circle cx="${x(0.64)}" cy="${y(0.5)}" r="${Math.round(Math.min(width, height) * 0.42)}" fill="url(#sun)"/>`
+    + `<g filter="url(#trees)"><path d="${ridge(0.58, 1)}" fill="#c3aca4"/><path d="${ridge(0.64, 4)}" fill="#93908f"/><path d="${ridge(0.7, 2.4)}" fill="#5f6a62"/></g><path d="${ridge(0.8, 5.2)}" fill="url(#field)" filter="url(#grass)"/></svg>`;
   return svgDataUri(svg);
 }
+
+/** The shapes a real picture arrives in: a film still or a press photo, and a phone portrait. */
+export const PICTURE_SHAPES = [
+  { name: 'wide', words: '16:9', width: 1600, height: 900 },
+  { name: 'tall', words: 'tall 9:16', width: 900, height: 1600 },
+] as const;
 
 /** A filelist field that holds a picture: no extension named, or an image one. A filelist can
  *  also list video or audio, which a picture would break rather than fill. */
@@ -144,7 +171,8 @@ function holdsPictures(extension: string | undefined): boolean {
 }
 
 /** `value` grown to `factor` times its length, and to at least `min` characters, by repeating its
- *  words, ending on a whole word. */
+ *  words and closing on its own last word. A value that just stopped ("...a question for the") read
+ *  as cut off in a frame that showed all of it, so reviewers failed graphics that held every word. */
 export function longer(value: string, factor = LONG_FACTOR, min = 0): string {
   if (value.includes('\n')) return value.split('\n').map((line) => longer(line, factor)).join('\n');
   // A `Label | value` line grows its label, to at least a label an operator might really type: a
@@ -157,8 +185,9 @@ export function longer(value: string, factor = LONG_FACTOR, min = 0): string {
   const target = Math.max(Math.ceil(text.length * factor), min);
   const words = text.split(/\s+/);
   let out = text;
-  for (let i = 0; out.length < target; i++) out += ` ${words[i % words.length]}`;
-  return out;
+  const last = words[words.length - 1];
+  for (let i = 0; out.length + last.length + 1 < target; i++) out += ` ${words[i % words.length]}`;
+  return out.endsWith(last) && out.length >= target ? out : `${out} ${last}`;
 }
 
 /** A list `value` filled to `items` lines, or null when it is no list (one line) or already
@@ -329,11 +358,16 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   // An image field nobody filled (a guest photo, a sponsor logo) would be empty in every frame,
   // so the look with a picture was never shown (issue #769, the lower-third trial). The long set
   // shows a stand-in photo there, or numbered marks to distinguish the sponsors.
+  const stoodIn: string[] = [];
   for (const key of imageKeys) {
     if (sponsorStrip) {
       if (!long[key]?.trim()) long[key] = svgDataUri(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="white"/><text x="100" y="80" text-anchor="middle" font-size="80">${sponsors.indexOf(key) + 1}</text></svg>`);
-    } else if (!long[key] && stress[key] === undefined && holdsPictures(byKey.get(key)?.extension)) long[key] = fixturePhoto();
+    } else if (!long[key] && stress[key] === undefined && holdsPictures(byKey.get(key)?.extension)) {
+      long[key] = fixturePhoto(key);
+      stoodIn.push(byKey.get(key)?.title || key);
+    }
   }
+  if (stoodIn.length) notes.push(`the landscape photo in ${stoodIn.join(', ')} is coverage's own test picture, shown in the long frames because the field is empty`);
   // A number nobody has entered (a judge who has not scored) is empty too: a design that must
   // not air it as 0 is shown doing so (#3213).
   const numberKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === NUMBER);
@@ -449,7 +483,8 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
   if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
   renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
-  return { valueSets, grounds, renders, notes, placement, ...(headingProblem ? { headingProblem } : {}) };
+  const pictureKeys = sponsorStrip ? [] : imageKeys.filter((k) => holdsPictures(byKey.get(k)?.extension));
+  return { valueSets, grounds, renders, notes, placement, pictureKeys, ...(headingProblem ? { headingProblem } : {}) };
 }
 
 /** Whether a render settles in a state no other frame shows: after an action, a step, the

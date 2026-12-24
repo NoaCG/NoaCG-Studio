@@ -9,6 +9,8 @@
         <div class="graphic-mask graphic-empty"><span id="f1" class="graphic-title"></span></div>
         <!-- Points (f2) — SPX writes this field's value straight into the element. -->
         <div class="graphic-mask"><span id="f2" class="graphic-data">0</span></div>
+        <!-- The clock (f5): counts up from Start, also while the graphic is off air. -->
+        <div class="graphic-mask"><span id="f5" class="graphic-clock" data-count="up" data-start="0:00">0:00</span></div>
         <!-- The result word (f4) while the result group is in "final"; blank in "live". -->
         <div class="graphic-mask"><span class="graphic-status"></span></div>
       </div>

@@ -247,6 +247,53 @@ test('a pack with two folders and three pins installs and opens with them, and o
   expect([sharedFile.folders, sharedFile.pins]).toEqual([[{ name: 'Bouts', cues: ['Bout 1', 'Bout 2'] }], [{ folder: 'Bouts' }]]);
 });
 
+test('a cue\'s duration installs as a timed cue, in the whole-show rundown and on a graphic\'s own cues', async ({ page }) => {
+  const fight = JSON.parse(readFileSync(FIGHT_NIGHT, 'utf8'));
+  const [slate, card] = fight.graphics;
+  const forms = {
+    Rundown: { graphics: [slate, card], cues: [{ graphic: slate.name, label: 'One', duration: 8 }, { graphic: card.name, label: 'Two' }, { graphic: slate.name, label: 'Three', duration: 90 }] },
+    // The first takes over the seeded cue, the rest are added after it.
+    Own: { graphics: [{ ...slate, cues: [{ label: 'One', duration: 8 }, { label: 'Two' }, { label: 'Three', duration: 90 }] }] },
+  };
+  for (const [name, form] of Object.entries(forms)) {
+    await page.goto('/app#/home/productions');
+    const file = { format: 'noacg-pack', version: 1, name, description: '', ...form };
+    await page.getByTestId('import-pack-card').getByTestId('import-pack-file').setInputFiles({ name: `${name}.noacgpack.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+    await expect(page.getByTestId('production-page')).toContainText(name);
+    const rows = page.getByTestId('cue-list').locator('.pd-cue');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0).getByTestId('cue-auto')).toHaveText('0:08 → Out');
+    await expect(rows.nth(1).getByTestId('cue-auto')).toHaveCount(0);
+    await expect(rows.nth(2).getByTestId('cue-auto')).toHaveText('1:30 → Out');
+    await settleDurableWrites(page);
+  }
+});
+
+test('a cue\'s ending and folder delay install, and the production exports them again unchanged', async ({ page }) => {
+  const fight = JSON.parse(readFileSync(FIGHT_NIGHT, 'utf8'));
+  const [slate, card] = fight.graphics;
+  const cues = [
+    { graphic: slate.name, label: 'One', ends: { after: 8, then: 'next' } },
+    { graphic: card.name, label: 'Two', ends: { after: 90, then: 'out-next' }, delayMs: 300 },
+    { graphic: slate.name, label: 'Three', duration: 5 },
+  ];
+  await page.goto('/app#/home/productions');
+  const file = { format: 'noacg-pack', version: 1, name: 'Endings', description: '', graphics: [slate, card], cues };
+  await page.getByTestId('import-pack-card').getByTestId('import-pack-file').setInputFiles({ name: 'endings.noacgpack.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0).getByTestId('cue-auto')).toHaveText('0:08 → Next cue');
+  await expect(rows.nth(1).getByTestId('cue-auto')).toHaveText('1:30 → Out + next');
+  await expect(rows.nth(2).getByTestId('cue-auto')).toHaveText('0:05 → Out');
+  const again = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { buildPack } = await __noacgImport('/src/packs/graphicsPack.ts');
+    const pack = JSON.parse(JSON.stringify(await buildPack(loadShows().find((s) => s.name === 'Endings')!)));
+    return pack.cues.map(({ values: _values, ...cue }: Record<string, unknown>) => cue);
+  });
+  expect(again).toEqual(cues);
+});
+
 test('a broken or too-new pack is refused with a readable message', async ({ page }) => {
   await page.goto('/app#/home/productions');
   const card = page.getByTestId('import-pack-card');

@@ -180,7 +180,7 @@ export interface BridgeTypeSummary {
 
 /** A spreadsheet read as one graphic's cues (src/control/sheetCues.ts GraphicSheet). */
 export type SheetCues =
-  | { ok: true; cues: Array<{ label: string; values: Record<string, string> }>; ignored: string[] }
+  | { ok: true; cues: Array<{ label: string; values: Record<string, string>; duration?: number }>; ignored: string[]; note?: string }
   | { ok: false; error: string };
 
 /** One bundled face (src/bridge/bridgeApi.ts BridgeFontSummary). */
@@ -368,13 +368,18 @@ export class BridgeClient {
     return this.call('graphicDoc', template, opts);
   }
 
+  /** Whether this deployment keeps a cue's duration (src/bridge/bridgeApi.ts `timesCues`). */
+  timesCues(): Promise<boolean> {
+    return this.page.evaluate(() => typeof (window as unknown as { noacgBridge: { timesCues?: unknown } }).noacgBridge.timesCues === 'function');
+  }
+
   /** A spreadsheet's rows as this graphic's cues. A deployment from before the import says so. */
   async sheetCues(template: SpxTemplate, bytes: Uint8Array, fileName: string): Promise<SheetCues> {
     const read = await this.page.evaluate(
       async ({ template, base64, fileName }) => {
-        const bridge = (window as unknown as { noacgBridge: { sheetCues?(t: unknown, b: Uint8Array, n: string): Promise<unknown> } }).noacgBridge;
+        const bridge = (window as unknown as { noacgBridge: { sheetCues?(t: unknown, b: Uint8Array, n: string, o: { timed: boolean }): Promise<unknown> } }).noacgBridge;
         if (!bridge.sheetCues) return null;
-        return bridge.sheetCues(template, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)), fileName);
+        return bridge.sheetCues(template, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)), fileName, { timed: true });
       },
       { template, base64: Buffer.from(bytes).toString('base64'), fileName },
     );

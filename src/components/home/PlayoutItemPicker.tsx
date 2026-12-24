@@ -6,7 +6,10 @@ import type { GraphicDoc } from '../../model/library';
 import type { PlayoutField, PlayoutMediaKind } from '../../model/shows';
 import { mediaKindOf } from '../../control/cuePlayback';
 import type { ListItem } from '../../control/playoutProtocol';
-import { listLibrary, listObsGraphics, listVmixMedia, loadPlayoutSettings, mediaCopyAvailable, readMediaCopy, startMediaCopy, vmixMediaFolderRevision, vmixPairing, type ObsGraphic, type PlayoutResult } from '../../control/playoutLink';
+import { listLibrary, listObsGraphics, listOgraf, listVmixMedia, loadPlayoutSettings, mediaCopyAvailable, readMediaCopy, readOgrafGraphic, startMediaCopy, vmixMediaFolderRevision, vmixPairing, type ObsGraphic, type OgrafLibrary, type PlayoutResult } from '../../control/playoutLink';
+import { firstFreeOgrafPlace } from '../../control/ografSetup';
+import type { OgrafItemData, OgrafPlace } from '../../model/ografItem';
+import type { PlayoutItem } from '../../model/shows';
 import { serverThumbnail } from './serverThumbnail';
 import { mediaBitRate, mediaHeavy, mediaNameSafe, safeLeafName, safeMediaName } from '../../model/mediaName';
 
@@ -139,6 +142,121 @@ function ObsPicker({ open, onClose, library, onAdd, triggerRef }: PickerProps) {
           ))}
         </ul>
       )}
+      <div className="pd-picker-bulk" data-testid="picker-bulk">
+        <button onClick={onClose} disabled={adding} data-testid="picker-done">Done</button>
+      </div>
+      {added && <p className="hint" role="status" data-testid="picker-added">{added}</p>}
+    </LibMenu>
+  );
+}
+
+/** A graphic picked on the studio's OGraf server, ready to add: its definition as the server holds it
+ *  now, and where it plays when there is a place to give it. */
+export interface PickedOgraf {
+  id: string;
+  name: string;
+  manifest: OgrafItemData['manifest'];
+  place?: OgrafPlace;
+}
+
+/**
+ * "From OGraf server..." (docs/work-specs/bridge-ograf-cues, "Adding a graphic"): the graphics on the
+ * studio's OGraf server, by name. Add reads the graphic's definition, which its form is made from, and
+ * gives it a free place on the renderer chosen in Settings. The graphic itself never travels.
+ */
+export function OgrafPicker({ open, onClose, itemsNow, onAdd, triggerRef }: {
+  open: boolean;
+  onClose: () => void;
+  /** The production's server items as saved now: a free place is one none of them has. */
+  itemsNow: () => readonly PlayoutItem[];
+  /** Null once the cue is saved, or why it was not. */
+  onAdd: (graphic: PickedOgraf) => Promise<string | null>;
+  triggerRef?: RefObject<HTMLElement | null>;
+}) {
+  const [library, setLibrary] = useState<OgrafLibrary | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [find, setFind] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
+  const request = useRef(0);
+
+  const refresh = async () => {
+    const revision = ++request.current;
+    setLoading(true);
+    setProblem(null);
+    try {
+      const { result, library: read } = await listOgraf(loadPlayoutSettings());
+      if (request.current !== revision) return;
+      setProblem(read ? null : result.detail);
+      setLibrary(read ?? null);
+    } finally {
+      if (request.current === revision) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    setLibrary(null);
+    setFind('');
+    setAdded(null);
+    void refresh();
+    return () => { request.current += 1; };
+  }, [open]);
+
+  const rows = useMemo(() => {
+    const words = find.trim().toLowerCase();
+    return [...(library?.graphics ?? [])]
+      .filter((g) => !words || g.name.toLowerCase().includes(words) || g.id.toLowerCase().includes(words))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  }, [library, find]);
+
+  const add = async (graphic: { id: string; name: string }) => {
+    if (adding) return;
+    setAdding(true);
+    setAdded(null);
+    setProblem(null);
+    try {
+      const settings = loadPlayoutSettings();
+      const { result, manifest } = await readOgrafGraphic(settings, graphic.id);
+      if (!manifest) return setProblem(`${graphic.name} was not added: ${result.detail}`);
+      const place = firstFreeOgrafPlace(library?.renderers?.find((r) => r.id === settings.ograf?.rendererId), itemsNow());
+      const refused = await onAdd({ ...graphic, manifest, ...(place ? { place } : {}) });
+      if (refused) setProblem(`${graphic.name} was not added: ${refused}`);
+      else setAdded(`Added ${graphic.name}`);
+    } finally { setAdding(false); }
+  };
+
+  return (
+    <LibMenu open={open} onClose={onClose} triggerRef={triggerRef} surface="pd-picker" role="none" testid="playout-picker">
+      <div className="pd-picker-head">
+        <strong>OGraf server</strong>
+        <div className="spacer" />
+        <button className="pd-icon" onClick={() => void refresh()} disabled={loading} title="Ask the server again" data-testid="picker-refresh">
+          ⟳
+        </button>
+      </div>
+      {loading && !library && <p className="hint" data-testid="picker-loading">Asking the server…</p>}
+      {problem && <p className="status-bad" role="status" data-testid="picker-error">{problem}</p>}
+      {library?.graphics.length === 0 && (
+        <p className="hint" data-testid="picker-empty">No graphics on this server. Add them there, then refresh.</p>
+      )}
+      {!!library?.graphics.length && (
+        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find" aria-label="Find a graphic" autoComplete="off" spellCheck={false} data-testid="picker-find" />
+      )}
+      {rows.length > 0 && (
+        <ul className="pd-picker-list" data-testid="picker-list">
+          {rows.map((row) => (
+            <li key={row.id} className="pd-picker-row" data-testid="picker-row" data-name={row.id}>
+              <span className="pd-picker-name" title={row.id}><strong>{row.name}</strong></span>
+              <button onClick={() => void add(row)} disabled={adding} title={`Add ${row.name}`} data-testid="picker-add">
+                ＋ Add
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!!library?.graphics.length && rows.length === 0 && <p className="hint">Nothing matches.</p>}
       <div className="pd-picker-bulk" data-testid="picker-bulk">
         <button onClick={onClose} disabled={adding} data-testid="picker-done">Done</button>
       </div>

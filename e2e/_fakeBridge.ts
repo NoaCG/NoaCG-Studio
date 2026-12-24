@@ -330,6 +330,11 @@ export interface Fake {
   /** The device's status for an `/http` request: 200 by default. Any other status is answered as
    *  the real Bridge answers a device's error: hop `target`, the status line as `raw`. */
   httpStatus: (request: { method: string; url: string }) => number;
+  /** Every `/midi` request the page made, in order (issue #3151). Answered as sent. */
+  midi: { sendId: string; port: string; message: Record<string, unknown> }[];
+  /** The MIDI outputs `/midi/ports` answers, and how often it was asked. */
+  midiPorts: string[];
+  midiPortsAsked: number;
   version: string;
   /** What `/status` lists for the server. */
   capabilities: string[];
@@ -366,6 +371,9 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
     osc: [],
     http: [],
     httpStatus: () => 200,
+    midi: [],
+    midiPorts: [],
+    midiPortsAsked: 0,
     version: init.vmix ? '0.11.0' : '0.5.0',
     capabilities: ['state', 'end', 'fade', 'trim', 'level', 'sequence'],
     lengths: {},
@@ -442,6 +450,17 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
       const to = `${new URL(request.url).hostname}:${new URL(request.url).port || 80}`;
       if (status >= 200 && status < 300) return json(route, { ok: true, v: 2, sent: { to, status }, ...(repeat ? { repeat: true } : {}) });
       return json(route, { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: `${to} answered ${status}.`, raw: String(status) }, ...(repeat ? { repeat: true } : {}) });
+    }
+    if (path === '/midi/ports') {
+      fake.midiPortsAsked += 1;
+      return json(route, { ok: true, v: 2, ports: fake.midiPorts });
+    }
+    if (path === '/midi') {
+      const request = body as unknown as Fake['midi'][number];
+      const repeat = fake.midi.some((o) => o.sendId === request.sendId);
+      fake.midi.push(request);
+      if (!fake.midiPorts.includes(request.port)) return json(route, { ok: false, v: 2, error: { hop: 'agent', code: 'refused', detail: `This computer has no MIDI output named ${request.port}. It has none now.` } });
+      return json(route, { ok: true, v: 2, sent: { to: request.port, bytes: 3 }, ...(repeat ? { repeat: true } : {}) });
     }
     if (path === '/status') {
       return json(route, { ok: true, v: 2, version: '2.5.0 69e8ad5 Stable', raw: '201 VERSION OK', capabilities: fake.capabilities });

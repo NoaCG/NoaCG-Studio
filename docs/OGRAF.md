@@ -56,12 +56,16 @@ The question this section answers is the practical one: I have graphics in NoaCG
 that speaks OGraf - what do I actually do? Every step below was walked on 2026-08-26; where
 something does not exist yet it says so rather than describing an intention.
 
-**The short version: NoaCG is the authoring and packaging side, and the renderer is the playout
+**With a server that speaks the EBU OGraf Server API, NoaCG is its controller too** (2026-12-24):
+settings, cues and the operator's guide are in the public docs (`/docs#ograf-server`), and the protocol
+in `docs/BRIDGE.md` §3a. The rest of this section is for a renderer with a control surface of its own.
+
+**The short version there: NoaCG is the authoring and packaging side, and the renderer is the playout
 and control side.** You download a folder per graphic and hand it to the renderer. From that point
 the renderer owns loading, cueing and data - the export dialog says exactly that, "Controlled by
 your OGraf renderer". NoaCG's own production page and its `/output?production=<slug>` URL are
 the OTHER playout route (a browser source in OBS, vMix or CasparCG); they do not drive an OGraf
-renderer, and there is no NoaCG-to-renderer control link today.
+renderer.
 
 ### 1. Get the package
 
@@ -112,7 +116,7 @@ declares:
 
 Stated plainly, because the alternative is finding out during a show:
 
-- **NoaCG's control page does not reach the renderer.** The generated control panel, the audience
+- **NoaCG's control page does not reach the renderer.** Only cues added from an OGraf server do (above). The generated control panel, the audience
   plane, the cue rundown and the hosted command log all belong to NoaCG's own output URL. On an
   OGraf renderer the operator surface is the renderer's.
 - **A production is a bag of graphics here, not a rundown.** The production export writes one

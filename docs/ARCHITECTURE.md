@@ -390,7 +390,8 @@ public/fonts/  the 17 bundled woff2 fonts (served at /fonts, copied into exports
 src/assets/    bundled gsap.min.js, lottie.min.js, OFL.txt (the ONE licence source) + asset helpers
 src/docs/ *    the PUBLIC docs page's stylesheet and its one progressive module (the page itself
                is docs.html at the root; the AGENTS.md here is the contract for both)
-scripts/       admin.mjs (roles), admin-report.sql (read-only operations brief),
+scripts/       admin.mjs (roles), agent-review.mjs (agent graphics users let us review),
+               admin-report.sql (read-only operations brief),
                dev-port + port-registry (the per-worktree RESERVATION), the catalog quality gates,
                ai-compare + ai-bench (both SPEND TOKENS), render-smoke, worktree-activity (who else
                is in flight), merge-order (which branch should land FIRST), hooks/

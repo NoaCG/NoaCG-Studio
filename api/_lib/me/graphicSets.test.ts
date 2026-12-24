@@ -371,6 +371,7 @@ test('a production request it cannot build is refused before any write', async (
   assert.match(await refused('Evening news'), /must be an object/);
   assert.match(await refused({ name: 'x', cues: [{ graphic: 'Nope', label: 'a' }] }), /"Nope", which is not a graphic in this set/);
   assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap' }] }), /label/);
+  assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap', label: 'a', duration: '0:30' }] }), /cue 1: `duration`/);
   assert.match(await refused({ name: 'x', layers: [0] }), /layers/);
   assert.match(await refused({ name: 'x', layers: [20, 21, 22, 23] }), /layers/);
   assert.match(await refused({ name: 'x' }, threeRecords(['Strap', 'Strap', 'Clock'])), /both named "Strap"/);
@@ -417,6 +418,20 @@ test('a pin or folder naming a missing or shared label is refused by name, and n
   assert.match(await refused({ ...RUNDOWN, folders: [{ name: 'A', cues: ['Kick-off'], mode: 'through' }] }), /Play through/);
   assert.deepEqual(footprint(w), NOTHING);
   assert.equal(madeProductions(w), 0);
+});
+
+test('shared data and its bindings arrive on the new production, are refused by name when they match nothing, and join the hash only when given', async () => {
+  const w = await world();
+  const shared = { data: { match: { score: 0 } }, bindings: { Strap: { f0: 'match.score' } } };
+  const wrong = await w.send(threeRecords(), { token: PRODUCTION_KEY, production: { name: 'Match', ...shared, bindings: { Strap: { f7: 'match.score' } } } });
+  assert.equal(wrong.status, 400);
+  assert.match(((await wrong.json()) as { error: { message: string } }).error.message, /"Strap" has no field "f7"/);
+  assert.deepEqual(footprint(w), NOTHING);
+  assert.equal((await w.send(threeRecords(), { token: PRODUCTION_KEY, production: { name: 'Match', ...shared } })).status, 201);
+  const { data, bindings } = w.store.productions[0].body;
+  assert.deepEqual({ data, bindings }, shared);
+  const docs = threeRecords();
+  assert.notEqual(payloadHash(docs, { name: 'Match', ...shared } as never), payloadHash(docs, { name: 'Match' }));
 });
 
 test('folders and pins join the hash only when given, so every request journaled before them hashes as it did', () => {

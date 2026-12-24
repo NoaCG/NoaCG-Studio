@@ -345,7 +345,8 @@ export function createVmixPlayers(media: VmixMedia, options: {
     });
   }
 
-  /** Read the setup after any level note: a read during its save is refused as uncertain. */
+  /** Read the setup after any level note, so the read does not get in the way of its save. A disk
+   *  slower than the wait holds nothing back: the note leaves the player's keys as they were. */
   async function readSetup<T>(until: number, read: () => Promise<T>): Promise<T> {
     if (noting) await Promise.race([noting, poll(LEVEL_NOTE_WAIT_MS)]);
     return withinVmixDeadline(until, read);

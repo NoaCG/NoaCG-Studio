@@ -21,7 +21,7 @@ async function load(entry) {
   return import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
 }
 const { readCueSheet, sheetFields } = await load('src/control/cueSheet.ts');
-const { deliveredSheetCues } = await load('src/control/sheetCues.ts');
+const { deliveredSheetCues, withNote } = await load('src/control/sheetCues.ts');
 
 const field = (field, title, ftype = 'textfield', more = {}) => ({ field, ftype, title, value: '', ...more });
 const guest = sheetFields({ fields: [field('f0', 'Name'), field('f1', 'Title'), field('f9', 'Seconds', 'hidden')] });
@@ -88,8 +88,8 @@ test('a file that does not fit is refused whole, naming what is wrong', () => {
   refused([['Name'], ...Array.from({ length: 201 }, (_, i) => [`Guest ${i}`])], 'That file has 201 rows. Import at most 200 at a time.');
 });
 
-test('a delivery takes a quiz as questions and anything else by its columns, and refuses a timing it cannot carry', async () => {
-  const deliver = (fields, text, name = 'show.csv') => deliveredSheetCues({ fields, assets: [] }, new File([text], name));
+test('a delivery takes a quiz as questions and anything else by its columns, and refuses a timing the caller would drop', async () => {
+  const deliver = (fields, text, name = 'show.csv', timed) => deliveredSheetCues({ fields, assets: [] }, new File([text], name), timed);
   const strap = [field('f0', 'Name'), field('f1', 'Title')];
   assert.deepEqual(await deliver(strap, 'Name;Phone\nAnna;123\nBo;456'), {
     ok: true, cues: [{ label: 'Anna', values: { f0: 'Anna' } }, { label: 'Bo', values: { f0: 'Bo' } }], ignored: ['Phone'],
@@ -106,7 +106,13 @@ test('a delivery takes a quiz as questions and anything else by its columns, and
   assert.equal(emoji.label, `${'x'.repeat(118)}…`);
   // An empty Duration column loses nothing; a filled one would.
   assert.equal((await deliver(strap, 'Name,Duration\nAnna,')).ok, true);
-  assert.match((await deliver(strap, 'Name,Duration\nAnna,8')).error, /^Duration can only be set in the studio/);
+  assert.match((await deliver(strap, 'Name,Duration\nAnna,8')).error, /cannot set Duration/);
+  assert.deepEqual((await deliver(strap, 'Name,Duration\nAnna,8\nBo,', 'show.csv', true)).cues, [
+    { label: 'Anna', values: { f0: 'Anna' }, duration: 8 }, { label: 'Bo', values: { f0: 'Bo' } },
+  ]);
   assert.match((await deliver([], 'Name\nAnna')).error, /no fields/);
+  // What the file could not give is said with the cues, and with a refusal it may have caused.
+  assert.equal(withNote({ ok: true, cues: [], ignored: [] }, 'No value in B2.').note, 'No value in B2.');
+  assert.equal(withNote({ ok: false, error: 'Row 2 has no question.' }, 'No value in B2.').error, 'Row 2 has no question. No value in B2.');
   assert.match((await deliver(strap, 'Name\nAnna', 'show.ods')).error, /CSV or Excel/);
 });

@@ -112,7 +112,10 @@ const ACCEPTED_CLASSES = {
     'metadata on 2026-12-19 confirmed RLS enabled and no table access for anon or authenticated. ' +
     'agent_review_items (0158, #3436) holds the briefs of agent deliveries from accounts that allow ' +
     'NoaCG to use their data to improve it; only the service role writes (the set door) and reads ' +
-    '(the review), with every client privilege revoked and the absence asserted by 0158\'s self-check.',
+    '(the review), with every client privilege revoked and the absence asserted by 0158\'s self-check. ' +
+    'agent_review_feedback (0176) holds what reviewers wrote about those items; only the agent_review_* ' +
+    'functions read or write it, each after its reviewer check, with every client and service role ' +
+    'privilege revoked and the absence asserted by 0176\'s self-check.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
@@ -264,7 +267,9 @@ const ACCEPTED_CLASSES = {
     'images the caller\'s own productions name. The output-slug reads above are reached by a ' +
     'signed-in output too. ' +
     '#2615 (0124): team_production_save_v2 and team_production_patch_v2 are those two saves with the same ' +
-    'checks and the same compare-and-swap, answering a refusal with its token alone.',
+    'checks and the same compare-and-swap, answering a refusal with its token alone. ' +
+    '#3436 (0178): review_share, review_share_state and review_unshare each act only on the caller\'s own ' +
+    'graphic, found by auth.uid(). The table they write has no client privilege, and 0178\'s self-check calls all three as someone else.',
   auth_leaked_password_protection:
     'HaveIBeenPwned checking requires a paid plan. Revisit when the project moves to Pro. ' +
     '(Enabled on 2026-08-13, so this class should stay empty - a member returning means it was ' +

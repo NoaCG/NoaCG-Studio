@@ -18,6 +18,7 @@ import {
 } from '../../model/shows';
 import { keptWrite } from '../../model/keptWrite';
 import { parseTableFile, serializeCsv } from '../../model/csv';
+import { CUT_FILE, decodeText } from '../../model/decodeText';
 import type { JsonObject, ResolvedValues } from '../../model/productionData';
 import ProductionDataPanel from './ProductionDataPanel';
 import { datasetMatches } from '../../control/cueData';
@@ -105,7 +106,11 @@ export default function ProductionDataWorkspace({
    */
   const importFile = async (file: File) => {
     setImportNote(null);
-    const text = await file.text();
+    const text = decodeText(await file.arrayBuffer());
+    if (text === null) {
+      setImportNote(CUT_FILE);
+      return;
+    }
     const parsed = parseTableFile(file.name, text);
     if (parsed.error) {
       setImportNote(parsed.error);

@@ -30,7 +30,7 @@ import { docTopics, readDoc } from './commands/docs.js';
 import { describeMapping, fieldListNotes, refuseIgnoredAs, scaffoldRequestFrom } from './commands/scaffold.js';
 import { describePack, makePack, shareProblem } from './commands/pack.js';
 import { addPicture, describePicture } from './commands/picture.js';
-import { rundownInput } from './rundown.js';
+import { refuseSharedData, rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, mustBePackageFolder, regenerateInPlace, sourcesOf } from './commands/validate.js';
@@ -57,37 +57,39 @@ const arg = <S extends z.ZodTypeAny>(schema: S, about = '') => ({ schema, about 
 const ARGUMENTS = {
   path: arg(z.string(), 'package dir or .zip'),
   file: arg(z.string()),
-  paths: arg(z.array(z.string()), 'package dirs or .zips, in order'),
+  paths: arg(z.array(z.string()), 'dirs or .zips, in order'),
   out: arg(z.string(), 'new dir, or .noacgpack.json (pack)'),
-  type: arg(z.string(), 'type id'),
-  design: arg(z.string(), 'design id, or "neutral"'),
+  type: arg(z.string()),
+  design: arg(z.string(), 'design id or neutral'),
   fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; Label:select=a|b|c; comma in a value: \\,'),
   svg: arg(z.string(), 'artwork .svg to import'),
   as: arg(z.string(), "with svg: what it is, e.g. quiz|score|vote|none"),
   fill: arg(z.boolean(), 'with svg: fill empty boxes from layer positions'),
   name: arg(z.string(), 'graphic/production name'),
-  values: arg(texts(), 'field values'),
+  values: arg(texts()),
   palette: arg(z.string()),
   font: arg(z.string()),
   zone: arg(z.string()),
-  bench: arg(z.boolean(), 'runtime bench (default true)'),
-  houseContract: arg(z.boolean(), 'editability errors (default true)'),
+  bench: arg(z.boolean(), 'default true'),
+  houseContract: arg(z.boolean(), 'editability'),
   screenshots: arg(z.boolean(), 'designs | off/onair/stress + states | per event'),
   state: arg(z.enum(['off', 'onair', 'stress']), 'default onair'),
   data: arg(texts(), 'field values'),
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
-  at: arg(z.string(), 'time since last op, e.g. 4s'),
+  at: arg(z.string(), 'since last op, as 4s'),
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
-  topic: arg(z.string(), 'skill, or a topic it names'),
+  topic: arg(z.string(), 'skill, or its topic'),
   folder: arg(z.string(), 'library folder'),
   // A list of cues, or { cues, folders?, pins? } as the --rundown file takes (show-control-surfaces
   // AC-6): typed as a list or an object, and checked in full by `rundownInput`.
   rundown: arg(z.array(z.unknown()).or(z.looseObject({})), '[{graphic,label,values}] | {cues,…}'),
   production: arg(z.string(), 'name or id'),
-  replace: arg(z.string(), 'graphic id it updates'),
+  // Graphics an earlier delivery already put in the production: `noacg save --plan`, --update, --again.
+  repeat: arg(z.enum(['plan', 'update', 'again']), 'if already in it'),
+  replace: arg(z.string(), 'graphic id'),
   // Sharing to Community packs is opt-in and never offered (docs/AGENT_SAVE.md §8): the schema
   // says only where the instructions live, so a session that never shares pays one line for it.
-  share: arg(z.object({ license: z.string(), shownAs: z.string(), description: z.string() }), "see references/share.md"),
+  share: arg(z.object({ license: z.string(), shownAs: z.string(), description: z.string() }), 'references/share.md'),
 };
 type ArgName = keyof typeof ARGUMENTS;
 
@@ -100,7 +102,7 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
   inspect: ['path'],
   screenshot: ['path', 'state', 'data', 'events', 'screenshots', 'at', 'background'],
   docs: ['topic'],
-  save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract', 'replace'],
+  save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract', 'replace', 'repeat'],
   pack: ['paths', 'name', 'rundown', 'out', 'bench', 'houseContract', 'share'],
 };
 
@@ -227,7 +229,7 @@ export function pressesContent(shot: PressedShots, limits = MCP_LIMITS): Result 
 }
 
 /** The save arguments as this tool names them, for a refusal about one. */
-const MCP_SAVE_ARGS = { name: '"name"', production: '"production"', layer: '"layer"', replace: '"replace"', folder: '"folder"', brief: 'a brief (the terminal only)' };
+const MCP_SAVE_ARGS = { name: '"name"', production: '"production"', layer: '"layer"', replace: '"replace"', folder: '"folder"', brief: 'a brief (the terminal only)', plan: '"repeat": "plan"', update: '"repeat": "update"', again: '"repeat": "again"' };
 
 /** Some clients save an answer's pictures and give the model a file name for each (Antigravity 1.6
  *  writes "[Resource offloaded to file:///...]"). The model has then seen nothing until it opens
@@ -334,7 +336,7 @@ async function validate(input: Input): Promise<Result> {
     shotFailure = shot.failure;
   }
   if (dir) {
-    const changes = await regenerateInPlace(b, dir, template, { thumbnail, before, normalized });
+    const { changes } = await regenerateInPlace(b, dir, template, { thumbnail, before, normalized });
     content.push({ type: 'text', text: `Regenerated the package in ${dir}.${changes.map((c) => `\n  changed: ${c}`).join('')}` });
   }
   return { content, isError: !validation.ok || Boolean(shotFailure) };
@@ -397,13 +399,14 @@ export async function save(input: Input, connect: () => Promise<BridgeClient> = 
   const production = input.production !== undefined
     ? { name: input.production, ...(input.rundown !== undefined ? rundownInput(input.rundown, 'rundown') : {}) }
     : undefined;
-  const problem = saveArgsProblem(inputs, { name: input.name, folder: input.folder, production, replace: input.replace }, MCP_SAVE_ARGS);
+  const repeat = input.repeat === 'plan' ? { plan: true } : input.repeat ? { repeat: input.repeat === 'again' ? 'add' as const : 'update' as const } : {};
+  const problem = saveArgsProblem(inputs, { name: input.name, folder: input.folder, production, replace: input.replace, ...repeat }, MCP_SAVE_ARGS);
   if (problem) throw new UsageError(problem);
   // The cheapest refusal first: no key means no save, and that answer needs no browser.
   const origin = noacgUrl();
   if (!(await resolveKey(origin))) return refuse(notLoggedIn(origin));
   const b = await connect();
-  const outcome = await savePackages(inputs, { name: input.name, folder: input.folder, bench: input.bench ?? true, houseContract: input.houseContract ?? true, ...(production ? { production } : {}), ...(input.replace !== undefined ? { replace: input.replace } : {}) }, b, () => undefined);
+  const outcome = await savePackages(inputs, { name: input.name, folder: input.folder, bench: input.bench ?? true, houseContract: input.houseContract ?? true, ...repeat, ...(production ? { production } : {}), ...(input.replace !== undefined ? { replace: input.replace } : {}) }, b, () => undefined);
   const lines = [...describeReports(outcome), describeSave(outcome).join('\n')];
   return { content: text(lines.join('\n\n')), isError: !outcome.ok };
 }
@@ -421,6 +424,7 @@ export async function pack(input: Input, connect: () => Promise<BridgeClient> = 
   const save = saves && Boolean(await resolveKey(origin));
   if (!save && !input.out) return refuse(notLoggedIn(origin));
   const { cues: rundown, ...handover } = input.rundown !== undefined ? rundownInput(input.rundown, 'rundown') : { cues: undefined };
+  refuseSharedData(handover, 'rundown');
   const problem = input.share
     ? shareProblem(input.share, save, input.name, {
         save: 'this machine logged in to NoaCG (`noacg login`)',

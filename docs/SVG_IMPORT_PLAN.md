@@ -461,7 +461,8 @@ is its own graphic type so the derived machine/timeline stays the standard linea
     own default, and exactly where Illustrator puts it, since Illustrator writes the position in
     the element's TRANSFORM. Left off, the second tspan continues from where the first ended and
     the wrap paints a staircase running out of the panel - on every Illustrator export, which is
-    most of them.
+    most of them. A bound PART of a text with no `x` is the exception (#778): its first line follows
+    what stands before it, and the next ones start at the `x` of the whole text.
   - **A wrapped value is READ BACK as the words it was made from** (`svgFitValue`). The painted
     lines are marked (`data-noacg-line`) and joined with a space; `textContent` concatenates tspans
     with nothing between them, so the second pass - the one `document.fonts.ready` fires - used to
@@ -613,6 +614,8 @@ is its own graphic type so the derived machine/timeline stays the standard linea
   the reporting floor or the box may get taller (`lineCanWrap`), and a reimport carries a matched
   line's wrap, alignment and nudge. Pinned by `scripts/svg-step-proposal.test.mjs`, the cases added
   to `scripts/svg-loose-room.test.mjs`, and the corpus file `student-unboxed-live-strap.svg`.
+  A path or polygon whose drawing ends before the line starts, on the line's own rows, is not a
+  shape it sits on (#778): a route's bent rail has a rectangle reaching far past the rail.
 - **Animation:** the standard marked ANIMATION region animating the wrapper (entrance/exit
   presets work day one; the timeline dock reads the CODE as always). Phase 2: per-layer stagger -
   top-level named `<g>`s offered as animation units.

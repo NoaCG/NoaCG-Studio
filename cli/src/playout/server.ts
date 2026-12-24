@@ -30,6 +30,7 @@ import { VmixDeadline, VmixPublicationUncertain } from './vmixMedia.js';
 import type { VmixAction } from './vmixPlayers.js';
 import {
   MAX_GAIN_20,
+  MAX_OGRAF_PLACES,
   MAX_SEQUENCE_ENTRIES,
   MAX_VMIX_OVERLAYS,
   MIN_SEQUENCE_MEMBER_S,
@@ -43,6 +44,7 @@ import {
   VMIX_OUTPUT_TOKEN_PREFIX,
   type ItemRef,
   type MediaPlayback,
+  type OgrafSlot,
   type RememberedServer,
   type RenderTargetId,
   type SequenceEntry,
@@ -62,6 +64,9 @@ import { SlotMemoryBank } from './slots.js';
 import { PAIRING_TTL_MS, PairingCodes, secretMatches } from './token.js';
 import { noacgUrl } from '../config.js';
 import { HttpCueError, HttpCueSender, readHttpCueRequest } from './httpCue.js';
+import { MidiSender, readMidiRequest } from './midi.js';
+import { MidiError } from './midiMessage.js';
+import { midiDriverPresent } from './midiWorker.js';
 import { OscError, OscSender, readOscRequest, SendBucket } from './osc.js';
 import { UsageError } from '../output.js';
 
@@ -141,6 +146,9 @@ export interface BridgeOptions {
   osc?: OscSender;
   /** The HTTP cue sender, under the same destination rule and the same flood limit as OSC. */
   http?: HttpCueSender;
+  /** The MIDI sender, under the same flood limit. A test hands in its own; `null` is a Bridge
+   *  without a MIDI driver. Absent: this Bridge's own driver, when it carries one. */
+  midi?: MidiSender | null;
   /** The audio reader (./audio/tools.ts). A test hands in its own; null means this Bridge has none,
    *  and `audio` is not listed. */
   audio?: () => Promise<AudioTools | null>;
@@ -227,8 +235,8 @@ export function readTarget(body: Record<string, unknown>, adapters: PlayoutAdapt
   if (adapter === 'ograf') {
     const baseUrl = typeof t.baseUrl === 'string' ? t.baseUrl.trim() : '';
     if (!baseUrl) throw new UsageError('The target has no base URL.');
-    ografApiBase(baseUrl);
-    return { adapter: 'ograf', baseUrl };
+    // The API's root, however the address was spelled: the slots of one server are one target.
+    return { adapter: 'ograf', baseUrl: ografApiBase(baseUrl) };
   }
   const host = typeof t.host === 'string' && t.host.trim() ? t.host.trim() : '';
   if (!host) throw new UsageError('The target has no host.');
@@ -417,6 +425,11 @@ export function readAction(body: Record<string, unknown>): VmixAction {
     typeof expectedPlayer !== 'string' || !/^[a-z0-9._-]{1,128}$/i.test(expectedPlayer))) {
     throw new UsageError('A guarded vMix player action requires its expected playback instance.');
   }
+  const means = a.expectedInstance;
+  if (means !== undefined && (slot.adapter !== 'ograf' || (a.verb !== 'update' && a.verb !== 'next' && a.verb !== 'out') || typeof means !== 'string' || !/^[a-z0-9._-]{1,128}$/i.test(means))) {
+    throw new UsageError('Only an update, next or out on an ograf slot names the instance it expects.');
+  }
+  const expectedInstance = typeof means === 'string' ? { expectedInstance: means } : {};
   if (a.imageFit !== undefined && (a.verb !== 'take' || (a.imageFit !== 'fit' && a.imageFit !== 'stretch') || slot.adapter !== 'casparcg')) throw new UsageError('imageFit is Fit or Stretch on a CasparCG media Take.');
   // A field on the wrong verb is refused rather than dropped: a level on an update would otherwise
   // look applied and change nothing (docs/CLIP_PLAYBACK_PLAN.md §6.6, a level applies at the next Take).
@@ -447,7 +460,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
     case 'update': {
       const data = readData(a.data, slot);
       if (!data) throw new UsageError('An update carries data.');
-      return { verb: 'update', slot, data };
+      return { verb: 'update', slot, data, ...expectedInstance };
     }
     case 'out-player-instance':
     case 'out-player-held':
@@ -458,6 +471,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
         ...(typeof expected === 'string' ? { expectedOverlayInput: expected } : {}),
         ...(typeof expectedPlayer === 'string' ? { expectedPlayerInstance: expectedPlayer } : {}),
         ...(a.verb === 'out-player-held' ? { requireMeasuredPlayer: true } : {}),
+        ...expectedInstance,
       };
     }
     case 'pause-player-held':
@@ -470,7 +484,7 @@ export function readAction(body: Record<string, unknown>): VmixAction {
     case 'next':
     case 'pause':
     case 'resume':
-      return { verb: a.verb, slot, item: isRecord(a.item) ? readItem(a.item) : undefined };
+      return { verb: a.verb, slot, item: isRecord(a.item) ? readItem(a.item) : undefined, ...expectedInstance };
     case 'clear':
       return { verb: 'clear', slot, ...(isRecord(a.item) ? { item: readItem(a.item) } : {}) };
     case 'sequence': {
@@ -534,6 +548,8 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   const cueBucket = new SendBucket(Date.now);
   const osc = options.osc ?? new OscSender(options.allowPublicOsc === true, {}, cueBucket);
   const http = options.http ?? new HttpCueSender(options.allowPublicOsc === true, {}, cueBucket);
+  // Building the sender starts nothing: the first MIDI request does (./midi.ts).
+  const midi = options.midi !== undefined ? options.midi : midiDriverPresent() ? new MidiSender(undefined, cueBucket) : null;
   /** Remember a server the page connected to, and answer the list. A config folder that cannot be
    *  written costs the memory, never the connection. */
   const rememberServer = async (server: RememberedServer): Promise<RememberedServer[]> => {
@@ -611,7 +627,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );
@@ -721,6 +737,34 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           send(200, r.ok
             ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
             : { ok: false, v: PLAYOUT_V, error: { hop: r.error.answered || r.error.code === 'unreachable' ? 'target' : 'agent', code: r.error.code, detail: r.error.message, ...(r.error.answered ? { raw: r.error.answered } : {}) } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
+          return;
+        }
+
+        // ONE MIDI MESSAGE, and the outputs it can go to (issue #3151): the OSC cue's rules, a MIDI
+        // driver on this computer instead of a datagram.
+        if (midi && url === '/midi/ports') {
+          try {
+            send(200, { ok: true, v: PLAYOUT_V, ports: await midi.ports() }, true);
+          } catch (e) {
+            const detail = e instanceof Error ? e.message : String(e);
+            log(`midi outputs: ${detail}`);
+            send(200, { ok: false, v: PLAYOUT_V, error: { hop: 'agent', code: e instanceof MidiError ? e.code : 'refused', detail } satisfies AgentError }, true);
+          }
+          return;
+        }
+        if (midi && url === '/midi') {
+          let request;
+          try {
+            request = readMidiRequest(body);
+          } catch (e) {
+            if (e instanceof MidiError) throw new UsageError(e.message);
+            throw e;
+          }
+          const r = await midi.send(request);
+          log(`midi ${request.message.type} to ${request.port} -> ${r.ok ? `sent ${r.value.bytes} bytes` : `${r.error.code}: ${r.error.message}`}${r.repeat ? ' (repeat, not sent again)' : ''}`);
+          send(200, r.ok
+            ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
+            : { ok: false, v: PLAYOUT_V, error: { hop: 'agent', code: r.error.code, detail: r.error.message } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
           return;
         }
 
@@ -924,6 +968,25 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           );
           return;
         }
+        if (url === '/state' && target.adapter === 'ograf' && adapter.places) {
+          // What each place holds (docs/work-specs/bridge-ograf-cues), with this Bridge's own takes
+          // there. Read every two seconds while a cue is up: not logged.
+          if (!Array.isArray(body.slots) || body.slots.length > MAX_OGRAF_PLACES) throw new UsageError(`An OGraf state reading names up to ${MAX_OGRAF_PLACES} slots.`);
+          const asked = body.slots.map((v): OgrafSlot => {
+            const slot = readSlot(v);
+            if (slot.adapter !== 'ograf') throw new UsageError('An OGraf state reading names ograf slots.');
+            return slot;
+          });
+          const slots = memory.ografPlaces(target, asked);
+          const before = memory.ografBefore(target, slots);
+          const readings = await adapter.places(target, slots);
+          send(
+            200,
+            { ok: true, v: PLAYOUT_V, session: memory.session, observedAt: Math.round(performance.now()), places: memory.annotateOgraf(target, slots, readings, before) },
+            true,
+          );
+          return;
+        }
         if (url === '/state') {
           // What each layer of one channel holds (docs/CLIP_PLAYBACK_PLAN.md §6.7), read off the
           // server and annotated with what only this Bridge knows. Asked twice a second while a
@@ -998,6 +1061,20 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           send(200, { ok: true, v: PLAYOUT_V, items: r.value, ...(rr?.ok ? { renderers: rr.value } : {}) }, true);
           return;
         }
+        if (url === '/graphic') {
+          // One graphic's own definition, which the page draws the cue's form from.
+          const name = typeof body.name === 'string' ? body.name : '';
+          if (!name.trim()) throw new UsageError('The request names no graphic.');
+          if (!adapter.graphic) {
+            const error: AgentError = { hop: 'agent', code: 'unsupported', detail: `A ${target.adapter} target's graphics carry no definition.` };
+            send(200, { ok: false, v: PLAYOUT_V, error }, true);
+            return;
+          }
+          const r = await adapter.graphic(target, name);
+          log(`${at} graphic ${name} -> ${r.ok ? r.raw : r.error.code}`);
+          send(200, r.ok ? { ok: true, v: PLAYOUT_V, manifest: r.value } : { ok: false, v: PLAYOUT_V, error: r.error }, true);
+          return;
+        }
         if (url === '/thumbnail') {
           const name = typeof body.name === 'string' ? body.name : '';
           const r = await adapter.thumbnail(target, name);
@@ -1035,6 +1112,11 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
             action.verb === 'ending' && !memory.plays(target, slot, action.item)
               ? { hop: 'agent', code: 'refused', detail: `${action.item.name} is not the clip this NoaCG Bridge has on air there, so its ending was not changed. Take the cue again.` }
               : undefined;
+          // Judged in the slot's queue, so a take from another browser that came first counts.
+          const another = (): AgentError | undefined =>
+            memory.ografMeansAnother(target, action)
+              ? { hop: 'target', code: 'not-found', detail: 'This graphic is no longer on the server. Another Take replaced it, so nothing was sent.' }
+              : undefined;
           const early = notOurs();
           if (early) {
             log(`${at} ${action.verb} -> refused: not the clip this Bridge has on air`);
@@ -1045,8 +1127,9 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           // new sequence or a changed ending - moves the slot's generation BEFORE it is sent, so a
           // reading that was already on its way reports the older number and the page can set it
           // aside, and anything the runner planned before it is dropped unsent. Pause and Resume
-          // keep a running sequence, and so does a changed ending until the server accepts it.
-          const moves = action.verb !== 'update' && action.verb !== 'next';
+          // keep a running sequence, and so does a changed ending until the server accepts it. On an
+          // OGraf place Next moves it too: its reading carries the step.
+          const moves = action.verb !== 'update' && (action.verb !== 'next' || slot.adapter === 'ograf');
           if (moves) memory.advance(target, slot, action.verb === 'pause' || action.verb === 'resume' || action.verb === 'ending');
           let r: ActResult;
           let instance: string | undefined;
@@ -1055,9 +1138,10 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
             // the clip is read when the action's turn comes, not when it arrived, and what the
             // answer leaves on the slot is recorded before the next command's turn.
             r = await memory.serial(target, slot, async () => {
-              const refused = notOurs();
+              const refused = notOurs() ?? another();
               const done: ActResult = refused ? { ok: false, error: refused } : await adapter.act(target, action, {
                 follower: memory.follower(target, slot),
+                ...(slot.adapter === 'ograf' ? { ograf: memory.ografHeld(target, slot) } : {}),
                 vmixBridgePort: req.socket.localPort,
                 receivedAt,
               });
@@ -1070,6 +1154,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           }
           log(`${at} ${action.verb} -> ${r.ok ? r.raw : `${r.error.code} ${r.error.raw ?? ''}`.trim()}${r.ok && r.value.warning ? ` (${r.value.warning})` : ''}`);
           const generation = memory.generation(target, slot);
+          const held = slot.adapter === 'ograf' ? (r.ok ? r.value.ograf : r.ograf) : undefined;
           send(
             200,
             r.ok
@@ -1081,8 +1166,16 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
                   session: memory.session,
                   ...(instance ? { instance } : {}),
                   ...(r.value.warning ? { warning: r.value.warning } : {}),
+                  ...(held?.step !== undefined ? { step: held.step } : {}),
+                  ...(held?.ended ? { ended: true as const } : {}),
                 }
-              : { ok: false, v: PLAYOUT_V, error: r.error },
+              : {
+                  ok: false,
+                  v: PLAYOUT_V,
+                  error: r.error,
+                  // What a failed press left on an OGraf place is told, so the page can say it at once.
+                  ...(slot.adapter === 'ograf' ? { generation, session: memory.session, ...(instance ? { instance } : {}) } : {}),
+                },
             true,
           );
           return;
@@ -1115,5 +1208,6 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   // The runner this server made stops with it; one handed in belongs to whoever made it.
   if (!options.runner) server.on('close', () => runner.stop());
   if (!options.links) server.on('close', () => links.stop());
+  if (!options.midi) server.on('close', () => midi?.close());
   return server;
 }

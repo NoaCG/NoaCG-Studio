@@ -218,6 +218,15 @@ test("a prepared message never keeps the card's sample Answer or Source; an answ
   assert.deepEqual(state.show.cues.find((c) => c.id === made.cueId).stagedFrom.fields, ['f1', 'f3']);
 });
 
+test("a message filled into a cue never keeps the previous question's upvotes (audience-question-types AC-6)", async () => {
+  const lower = { id: 'g-up', name: 'Upvoted', template: { fields: [{ field: 'f0', title: 'Question', value: 'Sample' }, { field: 'f1', title: 'Upvotes', value: '48' }] } };
+  const base = show([lower]);
+  base.cues.push({ id: 'shown', sourceId: 'g-up', label: 'Q', values: { f0: 'Earlier question', f1: '12' } });
+  const { state, deps } = harness(base);
+  assert.equal((await stageMessage(state.show, candidate('q1'), { graphicId: 'g-up', cueId: 'shown' }, deps)).ok, true);
+  assert.deepEqual(state.show.cues.find((c) => c.id === 'shown').values, { f0: 'How did you prepare?', f1: '' });
+});
+
 test('a prepare never overwrites a sample cue edited elsewhere after the pick read it: a new cue holds the message (#2996)', async () => {
   const seeded = () => ({ id: 'seeded', sourceId: 'g-qa', label: 'House Q&A', values: Object.fromEntries(qa.template.fields.map((x) => [x.field, x.value])) });
   const theirs = { label: 'Their cue', values: { f1: 'Their question', f3: 'Ana' } };

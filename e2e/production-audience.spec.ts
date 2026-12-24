@@ -1,5 +1,5 @@
-// covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions,OpenAnswers,AudienceQuestions}.tsx
-// covers: src/model/questions.ts, src/model/questionOrder.ts, src/control/hiddenQuestions.ts, src/model/quizCues.ts, src/model/leaderboard.ts
+// covers: src/components/home/{ProductionAudienceWorkspace,InteractionQuestions,OpenAnswers,AudienceQuestions,StripActions}.tsx
+// covers: src/model/questions.ts, src/model/questionOrder.ts, src/control/hiddenQuestions.ts, src/control/questionStaging.ts, src/model/questionRows.ts, src/model/quizCues.ts, src/model/leaderboard.ts
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
 // focus
@@ -2981,6 +2981,43 @@ test('a tap only picks, Vote sends once and reads back, and a failed send leaves
   expect(await sent()).toEqual([1, 2, 0]);
 });
 
+// Rehearsal of a show on weak phones (audience-question-types AC-7): the page is read again every few
+// seconds, and neither a changed page nor a lost connection may take what a viewer is typing.
+test('a viewer keeps typing while the page changes, and a phone that loses its connection keeps the question', async ({ page }) => {
+  await phonePage(page);
+  await mount(page, {}, 'open');
+  const refresh = (change: Record<string, unknown>) =>
+    page.evaluate((change) => {
+      const w = window as unknown as { __view: Record<string, unknown> | null; __join: { refresh(): void } };
+      w.__view = { ...w.__view, ...change };
+      w.__join.refresh();
+    }, change);
+  const box = page.locator('#nj-body');
+  await box.focus();
+  await page.keyboard.type('Why do the ');
+  await refresh({ brand: { title: 'Election night' } });
+  await expect(page.locator('.nj-title')).toHaveText('Election night');
+  await expect(box, 'the keyboard stays up').toBeFocused();
+  await page.keyboard.type('trains stop?');
+  await expect(box).toHaveValue('Why do the trains stop?');
+
+  // Reads start to fail: the page keeps the question and the words, and only one that never loaded
+  // shows the closed page.
+  await page.evaluate(async () => {
+    const { mountJoinSurface } = await __noacgImport('/src/audience/joinSurface.ts');
+    const w = window as unknown as { __join: { refresh(): void } };
+    Object.defineProperty(w, '__view', { get: () => { throw new Error('offline'); } });
+    w.__join.refresh();
+    const fresh = document.body.appendChild(document.createElement('main'));
+    fresh.id = 'fresh';
+    const taken = async () => ({ ok: true, error: null });
+    mountJoinSurface(fresh, { load: async () => { throw new Error('offline'); }, submit: taken, vote: taken }, { poll: false });
+  });
+  await expect(page.locator('#fresh .nj-waiting')).toContainText('Not taking part right now.');
+  await expect(page.locator('#join .nj-prompt')).toHaveText('What should we ask the panel?');
+  await expect(page.locator('#join #nj-body')).toHaveValue('Why do the trains stop?');
+});
+
 test('the studio QR code decodes to the short link, as SVG and as PNG (AC-5)', async ({ page, browser }) => {
   const reader = await qrReader(browser);
   try {
@@ -3344,15 +3381,33 @@ test('a vote reads real data: its Options field bound to the production data mov
   await expect.poll(bar(2)).toBe(420);
 });
 
-test('a phone question reaches phones only once approved, takes one upvote per phone, and leaves phones and its cue when hidden (audience-question-types AC-5)', async ({ page, context }, info) => {
+test('a phone question reaches phones only once approved, takes one upvote per phone, airs with its count, and leaves phones and every cue when hidden (audience-question-types AC-5, AC-6)', async ({ page, context }, info) => {
   await bootstrapGraphic(page, { name: 'House Q&A' });
   const showId = await productionFor(page, 'Ask Night');
   const ws = await openWorkspace(page, 'audience');
   const row = await addQuestion(ws, 'qa', 'What should we ask the minister?');
   await expect(row).toContainText('Q&A');
-  await goLive(ws, 'What should we ask the minister?');
   await row.click();
   const panel = ws.getByTestId('qa-questions');
+  /** The values of every cue in the rundown, as stored. */
+  const held = () =>
+    ws.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      return JSON.stringify((loadShows()[0].cues ?? []).map((c) => c.values));
+    });
+  const note = ws.getByTestId('audience-note');
+
+  // Both graphics are prepared before anyone asked, and hold none of their own samples.
+  await panel.getByTestId('answers-strip-stage').click();
+  await panel.getByTestId('question-choose-board').filter({ hasText: 'Audience Question Lower' }).click();
+  await expect(note).toContainText('Audience Question Lower');
+  await expect(panel.getByTestId('answers-strip-stage')).toContainText('on Audience Question Lower');
+  await panel.getByTestId('qa-board-stage').click();
+  await panel.getByTestId('questions-choose-board').filter({ hasText: 'Top Questions Full' }).click();
+  await expect(note).toContainText('has no questions yet');
+  expect(await held()).not.toMatch(/second season|top of the show/);
+  await goLive(ws, 'What should we ask the minister?');
+  await row.click();
 
   // Ana's phone asks. Ben's phone is another device in the same rehearsal room.
   const ana = await context.newPage();
@@ -3434,6 +3489,45 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await expect(panel.getByTestId('qa-upvotes')).toBeChecked();
   await expect(asked.getByRole('button')).toHaveCount(2);
 
+  // The board airs the approved questions, most upvoted first.
+  await panel.getByTestId('qa-board-stage').click();
+  await expect(note).toContainText('holds 2 questions');
+  // A question reworded in Messages is reworded on the board's cue.
+  await trains.fill('Why are all trains late?');
+  await trains.blur();
+  await expect.poll(held).toContain('"Why are all trains late?"');
+  await trains.fill('Why are trains late?');
+  await trains.blur();
+  await expect.poll(held).not.toContain('all trains');
+  await settleDurableWrites(ws);
+  await page.locator('.pd-cue').filter({ hasText: 'Top questions' }).click();
+  await page.getByTestId('verb-take').click();
+  const board = page.frameLocator('[data-testid="program-stage"] iframe[title="Top Questions Full"]');
+  await expect(board.locator('.audience-top:not(.audience-top-empty)')).toHaveText([/What about schools\?\s*2/, /Why are trains late\?\s*0/]);
+  await expect(board.locator('body')).not.toContainText('Spam');
+  await page.getByTestId('verb-out').click();
+
+  // The lower third takes the one picked, then steps to the next in the same order.
+  await panel.getByTestId('qa-approved').filter({ hasText: 'schools' }).getByTestId('qa-show').click();
+  await expect(panel.getByTestId('answers-strip-at')).toHaveText('1 of 2');
+  await settleDurableWrites(ws);
+  await page.locator('.pd-cue').filter({ hasText: 'Question:' }).click();
+  await page.getByTestId('verb-take').click();
+  const lower = page.frameLocator('[data-testid="program-stage"] iframe[title="Audience Question Lower"]');
+  await expect(lower.locator('.audience-said')).toContainText('What about schools?');
+  await expect(lower.locator('.audience-votes')).toHaveText('2');
+  await panel.getByTestId('answers-strip-next').click();
+  await expect(panel.getByTestId('answers-strip-at')).toHaveText('2 of 2');
+  await expect.poll(held).toContain('"Why are trains late?"');
+  await settleDurableWrites(ws);
+  await page.getByTestId('verb-update').click();
+  await expect(lower.locator('.audience-said')).toContainText('Why are trains late?');
+  await panel.screenshot({ path: info.outputPath('qa-panel-on-air.png') });
+  await panel.getByTestId('answers-strip-prev').click();
+  await expect(panel.getByTestId('answers-strip-at')).toHaveText('1 of 2');
+  await page.getByTestId('verb-out').click();
+  await settleDurableWrites(ws);
+
   // On air through a cue the operator made and took; the rejected one never gets there.
   await prepare(ws.locator('[data-testid^="audience-row-"]', { hasText: 'schools' }), 'House Q&A');
   // The cue is in the rundown before a row is picked.
@@ -3441,6 +3535,8 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await settleDurableWrites(ws);
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="House Q&A"]');
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  // The Playout page hears of the new cue from the other tab: "last" is it only once it is listed.
+  await expect(page.locator('.pd-cue')).toHaveCount(4);
   await page.locator('.pd-cue').last().click();
   await page.getByTestId('verb-take').click();
   await expect(program.locator('body')).toContainText('What about schools?');
@@ -3451,7 +3547,8 @@ test('a phone question reaches phones only once approved, takes one upvote per p
     const { copyClip } = await __noacgImport('/src/model/cueClipboard.ts');
     const { loadShows, pasteInRundown } = await __noacgImport('/src/model/shows.ts');
     const show = loadShows()[0];
-    const id = (show.cues ?? []).find((c) => c.stagedFrom)!.id;
+    // The last cue, the one on air.
+    const id = (show.cues ?? []).filter((c) => c.stagedFrom).pop()!.id;
     pasteInRundown(show.id, copyClip(show, [id])!, { after: id });
   });
 
@@ -3462,11 +3559,6 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await expect(asked).not.toContainText('schools');
   expect((await ben()).sees).toEqual(['Why are trains late?']);
   await expect(approved).toHaveText(['Why are trains late?']);
-  const held = () =>
-    ws.evaluate(async () => {
-      const { loadShows } = await __noacgImport('/src/model/shows.ts');
-      return JSON.stringify((loadShows()[0].cues ?? []).map((c) => c.values));
-    });
   await expect.poll(held).not.toContain('What about schools?');
   await expect(program.locator('body')).toContainText('What about schools?');
   await settleDurableWrites(ws);
@@ -3474,4 +3566,37 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await page.locator('.pd-cue').nth(-2).click();
   await page.getByTestId('verb-update').click();
   await expect(program.locator('body')).not.toContainText('What about schools?');
+
+  // The question is deleted from the list. A message of it, rejected later, still leaves the board.
+  expect(await held()).toContain('Why are trains late?');
+  await row.getByTestId('question-more').click();
+  await ws.getByTestId('question-delete').click();
+  await expect(panel).toHaveCount(0);
+  await ws.getByTestId('message-question-filter').selectOption('earlier');
+  await ws.locator('[data-testid^="audience-row-"]', { hasText: 'trains' }).getByTestId('audience-reject').click();
+  await expect.poll(held).not.toContain('Why are trains late?');
+
+  // Clear results takes its questions off every cue, a copy of the board included.
+  const next = await addQuestion(ws, 'qa', 'And the mayor?');
+  await goLive(ws, 'And the mayor?');
+  await paste(ws, 'Who pays for the bridge?', 'Cy');
+  await next.click();
+  await waiting('bridge').getByTestId('qa-approve').click();
+  await expect(panel.getByTestId('qa-approved')).toHaveCount(1);
+  await panel.getByTestId('qa-board-stage').click();
+  await expect(note).toContainText('holds 1 question');
+  await settleDurableWrites(ws);
+  await ws.evaluate(async () => {
+    const { copyClip } = await __noacgImport('/src/model/cueClipboard.ts');
+    const { loadShows, pasteInRundown } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    const id = (show.cues ?? []).find((c) => JSON.stringify(c.values).includes('bridge'))!.id;
+    pasteInRundown(show.id, copyClip(show, [id])!, { after: id });
+  });
+  await expect.poll(async () => (await held()).split('Who pays for the bridge?').length - 1).toBe(2);
+  await stopLive(ws, 'And the mayor?');
+  await next.getByTestId('question-more').click();
+  await ws.getByTestId('question-clear').click();
+  await ws.getByTestId('question-clear').click();
+  await expect.poll(held).not.toContain('Who pays for the bridge?');
 });

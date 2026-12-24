@@ -102,6 +102,7 @@ const EXPECTED_ARGUMENTS = {
   rundown: ['save', 'pack'],
   production: ['save'],
   replace: ['save'],
+  repeat: ['save'],
   share: ['pack'],
 };
 

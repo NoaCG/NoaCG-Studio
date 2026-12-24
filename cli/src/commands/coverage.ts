@@ -3,20 +3,22 @@
 // step, the long and empty values at the end of the path, an update, Out from the Take and from
 // the end of the path and a second Take as timed strips, and native-pixel crops of every field. It writes
 // the frames and `coverage.json` (what each frame shows, and the sources' digest) to --out, and
-// `review.json`, every frame with an empty verdict, which `noacg record --review` hands in only
-// once each is set (review.ts). An event that did not move the machine, one that moved it but
-// draws nothing on screen, or a graphic call that threw, is a finding (exit 1).
+// `review.json`, every different picture with an empty verdict, which `noacg record --review` hands
+// in only once each is set (review.ts). An event that did not move the machine, one that moved it
+// but draws nothing on screen, a graphic call that threw, or a text that a picture loaded in an
+// empty image field covers or pushes out of the frame, is a finding (exit 1).
 
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient } from '../bridgeClient.js';
 import { cliVersion } from '../config.js';
-import { coveragePlan, frameFile, LATER_MS, SETTLED_MS, settlesOwnState, STRIP_MS, stripFile, tickerLabelProblem, type CoverageRender, type Ground } from '../coverage.js';
+import { coveragePlan, fixturePhoto, frameFile, LATER_MS, PICTURE_SHAPES, SETTLED_MS, settlesOwnState, STRIP_MS, stripFile, tickerLabelProblem, type CoverageRender, type Ground } from '../coverage.js';
 import { sourceDigest } from '../digest.js';
-import { earlierFrames, REVIEW_FILE, reviewFor, type SameFrame } from '../review.js';
+import { pictureTextProblems } from '../pictureText.js';
+import { copies, earlierFrames, REVIEW_FILE, reviewFor, type SameFrame } from '../review.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { changedShare, composeStrip, GROUND_PLATES, mimeTypeOf, momentLabel, safe, shoot, shootSequence, viewingFrame, type FrameOp, type SequenceShot } from '../screenshot.js';
+import { changedShare, composeStrip, GROUND_PLATES, mimeTypeOf, momentLabel, safe, shoot, shootSequence, viewingFrame, type FrameOp, type SequenceOptions, type SequenceShot } from '../screenshot.js';
 import { markFramesDir, readPackageInput } from '../workspace.js';
 
 const PLATES: Record<Ground, string> = GROUND_PLATES;
@@ -137,7 +139,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     // A frame of the matrix waits for its timelines (`settled` is when the last press has
     // finished); the comparisons below keep fixed times, so a pressed and an unpressed timeline
     // are shot at the same moments.
-    const renderOne = (r: CoverageRender, settle = true) =>
+    const renderOne = (r: CoverageRender, settle = true, more: Partial<SequenceOptions> = {}) =>
       shootSequence(bridge.origin, offHtml, undefined, {
         ...(settle ? { settleAt: SETTLED_MS } : {}),
         ...size,
@@ -151,6 +153,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
         sponsorStrip: r.sponsorStrip,
         standings: r.standings,
         buttons: inspection.buttons,
+        ...more,
       });
     for (let i = 0; i < plan.renders.length; i += PARALLEL) {
       const batch = plan.renders.slice(i, i + PARALLEL);
@@ -268,7 +271,25 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       if (await drawsNothing(button, first, shot, unpressed).catch(() => false)) findings.push(`${first.name}: ${button.label || button.event} shows no change on screen. The machine answers it, but from 20 ms to 10 s after the press every frame is the same as with no press, after the Take${moved.length > 1 ? ' and after each other action tried' : ''}. Draw what it does, or the operator presses it and the viewer sees nothing.`);
     }
 
+    const pictureCheck = await checkPictures({
+      keys: plan.pictureKeys,
+      sample: plan.valueSets.sample,
+      title: (key) => template.fields.find((f) => f.field === key)?.title || key,
+      path: plan.renders.find((r) => r.name === 'long-end')?.ops,
+      presses: [...moved.map((b) => [b]), ...reached],
+      render: (ops, more) => renderOne({ name: 'picture', values: 'sample', ground: 'video', state: '', ops, offsets: [SETTLED_MS] }, true, more),
+      dir,
+    });
+    findings.push(...pictureCheck.findings);
+    plan.notes.push(...pictureCheck.notes);
+
     findings.push(...tickerLabelProblems, ...sponsorStripProblems, ...standingsProblems);
+    const pictures = await Promise.all(frames.map(async (f) => ({
+      file: f.file,
+      sha256: (await pictureHash(path.join(dir, f.file))) ?? undefined,
+      shows: `${f.state}; ${f.values} values on the ${f.ground} ground${f.atMs ? `, at ${f.atMs} ms` : ''}`,
+    })));
+    const copyOf = copies(pictures);
     const manifest = {
       format: 'noacg-coverage-v1',
       cli: cliVersion(),
@@ -276,7 +297,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       template: { name: template.name, type: template.type, resolution: template.resolution },
       grounds: plan.grounds,
       valueSets: plan.valueSets,
-      frames,
+      frames: frames.map((f) => (copyOf.has(f.file) ? { ...f, sameAs: copyOf.get(f.file) } : f)),
       crops,
       findings,
       ...(tickerLabelProblems.length ? { tickerLabelProblems } : {}),
@@ -292,18 +313,19 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     // The earlier picture is the hash that review recorded, not the file now on disk: a run that
     // stopped after drawing frames but before writing its review left pictures nobody reviewed.
     const same = new Map<string, SameFrame>();
-    const pictures = await Promise.all(frames.map(async (f) => ({ file: f.file, sha256: await pictureHash(path.join(dir, f.file)) })));
     for (const p of pictures) {
       const earlier = before.get(p.file);
-      if (earlier?.sha256 && earlier.sha256 === p.sha256) same.set(p.file, { verdict: earlier.verdict, sameSince: earlier.sameSince + 1 });
+      if (earlier?.sha256 && earlier.sha256 === p.sha256) same.set(p.file, { verdict: earlier.verdict, sameSince: earlier.sameSince + 1, seenAs: earlier.seenAs });
     }
-    const carried = [...same.values()].filter((s) => s.verdict).length;
-    await fs.writeFile(path.join(dir, REVIEW_FILE), `${JSON.stringify(reviewFor(digest, pictures.map((p) => ({ file: p.file, ...(p.sha256 ? { sha256: p.sha256 } : {}) })), same), null, 2)}\n`);
-    out.result({ ok: findings.length === 0 && failures.length === 0, dir, digest, frames: frames.length, carried, crops: crops.length, findings, failures, notes: plan.notes, placement: plan.placement });
+    const review = reviewFor(digest, pictures, same);
+    const toReview = review.frames.length;
+    const carried = review.frames.filter((f) => f.carried).length;
+    await fs.writeFile(path.join(dir, REVIEW_FILE), `${JSON.stringify(review, null, 2)}\n`);
+    out.result({ ok: findings.length === 0 && failures.length === 0, dir, digest, frames: frames.length, toReview, carried, crops: crops.length, findings, failures, notes: plan.notes, placement: plan.placement });
     out.say(`Coverage of "${template.name}": ${frames.length} frame(s) and ${crops.length} crop(s) in ${dir} (${plan.renders.length + 1} renders, grounds ${plan.grounds.join(', ')}).`);
     out.say(`Digest: ${digest}`);
     out.say(`What each frame shows: ${path.join(dir, 'coverage.json')}`);
-    out.say(`Verdicts, one per frame: ${path.join(dir, REVIEW_FILE)}${carried ? ` (${carried} frame(s) look exactly as when you closed them and keep their verdict, marked carried; open the other ${frames.length - carried})` : ''}`);
+    out.say(`Verdicts, one per picture: ${path.join(dir, REVIEW_FILE)}, ${toReview} to open${copyOf.size ? `; ${copyOf.size} frame(s) are exact copies of one of them and need no look of their own` : ''}${carried ? ` (${carried} frame(s) look exactly as when you closed them and keep their verdict, marked carried; open the other ${toReview - carried})` : ''}`);
     for (const n of plan.notes) out.say(`Note: ${n}`);
     for (const f of findings) out.say(`Finding: ${f}`);
     for (const f of failures) out.say(`Not shot: ${f}`);
@@ -313,6 +335,79 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
   } finally {
     await bridge.close();
   }
+}
+
+/**
+ * The first picture an operator loads (#4054): every picture field filled, at each shape, in the
+ * settled Take, at the end of the path and after every press that moved the machine. Only a state
+ * with something to say leaves a picture, beside the frames and named in its finding. A state that
+ * could not be read is a note, not a finding: it says nothing about the graphic.
+ */
+export async function checkPictures({ keys, sample, title, path: steps, presses, render, dir }: {
+  keys: string[];
+  sample: Record<string, string>;
+  title: (key: string) => string;
+  path?: FrameOp[];
+  presses: Array<Array<{ event: string; label: string }>>;
+  render: (ops: FrameOp[], more: Partial<SequenceOptions>) => Promise<SequenceShot>;
+  dir: string;
+}): Promise<{ findings: string[]; notes: string[] }> {
+  const findings: string[] = [];
+  const notes: string[] = [];
+  if (!keys.length) return { findings, notes };
+  const pressName = (press: Array<{ event: string }>) => press.map((b) => safe(b.event, 'x')).join('-');
+  const starts: Array<{ name: string; state: string; ops: FrameOp[] }> = [
+    { name: 'take', state: 'after the Take', ops: [] },
+    ...(steps ? [{ name: 'end', state: 'at the last step', ops: steps }] : []),
+    ...presses.map((press, i) => ({
+      // Two events can read the same once made safe for a file name.
+      name: `event-${pressName(press)}${presses.slice(0, i).some((p) => pressName(p) === pressName(press)) ? `-${i + 1}` : ''}`,
+      state: `after ${press.map((b) => b.label || b.event).join(' and ')}`,
+      ops: press.map((b) => ({ kind: 'event' as const, event: b.event })),
+    })),
+  ];
+  const cases = PICTURE_SHAPES.flatMap((shape) => starts.map((start) => ({ shape, start })));
+  const readCase = async ({ shape, start }: (typeof cases)[number]) => {
+    const loaded = keys.map((key) => [key, fixturePhoto(key, shape.width, shape.height)]);
+    const shot = await render(start.ops, { data: { ...sample, ...Object.fromEntries(loaded) }, readTexts: Object.fromEntries(loaded.map(([key, uri]) => [uri, key])) });
+    const reads = shot.reads ?? [];
+    // Only a text that is covered or outside asks how it stood without the pictures.
+    const suspect = reads.some((r) => r.texts.some((t) => t.outside > 0 || Object.keys(t.covered).length));
+    const bare = suspect ? (await render(start.ops, { data: { ...sample, ...Object.fromEntries(keys.map((key) => [key, ''])) }, readTexts: {} })).reads ?? [] : [];
+    const problems = reads.flatMap((r) => pictureTextProblems(r.texts, bare.map((b) => b.texts), Object.values(sample)).map((p) => ({ ...p, image: r.image })));
+    return problems.filter((p, i) => problems.findIndex((q) => q.key === p.key && q.text === p.text) === i);
+  };
+  // The picture of a fault fixed since the last run would still be there, saying otherwise.
+  const stale = (await fs.readdir(dir)).filter((file) => /^picture-(wide|tall)-.*\.(jpg|png)$/.test(file));
+  await Promise.all(stale.map((file) => fs.rm(path.join(dir, file), { force: true })));
+  const said = new Set<string>();
+  for (let i = 0; i < cases.length; i += PARALLEL) {
+    const batch = cases.slice(i, i + PARALLEL);
+    const reads = await Promise.allSettled(batch.map(readCase));
+    for (const [j, read] of reads.entries()) {
+      const { shape, start } = batch[j];
+      const name = `picture-${shape.name}-${start.name}`;
+      if (read.status === 'rejected') {
+        notes.push(`${name}: the picture check could not be made (${read.reason instanceof Error ? read.reason.message.split('\n')[0] : String(read.reason)})`);
+        continue;
+      }
+      const fresh = read.value.filter((p) => !said.has(`${p.key ?? ''}|${p.text}`));
+      if (!fresh.length) continue;
+      // One finding a picture, however many texts it hides: they have one cause.
+      for (const [n, key] of [...new Set(fresh.map((p) => p.key))].entries()) {
+        const its = fresh.filter((p) => p.key === key);
+        const file = `${name}${n ? `-${n + 1}` : ''}.${extOf(its[0].image)}`;
+        await fs.writeFile(path.join(dir, file), its[0].image);
+        const texts = its.map((p) => {
+          said.add(`${p.key ?? ''}|${p.text}`);
+          return `"${p.text.length > 60 ? `${p.text.slice(0, 60)}...` : p.text}"${key ? ` (${Math.round(p.share * 100)}%)` : ''}`;
+        });
+        const picture = key ? `a ${shape.words} picture in ${title(key)} covers` : `a ${shape.words} picture pushes out of the frame`;
+        findings.push(`${name}: ${start.state}, ${picture} the text ${texts.join(', ')}. Give the picture a box of its own, clear of the text. See ${file}.`);
+      }
+    }
+  }
+  return { findings, notes };
 }
 
 /** The sha256 of a frame file, or null when there is none. */

@@ -695,13 +695,15 @@ describe('the merge never deletes a cue exception (both probes)', () => {
     assert.ok(lost.length > 0, 'the loss of the default is named');
   });
 
-  test('a promotion against a concurrent cue-text edit keeps the new default and the old exception', () => {
+  test('a promotion against a concurrent cue-text edit keeps the new default, the text and the cue\'s place', () => {
     const base = doc(undefined, exception);
     const ours = doc(exception, undefined);
     const theirs = doc(undefined, exception, { label: 'Renamed' });
-    const { doc: merged } = mergeTeamShow(base, ours, theirs, AT);
+    const { doc: merged, lost } = mergeTeamShow(base, ours, theirs, AT);
     assert.deepEqual(merged.graphics[0].adjust, exception);
-    assert.deepEqual(merged.cues[0].adjust, exception, 'kept: it equals the default and one press clears it');
+    assert.equal(merged.cues[0].adjust, undefined, 'the cue inherits the default, which now holds its place');
+    assert.equal(merged.cues[0].label, 'Renamed');
+    assert.deepEqual(lost, []);
   });
 
   test('an operator\'s own reset is not undone by a merge', () => {

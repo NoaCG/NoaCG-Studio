@@ -44,8 +44,9 @@ export interface DispatchView extends VerbView {
   stepBlocked: (cue: ShowCue) => string | null;
   /** Why a direct trigger of a cue would not go, or null. */
   directBlocked: (cue: ShowCue) => string | null;
-  /** The cue plays on OBS, whose send answers for itself: the server's status does not hold it. */
-  playsOnObs?: (cue: ShowCue) => boolean;
+  /** The cue plays on OBS or an OGraf server, whose send answers for itself: the server's status does
+   *  not hold it. */
+  answersItself?: (cue: ShowCue) => boolean;
   /** The server store as it stands at the press: what `P` pauses. */
   ownership: () => ServerOwnership;
   timing: () => ServerTiming;
@@ -110,11 +111,11 @@ const stillTaking = (view: Pick<DispatchView, 'taking'>, cue: ShowCue) => !!view
  *  it sends and why that would be refused, or null when it goes. */
 export function judgeTrigger(
   original: ShowCue,
-  view: Pick<DispatchView, 'directBlocked' | 'bridgeDown' | 'playsOnObs' | 'taking'>,
+  view: Pick<DispatchView, 'directBlocked' | 'bridgeDown' | 'answersItself' | 'taking'>,
 ): { held: true } | { held: false; cue: ShowCue; blocked: string | null } {
   const cue = directCue(original);
   if (stillTaking(view, original) || stillTaking(view, cue)) return { held: true };
-  const blocked = view.directBlocked(cue) ?? (isServerCue(cue) && view.bridgeDown && !view.playsOnObs?.(cue) ? 'NoaCG Bridge is not connected.' : null);
+  const blocked = view.directBlocked(cue) ?? (isServerCue(cue) && view.bridgeDown && !view.answersItself?.(cue) ? 'NoaCG Bridge is not connected.' : null);
   return { held: false, cue, blocked };
 }
 
