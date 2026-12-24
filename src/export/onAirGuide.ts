@@ -42,7 +42,7 @@ const RELAY_PORT = 8787;
 /** Each graphic's full address, ready to paste (#4154): at its plain address every graphic of the
  *  production goes on air by itself, with sample text, and the controller cannot take it off. */
 function sourceListMd(sources: readonly PackagedSource[]): string {
-  const cell = (text: string) => text.replace(/\|/g, '\\|');
+  const cell = (text: string) => text.replace(/[\\|]/g, '\\$&');
   const table = (rows: readonly PackagedSource[], column: string, at = '') =>
     `| Graphic | Layer | ${column} |\n|---|---|---|\n` +
     rows.map((s) => `| ${cell(s.name)} | ${s.layer} | \`${at}${s.source}\` |`).join('\n');
