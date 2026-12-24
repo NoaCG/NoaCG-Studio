@@ -398,6 +398,23 @@ test('Settings: one press connects a server, a wrong address keeps the working o
     await page.unroute(`${r.bridge}/health`);
     await section.getByTestId('settings-ograf-connect').click();
     await expect(section.getByTestId('settings-ograf-connection')).toBeVisible();
+
+    // Another tab sets up another server while this one still waits for its answer: that one stays.
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    let asked = false;
+    await page.route(`${r.bridge}/list`, async (route) => { asked = true; await waiting; await route.continue(); });
+    await section.getByTestId('settings-ograf-connect').click();
+    await expect.poll(() => asked).toBe(true);
+    const other = { baseUrl: `${r.fake.url}/api`, rendererId: 'renderer-0' };
+    await page.evaluate((ograf) => {
+      const settings = JSON.parse(localStorage.getItem('spx-gfx-caspar')!);
+      localStorage.setItem('spx-gfx-caspar', JSON.stringify({ ...settings, ograf }));
+    }, other);
+    release();
+    await expect(section.getByTestId('settings-ograf-problem')).toHaveText('The server was changed in another window.');
+    await expect(section.getByTestId('settings-ograf-address')).toHaveValue(other.baseUrl.replace('http://', ''));
+    expect(await saved()).toEqual(other);
   } finally {
     await r.close();
     await plain.close();
@@ -502,9 +519,16 @@ test('a renderer that asks for a channel and a layer gets both filled in, and a 
     await production(page);
     await addFromServer(page, ['clock']);
     await expect(row(page, 'Match clock').getByTestId('cue-ograf-off')).toHaveText('No place');
+    // Listed, but failing when it is asked for its places: it is asked again until it answers.
+    r.fake.fault('renderer', { status: 503, body: {} });
+    r.fake.requests.length = 0;
     await select(page, 'Match clock');
     const editor = page.getByTestId('ograf-cue-editor');
     await expect(page.getByTestId('verb-take')).toBeDisabled();
+    await expect(editor.getByTestId('ograf-renderer')).toBeEnabled();
+    await expect(editor.getByTestId('ograf-target-channel')).toHaveCount(0);
+    expect(r.fake.requests.some((q) => q.path === '/renderers/renderer-0')).toBe(true);
+    r.fake.clearFaults();
     await editor.getByTestId('ograf-target-channel').fill('12');
     await editor.getByTestId('ograf-target-layer').fill('3');
     // Filled in, and used only by the press.

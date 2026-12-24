@@ -69,13 +69,13 @@ export default function OgrafCueEditor({ item, cue, view, live, cueNo, settings,
     if (!server) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
-    // Until it answers with a renderer to choose, it is asked again.
+    // Until every renderer it names has said what places it has, it is asked again.
     const ask = async () => {
       const { result, library } = await listOgraf(settings);
       if (!current) return;
       setRenderers(library?.renderers);
       setAway(library ? null : result.detail);
-      if (!library?.renderers?.length) timer = setTimeout(() => void ask(), ASK_AGAIN_MS);
+      if (!library?.renderers?.length || library.renderers.some((r) => r.answered === false)) timer = setTimeout(() => void ask(), ASK_AGAIN_MS);
     };
     timer = setTimeout(() => void ask(), ASK_AFTER_MS);
     return () => { current = false; clearTimeout(timer); };

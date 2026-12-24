@@ -15,9 +15,11 @@ export default function OgrafSettings({ settings, revision, held, wanted }: { se
   return <OgrafSettingsForPairing key={JSON.stringify([revision, vmixPairing(settings)])} held={held} wanted={wanted} />;
 }
 
+const shownAddress = (ograf: PlayoutSettings['ograf']) => ograf?.baseUrl.replace(/^http:\/\//, '') ?? '';
+
 function OgrafSettingsForPairing({ held, wanted }: { held?: () => string | null; wanted?: boolean }) {
   const [saved, setSaved] = useState(() => loadPlayoutSettings().ograf);
-  const [typed, setTyped] = useState(() => saved?.baseUrl.replace(/^http:\/\//, '') ?? '');
+  const [typed, setTyped] = useState(() => shownAddress(saved));
   /** The Bridge plays OGraf cues. */
   const [offered, setOffered] = useState(false);
   const [server, setServer] = useState<OgrafServer | null>(null);
@@ -25,14 +27,23 @@ function OgrafSettingsForPairing({ held, wanted }: { held?: () => string | null;
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
 
-  /** Run one question at a time: an answer overtaken by a newer press, or for a pairing changed
-   *  meanwhile, is dropped. */
+  /** Run one question at a time: an answer overtaken by a newer press, or for a pairing or a server
+   *  changed meanwhile, is dropped. Another tab's server is shown instead, never written over. */
   const ask = useCallback(async (run: (asked: PlayoutSettings, current: () => boolean) => Promise<void>) => {
     const mine = ++request.current;
     const asked = loadPlayoutSettings();
     setBusy(true);
     try {
-      await run(asked, () => request.current === mine && vmixPairing(asked) === vmixPairing(loadPlayoutSettings()));
+      await run(asked, () => {
+        const now = loadPlayoutSettings();
+        if (request.current !== mine || vmixPairing(asked) !== vmixPairing(now)) return false;
+        if (now.ograf?.baseUrl === asked.ograf?.baseUrl) return true;
+        setSaved(now.ograf);
+        setTyped(shownAddress(now.ograf));
+        setServer(null);
+        setProblem('The server was changed in another window.');
+        return false;
+      });
     } finally {
       if (request.current === mine) setBusy(false);
     }
