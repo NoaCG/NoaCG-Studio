@@ -66,6 +66,7 @@ export const MAJORITY_WORDS: BoardWords = {
   f5: { title: 'Over the line text', en: '+{n} OVER', fi: '+{n} YLI', sv: '+{n} ÖVER' },
   f6: { title: 'Short of the line text', en: '{n} SHORT', fi: 'PUUTTUU {n}', sv: '{n} SAKNAS' },
   f7: { title: 'Chamber text', en: 'of {n} seats', fi: '{n} paikasta', sv: 'av {n} mandat' },
+  f8: { title: 'On the line text', en: 'MAJORITY', fi: 'ENEMMISTÖ', sv: 'MAJORITET' },
 };
 
 export const TURNOUT_WORDS: BoardWords = {

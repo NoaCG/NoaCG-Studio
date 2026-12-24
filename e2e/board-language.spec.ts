@@ -67,3 +67,31 @@ test('every board says its own words in Finnish and Swedish, and typed words as 
     expect(b.back, `${b.id} back in English`).toEqual(b.en);
   }
 });
+
+test('exactly a majority is said in words, in every language', async ({ page }) => {
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const said = await page.evaluate(async () => {
+    const { variantById } = await import('/src/templates/catalog.ts' as string);
+    const { composeDocument } = await import('/src/preview/composeDocument.ts' as string);
+    const out: Record<string, string[]> = {};
+    for (const id of ['ig35', 'ig44']) {
+      const frame = document.createElement('iframe');
+      frame.srcdoc = composeDocument(variantById(id).create({}), {});
+      await new Promise((done) => { frame.onload = done; document.body.append(frame); });
+      const win = frame.contentWindow as Window & { update(data: string): void };
+      const language = win.document.querySelector('[data-number-style]')!.id;
+      const read = (data: object) => {
+        win.update(JSON.stringify(data));
+        return win.document.getElementById('infographic-margin')!.textContent!;
+      };
+      out[id] = ['en', 'fi', 'sv'].map((code) => read({ f0: '101', f1: '101', [language]: code }));
+      out[id].push(read({ f0: '102', [language]: 'en' }), read({ f0: '100' }));
+      frame.remove();
+    }
+    return out;
+  });
+  for (const id of ['ig35', 'ig44']) {
+    expect(said[id], id).toEqual(['MAJORITY', 'ENEMMISTÖ', 'MAJORITET', '+1 OVER', '1 SHORT']);
+  }
+});

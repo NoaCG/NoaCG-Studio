@@ -486,7 +486,7 @@ export function majorityMeterRuntimeJs(): string {
 // a majority needs (#f1) and the size of the chamber (#f2) - then derive the whole panel: the
 // fill's share, where the majority line sits, the distance to it, and the caption. Read from
 // data-target where it exists: update() keeps it current, while the count-up preset rewrites the
-// live textContent mid-count ("0", "84"…). The words are fields f4 to f7 (boardWords.ts).
+// live textContent mid-count ("0", "84"…). The words are fields f4 to f8 (boardWords.ts).
 function rebuildInfographic() {
   var seatsEl = document.getElementById('f0');
   var majorityEl = document.getElementById('f1');
@@ -520,8 +520,10 @@ function rebuildInfographic() {
   var reached = majority > 0 && seats >= majority;
   var margin = document.getElementById('infographic-margin');
   if (margin) {
+    // Exactly on the line is a majority, and says so: "+0 OVER" would bury the night's headline.
+    var over = Math.round(seats - majority);
     margin.textContent = reached
-      ? igWordWith('f5', Math.round(seats - majority))
+      ? (over ? igWordWith('f5', over) : igWord('f8'))
       : igWordWith('f6', Math.round(Math.max(0, majority - seats)));
   }
   // The panel says which of the two it is by CLASS, so the stylesheet owns the look - a runtime
