@@ -14,6 +14,7 @@ import type { PlayoutItem, ShowCue, ShowFolder } from '../model/shows';
 import { folderMode, membersByFolder } from '../model/showFolders.ts';
 import { effectiveEnd } from './cuePlayback.ts';
 import { serverCueLive } from './serverPlayout.ts';
+import { ografSure } from './ografCues.ts';
 import { slotRun, type ServerOwnership } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
@@ -28,6 +29,8 @@ export interface FolderAir {
   upHere?: number;
   /** Of those, the cues up in an OBS scene that is not on program; absent when none. */
   offProgram?: readonly string[];
+  /** Of those, the cues only loaded or not confirmed on an OGraf server; absent when none. */
+  unsure?: readonly string[];
   /** `partial`: All together with only part of it up. A One-by-one or Play-through folder with any of
    *  it up is `on`. */
   lit: 'off' | 'on' | 'partial';
@@ -96,7 +99,8 @@ export function folderAir(input: FolderAirInput): Readonly<Record<string, Folder
     const stopped = mode === 'through' && input.ownership.unidentified.some((u) => u.sequenceStopped && !!u.cueId && ids.has(u.cueId));
     const upHere = input.graphicsAir === false ? onAir.filter(isGraphicCue).length : 0;
     const offProgram = onAir.filter((c) => isServerCue(c) && input.ownership.onAir[c.sourceId]?.offProgram).map((c) => c.id);
-    out[folder.id] = { mode, total: members.length, onAir: onAir.map((c) => c.id), ...(upHere ? { upHere } : {}), ...(offProgram.length ? { offProgram } : {}), lit, following, looping, ...(slot ? { slot } : {}), stopped };
+    const unsure = onAir.filter((c) => isServerCue(c) && !ografSure(input.ownership.onAir[c.sourceId])).map((c) => c.id);
+    out[folder.id] = { mode, total: members.length, onAir: onAir.map((c) => c.id), ...(upHere ? { upHere } : {}), ...(offProgram.length ? { offProgram } : {}), ...(unsure.length ? { unsure } : {}), lit, following, looping, ...(slot ? { slot } : {}), stopped };
   }
   return out;
 }
@@ -109,7 +113,7 @@ const cues = (n: number) => `${n} cue${n === 1 ? '' : 's'}`;
  * and `NOT TAKEN` when the last Take of it put nothing up (`missed` of its cues failed), so a
  * collapsed folder never hides a failure.
  */
-export function folderAirWords(air: FolderAir | undefined, missed: number): { tag: string; tone: 'air' | 'part' | 'miss' | 'up'; title: string } | null {
+export function folderAirWords(air: FolderAir | undefined, missed: number): { tag: string; tone: 'air' | 'part' | 'miss' | 'up' | 'unsent'; title: string } | null {
   if (!air) return null;
   const up = air.onAir.length;
   if (!up) return missed ? { tag: 'NOT TAKEN', tone: 'miss', title: 'The last Take of this folder put nothing on air. Each cue says why.' } : null;
@@ -128,8 +132,12 @@ export function folderAirWords(air: FolderAir | undefined, missed: number): { ta
   }
   const offHere = `${cues(off)} up in an OBS scene that is not on program.`;
   if (off && local + off === up) return { tag: 'Scene not on program', tone: 'up', title: local ? `${offHere} ${here}` : offHere };
-  const words = onAirWords(air, up - off);
-  return { ...words, title: [words.title, ...(local ? [here] : []), ...(off ? [offHere] : [])].join(' ') };
+  // A cue only loaded or not confirmed on an OGraf server is never counted as on air, as in its row.
+  const unsure = air.unsure?.length ?? 0;
+  const rest = [...(local ? [here] : []), ...(off ? [offHere] : []), ...(unsure ? [`${cues(unsure)} may be on air. Look at the output.`] : [])];
+  if (unsure && local + off + unsure === up) return { tag: 'May be on air', tone: 'unsent', title: rest.join(' ') };
+  const words = onAirWords(air, up - off - unsure);
+  return { ...words, title: [words.title, ...rest].join(' ') };
 }
 
 /** A folder's words while something of it is on air: `up` of its cues are. */
@@ -155,8 +163,8 @@ export interface FolderChild {
   /** Where it plays: `2-10` on the server, `L20` for a graphic. */
   address: string;
   /** On air now, up on this page only (a graphic before the first publish), up in an OBS scene that
-   *  is not on program, missed by the folder's last Take (with why), or neither. */
-  outcome: 'air' | 'up' | 'offProgram' | 'miss' | 'off';
+   *  is not on program, only loaded or not confirmed on an OGraf server, missed by the folder's last Take (with why), or neither. */
+  outcome: 'air' | 'up' | 'offProgram' | 'unsure' | 'miss' | 'off';
   why?: string;
   /** All together: the other cues of this folder on the same address. */
   sharesWith?: string[];
@@ -177,6 +185,7 @@ export function folderChildren(
     address: (cue: ShowCue) => string;
     onAir: readonly string[];
     offProgram?: readonly string[];
+    unsure?: readonly string[];
     misses: Readonly<Record<string, string>>;
     /** The production is published, so a graphic that is up airs. False, it is up on this page
      *  only, as its rundown row says (D12). */
@@ -192,7 +201,7 @@ export function folderChildren(
       id: cue.id,
       label: cue.label,
       address: at[i],
-      outcome: live ? (!input.graphicsAir && isGraphicCue(cue) ? 'up' : input.offProgram?.includes(cue.id) ? 'offProgram' : 'air') : why ? 'miss' : 'off',
+      outcome: live ? (!input.graphicsAir && isGraphicCue(cue) ? 'up' : input.offProgram?.includes(cue.id) ? 'offProgram' : input.unsure?.includes(cue.id) ? 'unsure' : 'air') : why ? 'miss' : 'off',
       ...(why ? { why } : {}),
       ...(shares.length ? { sharesWith: shares } : {}),
     };

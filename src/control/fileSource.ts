@@ -23,7 +23,8 @@
 // used once its size and time have stopped moving, one written all the time is used between two
 // writes, and one found empty must still be empty at the next read before it clears anything. Text
 // is decoded by what the bytes are (../model/decodeText.ts). An Excel cell holding an error, or a
-// formula saved without its result, has no value: it is named, never shown.
+// formula saved without its result, has no value: it is named, never shown. A CSV holds an error as
+// its word, so a cell that is exactly one of those words has no value either (issue #4121).
 //
 // Pure and Node-importable: scripts/file-source.test.mjs drives it with fake handles and a fake
 // clock.
@@ -104,6 +105,28 @@ export function fileAsk(error: string | null | undefined): 'allow' | 'choose' | 
 export function parseCsvFile(text: string): string[][] {
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   return parseDelimited(src, detectSeparator(src));
+}
+
+/** The words Excel writes for a failed formula when it saves a sheet as CSV: in its own language,
+ *  so the Finnish ones too. Only a whole cell in these very letters is one: any other text that
+ *  begins with # is text. */
+const ERROR_WORDS = new Set([
+  '#DIV/0!', '#N/A', '#REF!', '#VALUE!', '#NAME?', '#NUM!', '#NULL!', '#SPILL!', '#CALC!',
+  '#JAKO/0!', '#PUUTTUU!', '#VIITTAUS!', '#ARVO!', '#NIMI?', '#LUKU!', '#TYHJÄ!', '#LEVITTYMINEN!',
+]);
+
+/** A CSV file's cells as `parseXlsx` gives a workbook's: an error is empty and named in `noValue`. */
+export function readCsvFile(text: string): SheetRead & { ok: true } {
+  const noValue: NoValueCell[] = [];
+  const rows = parseCsvFile(text).map((cells, row) =>
+    cells.map((cell, col) => {
+      const why = cell.trim();
+      if (!ERROR_WORDS.has(why)) return cell;
+      noValue.push({ row, col, why });
+      return '';
+    }),
+  );
+  return { ok: true, rows, ...(noValue.length > 0 ? { noValue } : {}) };
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -367,7 +390,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     const doubted = text?.trim() === '' && !wasEmpty && !o.once;
     foundEmpty = doubted;
     if (text === null) return CUT_LETTER;
-    return doubted ? EMPTY_NOW : { ok: true, rows: parseCsvFile(text) };
+    return doubted ? EMPTY_NOW : readCsvFile(text);
   };
   const read = async (signal: AbortSignal): Promise<SheetRead> => {
     // Only a file that is empty and still for this whole read counts as empty for the second time.

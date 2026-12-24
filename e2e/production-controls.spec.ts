@@ -1765,6 +1765,15 @@ test('the EXPORTED CONTROLLER stamps the clock too: the origin rides the wire be
   // The operator still reads a plain time — the stamp is wire syntax, never something to type past.
   await expect(ctl.locator('.field', { hasText: /^F5 · / }).locator('input[type="text"]')).toHaveValue('10:00');
 
+  // Interval holds the clock too (#4114): the graphic's own Stop, then the banked time.
+  const beforeInterval = rows.length;
+  await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Interval' }).click();
+  await expect.poll(() => rows.length).toBeGreaterThan(beforeInterval + 2);
+  const held = rows.slice(beforeInterval).map((r) => r.msg as { t: string; event?: string; data?: Record<string, string> });
+  expect(held[0]).toMatchObject({ t: 'event', event: 'interval' });
+  expect(held[1]).toMatchObject({ t: 'event', event: 'clockStop' });
+  expect(held[2].data!.f5, 'the time at the press, held').toMatch(/^(10:00|9:\d\d)@(p\d{1,3})?\/10:00\/10:00$/);
+
   await ctl.close();
   await air.close();
 });

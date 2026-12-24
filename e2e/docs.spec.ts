@@ -257,6 +257,17 @@ test('the OSC guide names what it needs, every field, and how it fires with a gr
   await expect(guide).toContainText('--allow-public-osc');
 });
 
+test('the OGraf server guide names what it needs, how to open the renderer page, and what the rows mean', async ({ page }) => {
+  await page.goto('/docs#ograf-server');
+  const guide = page.locator('#ograf-server');
+  await expect(guide.getByRole('heading', { name: 'Run graphics on an OGraf server' })).toBeVisible();
+  await expect(guide).toContainText('NoaCG Bridge 0.16.0 or later');
+  await expect(guide).toContainText('/renderer/default/?id=studio-a');
+  await expect(guide).toContainText('From OGraf server');
+  await expect(guide).toContainText('Loaded, may be on air');
+  await expect(guide).toContainText('no sign-in');
+});
+
 test('every docs screenshot reserves its height before it loads', async ({ page }) => {
   await page.route('**/docs/*.png', () => {});
   for (const width of [1366, 390]) {

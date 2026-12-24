@@ -194,7 +194,8 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
 - `--rundown` (optional) is a JSON list of cues in show order, each naming a graphic by the name
   it is saved under: `[{ "graphic": "Name strap", "label": "Anna - host", "values": { "f0": "Anna Virtanen" } }]`.
   Write one when the brief describes a running order; the values are sample content the
-  operator edits on air. To hand the operator folders and pins too, write it as
+  operator edits on air. `"duration": 8` on a cue takes its graphic out by itself after 8 seconds:
+  only when the user asked for timing. To hand the operator folders and pins too, write it as
   `{ "cues": [ … ], "folders": [{ "name": "Breaks", "cues": ["Sponsor", "Halftime"], "mode": "together" }],
   "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }] }`: labels must be unique (a label two cues
   share is refused, naming both), `mode` is `manual` (One by one, the default) or `together`, and pins
@@ -369,6 +370,10 @@ whether that person can keep up, and `noacg inspect` shows you the result.
   `noacg docs recipe <id>`: what its operator needs, including extras to build in unasked and
   name in one line of your report.
   - `timer`: a timer or countdown for a break, a speaker, a panel, a pre-show, "back at 19:30".
+  - `scoreboard`: the score of a match, a scorebug, any two-sided sport.
+  - `poll`: a vote or poll and its result, "who won", yes or no.
+  - `winner`: a winner, a champion, an award, a raffle, "and the winner is".
+  - `question-qr`: a QR code to ask a question, join a Q&A or send feedback.
 <!-- end of recipe index -->
 
 ## Made for the viewer

@@ -326,7 +326,7 @@ export function mergeTeamShow(
   for (const key of keys) {
     if (IGNORED.has(key)) continue;
     if (same(o[key], b[key])) continue; // Our side did not touch it: theirs, already in `doc`.
-    if (key === 'resultCues' || key === 'hostPicks') {
+    if (key === 'resultCues' || key === 'voteCues' || key === 'hostPicks') {
       // Question by question (interaction phase 3, S12): staging Q1 here and Q2 there keeps both.
       // Graphic by graphic for the host page's ticks, likewise.
       const merged = mergeKeyed(b[key], o[key], t[key]);

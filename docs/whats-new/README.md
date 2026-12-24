@@ -12,6 +12,8 @@ About twice a week, only the biggest changes, so a visitor can tell in a minute 
 1. `npm run whats-new:draft` prints what landed on `origin/main` since the newest update, grouped
    by topic, plus what the CLI and Bridge changelogs already say for users. It is raw material:
    most of it is internal and stays out.
+   Take over what waits in `docs/whats-new/next.md`: bullets written with their change, under their
+   topic. Check each is still true, move it into the update, and remove it there. No page shows that file.
 2. Write `docs/whats-new/<YYYY-MM-DD>.md`, named for the day you write it:
 
    ```

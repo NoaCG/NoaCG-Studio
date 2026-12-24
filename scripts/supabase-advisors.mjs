@@ -112,7 +112,10 @@ const ACCEPTED_CLASSES = {
     'metadata on 2026-12-19 confirmed RLS enabled and no table access for anon or authenticated. ' +
     'agent_review_items (0158, #3436) holds the briefs of agent deliveries from accounts that allow ' +
     'NoaCG to use their data to improve it; only the service role writes (the set door) and reads ' +
-    '(the review), with every client privilege revoked and the absence asserted by 0158\'s self-check.',
+    '(the review), with every client privilege revoked and the absence asserted by 0158\'s self-check. ' +
+    'agent_review_feedback (0176) holds what reviewers wrote about those items; only the agent_review_* ' +
+    'functions read or write it, each after its reviewer check, with every client and service role ' +
+    'privilege revoked and the absence asserted by 0176\'s self-check.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +

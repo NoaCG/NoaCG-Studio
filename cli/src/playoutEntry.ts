@@ -12,9 +12,12 @@
 import { runBridge } from './commands/bridge.js';
 import { measure } from './playout/audio/analyse.js';
 import { audioTools } from './playout/audio/tools.js';
-import { EXIT_USAGE, Out, parseArgs } from './output.js';
+import { runMidiWorker } from './playout/midiWorker.js';
+import { EXIT_OK, EXIT_USAGE, Out, parseArgs } from './output.js';
 
 async function main(): Promise<number> {
+  // This exe started again by its own Bridge to run the MIDI driver (./playout/midiWorker.ts).
+  if (process.argv[2] === '--midi-worker') return runMidiWorker().then(() => EXIT_OK);
   const args = parseArgs(process.argv.slice(2));
   const out = new Out(args.flags.json === true);
   if (args.flags.help === true) {

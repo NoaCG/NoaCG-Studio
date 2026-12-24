@@ -1172,6 +1172,8 @@ span.pd-mv-name { cursor: default; }
    narrow one. One cell rather than a verb of its own, so the stage head's block keeps its three
    rows under TAKE (the ratified height, below). */
 .pd-verb-step { display: flex; gap: 4px; min-width: 0; }
+/* A graphic with no step to go to: the cell stays, so Out never moves. */
+.pd-verb-step--none { visibility: hidden; }
 .pd-verb-step > .pd-verb:last-child { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
 .pd-verb.pd-verb-back { flex: 0 0 auto; padding: 0 7px; font-size: 16px; }
 /* In the stage head's narrowest block the pair's cell is about 100px, and Next's key chip is
@@ -1251,7 +1253,9 @@ span.pd-mv-name { cursor: default; }
 /* Up on this page only (a production not started): the not-live monitor's grey, never the red.
    One unit that wraps whole, set apart from the on-air names by space rather than another dot. */
 .pd-up-here-part { display: inline-block; }
-.pd-onair + .pd-up-here-part { margin-left: 10px; }
+.pd-onair-line > span + :is(.pd-up-here-part, .pd-maybe-air) { margin-left: 10px; }
+/* Loaded or not confirmed on an OGraf server: look at the output. */
+.pd-maybe-air { display: inline-block; color: var(--amber); }
 .pd-up-here { color: var(--text); font-weight: 600; }
 
 /* ── The cue editor ────────────────────────────────────────────────────────── */
@@ -1334,6 +1338,11 @@ span.pd-mv-name { cursor: default; }
 .pd-typed-invalid input, .pd-typed-invalid select, .pd-typed-invalid textarea { border-color: var(--danger); }
 .pd-typed-error { display: block; margin-top: 2px; font-size: 12px; color: var(--danger); font-weight: 600; }
 .pd-typed-kept input { opacity: 0.7; }
+/* An OGraf server's graphic: where it plays is laid out as one more row of its fields. */
+.pd-ograf-place { margin-top: 8px; }
+.pd-ograf-place .field-row > span { display: block; }
+.pd-ograf-target { grid-column: 1 / -1; }
+.pd-ograf-place > :is(p, button) { grid-column: 1 / -1; justify-self: start; margin: 0; }
 
 /* UNSENT CHANGES. Nothing on this surface airs by itself, which is deliberate - so the only way
    an operator learns that the values in front of them are not the values on air is if the
@@ -2443,6 +2452,8 @@ span.pd-mv-name { cursor: default; }
 .pd-osc-dest, .pd-osc-arg { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
 .pd-osc-arg select { flex: 0 0 auto; }
 .pd-osc-arg input { flex: 1 1 8em; min-width: 0; }
+.pd-midi-port { display: flex; gap: 6px; align-items: center; }
+.pd-midi-port select { flex: 1 1 0; min-width: 0; width: auto; }
 /* The On Out message: the same fields, under a hairline so the two messages read apart. */
 .pd-osc-out { grid-column: 1 / -1; display: grid; grid-template-columns: inherit; gap: 8px 14px; padding-top: 8px; border-top: 1px solid var(--line, rgba(255, 255, 255, 0.08)); }
 .pd-osc-tests { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -2540,6 +2551,10 @@ span.pd-mv-name { cursor: default; }
   font-size: 11px;
   color: var(--text-dim);
 }
+/* A place by name (an OGraf server's) can be long: it leaves room for the cue's own name,
+   and beside the words for how it is up it gives way before that name does. Its title has it whole. */
+.pd-rundown .pd-cue-layer--named { max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-rundown .pd-cue-layer--named.up { flex: 0 100 auto; min-width: 48px; }
 /* THE CLASH BADGE is a door, so it looks like one: an amber outline and a ⚠ that is not colour,
    for the eye that cannot tell amber from grey. Its title carries the sentence. */
 .pd-rundown button.pd-cue-layer.clash {
@@ -2634,7 +2649,7 @@ span.pd-mv-name { cursor: default; }
 /* EDITED (slice 1) wears NOT TAKEN's look: the on-air cue differs from air. Amber, the colour of
    "not on air yet" in the editor, outlined so it reads as a note beside ON AIR, not a second tally. */
 .pd-rundown .pd-tag.miss,
-.pd-rundown .pd-tag.unsent { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(246, 166, 35, 0.7); }
+.pd-rundown .pd-tag.unsent, .pd-folder-editor .pd-tag.unsent { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(246, 166, 35, 0.7); }
 .pd-rundown .pd-tag.next,
 .pd-rundown .pd-tag.armed { color: #cfd8e6; box-shadow: inset 0 0 0 1px rgba(207, 216, 230, 0.55); }
 /* AN OSC CUE'S SEND (control/oscMarks.ts): it never goes on air, so its row says what the last send
@@ -3261,6 +3276,8 @@ p.pd-picker-warn { margin: 4px 0 0; }
 /* On the PROGRAM header, what is up on the server - a badge beside the layer badge, dimmer:
    it names a fact the monitor cannot show. */
 .pd-server-badge { opacity: 0.8; }
+/* It gives way before PROGRAM's own words do: a place on an OGraf server is a long name. */
+.pd-server-badge--named { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── TIMED CUES (docs/RUNDOWN_AUTOMATION_PLAN.md §2.0, §2.1) ───────────────────────────────────
    A timed row wears its length and end in the same mono figures as a clip's length; on air the

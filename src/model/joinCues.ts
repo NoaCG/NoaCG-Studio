@@ -30,7 +30,7 @@
 // result cue (./resultCues.ts). Pure and Node-importable (scripts/audience-pickers.test.mjs).
 
 import type { Show } from './shows';
-import { readResultCues } from './resultCues.ts';
+import { mappedCueIds } from './resultCues.ts';
 import { VOTE_OPTIONS_TITLES, VOTE_QUESTION_TITLES } from './voteFields.ts';
 import { wordCloudFields } from './wordCloud.ts';
 
@@ -97,14 +97,14 @@ export function joinCardOf(show: Pick<Show, 'graphics' | 'joinTarget'>, chosen: 
  * Decide where the link goes. `adopt` is a cue on the chosen card that this press should fill
  * (a design copied in a moment ago arrives with its one seeded cue).
  */
-export function planJoinCue(show: Pick<Show, 'graphics' | 'cues' | 'joinTarget' | 'resultCues'>, chosen: string | null = null, adopt: string | null = null): JoinPlan {
+export function planJoinCue(show: Pick<Show, 'graphics' | 'cues' | 'joinTarget' | 'resultCues' | 'voteCues'>, chosen: string | null = null, adopt: string | null = null): JoinPlan {
   const card = joinCardOf(show, chosen);
   if (card === null) return { kind: 'none' };
   if (card === 'choose') return { kind: 'choose' };
   const graphic = show.graphics.find((g) => g.id === card)!;
   const field = joinLinkField(graphic.template.fields ?? [])!;
   // A question's result cue stays its result cue, whatever its link holds.
-  const results = new Set(Object.values(readResultCues(show.resultCues)));
+  const results = mappedCueIds(show);
   const cues = (show.cues ?? []).filter((c) => c.sourceId === card && !results.has(c.id));
   const cue = cues.find((c) => c.id === adopt) ?? cues.find((c) => c.label === JOIN_CUE_LABEL) ?? cues.find((c) => !(c.values?.[field] ?? '').trim());
   return cue ? { kind: 'update', cueId: cue.id, graphicId: card } : { kind: 'add', graphicId: card };
