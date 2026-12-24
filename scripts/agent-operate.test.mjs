@@ -222,6 +222,21 @@ test('AC-3: a press that a call brings back after Stop never runs, and is answer
   assert.deepEqual(w.ran, []);
 });
 
+test('AC-3: a press that a call brings back after the page let go, as at a sign-out, never runs', async () => {
+  const hold = gate();
+  const w = session({ answers: [{ press: { n: 1, verb: 'all-out' } }] });
+  await w.session.look();
+  w.hold = hold.wait;
+  const beat = w.session.tick();
+  w.session.close();
+  w.hold = null;
+  hold.open();
+  await beat;
+  assert.deepEqual(w.ran, []);
+  assert.deepEqual(w.calls.at(-1), ['beat', 1, 'refused']);
+  assert.deepEqual(w.calls.filter((c) => c[0] === 'end'), [], 'the pass itself is not ended by a page that closes');
+});
+
 test('AC-3: a Stop the server never heard is kept through a reload, told again, and never answered as a pass', async () => {
   const w = session();
   await w.session.look();

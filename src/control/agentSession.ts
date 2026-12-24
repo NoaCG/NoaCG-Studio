@@ -156,7 +156,7 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
     had = press.n;
     activeAt = io.now();
     if (stopped(id) || pass !== id || tookMs > LATE_MS) {
-      owed = { n: press.n, outcome: 'refused', note: tookMs > LATE_MS ? 'It reached the page too late.' : 'Stopped on the page.', label: '' };
+      owed = { n: press.n, outcome: 'refused', note: tookMs > LATE_MS ? 'It reached the page too late.' : closed ? 'The page was closed or signed out.' : 'Stopped on the page.', label: '' };
       return;
     }
     running = io.run(press).then((result) => {
@@ -180,7 +180,7 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
     if (send) [sentState, sentStateAt] = [text, asked];
     if (result && owed === result) owed = null;
     if (pass !== id) {
-      // Stopped while this call was out: what it brought is answered as not run, and never kept.
+      // Stopped or closed while this call was out: what it brought is answered as not run, and never kept.
       if (answer.press) {
         take(id, answer.press, io.now() - asked);
         const refused = owed;
@@ -262,8 +262,10 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
     dismiss: () => {
       if (view.at === 'ended') show({ at: 'none' });
     },
+    // The page can no longer show who operates it, nor Stop: a press on its way is answered as not run.
     close: () => {
       closed = true;
+      pass = null;
     },
   };
 }
