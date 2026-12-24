@@ -145,7 +145,7 @@ import { crossSceneLayerMates, scenesOfGraphics } from '../../control/sceneLayer
 import { createDockPresses, type DockAction, type DockOutcome } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
-import { createOscMarks } from '../../control/oscMarks';
+import { createOscMarks, takesUnderWay } from '../../control/oscMarks';
 import { decideVerb, judgeTrigger } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
 import { panelSnapshot, verbView } from '../../control/verbView';
@@ -388,7 +388,7 @@ import { epochTag, readRun, withoutRun, type RunReport } from '../../control/run
 import { gatherBridgeFacts } from '../../control/prepareBridge';
 import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
-import { isControlCue, isGraphicCue, isServerCue, readControl, readLocked } from '../../model/controlCue.ts';
+import { isControlCue, isGraphicCue, isServerCue, readLocked } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
 import { companionControlOf, companionTake } from '../../control/companionSend';
 import { httpControlOf, httpTake } from '../../control/httpSend';
@@ -1050,6 +1050,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const sessionStop = useMemo(() => stopOf(session), [session]);
   /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
+  /** The locked cues whose Send test is under way. */
+  const testing = useRef(new Set<string>());
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
@@ -4591,19 +4593,35 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  locked cue's is the one way its message leaves: what the editor shows, once, and when the Bridge says
    *  it was sent the test is written, which unlocks the cue if it is still what was sent. */
   const sendTest = async (cue: ShowCue, which: 'take' | 'out' = 'take'): Promise<void> => {
-    const stored = loadShows().find((s) => s.id === id);
-    const record = stored?.cues?.find((c) => c.id === cue.id);
-    if (!stored || !record || !readLocked(record.control)) return void controlSend(cue, 'Send test', which);
-    const onScreen = oscPending.current?.(cue.id) ?? null;
-    onScreen?.flush();
-    const now = onScreen?.cue ?? openedCue(record);
-    const message = readControl(now.control);
-    const blocked = testBlocker(now, stored.oscDestinations, bridgePaired(loadPlayoutSettings()));
-    if (!message || blocked) return setNote(`Send test was not sent: ${blocked ?? notTested(record.label)}`);
-    const test = structuredClone({ message, to: testAddress(message, stored.oscDestinations) });
-    const { ok, note } = await sendMessage({ ...now, control: test.message }, 'Send test', which, stored.oscDestinations);
-    setNote(note);
-    if (ok) await writeRundown(() => recordCueTest(stored.id, record.id, which, test), 'Test cue', 'The cue is still locked');
+    const lockedNow = () => {
+      const stored = loadShows().find((s) => s.id === id);
+      const record = stored?.cues?.find((c) => c.id === cue.id);
+      const held = readLocked(record?.control);
+      return stored && record && held ? { stored, record, message: held.message } : null;
+    };
+    if (!lockedNow()) return void controlSend(cue, 'Send test', which);
+    // One at a time: a second press would send again, to be told the cue is open by now.
+    if (testing.current.has(cue.id)) return;
+    testing.current.add(cue.id);
+    try {
+      // What is typed is saved first, and what is saved is what goes out.
+      oscPending.current?.(cue.id)?.flush();
+      await history.settle();
+      const now = lockedNow();
+      if (!now) return;
+      const { oscDestinations } = now.stored;
+      const blocked = testBlocker(now.record, oscDestinations, bridgePaired(loadPlayoutSettings()));
+      if (blocked) return setNote(`Send test was not sent: ${blocked}`);
+      const test = structuredClone({ message: now.message, to: testAddress(now.message, oscDestinations) });
+      const { ok, note } = await sendMessage(openedCue(now.record), 'Send test', which, oscDestinations);
+      setNote(note);
+      if (!ok) return;
+      // Typed since the press: saved before the test is written, so the cue it changed stays locked.
+      oscPending.current?.(cue.id)?.flush();
+      await writeRundown(() => recordCueTest(now.stored.id, cue.id, which, test), 'Test cue', 'The cue is still locked');
+    } finally {
+      testing.current.delete(cue.id);
+    }
   };
   /** What a sent OSC cue owes, judged on the cue as its Take sent it (`takenAs`), so an On Out
    *  typed a moment before the press counts though its save may not have landed yet. */
@@ -4996,7 +5014,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const liveIds = new Set([...Object.values(liveCueRef.current).filter((cue): cue is string => !!cue), ...Object.values(ownership.onAir).flatMap(item => [item.cueId, ...(item.ograf?.also ?? [])])]);
     const sources = new Set(expected.cues.filter(c => liveIds.has(c.id)).map(c => c.sourceId));
     for (const itemId of Object.keys(ownership.onAir)) sources.add(itemId);
-    return liveRundownRefusal(expected, replacement, { cues: liveIds, sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), owesOut: new Set(folderPlayout.owedOuts.get().keys()), unidentifiedServer: ownership.unidentified.length > 0 });
+    return liveRundownRefusal(expected, replacement, { cues: liveIds, sources, folders: new Set(folders.filter(f => folderUp(f.id)).map(f => f.id)), owesOut: new Set([...folderPlayout.owedOuts.get().keys(), ...takesUnderWay(oscMarks.part.get())]), unidentifiedServer: ownership.unidentified.length > 0 });
   };
   /** The TAKE button, which IS the key: with a folder held its face, state and title are the
    *  folder's, from the same decision SPACE runs. */

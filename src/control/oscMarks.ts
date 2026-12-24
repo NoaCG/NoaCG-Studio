@@ -78,6 +78,10 @@ export function createOscMarks(now: () => number = Date.now, later: (run: () => 
   };
 }
 
+/** The cues whose Take is with the Bridge: each will owe its On Out once it is answered. */
+export const takesUnderWay = (marks: Readonly<Record<string, OscMark>>): string[] =>
+  Object.keys(marks).filter((id) => marks[id].which === 'take' && marks[id].state === 'sending');
+
 /** Fold an answer into the marks, only into the send it answers. */
 function settle(marks: Readonly<Record<string, OscMark>>, cueId: string, seq: number, mark: OscMark): Readonly<Record<string, OscMark>> {
   return marks[cueId]?.seq === seq ? { ...marks, [cueId]: mark } : marks;

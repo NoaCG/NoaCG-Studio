@@ -60,7 +60,8 @@ Everything below is a derived choice.
   gate, the editor, the row's summary and the test, and to nothing else. The gate (`controlFrozen`) lets
   one writer turn a locked cue into an ordinary one, the unlock of L2.
 - **L6, undo.** Undoing the step in which a test unlocked a cue locks it again, and redo unlocks it, since
-  the test did happen. While the cue owes its On Out, that undo is refused: locked, it could not send it.
+  the test did happen. While the cue owes its On Out, or its Take is on its way, that undo is refused: locked, it could not send
+  it. A teammate's undo is not seen here; the Out then says that the cue is locked and its On Out was not sent.
 - **L7, a delivery cannot ask for an unlocked one.** The server builds the record and always writes `held`.
   A request that carries a `held`, `sent` or `control` key is refused.
 
@@ -187,9 +188,9 @@ pretend equipment for users (phase 2 builds it for them; here it is used in test
 ### AC-1: A locked cue is never sent by any path
 
 Take, direct shortcut, each folder mode, step, Companion and the relay each refuse with the sentence of L4,
-and a real UDP listener receives nothing. A test fails when a sending module
+and the Bridge receives nothing. A test fails when a sending module
 reads a control record in any other way than `readControl`, or names `readLocked`. Layer: Node tests beside `scripts/control-cue.test.mjs` and `scripts/osc-send.test.mjs`;
-the listener count in the production page's existing OSC journey.
+the count at the fake Bridge in the production page's OSC journeys.
 
 ### AC-2: A person's test sends once and unlocks
 

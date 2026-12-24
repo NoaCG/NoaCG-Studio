@@ -17,6 +17,7 @@ const { oscRequest, hasOscOut } = await import('../src/control/oscSend.ts');
 const { httpTake } = await import('../src/control/httpSend.ts');
 const { midiTake } = await import('../src/control/midiSend.ts');
 const { companionTake, companionPlaces } = await import('../src/control/companionSend.ts');
+const { directBlocker, stepBlocker, takeBlockerFor } = await import('../src/control/takeBlockers.ts');
 const { togetherPlan } = await import('../src/control/serverPlayout.ts');
 const { copyClip, pasteCopies } = await import('../src/model/cueClipboard.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
@@ -62,6 +63,18 @@ test('an All together folder with a locked cue refuses the whole Take and names 
   assert.match(JSON.stringify(plan), /Lights has not been tested/);
 });
 
+test('each place a Take is judged refuses it: the Take, a direct shortcut and a folder step', () => {
+  const ctx = { controlBlocker: (c) => controlBlocker(c, [desk], true) };
+  for (const judge of [takeBlockerFor, stepBlocker, (c) => directBlocker(c, ctx, {})]) assert.equal(judge(locked('L'), ctx), notTested('L'));
+});
+
+test('the message reaches a sender only through readControl', () => {
+  for (const file of ['oscSend', 'httpSend', 'midiSend', 'companionSend']) {
+    const text = readFileSync(new URL(`../src/control/${file}.ts`, import.meta.url), 'utf8').replace(/^\s*(\/\/|\*|\/\*\*).*$/gm, '');
+    assert.doesNotMatch(text.replaceAll('readControl(cue.control)', ''), /cue\.control/, file);
+  }
+});
+
 test('its row and its test read the message in the open', () => {
   assert.equal(controlRowSummary(locked('L'), [desk]), 'Lighting desk  /cue/go  "5"');
   assert.equal(controlKindName(locked('L', midi)), 'MIDI cue');
@@ -75,6 +88,8 @@ test('its row and its test read the message in the open', () => {
 
 test('a test unlocks the cue it tested, and an On Out needs its own', () => {
   assert.deepEqual(unlockedBy(holdControl(http), 'take', { message: http }, []), http);
+  // A team's database hands a record back with its members in another order.
+  assert.deepEqual(unlockedBy(holdControl(osc({ out: { args: [], address: '/r' } })), 'out', sentTo(osc({ out: { address: '/r', args: [] } })), [desk])?.kind, 'held');
   const both = osc({ out });
   const half = unlockedBy(holdControl(both), 'take', sentTo(both), [desk]);
   assert.deepEqual(testsLeft(half, [desk]), ['out']);
@@ -108,7 +123,10 @@ test('the write gate: a locked cue is an ordinary row, and only its own message 
   assert.equal(controlFrozen(kept, after([cue('L', osc()), locked('M', http)]), undefined, write(osc())), null);
   assert.equal(controlFrozen(kept, after([cue('L', http), locked('M', http)]), undefined, write(http)), CONTROL_KEPT, 'nor with another message');
   const later = { v: 2, kind: 'held', message: osc() };
-  assert.equal(controlFrozen(controlKeep(show([cue('X', later)])), after([])), CONTROL_KEPT, 'a later version is read-only as before');
+  // As every build meets a kind it does not know, the ones before the lock included: no rename, copy or removal.
+  const old = controlKeep(show([cue('X', later)]));
+  for (const cues of [[], [{ ...cue('X', later), label: 'New' }], [cue('X', later), cue('Y', later)]]) assert.equal(controlFrozen(old, after(cues)), CONTROL_KEPT);
+  assert.equal(controlFrozen(old, after([cue('X', later), { id: 'G', sourceId: 'g', label: 'G', values: {} }])), null, 'any other write keeps it');
 });
 
 test('copy and paste keep the lock', () => {
@@ -169,6 +187,8 @@ test('the writers of the store: an edit stays locked, and only the recorded test
   assert.deepEqual(of('L'), edited);
   assert.match(m.recordCueTest(made.id, 'L', 'take', sentTo(edited, moved)).error, /stays locked/, 'an ordinary cue records no test');
 
+  const twin = m.duplicateShowChecked(made.id).show;
+  assert.deepEqual(twin.cues.find((c) => c.label === 'C').control, holdControl(companion), 'a copied production keeps the lock');
   assert.equal(m.setCompanionAddress(made.id, '127.0.0.1:8000', '10.0.0.5:8000').error, null);
   assert.deepEqual(of('C'), holdControl({ ...companion, address: '10.0.0.5:8000' }));
   assert.deepEqual(of('P'), { ...companion, address: '10.0.0.5:8000' });
