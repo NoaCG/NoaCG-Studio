@@ -1383,6 +1383,43 @@ test('#4125: an edit recorded for a reload takes the teammate\'s change in, and 
   assert.ok(h.owed.bases.every(({ values }) => values.f1 === 'Guest'));
 });
 
+test('#4200: a hide whose own save is read back before the reload keeps the text the store had: the next page writes the typing over it', async () => {
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  const h = harness();
+  h.retainOk = new Promise(() => {});
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: 'Typed' } });
+  for (const run of h.listeners.hide) run(true);
+  // The page reads its own save as a change made elsewhere, and the reload drops the store's write.
+  assert.equal(h.draft.carried('c1', held({}), held({ f0: 'Typed' })), true);
+  const { owed } = h;
+  assert.deepEqual(owed.fields.values, held({ f0: 'Typed' }).values);
+  stop();
+
+  const next = harness();
+  next.owed = owed;
+  next.draft.recover();
+  assert.deepEqual(next.writes.map((write) => write.fields.values.f0), ['Typed']);
+});
+
+test('#4200: a teammate\'s change carried into the typing and then taken back by them is never written again after a reload', async () => {
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  const h = harness();
+  h.retainOk = new Promise(() => {});
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: 'Typed' } });
+  assert.equal(h.draft.carried('c1', held({}), held({ f1: 'Guest' })), true);
+  for (const run of h.listeners.hide) run(true);
+  const { owed } = h;
+  assert.equal(owed.fields.values.f1, 'Guest');
+  stop();
+  // The next page finds the cue as they set it back.
+  const next = harness();
+  next.owed = owed;
+  next.draft.recover();
+  assert.deepEqual(next.writes, []);
+});
+
 test('#4125: on a question\'s result cue only the note goes on beside a teammate\'s new results', () => {
   const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
   const typing = (patch) => { const h = harness(); h.draft.edit(OPENER, patch); return h.draft.carried('c1', held({}), held({ f1: '60%' }), true) && h.session.draft.get(); };
