@@ -41,14 +41,18 @@ export function testAddress(message: ControlRecord, destinations: readonly OscDe
 /** The tests a cue with this message needs, in order. */
 export const testsNeeded = (message: ControlRecord): ControlVerb[] => (oscOutMessage(message) ? ['take', 'out'] : ['take']);
 
+/** A record as text whatever order its members are in: a team's database hands them back in its own. */
+const plain = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) =>
+  v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
+
 /** The tests a locked cue still needs: one counts only when what was sent is what the cue holds now, and
  *  it went where the cue sends now. */
 export function testsLeft(held: HeldControlV1, destinations: readonly OscDestination[] | undefined): ControlVerb[] {
-  const message = JSON.stringify(held.message);
+  const message = plain(held.message);
   const to = testAddress(held.message, destinations);
   return testsNeeded(held.message).filter((which) => {
     const test = held.sent?.[which];
-    return !test || JSON.stringify(test.message) !== message || test.to !== to;
+    return !test || plain(test.message) !== message || test.to !== to;
   });
 }
 
