@@ -12,6 +12,16 @@ internal names.
 
 ## Unreleased
 
+- `noacg validate` judges long text with your own numbers too. Before, a number that chooses what is
+  shown, such as the next talk of an agenda, was raised past the end of the list, so "Survives text
+  twice as long" could pass on a frame with no rows in it.
+
+- When the checks in `noacg validate` do not finish, it says so and names the number fields it had
+  raised, instead of "Target page, context or browser has been closed".
+
+- The `Text:` lines of `noacg validate` say that 120 characters is the longest text measured. They
+  used to say "longer text takes more rows", which nothing had tried.
+
 - `noacg coverage` is about twice as fast on a graphic with many buttons, with the same pictures and
   findings: a basketball scoreboard with 14 buttons takes 50 seconds instead of 114.
 

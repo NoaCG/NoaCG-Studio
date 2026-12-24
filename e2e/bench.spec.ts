@@ -128,6 +128,26 @@ test.describe('runtime bench detection fixtures', () => {
     expect(rules(errs)).not.toContain('bench-binding');
   });
 
+  test('a number that points past the list does not hide the doubled text from bench-stress', async ({ page }) => {
+    await toApp(page);
+    // The title shows only while the number names one of the two talks, as an agenda's "next talk"
+    // does. At the stress value (188) nothing is drawn, so the clipped title was never judged.
+    const res = await page.evaluate(`(async () => { ${HELPERS}
+      const agenda = (width) => fixture({
+        html: doc('<div class="fx">' +
+          '<div style="position:absolute;left:200px;top:800px;width:' + width + 'px;overflow:hidden;white-space:nowrap;">' +
+          '<span id="f0" style="font-size:32px;color:#fff;">Opening words</span></div>' +
+          '<div style="position:absolute;left:200px;top:300px;font-size:32px;color:#fff;">Today</div></div>'),
+        js: FIXTURE_JS + "var u = window.update; window.update = function (d) { u(d); var v = JSON.parse(d); document.getElementById('f0').style.display = Number(v.f1) > 2 ? 'none' : ''; };",
+        fields: [{ field: 'f0', ftype: 'textfield', title: 'Talk', value: 'Opening words' }, { field: 'f1', ftype: 'number', title: 'Next talk', value: '1' }],
+      });
+      return { narrow: await bench(agenda(260), { houseContract: false }), wide: await bench(agenda(1200), { houseContract: false }) };
+    })()`);
+    const { narrow, wide } = res as Record<string, { errors: { rule: string; message: string }[] }>;
+    expect(narrow.errors.filter((e) => e.rule === 'bench-stress').map((e) => e.message).join()).toContain('every number at its sample');
+    expect(rules(wide.errors)).not.toContain('bench-stress');
+  });
+
   // A clip-path cuts painted output with NO overflow property anywhere, so the
   // overflow-ancestor walk never saw it - text could lose most of its glyphs and every
   // geometry check still passed.

@@ -1540,6 +1540,24 @@ export async function benchTemplateRuntime(
     // like its two neighbours, because what failed is the doubled value, not the design at rest.
     recordLayout(occlusionIssues(win, stressLeaves, exempt, doubled), doubled, 'bench-stress');
 
+    // A number can choose what is drawn (the next talk, a page): one digit wider points past the
+    // list, and the pass above then judged a frame with no rows. Where the sample numbers show
+    // more, the doubled text is judged with those as well.
+    if (template.fields.some((f) => f.ftype === 'number')) {
+      const samples = benchValues(template, 'default');
+      const text = benchValues(template, 'stress');
+      for (const f of template.fields) if (f.ftype === 'number') text[f.field] = samples[f.field];
+      call('update', JSON.stringify(text));
+      await wait(160);
+      const leaves = collectLeaves(win);
+      if (leaves.length > stressLeaves.length) {
+        const sampled = `${doubled}, with every number at its sample`;
+        recordLayout(overlapIssues(leaves, exempt, sampled), sampled, 'bench-stress');
+        recordLayout(overflowIssues(leaves, exempt, win, { width, height }, sampled), sampled, 'bench-stress');
+        recordLayout(occlusionIssues(win, leaves, exempt, sampled), sampled, 'bench-stress');
+      }
+    }
+
     // Let any trailing async errors arrive before we detach.
     await wait(50);
   };
