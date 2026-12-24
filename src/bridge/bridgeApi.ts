@@ -34,6 +34,7 @@ import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
 import { importZipTemplate, type ImportedTemplateResult } from '../model/importTemplate';
 import { replaceDefinitionInHtml } from '../model/spxDefinition';
 import { SHOW_ROW_KINDS } from '../model/deliveredCues';
+import { sheetFields } from '../control/deliveredSheets';
 import type { SpxTemplate } from '../model/types';
 import { paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
 import { packGraphicEntry, type PackGraphicFile } from '../packs/graphicsPack';
@@ -723,6 +724,7 @@ export const bridgeApi = {
   sheetCues,
   timesCues,
   rundownTakes,
+  sheetFields: (template: SpxTemplate) => sheetFields({ type: template.type, template }),
   communityCheck,
   ografHost,
   hostTagFor,

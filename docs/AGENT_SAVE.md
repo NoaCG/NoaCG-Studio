@@ -668,8 +668,9 @@ Sheet in its own code, are refused by name before anything is written (`src/mode
 **A Google Sheet** beside them, `sheets: [{ "name": "results", "link": "<share link of the tab>", "shape": "values" }]`,
 connects a tab as Connect data does in the studio, and a binding follows it by its name:
 `sheet.results.values.<name in column A>` for `values`, `sheet.<name>.lines` for `lines`, `schedule` and `credits`,
-`sheet.<name>.rows` and `.headers` for `standings` (`src/control/deliveredSheets.ts`). A link that names no tab and a
-sheet no field follows are refused. The door fetches nothing: the page reads the tab once the production is open,
+`sheet.<name>.rows` and `.headers` for `standings` (`src/control/deliveredSheets.ts`). A field takes what Connect data would
+offer it: no picture or hidden field, and a list only where the graphic draws that list, or in a field of several
+lines on a graphic whose list is not known. A link that names no one tab and a sheet no field follows are refused. The door fetches nothing: the page reads the tab once the production is open,
 and the Sheet must be shared with "Anyone with the link".
 
 As folders and pins, all of these come with a new production only, and the request hashes as before without

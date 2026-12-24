@@ -336,7 +336,7 @@ export interface DeliveryPlan {
 export async function planDelivery(
   origin: string,
   key: string,
-  graphics: Array<{ name: string; type: string; item?: string; fields?: string[]; ownReader?: true }>,
+  graphics: Array<{ name: string; type: string; item?: string; fields?: string[]; ownReader?: true; sheetFields?: Record<string, string[]> }>,
   production: ProductionRequest,
   repeat?: 'update' | 'add',
   files?: Array<{ file: string; bytes: number }>,

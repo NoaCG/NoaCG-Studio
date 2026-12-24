@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { readDeliveredSheets } = await import('../src/control/deliveredSheets.ts');
+const { readDeliveredSheets, sheetFields } = await import('../src/control/deliveredSheets.ts');
 const { deliveredDataProblem, SHEET_SHAPES } = await import('../src/model/deliveredData.ts');
 const { deliveredProduction, refusedOnExisting } = await import('../src/model/productionDelivery.ts');
 const { sourcePaths } = await import('../src/model/productionData.ts');
@@ -39,6 +39,7 @@ test('a sheet without a tab, a link elsewhere, and a path or sheet that would fi
   for (const [raw, why] of [
     [sheet({ link: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMn/edit' }), /"Results": the link names no tab/],
     [sheet({ link: 'https://example.com/sheet#gid=0' }), /not a Google Sheets link/],
+    [sheet({ link: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMn/edit?gid=0#gid=42' }), /names no one tab/],
     [sheet({ link: undefined }), /not a Google Sheets link/],
     [sheet({ name: 'a.b' }), /Sheet 1 needs a name/],
     [sheet({ shape: 'table' }), /`shape` is one of/],
@@ -56,4 +57,25 @@ test('a sheet without a tab, a link elsewhere, and a path or sheet that would fi
   assert.match(problem('sheet.Results.values.a', {}, { data: { sheet: {} } }), /`data` holds "sheet"/);
   assert.equal(deliveredDataProblem({ data: { sheet: { a: 1 } }, bindings: { Winner: { f0: 'sheet.a' } } }, graphics), null, 'without sheets, a value of that name is a value');
   assert.match(refusedOnExisting({ name: 'News', sheets: [sheet()] }), /shared data comes with a new production/);
+});
+
+test('a field takes from a sheet only what Connect data offers it: no picture, and a list where the graphic draws one', async () => {
+  const { fieldDescriptors } = await import('../src/control/controlModel.ts');
+  const ftypes = ['textfield', 'textarea', 'number', 'dropdown', 'checkbox', 'color', 'filelist', 'hidden', 'caption', 'button', 'divider', 'instruction'];
+  const template = (more = {}) => ({ name: 'G', js: '', html: '', css: '', fields: ftypes.map((ftype, i) => ({ field: `f${i}`, ftype, title: ftype, value: '' })), ...more });
+  const offered = fieldDescriptors(template().fields).filter((d) => d.kind !== 'image').map((d) => d.key);
+  const of = (type, more) => sheetFields({ type, template: template(more) });
+  assert.deepEqual(Object.keys(of('lower-third')), offered, 'the fields the studio offers');
+
+  const problem = (graphic, shape, field, leaf) => deliveredDataProblem({ sheets: readDeliveredSheets([sheet({ shape })]), bindings: { G: { [field]: `sheet.Results.${leaf}` } } }, [{ name: 'G', fields: ftypes.map((_, i) => `f${i}`), ownReader: false, sheetFields: graphic }]);
+  const strap = of('lower-third');
+  assert.equal(problem(strap, 'values', 'f0', 'values.a'), null);
+  assert.match(problem(strap, 'values', 'f6', 'values.a'), /only a text, number, choice, switch or colour/);
+  assert.match(problem(strap, 'values', 'f7', 'values.a'), /only a text/);
+  assert.match(problem(strap, 'standings', 'f0', 'rows'), /takes no list, or one value/);
+  assert.equal(problem(strap, 'credits', 'f1', 'lines'), null, 'a graphic made by hand may draw a list of its own');
+  const board = of('results-board', { js: 'x-row-cells' });
+  assert.equal(problem(board, 'standings', 'f2', 'rows'), null);
+  assert.match(problem(board, 'standings', 'f2', 'headers'), /takes "sheet\.Results\.rows" of a sheet read as standings/);
+  assert.match(problem(of('ticker'), 'schedule', 'f0', 'lines'), /of a sheet read as lines/);
 });

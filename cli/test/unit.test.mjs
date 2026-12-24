@@ -1769,7 +1769,7 @@ test('a rundown file carries device cues, clips and devices to save, says what i
   const old = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['clip'] }, () => undefined);
   assert.match(old.error, /"osc", "devices", "sheets", which this NoaCG cannot keep yet/);
   assert.equal(d.seen.bodies.length, 0);
-  const saved = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['osc', 'clip', 'devices', 'sheets'] }, () => undefined);
+  const saved = await savePackages(inputs, opts, { ...fakeBridge, rundownTakes: async () => ['osc', 'clip', 'devices', 'sheets'], sheetFields: async () => ({ f0: ['values'] }) }, () => undefined);
   assert.deepEqual(d.seen.bodies[0].production, { name: 'Gala', ...file });
   assert.match(describeSave(saved).join('\n'), /1 cue is locked: .*\n1 cue waits for the user to choose its file .*\nThe user fills in the address of "Desk".*\nThe production reads "results" once it is open/);
   assert.throws(() => refuseSaveOnly(rundown, rundown.cues, 'rundown'), /device cues, clips and "devices" come with a production made by save/);
