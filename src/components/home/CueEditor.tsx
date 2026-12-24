@@ -455,18 +455,16 @@ function CueConnectReview({
     plan && !('error' in plan)
       ? projectSource({ sourceId: id, kind: jsonKind, payload: reviewed!.sample, bindings: plan.bindings, fieldsOf: drawn, lists: plan.source.config.lists, mapping: plan.source.config.mapping, configRevision: plan.source.config.configRevision })
       : null;
-  /** A field already showing this source's value whose output the review changes says when that
-   *  airs: at the next read of a source NoaCG reads, which writes what differs; else only when the
-   *  provider's answer changes (docs/DATA_API.md). */
+  /** A field already showing this source's value whose output the review changes says that it airs
+   *  at the source's next read, with no more pressed (docs/DATA_API.md). */
   const plannedOutputs = plan && !('error' in plan) ? (plan.source.config.mapping?.outputs ?? {}) : {};
   const changesOutput = (path: string) => JSON.stringify(outputAt(savedOutputs, path)) !== JSON.stringify(outputAt(plannedOutputs, path));
-  const waitsForChange = (fieldId: string, path: string | null): boolean =>
+  const airsAtNextRead = (fieldId: string, path: string | null): boolean =>
     reusedJson !== null &&
     path !== null &&
     path === bound[fieldId] &&
     (values[fieldId] ?? '') !== '' &&
     changesOutput(path);
-  const airsAtNextRead = Boolean(plan && !('error' in plan) && (plan.source.kind === 'file' || plan.source.config.read));
   /** The other graphics showing a value whose format this review changes. */
   const alsoChanges = (fieldId: string, path: string | null): string[] =>
     path !== null && [formatted.get(leafOf(path)), ...(listed.get(fieldId)?.formats ?? [])].some((f) => f?.sets) && changesOutput(path) ? [...new Set(sourcePaths(show.bindings, id).filter((p) => p.path === path && p.graphic !== poolGraphic.name).map((p) => p.graphic))] : [];
@@ -1124,8 +1122,8 @@ function CueConnectReview({
                       {also.length > 0 && (
                         <span className="status-warn" data-testid={`cue-connect-also-${row.fieldId}`}> · also changes {also.join(', ')}</span>
                       )}
-                      {(also.length > 0 || waitsForChange(row.fieldId, path)) && (
-                        <span className="status-warn" data-testid={`cue-connect-next-change-${row.fieldId}`}> · on air at the {airsAtNextRead ? 'next read' : 'provider’s next change'}</span>
+                      {(also.length > 0 || airsAtNextRead(row.fieldId, path)) && (
+                        <span className="status-warn" data-testid={`cue-connect-next-change-${row.fieldId}`}> · on air at the next read</span>
                       )}
                     </span>
                     {path !== null && written?.offered && (
