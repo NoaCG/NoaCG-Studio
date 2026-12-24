@@ -533,6 +533,15 @@ export function seedOffAirClocks(
 }
 
 /**
+ * THE POSES THE BOOT'S REBUILD MAY SNAP TO (#4124): only a graphic a renderer has reported on air
+ * has one. Without a report, the pose at hand is this page's own monitor, idle since before the
+ * Take, and snapping to its "off" left PROGRAM black: that graphic plays in instead.
+ */
+export function bootPoses<T>(air: AirPart, machineStates: Readonly<Record<string, T>>): Record<string, T> {
+  return Object.fromEntries(Object.entries(machineStates).filter(([graphic]) => !!air.reports?.[graphic]?.state?.groups));
+}
+
+/**
  * WHAT REBUILDS A FRESH PROGRAM STAGE: each live layer replayed with the full recipe - data, snap
  * to the state, data again - never a bare play(), which left the monitor at the entrance while air
  * sat mid-sequence. At boot, air is the report plus the rows after it, rebuilt as the renderer

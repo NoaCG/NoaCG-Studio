@@ -109,7 +109,7 @@ import { createCueDraft, unsentNow, type CueDraft, type CueDraftAdapters, type C
 import { storePart, type StorePart } from '../../control/storePart';
 import { createFollowLead, createResultFollow, type FollowFigures } from '../../control/resultFollow';
 import { layerOfCue } from '../../control/liveCue';
-import { claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programItems, rememberAired, restoreItems, withoutTypedAir, type ClockSpecs } from '../../control/airState';
+import { bootPoses, claimAndApply, clockSpecsFrom, loggedHere, moveLiveCue, placedLook, programItems, rememberAired, restoreItems, withoutTypedAir, type ClockSpecs } from '../../control/airState';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
 import { createProductionDataSession } from '../../control/productionDataSession';
 import type { FieldDescriptor } from '../../model/fieldModel';
@@ -3219,8 +3219,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     recoveredRef.current = true;
     bootRebuilt.current = true;
     if (!Object.values(bootLive).some(Boolean)) return;
-    restoreProgram(bootLive);
-  }, [bootLive, restoreProgram]);
+    restoreProgram(bootLive, undefined, bootPoses(session.air.get(), machineStatesRef.current));
+  }, [bootLive, restoreProgram, session]);
 
   // The header clock ticks on its own — the heartbeat poll above is every 30 s, far too slow
   // for a running timer.

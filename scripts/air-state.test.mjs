@@ -18,6 +18,7 @@ import {
   moveLiveCue,
   programItems,
   rememberAired,
+  bootPoses,
   restoreItems,
   seedFromResolve,
   seedOffAirClocks,
@@ -724,6 +725,25 @@ test('after this page applied a command, a stage is rebuilt from what was aired 
   assert.deepEqual(score[0].msg.data, { f5: `10:00@${T}`, f1: '2' });
   const lt = items.filter((i) => i.graphic === 'lt');
   assert.deepEqual(lt.map((i) => i.msg.t), ['update', 'snap', 'update'], 'a known state is snapped to');
+});
+
+test('at boot, a graphic no output has reported plays in, never snapping to the idle monitor (#4124)', () => {
+  const idle = { groups: { main: 'off' } };
+  const on = { groups: { main: 'on' } };
+  const states = { lt: idle, score: on, bug: idle };
+  const air = {
+    ...NO_AIR,
+    liveCue: { lt: 'c1', score: 'c2', bug: 'c3' },
+    aired: { lt: { f0: 'ANNA' }, score: { f1: '2' }, bug: { f0: 'LIVE' } },
+    reports: { score: { data: { f1: '2' }, state: on }, bug: { data: { f0: 'LIVE' } } },
+    bootReplay: [],
+  };
+  const { items } = restoreItems(air, bootPoses(air, states), NO_CLOCKS);
+  const kinds = (graphic) => items.filter((i) => i.graphic === graphic).map((i) => i.msg.t);
+  assert.deepEqual(kinds('lt'), ['update', 'play', 'update']);
+  assert.deepEqual(kinds('score'), ['update', 'snap', 'update'], 'a reported graphic snaps to where it stands');
+  assert.deepEqual(kinds('bug'), ['update', 'play', 'update'], 'a report with no pose is no pose');
+  assert.deepEqual(bootPoses({ ...air, reports: null }, states), {});
 });
 
 test('a boot replay that carries the entrance needs no play of its own; off-air layers are not rebuilt', () => {
