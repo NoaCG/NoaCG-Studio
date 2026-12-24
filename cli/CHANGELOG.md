@@ -12,6 +12,13 @@ internal names.
 
 ## Unreleased
 
+- A graphic made from a one-line request no longer comes out as the same dark box with an amber edge.
+  The plain scaffold is now a grey wireframe, and the skill has the agent settle which show the
+  graphic belongs to and compare three directions before it builds. A brief or a brand you give still
+  decides the look.
+
+- The plain scaffold no longer cuts the tails off letters like "g" and "y" in some typefaces.
+
 - `noacg coverage` is about twice as fast on a graphic with many buttons, with the same pictures and
   findings: a basketball scoreboard with 14 buttons takes 50 seconds instead of 114.
 
