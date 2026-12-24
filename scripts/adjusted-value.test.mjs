@@ -67,6 +67,21 @@ for (const [name, sum] of builds) {
   });
 }
 
+// A lowering press stops at the graphic's own `min` (#4083), and raises nothing.
+const FLOOR = [
+  ['0', -1, 0, '0'], ['1', -1, 0, '0'], ['0.5', -1, 0, '0'], ['1.5', -1, 0, '0.5'], ['5', -3, 3, '3'], ['', -1, 0, '0'],
+  ['-3', -1, 0, '-3'], ['-3', 1, 0, '-2'], ['0', 1, 0, '1'], ['0', -1, undefined, '-1'], ['-1', -1, -2, '-2'], ['-2', -1, -2, '-2'],
+];
+for (const [name, sum] of builds) {
+  test(`${name} stops a lowering press at the lowest figure declared`, () => {
+    for (const [from, by, min, want] of FLOOR) assert.equal(sum(from, by, min), want, `${JSON.stringify(from)} by ${by}, min ${min}`);
+  });
+}
+
+test('a press on shared data stops there too', () => {
+  assert.deepEqual(foldPresses({ a: 0, b: '1' }, [{ path: 'a', by: -1, min: 0 }, { path: 'b', by: -1, min: 0 }, { path: 'b', by: -1, min: 0 }]), { a: 0, b: '0' });
+});
+
 test('presses add up: ten of 0.1 make 1, and as many back make 0', () => {
   let v = '0';
   for (let i = 0; i < 10; i++) v = mod.adjustedValue(v, 0.1);
@@ -83,7 +98,7 @@ test('no surface has a sum of its own', () => {
   for (const file of ['src/control/controlPanelHtml.ts', 'src/control/productionControllerHtml.ts']) {
     const page = readFileSync(join(root, file), 'utf8');
     assert.equal(page.split('${ADJUSTED_VALUE_PAGE_JS}').length, 2, `${file} carries the function once`);
-    assert.match(page, /adjustedValue\((state\[ak\]|baseOf\(ak\)), adjust\[ak\]\)/, `${file}: an event's adjust`);
+    assert.match(page, /adjustedValue\((state\[ak\]|baseOf\(ak\)), adjust\[ak\], \(e\.min \|\| \{\}\)\[ak\]\)/, `${file}: an event's adjust`);
     assert.doesNotMatch(page, /\+ (adjust\[|dir \* )/, `${file}: a sum outside adjustedValue`);
   }
 });

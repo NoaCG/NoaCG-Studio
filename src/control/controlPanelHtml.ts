@@ -28,6 +28,7 @@ import {
   eventLegality,
   fieldDescriptors,
   machineStateNames,
+  withPressMins,
   OVERFLOW_FIELD_HINT,
   OVERFLOW_FIELD_MARK,
   OVERFLOW_NOTE_MANY,
@@ -145,9 +146,9 @@ function emitArrangement(
 }
 
 /** The descriptors + their current values, serialized into the page's generic renderer. */
-function emitControls(fields: SpxField[]): EmittedControl[] {
+function emitControls(fields: SpxField[], events: ControlButton[]): EmittedControl[] {
   const byId = new Map(fields.map((f) => [f.field, f]));
-  return fieldDescriptors(fields).map((d) => ({ ...d, value: byId.get(d.key)?.value ?? '' }));
+  return withPressMins(fieldDescriptors(fields), events).map((d) => ({ ...d, value: byId.get(d.key)?.value ?? '' }));
 }
 
 export function emitGraphic(
@@ -188,7 +189,7 @@ export function emitGraphic(
   return {
     name: template.name,
     channel: controlChannelName(template.name),
-    controls: emitControls(template.fields),
+    controls: emitControls(template.fields, events),
     events,
     legal: eventLegality(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
@@ -687,7 +688,7 @@ GRAPHICS.forEach(function (g) {
       var stepWrap = el('label', { class: 'stepsize' }, [el('span', {}, ['step']), stepBox]);
       function bump(dir) {
         var s = c.step != null ? c.step : (parseFloat(stepBox.value) || 1);
-        input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s))));
+        input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s, c.pressMin))));
         onChange(c.key, input.value);
       }
       minus.onclick = function () { bump(-1); };
@@ -892,7 +893,7 @@ GRAPHICS.forEach(function (g) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
-      stage(ak, adjustedValue(state[ak], adjust[ak]));
+      stage(ak, adjustedValue(state[ak], adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {

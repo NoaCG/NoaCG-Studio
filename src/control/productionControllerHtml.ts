@@ -1086,7 +1086,7 @@ function fireEvent(g, cue, e, offAir) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!has(adjust, ak)) continue;
-      move(ak, adjustedValue(baseOf(ak), adjust[ak]));
+      move(ak, adjustedValue(baseOf(ak), adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {
@@ -1148,7 +1148,7 @@ function fireEvent(g, cue, e, offAir) {
 function bumpLive(g, cue, c, dir) {
   pressLive(g, cue, function (at, baseOf) {
     var s = c.step != null ? c.step : 1;
-    var next = adjustedValue(baseOf(c.key), dir * s);
+    var next = adjustedValue(baseOf(c.key), dir * s, c.pressMin);
     var data = {};
     data[c.key] = next;
     return { items: [{ graphic: g.name, stream: 'program', msg: { t: 'update', data: data } }], moved: data, said: '± ' + c.label + ': ' + next + ' · ' + g.name };
@@ -1878,7 +1878,7 @@ function paintEditor() {
           // enforced, so a press that beats the poll cannot air on a cue that is no longer live.
           if (bumpsAir) { bumpLive(g, cue, c, dir); return; }
           var s = c.step != null ? c.step : 1;
-          var next = adjustedValue(cueValues(cue)[c.key], dir * s);
+          var next = adjustedValue(cueValues(cue)[c.key], dir * s, c.pressMin);
           input.value = next;
           stage(next);
         };

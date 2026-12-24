@@ -122,6 +122,10 @@ A template's playout behaviour travels INSIDE the template, and nowhere else:
   reason to play the goal animation if the number doesn't change"); the ± steppers stay the
   correction road, so an adjusted field is NOT excluded from the live-numbers block the way a
   payload field is.
+- **`min` is where a press that lowers stops** (`{"adjust": {"f1": -1}, "min": {"f1": 0}}`), so a
+  -1 at 0 leaves 0 on air, in the cue and in shared data. The − beside that number stops there too
+  (`withPressMins`). It is off unless the graphic declares it, since golf and quiz penalties go
+  below 0. Typing, `set` and feeds are free, and a figure already below it is held, never raised.
 - Every authored operator event gets a button even undeclared (label = the event name).
   An undeclared `next` is skipped — the lifecycle » Next already fires it. A declared entry
   whose event no arrow carries is dropped and `validateMachine` warns; a payload key no

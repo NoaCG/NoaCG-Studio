@@ -288,7 +288,7 @@ function eventPayload(button: ControlButton, valueOf: (key: string) => string | 
     const value = valueOf(key);
     if (value !== undefined) payload[key] = String(value);
   }
-  for (const [key, delta] of Object.entries(button.adjust ?? {})) payload[key] = adjustedValue(valueOf(key), delta);
+  for (const [key, delta] of Object.entries(button.adjust ?? {})) payload[key] = adjustedValue(valueOf(key), delta, button.min?.[key]);
   for (const [key, value] of Object.entries(button.set ?? {})) payload[key] = value;
   for (const [key, source] of Object.entries(button.add ?? {})) {
     const line = String(valueOf(source) ?? '').trim();

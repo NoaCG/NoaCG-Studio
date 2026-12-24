@@ -1277,6 +1277,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
     const shows = await __noacgImport('/src/model/shows.ts');
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
     const tpl = variantById('sb03')!.create({});
+    // The graphic says how low this score goes (#4083).
+    tpl.js = tpl.js.replace('"adjust": { "f1": 1 }', '"adjust": { "f1": 1 }, "min": { "f1": 0 }');
     const { doc } = createGraphic(tpl, { name: 'House Score' });
     const show = shows.createShowNamed('Derby');
     shows.addGraphicToShow(show.id, tpl, { graphicId: doc!.id });
@@ -1328,6 +1330,18 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(air.locator('#f1')).toHaveText('2.5', { timeout: 10_000 });
   await goalA.click();
   await expect(air.locator('#f1')).toHaveText('3.5', { timeout: 10_000 });
+  // The − stops at the graphic's lowest figure.
+  const less = ctl.locator('.field', { hasText: /^F1 · / }).getByRole('button', { name: '−' });
+  const sent = () =>
+    rows.filter((r) => r.stream === 'program' && (r.msg as { t: string }).t === 'update')
+      .map((r) => (r.msg as { data: Record<string, string> }).data)
+      .filter((d) => Object.keys(d).join() === 'f1').map((d) => d.f1);
+  for (let press = 1; press <= 5; press++) {
+    await less.click();
+    await expect.poll(() => sent().length).toBe(press);
+  }
+  expect(sent()).toEqual(['2.5', '1.5', '0.5', '0', '0']);
+  await expect(air.locator('#f1')).toHaveText('0', { timeout: 10_000 });
 
   await ctl.close();
   await air.close();

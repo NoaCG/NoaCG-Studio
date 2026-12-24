@@ -96,9 +96,18 @@ export function eventButtons(js: string): ControlButton[] {
 
 export { adjustedValue };
 
+/** The descriptors with each number's `pressMin`: the lowest `min` any of the graphic's own buttons
+ *  declares for it, a +1 included, so a board with no -1 button can still stop the − beside its score. */
+export function withPressMins(descriptors: FieldDescriptor[], buttons: readonly ControlButton[]): FieldDescriptor[] {
+  return descriptors.map((d) => {
+    const mins = buttons.flatMap((b) => (b.min && d.key in b.min ? [b.min[d.key]] : []));
+    return mins.length > 0 ? { ...d, pressMin: Math.min(...mins) } : d;
+  });
+}
+
 /** The members of the payload family a button may carry - `payload` aside, which rides a field
  *  as it reads and moves nothing. */
-type MovingButton = Pick<ControlButton, 'adjust' | 'set' | 'add' | 'remove'>;
+type MovingButton = Pick<ControlButton, 'adjust' | 'min' | 'set' | 'add' | 'remove'>;
 
 /**
  * The field values a button's press carries — THE one rule every surface that fires an event
@@ -111,6 +120,7 @@ type MovingButton = Pick<ControlButton, 'adjust' | 'set' | 'add' | 'remove'>;
  * - `adjust` fields ride at their current value MOVED by the declared delta (a goal's +1 on
  *   that side's score) - the write rides the event and is applied only if the machine accepts
  *   it, never as a bare update that the guard could not refuse.
+ *   A press that lowers stops at the button's `min` for that field, when it declares one.
  * - `set` fields ride at the figure the control DECLARES (a score board's "New game" putting
  *   every score back to 0). It reads nothing from the surface, which is what lets a reset exist
  *   at all: neither of the two above can say "make it this".
@@ -138,7 +148,7 @@ export function eventPayload(
     if (value !== undefined) payload[key] = String(value);
   }
   for (const [key, delta] of Object.entries(button.adjust ?? {})) {
-    payload[key] = adjustedValue(valueOf(key), delta);
+    payload[key] = adjustedValue(valueOf(key), delta, button.min?.[key]);
   }
   for (const [key, value] of Object.entries(button.set ?? {})) payload[key] = value;
   for (const [key, source] of Object.entries(button.add ?? {})) {

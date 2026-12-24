@@ -1,6 +1,6 @@
 /** A number moved by a press, as the studio moves it: a copy of `adjustedValue` in
  *  src/control/adjustedValue.ts, held to it by scripts/adjusted-value.test.mjs. */
-export function adjustedValue(current: string | number | null | undefined, delta: number): string {
+export function adjustedValue(current: string | number | null | undefined, delta: number, min?: number): string {
   const read = (value: string) => {
     const found = /^\s*([+-]?\d*)(?:\.(\d+)|,(\d{1,2})(?!\d))?(?:e([+-]?\d{1,2}))?/i.exec(value);
     const whole = (found && found[1]) || '';
@@ -11,5 +11,6 @@ export function adjustedValue(current: string | number | null | undefined, delta
   };
   const from = read(current === null || current === undefined ? '' : String(current));
   const by = read(String(delta));
+  if (delta < 0 && typeof min === 'number' && from.figure + delta < min) return String(Math.min(from.figure, min));
   return String(Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places)))));
 }

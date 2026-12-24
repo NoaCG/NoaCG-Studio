@@ -53,7 +53,7 @@ function NumberControl({ descriptor: d, value, onChange, testId, onEmpty }: Fiel
   const step = d.step ?? (parseFloat(operatorStep) || 1);
 
   const bump = (dir: number) => {
-    onChange(clampToField(d, Number(adjustedValue(draft ?? String(value), dir * step))));
+    onChange(clampToField(d, Number(adjustedValue(draft ?? String(value), dir * step, d.pressMin))));
     setDraft(null);
   };
 

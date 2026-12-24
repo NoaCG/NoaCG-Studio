@@ -9,8 +9,9 @@
  *  two digits is a decimal comma; before three digits it may group thousands and ends the figure.
  *  The answer has a decimal point, the one mark a number box and a design's own sums read. The sum
  *  has no more decimals than its two parts, so 0.1 and 0.2 make 0.3. Anything with no figure at its
- *  start counts from 0, so an empty score box moves to 1. */
-export function adjustedValue(current: string | number | null | undefined, delta: number): string {
+ *  start counts from 0, so an empty score box moves to 1.
+ *  `min` is where a press that lowers stops. It never raises a figure already below it. */
+export function adjustedValue(current: string | number | null | undefined, delta: number, min?: number): string {
   const read = (value: string) => {
     const found = /^\s*([+-]?\d*)(?:\.(\d+)|,(\d{1,2})(?!\d))?(?:e([+-]?\d{1,2}))?/i.exec(value);
     const whole = (found && found[1]) || '';
@@ -21,6 +22,7 @@ export function adjustedValue(current: string | number | null | undefined, delta
   };
   const from = read(current === null || current === undefined ? '' : String(current));
   const by = read(String(delta));
+  if (delta < 0 && typeof min === 'number' && from.figure + delta < min) return String(Math.min(from.figure, min));
   return String(Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places)))));
 }
 
