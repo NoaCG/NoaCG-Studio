@@ -26,6 +26,7 @@ import path from 'node:path';
 import { ApiError, explainFailure, resolveKey, savePackageToHome, shareCommunityPack } from '../auth.js';
 import { deliverAndConfirm, describeReceipt, type DeliveryReceipt } from '../receipt.js';
 import { BridgeClient, type BridgeValidation, type SpxTemplate } from '../bridgeClient.js';
+import { durationProblem } from '../cueDuration.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { readPackageInput } from '../workspace.js';
@@ -33,7 +34,7 @@ import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
 import { handoverProblem, type Handover } from '../handover.js';
-import { cuesFromSheet, durationProblem, readDeliveryRundown, type RundownCue, type RundownSheet } from '../rundown.js';
+import { cuesFromSheet, readDeliveryRundown, type RundownCue, type RundownSheet } from '../rundown.js';
 
 export interface PackOptions {
   name: string;

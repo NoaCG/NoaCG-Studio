@@ -41,11 +41,12 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient, type BridgeValidation } from '../bridgeClient.js';
+import { durationProblem } from '../cueDuration.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { explainFailure, isRefusal, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type ProductionRequest } from '../auth.js';
 import { sourceDigest } from '../digest.js';
-import { cuesFromSheet, durationProblem, readDeliveryRundown, type RundownSheet } from '../rundown.js';
+import { cuesFromSheet, readDeliveryRundown, type RundownSheet } from '../rundown.js';
 import { handoverProblem } from '../handover.js';
 import { forgetOperation, operationFor, setFingerprint } from '../operations.js';
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, isUuid, type DeliveryReceipt } from '../receipt.js';

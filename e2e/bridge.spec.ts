@@ -94,8 +94,7 @@ test('a spreadsheet\'s Duration comes back with its cue, and is refused to a cal
   const read = await page.evaluate(async () => {
     const b = window.noacgBridge;
     const { template } = await b.scaffold({ type: 'lower-third', fields: [{ title: 'Name', kind: 'text' }], name: 'Guest' });
-    const title = /"title":\s*"([^"]+)"/.exec(template.html)![1];
-    const bytes = new TextEncoder().encode(`${title},Duration\nAnna,8\nBo,\n`);
+    const bytes = new TextEncoder().encode(`${(template.fields[0] as unknown as { title: string }).title},Duration\nAnna,8\nBo,\n`);
     return { can: b.timesCues(), timed: await b.sheetCues(template, bytes, 'guests.csv', { timed: true }), old: await b.sheetCues(template, bytes, 'guests.csv') };
   });
   expect(read.can).toBe(true);
