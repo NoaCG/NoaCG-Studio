@@ -319,7 +319,7 @@ export const VARIANT_META: Record<string, DeclaredTemplateMeta> = {
   ig01: { category: 'stats', subtype: 'stat-panel', structures: ['single-line', 'bars'], positionalSemantics: ['headline', 'percentage', 'number-style'] },
   ig03: { category: 'results', subtype: 'leaderboard', structures: ['rows'], positionalSemantics: ['headline', 'items'], extraCapabilities: ['repeating'] },
   ig04: { category: 'poll-quiz', subtype: 'poll-result', structures: ['bars'], positionalSemantics: ['percentage', 'answer', 'question', 'number-style'], extraCapabilities: ['poll-states'] },
-  ig05: { category: 'progress', subtype: 'donation-goal', structures: ['bars'], positionalSemantics: ['amount', 'amount', 'topic', 'number-style'], extraCapabilities: ['progress'] },
+  ig05: { category: 'progress', subtype: 'donation-goal', structures: ['bars'], positionalSemantics: ['amount', 'amount', 'topic', 'topic', 'number-style'], extraCapabilities: ['progress'] },
   // The nine candidate fields, then the board's own two headings (its title and the status
   // flag beside it) — both operator fields, so the same board serves any count night.
   ig07: { category: 'poll-quiz', subtype: 'vote', structures: ['bars', 'rows'], positionalSemantics: ['name', 'organization', 'percentage', 'name', 'organization', 'percentage', 'name', 'organization', 'percentage', 'headline', 'topic', 'number-style'], extraCapabilities: ['poll-states'] },
@@ -329,8 +329,13 @@ export const VARIANT_META: Record<string, DeclaredTemplateMeta> = {
   // reaches for each of them by that word, not by "election" - and the programme format
   // ('election-night') is what actually gathers them, which is ranking, not filing.
   ig34: { category: 'results', subtype: 'seat-count', structures: ['bars', 'rows'], positionalSemantics: ['items', 'organization', 'topic', 'topic', 'number-style'], extraCapabilities: ['repeating'] },
-  ig35: { category: 'progress', subtype: 'progress-bar', structures: ['bars', 'single-line'], positionalSemantics: ['score', 'score', 'score', 'organization', 'number-style'], extraCapabilities: ['progress'] },
-  ig36: { category: 'stats', subtype: 'stat-panel', structures: ['single-line'], positionalSemantics: ['percentage', 'headline', 'percentage', 'topic', 'number-style'] },
+  ig35: { category: 'progress', subtype: 'progress-bar', structures: ['bars', 'single-line'], positionalSemantics: ['score', 'score', 'score', 'organization', 'topic', 'topic', 'topic', 'topic', 'number-style'], extraCapabilities: ['progress'] },
+  ig36: { category: 'stats', subtype: 'stat-panel', structures: ['single-line'], positionalSemantics: ['percentage', 'headline', 'percentage', 'topic', 'topic', 'number-style'] },
+  // The same boards in the minimal family, the Election kit's own versions.
+  ig43: { category: 'results', subtype: 'seat-count', structures: ['bars', 'rows'], positionalSemantics: ['items', 'organization', 'topic', 'topic', 'number-style'], extraCapabilities: ['repeating'] },
+  ig44: { category: 'progress', subtype: 'progress-bar', structures: ['bars', 'single-line'], positionalSemantics: ['score', 'score', 'score', 'organization', 'topic', 'topic', 'topic', 'topic', 'number-style'], extraCapabilities: ['progress'] },
+  ig45: { category: 'stats', subtype: 'stat-panel', structures: ['single-line'], positionalSemantics: ['percentage', 'headline', 'percentage', 'topic', 'topic', 'number-style'] },
+  ig46: { category: 'results', subtype: 'vote-result', structures: ['side-panel', 'rows'], coverage: 'panel', positionalSemantics: ['items', 'topic', 'headline', 'description', 'topic', 'number-style'], extraCapabilities: ['repeating'] },
   // The WEATHER mini-pack (lt62 / ig37 / bug37). Its field TITLES are the Production Data API
   // contract (scripts/weather-feed.mjs addresses them by label - see each design's header), and
   // it files by what each graphic IS: a current-conditions strap is a locator lower third, a
