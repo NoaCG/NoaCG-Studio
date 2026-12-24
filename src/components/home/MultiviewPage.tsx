@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePageTitle } from '../../app/pageTitle';
 import { claimAndApply, clockSpecsFrom, programItems, reportedPoses, restoreItems, type ClockSpecs } from '../../control/airState';
 import { selfClearing } from '../../control/controlModel';
 import { appendLogEntries } from '../../control/eventLog';
@@ -89,6 +90,7 @@ export default function MultiviewPage({ id }: { id: string }) {
     return () => window.removeEventListener('spx-data-changed', changed);
   }, []);
   const show = shows.find((s) => s.id === id) ?? null;
+  usePageTitle(`${show?.name || 'Production'} multiview`);
   const [lookup, setLookup] = useState<'looking' | 'unknown' | 'needs-sign-in'>(() => (backendConfigured ? 'looking' : 'unknown'));
   const hasShow = !!show;
   useEffect(() => {
