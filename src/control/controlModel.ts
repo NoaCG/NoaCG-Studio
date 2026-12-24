@@ -9,6 +9,7 @@ import type { SpxField } from '../model/types';
 import type { FieldDescriptor, FieldKind } from '../model/fieldModel';
 import type { TypedActionCall, TypedFollowMark, TypedValues } from '../model/ografTyped';
 import type { VoteMark } from './voteMark';
+import type { SelfClearSpecs } from './selfClear';
 import type { OgrafStepOp } from './ografSteps';
 import { parseAnimData } from '../blocks/animData';
 import { canonicalPath, deriveMachine, machineControls, walkEntry, type ControlButton } from '../blocks/animMachine';
@@ -608,6 +609,23 @@ function machineOf(js: string): ReturnType<typeof deriveMachine> | null {
   if (machineCache.size >= 32) machineCache.delete(machineCache.keys().next().value as string);
   machineCache.set(js, machine);
   return machine;
+}
+
+/**
+ * THE GRAPHICS THAT CAN TAKE THEMSELVES OFF (./selfClear.ts): the author drew an arrow, on a timer
+ * or on a press, from the main group to its exit or back to off. A match event card clears after
+ * seven seconds, and its Clear card is a Continue that ends it. Per graphic, the main group and the
+ * state it rests in off air. Only Out ends any other graphic, so it is not in the map.
+ */
+export function selfClearing(graphics: Iterable<{ key: string; js: string }>): SelfClearSpecs {
+  const out = new Map<string, { group: string; off: string }>();
+  for (const { key, js } of graphics) {
+    const main = machineOf(js)?.groups[0];
+    if (!main) continue;
+    const exit = main.defaultPath?.[main.defaultPath.length - 1];
+    if (main.transitions.some((t) => t.trigger !== 'lifecycle' && t.from !== main.initial && (t.to === main.initial || t.to === exit))) out.set(key, { group: main.id, off: main.initial });
+  }
+  return out;
 }
 
 /**

@@ -239,6 +239,7 @@ import {
   machineStateNames,
   movedStateNames,
   resetTarget,
+  selfClearing,
   adjustedValue,
   movedKeys,
   pressSend,
@@ -377,6 +378,7 @@ import { usePublishedMoved } from './usePublishedMoved';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
+import { monitorFresh, monitorSaid, outputsPresent, type SelfClearSpecs } from '../../control/selfClear';
 import { keptReport, noteMark, noteRun as trackRun, type OutputTrack } from '../../control/runTrack';
 import { epochTag, readRun, withoutRun, type RunReport } from '../../control/runReport';
 import { gatherBridgeFacts } from '../../control/prepareBridge';
@@ -1410,6 +1412,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // A resolve or a republish empties the tracks; the entries already here are noted again at once
     // rather than at the next Presence change, so their clocks never sit at "now".
   }, [livePresence.peers, runTracksEmpty]);
+  // An output that left the topic no longer says whether a card is up (control/selfClear.ts).
+  useEffect(() => {
+    if (livePresence.status === 'joined') session.apply((parts) => ({ ...parts, air: outputsPresent(parts.air, livePresence.peers.map((p) => p.id)) }));
+  }, [livePresence.status, livePresence.peers, session]);
   /** This page's own Presence link and since when (M6, P4). */
   const [link, setLink] = useState<ConfirmLink>(() => ({ status: 'joining', since: wallClock() }));
   useEffect(() => {
@@ -2983,6 +2989,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // A ⚡ press is logged by its BUTTON's name, not the machine's event id (control/eventLog.ts).
   // Read through a ref for the same reason as the cue names: the log callbacks are long-lived.
   // Filled from `poolMachines` below, which parses every graphic in the production once.
+  /** The graphics that can take themselves off (control/selfClear.ts), read from the same. */
+  const selfClearingRef = useRef<SelfClearSpecs>(new Map());
   const poolButtonsRef = useRef(new Map<string, ControlButton[]>());
   // A button naming a player ("+1 ANNA") is logged by the name on air when the row arrives.
   const eventLabel = useCallback(
@@ -3050,6 +3058,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     cues: () => cuesRef.current,
     clocks: clockSpecsOf,
+    selfClearing: () => selfClearingRef.current,
     armWire: (wire) => {
       armWire.current = wire;
     },
@@ -3157,8 +3166,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  until it does, and it is rebuilt from air. */
   const programReady = useCallback(() => {
     setProgramWaits({});
+    session.apply((parts) => ({ ...parts, air: monitorFresh(parts.air) }));
     restoreProgram();
-  }, [restoreProgram]);
+  }, [restoreProgram, session]);
   // The boot half: the wire resolve lands after the stage is already up, so the first time the
   // WIRE says a layer is live there is nothing to have signalled.
   //
@@ -3522,6 +3532,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poolResolutionKey, library]);
+  const selfClearingSpecs = useMemo(() => selfClearing([...poolMachines].map(([key, m]) => ({ key, js: m.js }))), [poolMachines]);
+  selfClearingRef.current = selfClearingSpecs;
   poolButtonsRef.current = new Map([...poolMachines].map(([name, m]) => [name, m.buttons]));
 
   /**
@@ -4587,6 +4599,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  applies the Take at once, so a poll answer crossing it is a few milliseconds early at most. */
   const noteProgramState = (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => {
     noteMachineState(graphic, state, overflow);
+    // With no output that could report, PROGRAM is what says a card took itself off. The multiview's
+    // cards draw a graphic more than once and are not asked.
+    const alone = !hostedSlug || (livePresence.status === 'joined' && livePresence.peers.length === 0);
+    session.apply((parts) => ({ ...parts, air: monitorSaid(parts.air, graphic, state, selfClearingRef.current, alone && !!programRef.current) }));
     armEngine.current?.onProgramState(graphic);
   };
 

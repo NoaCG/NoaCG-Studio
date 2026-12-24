@@ -757,13 +757,46 @@ function groupsOnAir(groups) {
   for (var id in groups) if (groups[id] !== 'off') return true;
   return false;
 }
+// A GRAPHIC THAT TOOK ITSELF OFF (control/selfClear.ts, #4163): a match event card leaves by its own
+// timer and the log holds no row for it, so its cue would stay ON AIR and the next Take be an Out.
+// The relay carries no report from the output, so PROGRAM says it: up since the newest Take or Out
+// here, then off. One that comes up again (a Take PROGRAM had not run yet) is put back. Only a graphic
+// with a drawn arrow to its exit; a hidden tab runs its timers late, so the mark goes late, never early.
+var seenUp = {};       // graphic -> PROGRAM showed it since its newest cue row
+var clearedLive = {};  // graphic -> the cue it took off itself, until its next cue row
+function clearsItself(machine) {
+  var main = machine && machine.groups && machine.groups[0];
+  if (!main) return null;
+  var exit = main.defaultPath ? main.defaultPath[main.defaultPath.length - 1] : undefined;
+  return main.transitions.some(function (t) {
+    return t.trigger !== 'lifecycle' && t.from !== main.initial && (t.to === main.initial || t.to === exit);
+  }) ? main : null;
+}
+function noteSelfClear(name, machine, groups) {
+  var main = clearsItself(machine);
+  if (!main || !groups || groups[main.id] === undefined) return false;
+  if (groups[main.id] !== main.initial) {
+    seenUp[name] = true;
+    if (!clearedLive[name]) return false;
+    pgmLive[name] = clearedLive[name];
+    delete clearedLive[name];
+    return true;
+  }
+  if (!seenUp[name] || !pgmLive[name]) return false;
+  seenUp[name] = false;
+  clearedLive[name] = pgmLive[name];
+  delete pgmLive[name];
+  return true;
+}
 function readAirStates() {
   var moved = false;
+  var cleared = false;
   for (var name in stageFrames.program) {
     var groups = null;
     try {
       var w = stageFrames.program[name].contentWindow;
       var state = w && typeof w.noacgMachineState === 'function' ? w.noacgMachineState() : null;
+      if (state && noteSelfClear(name, w.noacgMachine, state.groups)) cleared = true;
       if (state && state.groups && groupsOnAir(state.groups)) {
         groups = state.groups;
         w.noacgMachine.groups.forEach(function (group) {
@@ -773,7 +806,8 @@ function readAirStates() {
     } catch (e) { groups = null; }
     if (JSON.stringify(groups) !== JSON.stringify(airStates[name] || null)) { airStates[name] = groups; moved = true; }
   }
-  if (moved) paintButtons();
+  if (cleared) paint();
+  else if (moved) paintButtons();
 }
 setInterval(readAirStates, 100);
 // controlModel.ts isEventLegal, restated: some group stands where an arrow carries the event.
@@ -1467,10 +1501,11 @@ function outCue(stream, pinned) {
 }
 function allOut() {
   var items = [];
-  for (var g in pgmLive) {
+  // One that took itself off PROGRAM too: an output that started later may still show it.
+  Object.keys(pgmLive).concat(Object.keys(clearedLive)).forEach(function (g) {
     items.push({ graphic: g, stream: 'program', msg: { t: 'stop', sound: false } });
     items.push({ graphic: g, stream: 'program', msg: { t: 'cue', cue: null } });
-  }
+  });
   if (items.length) send(items);
   feed('■ All out');
 }
@@ -1565,7 +1600,11 @@ function applyRow(row) {
   var map = row.stream === 'preview' ? pvwLive : pgmLive;
   if (m.cue) map[row.graphic] = m.cue;
   else delete map[row.graphic];
-  if (map === pgmLive) noteCue(row);
+  if (map === pgmLive) {
+    delete seenUp[row.graphic];
+    delete clearedLive[row.graphic];
+    noteCue(row);
+  }
   paint();
 }
 // One read at a time: a slow answer beside a second read would apply the same rows twice. A read
