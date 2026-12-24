@@ -2144,7 +2144,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         // page has left is not written through it, and is saved at its session's end instead.
         writeCue: (cueId, fields, recoveredFrom, confirm, commit, laterSaves) =>
           draftOwner.current === session.key
-            ? historyRef.current!.writeDraft(cueId, (expectedText, options) => updateShowCueChecked(session.key, cueId, fields, expectedText, options), recoveredFrom, confirm, commit, laterSaves)
+            ? historyRef.current!.writeDraft(cueId, (expectedText, options, carry) => {
+              const text = carry ? carry(fields) : fields;
+              return text ? updateShowCueChecked(session.key, cueId, text, expectedText, options) : { shows: loadShows(), error: RUNDOWN_CHANGED };
+            }, recoveredFrom, confirm, commit, laterSaves)
             : Promise.resolve(false),
         retainCue: (cueId, fields, confirm, commit) => historyRef.current?.retainDraft(cueId,
           (expectedText, options) => updateShowCueChecked(session.key, cueId, fields, expectedText, options), confirm, commit) ?? false,
@@ -2190,7 +2193,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [flushCueDraft]);
   const drawnDraft = useDrawnDraft(cueDraft.part, session.geometry as StorePart<unknown>);
   // Operate has no Undo, so a change elsewhere is said there only when it dropped typed text.
-  const typedDropped = useRef(false);
+  /** The cue whose typed text was just dropped, by name (#4125). */
+  const typedDropped = useRef<string | null>(null);
   /** The verbs' `cuesEdited`, set once they exist below. */
   const rundownEdited = useRef<GraphicVerbs['cuesEdited']>(() => {});
   const history = useRundownHistory(
@@ -2198,16 +2202,20 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     setShows,
     (said) => {
       const dropped = typedDropped.current;
-      typedDropped.current = false;
-      setRundownNote(operate && said === RUNDOWN_CHANGED ? (dropped ? 'This text was changed on another page, so what you typed was not kept.' : null) : said);
+      typedDropped.current = null;
+      if (said !== RUNDOWN_CHANGED) setRundownNote(said);
+      else if (operate) setRundownNote(dropped === null ? null : 'This text was changed on another page, so what you typed was not kept.');
+      else setRundownNote(dropped === null ? said : `${said} What you typed in “${dropped}” was not kept.`);
     },
     (a, b) => historySafety.current(a, b),
     () => {
-      typedDropped.current = cueDraft.part.get() !== null;
+      const typed = cueDraft.part.get();
+      typedDropped.current = typed && (cuesRef.current.find((c) => c.id === typed.cueId)?.label ?? typed.label);
       cancelDraft();
     },
     cueDraft.rebased,
     (before, after) => rundownEdited.current(before, after),
+    cueDraft.carried,
   );
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);

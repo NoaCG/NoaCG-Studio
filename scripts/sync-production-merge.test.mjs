@@ -128,7 +128,7 @@ test('the same cue edited on both: the cloud\'s version stands and the result na
   assert.deepEqual(copies(local), []);
   assert.equal(labels(local.rows.get('p1')).a, 'A there');
   assert.equal(labels(remote.rows.get('p1')).a, 'A there');
-  assert.deepEqual(lostOf(result), [['the rundown']]);
+  assert.deepEqual(lostOf(result), [['the name in the cue “A there”']]);
   assert.equal(result.pushed, 0, 'the merge is the cloud\'s version: nothing new goes up');
 });
 

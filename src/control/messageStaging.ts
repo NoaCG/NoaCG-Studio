@@ -284,7 +284,7 @@ export async function stageMessage(
     const stagedFrom: MessageReceipt = { candidateId: candidate.id, fields: Object.keys(message), at };
     const label = messageLabel(candidate.air.body);
     // A team production's save merges with no compare, and a teammate's edit of the same cue wins
-    // that merge whole (model/teamShowMerge.ts `mergeItems`). The fill would then land on no cue
+    // that merge whole (model/teamShowMerge.ts `mergeCue`). The fill would then land on no cue
     // after the message was marked used (#3124), so there the message always takes a new cue.
     const sample = target.sample && !show.teamId ? target.cueId : undefined;
     const sampleCue = sample ? show.cues?.find((c) => c.id === sample) : undefined;
