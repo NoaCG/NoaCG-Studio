@@ -606,14 +606,18 @@ async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: R
   return { threw, carried: Boolean(payload), answered };
 }
 
-/** A picture value the render cannot show, one line each: a graphic reaches the files of its own
- *  package and the web, never a path on this computer, and the frame only shows a broken picture. */
-export function missingPictures(template: SpxTemplate, values: Record<string, string>): string[] {
+/** The pictures asked for, in `--data` and in `field=value` ops, that the render cannot show, one
+ *  line each. A frame reaches the files of its own package and nothing else, neither a path on this
+ *  computer nor the web, and all it would show is a broken picture. */
+export function missingPictures(template: SpxTemplate, values: Record<string, string>, events: string[] = []): string[] {
   const inPackage = new Set(template.assets.map((a) => a.path));
-  return template.fields.flatMap((f) => {
-    const value = (values[f.field] ?? '').trim();
-    if (f.ftype !== 'filelist' || !value || /^(data:|blob:|https?:)/i.test(value) || inPackage.has(value.replace(/^\.\//, ''))) return [];
-    return [`${f.field}: ${short(value, 80)} is not a file in the package, so nothing is drawn. Put the picture in the package's images/ folder and give images/<name>.`];
+  const isPicture = new Set(template.fields.filter((f) => f.ftype === 'filelist').map((f) => f.field));
+  const set = events.map((op) => /^\s*([A-Za-z_][\w-]*)=([^]*)$/.exec(op)).flatMap((m) => (m ? [[m[1], m[2]]] : []));
+  return [...Object.entries(values), ...set].flatMap(([key, raw]) => {
+    const value = raw.trim();
+    if (!isPicture.has(key) || !value || /^(data|blob):/i.test(value) || inPackage.has(value.replace(/^\.\//, ''))) return [];
+    if (/^https?:/i.test(value)) return [`${key}: a frame loads nothing from the web, so ${short(value, 80)} is not drawn here. To see it, put the picture in the package's images/ folder and give images/<name>.`];
+    return [`${key}: ${short(value, 80)} is not a file in the package, so it is not drawn. Put the picture in the package's images/ folder and give images/<name>.`];
   });
 }
 

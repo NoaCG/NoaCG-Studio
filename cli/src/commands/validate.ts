@@ -88,6 +88,13 @@ export async function sourcesOf(dir: string, template: SpxTemplate): Promise<Rec
 }
 
 
+/** Why a package must stay as it is, or null. Regenerating writes the definition out again from what
+ *  was read, so one with a typing mistake in it would lose its fields for good. */
+export function notRegenerated(v: BridgeValidation, template: SpxTemplate): string | null {
+  const unreadable = v.merged.errors.some((e) => e.rule === 'definition') && /SPXGCTemplateDefinition\s*=\s*\{/.test(template.html);
+  return unreadable ? 'Nothing was written: the SPXGCTemplateDefinition in the HTML has a mistake in it and cannot be read. Correct it and validate again.' : null;
+}
+
 /**
  * Regenerate a package in place from its normalized sources. Shared by the terminal and the MCP
  * verb so the two cannot drift - they did once: a validate over MCP dropped the thumbnail and
@@ -249,7 +256,8 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       if (shot.failure) report.screenshotsFailed = shot.failure;
     }
 
-    const { changes, zip } = isDirectory
+    const kept = isDirectory ? notRegenerated(validation, template) : null;
+    const { changes, zip } = isDirectory && !kept
       ? await regenerateInPlace(bridge, path.resolve(input), template, { thumbnail, before, normalized })
       : { changes: [], zip: zipFile ? await bridge.exportPackage(template, thumbnail ? { thumbnail } : {}) : undefined };
     // The package as one file to hand over: the same bytes the folder now holds, and only when it passed.
@@ -257,7 +265,8 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
       await fs.writeFile(path.resolve(zipFile), zip);
       report.zip = path.resolve(zipFile);
     }
-    if (isDirectory) {
+    if (kept) report.regenerated = false;
+    else if (isDirectory) {
       report.regenerated = true;
       report.sourceChanges = changes;
     }
@@ -271,7 +280,8 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     if (report.unshotStates && !shotFailure) out.say(describeUnreached(report.unshotStates as string[], 'Shoot one with `noacg screenshot --event ...`.'));
     if (report.unpressedEvents) out.say(describeUnpressed(report.unpressedEvents as string[], 'Press them with `noacg screenshot --event ... --screenshots <dir>`.'));
     if (shotFailure) out.say(describeShotFailure(shotFailure, (report.unshotStates as string[] | undefined) ?? []));
-    if (isDirectory) {
+    if (kept) out.say(kept);
+    else if (isDirectory) {
       // After an edit the generated half always predates the sources: that is what regenerating
       // is for, so it reads as what happened, never as a fault (issue #769).
       out.say(`Regenerated the package in ${path.resolve(input)}${pkg.imported.noacg?.stale ? ': the OGraf files now match your edited sources' : ''}.`);

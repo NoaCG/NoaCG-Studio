@@ -199,6 +199,10 @@ test('--panel shows the control panel after the presses, with what is greyed and
   assert.equal(after.numbers.f2, '7', 'the panel counts from the value typed in it');
   assert.match(after.notes.join(), /hideTimer was greyed out/, 'a press an operator could not make is said');
   assert.ok(decodePng(await fs.readFile(out)).height > 400, 'the whole panel');
+  const refused = await shoot('--event', 'addPoint', '--event', 'f2=many');
+  assert.equal(refused.numbers.f2, '1', 'a value the box cannot hold does not empty the field');
+  assert.match(refused.notes.join(), /cannot hold "many"/);
+  assert.equal((await run(['screenshot', '--panel', fixture, '--state', 'off', '--out', out])).code, 0, '--panel takes no value');
 });
 
 test('own values keep the long text in the other fields of a stress frame, and a picture outside the package is named (#769)', async () => {
@@ -208,9 +212,23 @@ test('own values keep the long text in the other fields of a stress frame, and a
   assert.deepEqual(await stillData(bridge, {}, 'onair', { f1: '3' }), { f1: '3' });
   assert.equal(await stillData(bridge, {}, 'stress', null), 'stress');
   const template = { assets: [{ path: 'images/a.jpg', data: '' }], fields: ['f0', 'f1', 'f2', 'f3'].map((field) => ({ field, ftype: 'filelist' })) };
-  const said = missingPictures(template, { f0: 'file:///tmp/a.jpg', f1: './images/a.jpg', f2: 'https://example.com/a.jpg', f3: '' });
-  assert.equal(said.length, 1);
-  assert.match(said[0], /^f0: file:\/\/\/tmp\/a\.jpg is not a file in the package/);
+  const said = missingPictures(template, { f0: 'file:///tmp/a.jpg', f1: './images/a.jpg', f2: 'https://example.com/a.jpg', f3: '' }, ['take', 'f3=/tmp/b.jpg', 'f1=images/a.jpg']);
+  assert.deepEqual(said.map((line) => line.slice(0, 3)), ['f0:', 'f2:', 'f3:'], 'in the values and in the ops');
+  assert.match(said[1], /nothing from the web/, 'the render is closed to the web');
+});
+
+test('validate fails on a definition it cannot read, and leaves the file as it was (#769)', { skip }, async () => {
+  const pkg = path.join(dir, 'broken-definition');
+  await fs.cp(fixture, pkg, { recursive: true });
+  const file = path.join(pkg, 'timer_fixture.html');
+  // A missing comma, and an SPX step count that would have been rewritten.
+  const broken = (await fs.readFile(file, 'utf8')).replace(/"ftype": "textfield",/, '"ftype": "textfield"').replace(/"steps": "\d+"/, '"steps": "7"');
+  await fs.writeFile(file, broken);
+  const r = await run(['validate', pkg, '--no-bench']);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /ERROR definition/);
+  assert.match(r.stdout, /Nothing was written/);
+  assert.equal(await fs.readFile(file, 'utf8'), broken);
 });
 
 test('backgrounds: transparent, a colour, an image, the checker and the video plate', { skip }, async () => {

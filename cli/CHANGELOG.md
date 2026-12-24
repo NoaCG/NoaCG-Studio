@@ -336,6 +336,13 @@ internal names.
 
 - "Survives text twice as long" says that only the last part of each line in a list was tried.
 
+- `noacg validate` fails when the SPX definition in the HTML cannot be read, for example after a
+  missing comma. It used to write an empty field list over it and answer OK. Your file now stays as
+  it is.
+
+- The warning about a field that is not drawn no longer says that typing into it changes nothing. A
+  field that holds a row number is not drawn and can still change the picture.
+
 ## 0.13.0 - 2026-12-12
 
 `noacg preview <dir>` is new: it shows the graphic playing on a local page while you or your

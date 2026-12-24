@@ -64,18 +64,22 @@ export async function shootPanel(
       const notes: string[] = [];
       for (const [key, value] of Object.entries(values)) {
         // The stress values cover every field; only one the caller named is worth a line.
-        if (!(await typeInto(panel, template, key, value)) && opts.values && key in opts.values) notes.push(noBox(key));
+        const problem = await typeInto(panel, template, key, value);
+        if (problem && opts.values && key in opts.values) notes.push(problem);
       }
       for (const op of ops) {
         if (op.kind === 'wait') {
           await panel.waitForTimeout(op.ms);
+          await catchUp(panel);
           continue;
         }
-        const problem = op.kind === 'set' ? ((await typeInto(panel, template, op.key, op.value)) ? null : noBox(op.key)) : await pressOn(panel, op);
+        const problem = op.kind === 'set' ? await typeInto(panel, template, op.key, op.value) : await pressOn(panel, op);
         if (problem) notes.push(problem);
         await panel.waitForTimeout(PRESS_MS);
       }
       await panel.waitForTimeout(SETTLE_MS);
+      await catchUp(panel);
+      if (!(await panel.evaluate(() => (window as unknown as { answeredAny: boolean }).answeredAny))) notes.push('The graphic never answered the panel, so which buttons are greyed is not known. noacg validate says why.');
       const greyed = await panel.$$eval('.events .btns button:disabled', (all) => all.map((b) => (b.textContent ?? '').replace(/^⚡\s*/, '')));
       const numbers = Object.fromEntries(
         await panel.$$eval('.field', (all) =>
@@ -97,7 +101,17 @@ export async function shootPanel(
 }
 
 const opName = (op: FrameOp): string => (op.kind === 'event' ? op.event : op.kind === 'set' ? `${op.key}=${op.value}` : op.kind === 'wait' ? `wait:${op.ms}ms` : op.kind);
-const noBox = (key: string) => `The panel has no box for ${key}, so its value was not changed.`;
+
+/** Have the graphic say where it stands. It reports a state its own timer reached only once a
+ *  second, and until then the panel greys the wrong buttons. */
+async function catchUp(panel: Page): Promise<void> {
+  await panel.evaluate(() => {
+    const channel = new BroadcastChannel((window as unknown as { GRAPHICS: Array<{ channel: string }> }).GRAPHICS[0].channel);
+    channel.postMessage({ t: 'hello' });
+    setTimeout(() => channel.close(), 200);
+  });
+  await panel.waitForTimeout(PRESS_MS);
+}
 
 /** Press an op's own button. Answers what stopped it, or null. */
 function pressOn(panel: Page, op: Exclude<FrameOp, { kind: 'wait' | 'set' }>): Promise<string | null> {
@@ -118,25 +132,38 @@ function pressOn(panel: Page, op: Exclude<FrameOp, { kind: 'wait' | 'set' }>): P
   }, op);
 }
 
-/** Put a value in a field's box as an operator does. False when the panel draws none for it. */
-function typeInto(panel: Page, template: SpxTemplate, key: string, value: string): Promise<boolean> {
-  const choice = (template.fields.find((f) => f.field === key)?.items ?? []).findIndex((item) => item.value === value);
+/** Put a value in a field's box as an operator does. Answers what stopped it, or null: a value the
+ *  box cannot hold is left out, because setting it anyway would empty the field on air. */
+function typeInto(panel: Page, template: SpxTemplate, key: string, raw: string): Promise<string | null> {
+  const field = template.fields.find((f) => f.field === key);
+  const value = field?.ftype === 'filelist' ? raw.trim().replace(/^\.\//, '') : raw;
+  const choice = (field?.items ?? []).findIndex((item) => item.value === value);
   return panel.evaluate(
     ({ key, value, choice }) => {
       const wrap = Array.from(document.querySelectorAll<HTMLElement>('.field')).find((el) => el.getAttribute('data-key') === key);
-      const segment = wrap?.querySelectorAll<HTMLButtonElement>('.seg button');
-      if (segment?.length) {
-        segment[choice]?.click();
-        return choice >= 0;
+      if (!wrap) return `The panel has no box for ${key}, so its value was not changed.`;
+      const refused = `The panel's box for ${key} cannot hold "${value.slice(0, 80)}", so its value was not changed.`;
+      const segment = wrap.querySelectorAll<HTMLButtonElement>('.seg button');
+      if (segment.length) {
+        if (choice < 0) return refused;
+        segment[choice].click();
+        return null;
       }
       // A colour has two boxes, and the text one takes every value.
-      const box = wrap?.querySelector<HTMLInputElement>('input[type="text"], input.num-input, textarea, select, input[type="checkbox"]');
-      if (!box) return false;
+      const box = wrap.querySelector<HTMLInputElement>('input[type="text"], input.num-input, textarea, select, input[type="checkbox"]');
+      if (!box) return `The panel has no box for ${key}, so its value was not changed.`;
       if (box.type === 'checkbox') box.checked = value === '1' || value === 'true';
-      else box.value = value;
+      else {
+        const before = box.value;
+        box.value = value;
+        if (box.value !== value) {
+          box.value = before;
+          return refused;
+        }
+      }
       box.dispatchEvent(new Event('input', { bubbles: true }));
       box.dispatchEvent(new Event('change', { bubbles: true }));
-      return box.type === 'checkbox' || box.value === value;
+      return null;
     },
     { key, value, choice },
   );

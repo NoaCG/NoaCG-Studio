@@ -406,6 +406,11 @@ test('normalize re-derives the SPX steps from a default path an author grew by h
       definition: /"steps"\s*:\s*"(\d+)"/.exec(n.template.html)?.[1],
       rewritten: n.stepsRewritten,
       again: b.normalize(n.template).stepsRewritten,
+      // A missing comma: the definition stays as written, or its fields would be gone.
+      unreadable: (() => {
+        const broken = { ...grown, html: grown.html.replace(/("ftype": "textfield"),/, '$1') };
+        return broken.html !== grown.html && b.normalize(broken).template.html === broken.html;
+      })(),
       ok: v.ok, errors: v.merged.errors.map((e) => `${e.rule}: ${e.message}`),
       base64: btoa(bin),
     };
@@ -416,6 +421,7 @@ test('normalize re-derives the SPX steps from a default path an author grew by h
   expect(result.definition, 'the definition in the html is what SPX reads').toBe('2');
   expect(result.rewritten).toEqual({ from: '1', to: '2' });
   expect(result.again, 'a count already derived is left alone, and nothing is reported').toBeUndefined();
+  expect(result.unreadable, 'a definition that cannot be read is left alone').toBe(true);
   const zip = await JSZip.loadAsync(Buffer.from(result.base64, 'base64'));
   const manifestName = Object.keys(zip.files).find((f) => f.endsWith('.ograf.json'))!;
   expect(JSON.parse(await zip.file(manifestName)!.async('string')).stepCount).toBe(2);

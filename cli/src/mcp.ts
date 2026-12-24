@@ -32,7 +32,7 @@ import { describePack, makePack, shareProblem } from './commands/pack.js';
 import { refuseSharedData, rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
-import { describeNormalize, describeValidation, mustBePackageFolder, regenerateInPlace, sourcesOf } from './commands/validate.js';
+import { describeNormalize, describeValidation, mustBePackageFolder, notRegenerated, regenerateInPlace, sourcesOf } from './commands/validate.js';
 import { insideRoot, stayInside } from './folderGuard.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, flagBool, parseArgs, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
@@ -307,7 +307,9 @@ async function validate(input: Input): Promise<Result> {
     thumbnail = shot.thumbnail;
     shotFailure = shot.failure;
   }
-  if (dir) {
+  const kept = dir ? notRegenerated(validation, template) : null;
+  if (kept) content.push({ type: 'text', text: kept });
+  else if (dir) {
     const { changes } = await regenerateInPlace(b, dir, template, { thumbnail, before, normalized });
     content.push({ type: 'text', text: `Regenerated the package in ${dir}.${changes.map((c) => `\n  changed: ${c}`).join('')}` });
   }
@@ -341,7 +343,7 @@ async function screenshot(input: Input): Promise<Result> {
   const frame = { background, backgroundArg: MCP_ARGS.background, compact: true };
   // Explicit values win over a state only when there are some; an empty `data` is no request.
   const data = input.data && Object.keys(input.data).length ? input.data : null;
-  const pictures = missingPictures(t, data ?? {});
+  const pictures = missingPictures(t, data ?? {}, events);
   const said: Content = pictures.length ? text(pictures.join('\n')) : [];
   if (!sequence) {
     const still = await shoot(b.bench, b.origin, await b.compose(t, await stillData(b, t, input.state ?? 'onair', data)), undefined, { ...frame, width: t.resolution.width, height: t.resolution.height });

@@ -73,7 +73,7 @@ export async function runScreenshot(args: ParsedArgs, out: Out): Promise<number>
     const label = data ? (state === 'stress' ? 'stress, with your data over it' : 'custom data') : state;
     const result = { ok: true, file, state: data && state !== 'stress' ? 'data' : state, background: backgroundFlag ?? 'transparent' };
 
-    const pictures = missingPictures(template, data ?? {});
+    const pictures = missingPictures(template, data ?? {}, eventFlags);
     for (const line of pictures) out.log(`noacg: ${line}`);
 
     if (panel) {
@@ -118,7 +118,7 @@ async function pressEach(
   try {
     const pkg = await bridge.readPackage(bytes, fileName);
     if (!pkg.imported) throw new UsageError('screenshot takes a NoaCG/SPX package; for a third-party OGraf package use `noacg validate --screenshots`.');
-    const pictures = missingPictures(pkg.imported.template, opts.values ?? {});
+    const pictures = missingPictures(pkg.imported.template, opts.values ?? {}, opts.events);
     for (const line of pictures) out.log(`noacg: ${line}`);
     const shot = await shootPresses(bridge, pkg.imported.template, { ...opts, args: TERMINAL_ARGS });
     await fs.mkdir(dir, { recursive: true });

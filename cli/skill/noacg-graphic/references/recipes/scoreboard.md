@@ -57,4 +57,4 @@ wants shown, `noacg types scorebug` has one. Add what is below on top of its mac
 - LIVE holds the scores, the period and every button; the team names sit in PREP.
 - Press each scoring button once, then -1, then Final (`noacg screenshot --event`): the digits
   change in place, the score is right after each press, and two-digit scores fit their slots.
-- Press -1 at 0, then score twice: the picture reads 1.
+- Press -1 at 0, then score twice: the picture reads 2 (without `min` it reads 1).
