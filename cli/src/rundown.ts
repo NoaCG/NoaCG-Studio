@@ -2,7 +2,8 @@
 // pack, validate and inspect, and the MCP verbs' `rundown`): a list of cues, or
 // `{ cues, folders?, pins? }` to hand the operator folders and pins as well
 // (docs/work-specs/show-control-surfaces/spec.md AC-6, cli/src/handover.ts), and for `save`
-// `{ ..., data?, bindings? }`: values several graphics share and the fields that follow them.
+// `{ ..., data?, bindings? }`: values several graphics share and the fields that follow them, and
+// `devices?` with rows that message them (./showRows.ts).
 //
 // Save and pack also take a SPREADSHEET (.csv, .tsv, .xlsx) for their one graphic: a cue per row,
 // read by the deployment's own import (src/control/sheetCues.ts) once the graphic is.
@@ -12,10 +13,12 @@ import path from 'node:path';
 import type { BridgeClient, SpxTemplate } from './bridgeClient.js';
 import { UsageError } from './output.js';
 import { handoverProblem, readHandover, type Handover } from './handover.js';
+import { readShowRow, SHOW_ROW_KINDS, type ShowRow } from './showRows.js';
 
-/** One row of the prepared rundown: which graphic, the cue's label, its field values. */
-export interface RundownCue {
-  graphic: string;
+/** One row of the prepared rundown: which graphic, the cue's label, its field values - or a device
+ *  message or wanted file in the graphic's place. */
+export interface RundownCue extends ShowRow {
+  graphic?: string;
   label: string;
   values?: Record<string, string>;
   note?: string;
@@ -32,14 +35,17 @@ function rundownFrom(raw: unknown, source: string): RundownCue[] {
   if (!Array.isArray(raw)) throw new UsageError(`${source}: expected a JSON array of cues.`);
   return raw.map((c, i) => {
     const cue = (c ?? {}) as Record<string, unknown>;
-    if (typeof cue.graphic !== 'string' || typeof cue.label !== 'string' || !cue.label.trim()) {
-      throw new UsageError(`${source} cue ${i + 1}: needs "graphic" (a graphic's name) and "label".`);
+    const row = readShowRow(cue);
+    if (typeof row === 'string') throw new UsageError(`${source} cue ${i + 1}: ${row}`);
+    if ((!row && typeof cue.graphic !== 'string') || typeof cue.label !== 'string' || !cue.label.trim()) {
+      throw new UsageError(`${source} cue ${i + 1}: needs ${row ? '"label"' : `"graphic" (a graphic's name; or ${SHOW_ROW_KINDS.map((k) => `"${k}"`).join(', ')}) and "label"`}.`);
     }
+    if (row) return { label: cue.label.trim(), ...row, ...(typeof cue.note === 'string' && cue.note ? { note: cue.note } : {}) };
     const values = cue.values && typeof cue.values === 'object' ? (cue.values as Record<string, unknown>) : {};
     if (Object.values(values).some((v) => typeof v !== 'string')) throw new UsageError(`${source} cue ${i + 1}: "values" must all be strings.`);
     if (cue.duration !== undefined && !isDuration(cue.duration)) throw new UsageError(`${source} cue ${i + 1}: "duration" must be a number of seconds from 0.5 to 86400.`);
     return {
-      graphic: cue.graphic,
+      graphic: cue.graphic as string,
       label: cue.label.trim(),
       ...(Object.keys(values).length ? { values: values as Record<string, string> } : {}),
       ...(typeof cue.note === 'string' && cue.note ? { note: cue.note } : {}),
@@ -76,24 +82,34 @@ function sharedFrom(raw: { data?: unknown; bindings?: unknown }, source: string)
   };
 }
 
-/** A package waits on Home as cues, folders and pins: shared data has no place in it yet. */
-export function refuseSharedData(rundown: SharedData | undefined, source: string): void {
+/** The devices the OSC rows send to, as the file gives them: the deployment checks each (./showRows.ts). */
+function devicesFrom(raw: unknown, source: string): { devices?: Array<Record<string, unknown>> } {
+  if (raw === undefined) return {};
+  if (!Array.isArray(raw) || raw.some((d) => typeof d !== 'object' || d === null || Array.isArray(d))) throw new UsageError(`${source}: "devices" must be a list of { name, host?, port? }.`);
+  return raw.length ? { devices: raw as Array<Record<string, unknown>> } : {};
+}
+
+/** A package waits on Home as graphics with their cues, folders and pins: shared data, device cues and
+ *  clips have no place in it. */
+export function refuseSaveOnly(rundown: SharedData & { devices?: unknown } | undefined, cues: readonly RundownCue[] | undefined, source: string): void {
+  if (rundown?.devices || cues?.some((c) => c.graphic === undefined)) throw new UsageError(`${source}: device cues, clips and "devices" come with a production made by save, and a package cannot carry them.`);
   if (rundown?.data || rundown?.bindings) throw new UsageError(`${source}: "data" and "bindings" come with a production made by save, and a package cannot carry them.`);
 }
 
 /** A rundown's cues, with the folders, pins and shared data it hands over when it is the object form. */
 export interface RundownInput extends Handover, SharedData {
   cues: RundownCue[];
+  devices?: Array<Record<string, unknown>>;
 }
 
-/** Check a rundown as given: a list of cues, or `{ cues, folders?, pins?, data?, bindings? }` to hand
+/** Check a rundown as given: a list of cues, or `{ cues, folders?, pins?, data?, bindings?, devices? }` to hand
  *  those over with them (show-control-surfaces AC-6). `source` names where it came from in the
  *  refusal (`--rundown`, or the MCP argument). */
 export function rundownInput(raw: unknown, source: string): RundownInput {
   if (Array.isArray(raw)) return { cues: rundownFrom(raw, source) };
-  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...], "data"?: {...}, "bindings"?: {...} }.`);
-  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown; data?: unknown; bindings?: unknown };
-  return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source), ...sharedFrom(object, source) };
+  if (!raw || typeof raw !== 'object' || !('cues' in raw)) throw new UsageError(`${source}: expected a list of cues, or { "cues": [...], "folders"?: [...], "pins"?: [...], "data"?: {...}, "bindings"?: {...}, "devices"?: [...] }.`);
+  const object = raw as { cues: unknown; folders?: unknown; pins?: unknown; data?: unknown; bindings?: unknown; devices?: unknown };
+  return { cues: rundownFrom(object.cues, source), ...handoverFrom(object, source), ...sharedFrom(object, source), ...devicesFrom(object.devices, source) };
 }
 
 /** A rundown given as a spreadsheet, unread: its columns mean nothing without the graphic. */
@@ -143,8 +159,8 @@ export async function readRundown(file: string): Promise<RundownInput> {
  *  the rundown is named comes back in `unresolved` (save and pack settle it, by name) rather than
  *  as a problem. `problem` is what fails whatever is saved with it; null when nothing does. */
 export function rundownProblem(rundown: RundownInput, alongside: readonly string[] = []): { problem: string | null; unresolved: string[] } {
-  const named = new Set([...rundown.cues.map((c) => c.graphic), ...alongside]);
-  const labels = new Set(rundown.cues.map((c) => c.label.trim() || c.graphic));
+  const named = new Set([...rundown.cues.flatMap((c) => c.graphic ?? []), ...alongside]);
+  const labels = new Set(rundown.cues.map((c) => c.label.trim() || (c.graphic ?? '')));
   const asked = [...(rundown.folders ?? []).flatMap((f) => f.cues), ...(rundown.pins ?? []).flatMap((p) => ('cue' in p ? [p.cue] : []))];
   const unresolved = [...new Set(asked.filter((l) => !labels.has(l) && !named.has(l)))];
   return { problem: handoverProblem(rundown, rundown.cues, [...alongside, ...unresolved]), unresolved };
@@ -153,7 +169,8 @@ export function rundownProblem(rundown: RundownInput, alongside: readonly string
 /** The rundown as `noacg inspect --rundown` prints it: its rows, then its folders and pins. */
 export function describeRundown(rundown: RundownInput): string {
   const lines = [`Rundown (${rundown.cues.length})`];
-  rundown.cues.forEach((c, i) => lines.push(`  ${i + 1}. ${c.label}  (${c.graphic})${c.duration === undefined ? '' : `, out after ${c.duration} s`}`));
+  rundown.cues.forEach((c, i) => lines.push(`  ${i + 1}. ${c.label}  (${c.graphic ?? `${SHOW_ROW_KINDS.find((k) => c[k])}${c.clip ? ', file to choose' : ', locked'}`})${c.duration === undefined ? '' : `, out after ${c.duration} s`}`));
+  if (rundown.devices) lines.push('', `Devices (${rundown.devices.length})`, ...rundown.devices.map((d) => `  ${String(d.name)}: ${d.host ? `${String(d.host)}${d.port === undefined ? '' : `:${String(d.port)}`}` : 'address to fill in'}`));
   const folders = rundown.folders ?? [];
   lines.push('', `Folders (${folders.length})`);
   if (!folders.length) lines.push('  (none)');

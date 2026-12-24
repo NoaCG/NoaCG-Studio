@@ -47,7 +47,7 @@ test('the shape is checked and normalized: trimmed, a repeated label or pin kept
   assert.match(readHandover({ folders: 'x' }), /`folders` must be a list/);
   assert.match(readHandover({ folders: [{ name: '', cues: ['Host'] }] }), /Folder 1 needs a name/);
   assert.match(readHandover({ folders: [{ name: 'A', cues: [] }] }), /Folder "A" names no cues/);
-  assert.match(readHandover({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] }), /Play through \("through"\) takes clips and audio/);
+  assert.match(readHandover({ folders: [{ name: 'A', cues: ['Host'], mode: 'through' }] }), /Play through \("through"\) is set in the studio/);
   assert.match(readHandover({ folders: [{ name: 'A', cues: ['Host'], mode: 'loud' }] }), /`mode` is "manual" \(One by one\) or "together"/);
   assert.match(readHandover({ pins: [{ cue: 'Host', folder: 'A' }] }), /`pins` must be a list/);
   assert.match(readHandover({ pins: [{ cue: '' }] }), /`pins` must be a list/);

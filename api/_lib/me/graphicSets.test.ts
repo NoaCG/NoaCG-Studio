@@ -293,6 +293,24 @@ test('a set with a production destination arrives as its graphics and a ready pr
   }
 });
 
+test('device cues and clips arrive locked or waiting, with the devices they send to, and again as the same production', async () => {
+  const w = await world();
+  const production = {
+    name: 'Gala', devices: [{ name: 'Desk', host: '192.168.1.40' }],
+    cues: [{ label: 'Lights', osc: { device: 'Desk', address: '/cue/go' } }, { graphic: 'Strap', label: 'Anna' }, { label: 'Film', clip: { name: 'Film', kind: 'clip' } }],
+  };
+  for (const status of [201, 200]) {
+    const res = await w.send(threeRecords(), { token: PRODUCTION_KEY, production });
+    assert.equal(res.status, status, await res.clone().text());
+  }
+  assert.equal(madeProductions(w), 1);
+  const { cues, oscDestinations } = w.store.productions[0].body;
+  assert.deepEqual(oscDestinations?.map((d) => [d.name, d.host, d.port]), [['Desk', '192.168.1.40', 8000]]);
+  assert.deepEqual(cues.map((c) => c.label), ['Lights', 'Anna', 'Film', 'Score', 'Clock']);
+  assert.deepEqual(cues[0].control, { v: 1, kind: 'held', message: { v: 1, kind: 'osc', destinationId: oscDestinations![0].id, address: '/cue/go', args: [] } });
+  assert.deepEqual(cues[2].control, { v: 1, kind: 'wanted', file: 'clip', name: 'Film' });
+});
+
 test('the same production delivery again answers the same production; another production under it is refused', async () => {
   const w = await world();
   const first = (await (await w.send(threeRecords(), { token: PRODUCTION_KEY, production: RUNDOWN })).json()) as SetResponse;
@@ -372,6 +390,15 @@ test('a production request it cannot build is refused before any write', async (
   assert.match(await refused({ name: 'x', cues: [{ graphic: 'Nope', label: 'a' }] }), /"Nope", which is not a graphic in this set/);
   assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap' }] }), /label/);
   assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap', label: 'a', duration: '0:30' }] }), /cue 1: `duration`/);
+  // Rows that are no graphic: only a message or a wanted file, and never one that says it is unlocked.
+  const film = { label: 'Film', clip: { name: 'Film' } };
+  assert.match(await refused({ name: 'x', cues: [{ ...film, graphic: 'Strap' }] }), /cue 1 holds `graphic` and `clip`/);
+  assert.match(await refused({ name: 'x', cues: [{ clip: { name: 'Film' } }] }), /cue 1.*label/);
+  assert.match(await refused({ name: 'x', cues: [film, { label: 'Go', osc: { device: 'Desk', address: '/go' } }] }), /cue 2 \("Go"\) `osc` names the device "Desk"/);
+  for (const key of ['control', 'held', 'sent', 'source']) {
+    assert.match(await refused({ name: 'x', cues: [{ graphic: 'Strap', label: 'a', [key]: 'control' }] }), new RegExp(`\`${key}\` is written by the studio only`));
+  }
+  assert.match(await refused({ name: 'x', devices: [{ name: 'Desk', host: 'a b' }] }), /Device "Desk"/);
   assert.match(await refused({ name: 'x', layers: [0] }), /layers/);
   assert.match(await refused({ name: 'x', layers: [20, 21, 22, 23] }), /layers/);
   assert.match(await refused({ name: 'x' }, threeRecords(['Strap', 'Strap', 'Clock'])), /both named "Strap"/);

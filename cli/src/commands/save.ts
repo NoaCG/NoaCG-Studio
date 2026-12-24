@@ -49,6 +49,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient, type BridgeValidation } from '../bridgeClient.js';
 import { durationProblem } from '../cueDuration.js';
+import { leftToDo, showRowsProblem } from '../showRows.js';
 import { cliVersion, noacgUrl } from '../config.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { explainFailure, isRefusal, planDelivery, readDelivery, replaceGraphic, resolveKey, saveGraphic, saveGraphicSet, type DeliveryPlan, type ProductionRequest } from '../auth.js';
@@ -87,6 +88,8 @@ export interface SaveOutcome {
   graphics?: SavedGraphic[];
   /** The production the same delivery made, when one was asked for - or added to (`added`). */
   production?: { id: string; name: string; url: string; added?: true };
+  /** What the user still does in the new production: test or allow device cues, choose files. */
+  leftToDo?: string[];
   /** With a production: how the operator takes it to air, for the player when it was named. */
   nextSteps?: OnAirSteps;
   /** The operation the delivery went under; the same command again resumes it. */
@@ -227,9 +230,9 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
   if (opts.production) {
     const twice = names.find((n, i) => names.indexOf(n) !== i);
     if (twice) return { ok: false, reason: 'invalid', error: `Not saved - two graphics are both named "${twice}"; a production tells its graphics apart by name. Rename one (its definition's name).`, ...reports };
-    const stray = opts.production.cues?.find((c) => !names.includes(c.graphic));
+    const stray = opts.production.cues?.find((c) => c.graphic !== undefined && !names.includes(c.graphic));
     if (stray) return { ok: false, reason: 'invalid', error: `Not saved - the rundown cues "${stray.graphic}", which is not one of: ${names.map((n) => `"${n}"`).join(', ')}.`, ...reports };
-    const handover = handoverProblem(opts.production, opts.production.cues, names) ?? (await durationProblem(opts.production.cues, bridge));
+    const handover = handoverProblem(opts.production, opts.production.cues, names) ?? (await durationProblem(opts.production.cues, bridge)) ?? (await showRowsProblem(opts.production, bridge));
     if (handover) return { ok: false, reason: 'invalid', error: `Not saved - ${handover}`, ...reports };
   }
   const session: Session = { origin, key: found.key, log };
@@ -294,7 +297,7 @@ async function updateSet(session: Session, prepared: Prepared[], opts: SaveOptio
   let outcome: SaveOutcome = { ok: true, graphics: [], production: { id, name, url, added: true }, ...reports };
   if (adding.length) {
     const names = new Set(adding.map((i) => prepared[i].name));
-    const cues = request.cues?.filter((c) => names.has(c.graphic));
+    const cues = request.cues?.filter((c) => c.graphic === undefined || names.has(c.graphic));
     const layers = request.layers?.filter((_, i) => names.has(prepared[i].name));
     const { cues: _cues, layers: _layers, ...rest } = request;
     const adds: ProductionRequest = { ...rest, ...(layers?.length ? { layers } : {}), ...(cues?.length ? { cues } : {}) };
@@ -404,11 +407,13 @@ async function deliverSet({ origin, key, log }: Session, prepared: Prepared[], o
       ...reports,
     };
   }
+  const todo = leftToDo(opts.production ?? {});
   const outcome: SaveOutcome = {
     ok: true,
     ...(graphics.length === 1 ? { id: graphics[0].id, url: graphics[0].url, name: graphics[0].name } : {}),
     graphics,
     ...(sent.production ? { production: sent.production } : {}),
+    ...(sent.production && todo.length ? { leftToDo: todo } : {}),
     operationId,
     replayed: Boolean(sent.replayed),
     receipt: sent.receipt,
@@ -581,6 +586,7 @@ export function describeSave(outcome: SaveOutcome): string[] {
   if (outcome.receipt.nextAction) lines.push(outcome.receipt.nextAction);
   lines.push(`Operation ${outcome.receipt.operationId}.`);
   if (outcome.brief) lines.push(outcome.brief === 'kept' ? 'The brief was kept for review: this account allows NoaCG to use its data to improve NoaCG.' : 'The brief was not kept for review.');
+  lines.push(...(outcome.leftToDo ?? []));
   // The steps are the operator's: the save itself publishes and airs nothing.
   if (outcome.nextSteps) lines.push(...describeOnAir(outcome.nextSteps), 'The production link opens it ready to run; nothing is published or on air until the operator does that.');
   // Said as it is: the save takes nothing to air, but a published production's open page puts a new
@@ -611,7 +617,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
   }
   if (plan.cues.length) {
     const place = plan.position ? (plan.position.beside === null ? '' : ` ${plan.position.place === 'last' ? 'after the last cue' : 'before the first cue'} "${plan.position.beside}"`) : '';
-    lines.push(`${count(plan.cues.length, 'new cue')}${place}: ${plan.cues.map((c) => `"${c.label}"${c.duration === undefined ? '' : ` (out after ${c.duration} s)`}`).join(', ')}`);
+    lines.push(`${count(plan.cues.length, 'new cue')}${place}: ${plan.cues.map((c) => `"${c.label}"${c.duration === undefined ? '' : ` (out after ${c.duration} s)`}${c.needs === 'file' ? ' (file to choose)' : c.needs ? ' (locked until the user tests or allows it)' : ''}`).join(', ')}`);
   }
   lines.push(...notDone(plan));
   if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);

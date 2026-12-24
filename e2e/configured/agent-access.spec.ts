@@ -783,7 +783,12 @@ test.describe('agent access (configured)', () => {
       await writeFile(path.join(bigPkg, 'images', 'photo.png'), photo);
       const bigRundown = path.join(work, 'big.json');
       await writeFile(bigRundown, JSON.stringify({
-        cues: [{ graphic: bigName, label: 'Guest', id: 'guest' }],
+        cues: [
+          { graphic: bigName, label: 'Guest', id: 'guest' },
+          { label: 'Lights', osc: { device: 'Desk', address: '/cue/go' } },
+          { label: 'Film', clip: { name: 'Film' } },
+        ],
+        devices: [{ name: 'Desk' }],
         data: { guest: { name: 'Anna Shared' } },
         bindings: { [bigName]: { f0: 'guest.name' } },
       }));
@@ -811,7 +816,7 @@ test.describe('agent access (configured)', () => {
         const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
         const sb = (await getSupabase())!;
         const show = await sb.from('documents').select('body').eq('id', id).maybeSingle();
-        const record = show.data!.body as { graphics: Array<{ graphicId: string; template: { css: string; assets: Array<{ path: string; data: string }> } }>; cues: object[]; data?: object; bindings?: object; hostedSlug?: string; outputSlug?: string };
+        const record = show.data!.body as { graphics: Array<{ graphicId: string; template: { css: string; assets: Array<{ path: string; data: string }> } }>; cues: Array<{ label: string; control?: object }>; oscDestinations?: Array<{ id: string }>; data?: object; bindings?: object; hostedSlug?: string; outputSlug?: string };
         const stored = record.graphics[0].template.assets.find((a) => a.path.endsWith('photo.png'))!.data;
         const key = stored.slice('spx-storage:'.length);
         const { data: file, error } = await sb.storage.from('user-assets').download(key);
@@ -824,6 +829,12 @@ test.describe('agent access (configured)', () => {
       expect(arrived.digest, 'the stored file is the file').toBe(createHash('sha256').update(photo).digest('hex'));
       expect(arrived.parts, 'no part is left behind').toBe(0);
       expect([arrived.record.data, arrived.record.bindings]).toEqual([{ guest: { name: 'Anna Shared' } }, { [bigName]: { f0: 'guest.name' } }]);
+      // The device cue is locked and the clip waits for its file; the save says so.
+      expect(arrived.record.cues.map((c) => c.label)).toEqual(['Guest', 'Lights', 'Film']);
+      const desk = arrived.record.oscDestinations?.[0].id;
+      expect(arrived.record.cues[1].control).toEqual({ v: 1, kind: 'held', message: { v: 1, kind: 'osc', destinationId: desk, address: '/cue/go', args: [] } });
+      expect(arrived.record.cues[2].control).toEqual({ v: 1, kind: 'wanted', file: 'clip', name: 'Film' });
+      expect((JSON.parse(big.stdout) as { leftToDo: string[] }).leftToDo).toHaveLength(3);
       // The next version, without the rundown: asked about first, then updated in place.
       await appendFile(path.join(bigPkg, 'css', 'template.css'), '\n.v2-large { opacity: 1; }\n');
       const nextArgs = ['save', bigPkg, '--production', bigShow, '--no-bench', '--json'];

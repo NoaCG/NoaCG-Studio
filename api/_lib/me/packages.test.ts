@@ -99,6 +99,7 @@ test('the shape guard admits a pack file and refuses what is not one', () => {
   assert.equal(packageSaveShape({ ...pack(), format: 'something' }).ok, false);
   assert.equal(packageSaveShape({ ...pack(), version: 2 }).ok, false, 'only v1');
   assert.equal(packageSaveShape(pack({ graphics: [] })).ok, false, 'an empty package');
+  assert.equal(packageSaveShape(pack({ graphics: [entry('A')], cues: [{ label: 'Film', clip: { name: 'Film' } }] })).ok, false, 'a device cue or clip comes with a save');
   assert.equal(packageSaveShape(pack({ graphics: [entry('A'), entry('A')], cues: [] })).ok, false, 'duplicate names collapse in the pool');
   assert.equal(packageSaveShape(pack({ graphics: [entry('A', { type: 'nope' })], cues: [] })).ok, false, 'a real TemplateType');
   assert.equal(packageSaveShape(pack({ graphics: [entry('A', { html: '<div></div>' })], cues: [] })).ok, false, 'no definition marker');
