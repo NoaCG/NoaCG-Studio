@@ -272,7 +272,8 @@ function sliceSize(slice: RundownSlice): number {
   return known;
 }
 
-export interface RundownHistoryEntry { before: RundownSlice; after: RundownSlice; label: string }
+/** `at`: when the edit was made (ms), so Undo can tell it from a newer press on air. */
+export interface RundownHistoryEntry { before: RundownSlice; after: RundownSlice; label: string; at: number }
 /** Session-local retention, with adjacent snapshots shared between entries. */
 export class RundownHistory {
   undo: RundownHistoryEntry[] = [];
@@ -285,10 +286,10 @@ export class RundownHistory {
     const slices = new Set([...this.undo, ...this.redo].flatMap(e => [e.before, e.after]));
     return [...slices].reduce((n, s) => n + sliceSize(s), 0);
   }
-  record(before: RundownSlice, after: RundownSlice, label: string): 'recorded' | 'unchanged' | 'too-large' {
+  record(before: RundownSlice, after: RundownSlice, label: string, at = Date.now()): 'recorded' | 'unchanged' | 'too-large' {
     if (sameRundown(before, after)) return 'unchanged';
     const previous = this.undo[this.undo.length - 1];
-    const entry = { before: previous && sameRundown(previous.after, before) ? previous.after : storedCopy(before), after: storedCopy(after), label };
+    const entry = { before: previous && sameRundown(previous.after, before) ? previous.after : storedCopy(before), after: storedCopy(after), label, at };
     this.redo = [];
     this.undo.push(entry);
     while (this.undo.length > this.limit || this.bytes() > this.byteLimit) {

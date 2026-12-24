@@ -33,6 +33,7 @@ import {
   UPVOTE_IN,
   VOTE_FINAL,
   WORD_ALREADY_SENT,
+  TOO_MANY_MESSAGES,
   WORD_REFUSED,
   OPERATOR_ADD_MAX,
   OPERATOR_SETTLE_MAX,
@@ -889,7 +890,7 @@ export function createLocalAudience(options: LocalAudienceOptions): LocalAudienc
         }
         const now = Date.now();
         const recent = (sends.get(deviceToken) ?? []).filter((t) => now - t < PER_DEVICE_WINDOW_MS);
-        if (recent.length >= PER_DEVICE_MAX) return { ok: false, error: 'Too many messages. Wait a moment.' };
+        if (recent.length >= PER_DEVICE_MAX) return { ok: false, error: TOO_MANY_MESSAGES };
         sends.set(deviceToken, [...recent, now]);
         r.answers.push({ ...make(author, body, round.id), device: deviceToken });
         if (!saveRoom(r)) return { ok: false, error: 'That could not be sent right now.' };

@@ -125,6 +125,9 @@ export function readsOf(steps, { back = false } = {}) {
 export function transcriptReads(text, { back = false } = {}) {
   const events = [];
   const failed = new Set();
+  // A transcript can hold a call twice: Claude Code also writes a copy of the model's message
+  // (`api-request-blob`). Counted twice, each coverage pushed the looks before it one run too far back.
+  const seen = new Set();
   for (const line of String(text ?? '').split('\n')) {
     let entry;
     try {
@@ -133,6 +136,10 @@ export function transcriptReads(text, { back = false } = {}) {
       continue;
     }
     for (const block of Array.isArray(entry?.message?.content) ? entry.message.content : []) {
+      if (block?.type === 'tool_use' && block.id) {
+        if (seen.has(block.id)) continue;
+        seen.add(block.id);
+      }
       if (block?.type === 'tool_use' && block.name === 'Read' && typeof block.input?.file_path === 'string') events.push({ id: block.id, read: block.input.file_path });
       else if (block?.type === 'tool_use' && block.name === 'Bash') events.push({ coverage: COVERAGE_RUN.test(block.input?.command ?? '') });
       else if (block?.type === 'tool_result' && block.is_error) failed.add(block.tool_use_id);

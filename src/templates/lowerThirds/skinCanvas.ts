@@ -15,7 +15,7 @@
 //   .lower-third-mask     one overflow wrapper per line
 //   .lower-third-name     line 1 (#f0), .lower-third-title line 2 (#f1)
 
-import { paletteById, type TemplateVariant } from '../../model/wizard';
+import { BOTTOM_INSET, paletteById, type TemplateVariant } from '../../model/wizard';
 import { defineVariant, lineMasks } from './shared';
 
 export const ltc01: TemplateVariant = defineVariant(
@@ -35,6 +35,7 @@ export const ltc01: TemplateVariant = defineVariant(
     defaultPalette: paletteById('signal'),
     defaultFontId: 'space-grotesk',
     defaultZone: 'bottom-left',
+    bottomInset: BOTTOM_INSET, // a chassis to restyle, not one of the minimal family's straps
   },
   {
     name: 'Skin Canvas',

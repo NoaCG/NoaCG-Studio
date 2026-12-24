@@ -67,7 +67,7 @@ function page() {
     require: (name) => ({
       './supabase': { getSupabase: async () => client },
       './storage': { isSingleton: () => false, markPutDenied: () => {}, toStoredRecord: (kind, id, body) => ({ kind, id, body }) },
-      './assets': {},
+      './assets': { StoredKeys: Set },
       '../model/id': {},
       './partialWrites': { partialWritesOn: async () => false, unitPace: async () => {}, noteWritten: () => {} },
       './unitPatch': {},

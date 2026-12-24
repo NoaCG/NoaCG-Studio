@@ -1716,9 +1716,9 @@ export default function CueEditor({
             connector's field fills at its source's next read, never from the
             review's sample: until then it says so. */}
         {format ? (
-          <textarea value={resolved[selectedGraphic ?? '']?.[d.key] ?? ''} placeholder={unset} rows={3} readOnly tabIndex={-1} />
+          <textarea aria-label={label} value={resolved[selectedGraphic ?? '']?.[d.key] ?? ''} placeholder={unset} rows={3} readOnly tabIndex={-1} />
         ) : (
-          <input value={resolved[selectedGraphic ?? '']?.[d.key] ?? ''} placeholder={unset} readOnly tabIndex={-1} />
+          <input aria-label={label} value={resolved[selectedGraphic ?? '']?.[d.key] ?? ''} placeholder={unset} readOnly tabIndex={-1} />
         )}
         {/* The operator wins for values (±, a typed value on Data); a connected
             list is read-only here and says where to edit it (sheet spec). */}
@@ -1990,9 +1990,9 @@ export default function CueEditor({
                         </div>
                         {/* A list keeps its lines: an <input> would join them into one. */}
                         {format || d.kind === 'lines' ? (
-                          <textarea value={shown} placeholder={candidate.notReady ? 'not ready' : ''} rows={3} readOnly tabIndex={-1} />
+                          <textarea aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} rows={3} readOnly tabIndex={-1} />
                         ) : (
-                          <input value={shown} placeholder={candidate.notReady ? 'not ready' : ''} readOnly tabIndex={-1} />
+                          <input aria-label={`${d.key.toUpperCase()} · ${d.label}`} value={shown} placeholder={candidate.notReady ? 'not ready' : ''} readOnly tabIndex={-1} />
                         )}
                       </div>
                     );
