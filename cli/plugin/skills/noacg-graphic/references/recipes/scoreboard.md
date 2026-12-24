@@ -41,7 +41,8 @@ wants shown, `noacg types scorebug` has one. Add what is below on top of its mac
   would hide a stored -1, and the next goal would only bring the score back to 0.
 - **Next period**: adds 1 to the period. In a set sport, "Set to A" and "Set to B" add the set won.
 - **Final**: shows FINAL, keeps the score. **Reopen** goes back to live.
-- Scoring and taking back can be pressed in every state while on air, Final included.
+- Scoring and taking back can be pressed in every state while on air, Final included, from a
+  one-state group (§5e): `noacg validate` presses at most 24 arrows, one per state and event.
 
 ## Offer unasked
 
@@ -56,4 +57,4 @@ wants shown, `noacg types scorebug` has one. Add what is below on top of its mac
 - LIVE holds the scores, the period and every button; the team names sit in PREP.
 - Press each scoring button once, then -1, then Final (`noacg screenshot --event`): the digits
   change in place, the score is right after each press, and two-digit scores fit their slots.
-- Press -1 at 0, then score twice: the picture reads 1.
+- Press -1 at 0, then score twice: the picture reads 2 (without `min` it reads 1).

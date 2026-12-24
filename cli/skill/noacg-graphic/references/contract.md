@@ -223,7 +223,10 @@ surface derives one from this list.
    (`set`), what it appends or takes back (`add`/`remove`), whether it is `destructive`. This
    is what makes a goal one press and a reset red. A press writes those values into the fields'
    elements and then fires its arrows; it never calls `update()`, so whatever `update()` works
-   out from a field, the state's `call` must work out too. `"add": { "f3": "f4" }` puts what `f4`
+   out from a field, the state's `call` must work out too. Nothing stops a raising press:
+   a number that picks a row keeps counting past the last one, and the panel keeps its own count
+   even when the graphic writes a lower one back. Say in the report that the operator corrects it
+   in its box. `"add": { "f3": "f4" }` puts what `f4`
    reads at the end of the list field `f3` as one line, unless the list has it already, and
    `"remove": { "f3": "f4" }` takes that line out again.
 4. **Calls into the graphic's own runtime.** A state's timeline may `call` a function the
