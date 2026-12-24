@@ -70,6 +70,7 @@ import { MidiSender, readMidiRequest } from './midi.js';
 import { MidiError } from './midiMessage.js';
 import { midiDriverPresent } from './midiWorker.js';
 import { OscError, OscSender, readOscRequest, SendBucket } from './osc.js';
+import { readDataFileRef, type DataFiles } from './dataFile.js';
 import { UsageError } from '../output.js';
 
 /** The Bridge's default port. Deliberately clear of the dev-port block (5174-5298) and of the
@@ -156,6 +157,9 @@ export interface BridgeOptions {
   /** The audio reader (./audio/tools.ts). A test hands in its own; null means this Bridge has none,
    *  and `audio` is not listed. */
   audio?: () => Promise<AudioTools | null>;
+  /** The files chosen on this computer for a production's data (./dataFile.ts). Absent where there
+   *  is no file window to choose them in; `data-file` is then not listed. */
+  dataFiles?: DataFiles;
 }
 
 // --- Request reading -------------------------------------------------------------------------
@@ -632,7 +636,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : []), ...(options.dataFiles ? ['data-file' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );
@@ -800,6 +804,37 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
             failed(e);
           }
           return;
+        }
+
+        // A PRODUCTION'S DATA FILE (docs/work-specs/file-and-excel-sources D6): chosen in a window on
+        // this computer, never named by the page, and the page is never told its folder.
+        const files = options.dataFiles;
+        if (files && url.startsWith('/data-file/')) {
+          const ref = readDataFileRef(body);
+          if (!ref) throw new UsageError('A data file belongs to a production and a source.');
+          if ('path' in body) throw new UsageError('A data file is chosen on this computer. This route takes no path.');
+          if (url === '/data-file/choose') {
+            const left = new AbortController();
+            res.once('close', () => left.abort());
+            const answer = await files.choose(ref, {
+              ...(typeof body.name === 'string' ? { name: body.name } : {}),
+              ...(Array.isArray(body.kinds) ? { kinds: body.kinds.filter((k) => typeof k === 'string') } : {}),
+            }, left.signal);
+            if (answer.file) log('a data file was chosen');
+            send(200, { ok: true, v: PLAYOUT_V, ...answer }, true);
+            return;
+          }
+          if (url === '/data-file/read') {
+            const known = typeof body.size === 'number' && typeof body.modified === 'number' ? { size: body.size, modified: body.modified } : undefined;
+            send(200, { ok: true, v: PLAYOUT_V, ...await files.read(ref, known) }, true);
+            return;
+          }
+          if (url === '/data-file/forget') {
+            await files.forget(ref);
+            log('a data file was forgotten');
+            send(200, { ok: true, v: PLAYOUT_V }, true);
+            return;
+          }
         }
 
         const target = readTarget(body, options.adapters);
