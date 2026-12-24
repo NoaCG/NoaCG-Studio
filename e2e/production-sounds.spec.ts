@@ -3,7 +3,7 @@
 // covers: src/control/hostedControl.ts, src/output/{stage.ts,prepare.ts}, src/preview/composeDocument.ts
 // covers: src/templates/**, src/components/home/ProductionSounds.tsx, src/packs/graphicsPack.ts, src/export/**, src/backend/{assets.ts,productionAudio.ts}
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
-// covers: src/components/home/CueActions.tsx
+// covers: src/components/home/{CueActions.tsx,bringProduction.ts}
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
@@ -335,4 +335,22 @@ test('single-file sound data stays inert through the HTML parser', async ({ page
   }, fixture);
   expect(state).toEqual({ injected: false, authored: true, sound: fixture.value, blob: 'data:audio/wav;base64,UklGRg==', selector: 'picture:' + fixture.image, topology: fixture.imagePath });
   expect(errors).toEqual([]);
+});
+
+test('a production moved into another library at sign-in takes its sound files along', async ({ page }) => {
+  await page.goto('/app'); await awaitDurableReady(page);
+  const found = await page.evaluate(`(async(b64)=>{ ${HARNESS}
+   const S=await __noacgImport('/src/model/shows.ts');
+   const { carryProduction, installProduction } = await __noacgImport('/src/components/home/bringProduction.ts');
+   const { readAudioBlob, writeAudioBlob } = await __noacgImport('/src/model/durableStore.ts');
+   const show=S.createShowNamed('Carried sounds'); S.addGraphicToShow(show.id,attach(linear(),['in']));
+   const read=id=>S.loadShows().find(s=>s.id===id);
+   const carried=JSON.parse(JSON.stringify(await carryProduction(read(show.id))));
+   // The library it arrives in has never held the file.
+   await writeAudioBlob(ref.hash,new Blob([]));
+   const made=await installProduction(carried);
+   return { refs: JSON.stringify(read(made.id).graphics[0]).includes(ref.hash), bytes: (await readAudioBlob(ref.hash)).size, expected: ref.bytes };
+  })(${JSON.stringify(wave())})`) as { refs: boolean; bytes: number; expected: number };
+  expect(found.refs).toBe(true);
+  expect(found.bytes).toBe(found.expected);
 });
