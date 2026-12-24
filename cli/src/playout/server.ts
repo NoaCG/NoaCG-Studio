@@ -64,6 +64,8 @@ import { SlotMemoryBank } from './slots.js';
 import { PAIRING_TTL_MS, PairingCodes, secretMatches } from './token.js';
 import { noacgUrl } from '../config.js';
 import { HttpCueError, HttpCueSender, readHttpCueRequest } from './httpCue.js';
+import { MidiError, MidiSender, readMidiRequest } from './midi.js';
+import { midiDriverPresent } from './midiWorker.js';
 import { OscError, OscSender, readOscRequest, SendBucket } from './osc.js';
 import { UsageError } from '../output.js';
 
@@ -143,6 +145,9 @@ export interface BridgeOptions {
   osc?: OscSender;
   /** The HTTP cue sender, under the same destination rule and the same flood limit as OSC. */
   http?: HttpCueSender;
+  /** The MIDI sender, under the same flood limit. A test hands in its own; `null` is a Bridge
+   *  without a MIDI driver. Absent: this Bridge's own driver, when it carries one. */
+  midi?: MidiSender | null;
   /** The audio reader (./audio/tools.ts). A test hands in its own; null means this Bridge has none,
    *  and `audio` is not listed. */
   audio?: () => Promise<AudioTools | null>;
@@ -542,6 +547,8 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   const cueBucket = new SendBucket(Date.now);
   const osc = options.osc ?? new OscSender(options.allowPublicOsc === true, {}, cueBucket);
   const http = options.http ?? new HttpCueSender(options.allowPublicOsc === true, {}, cueBucket);
+  // Building the sender starts nothing: the first MIDI request does (./midi.ts).
+  const midi = options.midi !== undefined ? options.midi : midiDriverPresent() ? new MidiSender(undefined, cueBucket) : null;
   /** Remember a server the page connected to, and answer the list. A config folder that cannot be
    *  written costs the memory, never the connection. */
   const rememberServer = async (server: RememberedServer): Promise<RememberedServer[]> => {
@@ -619,7 +626,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(midi ? ['midi' as const] : []), ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('ograf') ? ['ograf-types' as const, 'ograf-cues' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const, 'vmix-player-timed' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );
@@ -729,6 +736,34 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           send(200, r.ok
             ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
             : { ok: false, v: PLAYOUT_V, error: { hop: r.error.answered || r.error.code === 'unreachable' ? 'target' : 'agent', code: r.error.code, detail: r.error.message, ...(r.error.answered ? { raw: r.error.answered } : {}) } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
+          return;
+        }
+
+        // ONE MIDI MESSAGE, and the outputs it can go to (issue #3151): the OSC cue's rules, a MIDI
+        // driver on this computer instead of a datagram.
+        if (midi && url === '/midi/ports') {
+          try {
+            send(200, { ok: true, v: PLAYOUT_V, ports: await midi.ports() }, true);
+          } catch (e) {
+            const detail = e instanceof Error ? e.message : String(e);
+            log(`midi outputs: ${detail}`);
+            send(200, { ok: false, v: PLAYOUT_V, error: { hop: 'agent', code: e instanceof MidiError ? e.code : 'refused', detail } satisfies AgentError }, true);
+          }
+          return;
+        }
+        if (midi && url === '/midi') {
+          let request;
+          try {
+            request = readMidiRequest(body);
+          } catch (e) {
+            if (e instanceof MidiError) throw new UsageError(e.message);
+            throw e;
+          }
+          const r = await midi.send(request);
+          log(`midi ${request.message.type} to ${request.port} -> ${r.ok ? `sent ${r.value.bytes} bytes` : `${r.error.code}: ${r.error.message}`}${r.repeat ? ' (repeat, not sent again)' : ''}`);
+          send(200, r.ok
+            ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
+            : { ok: false, v: PLAYOUT_V, error: { hop: 'agent', code: r.error.code, detail: r.error.message } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
           return;
         }
 
@@ -1172,5 +1207,6 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   // The runner this server made stops with it; one handed in belongs to whoever made it.
   if (!options.runner) server.on('close', () => runner.stop());
   if (!options.links) server.on('close', () => links.stop());
+  if (!options.midi) server.on('close', () => midi?.close());
   return server;
 }

@@ -66,5 +66,8 @@
     "esbuild": "^0.28.2",
     "postject": "^1.0.0-alpha.6",
     "typescript": "5.9.3"
+  },
+  "optionalDependencies": {
+    "@julusian/midi": "3.9.0"
   }
 }
