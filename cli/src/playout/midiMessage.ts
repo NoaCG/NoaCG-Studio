@@ -32,7 +32,7 @@ function cueNumber(value: unknown, what: string): string {
 }
 
 /** The bytes of one message, or a sentence saying what is wrong with it. The page checks the same
- *  rules before a Take (src/model/controlCue.ts `midiControlProblem`). */
+ *  rules before a Take (src/model/controlCue.ts `midiMessage`). */
 export function encodeMidiMessage(raw: unknown): number[] {
   const m = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   switch (m.type as MidiMessageWire['type']) {

@@ -7,9 +7,8 @@
 // process the Bridge starts at the first MIDI request (./midi.ts). A Bridge nobody sends MIDI
 // through never starts it and never loads the driver.
 //
-// The exe starts itself again with `--midi-worker`; the npm CLI runs
-// ./midiWorkerEntry.ts. One JSON line in,
-// one JSON line out. It ends when the Bridge does: its input closes.
+// The exe starts itself again with `--midi-worker`; the npm CLI runs ./midiWorkerEntry.ts. One JSON
+// line in, one JSON line out. It ends when the Bridge does: its input closes.
 
 import { promises as fs, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
