@@ -252,6 +252,59 @@ test('a reserve does not depend on when the webfonts arrive', async ({ browser }
   ).toEqual([]);
 });
 
+// AN UPDATE THAT CHANGES NOTHING LEAVES THE GRAPHIC AS THE TAKE SHOWED IT (#4190). A design that builds
+// its rows from a list builds them again on Take and on every Update, and only the Update fitted
+// them: 54 designs changed size on air at the first one. `long` puts a name far past its room in the
+// first row, which must be fitted at the Take already.
+const LONG_ROW = 'Deportivo Alavés Sociedad Anónima Deportiva Fundación';
+test('an update that changes nothing leaves every list as the take showed it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const { checked, moved, small } = await page.evaluate(`(async (longRow) => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const lists = Object.values(CATALOG).flat().map((v) => ({ id: v.id, template: v.create({}) }))
+      .filter(({ template }) => template.js.includes('function fitStagedText') && template.fields.some((f) => f.ftype === 'textarea'));
+    const checked = [], moved = [], small = {};
+    const one = async ({ id, template }) => {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1920px;height:1080px';
+      await new Promise((res) => { frame.onload = res; frame.srcdoc = composeDocument(template); document.body.appendChild(frame); });
+      const win = frame.contentWindow, doc = frame.contentDocument;
+      const own = Object.fromEntries(template.fields.map((f) => [f.field, f.value]));
+      const long = Object.fromEntries(template.fields.map((f) => [f.field, f.ftype === 'textarea' ? f.value.replace(/^[^|·,\\n]+/, longRow) : f.value]));
+      const sizes = () => [...doc.body.querySelectorAll('*')].filter((el) => el.offsetParent).map((el) =>
+        [el.tagName + '.' + (el.getAttribute('class') || ''), el.offsetWidth, el.offsetHeight, el.children.length ? 0 : Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 10) / 10]);
+      try {
+        await doc.fonts.ready;
+        for (const [words, values] of [['own', own], ['long', long]]) {
+          const data = JSON.stringify(values);
+          win.update(data);
+          await doc.fonts.ready;            // a value can ask for a face the design did not
+          win.play();
+          // To the end of the entrance: a bar that grows into place is still growing before it.
+          win.gsap.globalTimeline.getChildren(false).forEach((tl) => tl.progress(1));
+          const taken = sizes();
+          win.update(data);
+          const updated = sizes();
+          const at = taken.findIndex((row, i) => !updated[i] || row.slice(1).some((n, k) => Math.abs(n - updated[i][k + 1]) > 1));
+          if (at >= 0) moved.push([id, words, taken[at].join(' '), 'became', String(updated[at]?.slice(1).join(' '))].join(' '));
+          if (id === 'st01') small[words] = Math.min(...[...doc.querySelectorAll('.results-board-row-name')].map((el) => parseFloat(win.getComputedStyle(el).fontSize)));
+        }
+        checked.push(id);
+      } finally { frame.remove(); }
+    };
+    await Promise.all([0, 1, 2, 3].map(async () => { while (lists.length) await one(lists.shift()); }));
+    return { checked, moved, small };
+  })(${JSON.stringify(LONG_ROW)})`) as { checked: string[]; moved: string[]; small: Record<string, number> };
+  expect(checked.length, 'the staged designs with a list field').toBeGreaterThan(90);
+  expect(moved, 'Changed size on air at an Update that changed nothing (width, height, type size). Rows ' +
+    'rebuilt by play() have to be fitted there as update() fits them, and a row that fits is never held.').toEqual([]);
+  expect(small.long, 'a name that is really too long still shrinks').toBeLessThan(small.own);
+});
+
 // A face that lands after the page settled (#3020): a value that needs a face nothing used at
 // load is measured in the fallback, so the stage fit refits once that face is in. The size a
 // value ends at is the size it gets when its face was there from the start.

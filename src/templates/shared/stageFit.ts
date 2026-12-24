@@ -144,36 +144,16 @@ function stageLineHeight(el, cs, design) {
   return (line && !isNaN(line)) ? line : design * 1.2;
 }
 
-// ONE ROW'S CONTENT HEIGHT for this element's face - a DIFFERENT box from the one above, and the
-// distinction is the whole reason this function exists. \`line-height\` says how much room a row
-// TAKES; the FACE decides how tall its own glyph box IS, and on most of the bundled faces that is
-// about 1.2em whatever line-height says (measured: Space Grotesk 1.17, Inter 1.14, Manrope 1.24,
-// Oswald 1.29, Saira 1.35). \`scrollHeight\` reads the second box, so a row drawn with the tighter
-// line-height of the two reports an overflow that is not there and shrinks for nothing.
-//
-// Measured once per face and cached on the window, for the same reason the box list is: a board
-// rebuilds its rows on every update, and a graphic inserted into another carries a second copy of
-// this file. The probe is a zero-height, zero-leading box, so its scrollHeight is the glyph box
-// and nothing else.
-var STAGE_FACE_RATIOS = (window.__noacgStageFaceRatios = window.__noacgStageFaceRatios || {});
-function stageFaceHeight(cs, design) {
-  var key = cs.fontFamily + '|' + cs.fontWeight + '|' + cs.fontStyle;
-  var ratio = STAGE_FACE_RATIOS[key];
-  if (!ratio) {
-    var probe = document.createElement('div');
-    probe.style.cssText = 'position:absolute;left:-9999px;top:0;height:0;line-height:0;white-space:nowrap;visibility:hidden';
-    probe.style.fontFamily = cs.fontFamily;
-    probe.style.fontWeight = cs.fontWeight;
-    probe.style.fontStyle = cs.fontStyle;
-    probe.style.fontSize = '100px';
-    probe.textContent = 'Hxpg';                 // an ascender, an x-height, two descenders
-    document.body.appendChild(probe);
-    ratio = probe.scrollHeight / 100;
-    document.body.removeChild(probe);
-    if (!(ratio > 0)) ratio = 1.2;              // a face that will not measure gets the CSS default
-    STAGE_FACE_RATIOS[key] = ratio;
-  }
-  return ratio * design;
+// ONE ROW OF THIS LINE AS THE BROWSER DRAWS IT: the height it takes, and the height its letters
+// report (\`scrollHeight\` reads the glyph box, which on most faces is taller than a tight
+// line-height). Read off the line itself with its wrapping held, because neither can be worked out:
+// \`line-height: normal\` is the face's own, and so is the glyph box.
+function stageOneRow(el, cs) {
+  el.style.height = '';
+  el.style.whiteSpace = 'nowrap';
+  var row = { room: stageLayoutHeight(el, cs), fill: el.scrollHeight };
+  el.style.whiteSpace = '';
+  return row;
 }
 
 // EVERY LEAF TEXT ELEMENT inside the staged panel, not just the masked lines the presets
@@ -354,6 +334,7 @@ function stageUnpin(el) {
   el.style.maxWidth = '';
   el.style.height = '';
   el.style.minHeight = '';
+  el.style.paddingBottom = '';
   el.style.whiteSpace = '';
   el.style.overflowWrap = '';
   el.style.textAlign = '';
@@ -364,6 +345,7 @@ function fitOneStagedLine(el) {
   el.style.fontSize = '';                       // back to the design size before measuring
   el.style.maxWidth = '';
   el.style.minHeight = '';
+  el.style.paddingBottom = '';
   // …and back to the design's own wrapping. A line this function let wrap stays wrapping, so the next
   // update (a goal, with the same names) would not see it run out of its width and would fit it by
   // another rule: a long period name left sb05 97px tall after one update and 145px after two.
@@ -403,7 +385,11 @@ function fitOneStagedLine(el) {
   // discriminator that leaves an auto-width chip alone: a box that grows with its text never
   // reports an overflow, so only a box with a width of its own is ever touched here.
   var contentW = stageContentWidth(el, cs);
-  if (contentW > 0 && stageTextWidth(el) > contentW + 2) {
+  // A WORD AT THE TYPE FLOOR THAT STILL SITS INSIDE ITS CHIP, over the padding, stays one word. It
+  // cannot shrink and has no space to wrap at, so fitting it could only break it: "OU/T" on tt02.
+  var wholeWord = design <= STAGE_FIT_FLOOR_PX && !/\\s/.test((el.textContent || '').trim()) &&
+    stageTextWidth(el) <= el.offsetWidth;
+  if (contentW > 0 && !wholeWord && stageTextWidth(el) > contentW + 2) {
     limitW = contentW;
     // BOTH AXES COME FROM THE BOX AS DRAWN, and the height has to be the one measured at
     // calibration rather than the one it happens to have now: an auto-height element grows as it
@@ -453,13 +439,13 @@ function fitOneStagedLine(el) {
       // (a poll's options, a standings row, a queue entry), so a rebuild wipes the reserve every
       // time and re-measuring here would take it from the operator's value instead of the
       // design's. One row is the honest answer for a row - that is what a row is - and it is
-      // what a board does with a long club name: keep the row, shrink the name.
-      room = stageLineHeight(el, cs, design);
-      // ONE ROW IS ONE ROW IN BOTH BOXES. The reserve is the row's line box; what has to fit
-      // inside it is the row's glyph box, and on a face whose content ratio beats the design's
-      // line-height those are not the same number. Taking the row's own face here is what keeps
-      // a short club name at full size instead of shrinking it for a wrap that never happened.
-      fill = stageFaceHeight(cs, design);
+      // what a board does with a long club name: keep the row, shrink the name. A row that IS one
+      // row already fits it, so it is left exactly as the Take drew it (#4190).
+      if (stageRowCount(el) <= 1 && (wholeWord || !(contentW > 0 && stageTextWidth(el) > contentW * 1.005))) return;
+      if (cs.display === 'inline') el.style.display = 'inline-block';
+      var row = stageOneRow(el, cs);
+      room = row.room;
+      fill = row.fill;
     } else {
       el.style.height = '';                     // measure the natural block, not a reserve
       if (cs.display === 'inline') el.style.display = 'inline-block';
@@ -575,6 +561,8 @@ function fitOneStagedLine(el) {
       // single row again, and it must then sit exactly where a name that never wrapped sits.
       el.style.minHeight = room + 'px';
       el.style.height = '';
+      // The last row keeps room for the tail of a g, which hangs below a line-height this tight.
+      el.style.paddingBottom = Math.max(0, el.scrollHeight - el.clientHeight) + 'px';
       el.noacgStageRows = { rows: rows, rowH: rowH, room: room };
     }
   }
@@ -603,9 +591,7 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
   document.fonts.ready.then(function () {
     // Re-measure from scratch: the reserve taken against the fallback face is not this design's.
     // EVERY remembered number goes, not just the reserve - a sample-fill or a drawn-box height
-    // measured against the fallback is the fallback's, by exactly the same argument, and a face
-    // ratio keyed on a family whose file had not arrived is measuring the substitute.
-    STAGE_FACE_RATIOS = window.__noacgStageFaceRatios = {};
+    // measured against the fallback is the fallback's, by exactly the same argument.
     var lines = stagedLines();
     for (var i = 0; i < lines.length; i++) {
       lines[i].removeAttribute('data-stage-room');
@@ -646,11 +632,9 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
 
 // A face that lands after that, because a value needs it, refits every line in it. The design's
 // own reserves stay: they were taken at ready in the design's own faces. What was measured since,
-// against the operator's value, goes: the face ratios (one keyed on a family whose file had not
-// arrived measured the substitute) and the one-row reserve of every line first seen after
-// calibration (a built row, a line empty at load), which was read off such a ratio.
+// against the operator's value, goes: the one-row reserve of every line first seen after calibration
+// (a built row, a line empty at load), which was measured in the substitute.
 function stageForgetLateFaces() {
-  STAGE_FACE_RATIOS = window.__noacgStageFaceRatios = {};
   var lines = stagedLines();
   for (var i = 0; i < lines.length; i++) {
     if (!lines[i].noacgStageLate) continue;
