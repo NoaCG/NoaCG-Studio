@@ -60,7 +60,10 @@ export const STORED_TRUST_MS = 3_600_000;
 /** The keys this page knows Storage holds, each for `STORED_TRUST_MS`. */
 export class StoredKeys {
   private readonly at = new Map<string, number>();
-  constructor(private readonly now: () => number = Date.now) {}
+  private readonly now: () => number;
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
   add(key: string): void {
     this.at.set(key, this.now());
   }
