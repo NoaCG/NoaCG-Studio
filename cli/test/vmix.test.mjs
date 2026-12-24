@@ -3661,9 +3661,34 @@ test('vMix a level or an interrupted fade is reset by the first Take after the B
     assert.equal(first.ok, true, JSON.stringify(first));
     assert.deepEqual(f.sent().filter(name => /^Set(Volume|Gain) /.test(name)), ['SetVolume 100', 'SetGain 0']);
     // Once: after that the level is the vMix operator's again.
-    assert.equal((await take()).ok, true);
+    const second = await take();
+    assert.equal(second.ok, true, JSON.stringify(second));
     assert.deepEqual(f.sent().filter(name => /^Set(Volume|Gain) /.test(name)), []);
   }
+});
+
+test('vMix a slow save of the level note holds back no Take, state reading or other player', async t => {
+  const f = await timedFixture(t, {}, { persisted: true });
+  const audio = () => f.take('sting.wav');
+  assert.equal((await f.take('clip A.mp4')).ok, true);
+  assert.equal((await audio()).ok, true);
+  await f.adapter.settled();
+  const rename = fs.rename;
+  let save;
+  const saving = new Promise(resolve => { save = resolve; });
+  t.after(() => save());
+  t.mock.method(fs, 'rename', async (from, to) => { await saving; return rename(from, to); });
+  assert.equal((await f.take('clip A.mp4', { playback: { gain: 0.5 } })).ok, true);
+  for (const take of [() => f.take('clip B.mp4'), audio]) {
+    const taken = await take();
+    assert.equal(taken.ok, true, JSON.stringify(taken));
+    assert.equal((await f.adapter.overlays(f.target)).value.players.find(row => row.instance === taken.instance)?.paused, false);
+  }
+  // The save still ends on disk as the last note left it.
+  save();
+  await f.adapter.settled();
+  const saved = JSON.parse(await readFile(f.setupFile, 'utf8')).ports[f.fake.port].players;
+  assert.deepEqual([saved.clips.ready, saved.clips.levelTouched, saved.audio.ready], [true, undefined, true]);
 });
 
 test('vMix Pause holds the fade of a Clear at the end, and Resume plays it to its out point', async t => {

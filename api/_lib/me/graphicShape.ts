@@ -52,8 +52,10 @@ export type ShapeResult = { ok: true; doc: GraphicDocBase } | { ok: false; reaso
 /**
  * Is `body` a version-1 library record of legal shape and size? Returns the record NARROWED to
  * the keys the server will store (unknown top-level keys are dropped, not stored), or the reason.
+ * `stored` says whether an asset may refer to a file the account stored earlier (media.ts) instead of
+ * carrying it; a door that does not take references leaves it out.
  */
-export function graphicSaveShape(body: unknown): ShapeResult {
+export function graphicSaveShape(body: unknown, stored: (data: string) => boolean = () => false): ShapeResult {
   if (!isGraphicDocShape(body)) return { ok: false, reason: 'The body must be a version-1 NoaCG graphic record (the bridge\'s graphicDoc).' };
   const name = body.name.trim();
   if (!name || name.length > SHAPE_LIMITS.name) return { ok: false, reason: `\`name\` must be 1-${SHAPE_LIMITS.name} characters.` };
@@ -96,7 +98,7 @@ export function graphicSaveShape(body: unknown): ShapeResult {
   for (const a of assets) {
     if (!isRecord(a) || typeof a.path !== 'string' || typeof a.data !== 'string') return { ok: false, reason: 'Every asset must be { path, data } strings (a data URL).' };
     if (!a.path || a.path.length > SHAPE_LIMITS.assetPath || a.path.includes('..') || a.path.startsWith('/')) return { ok: false, reason: `Asset path "${a.path}" is not a relative package path.` };
-    if (!a.data.startsWith('data:')) return { ok: false, reason: `Asset "${a.path}" must be inlined as a data URL.` };
+    if (!a.data.startsWith('data:') && !stored(a.data)) return { ok: false, reason: `Asset "${a.path}" must be inlined as a data URL.` };
     assetBytes += a.data.length;
   }
   if (assetBytes > SHAPE_LIMITS.assetsTotal) return { ok: false, reason: `Inlined assets exceed ${SHAPE_LIMITS.assetsTotal} characters in total.` };
