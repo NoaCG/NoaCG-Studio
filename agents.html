@@ -1,0 +1,96 @@
+<!doctype html>
+<!-- USE NoaCG WITH YOUR AGENT (/agents): the one page that says which way in fits which agent, what
+     it can do and where a person has to say yes. The setup steps are src/docs/agentRoutes.ts's, the
+     same as on Tools and in the docs. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Use NoaCG with your agent: Claude Code, Codex, Antigravity - NoaCG Studio</title>
+  <meta name="description" content="Let Claude Code, Codex, Antigravity or a chat app make on-air graphics, prepare a show and rehearse it in NoaCG Studio, with the subscription you already have." />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://noacg.studio/agents" />
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="NoaCG for agents, as plain text" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
+  <meta property="og:title" content="Use NoaCG with your agent" />
+  <meta property="og:description" content="Let your agent make on-air graphics, prepare a show and rehearse it in NoaCG Studio." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://noacg.studio/agents" />
+  <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="stylesheet" href="/src/site-chrome.css" />
+  <link rel="stylesheet" href="/src/docs/docs.css" />
+  <link rel="stylesheet" href="/src/downloads/downloads.css" />
+</head>
+<body>
+  <div class="wrap">
+    <!--site:header-->
+
+    <div class="doc-hero">
+      <h1>Use NoaCG with your agent</h1>
+      <p class="lede">
+        Claude Code, Codex, Antigravity or another agent can make your graphics, prepare the show
+        and play a rehearsal of it. It runs on the subscription you already have.
+      </p>
+    </div>
+
+    <div class="doc-body dl-grid">
+      <div class="dl-col">
+      <section class="dl-card" id="coding-agent">
+        <p class="kicker">On your computer</p>
+        <h2>A coding agent</h2>
+        <p class="dl-what">Makes graphics, prepares shows and plays rehearsals.</p>
+        <!--agent:routes-->
+        <p class="dl-meta">Needs Node.js 20 or newer, and Chrome or Edge.</p>
+        <p class="dl-more"><a href="/docs#claude-code">The full guide</a></p>
+      </section>
+
+      <section class="dl-card" id="chat-app">
+        <p class="kicker">In a chat app</p>
+        <h2>A connector</h2>
+        <p class="dl-what">Reads your library and prepares a production from designs that exist.</p>
+        <p class="dl-note">Add a custom connector with this address and sign in when the app asks:</p>
+        <pre><code>https://noacg.studio/mcp</code></pre>
+        <p class="dl-more"><a href="/docs#chat-connector">The full guide</a></p>
+      </section>
+      </div>
+
+      <div class="dl-col">
+      <section class="dl-card" id="ask">
+        <p class="kicker">What to ask for</p>
+        <h2>Say it in your own words</h2>
+        <ul>
+          <li>"Make a scoreboard for a floorball stream in our colours. The logo is in this folder."</li>
+          <li>"Make the graphics for tonight's panel debate and put them in a production, in show order."</li>
+          <li>"What is in the rundown of Evening News, and is every name spelled right?"</li>
+          <li>"Rehearse Evening News: show the opener, then the first guest, then take it off."</li>
+        </ul>
+      </section>
+
+      <section class="dl-card" id="you-decide">
+        <p class="kicker">What needs your yes</p>
+        <h2>You decide</h2>
+        <ul>
+          <li><strong>Your library.</strong> The agent can save to it once you approve the sign-in in
+            your browser.</li>
+          <li><strong>A rehearsal.</strong> Open the production and press <strong>Allow</strong> when
+            the agent asks. It can then play the graphics until you press
+            <strong>Stop agent</strong>. Setup, Agents lists every press.</li>
+          <li><strong>On air.</strong> The agent's sign-in cannot publish a production or put a
+            graphic on air. You do that.</li>
+        </ul>
+        <p class="dl-note">To end its access, open Settings, then Account, then Agent access.</p>
+      </section>
+      </div>
+    </div>
+
+    <!--site:footer-->
+  </div>
+
+  <script type="module" src="/src/docs/docs.ts"></script>
+</body>
+</html>
