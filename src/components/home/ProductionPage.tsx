@@ -379,6 +379,7 @@ import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
 import { usePublishedMoved } from './usePublishedMoved';
+import { otherDesigns } from '../../control/airDesign';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
 import { createOffOutputs, withoutSettledNote, type OffOutputsPage } from '../../control/offOutputs';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
@@ -1462,9 +1463,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     return () => clearTimeout(later);
   }, [showIdNow, authStatus, authoringAllowed, publishState.publishRef]);
   const bringBusyRef = useRef(false);
+  const otherDesignRef = useRef<readonly string[]>([]);
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.
   useCopyAdoption(show, authoringAllowed, setShows);
-  const { unpublished: unpublishedChanges, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
+  const { unpublished: unpublishedChanges, edited: editedDesigns, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
   // EXPECTED FOR THIS SESSION ONLY (playout-workflow-simplification D4): an output seen since this
   // page opened and then gone is lost, in red; yesterday's OBS is never expected today, so a page
   // opened before the studio is up stays quiet.
@@ -1510,17 +1512,16 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   useEffect(() => {
     if (watchingScenes) setSceneWatch((w) => watchScenes(w, livePresence.peers, Date.now()));
   }, [watchingScenes, livePresence.peers]);
-  // Another operator's publish: the scenes and the version it stored, or this page's multiview and
-  // Ready would go on judging the scenes by what this page last read or published itself.
-  // So would a graphic another operator put on the outputs read as missing from them (#4120).
-  const lacksGraphics = !!show && !!publishedStamp?.g && show.graphics.some((g) => !(g.name in publishedStamp.g));
+  // Another operator's publish: the scenes and the version it stored, or this page's multiview, Ready
+  // and PROGRAM's design tag would go on judging by what this page last read or published itself, and
+  // a graphic another operator put on the outputs would read as missing from them (#4120).
   const heldStamp = useRef({ id, stamp: publishedStamp });
   heldStamp.current = { id, stamp: publishedStamp };
   usePublishedMoved({
     id,
     topic: livePresence,
     held: publishedVer,
-    active: !!publishedVer && (watchingScenes || (sceneWatchJoined && lacksGraphics)),
+    active: sceneWatchJoined && !!publishedVer,
     read: async () => {
       const from = heldStamp.current.stamp;
       const stored = await publishedScenesNow(id);
@@ -4135,6 +4136,14 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     .filter((l): l is { layer: number; graphic: string; cueId: string } => !!l.cueId)
     .map((l) => ({ ...l, label: cues.find((c) => c.id === l.cueId)?.label ?? l.graphic }))
     .sort((a, b) => b.layer - a.layer);
+  /** The graphics whose design on PROGRAM is not the one on air. */
+  otherDesignRef.current = otherDesigns({
+    edited: editedDesigns,
+    published: publishedVer,
+    outputs: livePresence.peers.flatMap((p) => (p.kind === 'output' && p.ready ? [p.ready] : [])),
+    before: otherDesignRef.current,
+  });
+  const otherDesign = liveLayers.map((l) => l.graphic).filter((g) => otherDesignRef.current.includes(g));
   /** The studio's playout settings as they stand: read on render, like the door below, so the
    *  channel names follow Settings -> Playout the moment it closes. One localStorage read. */
   const playoutSettings = loadPlayoutSettings();
@@ -6014,6 +6023,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
       multiview={multiview}
       noSceneLine={monitorMode === 'monitors-no-scene'}
+      otherDesign={otherDesign}
       programChip={
         chipGraphic ? (
           <ProgramAutoChip
@@ -6257,10 +6267,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           if (!ids.length) return false;
           void removeCues(ids); return true;
         }
+        // Undo takes the newest of the two back: a rundown edit, or a New game on air (#4201).
+        const undoReset = () => {
+          const reset = key === 'undo' ? verbs.resetAt() : null;
+          if (reset === null || history.newerThan(reset)) return false;
+          void verbs.undoReset();
+          return true;
+        };
+        if (undoReset()) return true;
         return history.press(key, () => {
           window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
           return flushDraft();
-        });
+        }, verbs.resetAt() === null ? undefined : undoReset);
       }}
       renders={renders.current}
       bring={bring && (() => bring(false))}

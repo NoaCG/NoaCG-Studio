@@ -178,6 +178,7 @@ export default function PlayoutMonitors({
   onOverflow,
   live = false,
   graphicsAir = live,
+  otherDesign = [],
   programChip = null,
   air = null,
   onStopSending,
@@ -244,6 +245,8 @@ export default function PlayoutMonitors({
   live?: boolean;
   /** A graphic's Take reaches air: the production is published. Absent, it follows `live`. */
   graphicsAir?: boolean;
+  /** The graphics on air whose picture here is a newer design than the outputs show. */
+  otherDesign?: readonly string[];
   /** The timed cue's countdown that fires soonest, over PROGRAM (docs/RUNDOWN_AUTOMATION_PLAN.md §2.1). */
   programChip?: ReactNode;
   /** What is known of the last graphic command (control/playoutStatus.ts `programAir`, C6). */
@@ -486,6 +489,15 @@ export default function PlayoutMonitors({
       )}
     </span>
   );
+  const designTag = otherDesign.length > 0 && (
+    <span
+      className="pd-air-state pd-other-design"
+      title={`On air with an earlier design: ${otherDesign.join(', ')}. The one shown here goes on air when it is published and taken again.`}
+      data-testid="program-other-design"
+    >
+      Earlier design on air
+    </span>
+  );
   const staleTag = stale && (
     <span className="pd-stale-tag" title={stale.title} data-testid="program-stale">
       {stale.tag}
@@ -535,6 +547,7 @@ export default function PlayoutMonitors({
           {staleTag}
           {airChip}
           {serverBadge}
+          {designTag}
           {programChip}
           {multiview.operateHref && (
             <a className="pd-mv-operate" href={multiview.operateHref} target="_blank" rel="noopener" title="Run the show from its scenes, in its own tab" data-testid="mv-operate">
@@ -700,6 +713,7 @@ export default function PlayoutMonitors({
                   connection. In the frame's corner, so the header keeps its names. Unpublished, the
                   header's NOT PUBLISHED already says this monitor is the only place. */}
               {airChip}
+              {designTag}
               {staleTag}
               <ServerStill thumb={programClip ? programThumb : null} testId="program" />
               {/* With nothing but server cues up and no picture of them to show, PROGRAM says so
