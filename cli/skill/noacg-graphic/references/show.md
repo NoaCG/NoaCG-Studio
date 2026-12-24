@@ -29,8 +29,8 @@ A row is one of these, with a `label` and, if useful, a `note` for the operator.
 
 - `graphic`: a graphic of this save, as always.
 - `osc`: `device` (one of `devices`), `address`, `args` (a text, a whole number, or `{ "f": 0.5 }` for a decimal)
-  and `out`, sent when the cue goes out. Only `osc` has `out`:
-  a light run another way needs a second cue to go back.
+  and `out`, sent when the cue goes out: taking its whole folder off sends it, taking off only the graphic
+  beside it does not. Only `osc` has `out`: a light run another way needs a second cue to go back, as a row of its own.
 - `midi`: `type` `note-on`, `note-off` or `control` with `channel`, `data1` (note or controller) and `data2` (velocity or
   value); `program` with `channel` and `data1`. Or `show` for MIDI Show Control: `command` is go, stop or resume, `format`
   is lighting, sound or all. Write `cue` and `list` as texts, exactly as the desk shows them ("12.10" is not "12.1").
@@ -41,16 +41,18 @@ A row is one of these, with a `label` and, if useful, a `note` for the operator.
   the `address` as the studio computer reaches it. The command presses nothing. For a button whose text changes by
   itself (a timer, a tally) or is empty, add `"anyName": true`. If the button you need is not there, tell the user which one to
   make; do not guess a place.
-- `http`: `method`, `url`, `body`. Never a user name, password or key in the address.
+- `http`: `method`, `url`, `body`. Never a user name, password or key in the address. A cue has no place for a
+  login, in the studio either: a device that asks for one refuses it, so tell the user to let the studio computer in without one.
 - `clip`: a place for a film or a sound (`"kind": "sound"`). Say in `name` what is wanted and how long. The user
   chooses the file from their own playout server. You send no file.
 
 ## Ask, do not invent
 
 A wrong number on a real desk does something real. Take addresses, cue numbers, notes and buttons from the user or from
-their documents. If they do not know a device's network address, leave `host` out: they fill it in once, with the
-port (8000 unless you give `port`). If they do
-not know the message itself, leave the row out and say so in the report.
+their documents. Addresses are as the studio computer reaches them: `127.0.0.1` is that computer itself. If they do not
+know a device's network address, leave `host` out: they fill it in once, with the port (8000 unless you give `port`).
+If a message, a mixer button or the tab of a Sheet is missing, leave it out, say so in the `note` of the row beside
+it, and tell them in the report. They add the cue with "+ Add", or a Sheet with "Connect data…" on the graphic's cue.
 
 A mixer cut, a light and a graphic that belong to one moment go in one folder with `"mode": "together"`. Such a folder
 takes nothing until every cue in it is ready, **its graphic included**: each device cue tested or allowed, each clip with its
@@ -69,7 +71,9 @@ link". `shape` says how it is read:
 | `credits` | roles and names | `sheet.<name>.lines` |
 | `standings` | a table with headings | `sheet.<name>.rows` and `sheet.<name>.headers` |
 
-In a name in column A, write a dot as a space; a name of digits only cannot be followed. The save does not open the
+A name in column A may have spaces: `sheet.results.values.Winner score`. Write a dot in it as a space; a name of digits
+only cannot be followed. A row of `schedule` or `credits` arrives as one line, `Camera | Anna Virtanen`, and a row of `lines` as its text, or as
+heading, tab, text when two cells are filled: make the graphic read that. Until the Sheet has been read, the cue shows its own `values`. The save does not open the
 Sheet, so check the names yourself: a misspelt one shows only in the production. A list goes on the field where the
 graphic draws that list. A picture or a hidden field cannot follow a Sheet. Every sheet needs a field that follows it. Other sources (a news feed, a file, a service with a key) are connected in
 the studio.
@@ -82,6 +86,6 @@ the studio.
 3. Report what is left, by name: each locked cue, each clip that needs a file, each device that needs an address, each
    MIDI cue that needs an output. The save prints it as counts (`leftToDo` in `--json`), and prints nothing when it only
    confirms an earlier save, so take the names from your own rundown.
-4. Tell the user the order: connect NoaCG Bridge on the studio computer, fill in addresses and MIDI outputs, choose the
-   files, then test or allow. Send test on a cue really moves the light or the mixer, and a cue with `out` has two tests.
+4. Tell the user the order: connect NoaCG Bridge on the studio computer, fill in addresses and MIDI outputs, switch on
+   CasparCG or vMix in the playout status at the top and choose the files, then test or allow. Send test on a cue really moves the light or the mixer, and a cue with `out` has two tests.
    "Review…" over the rundown shows every locked message whole and allows the ticked ones together.
