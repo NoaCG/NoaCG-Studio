@@ -321,18 +321,18 @@ ${has.accent ? `.${p}-accent {
 .${p}-name {
   font-size: calc(48px * var(--scale) * var(--type-scale));
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.3;                /* the mask clips at the line box: tighter cuts the tails off g and y in some faces */
 }
 .${p}-title {
   font-size: calc(28px * var(--scale) * var(--type-scale));
   font-weight: 500;
   color: var(--text-dim);
-  line-height: 1.2;
+  line-height: 1.3;
 }
 .${p}-extra {
   font-size: calc(24px * var(--scale) * var(--type-scale));
   color: var(--text-dim);
-  line-height: 1.25;
+  line-height: 1.3;
 }
 .${p}-data {
   font-size: calc(40px * var(--scale) * var(--type-scale));
@@ -614,7 +614,7 @@ function neutralQuizDesign(question: string, content: QuizContent): QuizDesign {
 .quiz-mask > span {
   font-size: calc(44px * var(--scale) * var(--type-scale));
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.3;                /* the mask clips at the line box */
 }
 .quiz-options {
   margin-top: calc(12px * var(--scale));
