@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- `noacg productions` lets your agent see your shows: the list of your productions and your teams',
+  and for one of them its graphics, its rundown with every cue's texts, and what is on air. It only
+  reads, and cannot play, stop or publish anything. A key from before this version does not have it:
+  run `noacg login` once more and allow reading your productions. What is on air is known for
+  published productions, and not for clips played through NoaCG Bridge.
+
 ## 0.14.0 - 2026-12-24
 
 This version is about getting graphics into your show with fewer surprises, and about your agent
