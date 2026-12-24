@@ -138,16 +138,29 @@ ${applyMessageJs(looks)}
   // of the play the CURRENT airing started with (0 when it is off air). Both are maintained live
   // and persisted, which is what lets the boot read start part-way down the log instead of at
   // its first row — see BOOT RECOVERY below.
+  // AIRDATA is MERGED as it stood at that play: what the graphic went on air with.
+  // LOGID is which log the rows came from (the relay's "log": its first row's time, 0 while it is
+  // empty). A new export or a new show starts another log, and its row numbers mean other rows.
   var merged = {};
   var airFrom = 0;
+  var airData = {};
+  var logId = 0;
+  function copy(values) {
+    var out = {}, key;
+    for (key in values) out[key] = values[key];
+    return out;
+  }
   function track(row) {
     var m = row.msg || {}, key;${looks ? `
     if (lookOf(m)) look = m.appearance;` : ''}
     if (m.t === 'update' && m.data) { for (key in m.data) merged[key] = m.data[key]; }
     else if (m.t === 'event' && m.payload) { for (key in m.payload) merged[key] = m.payload[key]; }
-    if (m.t === 'play') airFrom = row.id;
+    if (m.t === 'play') { airFrom = row.id; airData = copy(merged); }
     else if (m.t === 'stop') airFrom = 0;     // taken off air: the next airing starts its own
   }
+
+  var following = null;
+  function follow() { if (!following) following = setInterval(poll, ${RELAY_POLL_MS}); }
 
   function poll() {
     if (polling || cursor === null) return;
@@ -156,7 +169,20 @@ ${applyMessageJs(looks)}
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         polling = false;
-        if (!data || !data.rows || !data.rows.length) return;
+        if (!data || !data.rows) return;
+        var log = data.log || 0;
+        if (logId && log !== logId) {
+          // Another log since the last read (a new show, or a new export at this address), so this
+          // cursor means nothing in it. Recover from it like a fresh page. What this page shows
+          // stays until that log plays or stops it: nothing leaves the air because a relay started.
+          logId = log;
+          cursor = null;
+          gate.early = false;
+          recoverFrom(null, data.head || 0, 0);
+          return;
+        }
+        logId = log;
+        if (!data.rows.length) return;
         for (var i = 0; i < data.rows.length; i++) {
           var row = data.rows[i];
           cursor = row.id; // advance past every row — foreign rows must not be refetched
@@ -211,7 +237,7 @@ ${applyMessageJs(looks)}
   // costs only the old full walk. It is versioned because it is persisted (the repo's rule for
   // every stored format): an unknown version is ignored rather than guessed at. So is a baseline
   // whose cursor sits ahead of the relay's head — the log it describes has been reset, and the
-  // rows it counted on are gone.
+  // rows it counted on are gone — and one taken from another log (LOGID), whatever its numbers say.
   var BASE_V = 1;
   var BASE_KEY = 'noacg.relay.baseline.' + GRAPHIC + '.' + STREAM;
   function readBaseline(head) {
@@ -220,9 +246,10 @@ ${applyMessageJs(looks)}
       if (!raw) return null;
       var s = JSON.parse(raw);
       if (!s || s.v !== BASE_V) return null;                              // another build wrote it
+      if ((s.log || 0) !== logId) return null;                            // another log's rows
       if (typeof s.cursor !== 'number' || s.cursor > head) return null;   // the log was reset
       if (typeof s.from !== 'number' || s.from > s.cursor) return null;   // not a shape we wrote
-      return { cursor: s.cursor, from: s.from, data: s.data || {}${looks ? ', look: s.look || null' : ''} };
+      return { cursor: s.cursor, from: s.from, data: s.data || {}, start: s.start || null${looks ? ', look: s.look || null' : ''} };
     } catch (e) { return null; }   // no storage, or unreadable — the full walk still recovers
   }
   var baseTimer = null;
@@ -230,7 +257,7 @@ ${applyMessageJs(looks)}
     clearTimeout(baseTimer);
     baseTimer = setTimeout(function () {
       try {
-        localStorage.setItem(BASE_KEY, JSON.stringify({ v: BASE_V, cursor: cursor, from: airFrom, data: merged${looks ? ', look: look' : ''} }));
+        localStorage.setItem(BASE_KEY, JSON.stringify({ v: BASE_V, log: logId, cursor: cursor, from: airFrom, data: merged, start: airData${looks ? ', look: look' : ''} }));
       } catch (e) { /* quota or a blocked store — recovery falls back to the full walk */ }
     }, 500);
   }
@@ -267,6 +294,53 @@ ${applyMessageJs(looks)}
       && !!row.msg && row.msg.t === 'play';
   }
 
+  // ── A COUNTDOWN IS REPLAYED IN ITS OWN TIME (#4156) ───────────────────────────────────────
+  // startClock() counts from the moment it runs, so a replay that runs everything now gives the
+  // countdown its full length back. So for a graphic with a countdown (templates/shared/clock.ts)
+  // the clock is set back to the play's own time and moved on from row to row up to now: Date for
+  // the count, and GSAP's timeline, because the count is started, held and resumed by calls on it.
+  // All of it runs inside one task, and Date is back before anything else on the page can read it.
+  // Every other graphic replays as it always has, and so does a log whose rows carry no time.
+  function hasCountdown() {
+    return typeof startClock === 'function' && typeof tickClock === 'function'
+      && typeof gsap !== 'undefined' && !!gsap.globalTimeline && typeof gsap.updateRoot === 'function';
+  }
+  function replayInTime(rows) {
+    var RealDate = Date;
+    var now = RealDate.now();
+    var at = Math.min(rows[0].at, now);
+    var pressed = at;
+    function Then() {
+      if (arguments.length === 0) return new RealDate(at);
+      return new (Function.prototype.bind.apply(RealDate, [null].concat([].slice.call(arguments))))();
+    }
+    Then.now = function () { return at; };
+    Then.parse = RealDate.parse;
+    Then.UTC = RealDate.UTC;
+    Then.prototype = RealDate.prototype;
+    // In steps, so a call part-way into an entrance runs at about its own moment. They grow with
+    // the time since the last press: nearly everything happens right after one.
+    function moveTo(time) {
+      while (at < time) {
+        var step = Math.min(time - at, Math.max(50, (at - pressed) / 10));
+        at += step;
+        gsap.globalTimeline.startTime(gsap.globalTimeline.startTime() - step / 1000);
+        try { gsap.updateRoot(gsap.ticker.time); } catch (e) { console.error(e); }
+      }
+      if (typeof clockTimer !== 'undefined' && clockTimer) tickClock();   // it may have run out by now
+    }
+    window.Date = Then;
+    try {
+      if (typeof update === 'function') update(JSON.stringify(airData));
+      for (var i = 0; i < rows.length; i++) {
+        moveTo(Math.min(rows[i].at || at, now));
+        apply(rows[i].msg);
+        if (rows[i].msg && rows[i].msg.t !== 'update') pressed = at;
+      }
+      moveTo(now);
+    } finally { window.Date = RealDate; }
+  }
+
   function recover(head, tries) { recoverFrom(readBaseline(head), head, tries); }
 
   function recoverFrom(base, head, tries) {
@@ -282,11 +356,12 @@ ${applyMessageJs(looks)}
         // whole block exists to prevent. Try the read again; following from the head is the
         // last resort, taken only once retrying is hopeless.
         if (tries < 5) { setTimeout(function () { recoverFrom(base, head, tries + 1); }, backoff(tries)); return; }
-        cursor = head; gate.ran = null; openGate(); setInterval(poll, ${RELAY_POLL_MS}); return;
+        cursor = head; gate.ran = null; openGate(); follow(); return;
       }
-      // THE BASELINE HAS TO DESCRIBE THIS LOG, and row numbers alone do not say that. A relay
-      // whose relay-log.jsonl was deleted starts counting from 1 again, and once the new show
-      // passes the old cursor the numbers look perfectly plausible while meaning different rows.
+      // THE BASELINE HAS TO DESCRIBE THIS LOG, and row numbers alone do not say that. LOGID does,
+      // except for a log begun before rows carried a time: a relay whose relay-log.jsonl was
+      // deleted starts counting from 1 again, and once the new show passes the old cursor the
+      // numbers look perfectly plausible while meaning different rows.
       // The read began one row BEFORE the airing's play precisely so that row comes back and can
       // be checked: if it is not that play, this baseline belongs to a log that no longer exists,
       // and the honest answer is the full walk rather than a replay of somebody else's show.
@@ -317,7 +392,8 @@ ${applyMessageJs(looks)}
       if (base) { for (key in base.data) merged[key] = base.data[key]; }
       airFrom = base ? base.from : 0;${looks ? `
       look = base ? base.look : null;` : ''}
-      for (k = 0; k < mine.length; k++) track(mine[k]);${looks ? `
+      for (k = 0; k < mine.length; k++) track(mine[k]);
+      if (base && base.start && airFrom === base.from) airData = base.start;${looks ? `
       // The last place and size applied, on air or not, an identity included (it took a baked
       // default off); a graphic the relay never placed keeps whatever its file baked.
       var bootType = typeHere();
@@ -327,7 +403,7 @@ ${applyMessageJs(looks)}
         saveBaseline();
         gate.ran = null;
         openGate();
-        setInterval(poll, ${RELAY_POLL_MS});
+        follow();
         return;
       }
       if (gate.early) {
@@ -337,7 +413,7 @@ ${applyMessageJs(looks)}
         cursor = head;
         saveBaseline();
         openGate();
-        setInterval(poll, ${RELAY_POLL_MS});
+        follow();
         return;
       }
 
@@ -345,8 +421,13 @@ ${applyMessageJs(looks)}
       var prior = root.style.opacity;
       root.style.opacity = '0';
       if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
-      if (typeof update === 'function') update(JSON.stringify(merged));
-      for (k = 0; k < mine.length; k++) { if (mine[k].id >= airFrom) apply(mine[k].msg); }
+      var airing = [];
+      for (k = 0; k < mine.length; k++) { if (mine[k].id >= airFrom) airing.push(mine[k]); }
+      if (hasCountdown() && airing[0].at) replayInTime(airing);
+      else {
+        if (typeof update === 'function') update(JSON.stringify(merged));
+        for (k = 0; k < airing.length; k++) apply(airing[k].msg);
+      }
       // …and the data again, because a "snap" in the replay resets the graphic first and clears
       // the inline styles the DATA layer owns (an empty image field hides itself with one).
       if (typeof update === 'function') update(JSON.stringify(merged));${looks ? `
@@ -367,7 +448,7 @@ ${applyMessageJs(looks)}
       gate.held = again.concat(gate.held);
       gate.open = false;
       openGate();
-      setInterval(poll, ${RELAY_POLL_MS});
+      follow();
       setTimeout(function () {
         root.style.opacity = prior;
         if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(false);
@@ -388,6 +469,7 @@ ${applyMessageJs(looks)}
       .then(function (d) {
         if (!d || !d.ok) { openGate(); return; } // plain static hosting — stay quiet
         gate.answered = true;
+        logId = d.log || 0;
         if (!gate.early) gate.ran = [];
         recover(d.head || 0, 0);
       })

@@ -590,6 +590,113 @@ test('a relay browser source reloaded mid-show comes back on air, with the score
   await air.close();
 });
 
+/** A page on a production of countdowns, opened on a log written by hand. */
+async function countdownPackage(page: Page, context: BrowserContext, origin: string) {
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const b64 = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const show = shows.createShowNamed('Countdowns');
+    for (const [id, name] of [['gt01', 'Clean Clock'], ['ss04', 'House Hold']]) {
+      const tpl = variantById(id)!.create({});
+      shows.addGraphicToShow(show.id, tpl, { graphicId: createGraphic(tpl, { name }).doc!.id });
+    }
+    return (await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay')).generateAsync({ type: 'base64' });
+  });
+  const zip = await JSZip.loadAsync(b64, { base64: true });
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) {
+    if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  }
+  const manifest = JSON.parse(files.get('payload.json')!) as { graphics: { name: string; file: string }[] };
+  const { serve, rows } = relayServe(files);
+  const open = async (graphic: string) => {
+    const air = await context.newPage();
+    await routeOrigin(air, origin, serve);
+    await air.goto(`${origin}/${manifest.graphics.find((g) => g.name === graphic)!.file}?stream=program`, { waitUntil: 'load' });
+    return air;
+  };
+  return { open, rows };
+}
+
+test('a countdown on air comes back at the time it has reached, not at its full length (#4156)', async ({ page, context }) => {
+  test.setTimeout(180_000);
+  const { open, rows } = await countdownPackage(page, context, 'http://relay-countdown.local');
+
+  /** The log of one airing, each row sent so many seconds ago, and what a page opened on it reads. */
+  const reads = async (graphic: string, clock: string, sent: [number, unknown][]) => {
+    const began = Date.now();
+    rows.length = 0;
+    // An earlier row by another graphic, so the airing is not the start of the log.
+    rows.push({ id: 1, at: began - 9e6, graphic: 'Other', stream: 'program', msg: { t: 'play' } });
+    for (const [ago, msg] of sent) rows.push({ id: rows.length + 1, at: began - ago * 1000, graphic, stream: 'program', msg });
+    const air = await open(graphic);
+    await expect.poll(() => air.evaluate(() => document.documentElement.style.opacity), { timeout: 15_000 }).toBe('0');
+    await expect.poll(() => air.evaluate(() => document.documentElement.style.opacity), { timeout: 15_000 }).not.toBe('0');
+    const seconds = () => air.evaluate((c) => {
+      const [m, s] = document.querySelector(c)!.textContent!.split(':').map(Number);
+      return m * 60 + s;
+    }, clock);
+    const left = await seconds();
+    const since = (Date.now() - began) / 1000;
+    expect(await air.evaluate(() => Math.abs(Date.now() - performance.timeOrigin - performance.now()) < 5000), 'the page has the real time back').toBe(true);
+    await air.waitForTimeout(1500);
+    const later = await seconds();
+    await air.close();
+    return { left, since, counting: later < left };
+  };
+  const GT = '.game-timer-clock';
+  const update = (data: Record<string, string>) => ({ t: 'update', data });
+  const play = { t: 'play' };
+  const press = (event: string) => ({ t: 'event', event });
+  /** Running, with so many seconds left at the moment the page was opened. */
+  const running = (got: Awaited<ReturnType<typeof reads>>, left: number, what: string) => {
+    expect(got.counting, `${what}: still counting`).toBe(true);
+    expect(got.left, what).toBeLessThanOrEqual(left + 1);
+    expect(got.left, what).toBeGreaterThanOrEqual(left - got.since - 1);
+  };
+
+  running(await reads('Clean Clock', GT, [[71, update({ f1: '3' })], [70, play]]), 110, 'a 3 minute count taken 70 s ago');
+  // The holding screen starts its count part-way into its entrance.
+  running(await reads('House Hold', '.starting-soon-clock', [[71, update({ f2: '5' })], [70, play]]), 231, 'a holding screen');
+  running(await reads('Clean Clock', GT, [[201, update({ f1: '4' })], [200, play], [180, press('pause')], [60, press('resume')]]), 160, 'held for two minutes');
+  running(await reads('Clean Clock', GT, [[101, update({ f1: '3' })], [100, play], [40, press('addMinute')], [20, update({ f0: 'New label' })]]), 140, 'a minute added');
+  running(await reads('Clean Clock', GT, [[101, update({ f1: '3' })], [100, play], [40, update({ f1: '4' })]]), 140, 'a new length on air');
+  // Ran out before the minute was added, so it counts from the press.
+  running(await reads('Clean Clock', GT, [[301, update({ f1: '1' })], [300, play], [20, press('addMinute')]]), 40, 'a minute added after it ran out');
+
+  const held = await reads('Clean Clock', GT, [[201, update({ f1: '3' })], [200, play], [170, press('pause')]]);
+  expect(held.counting).toBe(false);
+  expect(held.left, 'a held count stays where it was held').toBeGreaterThanOrEqual(149);
+  expect(held.left).toBeLessThanOrEqual(151);
+  const over = await reads('Clean Clock', GT, [[601, update({ f1: '3' })], [600, play]]);
+  expect(over, 'a count that ran out holds 0:00').toMatchObject({ left: 0, counting: false });
+});
+
+test('a countdown reloaded twice keeps its time, read from the page\'s own note (#4156)', async ({ page, context }) => {
+  const { open, rows } = await countdownPackage(page, context, 'http://relay-countdown-note.local');
+  const now = Date.now();
+  rows.push(
+    { id: 1, at: now - 400_000, graphic: 'Clean Clock', stream: 'program', msg: { t: 'update', data: { f1: '1' } } },
+    { id: 2, at: now - 300_000, graphic: 'Clean Clock', stream: 'program', msg: { t: 'play' } },
+    // It ran out at 1:00, and the length typed after that is shown, not counted.
+    { id: 3, at: now - 100_000, graphic: 'Clean Clock', stream: 'program', msg: { t: 'update', data: { f1: '7' } } },
+  );
+  const air = await open('Clean Clock');
+  for (let boot = 0; boot < 3; boot += 1) {
+    if (boot > 0) await air.reload({ waitUntil: 'load' });
+    await expect.poll(() => air.evaluate(() => document.documentElement.style.opacity), { timeout: 15_000 }).toBe('0');
+    await expect(air.locator('.game-timer-clock')).toHaveText('7:00', { timeout: 15_000 });
+    await expect
+      .poll(() => air.evaluate(() => JSON.parse(localStorage.getItem('noacg.relay.baseline.Clean Clock.program') ?? '{}')), { timeout: 15_000 })
+      .toMatchObject({ v: 1, from: 2, start: { f1: '1' }, data: { f1: '7' }, log: now - 400_000 });
+  }
+  await air.close();
+});
+
 test('a reloaded browser source reads the log from where it left off, not from row 0', async ({ page, context }) => {
   test.setTimeout(180_000);
   // THE REPLAY was bounded by the last play; the READ under it was not. Recovery fetched the log
@@ -720,6 +827,58 @@ test('a baseline that describes a log which no longer exists is thrown away, not
   await expect(air.locator('#f1')).toHaveText('3', { timeout: 10_000 });
 
   await ctl.close();
+  await air.close();
+});
+
+test('a note taken off air in another log does not hide what is on air in this one (#4157)', async ({ page, context }) => {
+  test.setTimeout(180_000);
+  const { air, ctl, rows } = await cupTiePackage(page, context, 'http://relay-newlog.local');
+  const board = air.locator('.scoreboard');
+
+  // Aired and taken off, so the page's note says "row N, off air".
+  await ctl.locator('.cue', { hasText: 'Kick-off' }).click();
+  await ctl.locator('#v-take').click();
+  await expect(board).toHaveCSS('opacity', '1', { timeout: 10_000 });
+  await ctl.locator('#v-take').click();
+  await expect(board).toHaveCSS('opacity', '0', { timeout: 10_000 });
+  const note = () => air.evaluate(() => JSON.parse(localStorage.getItem('noacg.relay.baseline.House Match Board.program') ?? '{}') as { cursor: number; from: number });
+  await expect.poll(async () => (await note()).cursor, { timeout: 15_000 }).toBe(rows[rows.length - 1].id);
+  const { cursor, from } = await note();
+  expect(from).toBe(0);
+  await ctl.close();
+
+  // A new export at the same address: its log starts from 1 and has already passed that row.
+  const at = Date.now();
+  const next: typeof rows = [
+    { id: 1, at, graphic: 'House Match Board', stream: 'program', msg: { t: 'update', data: { f1: '3' } } },
+    { id: 2, at, graphic: 'House Match Board', stream: 'program', msg: { t: 'play' } },
+  ];
+  for (let id = 3; id <= cursor + 5; id += 1) next.push({ id, at, graphic: 'Other Board', stream: 'program', msg: { t: 'play' } });
+
+  // The page left open notices the other log by itself...
+  rows.splice(0, rows.length, ...next);
+  await expect(board).toHaveCSS('opacity', '1', { timeout: 15_000 });
+  await expect(air.locator('#f1')).toHaveText('3');
+  // ...and so does one loaded with the old note still in the browser.
+  await air.evaluate((n) => localStorage.setItem('noacg.relay.baseline.House Match Board.program', JSON.stringify(n)), { v: 1, cursor, from: 0, data: { f1: '88' } });
+  await air.goto(air.url().replace('?', '?again&'), { waitUntil: 'load' });
+  await expect(board).toHaveCSS('opacity', '1', { timeout: 15_000 });
+  await expect(air.locator('#f1')).toHaveText('3');
+
+  // A NEW SHOW (#4158) empties the log. A page left open keeps its picture until a press changes
+  // it, so a relay started again late in a show takes nothing off the air...
+  rows.length = 0;
+  await air.waitForTimeout(1500);
+  await expect(board).toHaveCSS('opacity', '1');
+  expect(await air.evaluate(() => document.documentElement.style.opacity)).not.toBe('0');
+  // ...it follows the new log from its first row...
+  rows.push({ id: 1, at: Date.now(), graphic: 'House Match Board', stream: 'program', msg: { t: 'stop' } });
+  await expect(board).toHaveCSS('opacity', '0', { timeout: 10_000 });
+  // ...and a page loaded afresh on an empty log shows nothing.
+  rows.length = 0;
+  await air.reload({ waitUntil: 'load' });
+  await air.waitForTimeout(2500);
+  await expect(board).toHaveCSS('opacity', '0');
   await air.close();
 });
 
