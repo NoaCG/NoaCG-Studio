@@ -4,11 +4,13 @@
 //
 //   npm --prefix cli run build                                  (once: the graphics are packaged with it)
 //   node scripts/agent-review.mjs list --as <reviewer's email> [--type <graphic type>] [--before <time>]
+//   node scripts/agent-review.mjs sample --as <email>
 //   node scripts/agent-review.mjs show <item id> --as <email> [--out <folder>]
 //   node scripts/agent-review.mjs judge <item id> --as <email> --look <verdict> --use <verdict> [--note-file <file>]
 //   node scripts/agent-review.mjs answer <feedback id> --as <email> --change <pull request, issue or commit URL>
 //
-// `list` is newest first and shows no content. A verdict is good, fixable or poor. The look is how it
+// `list` is newest first and shows no content. `sample` lists what the monthly draw picked and nobody
+// has judged yet (migration 0177). A verdict is good, fixable or poor. The look is how it
 // looks; the use is the layout, how the graphics combine and what the operator had to do. The note
 // comes from a file, so a user's words never pass through a shell. `answer` links feedback to the
 // public change it led to; that change describes the need in general terms, never the note (D7).
@@ -173,6 +175,12 @@ async function list(sb, args) {
   return 0;
 }
 
+async function sample(sb, args) {
+  const items = await ask(sb, args.as, 'agent_review_sampled', {});
+  console.log(items.length ? items.map(listLine).join('\n') : 'No sampled item waits for feedback.');
+  return 0;
+}
+
 async function judge(sb, args) {
   const body = judgement(args, args['note-file'] ? await readFile(args['note-file'], 'utf8') : '');
   const id = await ask(sb, args.as, 'agent_review_judge', { p_item: args._[1], ...body });
@@ -249,11 +257,12 @@ async function show(sb, args) {
 }
 
 async function main(argv) {
-  const command = { list, show, judge, answer }[argv[0]];
-  if (!command) throw new Error('Usage: node scripts/agent-review.mjs <list | show | judge | answer>, as its header says.');
+  const command = { list, sample, show, judge, answer }[argv[0]];
+  if (!command) throw new Error('Usage: node scripts/agent-review.mjs <list | sample | show | judge | answer>, as its header says.');
   const args = flags(argv);
   if (!args.as) throw new Error(`${argv[0]} needs --as <reviewer's email>.`);
-  if (args._.length !== (command === list ? 1 : 2) || (command !== list && !UUID.test(args._[1]))) throw new Error(command === list ? 'list takes no id.' : `${argv[0]} needs one id.`);
+  const lists = command === list || command === sample;
+  if (args._.length !== (lists ? 1 : 2) || (!lists && !UUID.test(args._[1]))) throw new Error(lists ? `${argv[0]} takes no id.` : `${argv[0]} needs one id.`);
   const url = (process.env.SUPABASE_URL ?? '').trim();
   const key = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   if (!url || !key) throw new Error('Set SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY).');

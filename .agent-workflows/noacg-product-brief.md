@@ -18,8 +18,9 @@ one compact weekly report in this private chat. Routines report; implementation 
    (the last eight finished weeks, external and internal apart), flag any AI profile with no
    `usable` or `accepted` result in the latest week, any profile that had results earlier and
    none that week, and any failure reason that recurs week after week, naming the reason (for
-   example `provider_rejected:403`). Mention disabled
-   features/routes, expiring grants and operator changes when they need attention.
+   example `provider_rejected:403`). When `review_sample`
+   has items `without_feedback`, say how many wait for a review and nothing else about them.
+   Mention disabled features/routes, expiring grants and operator changes when they need attention.
 3. Read current `api/_lib/aiModelCatalog.ts`, `docs/AI_TASK_REGISTRY.md`, and the harness plan
    under `docs/work-specs/harness-ladder/` if present. Research provider release notes and current
    model documentation for coding, graphics/image and video models released or materially changed
