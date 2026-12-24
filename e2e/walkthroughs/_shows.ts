@@ -124,7 +124,7 @@ async function importPack(page: Page, file: string): Promise<void> {
 /** The set-up operator's uncounted press: the dashboard beside the rundown. */
 async function openBoard(page: Page): Promise<void> {
   if (!BOARD) return;
-  await page.getByTestId('look-both').click();
+  await page.getByTestId('look-dashboard').click();
   await expect(page.getByTestId('dashboard')).toBeVisible();
 }
 

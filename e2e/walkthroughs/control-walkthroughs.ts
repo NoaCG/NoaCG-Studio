@@ -171,7 +171,7 @@ async function airChoice(op: Operator, page: Page, who: { name: string; district
   const update = page.getByTestId('choice-update');
   await op.click((await update.isEnabled()) ? update : boardKey(page, SPARE));
   await expectUp(page, SPARE);
-  await expect(item).toHaveAttribute('data-aired', 'true');
+  await expect(page.getByTestId('choice-open')).toContainText(`${who.name} · ${who.district} ${who.candidate} ●`);
 }
 
 /** Back to the planned cue, if the selection left it. */
@@ -273,8 +273,11 @@ for (const size of SIZES) {
       // Prepared: the next strap selected, its title being corrected, not yet on air.
       await page.getByTestId('select-cue').filter({ hasText: PLANNED_STRAP }).click();
       const draft = 'Chief physician, City Hospital';
+      // Preparation, uncounted: a dashboard opens the editor over the rundown's column.
+      if (SETUP === 'dashboard') await page.getByTestId('dashboard-edit').click();
       await page.getByTestId('cue-field-f1').fill(draft);
       const folded = await fold(page, { ...COMMON, 'First field of the selected cue': '[data-testid="cue-field-f0"]' });
+      if (SETUP === 'dashboard') await page.getByTestId('dashboard-back').click();
       const plan: Plan = { planned: PLANNED_STRAP };
       await op.rest();
       await op.task('Unexpected request: Liisa, the meteorologist, now', (slips) => air(op, page, plan, NEWS_INTERRUPT, slips, { query: 'liisa' }));

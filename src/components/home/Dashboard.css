@@ -1,29 +1,39 @@
 /* AN OPERATOR DASHBOARD (docs/work-specs/operator-dashboards/spec.md). Every key keeps its size and
    place whatever its name, state or note says, so nothing moves under an operator's hand. */
-.pd-board { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pd-board { --pd-cols: 6; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--border); }
+@media (min-width: 1600px) { .pd-board { --pd-cols: 8; } }
+@media (min-width: 2300px) { .pd-board { --pd-cols: 10; } }
 .pd-board h2 { font-size: 14px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pd-board h3 { font-size: 11.5px; font-weight: 600; color: var(--text-dim); margin: 0 0 6px; }
-.pd-board-head { display: flex; align-items: center; gap: 8px; flex: none; padding: 10px 14px 8px; min-height: 46px; }
+.pd-board h3 { font-size: 11.5px; font-weight: 600; color: var(--text-dim); margin: 0 0 3px; line-height: 1.2; }
+.pd-board-head { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 14px; min-height: 44px; }
 .pd-board-head button { font-size: 12px; padding: 5px 10px; }
 .pd-board-spacer { flex: 1; }
 .pd-board-tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; }
 .pd-board-tabs button { white-space: nowrap; }
 .pd-board-tabs button[aria-selected='true'] { border-color: var(--text); color: var(--text); }
 .pd-board-input { font-size: 13px; padding: 4px 8px; width: 200px; max-width: 100%; }
-.pd-board-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 14px; }
-.pd-board-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+.pd-board-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+/* The number of columns follows the window, never the board's own width: folding the rundown away
+   makes the keys wider and leaves each in its row and column. */
+.pd-board-tiles { display: grid; grid-template-columns: repeat(var(--pd-cols), minmax(0, 1fr)); gap: 6px; }
 .pd-board-tile { position: relative; min-width: 0; }
 .pd-board-tile--live, .pd-board-tile--choice { grid-column: 1 / -1; }
 .pd-board-gone { margin: 0; padding: 8px 10px; font-size: 12.5px; color: var(--text-dim); }
 
+/* A short group shares its row with the next one that fits, and every key stays on the same columns. */
+.pd-board:not(.arranging) .pd-board-body { display: grid; grid-template-columns: repeat(var(--pd-cols), minmax(0, 1fr)); gap: 8px 6px; align-content: start; }
+.pd-board:not(.arranging) .pd-board-group { grid-column: span min(var(--pd-keys, 99), var(--pd-cols)); min-width: 0; }
+.pd-board:not(.arranging) .pd-board-group > .pd-board-tiles { grid-template-columns: repeat(min(var(--pd-keys, 99), var(--pd-cols)), minmax(0, 1fr)); }
+
 /* The key. */
-.pd-key { position: relative; height: 76px; }
-.pd-key-press { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; gap: 4px; padding: 8px 9px 7px; border-radius: 8px; text-align: left; background: var(--bg-3, #1c1f27); border: 1px solid var(--border); }
+.pd-key { position: relative; height: 62px; }
+@media (min-width: 1600px) { .pd-key { height: 72px; } }
+.pd-key-press { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; gap: 2px; padding: 6px 8px 5px; border-radius: 8px; text-align: left; background: var(--bg-3, #1c1f27); border: 1px solid var(--border); }
 .pd-key-press:hover:not(:disabled) { border-color: var(--text-dim); }
 .pd-key-press:active:not(:disabled) { transform: translateY(1px); }
-.pd-key-name { font-size: 13px; line-height: 1.25; font-weight: 650; color: var(--text); padding-right: 20px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.pd-key-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-dim); min-width: 0; }
-.pd-key-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-key-name { font-size: 14px; line-height: 1.2; font-weight: 650; color: var(--text); padding-right: 22px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.pd-key-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; line-height: 1.2; min-height: 14px; color: var(--text-dim); min-width: 0; }
+.pd-key-word { flex: 1;  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-key-mark { flex: none; }
 .pd-key.live .pd-key-press { background: #b91c1c; border-color: #ef4444; }
 .pd-key.live .pd-key-foot { color: #fff; }
@@ -34,7 +44,7 @@
 .pd-key.live.noted .pd-key-word { color: #fff; }
 .pd-key-press:disabled { opacity: 0.6; }
 .pd-key.live .pd-key-press:disabled, .pd-key.here .pd-key-press:disabled { opacity: 1; }
-.pd-key-open { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; padding: 0; line-height: 1; font-size: 12px; background: transparent; border-color: transparent; color: var(--text-dim); }
+.pd-key-open { position: absolute; top: 0; right: 0; width: 34px; height: 34px; padding: 0; line-height: 1; font-size: 13px; background: transparent; border-color: transparent; color: var(--text-dim); }
 .pd-key-open:hover { color: var(--text); border-color: var(--border); }
 .pd-key.live .pd-key-open { color: #fff; }
 
@@ -45,18 +55,24 @@
 .pd-choice-head input { width: 180px; font-size: 13px; padding: 5px 9px; }
 .pd-choice-update { min-width: 116px; min-height: 34px; font-weight: 650; }
 .pd-choice-update.due { background: var(--amber, #f6a623); border-color: var(--amber, #f6a623); color: #16181d; }
-.pd-choice-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; max-height: max(216px, 34vh); overflow-y: auto; overscroll-behavior: contain; }
-.pd-choice-item { min-height: 40px; padding: 4px 8px; font-size: 12.5px; line-height: 1.2; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.pd-choice-now { flex: 0 1 260px; min-height: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-choice-list { display: grid; grid-template-columns: repeat(var(--pd-cols), minmax(0, 1fr)); gap: 6px; }
+.pd-choice-item { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 8px; font-size: 13px; line-height: 1.2; text-align: left; }
+.pd-choice-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pd-choice-item small { flex: none; font-size: 10px; font-weight: 800; }
 .pd-choice-item.staged { border-color: var(--amber, #f6a623); box-shadow: inset 0 0 0 1px var(--amber, #f6a623); }
-.pd-choice-item.aired::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-right: 6px; vertical-align: 1px; }
+.pd-choice-item.staged small { color: var(--amber, #f6a623); }
+.pd-choice-item.aired small { color: #ff8a8a; }
+.pd-choice-item.aired small::before { content: '● '; }
 
-/* The rundown's place, while the rundown is off screen. */
-.pd-board-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 12.5px; min-height: 50px; }
-.pd-board-foot button { min-width: 34px; min-height: 34px; }
+/* The rundown's own place. */
+.pd-board-at { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; }
+.pd-board-at button { min-width: 34px; min-height: 32px; }
 .pd-board-place { color: var(--text-dim); font-variant-numeric: tabular-nums; flex: none; }
-.pd-board-foot strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 60px; }
-.pd-board-next { flex: 1 1 0; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.pd-board-back { margin-left: auto; padding: 0 12px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-color: var(--amber, #f6a623); }
+.pd-board-at strong { width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-board-editor-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 0; position: sticky; top: 0; z-index: 2; background: var(--bg-1, #0a0c10); }
+.pd-board-editor-head strong { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-board-editor-head button { max-width: 60%; min-height: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-color: var(--amber, #f6a623); }
 
 /* Arranging: nothing airs, everything can be moved. */
 .pd-board.arranging .pd-board-group { border: 1px dashed var(--border); border-radius: 8px; padding: 8px; }
@@ -75,28 +91,49 @@
 .pd-board-addlist button { display: block; width: 100%; text-align: left; background: transparent; border-color: transparent; padding: 6px 8px; }
 .pd-board-addlist button:hover { background: rgba(207, 216, 230, 0.1); }
 
-/* THE THREE LOOKS. The monitors and the rundown stay mounted in every one, so changing the look never
-   reloads a graphic that is on air. */
+/* THE DASHBOARD IN PLACE OF THE EDITOR. The monitors and the verbs stay where the ordinary page has
+   them, the keys stand under them, and the rundown keeps its column. The cue editor and a long list
+   open over that column, so nothing an operator has a hand on moves. Everything stays mounted: changing
+   the look never reloads a graphic that is on air. */
 .pd-views { display: inline-flex; flex: none; }
 .pd-views button { font-size: 12px; padding: 5px 9px; border-radius: 0; margin-left: -1px; }
 .pd-views button:first-child { border-radius: 6px 0 0 6px; }
 .pd-views button:last-child { border-radius: 0 6px 6px 0; }
 .pd-views button[aria-pressed='true'] { background: rgba(207, 216, 230, 0.16); color: var(--text); }
-.pd-control-area > .pd-board { flex: none; border: 1px solid var(--border); border-radius: 8px; max-height: 58vh; }
-@media (min-width: 900px) {
+@media (min-width: 901px) {
+  .pd-body[data-look='dashboard'] { --pd-monitor-h: clamp(150px, calc(23vh + (100vh - 768px) * 0.07), 300px); --pd-side: min(var(--pd-rail-w, 380px), 46vw); grid-template-rows: auto auto minmax(0, 1fr); }
+  .pd-body[data-look='dashboard'][data-rundown='folded'] { grid-template-columns: minmax(0, 1fr); }
+  .pd-body[data-look='dashboard'][data-rundown='folded'] > :is(.pd-rail, .pd-rail-resizer) { display: none; }
+  .pd-body[data-look='dashboard'] > .pd-main { display: contents; }
+  .pd-body[data-look='dashboard'] .pd-stagehead { grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, auto) minmax(206px, 1fr); align-items: stretch; gap: 14px; padding: 8px 14px 4px; }
+  .pd-body[data-look='dashboard'] .pd-status-slot { grid-area: 2 / 1; height: 20px; margin-top: 12px; } /* under PREVIEW's own overlap line */
+  .pd-body[data-look='dashboard'] .pd-status-slot .pd-status-msgs p { -webkit-line-clamp: 1; line-clamp: 1; }
+  .pd-body[data-look='dashboard'] > .pd-board { grid-area: 3 / 1; }
+  .pd-body[data-look='dashboard'] > .pd-rail { grid-area: 1 / 2 / 4 / 3; }
+  .pd-body[data-look='dashboard'] :is(.pd-control-area, .pd-choice-side) { position: absolute; top: 0; right: 0; bottom: 0; width: var(--pd-side); box-sizing: border-box; background: var(--bg-1, #0a0c10); border-left: 1px solid var(--border); }
+  .pd-body[data-look='dashboard'] .pd-control-area { z-index: 3; }
+  .pd-body[data-look='dashboard']:not([data-side='editor']) .pd-control-area { display: none; }
+  .pd-choice-side { z-index: 4; display: flex; flex-direction: column; padding: 0 12px 12px; }
+  .pd-choice-side .pd-choice-list { --pd-cols: 1; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
+  .pd-choice-side .pd-choice-item { min-height: 44px; font-size: 14px; }
+  .pd-body[data-look='dashboard'] .pd-board-tile--choice { position: static; }
+  /* The verbs keep the ordinary page's block, two across, in less height. */
+  .pd-body[data-look='dashboard'] .pd-verbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 6px; max-width: 300px; }
+  .pd-body[data-look='dashboard'] .pd-verb-take { grid-area: 1 / 1 / 2 / 3; }
+  .pd-body[data-look='dashboard'] .pd-verb { min-height: 40px; justify-content: center; gap: 6px; }
+  .pd-body[data-look='dashboard'] .pd-verb-aside { grid-column: 1 / -1; margin: 0; align-items: center; max-width: 100%; min-width: 0; }
   /* What is on air on one line: a second line would move the board under the operator's hand. */
-  .pd-body:is([data-look='both'], [data-look='dashboard']) .pd-verb-aside { max-width: 100%; min-width: 0; }
-  .pd-body:is([data-look='both'], [data-look='dashboard']) .pd-stagehead .pd-onair-line { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .pd-body[data-look='dashboard'] { grid-template-columns: minmax(0, 41fr) minmax(0, 59fr); }
-  .pd-body[data-look='dashboard'] > .pd-rail, .pd-body[data-look='dashboard'] > .pd-rail-resizer { display: none; }
-  /* The pictures side by side with the verbs in one row beneath them. */
-  .pd-body[data-look='dashboard'] .pd-stagehead { display: flex; flex-direction: column; }
-  .pd-body[data-look='dashboard'] .pd-stagehead .pd-verbs { max-width: none; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; }
-  .pd-body[data-look='dashboard'] .pd-stagehead .pd-verb-take { grid-area: auto / span 1; }
-  .pd-body[data-look='dashboard'] .pd-stagehead .pd-verb { min-height: 44px; }
-  .pd-body[data-look='dashboard'] .pd-stagehead .pd-verb[data-testid='verb-out'] { grid-column: span 2; }
+  /* A clip's clock takes the place of the two settings lines, so its coming moves no key. */
+  .pd-body[data-look='dashboard'] .pd-verbcol { height: 200px; }
+  .pd-body[data-look='dashboard'] .pd-verbcol:has(.pd-clipclock) .pd-verb-aside > :nth-child(n + 2) { display: none; }
+  .pd-body[data-look='dashboard'] .pd-onair-line { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
-@media (max-width: 899px) {
+@media (max-width: 900px) {
+  .pd-board { --pd-cols: 3; order: 2; }
   .pd-key { height: 84px; }
-  .pd-body[data-look='dashboard'] > .pd-rail { display: none; }
+  /* The editor stands in the column here, under the board. */
+  .pd-control-area > .pd-board-editor-head, .pd-board-head [data-testid='dashboard-edit'] { display: none; }
+  .pd-board-head { flex-wrap: wrap; }
+  .pd-choice-side .pd-choice-list { max-height: 46vh; overflow-y: auto; }
+  .pd-body[data-look='dashboard'][data-rundown='folded'] > .pd-rail { display: none; }
 }

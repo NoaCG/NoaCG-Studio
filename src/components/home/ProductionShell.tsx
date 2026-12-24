@@ -100,7 +100,7 @@ export default function ProductionShell({
   /** Setup › New dashboard (home/Dashboard.tsx). */
   onDashboard?: () => void;
   /** How this device looks at the production, once it has a dashboard. */
-  dashboardView?: { view: DashboardView; onView: (view: DashboardView) => void };
+  dashboardView?: { view: DashboardView; rundown: boolean; /** What covers the rundown's column. */ side: 'editor' | null; onView: (view: DashboardView) => void };
   /** Which views the production uses, and how many audience submissions are waiting. */
   views: { data: boolean; audience: boolean; host: boolean; waiting: number };
   onExport: () => void;
@@ -248,7 +248,7 @@ export default function ProductionShell({
           <div className="pd-views" role="group" aria-label="View">
             {DASHBOARD_VIEWS.map((view) => (
               <button key={view} type="button" aria-pressed={view === dashboardView.view} onClick={() => dashboardView.onView(view)} data-testid={`look-${view}`}>
-                {view === 'rundown' ? 'Rundown' : view === 'both' ? 'Both' : 'Dashboard'}
+                {view === 'rundown' ? 'Rundown' : 'Dashboard'}
               </button>
             ))}
           </div>
@@ -395,7 +395,7 @@ export default function ProductionShell({
           <button onClick={() => (teamNote ? dismissTeamNote(show.id) : dismissMergeNote(show.id))}>OK</button>
         </div>
       )}
-      <main className="pd-body" data-look={dashboardView?.view} ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}>
+      <main className="pd-body" data-look={dashboardView?.view} data-rundown={dashboardView && !dashboardView.rundown ? 'folded' : undefined} data-side={dashboardView?.side ?? undefined} ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}>
         {children}
         {/* Only beside the playout surface: Data and Audience take the whole body and have no
             rundown to resize. The phone hides it, where the rundown is a row of the one column. */}

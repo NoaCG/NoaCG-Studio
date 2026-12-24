@@ -1494,6 +1494,9 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** A cue opened from a dashboard, and the place the rundown stood at then. It lasts only while that
    *  cue is the selected one: any other selection is the operator's own new place. */
   const [aside, setAside] = useState<{ from: { cueId: string | null; row: { folderId: string; rowId: string } | null }; to: string } | null>(null);
+  /** The cue editor is open in the rundown's column, beside a dashboard: for a cue opened from a key
+   *  (it closes with the walk back), or for the rundown's own cue (until it is closed). */
+  const [boardEditor, setBoardEditor] = useState<'aside' | 'cue' | null>(null);
   /** The multiview cards' Outs, by graphic name: a graphic's Out takes off whichever cue holds it. */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production, as the dock's
   const cardOutPresses = useMemo(() => createDockPresses(DOCK_PRESS_IO), [id]);
@@ -4994,7 +4997,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const newDashboard = () => {
     const made: DashboardRecord = { id: crypto.randomUUID(), name: boardList.length ? `Dashboard ${boardList.length + 1}` : 'Dashboard', groups: [{ name: '', tiles: [] }] };
     writeDashboards([...boardList, made]);
-    setDashboardLook({ view: dashboardLook.view === 'rundown' ? 'both' : dashboardLook.view, dashboard: made.id });
+    setDashboardLook({ ...dashboardLook, view: 'dashboard', dashboard: made.id });
   };
   const writeArrange = (graphic: string, entries: Record<string, ArrangeEntry>) => writeProfile(withGraphicArrange(show.profile, graphic, entries, poolNames));
   /** Pin or unpin one graphic's live controls, from its block head or its rundown row. */
@@ -5601,7 +5604,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
    *  its bound press judges it. */
   const keyInput = { ...chipInput, isGraphic: (c: ShowCue) => !isControlCue(c), playRefusal: (c: ShowCue) => (isGraphicCue(c) ? ownTakeRefusal(c) : cuePlayRefusal(c)) };
   const tileView = (tile: DashboardTile): TileView => {
-    if (tile.kind === 'choice') return { kind: 'choice', tile, ...choiceOf(tile) };
+    if (tile.kind === 'choice') return { kind: 'choice', tile, ...choiceOf(tile), here: !started };
     if (tile.kind === 'live') {
       const graphic = graphicByPoolId.get(tile.id)?.name;
       if (!graphic) return { kind: 'live', tile, name: '', gone: 'This graphic was removed', block: null };
@@ -5640,11 +5643,13 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   };
   /** Put a cue on PREVIEW with its text open. The rundown's place is kept, whatever is opened next. */
   const openAside = (cueId: string) => {
-    if (cueId === selectedCue?.id && !selectedFolder) return;
+    if (cueId === selectedCue?.id && !selectedFolder) return setBoardEditor(asideFrom ? 'aside' : 'cue');
+    setBoardEditor('aside');
     setAside({ from: asideFrom ?? { cueId: selectedCue?.id ?? null, row: selectedFolder ? selectedFolderRow : null }, to: cueId });
     selectCue(cueId);
   };
   const leaveAside = () => {
+    setBoardEditor(null);
     if (!asideFrom) return;
     if (asideFrom.row) selectFolder(asideFrom.row.folderId, asideFrom.row.rowId);
     else if (asideFrom.cueId) selectCue(asideFrom.cueId);
@@ -5671,6 +5676,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const placeRow = rundown.rows.find((r) => r.id === (asideFrom ? cursorRowId(rundown, asideFrom.row, asideFrom.cueId) : cursorRow));
   const rowName = (row: RundownRow | null | undefined) => (!row ? null : row.kind === 'cue' ? row.cue.label : folderName(row.folder));
   const nextRow = placeRow ? stepSelection(rundown.rows, placeRow.id, 1) : null;
+  const editorBeside = boardEditor === 'cue' || (boardEditor === 'aside' && !!asideFrom);
   const dashboardView = board && (
     <PanelBoundary name="dashboard">
       <Dashboard
@@ -5685,14 +5691,15 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             return gate.status === 'ok' ? { id: recipeText(gate.recipe), name: listName(gate.recipe) } : null;
           },
         })}
-        rundown={dashboardLook.view === 'dashboard' && placeRow ? {
+        rundown={placeRow ? {
           at: rowName(placeRow)!,
           next: nextRow && nextRow.id !== placeRow.id ? rowName(nextRow) : null,
           place: `${rundown.rows.indexOf(placeRow) + 1}/${rundown.rows.length}`,
           onPrev: () => onVerb('select-prev'),
           onNext: () => onVerb('select-next'),
         } : null}
-        back={asideFrom ? { label: rowName(placeRow) ?? 'the rundown', go: leaveAside } : null}
+        editor={{ open: editorBeside, toggle: () => (editorBeside ? leaveAside() : setBoardEditor('cue')) }}
+        beside={{ open: dashboardLook.rundown, toggle: () => setDashboardLook({ ...dashboardLook, rundown: !dashboardLook.rundown }) }}
         readOnly={readOnlyProfile || !authoringAllowed}
         onPick={(picked) => setDashboardLook({ ...dashboardLook, dashboard: picked })}
         onPress={pressTile}
@@ -6205,7 +6212,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       onLinks={backendConfigured || hostedSlug ? () => setLinksOpen(true) : undefined}
       onLook={() => setLookOpen(true)}
       onDashboard={readOnlyProfile || !authoringAllowed || sub ? undefined : newDashboard}
-      dashboardView={boardList.length > 0 && !sub ? { view: board ? dashboardLook.view : 'rundown', onView: (view) => setDashboardLook({ ...dashboardLook, view }) } : undefined}
+      dashboardView={boardList.length > 0 && !sub ? { view: board ? 'dashboard' : 'rundown', rundown: dashboardLook.rundown, side: board && editorBeside ? 'editor' : null, onView: (view) => setDashboardLook({ ...dashboardLook, view }) } : undefined}
       views={views}
       onExport={() => setExportOpen(true)}
       onRename={(name, closing) => {
@@ -6492,7 +6499,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
         {/* THE PIN STRIP first, under the monitors, whatever the panel below holds (AC-1). */}
-        {dashboardLook.view === 'both' && dashboardView}
+        {board && !sub && (
+          <div className="pd-board-editor-head">
+            <strong>{selectedCue && !selectedFolder ? selectedCue.label : rowName(placeRow)}</strong>
+            <button type="button" onClick={leaveAside} data-testid="dashboard-back">{asideFrom ? `Back to ${rowName(placeRow) ?? 'the rundown'}` : 'Close'}</button>
+          </div>
+        )}
         {pinStrip && <PanelBoundary name="pins">{pinStrip}</PanelBoundary>}
         <PanelBoundary name="control" resetKey={faultKey}>
         {lookOpen && (
@@ -6856,7 +6868,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         <PanelBoundary name="log"><ActionLog entries={wireLog} published={!!hostedSlug && backendConfigured} /></PanelBoundary>
         </div>
       </section>
-      {dashboardLook.view === 'dashboard' && !sub && dashboardView}
+      {!sub && dashboardView}
 
       <PanelBoundary name="rundown">
       <CueRundown

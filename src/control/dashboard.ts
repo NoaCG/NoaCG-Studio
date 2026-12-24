@@ -14,8 +14,8 @@ import type { CollectionEntity } from './sourceMapping';
 import type { DockRow } from './dockPress';
 import { pinChips, type PinChip, type PinChipInput } from './pinChips.ts';
 
-export type DashboardView = 'rundown' | 'both' | 'dashboard';
-export const DASHBOARD_VIEWS: readonly DashboardView[] = ['rundown', 'both', 'dashboard'];
+export type DashboardView = 'rundown' | 'dashboard';
+export const DASHBOARD_VIEWS: readonly DashboardView[] = ['rundown', 'dashboard'];
 
 /** The dashboard a page shows: the one picked on this device, else the first. */
 export const pickedDashboard = <T extends { id: string }>(list: readonly T[], id: string | null): T | null => list.find((d) => d.id === id) ?? list[0] ?? null;

@@ -50,6 +50,7 @@ async function next(page: Page, label: string) {
 test('the 30-minute show, from the dashboard', async ({ page, context }, info) => {
   const { id, fake, errors } = await open(page, info.outputDir);
   await page.getByTestId('look-dashboard').click();
+  await page.getByTestId('dashboard-fold').click();
 
   await test.step('00:00 lights, film, music', async () => {
     await expect(place(page)).toHaveText('Studio lights up');
@@ -146,11 +147,12 @@ test('the 30-minute show, from the dashboard', async ({ page, context }, info) =
     await page.getByTestId('cue-field-f0').fill('Nora Falk');
     await page.getByTestId('cue-field-f1').fill('Deputy mayor');
     await shot(page, '05-late-guest');
-    await press(page, 'Guest: ');
+    // The rundown is folded away, so the editor stands over the last keys: TAKE airs the open cue.
+    await page.getByTestId('verb-take').click();
     await expect(program(page, 'Uutishuone name strap').locator('#f0')).toHaveText('Nora Falk');
     await page.getByTestId('dashboard-back').click();
     await expect(place(page)).toHaveText(at);
-    await expect(page.getByTestId('dashboard-back')).toHaveCount(0);
+    await expect(page.getByTestId('dashboard-back')).toBeHidden();
   });
 
   await test.step('16:00 a typing error corrected on air', async () => {
@@ -168,8 +170,12 @@ test('the 30-minute show, from the dashboard', async ({ page, context }, info) =
   await test.step('18:00 the countdown, and a report over it', async () => {
     await press(page, 'Next count');
     await live(page, 'Next count');
+    const stood = await key(page, 'Credits').boundingBox();
     await press(page, 'Report: the long count');
     await live(page, 'Report: the long count');
+    // A clip's clock comes up under the verbs, and no key moves for it.
+    await expect(page.getByTestId('clip-clock-time')).toBeVisible();
+    expect(await key(page, 'Credits').boundingBox()).toEqual(stood);
     const clock = program(page, 'Clean Clock').locator('.game-timer-clock');
     const first = await clock.innerText();
     await expect.poll(() => clock.innerText(), { timeout: 5000 }).not.toBe(first);
@@ -180,9 +186,9 @@ test('the 30-minute show, from the dashboard', async ({ page, context }, info) =
     const clock = program(page, 'Clean Clock').locator('.game-timer-clock');
     await page.locator('[data-testid="program-stage"] iframe').evaluateAll((all) => all.forEach((f) => ((f as HTMLIFrameElement & { mark?: boolean }).mark = true)));
     const before = await clock.innerText();
-    for (const look of ['rundown', 'both', 'dashboard']) {
-      await page.getByTestId(`look-${look}`).click();
-      if (look !== 'dashboard') await shot(page, `07-look-${look}`);
+    for (const look of ['look-rundown', 'look-dashboard', 'dashboard-fold', 'dashboard-fold']) {
+      await page.getByTestId(look).click();
+      if (look !== 'look-dashboard') await shot(page, `07-${look}-${await page.getByTestId('dashboard-fold').count() ? await page.getByTestId('dashboard-fold').getAttribute('aria-pressed') : 'none'}`);
       expect(await page.locator('[data-testid="program-stage"] iframe').evaluateAll((all) => all.every((f) => (f as HTMLIFrameElement & { mark?: boolean }).mark === true))).toBe(true);
     }
     const seconds = (t: string) => t.trim().split(':').reduce((s, n) => s * 60 + Number(n), 0);
@@ -209,7 +215,7 @@ test('the 30-minute show, from the dashboard', async ({ page, context }, info) =
 
 test('when something is wrong: double taps, gone cues, reload, another person editing', async ({ page, context }, info) => {
   const { id } = await open(page, info.outputDir);
-  await page.getByTestId('look-both').click();
+  await page.getByTestId('look-dashboard').click();
 
   await test.step('two quick taps are one Take', async () => {
     await key(page, 'Host: Maria Lind').getByTestId('dashboard-key').dblclick();
@@ -262,7 +268,7 @@ test('when something is wrong: double taps, gone cues, reload, another person ed
     await settleDurableWrites(page);
     await page.reload();
     await awaitDurableReady(page);
-    await expect(page.getByTestId('look-both')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('look-dashboard')).toHaveAttribute('aria-pressed', 'true');
     await expect(key(page, 'National result').first()).toBeVisible();
     await expect(page.locator('.pd-key.gone')).toHaveCount(0);
   });
@@ -284,6 +290,34 @@ test('when something is wrong: double taps, gone cues, reload, another person ed
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   });
+});
+
+test('how many keys fit without scrolling', async ({ page }, info) => {
+  const { id } = await open(page, info.outputDir);
+  await page.evaluate(async (show) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { withDashboards } = await __noacgImport('/src/model/profile.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const now = m.loadShows().find((s) => s.id === show)!;
+    const tiles = [...now.cues!.map((c) => ({ kind: 'cue' as const, id: c.id }))];
+    const names = ['Opening and results', 'Candidates and people', 'Closing'];
+    m.setShowProfile(show, withDashboards(now.profile, [{ id: 'full', name: 'Everything', groups: names.map((name, i) => ({ name, tiles: tiles.slice(i * 12, i * 12 + 12) })) }]));
+    await commitDurableWrites();
+  }, id);
+  await page.getByTestId('look-dashboard').click();
+  await expect(page.getByTestId('dashboard-key')).toHaveCount(32);
+  for (const [name, width, height] of [['20-full-laptop', 1366, 768], ['21-full-desktop', 1920, 1080], ['22-full-tablet', 1180, 820]] as const) {
+    await page.setViewportSize({ width, height });
+    if (width === 1180) await page.getByTestId('dashboard-fold').click();
+    const room = await page.locator('.pd-board-body').evaluate((body) => {
+      const box = body.getBoundingClientRect();
+      const keys = [...body.querySelectorAll('.pd-key')].map((k) => k.getBoundingClientRect());
+      const columns = new Set(keys.map((k) => Math.round(k.left))).size;
+      return { whole: keys.filter((k) => k.bottom <= box.bottom).length, columns, rowsOfRoom: Math.floor((box.height - 18) / (keys[0].height + 6)), key: `${Math.round(keys[0].width)}x${Math.round(keys[0].height)}` };
+    });
+    console.log(`ROOM ${name} | ${JSON.stringify(room)}`);
+    await shot(page, name);
+  }
 });
 
 /** One request during the show: the map and the result on air move to another district, and the
@@ -312,7 +346,7 @@ for (const who of ['set it up', 'second operator'] as const) {
       await op.click(selectOf(page, planned));
       await shown('Southport');
     });
-    await page.getByTestId('look-both').click();
+    await page.getByTestId('look-dashboard').click();
     await tab(page, 'Results');
     await op.rest();
     const board = await op.task('dashboard', async () => {

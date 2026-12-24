@@ -82,6 +82,6 @@ test('the look is this device’s: a missing dashboard falls back to the first, 
   assert.equal(pickedDashboard([{ id: 'a' }, { id: 'b' }], 'gone').id, 'a');
   assert.equal(pickedDashboard([{ id: 'a' }, { id: 'b' }], 'b').id, 'b');
   assert.equal(pickedDashboard([], 'b'), null);
-  assert.deepEqual(readDashboardLook('{"view":"both","dashboard":"b"}'), { view: 'both', dashboard: 'b' });
-  for (const raw of [null, 'x', '{"view":"grid"}']) assert.deepEqual(readDashboardLook(raw), { view: 'rundown', dashboard: null });
+  assert.deepEqual(readDashboardLook('{"view":"dashboard","rundown":false,"dashboard":"b"}'), { view: 'dashboard', rundown: false, dashboard: 'b' });
+  for (const raw of [null, 'x', '{"view":"grid"}']) assert.deepEqual(readDashboardLook(raw), { view: 'rundown', rundown: true, dashboard: null });
 });

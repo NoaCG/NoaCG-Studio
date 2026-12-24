@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { Dashboard as DashboardRecord, DashboardTile } from '../../model/profile';
 import { matchRecords, sameTile, tileId, type AddOption, type ChoiceTile, type TileKey } from '../../control/dashboard';
 import './Dashboard.css';
@@ -12,7 +12,7 @@ const FIND_ABOVE = 16;
 export type TileView =
   | { kind: 'key'; tile: DashboardTile; key: TileKey; mark: string; shortcut: string | null; canOpen: boolean; /** Up on this page only: the production is not published. */ here: boolean }
   | { kind: 'live'; tile: DashboardTile; name: string; gone: string | null; block: ReactNode }
-  | { kind: 'choice'; tile: DashboardTile; name: string; choice: ChoiceTile };
+  | { kind: 'choice'; tile: DashboardTile; name: string; choice: ChoiceTile; here: boolean };
 
 /**
  * AN OPERATOR DASHBOARD (docs/work-specs/operator-dashboards/spec.md): the production's own cues,
@@ -21,16 +21,18 @@ export type TileView =
  * moves the rundown's place. It opens locked. Arrange is a deliberate switch, and while it is on
  * no key airs anything.
  */
-export default function Dashboard({ dashboard, all, tiles, options, rundown, back, readOnly, onPick, onPress, onOpen, onChoose, onUpdateAll, onChange, onNew, onDelete, onDrawn }: {
+export default function Dashboard({ dashboard, all, tiles, options, rundown, editor, beside, readOnly, onPick, onPress, onOpen, onChoose, onUpdateAll, onChange, onNew, onDelete, onDrawn }: {
   dashboard: DashboardRecord;
   all: readonly DashboardRecord[];
   /** Each group's tiles, as the production stands. */
   tiles: readonly (readonly TileView[])[];
   options: readonly AddOption[];
-  /** The rundown's place, where the rundown itself is not on screen. */
+  /** The rundown's own place, whatever is open. */
   rundown: { at: string; next: string | null; place: string; onPrev: () => void; onNext: () => void } | null;
-  /** The cue the rundown was on before a key's text was opened. */
-  back: { label: string; go: () => void } | null;
+  /** The cue editor in the rundown's column. */
+  editor: { open: boolean; toggle: () => void };
+  /** The rundown beside the board. */
+  beside: { open: boolean; toggle: () => void };
   readOnly: boolean;
   onPick: (id: string) => void;
   onPress: (tile: DashboardTile, action: 'take' | 'out') => void;
@@ -46,7 +48,9 @@ export default function Dashboard({ dashboard, all, tiles, options, rundown, bac
 }) {
   useEffect(onDrawn);
   const [arranging, setArranging] = useState(false);
-  useEffect(() => setArranging(false), [dashboard.id]);
+  /** The choice whose long list is open in the rundown's column. */
+  const [listOf, setListOf] = useState<string | null>(null);
+  useEffect(() => { setArranging(false); setListOf(null); }, [dashboard.id]);
   // An empty dashboard has nothing to run, so it opens ready to be filled.
   const arrange = !readOnly && (arranging || dashboard.groups.every((g) => g.tiles.length === 0));
   const groups = (next: DashboardRecord['groups']) => {
@@ -80,6 +84,15 @@ export default function Dashboard({ dashboard, all, tiles, options, rundown, bac
           <h2>{dashboard.name || 'Untitled'}</h2>
         )}
         <div className="pd-board-spacer" />
+        {!arrange && rundown && (
+          <div className="pd-board-at" data-testid="dashboard-rundown">
+            <button type="button" onClick={rundown.onPrev} aria-label="Previous cue in the rundown" title="Previous cue (↑)">↑</button>
+            <button type="button" onClick={rundown.onNext} disabled={!rundown.next} aria-label="Next cue in the rundown" title="Next cue (↓)" data-testid="dashboard-next">↓</button>
+            <span className="pd-board-place">{rundown.place}</span>
+            <strong title={rundown.next ? `${rundown.at}. Next: ${rundown.next}` : rundown.at} data-testid="dashboard-at">{rundown.at}</strong>
+          </div>
+        )}
+        {!arrange && <button type="button" aria-pressed={editor.open} onClick={() => { setListOf(null); editor.toggle(); }} data-testid="dashboard-edit">Edit cue</button>}
         {arrange && <button type="button" onClick={onNew} data-testid="dashboard-new">New dashboard</button>}
         {arrange && <ArmedDelete onDelete={onDelete} />}
         {!readOnly && (
@@ -87,6 +100,7 @@ export default function Dashboard({ dashboard, all, tiles, options, rundown, bac
             {arrange ? 'Done' : 'Arrange'}
           </button>
         )}
+        <button type="button" className="pd-board-fold" aria-pressed={beside.open} onClick={beside.toggle} title={beside.open ? 'Hide the rundown' : 'Show the rundown'} data-testid="dashboard-fold">Rundown {beside.open ? '›' : '‹'}</button>
       </header>
 
       <div className="pd-board-body">
@@ -94,6 +108,7 @@ export default function Dashboard({ dashboard, all, tiles, options, rundown, bac
           <div
             key={g}
             className="pd-board-group"
+            style={{ '--pd-keys': (tiles[g] ?? []).every((t) => t.kind === 'key') ? Math.max(1, group.tiles.length) : 99 } as CSSProperties}
             data-testid="dashboard-group"
             onDragOver={arrange ? (e) => e.preventDefault() : undefined}
             onDrop={arrange ? (e) => dropOn(e, () => drag.current && move(drag.current, { group: g, tile: group.tiles.length })) : undefined}
@@ -112,13 +127,13 @@ export default function Dashboard({ dashboard, all, tiles, options, rundown, bac
               {(tiles[g] ?? []).map((view, t) => {
                 const body =
                   view.kind === 'key' ? (
-                    <Key view={view} still={arrange} onPress={(action) => onPress(view.tile, action)} onOpen={view.canOpen && view.tile.kind === 'cue' ? () => onOpen((view.tile as { id: string }).id) : null} />
+                    <Key view={view} still={arrange} onPress={(action) => onPress(view.tile, action)} onOpen={view.canOpen && view.tile.kind === 'cue' ? () => { setListOf(null); onOpen((view.tile as { id: string }).id); } : null} />
                   ) : view.kind === 'live' ? (
                     <div className="pd-board-live" inert={arrange} data-testid="dashboard-live">
                       {view.gone ? <p className="pd-board-gone">{view.gone}</p> : (view.block ?? <p className="pd-board-gone">{view.name} has no live controls.</p>)}
                     </div>
                   ) : (
-                    <Choice view={view} still={arrange} onChoose={(key) => onChoose(view.tile, key)} onUpdateAll={() => onUpdateAll(view.tile)} />
+                    <Choice view={view} still={arrange} open={listOf === tileId(view.tile)} onOpen={(open) => setListOf(open ? tileId(view.tile) : null)} onChoose={(key) => onChoose(view.tile, key)} onUpdateAll={() => onUpdateAll(view.tile)} />
                   );
                 return (
                   <div
@@ -157,25 +172,6 @@ export default function Dashboard({ dashboard, all, tiles, options, rundown, bac
           </button>
         )}
       </div>
-
-      {(rundown || back) && (
-        <footer className="pd-board-foot" data-testid="dashboard-rundown">
-          {rundown && (
-            <>
-              <button type="button" onClick={rundown.onPrev} aria-label="Previous cue in the rundown" title="Previous cue (↑)">↑</button>
-              <span className="pd-board-place">{rundown.place}</span>
-              <strong title={rundown.at} data-testid="dashboard-at">{rundown.at}</strong>
-              <span className="pd-board-next" title={rundown.next ?? undefined}>{rundown.next ? `Next: ${rundown.next}` : 'Last cue'}</span>
-              <button type="button" onClick={rundown.onNext} disabled={!rundown.next} aria-label="Next cue in the rundown" title="Next cue (↓)" data-testid="dashboard-next">↓</button>
-            </>
-          )}
-          {back && (
-            <button type="button" className="pd-board-back" onClick={back.go} data-testid="dashboard-back">
-              Back to {back.label}
-            </button>
-          )}
-        </footer>
-      )}
     </section>
   );
 }
@@ -222,8 +218,9 @@ function Key({ view, still, onPress, onOpen }: { view: Extract<TileView, { kind:
         <span className="pd-key-name">{chip.name}</span>
         {/* A gone target's name already says what happened to it. */}
         {!chip.gone && <span className="pd-key-foot">
-          <span className="pd-key-word">{note && !action ? note : word}</span>
-          {chip.live ? <span className="pd-key-air">{view.here ? 'UP' : 'ON AIR'}</span> : view.shortcut ? <kbd>{view.shortcut}</kbd> : <span className="pd-key-mark">{view.mark}</span>}
+          {chip.live && <span className="pd-key-air">● {view.here ? 'UP' : 'ON AIR'}</span>}
+          <span className="pd-key-word">{note && !action ? note : action ? '' : word}</span>
+          {view.shortcut ? <kbd>{view.shortcut}</kbd> : !chip.live && <span className="pd-key-mark">{view.mark}</span>}
         </span>}
       </button>
       {onOpen && !chip.gone && !still && (
@@ -233,29 +230,54 @@ function Key({ view, still, onPress, onOpen }: { view: Extract<TileView, { kind:
   );
 }
 
-/** The records several graphics share: one press stages one for all of them, Update all airs it. */
-function Choice({ view, still, onChoose, onUpdateAll }: { view: Extract<TileView, { kind: 'choice' }>; still: boolean; onChoose: (key: (string | number)[]) => void; onUpdateAll: () => void }) {
+/** The records several graphics share: one press stages one for all of them, Update all airs it. A
+ *  short list stands on the board. A long one opens over the rundown's column, so it moves no key. */
+function Choice({ view, still, open, onOpen, onChoose, onUpdateAll }: { view: Extract<TileView, { kind: 'choice' }>; still: boolean; open: boolean; onOpen: (open: boolean) => void; onChoose: (key: (string | number)[]) => void; onUpdateAll: () => void }) {
   const { choice, name } = view;
   const [query, setQuery] = useState('');
   const records = matchRecords(choice.records, query);
   const waits = choice.waiting.length;
+  const long = choice.records.length > FIND_ABOVE;
+  const staged = choice.records.find((r) => r.staged);
+  const close = () => { setQuery(''); onOpen(false); };
+  const list = (
+    <div className="pd-choice-list">
+      {records.map((r) => (
+        <button
+          key={r.id}
+          type="button"
+          className={`pd-choice-item${r.staged ? ' staged' : ''}${r.aired ? ' aired' : ''}`}
+          aria-pressed={r.staged}
+          disabled={still}
+          onClick={() => { onChoose(r.key); if (long) close(); }}
+          data-testid="choice-item"
+          data-aired={r.aired || undefined}
+        >
+          <span>{r.label}</span>
+          {r.aired ? <small>{view.here ? 'UP' : 'ON AIR'}</small> : r.staged ? <small>READY</small> : null}
+        </button>
+      ))}
+      {records.length === 0 && <p className="pd-board-gone">Nothing matches.</p>}
+    </div>
+  );
   return (
     <div className="pd-choice" data-testid="dashboard-choice">
       <div className="pd-choice-head">
         <strong>{name}</strong>
-        {choice.records.length > FIND_ABOVE && (
+        {long && <button type="button" className="pd-choice-now" disabled={still} aria-expanded={open} onClick={() => (open ? close() : onOpen(true))} data-testid="choice-open">{staged?.label ?? 'Choose'}{staged?.aired ? ` ● ${view.here ? 'UP' : 'ON AIR'}` : ''} ▾</button>}
+        {long && (
           <input
             type="search"
             value={query}
             disabled={still}
             placeholder="Find"
             aria-label={`Find in ${name}`}
-            onFocus={(e) => e.currentTarget.select()} // the next search is typed over the last
+            onFocus={(e) => { e.currentTarget.select(); onOpen(true); }}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setQuery('');
+              if (e.key === 'Escape') { close(); e.currentTarget.blur(); }
               // Enter stages the first match, as it selects one in the rundown's find. It airs nothing.
-              if (e.key === 'Enter' && query.trim() && records[0]) { onChoose(records[0].key); setQuery(''); e.currentTarget.blur(); }
+              if (e.key === 'Enter' && query.trim() && records[0]) { onChoose(records[0].key); close(); e.currentTarget.blur(); }
             }}
             data-testid="choice-find"
           />
@@ -266,23 +288,10 @@ function Choice({ view, still, onChoose, onUpdateAll }: { view: Extract<TileView
       </div>
       {choice.problem ? (
         <p className="pd-board-gone">{choice.problem}</p>
-      ) : (
-        <div className="pd-choice-list">
-          {records.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              className={`pd-choice-item${r.staged ? ' staged' : ''}${r.aired ? ' aired' : ''}`}
-              aria-pressed={r.staged}
-              disabled={still}
-              onClick={() => onChoose(r.key)}
-              data-testid="choice-item"
-              data-aired={r.aired || undefined}
-            >
-              {r.label}
-            </button>
-          ))}
-          {records.length === 0 && <p className="pd-board-gone">Nothing matches.</p>}
+      ) : !long ? list : open && !still && (
+        <div className="pd-choice-side" data-testid="choice-side">
+          <div className="pd-board-editor-head"><strong>{name}</strong><button type="button" onClick={close}>Close</button></div>
+          {list}
         </div>
       )}
     </div>
