@@ -319,7 +319,7 @@ function fakeClock(start) {
 
 /** One page: its engine over the shared server, its timers on the shared clock. `offset` is how
  *  far its own clock is from the server's. */
-function page(server, clock, fired, offset = 0, rpc = { arm: server.arm, armsFor: server.armsFor }) {
+function page(server, clock, fired, offset = 0, rpc = { arm: server.arm, armsFor: server.armsFor }, unready = undefined) {
   let arms = {};
   let delivered = 0;
   const engine = createCueArmWire({
@@ -328,7 +328,8 @@ function page(server, clock, fired, offset = 0, rpc = { arm: server.arm, armsFor
     set: (a) => {
       arms = a;
     },
-    fire: (lane, arm) => fired.push({ lane, cue: arm.cue }),
+    fire: (lane, arm) => fired.push({ lane, cue: arm.cue, ...(unready ? { unread: unready() } : {}) }),
+    ...(unready ? { unready } : {}),
     now: () => clock.now + offset,
     rpc,
     setTimer: (fn, ms) => clock.timer(fn, ms),
@@ -370,6 +371,32 @@ test('two pages race at zero and the end action runs exactly once', async () => 
   assert.equal(server.rows.filter((r) => r.msg.arm === 'fire').length, 1);
   assert.equal(desk.arms().A, undefined);
   assert.equal(phone.arms().A, undefined);
+});
+
+test('a page that has not read the shared values leaves the timed end to a page that has, and alone waits 2 s at most (#4119)', async () => {
+  for (const [other, readAfter, expected] of [
+    [true, Infinity, { lane: 'A', cue: 'a' }],
+    [false, 1_000, { lane: 'A', cue: 'a', unread: false }],
+    [false, Infinity, { lane: 'A', cue: 'a', unread: true }],
+  ]) {
+    const clock = fakeClock(1_000_000);
+    const server = fakeServer(clock);
+    const fired = [];
+    let readAt = Infinity;
+    const reloaded = page(server, clock, fired, 0, undefined, () => clock.now < readAt);
+    const desk = other ? page(server, clock, fired) : null;
+    const follow = () => {
+      reloaded.follow();
+      desk?.follow();
+    };
+    server.take('A', 'a', { then: 'next', ms: 4000, next: 'b' });
+    follow();
+    server.report('A');
+    await clock.advance(300, follow);
+    readAt = deadline(reloaded.arms().A) + readAfter;
+    await clock.advance(8_000, follow);
+    assert.deepEqual(fired, [expected]);
+  }
 });
 
 test('no output reports, and the Take is the anchor after 3 s', async () => {
