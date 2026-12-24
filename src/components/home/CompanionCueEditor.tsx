@@ -18,6 +18,8 @@ interface Props {
   cueNo: number;
   /** Why Take would not send now (control/companionSend.ts `companionBlocker`), or null. */
   takeBlocked: string | null;
+  /** What the cue's row warns of now (`companionWarning`), or null: a new warning reads the page again. */
+  warning: string | null;
   /** Unpublished: graphics play on this page only, while the button is pressed for real. */
   rehearsing: boolean;
   playoutSettings: PlayoutSettings;
@@ -32,7 +34,7 @@ interface Props {
 
 const NEW_LABEL = 'Companion cue';
 
-export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, rehearsing, playoutSettings, onSendTest, writeRundown, pendingRef }: Props) {
+export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, warning, rehearsing, playoutSettings, onSendTest, writeRundown, pendingRef }: Props) {
   const control = companionControlOf(cue);
   const [shown, setShown] = useState(control?.page || 1);
   const [asked, setAsked] = useState(0);
@@ -48,7 +50,7 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, rehe
     return () => {
       live = false;
     };
-  }, [address, shown, agentUrl, agentToken, asked]);
+  }, [address, shown, agentUrl, agentToken, asked, warning]);
 
   const failed = 'The Companion cue was not saved';
   const edits = useDeferredEdits((key, text) => {
@@ -111,6 +113,12 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, rehe
       </div>
       {rehearsing && <p className="hint" data-testid="companion-rehearsal">Graphics play on this page until you publish. Companion cues press the button now.</p>}
       {takeBlocked && <p className="pd-unsent-note pd-take-blocked" data-testid="companion-take-blocked">{takeBlocked}</p>}
+      {renamed && (
+        <p className="pd-unsent-note pd-take-blocked" data-testid="companion-renamed">
+          The cue was made for “{control.name}” on “{control.pageName}”. Now “{now.text}” on “{page.name}” is there.{' '}
+          <button type="button" onClick={() => pick(now, page.name)} data-testid="companion-use-now">Use it</button>
+        </p>
+      )}
 
       <div className="pd-band-fields">
         <label className="pd-field">
@@ -152,12 +160,6 @@ export default function CompanionCueEditor({ show, cue, cueNo, takeBlocked, rehe
       {page?.pictures === 'setting' && (
         <p className="hint" data-testid="companion-pictures">
           To see pictures here, turn on “Enable Button Subscriptions API” in Companion under Settings, Satellite. It also lets other programs on your network press any button.
-        </p>
-      )}
-      {renamed && (
-        <p className="pd-unsent-note" data-testid="companion-renamed">
-          The cue was made for “{control.name}” on “{control.pageName}”. Now “{now.text}” on “{page.name}” is there.{' '}
-          <button type="button" onClick={() => pick(now, page.name)} data-testid="companion-use-now">Use it</button>
         </p>
       )}
       {control.page > 0 && (

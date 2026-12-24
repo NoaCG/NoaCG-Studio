@@ -35,11 +35,12 @@ export function companionBlocker(cue: Pick<Cue, 'label' | 'source' | 'control'>,
 /** What a button is called in a sentence: its text, or its place when it has none. */
 export const buttonName = (c: Pick<CompanionControlV1, 'name' | 'page' | 'row' | 'column'>): string => c.name || `button ${c.page}/${c.row}/${c.column}`;
 
-/** The rundown row's dim summary for a Companion cue: `Layer on  2/0/3`, the place as Companion writes it. */
-export function companionRowSummary(cue: Pick<ShowCue, 'source' | 'control'>): string {
+/** The rundown row's dim summary for a Companion cue: `Layer on  2/0/3`, the place as Companion writes
+ *  it. The button's text is left out when the cue has the same name. */
+export function companionRowSummary(cue: Pick<ShowCue, 'label' | 'source' | 'control'>): string {
   const control = companionControlOf(cue);
   if (!control?.page) return 'Companion, no button';
-  return [control.name, `${control.page}/${control.row}/${control.column}`].filter(Boolean).join('  ');
+  return [control.name === cue.label ? '' : control.name, `${control.page}/${control.row}/${control.column}`].filter(Boolean).join('  ');
 }
 
 /** One press of a Companion cue, carried out: one press under a fresh send id, sent once through

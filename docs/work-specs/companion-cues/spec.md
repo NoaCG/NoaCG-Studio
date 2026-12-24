@@ -68,8 +68,8 @@ systems through Companion. CasparCG, OBS and vMix stay direct. Issue #4218.
   own pictures when the setting is on, and the buttons' text when it is off, with one line that names
   the setting and what it allows. Empty places cannot be picked. Typed places are not offered: the
   HTTP cue has them.
-- **D9. Set up by command.** `noacg companion` lists the buttons of a page as JSON, read from
-  Companion directly. A prepared rundown (`--rundown`) takes a cue
+- **D9. Set up by command.** `noacg companion` lists every button, or those of one page,
+  read from Companion directly; `--json` gives each one's cue fields. A prepared rundown (`--rundown`) takes a cue
   `{ "label", "companion": { address?, page, row, column, name, pageName, anyName? } }` beside its
   graphic cues; one with both `graphic` and `companion` is refused. The command never presses.
 

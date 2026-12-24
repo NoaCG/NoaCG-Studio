@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { Companion, rgbPicture } from '../dist/playout/companion.js';
 import { readCompanionLook, readCompanionPress } from '../dist/playout/companionRequest.js';
+import { runCompanion } from '../dist/commands/companion.js';
+import { parseArgs } from '../dist/output.js';
 import { createBridgeServer } from '../dist/playout/server.js';
 import { startFakeCompanion } from './_fakeCompanion.mjs';
 
@@ -43,7 +45,7 @@ test('a button that is not the one the cue was made for is not pressed, and the 
     assert.equal(r.error.code, 'refused');
     return r.error.message;
   };
-  assert.equal(await why({ name: 'Camera 1' }), 'At page 2, row 0, column 0 in Companion is now “Logo on”, not “Camera 1”. Nothing was pressed.');
+  assert.equal(await why({ name: 'Camera 1' }), 'The button at page 2, row 0, column 0 in Companion is now “Logo on”, not “Camera 1”. Nothing was pressed.');
   assert.match(await why({ row: 1 }), /is now a button without text, not “Logo on”/);
   assert.match(await why({ row: 3 }), /has no button at page 2, row 3, column 0/);
   assert.match(await why({ pageName: 'Router' }), /Page 2 in Companion is now “Mixer”, not “Router”/);
@@ -169,4 +171,25 @@ test('the Bridge serves the three routes to a paired page only, and looks spend 
   assert.deepEqual((await call('/companion/press', press(fake, { name: 'X' }))).body.error.code, 'refused');
   assert.equal((await call('/companion/press', { ...press(fake), page: 'two' })).status, 400);
   assert.equal(log.filter((l) => l.startsWith('companion ')).length, 2);
+});
+
+test('the command lists every button with the names a cue uses, and presses nothing', async (t) => {
+  const { fake } = await withFake(t);
+  const run = async (...args) => {
+    const out = [];
+    const code = await runCompanion(parseArgs(['companion', '--address', fake.address, ...args]), { result: (v) => out.push(v), say: () => undefined, log: () => undefined });
+    return { code, ...out[0] };
+  };
+  const all = await run();
+  assert.equal(all.code, 0);
+  assert.deepEqual(all.buttons, [
+    { page: 2, row: 0, column: 0, name: 'Logo on', pageName: 'Mixer' },
+    { page: 2, row: 0, column: 1, name: 'Logo off', pageName: 'Mixer', fault: true },
+    { page: 2, row: 1, column: 0, name: '', pageName: 'Mixer' },
+  ]);
+  assert.deepEqual((await run('--page', '1')).buttons, []);
+  const gone = await run('--page', '9');
+  assert.deepEqual([gone.code, gone.ok, gone.error], [1, false, 'Companion has no page 9.']);
+  await assert.rejects(run('--page', '0'), /page number from 1/);
+  assert.deepEqual(fake.pressed, []);
 });

@@ -194,8 +194,8 @@ export class Companion {
   }
 
   /** One page as a picker shows it: its buttons, as far as the page is used, and their pictures when
-   *  Companion gives them. */
-  async page(request: { address: string; page: number }): Promise<CompanionPageWire> {
+   *  Companion gives them. `pictures: false` does not ask for any. */
+  async page(request: { address: string; page: number; pictures?: false }): Promise<CompanionPageWire> {
     const until = Date.now() + COMPANION_LOOK_MS;
     const url = readAddress(request.address);
     const ip = await this.find(url, until);
@@ -204,7 +204,7 @@ export class Companion {
     const [name, next, pictures, ...seen] = await Promise.all([
       this.pageName(ip, url, page, until),
       this.pageName(ip, url, page + 1, until),
-      readPictures(ip, this.satellitePort, places, COMPANION_PICTURES_MS),
+      request.pictures === false ? ('none' as const) : readPictures(ip, this.satellitePort, places, COMPANION_PICTURES_MS),
       ...places.map((p) => this.seen(ip, url, p, until)),
     ]);
     if (name === null) throw new CompanionError(`Companion has no page ${page}.`, 'refused');
@@ -267,7 +267,7 @@ export class Companion {
     if (!button) throw noButton(p);
     if (p.name === undefined || button.text === wanted) return;
     const is = (text: string) => (text ? `“${text}”` : 'a button without text');
-    throw new CompanionError(`At ${placeName(p)} in Companion is now ${is(button.text)}, not ${is(wanted)}. Nothing was pressed.`, 'refused');
+    throw new CompanionError(`The button at ${placeName(p)} in Companion is now ${is(button.text)}, not ${is(wanted)}. Nothing was pressed.`, 'refused');
   }
 }
 

@@ -18,7 +18,7 @@ export function controlBlocker(cue: Pick<ShowCue, 'label' | 'source' | 'control'
 }
 
 /** The rundown row's dim summary for a control cue of any kind. */
-export function controlRowSummary(cue: Pick<ShowCue, 'source' | 'control'>, destinations: readonly OscDestination[] | undefined): string {
+export function controlRowSummary(cue: Pick<ShowCue, 'label' | 'source' | 'control'>, destinations: readonly OscDestination[] | undefined): string {
   if (companionControlOf(cue)) return companionRowSummary(cue);
   if (midiControlOf(cue)) return midiRowSummary(cue);
   return httpControlOf(cue) ? httpRowSummary(cue) : oscRowSummary(cue, destinations);

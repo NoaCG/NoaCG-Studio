@@ -391,7 +391,7 @@ import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
 import { isControlCue, isGraphicCue, isServerCue } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
-import { companionControlOf, companionTake } from '../../control/companionSend';
+import { companionControlOf, companionTake, companionWarning } from '../../control/companionSend';
 import { httpControlOf, httpTake } from '../../control/httpSend';
 import { midiControlOf, midiTake } from '../../control/midiSend';
 import { controlBlocker } from '../../control/controlSend';
@@ -6913,6 +6913,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             cue={editingCue}
             cueNo={editingCueNo}
             takeBlocked={takeBlockerFor(editingCue)}
+            warning={companionWarning(editingCue, companionLooks)?.title ?? null}
             rehearsing={!hostedSlug}
             playoutSettings={playoutSettings}
             onSendTest={(cue) => void controlSend(cue, 'Send test')}
