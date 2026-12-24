@@ -13,8 +13,9 @@ import { ONLY_DESIGNS, SCOPE_NOTE } from '../_catalogScope';
 // Measured on the unplayed document, which already has its final layout, with the design's own
 // default typeface: the ink of the test word against the nearest edge that cuts it vertically.
 
-/** All four ways out of a line box: a ring, dots, and tails left and right. */
-const WORD = 'ÅÖ gjpqy';
+/** All four ways out of a line box: a ring, dots, and tails left and right. One word, because in a
+ *  narrow cell two would wrap and put the baseline on the second row. */
+const WORD = 'ÅÖgjpqy';
 /** Share of the type size that may go: below this it is rounding, not a visible cut. */
 const SLACK = 0.03;
 
