@@ -33,13 +33,16 @@ export function dataFileJs(files: DataFile[]): string {
   var held = {};
 
   function count(text, letters) { return (text.match(letters) || []).length; }
-  // UTF-8, UTF-16 with its mark, or the Windows-1252 that Excel writes as plain CSV.
+  // UTF-8, UTF-16 with its mark, or the Windows-1252 that Excel writes as plain CSV; null for one
+  // that ends in the middle of a letter.
   function decode(bytes) {
-    if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
-    if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
-    var text = new TextDecoder('utf-8').decode(bytes);
-    var broken = count(text, /\\uFFFD/g);
-    return broken && broken > count(text, /[\\u0080-\\uFFFC]/g) ? new TextDecoder('windows-1252').decode(bytes) : text;
+    var wide = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : '';
+    var decoder = new TextDecoder(wide || 'utf-8');
+    var text = decoder.decode(bytes, { stream: true });
+    var cut = decoder.decode() !== '';
+    var broken = wide ? 0 : count(text, /\\uFFFD/g);
+    if (broken > count(text, /[\\u0080-\\uFFFC]/g)) return new TextDecoder('windows-1252').decode(bytes);
+    return cut ? null : text;
   }
 
   function split(text, separator) {
@@ -79,14 +82,12 @@ export function dataFileJs(files: DataFile[]): string {
     return cells.join(' | ');
   }
 
-  // The file's values, or null for one that is empty or still being written. \`settled\`: the same
-  // bytes were there a moment ago, so a last row without its line end is how the file is.
-  function values(source, text, settled) {
+  // The file's values, or null for one that is empty or cut inside a quoted cell.
+  function values(source, text) {
     var rows = table(text);
     if (rows.open) return null;
-    var whole = settled || /[\\r\\n]$/.test(text);
     rows = rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ''; }); });
-    if (!rows.length || !whole) return null;
+    if (!rows.length) return null;
     var width = rows[0].length, out = {};
     if (source.header) out[source.header] = line(rows[0], width, 1);
     out[source.rows] = rows.slice(1).map(function (r) { return line(r, width, 0); }).join('\\n');
@@ -109,24 +110,33 @@ export function dataFileJs(files: DataFile[]): string {
     } catch (e) { done(null); }
   }
 
-  // One read at a time per file; asked again meanwhile, it reads once more after this one.
+  // A changed file counts once two readings in a row agree, so one still being written is never
+  // shown. Only the first, before anything of it was shown, goes in at once when its last line is
+  // whole: a graphic played as it loads starts with the file. One read at a time per file; asked
+  // again meanwhile, it reads once more after this one.
   function follow(source) {
-    var busy = false, again = false;
+    var busy = false, again = false, agreed = null, began = false;
+    function show(text) {
+      var found = values(source, text), changed = {}, any = false;
+      for (var id in found) if (found[id] !== held[id]) { held[id] = changed[id] = found[id]; any = true; }
+      if (found) began = true;
+      if (any) update(JSON.stringify(changed));
+    }
     function read(tries, last) {
       load(source, function (text) {
-        var found = text === null ? null : values(source, text, text === last);
-        if (!found && tries > 1) return setTimeout(function () { read(tries - 1, text); }, 300);
+        if (text !== null && text === last) { agreed = text; show(text); }
+        else if (!began && /[\\r\\n]$/.test(text)) show(text);
+        if (text === null || text !== agreed) {
+          if (tries > 1) return setTimeout(function () { read(tries - 1, text); }, 250);
+        }
         busy = false;
-        var changed = {}, any = false;
-        for (var id in found) if (found[id] !== held[id]) { held[id] = changed[id] = found[id]; any = true; }
-        if (any) update(JSON.stringify(changed));
         if (again) { again = false; start(); }
       });
     }
     function start() {
       if (busy) { again = true; return; }
       busy = true;
-      read(4, null);
+      read(8, null);
     }
     return start;
   }
@@ -146,6 +156,15 @@ export function dataFileJs(files: DataFile[]): string {
     for (id in held) merged[id] = held[id];
     return update.call(this, typeof data === 'string' ? JSON.stringify(merged) : merged);
   };
+  // A machine event may carry field values too.
+  var dispatch = window.noacgDispatch;
+  if (typeof dispatch === 'function') {
+    window.noacgDispatch = function (event, payload) {
+      var sent = payload || (event && event.payload);
+      for (var id in sent) if (id in held) sent[id] = held[id];
+      return dispatch.apply(this, arguments);
+    };
+  }
   if (typeof play === 'function') window.play = function () { readAll(); return play.apply(this, arguments); };
   readAll();
 })();`;

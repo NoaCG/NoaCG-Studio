@@ -26,6 +26,7 @@ function page(disk, { protocol = 'file:', files = [{ file: 'results.csv', rows: 
   const window = {
     update(data) { const fields = typeof data === 'string' ? JSON.parse(data) : data; updates.push(fields); Object.assign(shown, fields); },
     play() { shown.on = true; },
+    noacgDispatch(_event, payload) { Object.assign(shown, payload); },
   };
   class XMLHttpRequest {
     open(_method, url) { urls.push(url); }
@@ -43,22 +44,32 @@ function page(disk, { protocol = 'file:', files = [{ file: 'results.csv', rows: 
 
 test('the rows fill the field at load, and again at Update and Play', () => {
   const disk = { bytes: utf8('Name,Points\r\nAnna,10\r\nBen,8\r\n') };
-  const { window, shown } = page(disk);
+  const { window, shown, wait } = page(disk);
   assert.deepEqual([shown.f4, shown.f3], ['Points', 'Anna | 10\nBen | 8']);
 
   disk.bytes = utf8('Name,Points\r\nBen,18\r\nAnna,10\r\n');
   window.update('{"f0":"Final","f3":"typed by hand"}');
+  wait();
   assert.deepEqual([shown.f0, shown.f3], ['Final', 'Ben | 18\nAnna | 10']);
 
   disk.bytes = utf8('Name,Points\r\nCarl,20\r\n');
   window.play();
+  wait();
   assert.deepEqual([shown.on, shown.f3], [true, 'Carl | 20']);
 });
 
+test('a machine event does not put a typed value over the file', () => {
+  const { window, shown } = page({ bytes: utf8('Name\nAnna\n') }, { files: [{ file: 'winner.csv', rows: 'f3', header: '' }] });
+  window.noacgDispatch('reveal', { f3: 'Sample', f0: 'Winner' });
+  assert.deepEqual([shown.f3, shown.f0], ['Anna', 'Winner']);
+});
+
 test('an unchanged file updates nothing by itself', () => {
-  const { window, updates } = page({ bytes: utf8('Name,Points\nAnna,10\n') });
+  const { window, updates, wait } = page({ bytes: utf8('Name,Points\nAnna,10\n') });
   window.play();
+  wait();
   window.play();
+  wait();
   assert.equal(updates.length, 1);
 });
 
@@ -81,18 +92,23 @@ test('a missing file leaves the field as it is, and a lost one the last good row
 test('a half-saved file is read again, and never shown', () => {
   const disk = { bytes: utf8('Name,Points\nAnna,10\nBen,8\n') };
   const { window, shown, updates, wait } = page(disk);
-  disk.reads = [utf8(''), utf8('Name,Points\nAnna,1'), utf8('Name,Points\nAnna,12\nBen,8\n')];
+  wait();
+  // Caught empty, inside a row and after a whole row.
+  disk.reads = [utf8(''), utf8('Name,Points\nAnna,1'), utf8('Name,Points\nAnna,12\n'), utf8('Name,Points\nAnna,12\nBen,8\n')];
+  disk.bytes = utf8('Name,Points\nAnna,12\nBen,8\n');
   window.play();
   assert.equal(shown.f3, 'Anna | 10\nBen | 8');
   wait();
   assert.equal(shown.f3, 'Anna | 12\nBen | 8');
   assert.equal(updates.length, 2);
 
-  // Cut inside a quoted cell for good: the last good rows stay.
-  disk.bytes = utf8('Name,Points\n"Anna');
-  window.play();
-  wait();
-  assert.equal(shown.f3, 'Anna | 12\nBen | 8');
+  // Cut for good inside a quoted cell or a letter: the last good rows stay.
+  for (const cut of [utf8('Name,Points\n"Anna'), utf8('Name,Points\nÖhman,1\nBen,ö').slice(0, -1)]) {
+    disk.bytes = cut;
+    window.play();
+    wait();
+    assert.equal(shown.f3, 'Anna | 12\nBen | 8');
+  }
 });
 
 test('a file whose last line has no line end is shown once it stands still', () => {
@@ -122,8 +138,8 @@ test('it reads what spreadsheets write, as the studio does', () => {
 });
 
 test('over http every read asks for the file as it is now', () => {
-  const { urls } = page({ bytes: utf8('A,B\n1,2\n') }, { protocol: 'http:', files: [{ file: 'my results.csv', rows: 'f3', header: '' }] });
-  assert.match(urls[0], /^my%20results\.csv\?t=\d+$/);
+  const { urls } = page({ bytes: utf8('A,B\n1,2\n') }, { protocol: 'http:', files: [{ file: 'results.csv', rows: 'f3', header: '' }] });
+  assert.match(urls[0], /^results\.csv\?t=\d+$/);
 });
 
 test('a template says which file, and a wrong name is told', () => {
@@ -132,7 +148,9 @@ test('a template says which file, and a wrong name is told', () => {
   assert.equal(dataFileScripts({ html })[0].id, 'noacg-data-file');
   assert.deepEqual(dataFileScripts({ html: '<head></head>' }), []);
   const fields = [{ field: 'f3' }];
-  assert.deepEqual(dataFileProblems({ html, fields }), []);
+  assert.deepEqual(dataFileProblems({ html, fields, settings: {} }), []);
+  assert.equal(dataFileProblems({ html, fields, settings: { dataformat: 'xml' } }).length, 1);
+  assert.equal(dataFileProblems({ html: html.replace('results.csv', 'my results.csv'), fields, settings: {} }).length, 1);
   const wrong = '<meta name="noacg-data-file" content="../data/results.xlsx" data-rows="f9" data-header="f8">';
-  assert.equal(dataFileProblems({ html: wrong, fields }).length, 3);
+  assert.equal(dataFileProblems({ html: wrong, fields, settings: {} }).length, 3);
 });

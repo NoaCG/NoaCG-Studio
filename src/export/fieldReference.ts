@@ -54,6 +54,8 @@ export function dataFields(template: SpxTemplate): SpxField[] {
 export interface FieldReferenceOptions {
   /** Single-file targets embed images; their operator never receives an images/ folder. */
   inlineAssets?: boolean;
+  /** The package has no reader for a CSV file beside it (export/dataFile.ts): an OGraf renderer sends every value. */
+  noDataFile?: boolean;
 }
 
 /** The ID/label/type/default table. The heart of the file: everything else is context. */
@@ -73,7 +75,7 @@ export function fieldTableMd(template: SpxTemplate, opts: FieldReferenceOptions 
   // FILE NAME inside the package rather than free text — both are the kind of thing that costs
   // an operator a take to discover.
   const notes: string[] = [];
-  for (const { file, rows: id, header } of dataFilesOf(template.html)) {
+  for (const { file, rows: id, header } of opts.noDataFile ? [] : dataFilesOf(template.html)) {
     notes.push(`- \`${id}\` follows the file \`${file}\` beside this graphic's HTML: a row per line, cells joined by \` | \`${header ? `, the column names after the first in \`${header}\`` : ', without the column names in the first row'}. Save the file, then send Update (or Play). While the file can be read, it wins over a value sent here.`);
   }
   for (const f of fields) {
@@ -222,6 +224,8 @@ export function showFieldReferenceMd(
     clientSteps?: boolean;
     /** These packages embed images in each HTML file. */
     inlineAssets?: boolean;
+    /** As in FieldReferenceOptions. */
+    noDataFile?: boolean;
   },
 ): string {
   const index = graphics

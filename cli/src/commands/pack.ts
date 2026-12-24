@@ -172,12 +172,20 @@ async function writeLiveFolder(pack: PackFile, folder: string, bridge: BridgeCli
   const payload = await readPayload(folder);
   if (!payload) throw new Error(`${folder}: the folder was not written.`);
   const kept = new Set(payload.graphics.map((g) => g.file));
+  const left: string[] = [];
   for (const { file } of before?.graphics ?? []) {
     const dir = /^([\w-]+)\/\1\.html$/.exec(file)?.[1];
-    if (dir && !kept.has(file)) await fs.rm(path.join(folder, dir), { recursive: true, force: true });
+    if (!dir || kept.has(file)) continue;
+    // Its CSV files stay: somebody keeps them up to date. Under a new name the graphic takes them along.
+    const old = path.join(folder, dir);
+    for (const name of await fs.readdir(old).catch(() => [])) {
+      if (/\.csv$/i.test(name)) left.push(path.join(old, name));
+      else await fs.rm(path.join(old, name), { recursive: true, force: true });
+    }
+    await fs.rmdir(old).catch(() => {});
   }
   const dataFiles: string[] = [];
-  for (const [i, g] of payload.graphics.entries()) dataFiles.push(...(await placeDataFiles(folder, g.file, inputs[i])));
+  for (const [i, g] of payload.graphics.entries()) dataFiles.push(...(await placeDataFiles(folder, g.file, inputs[i], left)));
   const sources = payload.graphics.map((g, i) => ({
     name: g.name,
     layer: g.layer,
@@ -190,17 +198,18 @@ async function writeLiveFolder(pack: PackFile, folder: string, bridge: BridgeCli
 }
 
 /** The CSV files a graphic follows (src/export/dataFile.ts) belong beside its html in the folder.
- *  One is copied from the package it came from, never over one that is there: that is the copy
- *  somebody keeps up to date. Returns a line for each. */
-async function placeDataFiles(folder: string, html: string, input?: string): Promise<string[]> {
+ *  One is copied there, never over one that is there: that is the copy somebody keeps up to date.
+ *  It comes from the `left` ones of a graphic the folder no longer has, else from the package. Returns a line for each. */
+async function placeDataFiles(folder: string, html: string, input: string | undefined, left: readonly string[]): Promise<string[]> {
   const page = await fs.readFile(path.join(folder, html), 'utf8');
   const lines: string[] = [];
-  for (const [tag] of page.matchAll(/<meta\b[^>]*\bname=["']noacg-data-file["'][^>]*>/gi)) {
-    const name = /\bcontent=["']([^"'/\\:]+\.csv)["']/i.exec(tag)?.[1].replace(/&amp;/g, '&');
+  for (const [tag] of page.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<meta\b[^>]*\bname=["']noacg-data-file["'][^>]*>/gi)) {
+    const name = /\bcontent=["']([\w-][\w.-]*\.csv)["']/i.exec(tag)?.[1];
     if (!name) continue;
     const target = path.join(folder, path.dirname(html), name);
     const there = () => fs.access(target).then(() => true, () => false);
-    if (input && !(await there())) await fs.copyFile(path.join(path.resolve(input), name), target).catch(() => {});
+    const from = left.find((f) => path.basename(f) === name) ?? (input && path.join(path.resolve(input), name));
+    if (from && !(await there())) await fs.copyFile(from, target).catch(() => {});
     lines.push((await there())
       ? `The graphic follows ${target}: save it, then press Update.`
       : `The graphic follows ${target}, which is not there yet: until it is, it shows its own text.`);

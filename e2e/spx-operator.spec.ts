@@ -286,6 +286,7 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
     const strap = variantById('lt01')!.create({});
     const followed = await spxTarget.build({ ...strap, html: strap.html.replace('</head>', '<meta name="noacg-data-file" content="results.csv" data-rows="f1"></head>') });
     out['hairline/followed.html'] = await followed.file('hairline/hairline.html')!.async('string');
+    out['fields'] = await followed.file('hairline/FIELDS.md')!.async('string');
     return out;
   });
   const html = Object.keys(files).filter((n) => /^([^/]+)\/\1\.html$/.test(n)).sort();
@@ -315,6 +316,7 @@ test('a value SPX hands over HTML-escaped goes on air as typed', async ({ page, 
   await air.route('http://spx-text.local/hairline/followed.html', (route) => route.fulfill({ contentType: 'text/html', body: files['hairline/followed.html'] }));
   await air.goto('http://spx-text.local/hairline/followed.html', { waitUntil: 'load' });
   await expect(air.locator('#f1')).toHaveText('Anna | Host &amp; <b>co</b>');
+  expect(files.fields).toContain('`f1` follows the file `results.csv`');
   csv = 'Name,Title\r\nBen,Editor\r\n';
   await spxUpdate({ f0: 'Q&amp;A', f1: 'typed' });
   await expect(air.locator('#f1')).toHaveText('Ben | Editor');

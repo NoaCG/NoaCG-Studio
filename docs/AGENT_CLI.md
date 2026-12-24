@@ -107,7 +107,7 @@ and the workspace an agent edits (`src/export/noacgPackage.ts`, `docs/OGRAF.md`)
 data-header="f4">` in the head makes the package read that CSV beside the html at load, Play and Update,
 its rows into one field and, when named, the headings after the first into another
 (`src/export/dataFile.ts` states the rules; #4324). The OGraf half does not: a renderer hands its values
-over itself. The file is the user's: `validate` leaves it alone, `pack --out <folder>` copies it into the
+over itself. The file is the user's, its name in plain letters, digits, `-` and `_`: `validate` leaves it alone, `pack --out <folder>` copies it into the
 folder once and never over the copy there, and neither `save` nor a package file carries it.
 
 A renderer reads the manifest + `graphic.mjs` and ignores the sources; NoaCG reads the sources
