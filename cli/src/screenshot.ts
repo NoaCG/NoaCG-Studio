@@ -579,18 +579,30 @@ async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: R
 /** The longest a read waits for the pictures on the page, in real time. */
 const PICTURES_CAP_MS = 3000;
 
-/** Hold the read until every picture has loaded and what a press set moving has come to rest. A
- *  transition that starts part way through a step is held where it is (`advance`), so a picture
- *  can still be fading in at the settled frame, too faint to count as covering anything. */
-async function restWithPictures(page: Page): Promise<void> {
+/**
+ * The texts of the settled page (`readTexts`) and the frame they were read from, once its pictures
+ * have loaded and come to rest. A transition that starts part way through a step is held where it
+ * is (`advance`), so at the settled frame a picture can still be fading in, too faint to cover
+ * anything: the page is read again each time what is still running has ended. A graphic that takes
+ * itself off meanwhile leaves the last read that still held a text.
+ */
+async function textsAtRest(page: Page, opts: SequenceOptions, pictures: Record<string, string>): Promise<{ texts: TextRead[]; image: Uint8Array | null }> {
   const loaded = page.evaluate(() => Promise.all(Array.from(document.images).map((img) => img.decode().catch(() => undefined))).then(() => undefined));
   await Promise.race([loaded.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, PICTURES_CAP_MS))]);
-  await advance(page, 100);
+  let rest: { texts: TextRead[]; image: Uint8Array | null } = { texts: [], image: null };
   for (let i = 0; i < 3; i++) {
+    const before = await page.evaluate(readTexts, pictures);
+    await advance(page, 400);
+    const texts = settledTexts(before, await page.evaluate(readTexts, pictures));
+    if (texts.length) {
+      await rasterPausedFrame(page);
+      rest = { texts, image: await capture(page, undefined, opts) };
+    }
     const endsIn = await timelinesEndIn(page);
-    if (endsIn <= 0) return;
+    if (endsIn <= 0) break;
     await advance(page, Math.min(Math.ceil(endsIn) + 40, SETTLE_CAP_MS));
   }
+  return rest;
 }
 
 /** The ops with the Take they start from. */
@@ -692,12 +704,9 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const sponsorStripProblem = opts.sponsorStrip ? await checkSponsorStrip(page, opts, opts.sponsorStrip, image) : undefined;
   const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, kept, strip, crops, tickerLabels, sponsorStripProblem };
   if (opts.readTexts) {
-    await restWithPictures(page);
-    const before = await page.evaluate(readTexts, opts.readTexts);
-    await advance(page, 400);
-    shot.texts = settledTexts(before, await page.evaluate(readTexts, opts.readTexts));
-    await rasterPausedFrame(page);
-    shot.image = await capture(page, undefined, opts);
+    const rest = await textsAtRest(page, opts, opts.readTexts);
+    shot.texts = rest.texts;
+    shot.image = rest.image ?? image;
   }
   if (opts.standings) {
     const hasTeam = data.f2.split('\n').some((line) => line.split('|')[0].trim());

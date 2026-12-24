@@ -494,6 +494,9 @@ test('the picture check sees a real picture over the text, and leaves a well pla
   const press = [[{ event: 'reveal', label: 'Reveal' }]];
   const late = `${box} #f1 { opacity:0; transition:opacity .6s .25s } .pressed #f1 { opacity:1; top:0 }`;
   assert.match((await check(late, undefined, undefined, press)).join('\n'), /^picture-wide-reveal: after Reveal, /);
+  // An alert with an endless pulse that takes itself off: read while it is up, not once it has gone.
+  const alert = `#f1 { top:0; animation:pulse 2s infinite } @keyframes pulse { 50% { opacity:.9 } }`;
+  assert.equal((await check(alert, undefined, `if (d.f1) { document.getElementById('f1').src = d.f1; setTimeout(() => { document.body.innerHTML = ''; }, 5000); }`)).length, 1);
   const files = await fs.readdir(out);
   assert.ok(files.includes('picture-wide-reveal.jpg'), 'the frame a finding names is on disk');
 });
