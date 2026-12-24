@@ -12,6 +12,15 @@ internal names.
 
 ## Unreleased
 
+- `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
+  column and names that a Companion cue needs. An agent can use it to pick the right button when it
+  prepares a show. It never presses one.
+- `noacg productions` lets your agent see your shows: the list of your productions and your teams',
+  and for one of them its graphics, its rundown with every cue's texts, and what is on air. It only
+  reads, and cannot play, stop or publish anything. A key from before this version does not have it:
+  run `noacg login` once more and allow reading your productions. What is on air is known for
+  published productions, and not for clips played through NoaCG Bridge.
+
 - `noacg screenshot <package> --panel --out panel.png` shows the control panel the operator will
   use, after the Take and any `--event` you give. You see how the buttons are grouped, which ones are
   greyed out at that moment, and the numbers a press moved. `--state off` shows it before the Take.
@@ -33,12 +42,6 @@ internal names.
 
 - The scoreboard recipe says what a press of -1 at 0 followed by two goals reads: 2 with the lower
   limit, 1 without it.
-
-- `noacg productions` lets your agent see your shows: the list of your productions and your teams',
-  and for one of them its graphics, its rundown with every cue's texts, and what is on air. It only
-  reads, and cannot play, stop or publish anything. A key from before this version does not have it:
-  run `noacg login` once more and allow reading your productions. What is on air is known for
-  published productions, and not for clips played through NoaCG Bridge.
 
 ## 0.14.0 - 2026-12-24
 
