@@ -138,7 +138,7 @@ ${pollCuesHtml(o.lines[3]?.sample || SAMPLE.cue, '          ')}
   margin-bottom: calc(14px * var(--scale));
   will-change: transform, opacity; /* the two trade places when voting closes */
 }
-.poll-cue-text, .poll-closed {
+.poll-cue-text {
   font-family: var(--font-label);  /* the family's mono label face */
   font-size: calc(21px * var(--scale) * var(--type-scale));
   font-weight: 500;
@@ -148,7 +148,7 @@ ${pollCuesHtml(o.lines[3]?.sample || SAMPLE.cue, '          ')}
 }
 
 /* The closed label — the accent taken out: nothing is live any more. */
-.poll-closed {
+.poll-closed .poll-cue-text {
   color: var(--text-color);        /* still read at a glance, no longer a call to act */
 }
 

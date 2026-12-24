@@ -15,7 +15,7 @@
 //       <div class="poll-mask"><span id="f0">…</span></div>   the question (mask-up reveal)
 //       <div class="poll-cues">           the badge's line, holding both of its words (pollCuesHtml)
 //         <div><div class="poll-cue">…</div></div>        VOTE NOW — it LEAVES when voting closes
-//         <div><span class="poll-closed">…</span></div>   VOTING CLOSED — it takes the same spot
+//         <div><div class="poll-closed">…</div></div>     VOTING CLOSED — it takes the same spot
 //       </div>
 //       <div id="poll-rows"></div>        the option rows, rendered by pollRebuild()
 //       <div class="poll-foot"><span id="f2">…</span></div>   the count / "% reporting" line
@@ -150,7 +150,7 @@ export function pollCuesHtml(cue: string, pad: string): string {
   return `${pad}<!-- The vote badge, and the word that takes its place when voting closes. -->
 ${pad}<div class="poll-cues">
 ${pad}  <div><div class="poll-cue"><span id="f3" class="poll-cue-text">${cue}</span></div></div>
-${pad}  <div><span id="${CLOSED_ID}" class="poll-closed">${POLL_CONTENT.closed}</span></div>
+${pad}  <div><div class="poll-closed"><span id="${CLOSED_ID}" class="poll-cue-text">${POLL_CONTENT.closed}</span></div></div>
 ${pad}</div>`;
 }
 
@@ -233,8 +233,8 @@ const BOARD_CSS = `/* ── The board contract: voting is OPEN until a state sa
   opacity: 0;                      /* voting is open: closing it, or the result, shows this */
   will-change: transform, opacity; /* it takes the vote badge's place */
 }
-.poll-closed:empty {
-  display: none;                   /* no word, no badge */
+.poll-closed.poll-no-word {
+  display: none;                   /* no word, no badge (pollRebuild says which) */
 }`;
 
 /**

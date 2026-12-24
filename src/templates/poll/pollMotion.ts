@@ -94,6 +94,8 @@ ${pollWireJs('f1')}
 // data-value, which is what the growth builder below tweens to — so both the widths and the
 // NUMBER of bars are the operator's content, not anything written down here.
 function pollRebuild() {
+  var closed = document.querySelector('.poll-closed');
+  if (closed) closed.classList.toggle('poll-no-word', closed.textContent.trim() === '');
   var host = document.getElementById('poll-rows');
   if (!host) return;
   var rows = pollRows();

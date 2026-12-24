@@ -85,7 +85,7 @@ ${pollCuesHtml(o.lines[3]?.sample || POLL_CONTENT.cue, '      ')}
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);  /* a thin accent keyline */
   will-change: transform, opacity; /* the two trade places when voting closes */
 }
-.poll-cue-text, .poll-closed {
+.poll-cue-text {
   font-family: var(--font-label);  /* the house mono label face */
   font-size: calc(20px * var(--scale) * var(--type-scale));  /* kicker scale */
   font-weight: 700;                /* small caps need weight to hold */
@@ -96,8 +96,10 @@ ${pollCuesHtml(o.lines[3]?.sample || POLL_CONTENT.cue, '      ')}
 
 /* The closed badge — the same chip with the accent taken out: nothing is live any more. */
 .poll-closed {
-  color: var(--text-color);        /* still read at a glance, no longer a call to act */
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-color) 35%, transparent);  /* a neutral keyline */
+}
+.poll-closed .poll-cue-text {
+  color: var(--text-color);        /* still read at a glance, no longer a call to act */
 }
 
 /* The question — house display type, the loudest thing on the card. */

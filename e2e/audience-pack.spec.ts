@@ -440,14 +440,16 @@ test('every vote board says voting is closed where its badge was, until it is pl
       const word = doc.querySelector('.poll-closed').textContent;
       win.update(JSON.stringify({ [field]: '' }));
       const empty = win.getComputedStyle(doc.querySelector('.poll-closed')).display;
-      out.push({ id, open, closed, result, replay, next, snapped, word, empty });
+      win.update(JSON.stringify({ [field]: 'Closed' }));
+      const badges = ['.poll-cue', '.poll-closed'].map((sel) => doc.querySelector(sel).offsetHeight);
+      out.push({ id, open, closed, result, replay, next, snapped, word, empty, badges });
       frame.remove();
     }
     return out;
   })()`);
 
   type Look = { cue: number; closed: number; drop: number; height: number };
-  const boards = report as Array<Record<'open' | 'closed' | 'result' | 'replay' | 'next' | 'snapped', Look> & { id: string; word: string; empty: string }>;
+  const boards = report as Array<Record<'open' | 'closed' | 'result' | 'replay' | 'next' | 'snapped', Look> & { id: string; word: string; empty: string; badges: number[] }>;
   expect(boards.length).toBeGreaterThan(10);
   for (const b of boards) {
     for (const at of ['open', 'replay'] as const) expect(b[at], `${b.id} ${at}: voting is open`).toMatchObject({ cue: 1, closed: 0 });
@@ -459,6 +461,7 @@ test('every vote board says voting is closed where its badge was, until it is pl
     }
     expect(b.word, `${b.id}: the operator's own word`).toBe('Äänestys päättyi');
     expect(b.empty, `${b.id}: no word, no badge`).toBe('none');
+    expect(Math.abs(b.badges[0] - b.badges[1]), `${b.id}: both badges are drawn alike`).toBeLessThanOrEqual(1);
   }
 });
 

@@ -367,7 +367,7 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
   margin-bottom: calc(12px * var(--scale));
   will-change: transform, opacity; /* the two trade places when voting closes */
 }
-.poll-cue-text, .poll-closed {
+.poll-cue-text {
   font-family: var(--font-label);
   font-size: calc(${t.cue}px * var(--scale) * var(--type-scale));
   font-weight: 700;
@@ -377,7 +377,7 @@ ${wide ? `  /* The category's wrap cap is drawn for a card; this board is wider.
 }
 
 /* The closed label - the accent taken out: nothing is live any more. */
-.poll-closed {
+.poll-closed .poll-cue-text {
   color: var(--text-color);        /* still read at a glance, no longer a call to act */
 }
 

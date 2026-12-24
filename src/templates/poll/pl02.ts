@@ -98,7 +98,7 @@ ${pollCuesHtml(o.lines[3]?.sample || POLL_CONTENT.cue, '      ')}
   background: var(--accent);       /* a small, loud accent dose */
   transform: skewX(-8deg);         /* the family lean */
 }
-.poll-cue-text, .poll-closed {
+.poll-cue-text {
   font-size: calc(20px * var(--scale) * var(--type-scale));  /* kicker scale */
   font-weight: 700;                /* small caps need weight to hold */
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
@@ -107,7 +107,7 @@ ${pollCuesHtml(o.lines[3]?.sample || POLL_CONTENT.cue, '      ')}
 }
 
 /* The closed tab — the same shape with the accent taken out: nothing is live any more. */
-.poll-closed {
+.poll-closed .poll-cue-text {
   color: var(--text-color);        /* still read at a glance, no longer a call to act */
 }
 .poll-closed::before {
