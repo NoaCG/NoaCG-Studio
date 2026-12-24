@@ -1,6 +1,7 @@
 // covers: api/data/?...path?.ts, src/control/sourceMapping.ts, src/control/externalSource.ts
 // covers: scripts/external-data-connector.mjs, scripts/election-replay-server.mjs
 // covers: supabase/migrations/0101_production_source_snapshots.sql, src/model/productionData.ts
+// covers: supabase/migrations/0186_source_recipes_schema.sql, supabase/migrations/0187_source_recipe_reapply.sql
 // covers: src/control/connectorReview.ts
 //
 // A TRUSTED JSON SOURCE THROUGH THE PRODUCTION API (docs/work-specs/playout-external-connectors/
@@ -21,7 +22,8 @@
 //   checked-at only.
 // - The second kills and restarts the agent (a new epoch, the revision continued, never reused),
 //   proves a second agent and the old owner write nothing, rotates the data key, and checks the
-//   legacy /patch and /update callers on the same production.
+//   legacy /patch and /update callers on the same production. A field then mapped to another value of
+//   the same answer airs at an unchanged read (migration 0187, #1679).
 // - The third rotates the provider's credential, interrupts the provider, pauses the source and
 //   restores its prior configuration: last values stay on air throughout.
 // - The fourth is the Connect review's sample through the agent (docs/work-specs/playout-api-mapping
@@ -323,6 +325,15 @@ test.describe('a trusted JSON source', () => {
       expect(update.status, await update.text()).toBe(200);
       expect((await rows(showId)).at(-1)!.data).toEqual({ f0: 'By hand' });
       expect((await tree(showId)).data.external?.e1?.status).toBe('PRELIMINARY · DEMO');
+
+      // The operator maps the field to another value of the same answer (#1679): it airs at an
+      // unchanged read, once and alone, with no new revision.
+      const settled = await snapshot(showId);
+      const { sources } = await tree(showId);
+      const mapping = { v: 1, sourceId: 'e1', configRevision: 1, outputs: { status: { from: 'revision' } } };
+      await admin().from('control_shows').update({ sources: [{ ...sources[0], config: { ...REGISTRATION, mapping } }] }).eq('id', showId);
+      await expect.poll(async () => (await rows(showId)).at(-1)!.data, { timeout: 40_000 }).toEqual({ f0: expect.stringMatching(/^\d+$/) });
+      expect((await snapshot(showId))?.accepted_revision).toBe(settled!.accepted_revision);
     } finally {
       for (const a of started) await a.stop('SIGKILL');
       await replay.close();
