@@ -6,7 +6,7 @@
 // covers: src/components/{editorFoundation/EditorFoundation,save/{SaveControls,SaveDialogs}}.tsx
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
-// covers: src/control/cueDraft.ts
+// covers: src/control/cueDraft.ts, src/control/selfClear.ts
 // covers: src/control/liveControls.ts, src/components/home/LiveControls.tsx, src/model/profile.ts
 // covers: src/components/home/CueAdjust.tsx, src/control/cueAdjust.ts, src/control/adjustGeometry.ts, src/model/adjust.ts
 // covers: src/components/home/ProductionLook.tsx, src/control/productionLook.ts
@@ -90,6 +90,28 @@ test('a Take pressed a moment after the page opens still airs - and stays aired'
   await page.waitForTimeout(3_000);
   await expect(page.getByTestId('machine-state-chip')).toHaveText('Question');
   await expect(page.getByTestId('cue-pick-select-B')).toBeEnabled();
+});
+
+test('an event card that clears itself reads off air, and one Take shows the next (#4163)', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Event Card' });
+  await productionFor(page, 'Match Day');
+  const onAir = page.getByTestId('live-cue-chip');
+  const stage = page.getByTestId('program-stage');
+  await page.getByTestId('verb-take').click();
+  await expect(onAir).toContainText('on air:');
+  // Its seven seconds, less a margin: still up, never off early.
+  await page.waitForTimeout(5_000);
+  await expect(onAir).toContainText('on air:');
+  await expect(onAir).toContainText('nothing on air', { timeout: 10_000 });
+  await page.getByTestId('verb-take').click();
+  await expect(stage).toHaveAttribute('data-plays', '2');
+  await expect(onAir).toContainText('on air:');
+  // A card held on air has no timer: it stays until it is taken off.
+  await page.getByRole('button', { name: /Hold on air/ }).click();
+  await page.waitForTimeout(9_000);
+  await expect(onAir).toContainText('on air:');
+  await page.getByRole('button', { name: /Clear card/ }).click();
+  await expect(onAir).toContainText('nothing on air', { timeout: 10_000 });
 });
 
 test('a double-click on Take airs the cue once and leaves it up; a click a moment later takes it off', async ({ page }) => {
@@ -1273,6 +1295,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
     shows.addGraphicToShow(show.id, tpl, { graphicId: doc!.id });
     const fresh0 = shows.loadShows().find((s) => s.id === show.id)!;
     shows.updateShowCue(show.id, fresh0.cues![0].id, { label: 'Kick-off' });
+    const card = variantById('sb17')!.create({});
+    shows.addGraphicToShow(show.id, card, { graphicId: createGraphic(card, { name: 'Event Card' }).doc!.id });
     const fresh = shows.loadShows().find((s) => s.id === show.id)!;
     return (await buildShowZipFor(fresh, 'html-overlay')).generateAsync({ type: 'base64' });
   });
@@ -1313,6 +1337,20 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await expect(air.locator('#f3')).toHaveText('0');
   await ctl.locator('#v-update').click();
   await expect(air.locator('#f1')).toHaveText('2', { timeout: 10_000 });
+
+  // An event card takes itself off after seven seconds and the relay's log holds no row for it: the
+  // controller reads it from its own PROGRAM, and one Take shows the next (#4163).
+  const card = ctl.locator('.cue').nth(1);
+  const plays = () => rows.filter((r) => r.stream === 'program' && r.graphic === 'Event Card' && (r.msg as { t: string }).t === 'play').length;
+  await card.click();
+  await ctl.locator('#v-take').click();
+  await expect(card).toHaveClass(/on-air/);
+  await ctl.waitForTimeout(5_000);
+  await expect(card).toHaveClass(/on-air/);
+  await expect(card).not.toHaveClass(/on-air/, { timeout: 15_000 });
+  await ctl.locator('#v-take').click();
+  await expect.poll(plays).toBe(2);
+  await expect(card).toHaveClass(/on-air/);
 
   await ctl.close();
   await air.close();
