@@ -123,6 +123,7 @@ ${colourHolderHtml('f5', '#ba0c2f')}
 }
 
 ${clipOneLineCss('.scoreboard-event', 400)}
+.scoreboard-event { vertical-align: top; }  /* a clipped box sits on its bottom edge: keep it where the text was */
 
 /* The club — the card's biggest line, in the family's rounded sans. */
 .scoreboard-club {

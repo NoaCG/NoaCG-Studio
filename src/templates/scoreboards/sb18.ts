@@ -94,8 +94,11 @@ ${colourHolderHtml('f5', '#002868')}
   text-shadow: 0 calc(1px * var(--scale)) calc(3px * var(--scale)) rgba(0, 0, 0, 0.5);  /* legible on a light club colour too */
   font-variant-numeric: tabular-nums;  /* digits share one width across successive cards */
   font-family: var(--font-numeric);  /* a face whose digits are all one width */
-  white-space: nowrap;             /* "90+4'" stays on one line */
 }
+
+/* …and "90+4'" stays on one line, never past the share the kind bar may take. */
+${clipOneLineCss('.scoreboard-minute', 260)}
+.scoreboard-minute { vertical-align: top; }  /* a clipped box sits on its bottom edge: keep it where the text was */
 
 /* The kind bar — a vertical accent block carrying the event word, and the flag marker. */
 .scoreboard-accent {
