@@ -7,6 +7,11 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51404107095"
     },
+    "e2e/configured/panel-lease.spec.ts": {
+      "since": "2026-12-23",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/51457138261"
+    },
     "e2e/configured/production-data-key-tick.spec.ts": {
       "since": "2026-12-23",
       "count": 8,

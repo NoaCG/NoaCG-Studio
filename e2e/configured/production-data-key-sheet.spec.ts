@@ -73,9 +73,17 @@ test('a connected Sheet list on a published production follows the tab through t
   }, showId);
   expect(slug, 'publishing mints a control slug').toBeTruthy();
 
-  // Published, the reader writes the server's tree: the first read there is written in full.
+  // The first publish carried the tab as read before it (#4048), so the server holds the line at
+  // once and the reader's first write there moves nothing. From here the reader moves the server's
+  // tree, and each change is an update row.
   const lines = (rows: Awaited<ReturnType<typeof updates>>) => rows.filter((r) => r.graphic === 'News Strip' && 'f0' in r.data).map((r) => r.data.f0);
-  await expect.poll(async () => lines(await updates(page, slug!)), { timeout: 30_000 }).toContain('First line');
+  const stored = await page.evaluate(async (id) => {
+    const sb = (await (await __noacgImport('/src/backend/supabase.ts')).getSupabase())!;
+    const { data } = await sb.from('control_shows').select('data, bindings').eq('id', id).single();
+    const { resolveBindings } = await __noacgImport('/src/model/productionData.ts');
+    return resolveBindings(data!.data, data!.bindings)['News Strip']?.f0;
+  }, showId);
+  expect(stored).toBe('First line');
 
   tab.csv = 'First line\nSecond line\n';
   await expect.poll(async () => lines(await updates(page, slug!)), { timeout: 20_000 }).toContain('First line\nSecond line');

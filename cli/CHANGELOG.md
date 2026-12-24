@@ -12,9 +12,12 @@ internal names.
 
 ## Unreleased
 
-- A spreadsheet given to `--rundown` reads right in more cases. A CSV that Excel saved without
-  UTF-8 keeps its accented letters, and an Excel cell holding an error such as `#DIV/0!` is left
-  empty and named, where the error used to become the cue's text.
+- `noacg coverage` ends its long test values on the sample's own last word. Before, a value could stop
+  mid-sentence ("Got a question for the"), so a graphic that showed every word looked as if it had cut
+  the text.
+
+- A clock's working time field, such as "Ends at (HH:MM)" or a time you type to correct a running
+  clock, is no longer reported as reaching no pixels. One that nothing reads still is.
 
 - `noacg coverage` no longer reports a button as dead because it leaves the graphic in the same state,
   such as +1 min on a timer. It looks at the picture instead: a press that changes something passes,
@@ -232,6 +235,10 @@ internal names.
 - `noacg pack --save` against a NoaCG without accounts, such as one running on your own machine, now
   says plainly that nothing was sent. Before, it said the package may or may not have arrived. Nothing
   to do.
+
+- A spreadsheet given to `--rundown` reads right in more cases. A CSV that Excel saved without
+  UTF-8 keeps its accented letters, and an Excel cell holding an error such as `#DIV/0!` is left
+  empty and named, where the error used to become the cue's text.
 
 ## 0.13.0 - 2026-12-12
 
