@@ -403,7 +403,8 @@ function paintResultWord() {             // both result states' call, and update
 with it: each has its own `initial`, `states` and `transitions`, and no `defaultPath` (only the
 first group has one; the lifecycle verbs walk only that). An operator event fires in EVERY group
 whose current state has an arrow for it. Three things the interpreter does that you design
-around: a state's `calls` fire on its timeline's first tick, not at the press; snapping to a
+around: a state's `calls` fire on its timeline's first tick, not at the press (two events in one
+tick run only the last state's); snapping to a
 state (the panel's recovery picker) fires that state's calls, so a call must be safe to run
 twice; and Take puts every group back to its `initial` WITHOUT playing that state's timeline
 (so does Out, at the press).
@@ -482,7 +483,7 @@ so a later snap never clears a time typed since. Call `holdClock` from no lifecy
 ```js
 var clockBase = 0;                       // seconds counted up to clockSince
 var clockSince = null;                   // when it was started (epoch ms), null while held
-var clockSent = '0:00';                  // the last plain time update() brought
+var clockSent = '0:00';                  // the time the operator's page last sent
 function clockNow() {
   return clockBase + (clockSince === null ? 0 : Math.max(0, Math.floor((Date.now() - clockSince) / 1000)));
 }
@@ -495,14 +496,15 @@ function startClock() { if (clockSince === null) clockSince = Date.now(); paintC
 function holdClock() { clockBase = clockNow(); clockSince = null; paintClock(); }
 function clearClock() { clockBase = 0; clockSince = null; paintClock(); }
 function readClock(value) {              // update(): if (fields.f5 !== undefined) readClock(fields.f5);
-  var parts = String(value).split('@');  // "1:05" as typed, "1:05@<epoch ms>" while NoaCG runs it
+  var parts = String(value).split('@');  // "1:05" as typed, or the stamped form below
+  var stamp = (parts[1] || '').split('/');
   var time = parts[0].split(':');
   if (parts.length > 1 || parts[0] !== clockSent) {        // the same plain time again is a resend
     clockBase = time.length > 1 ? (parseInt(time[0], 10) || 0) * 60 + (parseInt(time[1], 10) || 0) : parseInt(time[0], 10) || 0;
-    if (parts.length > 1) clockSince = parseInt(parts[1], 10) || null;
+    if (parts.length > 1) clockSince = parseInt(stamp[0], 10) || null;   // no start time: held
     else if (clockSince !== null) clockSince = Date.now(); // corrected while it runs: runs on
   }
-  if (parts.length === 1) clockSent = parts[0];
+  clockSent = stamp[2] || parts[0];      // what the operator's page last sent
   paintClock();                          // update() wrote the raw value into the element
 }
 setInterval(function () { if (clockSince !== null) paintClock(); }, 250);
@@ -535,7 +537,8 @@ setInterval(function () { if (clockSince !== null) paintClock(); }, 250);
 A reload needs the start time to come from outside the page. NoaCG keeps it for ONE clock per
 graphic: the element carries the field's id, the class `<prefix>-clock` and `data-count="up"`, and
 the events are named exactly `clockStart`, `clockStop` and `clockReset`. Its output then sends the
-field as `1:05@<epoch ms>`, which `readClock` counts from. A second clock in the same graphic
+field stamped, `<time>@<start>/<reset time>/<last sent>`: `1:05@1766500000000/0:00/0:00` has run
+since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. A second clock in the same graphic
 survives Out the same way (its own variables and events) but not a reload; where that matters, make
 each clock its own graphic. On another playout server a reload shows the last time it was sent: tell
 the user.

@@ -26,7 +26,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
-import { clockRowEffect, type ClockSpec } from '../src/control/matchClockWire';
+import { clockRowEffect } from '../src/control/matchClockWire';
 
 // The /bridge page (docs/AGENT_CLI.md): the platform's own scaffold / validate / bench / package
 // functions on `window.noacgBridge`, for the `noacg` CLI and MCP server to drive. Offline, like
@@ -554,7 +554,7 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
     frame.style.cssText = 'width:1920px;height:1080px;border:0';
     const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
     // What NoaCG's own output reads off this markup, to keep the clock over a reload.
-    const { clockSpecFromHtml } = await import('/src/control/matchClockWire.ts' as string);
+    const { clockSpecFromHtml } = await __noacgImport('/src/control/matchClockWire.ts');
     frame.srcdoc = (b as unknown as { compose(t: Template, s: string): string }).compose(template, 'off');
     document.body.appendChild(frame);
     await loaded;
@@ -565,7 +565,7 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
       benchSkipped: v.benchSkipped,
       readiness: v.readiness.filter((r) => r.state !== 'pass').map((r) => `${r.id}: ${r.state}`),
       goal: i.buttons.find((button) => button.event === 'goal')?.adjust,
-      clock: clockSpecFromHtml(template.html) as ClockSpec | null,
+      clock: clockSpecFromHtml(template.html),
     };
   }, parts);
   expect(checked.errors).toEqual([]);
@@ -696,4 +696,12 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
   await call('noacgSnap', { main: 'onair', clock: 'running' });
   expect(await shown()).toBeGreaterThanOrEqual(85);
   expect(await shown()).toBeLessThan(110);
+  // The cue's typed time, resent, does not pull the restored clock back; a Stop holds it.
+  await update({ f5: '1:05' });
+  expect(await shown()).toBeGreaterThanOrEqual(85);
+  const stopped = clockRowEffect({ msg: { t: 'event', event: 'clockStop' } }, checked.clock!, started!.value, Date.now());
+  await update({ f5: stopped!.value });
+  const held = await shown();
+  await page.waitForTimeout(1200);
+  expect(await shown()).toBe(held);
 });
