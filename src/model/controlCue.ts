@@ -281,7 +281,7 @@ export const CONTROL_KEPT = 'This production has device cues this version cannot
  * other than through its writer (`write`, cue id to the exact bytes it writes) or an undo or redo
  * (`restored`); or give a cue a control record it did not have, unless an undo brings it back or it
  * is a copy of a message this record already holds. A write may turn a locked cue into an ordinary one
- * only with the very message it held (./heldCue.ts `unlockedBy` is the one that does).
+ * only with the very message it held (./heldCue.ts `unlockedBy` and `allowedBy`).
  */
 export function controlFrozen(
   before: ControlKept | null,

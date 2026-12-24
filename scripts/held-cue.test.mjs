@@ -204,7 +204,13 @@ test('the list of locked cues shows every part of each message and where it goes
   assert.equal(details(osc(), [])[0].to, 'no destination');
   assert.deepEqual(details({ ...http, body: '{"go":\n1}' }), [{ when: 'Take', to: http.url, what: 'POST\n{"go":\n1}' }]);
   assert.deepEqual(details(midi), [{ when: 'Take', to: 'Desk', what: 'Note on, 60, 127, channel 1' }]);
-  assert.equal(details({ v: 1, kind: 'midi', port: 'Desk', type: 'show', channel: '1', data1: '0', data2: '0', show: { device: '127', format: 'sound', command: 'go', cue: '12', list: '3' } })[0].what, 'Show Control, Go, cue 12, list 3, device 127, sound');
+  assert.equal(details({ v: 1, kind: 'midi', port: 'Desk', type: 'show', channel: '1', data1: '0', data2: '0', show: { device: '127', format: 'sound', command: 'go', cue: '12', list: '3' } })[0].what, 'Show Control, Go, cue 12, list 3, every device, sound');
+  assert.equal(details({ v: 1, kind: 'midi', port: 'Desk', type: 'show', channel: '1', data1: '0', data2: '0', show: { device: '5', format: 'all', command: 'stop', cue: ' ', list: '' } })[0].what, 'Show Control, Stop, no cue named, device 5, all types');
+  assert.equal(details(osc({ args: [{ type: 'i', value: '1' }, { type: 'f', value: '1' }] }))[0].what, '/cue/go 1 1 (decimal)');
+  // What is read is what is sent: the host the request goes to, and no character that hides or reorders.
+  assert.equal(details({ ...http, url: 'http://192.168.1.50\t.evil.com/x' })[0].to, 'http://192.168.1.50.evil.com/x');
+  assert.equal(details({ ...http, url: 'http://3232235777/x' })[0].to, 'http://192.168.1.1/x');
+  assert.equal(details(osc({ address: '/go\u202e/og', args: [] }))[0].what, '/go\\u{202e}/og');
   assert.deepEqual(details(companion), [{ when: 'Take', to: 'Companion 127.0.0.1:8000', what: '"Cam 1", on Cams, button 1/0/0' }]);
 });
 

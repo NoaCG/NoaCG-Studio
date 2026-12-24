@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { controlBlocker, controlDetails, controlKindName } from '../../control/controlSend';
-import { openedCue, seenNow, type SeenCue } from '../../model/heldCue';
+import { openedCue, sameSeen, seenNow, type SeenCue } from '../../model/heldCue';
 import { loadShows, type Show } from '../../model/shows';
 import { useModalGate } from '../spaceKey';
 
@@ -12,31 +12,41 @@ import { useModalGate } from '../spaceKey';
  */
 export default function LockedCuesDialog({ show, allow, onClose }: {
   show: Show;
-  /** The one undoable write (model/shows.ts `allowLockedCues`): true when it was saved. */
-  allow: (seen: readonly SeenCue[]) => Promise<boolean>;
+  /** The one undoable write (model/shows.ts `allowLockedCues`). What it did is read from the production
+   *  afterwards: a team's save can fail or be merged after the cues are open here. */
+  allow: (seen: readonly SeenCue[]) => Promise<unknown>;
   onClose: () => void;
 }) {
   useModalGate();
   const [list, setList] = useState(() => seenNow(show.cues, show.oscDestinations));
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
-  const [refused, setRefused] = useState(false);
+  /** After a press that allowed nothing: the cues that are not what they were in the list. */
+  const [changed, setChanged] = useState<ReadonlySet<string> | null>(null);
   const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
   const rows = list.map(({ cue, destinations, ...seen }) => ({ seen, cue, details: controlDetails(seen.message, destinations), blocked: controlBlocker(openedCue(cue), destinations, true) }));
   const chosen = rows.filter((r) => !r.blocked && !left.has(r.cue.id));
 
   const press = async () => {
     setBusy(true);
-    const ok = await allow(chosen.map((r) => r.seen));
+    await allow(chosen.map((r) => r.seen));
     setBusy(false);
-    if (ok) return onClose();
-    setRefused(true);
     const now = loadShows().find((s) => s.id === show.id);
-    setList(seenNow(now?.cues, now?.oscDestinations));
+    const next = seenNow(now?.cues, now?.oscDestinations);
+    if (!next.some((n) => chosen.some((r) => r.cue.id === n.cueId))) return onClose();
+    // A changed cue is unticked, so a second press never allows what nobody has read.
+    const fresh = new Set(next.filter((n) => !list.some((was) => was.cueId === n.cueId && sameSeen(was, n))).map((n) => n.cueId));
+    setChanged(fresh);
+    setLeft(new Set([...left, ...fresh]));
+    setList(next);
   };
 
   return (
     <div className="gallery-backdrop" onClick={busy ? undefined : onClose}>
       <div
+        ref={box}
+        tabIndex={-1}
         className="wz-modal save-dialog pd-output-dialog pd-locked-dialog"
         role="dialog"
         aria-modal="true"
@@ -56,7 +66,7 @@ export default function LockedCuesDialog({ show, allow, onClose }: {
         </div>
         <div className="prod-export-body">
           <p>Once allowed, a Take sends these to your real equipment.</p>
-          {refused && <p className="status-warn" data-testid="locked-cues-changed">Nothing was allowed: a cue here changed. This is the list as it is now.</p>}
+          {changed && <p className="status-warn" data-testid="locked-cues-changed">{changed.size ? 'Nothing was allowed, because a cue changed while the list was open.' : 'Nothing was allowed, because it could not be saved.'}</p>}
           {rows.map(({ cue, details, blocked }) => (
             <label className="dlg-check" key={cue.id} data-testid="locked-cue">
               <input
@@ -75,7 +85,7 @@ export default function LockedCuesDialog({ show, allow, onClose }: {
                 {details.map((d) => (
                   <span className="dlg-check-desc pd-locked-message" key={d.when}>{d.when}: {d.to}{'\n'}{d.what}</span>
                 ))}
-                {blocked && <span className="status-warn">{blocked}</span>}
+                {(blocked || changed?.has(cue.id)) && <span className="status-warn">{blocked || 'Changed. Read it again.'}</span>}
               </span>
             </label>
           ))}

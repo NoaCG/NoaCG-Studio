@@ -3107,6 +3107,16 @@ test('a delivered device cue is locked until a person has tested each of its mes
   await expect(page.getByTestId('locked-cue')).toContainText('Take: Lighting desk 192.168.1.40:8830');
   await expect(page.getByTestId('locked-cue')).toContainText('/cue/go/2');
   await expect(page.getByTestId('locked-cue')).toContainText('/cue/release');
+  // A teammate changes the message while the list is open: nothing is allowed, and the change is unticked.
+  await evaluateInPage(page, async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.setCueControl(id, 'lights', (c) => ({ ...c, address: '/cue/go/3' }) as typeof c, 'osc');
+  }, showId);
+  await page.getByTestId('locked-cues-allow').click();
+  await expect(page.getByTestId('locked-cues-changed')).toBeVisible();
+  await expect(page.getByTestId('locked-cue')).toContainText('/cue/go/3');
+  await expect(page.getByTestId('locked-cues-allow')).toBeDisabled();
+  await page.getByTestId('locked-cue').getByRole('checkbox').check();
   await page.getByTestId('locked-cues-allow').click();
   await expect(page.getByTestId('locked-cues')).toHaveCount(0);
   await expect(row.getByTestId('cue-lock')).toHaveCount(0);

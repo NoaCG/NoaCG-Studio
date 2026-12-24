@@ -82,8 +82,11 @@ export function seenNow<T extends { id: string; control?: unknown }>(cues: reado
   });
 }
 
+/** Whether two looks at a cue saw the same message, going to the same place. */
+export const sameSeen = (a: HeldTestSent, b: HeldTestSent): boolean => plain(a.message) === plain(b.message) && a.to === b.to;
+
 /** The message of a locked cue a person has allowed, or null when it is no longer what they saw. */
 export const allowedBy = (raw: unknown, seen: HeldTestSent, destinations: readonly OscDestination[] | undefined): ControlRecord | null => {
   const held = readLocked(raw);
-  return held && plain(held.message) === plain(seen.message) && testAddress(held.message, destinations) === seen.to ? held.message : null;
+  return held && sameSeen({ message: held.message, to: testAddress(held.message, destinations) }, seen) ? held.message : null;
 };
