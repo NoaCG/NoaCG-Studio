@@ -22,7 +22,8 @@
 // browsers, the one `followSends` picks from the production's Presence. A send that did not land is
 // tried again on the next reading. Each send carries its round and total (./voteMark.ts): a reading
 // with fewer votes than this page has shown, or than any page has sent to the layer as far as this
-// page has heard, is not sent, so the counts on air do not step back to an older reading.
+// page has heard, is not sent, so the counts on air do not step back to an older reading. A count
+// another operator's Take or Update replaced on air goes again (#4281).
 //
 // Pure and Node-importable: the provider, the record and the sender come in through `io`.
 
@@ -74,7 +75,7 @@ export interface ResultFollowIo {
   /** Whether this page is the one in this browser that sends the counts to air. */
   airs: () => boolean;
   /** Send `values` to the cue on air as a fields-only update, with the round and its vote total;
-   *  true once it reached the output. */
+   *  true once it reached the output and nothing heard meanwhile replaced it. */
   air: (cueId: string, values: Record<string, string>, mark: VoteMark) => Promise<boolean>;
   /** After each reading, its send included (`createFollowLead` `look`). */
   read?: () => void;
@@ -220,6 +221,20 @@ const kept = (prev: FollowFigures, next: FollowFigures): FollowFigures =>
 export function createResultFollow(io: ResultFollowIo, figures: StorePart<FollowFigures> = storePart<FollowFigures>({})): ResultFollow {
   /** What each cue on air here holds of the vote, so an unchanged reading sends nothing. */
   const aired = new Map<string, Record<string, string>>();
+  /** The fields air's record held of it then: not a bound one, which the send leaves out. */
+  const onRecord = new Map<string, string[]>();
+  const settled = (cueId: string, values: Record<string, string>) => {
+    const record = io.airing(cueId);
+    aired.set(cueId, values);
+    onRecord.set(cueId, Object.keys(values).filter((k) => record?.[k] === values[k]));
+  };
+  /** One of those fields has moved on the record since: another operator's Take or Update carried an
+   *  older count (#4281). A field bound to other data never held the count, so it says nothing. */
+  const replaced = (cueId: string) => {
+    const values = aired.get(cueId);
+    const record = io.airing(cueId);
+    return !!values && !!onRecord.get(cueId)?.some((k) => record?.[k] !== values[k]);
+  };
   /** The cues whose send is not answered yet: each gets its next counts after it. */
   const out = new Set<string>();
   /** The newest reading this page has laid over the cues it follows: an older reading a slower read
@@ -289,8 +304,8 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
     // older reading, be another page's, or be on air already on a page still learning that. So the
     // first reading on air compares with what the graphic was sent, and goes out only if it differs.
     for (const { cueId, values } of readings) {
-      if (!io.onAir(cueId)) aired.delete(cueId);
-      else if (!aired.has(cueId) && holds(io.airing(cueId), values)) aired.set(cueId, values);
+      if (!io.onAir(cueId) || replaced(cueId)) aired.delete(cueId);
+      if (io.onAir(cueId) && !aired.has(cueId) && holds(io.airing(cueId), values)) settled(cueId, values);
     }
     const due = readings.filter((r) => !out.has(r.cueId) && io.onAir(r.cueId) && !same(aired.get(r.cueId), r.values));
     if (due.length === 0 || !io.airs()) return true;
@@ -300,10 +315,11 @@ export function createResultFollow(io: ResultFollowIo, figures: StorePart<Follow
       due.map(async ({ cueId, values }) => {
         out.add(cueId);
         // The page records a send at its press, landed or not: from here only this map says.
-        if (!aired.has(cueId)) aired.set(cueId, {});
+        aired.set(cueId, {});
+        onRecord.delete(cueId);
         const landed = await io.air(cueId, values, mark).catch(() => false);
         out.delete(cueId);
-        if (landed && alive) aired.set(cueId, values);
+        if (landed && alive) settled(cueId, values);
       }),
     );
     return true;
