@@ -21,7 +21,7 @@ import test from 'node:test';
 import JSZip from 'jszip';
 import './lib/tsResolve.mjs';
 
-const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, FILE_SETTLE_MS, createFileReader, fileAsk, fileFormatOf, fileRead, parseCsvFile, parseXlsx } = await import('../src/control/fileSource.ts');
+const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, FILE_SETTLE_MS, createFileReader, fileAsk, fileFormatOf, fileRead, parseCsvFile, parseXlsx, readCsvFile } = await import('../src/control/fileSource.ts');
 const { cellNames, offeredValues, sheetContent, SHEET_READ_MS } = await import('../src/control/sheetSource.ts');
 const { isSourcePath, proposeMapping, sourceIdOf, sourcePrefix } = await import('../src/model/productionData.ts');
 const { fillsFields, sourceKindWord } = await import('../src/model/shows.ts');
@@ -593,6 +593,34 @@ test('a cell without a value holds its field, and its list’s other rows go on 
   const table = await parseXlsx(await workbook(row(1, ERR('A1'), ERR('B1')) + row(2, T('A2', 'Ajax'), '<c r="B2"><v>9</v></c>')));
   assert.deepEqual(sheetContent('standings', table.rows, table.noValue).leaves, {});
   assert.deepEqual(offeredValues('f1', 'standings', sheetContent('standings', table.rows, table.noValue), 'file'), []);
+});
+
+test('a CSV cell that is exactly an Excel error word has no value; any other text with a # is text', async () => {
+  const read = readCsvFile('Headline;#DIV/0!\n#N/A;" #NIMI? "\n\n#TYHJÄ!;7\n');
+  assert.deepEqual(read.rows, [['Headline', ''], ['', ''], [''], ['', '7']]);
+  assert.equal(cellNames(read.noValue), 'B1 (#DIV/0!), A2 (#N/A), B2 (#NIMI?) and A4 (#TYHJÄ!)');
+  const text = [['#1 in Finland', '#Eurovision'], ['#VALUE! is an error', '#ref!'], ['#GOAL!', '#'], ['N/A', '# N/A']];
+  assert.deepEqual(readCsvFile(text.map((r) => r.join(',')).join('\n')), { ok: true, rows: text });
+
+  // The linked file, end to end: the field holds, the line names the cell, and the mended cell airs.
+  const handle = fakeHandle('breaking.csv', 'f0,Hallitus sopuun\n');
+  const r = reader(handle, { shape: 'values', paths: ['file.f1.values.f0'] });
+  const next = async (body) => {
+    handle.save(body);
+    await r.clock.advance(SHEET_READ_MS);
+  };
+  await r.clock.advance(FILE_SETTLE_MS);
+  assert.equal(r.writes.length, 1);
+  await next('f0,#DIV/0!\n');
+  assert.equal(r.writes.length, 1);
+  assert.deepEqual(r.status().problems, ['No value in B1 (#DIV/0!), so its field keeps what it has']);
+  await next('f0,#1 in Finland\n');
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { values: { f0: '#1 in Finland' } } } });
+  r.reader.stop();
+
+  // A ticker leaves the row out.
+  const list = readCsvFile('One\n#REF!\nThree\n');
+  assert.deepEqual(sheetContent('lines', list.rows, list.noValue).leaves, { lines: 'One\nThree' });
 });
 
 test('standings never show a team in the wrong place or a figure under the wrong heading', async () => {
