@@ -877,10 +877,11 @@ so both explain themselves ON the surface — a control that needs a document re
 is a control that will not be used.
 
 - **The ⚡ buttons fire the graphic's own beats on the layer that is on air, immediately.** They
-  are not cue verbs: nothing here waits for a Take. Where a beat needs data it carries values
-  from the selected cue, so the field is typed above first — and each button's tooltip names
+  are not cue verbs: nothing here waits for a Take, and with another cue of the graphic selected
+  they act on the one on air, in the exported controller's editor too (#1727). Where a beat needs data it carries values
+  from the cue on air, so the field is typed there first — and each button's tooltip names
   that field by its OPERATOR TITLE, never as `f7`. That is what makes an action like the quiz's
-  **Show audience result** legible: it airs the "Audience results" field you typed above (a
+  **Show audience result** legible: it airs the "Audience results" field you typed (a
   hidden holder like "34 | 52 | 9 | 5"), painted as a chip on each answer row. The percentages
   are DATA the whole time; the state is only what shows them.
 - **« Back and ⟲ Reset are the snaps** (#2181, replacing the "Snap to state…" recovery list,
