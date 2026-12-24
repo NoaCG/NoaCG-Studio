@@ -42,6 +42,9 @@
 // failure (exit 0 with a warning) until it is a day old or an ordinary migration waits with it; then
 // it exits 1, so the post-land run goes red and a person sees it.
 //
+// A CLEANUP ALSO WAITS FOR ITS PROOF: a file that removes something clients once called is held until
+// nothing running can still call it (scripts/cleanup-proof.mjs), whatever the window says.
+//
 // WHAT IT IS NOT, stated so nobody reads more into a green run than is there. This guard is about
 // LOSS, not about EXPOSURE. A migration that grants a client role new reach, or replaces a
 // SECURITY DEFINER function's body, or adds a permissive policy, is applied without comment - those
@@ -86,6 +89,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
+import { cleanupProof, newCleanupProblems, PROOF_DAYS, productionCommit, readRunning, repository, rollbackFloor, sourceProblems } from './cleanup-proof.mjs';
 import { EMPTY as NO_CLIENT, liveSurface } from './live-surface.mjs';
 import { RETRY_TITLE, SETTLED_TITLE } from './migration-notices.mjs';
 import { ambientEnv } from './read-dotenv.mjs';
@@ -727,6 +731,8 @@ export const FIRST_LIVE_PATH_MIGRATION = '0068';
 export const QUIET_MINUTES = 10;
 /** A hold older than this turns the post-land run red, the channel a refusal already uses. */
 export const HOLD_ALARM_HOURS = 24;
+/** The same for a cleanup, which waits out its proof's two weeks first. */
+export const CLEANUP_ALARM_DAYS = PROOF_DAYS + 7;
 
 /** Statement verbs that change the contract or take a lock on it. `select`, `do`, `set` and
  *  `comment` do neither; a `do` block's body is not scanned here (dynamic DDL is not a shape this
@@ -1144,7 +1150,7 @@ export function liveLockProblems(statements, { budgetMs = LIVE_TAIL_BUDGET_MS, l
  *   overloaded function, a new trigger, constraint, default, grant or policy on an existing table).
  *   Its later proof is the old-build leg (L4).
  * - *cleanup*: removes, renames or narrows (a drop, a revoke, a restrictive policy, any changed
- *   policy on an existing Realtime topic). Its later proof is the dependency proof (L5), so its
+ *   policy on an existing Realtime topic). Its proof is the dependency proof (L5), so its
  *   header names the commit since which nothing calls what it removes.
  *
  * A change and a cleanup need different proofs, so they never share a file. A file may declare a
@@ -1153,8 +1159,8 @@ export function liveLockProblems(statements, { budgetMs = LIVE_TAIL_BUDGET_MS, l
  *
  * The kind is judged per object, on its state before and after the file, so a drop and re-create
  * or a revoke the file grants back is what it nets to, not what each statement says. The state
- * before is replayed from the earlier migrations. Today the kind is declared and checked only:
- * every live-path file still waits for the quiet window (L4 to L6 are later steps).
+ * before is replayed from the earlier migrations. Every kind still waits for the quiet window (L6 is
+ * a later step), and a cleanup for its dependency proof first (scripts/cleanup-proof.mjs).
  */
 const LIVE_KINDS = ['add', 'change', 'cleanup'];
 
@@ -1279,6 +1285,8 @@ const emptyState = () => ({
   policies: new Map(), // `table policy` -> { code, restrictive, topics }
   triggers: new Map(), // `table trigger` -> code
   indexes: new Map(), // name -> { table, unique }
+  bodies: new Map(), // name(signature) -> the statement that last defined it
+  jobs: new Map(), // scheduled job -> the statement that last scheduled it
 });
 const cloneState = (s) => ({
   functions: new Map([...s.functions].map(([k, v]) => [k, new Set(v)])),
@@ -1287,13 +1295,25 @@ const cloneState = (s) => ({
   acl: new Map([...s.acl].map(([k, v]) => [k, { known: v.known, grants: new Set(v.grants) }])),
   tables: new Set(s.tables), views: new Map(s.views), policies: new Map(s.policies),
   triggers: new Map(s.triggers), indexes: new Map(s.indexes),
+  bodies: new Map(s.bodies), jobs: new Map(s.jobs),
 });
+
+/** What a statement does to the scheduled jobs: `cron.schedule('name', …)` sets one, and an
+ *  unschedule by that name, or by a `jobname = 'name'` lookup, removes it. */
+function scheduledJobs(jobs, raw) {
+  const text = raw.replace(/--[^\n]*/g, ' ');
+  if (/\bcron\s*\.\s*unschedule\b/i.test(text)) {
+    for (const m of text.matchAll(/(?:\bunschedule\s*\(|\bjobname\s*=)\s*'([^']+)'/gi)) jobs.delete(m[1]);
+  }
+  for (const m of text.matchAll(/\bcron\s*\.\s*schedule\s*\(\s*'([^']+)'/gi)) jobs.set(m[1], text.slice(m.index));
+}
 
 /** Apply one statement to the state. Returns true when the state models this statement's whole
  *  effect, so its kind comes from comparing states; false leaves it to the statement rules. */
 function replay(state, { code, raw, line }) {
   const mark = (key) => { if (!state.lines.has(key)) state.lines.set(key, line); };
   let m;
+  if (/\bcron\s*\.\s*(?:un)?schedule\b/i.test(raw)) scheduledJobs(state.jobs, raw);
   if ((m = /^create (?:or replace )?(?:function|procedure) (.+)$/.exec(code))) {
     const [name, sig] = namedFunction(m[1]);
     const sigs = state.functions.get(name) ?? new Set();
@@ -1303,6 +1323,7 @@ function replay(state, { code, raw, line }) {
     state.functions.set(name, sigs);
     mark(name);
     state.defined.set(`${name}(${key})`, line);
+    state.bodies.set(`${name}(${key})`, raw);
     return true;
   }
   if ((m = /^drop function (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
@@ -1311,7 +1332,7 @@ function replay(state, { code, raw, line }) {
       if (!name || !state.functions.has(name)) continue;
       mark(name);
       const sigs = state.functions.get(name);
-      if (sig === null) sigs.clear(); else sigs.delete(sig);
+      for (const s of sig === null ? [...sigs] : [sig]) { sigs.delete(s); state.bodies.delete(`${name}(${s})`); }
       if (!sigs.size) { state.functions.delete(name); state.acl.delete(name); }
     }
     return !/\bcascade$/.test(code);
@@ -1470,7 +1491,7 @@ function referencingColumns(code, at) {
 }
 
 /** The kinds one statement needs that the state comparison does not see. */
-function statementKinds(s, before, fresh) {
+function statementKinds(s, before, fresh, isTable) {
   const { code } = s;
   let m;
   const out = [];
@@ -1483,12 +1504,12 @@ function statementKinds(s, before, fresh) {
   if (/^create (?:unlogged )?table\b/.test(code)) return out;
   if (/^(?:grant|revoke)\b/.test(code)) {
     return [...out, /^revoke\b/.test(code)
-      ? { kind: 'cleanup', why: 'a revoke on a live-path object in a form the kind check does not model (a column, a sequence, a type)' }
+      ? { kind: 'cleanup', takes: null, why: 'a revoke on a live-path object in a form the kind check does not model (a column, a sequence, a type)' }
       : { kind: 'change', why: 'a grant on a live-path object in a form the kind check does not model (a column, a sequence, a type)' }];
   }
   if ((m = /^alter table (?:if exists )?(?:only )?([\w.]+) (.*)$/.exec(code))) {
     const t = bareName(m[1]);
-    if (!isLiveTable(t) || fresh.has(t)) return out;
+    if (!isTable(t) || fresh.has(t)) return out;
     let c;
     for (const action of splitTopLevel(m[2]).map((a) => a.trim())) {
       if (/^add (?:column )?(?:if not exists )?(?!constraint\b|check\b|unique\b|primary key\b|foreign key\b|exclude\b)\w+ /.test(action)) {
@@ -1500,9 +1521,11 @@ function statementKinds(s, before, fresh) {
       } else if ((c = /^drop constraint (?:if exists )?(\w+)/.exec(action)) && fresh.readds(t, c[1])) {
         out.push({ kind: 'change', why: `replaces the constraint ${c[1]} on ${t}` });
       } else if (/^drop (?:column|constraint)\b|^alter column \w+ drop default\b|^(?:enable|force) row level security\b/.test(action)) {
-        out.push({ kind: 'cleanup', why: `\`${action.slice(0, 60)}\` removes or narrows what ${t} does for an old client` });
+        const column = /^drop column (?:if exists )?(\w+)(?: restrict)?$/.exec(action)?.[1];
+        const takes = /\bcascade$/.test(action) ? null : [column ? { kind: 'column', table: t, name: column, gone: true } : { kind: 'table', name: t, gone: false }];
+        out.push({ kind: 'cleanup', takes, why: `\`${action.slice(0, 60)}\` removes or narrows what ${t} does for an old client` });
       } else {
-        out.push({ kind: 'cleanup', why: `\`${action.slice(0, 60)}\` on ${t} is a form the kind check does not know, so it needs the strongest proof` });
+        out.push({ kind: 'cleanup', takes: null, why: `\`${action.slice(0, 60)}\` on ${t} is a form the kind check does not know, so it needs the strongest proof` });
       }
     }
     return out;
@@ -1524,7 +1547,7 @@ function statementKinds(s, before, fresh) {
   }
   if (/^create (?:type|domain|sequence)\b/.test(code)) return out;
   if (/^alter (?:type|domain|sequence)\b/.test(code)) return [...out, { kind: 'change', why: 'alters an existing live-path type' }];
-  return [...out, { kind: 'cleanup', why: 'a form the kind check does not know, so it needs the strongest proof' }];
+  return [...out, { kind: 'cleanup', takes: null, why: 'a form the kind check does not know, so it needs the strongest proof' }];
 }
 
 /** The keys of two maps whose values differ (by `sign`), as [key, before, after]. */
@@ -1539,9 +1562,14 @@ function* changed(before, after, sign = (v) => v) {
 /**
  * What each live-path statement of a file needs, as `{ line, kind, why }`: 'add', 'change',
  * 'cleanup' or 'rename' (refused in every kind). Pure given `before`, the replayed state of the
- * earlier migrations.
+ * earlier migrations. A cleanup also says what it `takes`, in the names a client could use, for the
+ * dependency proof (scripts/cleanup-proof.mjs); null when no name can be read. `all` judges every
+ * object of the file, live-path or not.
  */
-export function liveKindNeeds(statements, before) {
+export function liveKindNeeds(statements, before, { all = false } = {}) {
+  const isFunction = all ? () => true : isLiveFunction;
+  const isTable = all ? () => true : isLiveTable;
+  const judged = all ? (code) => /^(?:drop|revoke|alter)\b/.test(code) : (code) => livePathNames(code).length > 0;
   const after = cloneState(before);
   // A table this file creates that no earlier file did: what is done to it waits for nobody.
   // Constraints the file adds, by table: a drop of one it adds again is a replacement, not a removal.
@@ -1557,17 +1585,19 @@ export function liveKindNeeds(statements, before) {
   for (const s of statements) {
     if (!s.code) continue;
     const modelled = replay(after, s);
-    if (!modelled && livePathNames(s.code).length) for (const k of statementKinds(s, before, fresh)) needs.push({ line: s.line, ...k });
+    if (!modelled && judged(s.code)) for (const k of statementKinds(s, before, fresh, isTable)) needs.push({ line: s.line, ...k });
   }
   const at = (key) => after.lines.get(key) ?? statements.find((s) => s.code)?.line ?? 1;
-  const need = (key, kind, why) => needs.push({ line: at(key), kind, why });
+  const need = (key, kind, why, takes) => needs.push({ line: at(key), kind, why, ...(kind === 'cleanup' && { takes }) });
+  // What stays and only loses something is `gone: false`: code may go on naming it.
+  const fewer = (kind, name) => [{ kind, name, gone: false }];
 
   // Functions: a removed signature is a cleanup, a replaced or added one beside an old name a change.
   for (const name of new Set([...before.functions.keys(), ...after.functions.keys()])) {
-    if (!isLiveFunction(name)) continue;
+    if (!isFunction(name)) continue;
     const was = before.functions.get(name) ?? new Set();
     const is = after.functions.get(name) ?? new Set();
-    for (const sig of was) if (!is.has(sig)) need(name, 'cleanup', `removes ${name}(${sig}), which old clients may call`);
+    for (const sig of was) if (!is.has(sig)) need(name, 'cleanup', `removes ${name}(${sig}), which old clients may call`, [{ kind: 'function', name, gone: !is.size, ...(is.size && { overload: true }) }]);
     if (!was.size) { if (is.size) need(name, 'add', `a new function ${name}`); continue; }
     for (const sig of is) {
       if (!was.has(sig)) need(name, 'change', `${name}(${sig}) beside the existing ${name}: an old client's named-argument call may become ambiguous (PGRST203)`);
@@ -1576,7 +1606,7 @@ export function liveKindNeeds(statements, before) {
   }
   // Privileges on what existed before: fewer is a cleanup, more a change.
   for (const [name, acl] of after.acl) {
-    if (!(isLiveFunction(name) || isLiveTable(name))) continue;
+    if (!(isFunction(name) || isTable(name))) continue;
     const was = before.acl.get(name);
     const existed = before.functions.has(name) || before.views.has(name) || (before.tables.has(name) && !fresh.has(name));
     if (!existed) continue;
@@ -1585,52 +1615,109 @@ export function liveKindNeeds(statements, before) {
     // may take away something a client holds.
     const lost = was?.known ? [...had].filter((g) => !acl.grants.has(g)) : [...(acl.revoked ?? [])];
     const gained = [...acl.grants].filter((g) => !had.has(g));
-    if (lost.length) need(name, 'cleanup', `takes ${lost.join(', ')} away from ${name}`);
+    if (lost.length) need(name, 'cleanup', `takes ${lost.join(', ')} away from ${name}`, fewer(before.functions.has(name) ? 'function' : 'table', name));
     if (gained.length) need(name, 'change', `grants ${gained.join(', ')} on the existing ${name}`);
   }
   // Policies.
   const oldTopics = [...before.policies].filter(([k]) => k.startsWith('realtime.messages|')).flatMap(([, p]) => p.topics ?? []);
   for (const [key, was, is] of changed(before.policies, after.policies, (p) => p?.code)) {
     const [table, name] = key.split('|');
-    if (!isLiveTable(table)) continue;
+    if (!isTable(table)) continue;
     if (!was && fresh.has(table)) { need(key, 'add', `a policy on the new table ${table}`); continue; }
     if (table === 'realtime.messages') {
+      const topics = [...new Set([...(was ? was.topics ?? [null] : []), ...(is ? is.topics ?? [null] : [])])];
       const overlap = is?.topics?.find((p) => oldTopics.some((o) => o.startsWith(p) || p.startsWith(o)));
       if (!was && !is.restrictive && is.bounded && is.topics && !overlap) need(key, 'add', `a policy ${name} on the new topic${is.topics.length > 1 ? 's' : ''} ${is.topics.map((p) => `${p}…`).join(', ')}`);
-      else need(key, 'cleanup', `${!was ? 'a new' : is ? 'a changed' : 'a removed'} policy ${name} on ${is?.topics && !overlap ? 'realtime.messages' : `an existing Realtime topic${overlap ? ` (${overlap}…)` : ''}`}: Realtime keeps a channel's answer until it rejoins, so only the dependency proof protects a show`);
+      else need(key, 'cleanup', `${!was ? 'a new' : is ? 'a changed' : 'a removed'} policy ${name} on ${is?.topics && !overlap ? 'realtime.messages' : `an existing Realtime topic${overlap ? ` (${overlap}…)` : ''}`}: Realtime keeps a channel's answer until it rejoins, so only the dependency proof protects a show`, topics.includes(null) ? null : topics.flatMap((t) => fewer('topic', t)));
       continue;
     }
     // Permissive policies are OR-ed, so a new one can only widen. A changed one may narrow, and the
     // check cannot tell a tighter predicate (0066 narrowed control_events_read by ALTER POLICY and
     // cut off renderers), so it is a cleanup; widen with a new policy instead.
-    if (!is) need(key, 'cleanup', `removes the policy ${name} on ${table}`);
-    else if (is.restrictive) need(key, 'cleanup', `a restrictive policy ${name} on ${table} narrows what old clients may do`);
-    else if (was) need(key, 'cleanup', `changes the policy ${name} on ${table}, which may narrow what old clients may do; add a new permissive policy to widen`);
+    if (!is) need(key, 'cleanup', `removes the policy ${name} on ${table}`, fewer('table', table));
+    else if (is.restrictive) need(key, 'cleanup', `a restrictive policy ${name} on ${table} narrows what old clients may do`, fewer('table', table));
+    else if (was) need(key, 'cleanup', `changes the policy ${name} on ${table}, which may narrow what old clients may do; add a new permissive policy to widen`, fewer('table', table));
     else need(key, 'change', `a new policy ${name} on ${table}`);
   }
   // Triggers, views and indexes.
   for (const [key, was, is] of changed(before.triggers, after.triggers)) {
     const [table, name] = key.split('|');
-    if (!isLiveTable(table)) continue;
+    if (!isTable(table)) continue;
     if (fresh.has(table)) need(key, 'add', `a trigger on the new table ${table}`);
-    else if (!is) need(key, 'cleanup', `removes the trigger ${name} on ${table}`);
+    else if (!is) need(key, 'cleanup', `removes the trigger ${name} on ${table}`, fewer('table', table));
     else need(key, 'change', `${was ? 'replaces the' : 'a new'} trigger ${name} on ${table}`);
   }
   for (const [name, was, is] of changed(before.views, after.views)) {
-    if (isLiveTable(name)) need(name, !was ? 'add' : !is ? 'cleanup' : 'change', `${!was ? 'a new' : !is ? 'removes the' : 'replaces the'} view ${name}`);
+    if (isTable(name)) need(name, !was ? 'add' : !is ? 'cleanup' : 'change', `${!was ? 'a new' : !is ? 'removes the' : 'replaces the'} view ${name}`, [{ kind: 'table', name, gone: true }]);
   }
   for (const [name, was, is] of changed(before.indexes, after.indexes, (i) => i && `${i.table} ${i.unique} ${i.def}`)) {
     const { table, unique } = is ?? was;
-    if (!isLiveTable(table) || fresh.has(table)) continue;
+    if (!isTable(table) || fresh.has(table)) continue;
     // A unique index restricts writes, so a new one, or one rebuilt on other columns, is a change.
-    if (!is) need(name, 'cleanup', `removes the index ${name} on ${table}`);
+    if (!is) need(name, 'cleanup', `removes the index ${name} on ${table}`, []); // no client names an index
     else if (unique) need(name, 'change', `${!was ? 'a unique index on' : was.unique ? `rebuilds the unique index ${name} differently on` : `makes the index ${name} unique on`} ${table}, which may fail an old client's write`);
     else if (!was) need(name, 'add', `a new index on ${table}`);
   }
-  // Tables: a dropped one is a cleanup; a new one is an add.
-  for (const t of before.tables) if (isLiveTable(t) && !after.tables.has(t)) need(t, 'cleanup', `removes the table ${t}`);
-  for (const t of after.tables) if (isLiveTable(t) && fresh.has(t)) need(t, 'add', `a new table ${t}`);
+  // Tables: a dropped one is a cleanup; a new one is an add. One dropped and made again has lost its
+  // rows, and perhaps columns, which the state does not keep.
+  for (const { code, line } of statements) {
+    const dropped = /^drop table (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code || '');
+    for (const t of dropped ? splitObjects(dropped[1]) : []) {
+      if (isTable(t) && before.tables.has(t) && after.tables.has(t)) needs.push({ line, kind: 'cleanup', takes: null, why: `drops the table ${t} and makes it again, without its rows` });
+    }
+  }
+  for (const t of before.tables) if (isTable(t) && !after.tables.has(t)) need(t, 'cleanup', `removes the table ${t}`, [{ kind: 'table', name: t, gone: true }]);
+  for (const t of after.tables) if (isTable(t) && fresh.has(t)) need(t, 'add', `a new table ${t}`);
   return needs.sort((a, b) => a.line - b.line);
+}
+
+/** A file that takes something away from a live client, by its header or by what it does. */
+export const isCleanup = (m) => Boolean(m.livePath?.kind === 'cleanup' || m.livePath?.needs?.some((n) => n.kind === 'cleanup'));
+
+/** The SQL a replayed state still runs, by what holds it, for namedInDatabase. */
+const databaseCode = (state) => new Map([
+  ...[...state.bodies].map(([name, sql]) => [`the database function ${name}`, { sql, caller: !/\bsecurity\s+definer\b/i.test(sql) }]),
+  ...[...state.jobs].map(([name, sql]) => [`the scheduled job ${name}`, { sql, caller: false }]),
+  ...[...state.policies].map(([key, { code }]) => [`the policy ${key.split('|')[1]} on ${key.split('|')[0]}`, { sql: code, caller: true, on: key.split('|')[0] }]),
+  ...[...state.views].map(([name, sql]) => [`the view ${name}`, { sql, caller: /\bsecurity_invoker\b/i.test(sql), on: name }]),
+]);
+
+/**
+ * What the dependency proof asks about: `{ since, takes, bodies }`, `bodies` being the database
+ * functions, policies, views and scheduled jobs that are there once the file has applied. `takes` is null when part of the file runs a
+ * change nothing here can read.
+ */
+export function cleanupOf(version, text) {
+  const statements = splitStatements(text).map((s) => ({ ...s, ...normalize(s.raw) }));
+  const before = checkoutStateBefore(version);
+  // Everything it removes, not only what is live-path: the rest is gone for the editor too.
+  const takes = liveKindNeeds(statements, before, { all: true }).filter((n) => /^(?:cleanup|rename)$/.test(n.kind)).map((n) => n.takes ?? null);
+  const hidden = statements.some((s) => {
+    const { text: sql, literals } = objectText(s.raw);
+    return !FUNCTION_DEFINITION.test(sql) && (DYNAMIC_SQL.test(literals) || (/^\s*do\b/.test(sql) && RUNS_DDL.test(literals)));
+  });
+  const after = cloneState(before);
+  for (const s of statements) if (s.code) replay(after, s);
+  return {
+    since: livePathKind(text)?.since ?? null,
+    takes: hidden || takes.includes(null) ? null : takes.flat(),
+    bodies: databaseCode(after),
+  };
+}
+
+/**
+ * What the build refuses in a cleanup: shipped code that still names what `text` removes for good, a
+ * removal nothing can read, or a commit that is not on main or still used it. What the file only
+ * narrows (`gone: false`) may still be named by code that no longer needs it, so that waits for the
+ * proof before it applies instead. `landed`: only that nothing calls again what is gone.
+ */
+export function cleanupBuildProblems(version, text, { repo = repository(), landed = false, now = checkoutStateBefore('999999') } = {}) {
+  const cleanup = cleanupOf(version, text);
+  // A later file may have made a name again, for a new use. A column's name may be a new word for
+  // something else, and the replay keeps no columns.
+  const back = (t) => (t.kind === 'function' ? now.functions.has(t.name) : t.kind === 'column' || now.tables.has(t.name) || now.views.has(t.name));
+  const takes = cleanup.takes?.filter((t) => t.gone && !(landed && back(t))) ?? null;
+  return landed ? sourceProblems({ ...cleanup, takes, bodies: databaseCode(now) }, repo, { history: false }) : newCleanupProblems({ ...cleanup, takes }, repo);
 }
 
 /** Why a live-path file's declared kind does not fit what it does, as `{ line, why }`. */
@@ -1946,6 +2033,13 @@ export async function readQuietWindow(read, { now = Date.now() } = {}) {
   }
 }
 
+/** The held files a quiet moment alone would let through: not a cleanup that waits for its proof or a
+ *  person, nor what waits behind one. */
+export function waitingForQuiet({ held, why }) {
+  const root = (version) => (why.get(version)?.behind ? root(why.get(version).behind) : why.get(version));
+  return held.filter((m) => root(m.version)?.live);
+}
+
 /** The `held_migrations` row this read leaves for the Live dashboard: the versions held, and when. */
 export function heldRecordSql(held, at = Date.now()) {
   const value = JSON.stringify({ at: new Date(at).toISOString(), held: held.map((m) => m.version) }).replace(/'/g, "''");
@@ -2113,8 +2207,9 @@ function statementWrites(text, literals, catalog) {
     for (const r of text.matchAll(RENAMED_TO)) out.add(bareName(r[1]));
     if (kind === 'publication') for (const t of rest.matchAll(/\btable\s+([\w.,\s]+?)(?:;|$|\bwhere\b)/g)) named(t[1]);
     if (kind === 'table' || kind === 'publication') for (const r of text.matchAll(REFERENCES)) out.add(bareName(r[1]));
-    // A definition's body runs later, not now; anything else may run what it calls.
-    if (verb !== 'drop' && /^(?:function|procedure)$/.test(kind)) return out;
+    // A definition's body runs later, not now, and a dropped one never; anything else may run what
+    // it calls.
+    if (/^(?:function|procedure)$/.test(kind)) return out;
   } else if ((m = /^\s*(?:grant|revoke)\s+.+?\s+on\s+(?:(?:function|procedure|routine|table|sequence|type|schema|domain)\s+)?(.+?)\s+(?:to|from)\s+[\w\s,]+$/.exec(text))) {
     named(m[1]);
   } else if ((m = /^\s*comment\s+on\s+(?:column\s+([\w]+(?:\.[\w]+)?)\.\w+|\w+(?:\s+view)?\s+([\w.]+(?:\s*\([^)]*\))?)(?:\s+on\s+([\w.]+))?)/.exec(text))) {
@@ -2162,24 +2257,32 @@ function statementWrites(text, literals, catalog) {
  */
 export function migrationObjects(raw, catalog) {
   const writes = new Set();
+  const reads = new Set();
+  // Dropping a function runs nothing: only what names the function depends on it, so what its body
+  // reaches is left out, or a cleanup would hold every later file for the days its proof takes.
+  const dropped = new Set();
   let unreadable = null;
   for (const { raw: statement, line } of splitStatements(raw)) {
     const { text, literals } = objectText(statement);
     if (!text.trim()) continue;
+    if (/^\s*drop\s+(?:function|procedure)\b/.test(text)) {
+      for (const o of statementWrites(flat(text), flat(literals), catalog)) dropped.add(o);
+      continue;
+    }
+    for (const [t, called] of tokens(text)) if (catalog.universe.has(t) || (t.includes('.') && !called)) reads.add(t);
     if (DYNAMIC_SQL.test(literals)) unreadable ??= `it runs dynamic SQL at line ${line}`;
     const w = statementWrites(flat(text), flat(literals), catalog);
     if (w) for (const o of w) writes.add(o);
     else unreadable ??= `the check cannot read what line ${line} touches`;
   }
-  const { text } = objectText(raw);
-  const reads = new Set(writes);
-  for (const [t, called] of tokens(text)) if (catalog.universe.has(t) || (t.includes('.') && !called)) reads.add(t);
+  for (const o of writes) reads.add(o);
   const queue = [...reads];
   while (queue.length) {
     for (const next of catalog.reaches.get(queue.pop()) ?? []) if (!reads.has(next)) { reads.add(next); queue.push(next); }
   }
   const reached = [...reads].find((n) => catalog.opaque.has(n));
   if (reached) unreadable ??= `it reaches ${reached}, which ${catalog.opaque.get(reached)}`;
+  for (const o of dropped) { reads.add(o); writes.add(o); }
   return { reads, writes, unreadable };
 }
 
@@ -2205,21 +2308,31 @@ function conflict(earlier, later) {
 /**
  * Which pending migrations this run applies and which it holds, and why each is held. Pure.
  *
- * A live-path file applies only when the window is quiet, or when it is named with `--live`.
- * Otherwise it is held, and so is every later file that touches it: one that writes what a held
+ * A live-path file applies only when the window is quiet, or when it is named with `--live`. A
+ * cleanup first needs its proof (`proofs`: version -> cleanupProof's problems), and one with no
+ * answer there has none. A held file holds every later file that touches it: one that writes what a held
  * file reads or writes, or reads what it writes (`touching`, on `m.objects` from
  * migrationObjects), or whose objects, or a held file's, cannot be read. Such a file joins the hold,
  * so a file touching it is held in turn (a chained hold). Every other file applies past the hold,
  * out of number order: files that touch nothing in common commute (L7). `why` maps each held
- * version to `{ live: true }` or `{ behind, via | unreadable }`.
+ * version to `{ proof }`, `{ allow: true }`, `{ live: true }` or `{ behind, via | unreadable }`.
  */
-export function liveHold(migrations, { live = new Set(), window = null } = {}) {
+export function liveHold(migrations, { live = new Set(), window = null, proofs = new Map() } = {}) {
   const why = new Map();
-  if (window?.ok && window.shows.length === 0) return { apply: migrations, held: [], why };
+  const quiet = Boolean(window?.ok && window.shows.length === 0);
+  const own = (m) => {
+    if (!m.livePath?.is || live.has(m.version)) return null;
+    if (isCleanup(m)) {
+      const proof = proofs.get(m.version) ?? [{ check: 'dependency proof', why: 'not read' }];
+      if (proof.length) return { proof };
+      if (m.needsAllow) return { allow: true };
+    }
+    return quiet ? null : { live: true };
+  };
   const apply = [];
   const held = [];
   for (const m of migrations) {
-    let reason = m.livePath?.is && !live.has(m.version) ? { live: true } : null;
+    let reason = own(m);
     for (const h of reason ? [] : held) {
       const c = conflict(h, m);
       if (c) { reason = { behind: h.version, ...c }; break; }
@@ -2251,6 +2364,8 @@ export function outOfOrder(pending, applied) {
 /** One line on why a held migration waits, for the report. */
 export function holdReason(reason) {
   if (reason.live) return 'live-path, waiting for a quiet window';
+  if (reason.allow) return 'nothing uses what it removes any more, and a removal needs a person to accept it by name (--allow)';
+  if (reason.proof) return `waiting for proof that nothing uses what it removes:${reason.proof.map((p) => `\n    ${p.check}: ${p.why}`).join('')}`;
   if (reason.unreadable) return `held with ${reason.behind}: ${reason.unreadable}, so it counts as touching it`;
   const shown = reason.via.slice(0, 6).join(', ') + (reason.via.length > 6 ? ` and ${reason.via.length - 6} more` : '');
   return `held with ${reason.behind}: one changes what the other uses (${shown})`;
@@ -2258,17 +2373,29 @@ export function holdReason(reason) {
 
 /** Is a hold that began at `since` (ISO time, or null when nobody could tell) overdue at `now`?
  *  Unknown counts as overdue: an alarm that cannot tell stays loud rather than silent. */
-export function holdOverdue(since, now = Date.now()) {
+export function holdOverdue(since, now = Date.now(), hours = HOLD_ALARM_HOURS) {
   const t = since ? Date.parse(since) : NaN;
-  return Number.isNaN(t) || now - t > HOLD_ALARM_HOURS * 3_600_000;
+  return Number.isNaN(t) || now - t > hours * 3_600_000;
 }
 
-/** Why a hold needs a person now, or [] while waiting is fine. Pure. A hold that has lasted about
- *  a day needs one; so does a hold with an ORDINARY migration behind it, because only the
- *  live-path file promised that the app landed with it works without it. */
-export function holdAlarms(held, since, now = Date.now()) {
+/**
+ * Why a hold needs a person now, or [] while waiting is fine. Pure. A hold that has lasted about
+ * a day needs one; so does a hold with an ORDINARY migration behind it, because only the
+ * live-path file promised that the app landed with it works without it. A cleanup cannot apply before
+ * its proof's whole window has passed, so it has CLEANUP_ALARM_DAYS, and needs one at once when only a
+ * person's `--allow` is missing. `since` is the hold's start, or a function giving a file's.
+ */
+export function holdAlarms(held, since, now = Date.now(), why = new Map()) {
+  const start = typeof since === 'function' ? since : () => since;
   const alarms = [];
-  if (holdOverdue(since, now)) alarms.push(`held for more than ${HOLD_ALARM_HOURS} hours`);
+  const timed = held.find((m) => !isCleanup(m));
+  if (timed && holdOverdue(start(timed), now)) alarms.push(`held for more than ${HOLD_ALARM_HOURS} hours`);
+  const cleanups = held.filter(isCleanup);
+  const listed = (ms) => ms.map((m) => m.version).join(', ');
+  const unaccepted = cleanups.filter((m) => why.get(m.version)?.allow);
+  if (unaccepted.length) alarms.push(`${listed(unaccepted)} removes something and is proven unused, so it waits only for --allow`);
+  const stuck = cleanups.filter((m) => !unaccepted.includes(m) && holdOverdue(start(m), now, CLEANUP_ALARM_DAYS * 24));
+  if (stuck.length) alarms.push(`cleanup ${listed(stuck)} held for more than ${CLEANUP_ALARM_DAYS} days`);
   const ordinary = held.filter((m) => !m.livePath?.is).length;
   if (ordinary) alarms.push(`${ordinary} ordinary migration(s) wait with it, which the app that landed them may need`);
   return alarms;
@@ -2605,7 +2732,7 @@ const USAGE = [
   'npm run db:push                  plan, refuse anything dangerous, otherwise APPLY to production',
   'npm run db:push -- --dry-run     plan and snapshot only; never writes',
   "npm run db:push -- --allow NNNN  apply, accepting NNNN's refused statements by name",
-  'npm run db:push -- --live NNNN   apply live-path NNNN now, even with a production live',
+  'npm run db:push -- --live NNNN   apply live-path NNNN now, even with a production live or, for a cleanup, without its proof',
   'npm run db:push -- --json        one JSON object, for a caller that wants the plan',
   'npm run db:push -- --ref <ref>   a DIFFERENT project: staging, rather than production',
 ].join('\n');
@@ -2637,8 +2764,11 @@ export function ledgerDrift(remote, localVersions) {
   };
 }
 
+/** Whether every finding on a file is a removal the guard could read. */
+export const onlyRemoves = (m) => m.findings.every((f) => f.verdict === 'dangerous' && f.reasons.every((r) => r.id === 'drop' || r.id === 'revoke'));
+
 /** Decide the whole push without changing anything - so a caller, and the test, can read the plan. */
-export async function plan({ ref, token, allow = new Set() }) {
+export async function plan({ ref, token, allow = new Set(), live = new Set() }) {
   const remote = (await query(ref, token, 'select version, name from supabase_migrations.schema_migrations'))
     .map((row) => ({ version: String(row.version), name: row.name || '' }));
 
@@ -2667,13 +2797,17 @@ export async function plan({ ref, token, allow = new Set() }) {
       reasons: [{ id: 'out-of-order', why: `the project already holds ${after.map((a) => `${a.version} (${a.why})`).join('; ')}, which this file touches, so applying it now could give a different result than number order. supabase/AGENTS.md, "What waits with it"` }],
     });
   }
-  const blocked = migrations.filter((m) => m.blocked && !allow.has(m.version));
+  for (const m of migrations) m.needsAllow = m.blocked && !allow.has(m.version);
+  // A cleanup waits days for its proof, so the removals a person accepts with `--allow` hold that
+  // file (liveHold) instead of refusing every other one meanwhile. Any other finding is refused now.
+  const blocked = migrations.filter((m) => m.needsAllow && (!isCleanup(m) || live.has(m.version) || !onlyRemoves(m)));
   return {
     status: blocked.length ? 'refused' : 'ready',
     migrations,
     blocked,
     pending: pending.map((m) => m.file),
     appliedFiles: local.filter((m) => applied.has(m.version)).map((m) => m.file),
+    cleanups: new Map(migrations.filter(isCleanup).map((m) => [m.version, cleanupOf(m.version, textOf.get(m.version))])),
   };
 }
 
@@ -2764,32 +2898,64 @@ export function standingAlarms(text) {
  * crosses a day) is red at once. Landing runs pass none and stay red as before. This is temporary:
  * L8 of the live-safe-migrations spec retires the red alarm altogether.
  */
-export function reportHold(hold, { quiet, ref, target, dryRun, standing = [], retry = true, since = landedAt(hold.held[0].file) }) {
+export function reportHold(hold, { quiet, ref, target, dryRun, standing = [], retry = true, since = (m) => landedAt(m.file) }) {
   const { held, apply, why } = hold;
   const first = held[0];
   const { file } = first;
-  const alarms = holdAlarms(held, since);
+  const alarms = holdAlarms(held, since, Date.now(), why);
   const alarm = alarmKey(held, alarms);
   const stillStanding = Boolean(alarm) && standing.some((s) => s.ref === ref && s.alarm === alarm);
   const windowWhy = quiet.ok ? `productions were live on ${ref}` : `the quiet window on ${ref} could not be read`;
-  const command = `npm run db:push --${target} --live ${held.filter((m) => m.livePath.is).map((m) => m.version).join(',')}`;
-  console.error(`\nHELD: ${file} is a live-path migration (${first.livePath.declared || 'no header'}) and ${windowWhy}.`);
+  const own = why.get(first.version) ?? {};
+  const waits = own.proof ? 'for proof that nothing uses what it removes' : own.allow ? 'for a person to accept what it removes' : `for a quiet window (${windowWhy})`;
+  // The command never names an unproven cleanup beside a file a person may well apply, nor a file
+  // behind one: naming a cleanup skips its proof.
+  const unproven = new Set();
+  for (const m of held) if (why.get(m.version)?.proof || unproven.has(why.get(m.version)?.behind)) unproven.add(m.version);
+  const skipsProof = held.every((m) => unproven.has(m.version));
+  const ready = skipsProof ? held : held.filter((m) => !unproven.has(m.version));
+  const list = (ms) => ms.map((m) => m.version).join(',');
+  const named = list(ready.filter((m) => m.livePath.is && !why.get(m.version)?.allow));
+  const accept = list(ready.filter((m) => m.needsAllow));
+  const command = `npm run db:push --${target}${named ? ` --live ${named}` : ''}${accept ? ` --allow ${accept}` : ''}`;
+  const skipping = 'Naming it skips the proof: whatever its proof lists can fail on air.';
+  console.error(`\nHELD: ${file} is a live-path migration (${first.livePath.declared || 'no header'}) and ${own.proof || own.allow ? holdReason(own) : windowWhy}.`);
   for (const m of held.slice(1)) console.error(`  ${m.file}: ${holdReason(why.get(m.version))}`);
   const past = apply.filter((m) => m.version > first.version);
   if (past.length) console.error(`  Applied past the hold, touching nothing held: ${past.map((m) => m.file).join(', ')}`);
-  console.error(`  In the repository since ${since || 'an unknown time (a shallow checkout, or a file git does not know)'}.`);
-  console.error('  The next landing, the retry every 30 minutes or the daily update window (04:45 Helsinki) applies it once quiet. To apply it now,');
+  const began = typeof since === 'function' ? since(first) : since;
+  console.error(`  In the repository since ${began || 'an unknown time (a shallow checkout, or a file git does not know)'}.`);
+  console.error(`  The next landing, the retry every 30 minutes or the daily update window (04:45 Helsinki) applies it once nothing holds it. To apply ${skipsProof || !unproven.size ? 'it' : list(ready)} now,`);
   console.error(`  at a moment you judge safe: ${command}`);
+  if (skipsProof) console.error(`  ${skipping}`);
   if (alarms.length) console.error(`  NEEDS A PERSON: ${alarms.join('; ')}. Apply it by name when no show is on air.${stillStanding ? ' (An earlier run already raised this alarm, so this run does not fail again.)' : ''}`);
   if (process.env.GITHUB_ACTIONS === 'true') {
     const level = alarms.length && !stillStanding ? 'error' : 'warning';
     const behind = held.length > 1 ? ` ${held.length - 1} later file(s) that touch it wait with it.` : '';
     const needs = alarms.length ? `Needs a person: ${alarms.join('; ')}.${stillStanding ? ' Raised by an earlier run and still standing.' : ''} ` : 'The next landing or the 30-minute retry tries again. ';
-    console.log(`::${level} title=Live-path migration held::${file} waits for a quiet window (${windowWhy}).${behind} ${needs}Apply now: ${command}`);
+    console.log(`::${level} title=Live-path migration held::${file} waits ${waits}.${behind} ${needs}Apply now: ${command}${skipsProof ? ` ${skipping}` : ''}`);
     // Not after a failed push: that failure needs a person, and a retry would only repeat it.
     if (!dryRun && retry) sayRetry({ ref, why: 'held', held: held.map((m) => m.version), alarm });
   }
   return alarms.length && !stillStanding && !dryRun ? 1 : 0;
+}
+
+/** The dependency proof of each pending cleanup: version -> the problems that hold it. */
+async function proveCleanups(cleanups, read) {
+  const repo = repository();
+  const running = await readRunning(read);
+  const serving = await productionCommit().then((commit) => ({ commit }), (error) => ({ error: error?.message || String(error) }));
+  return new Map([...cleanups].map(([version, cleanup]) => [version, cleanupProof(cleanup, { repo, running, serving })]));
+}
+
+/** The line on how far back production may be rolled once `versions` have applied (L14), or null
+ *  when none of them is a cleanup. */
+export function rollbackLine(versions, { texts = new Map(checkoutMigrations().map((m) => [m.version, m.text])), repo = repository() } = {}) {
+  const sinces = versions.map((v) => livePathKind(texts.get(v) ?? '')).filter((h) => h?.kind === 'cleanup' && h.since).map((h) => h.since);
+  if (!sinces.length) return null;
+  let floor = sinces;
+  try { floor = rollbackFloor(sinces, repo); } catch { /* git cannot compare them: name them all */ }
+  return `Roll production back no further than ${floor.map((c) => c.slice(0, 9)).join(' and ')}: an older deployment may call what a cleanup has removed.`;
 }
 
 async function main(argv) {
@@ -2827,7 +2993,7 @@ async function main(argv) {
 
   let decision;
   try {
-    decision = await plan({ ref, token, allow });
+    decision = await plan({ ref, token, allow, live });
   } catch (error) {
     const reason = unreachable(error);
     if (!reason) throw error;
@@ -2884,13 +3050,19 @@ async function main(argv) {
     return 1;
   }
 
+  // The proof takes a while, so it comes before the window is read.
+  const proofs = decision.cleanups.size ? await proveCleanups(decision.cleanups, (sql) => query(ref, token, sql)) : new Map();
   // THE LIVE-PATH CLASS. The window is read only when a live-path file is pending, and read just
   // before the push; a named (`--live`) file applies whatever it says, after printing who is live.
   const quiet = decision.migrations.some((m) => m.livePath.is)
     ? await readQuietWindow((sql) => query(ref, token, sql))
     : null;
   if (quiet) console.log(describeWindow(ref, quiet));
-  const hold = liveHold(decision.migrations, { live, window: quiet });
+  for (const [version, problems] of proofs) {
+    if (!problems.length) console.log(`\nDependency proof for ${version}: nothing uses what it removes.`);
+    else if (live.has(version)) console.log(`\n  --live ${version}: skipping its dependency proof, which says:${problems.map((p) => `\n    ${p.check}: ${p.why}`).join('')}`);
+  }
+  const hold = liveHold(decision.migrations, { live, window: quiet, proofs });
   for (const version of live) {
     const m = decision.migrations.find((x) => x.version === version);
     // Say it after the decision: a named file behind an earlier, unnamed live-path file is held
@@ -2903,7 +3075,7 @@ async function main(argv) {
   // For the Live dashboard's update-window line; a failure here never stops the push.
   if (quiet && !dryRun) {
     try {
-      await query(ref, token, heldRecordSql(hold.held));
+      await query(ref, token, heldRecordSql(waitingForQuiet(hold)));
     } catch (error) {
       console.log(`\n  Could not record the held list for the Live dashboard: ${error?.message || error}`);
     }
@@ -3022,6 +3194,11 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
     return 1;
   }
   console.log(`\nApplied ${expected.length} migration(s): ${expected.join(', ')}.`);
+  const cleaned = production && apply.some(isCleanup) ? rollbackLine([...decision.appliedFiles.map((f) => f.slice(0, 4)), ...expected]) : null;
+  if (cleaned) {
+    console.log(cleaned);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${cleaned}\n`);
+  }
   if (asJson) console.log(JSON.stringify({ ...decision, changes }));
   if (process.env.GITHUB_ACTIONS !== 'true' && production) askAdvisorsAfterHandApply(asJson);
   return 0;
