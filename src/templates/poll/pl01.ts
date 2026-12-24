@@ -5,7 +5,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
-import { definePollVariant, POLL_CONTENT } from './shared';
+import { definePollVariant, POLL_CONTENT, pollCuesHtml } from './shared';
 import { NUMERIC_FIGURES } from '../shared/numerals';
 
 export const pl01: TemplateVariant = definePollVariant(
@@ -43,8 +43,7 @@ export const pl01: TemplateVariant = definePollVariant(
     <div class="poll-box">
       <!-- The accent edge — the house amber bar, fused to the panel's left side. -->
       <div class="poll-accent"></div>
-      <!-- The vote badge — it LEAVES when voting closes (a keyframed opacity, not a class). -->
-      <div class="poll-cue"><span id="f3" class="poll-cue-text">${o.lines[3]?.sample || POLL_CONTENT.cue}</span></div>
+${pollCuesHtml(o.lines[3]?.sample || POLL_CONTENT.cue, '      ')}
       <!-- The question — slides up from behind this overflow mask on entrance. -->
       <div class="poll-mask"><span id="f0">${o.lines[0]?.sample || POLL_CONTENT.question}</span></div>
       <!-- The option rows — rendered by pollRebuild() from the hidden source below the box. -->
@@ -78,13 +77,13 @@ export const pl01: TemplateVariant = definePollVariant(
 }
 
 /* The vote badge — the house mono label in an accent-keyline chip. */
-.poll-cue {
+.poll-cue, .poll-closed {
   display: inline-block;           /* the chip hugs its own text */
   margin-bottom: calc(15px * var(--scale));  /* air under the badge */
   padding: calc(6px * var(--scale)) calc(14px * var(--scale));
   border-radius: calc(8px * var(--scale));  /* the house chip radius */
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);  /* a thin accent keyline */
-  will-change: transform, opacity; /* it pops in, and leaves when voting closes */
+  will-change: transform, opacity; /* the two trade places when voting closes */
 }
 .poll-cue-text {
   font-family: var(--font-label);  /* the house mono label face */
@@ -93,6 +92,14 @@ export const pl01: TemplateVariant = definePollVariant(
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
   text-transform: uppercase;       /* a broadcast cue is always caps */
   color: var(--label-color);       /* the family's label colour — amber */
+}
+
+/* The closed badge — the same chip with the accent taken out: nothing is live any more. */
+.poll-closed {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-color) 35%, transparent);  /* a neutral keyline */
+}
+.poll-closed .poll-cue-text {
+  color: var(--text-color);        /* still read at a glance, no longer a call to act */
 }
 
 /* The question — house display type, the loudest thing on the card. */

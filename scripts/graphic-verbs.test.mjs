@@ -63,7 +63,7 @@ const sel = (extra = {}) => ({
  * One session, one verbs module, a scripted page and wire. `wire` answers each send with a held
  * promise; `flushes` holds each save wait. `log` records every call in order.
  */
-function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, stepOutputs = null, ioWith = {} } = {}) {
+function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, unread = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, stepOutputs = null, ioWith = {} } = {}) {
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
@@ -137,6 +137,8 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     voteFigures: (graphic) => voteFigures[graphic] ?? [],
     // A cue's live candidate as control/selectionAir.ts would answer it (E7.1): none by default.
     selectionFor: (cue) => selections[cue.id] ?? { status: 'none' },
+    // Its connected fields with nothing to show yet, as control/unreadFields.ts would answer (#4119).
+    unreadFor: (cue) => unread[cue.id] ?? null,
     // What a typed cue sends (model/ografTyped.ts `typedForSend`, E1.2a): a page that sends none
     // has no `typedFor`, unless the test gives it answers.
     ...(typedSends ? { typedFor: (cue) => typedSends[cue.id] ?? { status: 'none' } } : {}),
@@ -2068,6 +2070,20 @@ test('a Take of a live candidate airs its resolved values over the cue and the t
   assert.equal(r.liveCue().Strap, 'a', 'the marker moved by then');
 });
 
+test('a cue whose connected field would air the graphic\'s sample is not taken, and an Update leaves that field as air has it (#4119)', async () => {
+  const unread = { a: { reason: 'Not ready: “Headline” has nothing from headlines.csv yet.', fields: ['f0'] } };
+  const r = rig({ unread });
+  await r.verbs.take(graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'typed' }));
+  assert.equal(r.sends.length, 0);
+  assert.deepEqual(r.notes, ['A: Not ready: “Headline” has nothing from headlines.csv yet.']);
+
+  const u = rig({ unread, liveCue: { Strap: 'a' } });
+  const cue = graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'typed' });
+  void u.verbs.update(sel({ editingCue: cue, selectedGraphic: 'Strap', editingIsLive: true }));
+  await settle();
+  assert.deepEqual(u.sends[0].batches.flat().find((i) => i.msg.t === 'update').msg.data, { f1: 'typed' });
+});
+
 test('a Take of a candidate that is not ready sends nothing and says why; a failed send gives the capture back', async () => {
   const r = rig({ selections: { b: { status: 'refused', reason: 'Not ready: revision 4 has no district "D2", candidate 7.' } } });
   await r.verbs.take(graphicCue('b', 'Strap', { f0: 'prepared' }));
@@ -2146,6 +2162,14 @@ test('Snap and an event on an aired candidate send what its instance shows, neve
   assert.deepEqual(bare.sends[0].batches[0][1].msg.data, { f2: 'own' });
   bare.sends[0].answer.resolve({ ...noneLeft });
   await again;
+});
+
+test('Snap sends a connected field from the production data, and leaves one with nothing there as air has it (#4119)', async () => {
+  const airCue = graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'Sample name', f2: 'own' });
+  const r = rig({ liveCue: { Strap: 'a' }, bound: { Strap: { f0: 'file.s.f0', f1: 'file.s.f1' } }, tree: { Strap: { f0: 'Real headline' } } });
+  void r.verbs.snap(sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue }), null);
+  await settle();
+  assert.deepEqual(r.sends[0].batches[0][1].msg.data, { f0: 'Real headline', f2: 'own' });
 });
 
 test('Snap and an event on an ordinary cue leave alone the fields of a candidate whose Take is out on the layer (E7.1)', async () => {

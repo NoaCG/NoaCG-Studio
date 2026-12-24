@@ -251,7 +251,9 @@ OBS-specific notes (the dock, local-file and refresh behaviour below was measure
   `./start-controller.sh`). It serves the folder at `http://localhost:<port>/`, opens the
   operator page, and relays every command through an ordered log, which reaches a graphic in
   OBS or vMix whichever page the operator uses. Point the browser source at the graphic ON
-  that address (not the file on disk) and operate from the panel. Fully offline, no installs
+  that address (not the file on disk) and operate from the panel. For a production, use the
+  addresses the launcher and GETTING-ON-AIR.md list, which end in `?stream=program`: at its plain
+  address every graphic goes on air by itself with sample text. Fully offline, no installs
   (Windows PowerShell / macOS python3 are OS-bundled).
 - **Operate from inside OBS with a Custom Browser Dock** (**Docks → Custom Browser Docks**):
   give it the operator page's address on the relay, for example
@@ -322,8 +324,9 @@ play clips this way.
 ### Add a Browser input by hand
 
 1. **Add Input → More → Web Browser**.
-2. URL: the production's output URL. For an exported file, its relay address or its full local
-   path (`file:///C:/overlays/lower-third.html`).
+2. URL: the production's output URL. For an exported production, each graphic's address from the
+   launcher's window, `?stream=program` included. For a single exported graphic, its relay address
+   or its full local path (`file:///C:/overlays/lower-third.html`).
 3. Set the width and height to the graphic's resolution.
 4. Put it on an overlay channel and leave it there for the whole show. Higher-numbered channels
    draw on top of lower ones, so use one above any overlay that should sit under the graphics.
