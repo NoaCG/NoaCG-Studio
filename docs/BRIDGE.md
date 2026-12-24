@@ -1200,6 +1200,23 @@ Bridge on macOS to a virtual port - two outputs of one name, and an exe whose dr
 checked: a real MIDI device, a virtual cable such as loopMIDI, a desk's answer to Show Control, and a
 send on Linux.
 
+### A production's data file
+
+On Windows, `/health` lists `data-file` (`docs/work-specs/file-and-excel-sources`, D6 to D8,
+`cli/src/playout/dataFile.ts`). `/data-file/choose` opens Windows' own file window on this computer
+for one source of one production and keeps the path in `data-files.json`. A choice for a source that
+already has a file may name it, and a file of another name then changes nothing. `/data-file/read`
+answers the file's name, size, modified time and bytes (base64), or no bytes when the size and time are
+the ones the page already has. `/data-file/forget` drops the path. All three want the pairing token
+and an allowed origin. The page can never name a path, and no answer or log line holds one. Only
+.xlsx, .csv, .tsv, .txt and .json files up to 1 MB are read, and never written to. The Bridge does not
+read their format; the page does. At most two reads wait for a disk at a time, one for each disk or
+share, and each is answered within four seconds, so a network share that has gone holds up neither
+playout nor the files elsewhere.
+
+Checked in `cli/test/data-file.test.mjs` with a stand-in for the file window. Not checked: the real
+window, a workbook open in Excel, and a file on a network share.
+
 ### The server's media folder and the audio jobs
 
 `/media-folder` keeps, per remembered CasparCG server, the folder this computer reads the server's

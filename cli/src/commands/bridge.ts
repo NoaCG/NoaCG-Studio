@@ -21,6 +21,7 @@ import { EXIT_OK, flagBool, flagList, flagNumber, flagString, refuseBareFlags, r
 import { casparcgAdapter } from '../playout/adapters/casparcg.js';
 import { ografAdapter } from '../playout/adapters/ograf.js';
 import { createObsAdapter } from '../playout/adapters/obs.js';
+import { createDataFiles } from '../playout/dataFile.js';
 import { fileVmixOutputStore } from '../playout/vmixOutputs.js';
 import { allowedOrigins, createBridgeServer, DEFAULT_BRIDGE_PORT } from '../playout/server.js';
 import { isLoopbackHost } from '../playout/loopback.js';
@@ -67,8 +68,10 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   const keyboard = Boolean(process.stdin.isTTY);
   const pairings = new PairingCodes();
   const first = pairings.mint();
+  // Data files are chosen in Windows' own file window, so only Windows offers them.
+  const dataFiles = process.platform === 'win32' ? createDataFiles({ file: path.join(configDir(), 'data-files.json') }) : undefined;
   const server = createBridgeServer(
-    { token, origins, adapters: [casparcgAdapter, ografAdapter, vmix, obs], version: bridgeVersion(), pairings, keyboard, allowPublicOsc },
+    { dataFiles, token, origins, adapters: [casparcgAdapter, ografAdapter, vmix, obs], version: bridgeVersion(), pairings, keyboard, allowPublicOsc },
     (line) => {
       if (!quiet) out.log(`[bridge] ${line}`);
     },
@@ -116,6 +119,9 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
     process.stdin.unref();
   }
 
+  // An ordinary exit waits for every file read, and one on a network share that has gone can take minutes.
+  const end = () => (dataFiles?.waiting() ? process.kill(process.pid, 'SIGKILL') : process.exit(EXIT_OK));
+
   // Run until killed. The Bridge is a foreground service, like a dev server.
   await new Promise<void>((resolve) => {
     let since = 0;
@@ -123,17 +129,19 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
       // Pressed again: the person does not want to wait for the answer being worked on. One press can
       // arrive twice under npx, so a second one right after the first is the same press.
       if (since) {
-        if (performance.now() - since > 250) process.exit(EXIT_OK);
+        if (performance.now() - since > 250) end();
         return;
       }
       since = performance.now();
       if (keyboard) process.stdin.off('data', onLine).pause();
+      // An open file window would hold its request, and so the stop.
+      dataFiles?.close();
       // vMix and OBS last, so an action in progress there can still finish.
       stopServer(() => {
         vmix.close();
         obs.close();
         // An action whose page has gone still finishes; a request to a server that never answers ends too.
-        setTimeout(() => process.exit(EXIT_OK), STOP_GRACE_MS).unref();
+        setTimeout(end, STOP_GRACE_MS).unref();
         resolve();
       });
     };

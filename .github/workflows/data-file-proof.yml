@@ -1,0 +1,31 @@
+# Prove a production's data file on real Windows: the file window, a file another program holds open
+# and a file on a network share (cli/scripts/data-file-proof/prove.mjs). It publishes nothing. It runs
+# only for a pull request that changes this code, or by hand.
+name: Data file proof
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'cli/src/playout/dataFile.ts'
+      - 'cli/src/playout/powershell.ts'
+      - 'cli/scripts/data-file-proof/**'
+      - '.github/workflows/data-file-proof.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm --prefix cli ci
+      - run: npm --prefix cli run build
+      # Not from PowerShell 7, whose module folders the script's own Windows PowerShell cannot load.
+      - run: node cli/scripts/data-file-proof/prove.mjs
+        shell: bash
