@@ -131,6 +131,13 @@ export interface AgentAccessStore {
   findProductions(userId: string, nameOrId: string): Promise<ProductionMatches>;
   /** One live personal production of the caller's, with its record; null when there is none. */
   readProduction(userId: string, id: string): Promise<StoredProduction | null>;
+  /** The caller's own live library graphics among `ids`: what a delivery's plan reads of each
+   *  (src/model/deliveryPlan.ts). The design is read only for those `wants` picks, since a
+   *  record's files may be large. */
+  libraryRecords(userId: string, ids: string[], wants: (record: Omit<LibraryRecordFacts, 'template'>) => boolean): Promise<LibraryRecordFacts[]>;
+  /** The caller's own live productions that hold a library graphic, each with the design of its
+   *  copies: the ones `replaceGraphic` writes. */
+  productionsHolding(userId: string, graphicId: string): Promise<Array<{ id: string; name: string; copies: unknown[] }>>;
   /** Deliver a set INTO an existing production (migration 0144, `agent_deliver_into_production`):
    *  the set as `deliverGraphicSet` delivers it, and the pool entries and cues appended to the
    *  stored record in the same transaction, over the `updatedAt` the caller read. `into` null only
@@ -189,6 +196,18 @@ export class GraphicLocked extends Error {}
 /** The new version is another type of graphic. */
 export class GraphicTypeChanged extends Error {}
 
+/** A library graphic, as much of it as a delivery's plan reads. */
+export interface LibraryRecordFacts {
+  id: string;
+  name: string;
+  type: string;
+  origin: GraphicOrigin | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Its design, only when it was asked for. */
+  template?: SpxTemplate;
+}
+
 /** A personal production the caller owns, as stored. */
 export interface StoredProduction {
   id: string;
@@ -203,6 +222,7 @@ export interface ProductionMatches {
 
 /** A team production the caller is in the team of, as stored. */
 export interface StoredTeamProduction extends StoredProduction {
+  teamId: string;
   /** The row's compare-and-swap token (`updated_at`), as the database answered it. */
   token: string;
 }
@@ -306,6 +326,10 @@ export class SetDoorUnavailable extends Error {}
 export function productionKey(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toLowerCase();
 }
+
+/** The design of each copy of `graphicId` in a production's pool. */
+const copiesOf = (pool: unknown, graphicId: string): unknown[] =>
+  (Array.isArray(pool) ? pool : []).flatMap((g: { graphicId?: unknown; template?: unknown } | null) => (g?.graphicId === graphicId ? [g.template] : []));
 
 const structuredCopy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
@@ -718,6 +742,41 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       if (!row || !row.body || typeof row.body !== 'object' || Array.isArray(row.body)) return null;
       return { id: row.id, name: row.name ?? '', body: row.body as Record<string, unknown> };
     },
+    async productionsHolding(userId, graphicId) {
+      const { data, error } = await (await serviceRoleDb())
+        .from('documents').select('id, name, graphics:body->graphics').eq('user_id', userId).eq('kind', 'show').eq('deleted', false)
+        .filter('body->graphics', 'cs', JSON.stringify([{ graphicId }]));
+      if (error) throw new Error(error.message);
+      return ((data ?? []) as unknown as Array<{ id: string; name: string | null; graphics: unknown }>).map((r) => ({ id: r.id, name: r.name ?? '', copies: copiesOf(r.graphics, graphicId) }));
+    },
+    async libraryRecords(userId, ids, wants) {
+      const db = await serviceRoleDb();
+      const live = (columns: string, some: string[]) => db.from('documents').select(columns).eq('user_id', userId).eq('kind', 'graphic').eq('deleted', false).in('id', some);
+      const uuids = ids.filter((id) => isUuid(id));
+      const records: LibraryRecordFacts[] = [];
+      // In parts: the ids travel in the request's address, which has a length limit.
+      for (let i = 0; i < uuids.length; i += 100) {
+        const { data, error } = await live('id, name, type:body->>type, origin:body->origin, createdAt:body->>createdAt, updatedAt:body->>updatedAt', uuids.slice(i, i + 100));
+        if (error) throw new Error(error.message);
+        for (const r of (data ?? []) as unknown as Array<Record<keyof Omit<LibraryRecordFacts, 'template'>, unknown>>) {
+          records.push({
+            id: String(r.id),
+            name: String(r.name ?? ''),
+            type: String(r.type ?? ''),
+            origin: r.origin && typeof r.origin === 'object' ? (r.origin as GraphicOrigin) : null,
+            createdAt: String(r.createdAt ?? ''),
+            updatedAt: String(r.updatedAt ?? ''),
+          });
+        }
+      }
+      for (const record of records.filter(wants)) {
+        const { data, error } = await live('template:body->template', [record.id]).maybeSingle();
+        if (error) throw new Error(error.message);
+        const template = (data as { template?: unknown } | null)?.template;
+        if (template && typeof template === 'object') record.template = template as SpxTemplate;
+      }
+      return records;
+    },
     async deliverIntoProduction(set) {
       return deliverIntoRpc('agent_deliver_into_production', set, set.into ?? {});
     },
@@ -733,7 +792,7 @@ export function supabaseAgentAccessStore(): AgentAccessStore {
       if (!member.data) return null;
       const body = row.doc as Record<string, unknown>;
       // The token stays the text the database answered: a Date would drop its microseconds.
-      return { id: row.id, name: typeof body.name === 'string' ? body.name : '', body, token: row.updated_at };
+      return { id: row.id, teamId: row.team_id, name: typeof body.name === 'string' ? body.name : '', body, token: row.updated_at };
     },
     async deliverIntoTeamProduction(set) {
       return deliverIntoRpc('agent_deliver_into_team_production', set, set.into);
@@ -1043,6 +1102,20 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
       const p = store.productions.find((x) => x.userId === userId && x.id === id && !store.deletedProductions.has(id));
       return p ? { id: p.id, name: p.name, body: structuredCopy(p.body) as unknown as Record<string, unknown> } : null;
     },
+    async productionsHolding(userId, graphicId) {
+      return store.productions
+        .filter((p) => p.userId === userId && !store.deletedProductions.has(p.id))
+        .map((p) => ({ id: p.id, name: p.name, copies: copiesOf(p.body.graphics, graphicId) }))
+        .filter((p) => p.copies.length > 0);
+    },
+    async libraryRecords(userId, ids, wants) {
+      return store.graphics
+        .filter((g) => g.userId === userId && ids.includes(g.doc.id) && !store.deletedGraphics.has(g.doc.id))
+        .map(({ doc }) => {
+          const facts = { id: doc.id, name: doc.name, type: doc.type, origin: doc.origin ?? null, createdAt: doc.createdAt, updatedAt: doc.updatedAt };
+          return wants(facts) ? { ...facts, template: structuredCopy(doc.template) } : facts;
+        });
+    },
     async deliverIntoProduction(set) {
       if (store.noAddFunction) throw new SetDoorUnavailable('Could not find the function public.agent_deliver_into_production');
       const claim = `${set.userId}:${set.operationId}`;
@@ -1084,7 +1157,7 @@ export function memoryAgentAccessStore(now: () => string = () => new Date().toIS
     async readTeamProduction(userId, id) {
       const t = store.teamProductions.find((x) => x.id === id && x.members.includes(userId));
       if (!t || !t.body) return null;
-      return { id: t.id, name: t.name, body: structuredCopy(t.body) as unknown as Record<string, unknown>, token: t.token ?? '' };
+      return { id: t.id, teamId: t.id, name: t.name, body: structuredCopy(t.body) as unknown as Record<string, unknown>, token: t.token ?? '' };
     },
     async deliverIntoTeamProduction(set) {
       if (store.noTeamAddFunction) throw new SetDoorUnavailable('Could not find the function public.agent_deliver_into_team_production');
