@@ -375,6 +375,15 @@ For access mutations, include actor, reason, target and before/after values in t
 never secrets or user-authored graphics. Verify expiry and the effective entitlement, not only
 that a row exists. Read-only support work never changes access.
 
+### Reviewing agent-made graphics
+
+`node scripts/agent-review.mjs show <item id> --as <your email>` writes one review item into a
+private folder: the brief, each graphic's frames and buttons, and whether it was kept, edited,
+installed and aired. Only accounts that turned on "Allow NoaCG to use my data to improve NoaCG" have
+items (`docs/work-specs/consent-and-review/spec.md`). `--as` must be in `admin_users`; the database
+checks it and logs every read. Build the CLI first (`npm --prefix cli run build`), keep the folder
+out of this public repository, and delete it after the review.
+
 ## 5. The audit log
 
 `admin_audit_log` records actor, role, action, target, summary, structured detail and timestamp.
