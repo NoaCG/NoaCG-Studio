@@ -250,10 +250,18 @@ test('(c) the attributed slowdown raises the estimate, never the ceiling, and re
   assert.equal(assessTiers({ ceilings: noExceptions, measurement: before, items: item, today: TODAY }).tiers.backend.status, 'warn');
   const s = detectSlowdown([20, 20, 20, 24, 24, 24].map((v, i) => point(i, v)));
   const after = applySlowdown(before, 'backend', s);
-  assert.equal(after.tiers.backend.perLanding, 95 * 1.2);
+  // Half the week was slow already, so 95 is the average of 86.4 and 103.6: a landing now costs 103.6.
+  assert.ok(Math.abs(after.tiers.backend.perLanding - (95 * 1.2) / 1.1) < 1e-9);
   assert.equal(noExceptions.tiers.backend.perLanding, 117, 'ceilings stay fixed');
   assert.equal(assessTiers({ ceilings: noExceptions, measurement: after, items: item, today: TODAY }).tiers.backend.status, 'refuse');
   assert.equal(assessTiers({ ceilings: noExceptions, measurement: after, items: [], today: TODAY }).tiers.backend.status, 'warn', 'a change that adds nothing still lands');
+});
+
+test('#1885: a slowdown is not counted twice: the estimate is what a landing costs since then', () => {
+  const values = [100, 100, 100, 150, 150, 150, 150, 150, 150, 150];
+  const m = measurement({ backend: values.reduce((a, b) => a + b) / values.length });
+  const after = applySlowdown(m, 'backend', detectSlowdown(values.map((v, i) => point(i, v))));
+  assert.ok(Math.abs(after.tiers.backend.perLanding - 150) < 1e-9);
 });
 
 test('(c) a PR\'s own run never refuses it for an unchanged spec that ran slow there', () => {
@@ -763,13 +771,13 @@ test('(b) an overlapping second exception in a tier is invalid, so a job is neve
 });
 
 test('(c) an attributed offline slowdown refuses the next offline addition at the tier line', () => {
-  const before = measurement({ offline: 480 });
+  const before = measurement({ offline: 485 });
   const s = detectSlowdown([20, 20, 20, 22.2, 22.2, 22.2].map((v, i) => point(i, v)));
   const after = applySlowdown(before, 'offline', s);
-  assert.ok(Math.abs(after.tiers.offline.perLanding - 532.8) < 1e-9, '480 x 1.11: the ceiling stays 535');
+  assert.ok(Math.abs(after.tiers.offline.perLanding - (485 * 1.11) / 1.055) < 1e-9, '485 is half slow already: the ceiling stays 535');
   const grow = (m) => applyOfflineStop({ status: 'ok', reasons: [], stops: {}, tiers: assessTiers({ ceilings: noExceptions, measurement: m, items: [], today: TODAY }) }, { added: 1.5 });
-  assert.equal(grow(before).status, 'warn', '90% before the slowdown: warned, and the table line decides');
-  assert.equal(grow(after).status, 'refuse', '99.6% after it: the next offline spec is refused');
+  assert.equal(grow(before).status, 'warn', '91% before the slowdown: warned, and the table line decides');
+  assert.equal(grow(after).status, 'refuse', '95.7% after it: the next offline spec is refused');
   assert.equal(applyOfflineStop({ status: 'ok', reasons: [], stops: {}, tiers: assessTiers({ ceilings: noExceptions, measurement: after, items: [], today: TODAY }) }, { added: 0 }).status, 'ok', 'maintenance that adds nothing lands');
   const partial = measurement({ offline: 460 }, { evidence: 'partial' });
   assert.equal(grow(partial).status, 'refuse', '86% on partial evidence is past the 85% line');

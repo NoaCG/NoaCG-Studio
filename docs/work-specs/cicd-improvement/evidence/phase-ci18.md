@@ -309,7 +309,10 @@ A week's measurement is **partial for every tier** when any of these holds:
 
 How runs become cost and slowdown points:
 
-- E12. Cost counts every attempt of a run; a slowdown point counts the latest attempt only.
+- E12. Cost counts every attempt of a run; a slowdown point counts the latest attempt only. After an
+  attributed slowdown the tier's cost per landing is what a landing costs since the step up: the
+  week's average already holds the slow runs, so it is not raised by the whole ratio (#1885, with
+  the owner's approval).
 - E13. A slowdown point is complete only for a successful run whose jobs all completed and were all
   read, and whose tier jobs are not a selected, affected or subset run. Points are compared only
   within one workload (the workflow plus that tier's job names).

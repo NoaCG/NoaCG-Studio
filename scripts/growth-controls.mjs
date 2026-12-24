@@ -833,17 +833,24 @@ function slowdownIn(pts, k, threshold) {
     const window = pts.slice(i, i + k);
     if (window.every((p) => p.value > Math.max(...prior)) && median(window.map((p) => p.value)) > before * (1 + threshold)) {
       const after = median(pts.slice(i).map((p) => p.value));
-      return { found: true, before, after, ratio: after / before, range: { after: pts[i - 1].sha, through: pts[i].sha }, at: pts[i].at };
+      return { found: true, before, after, ratio: after / before, runs: { before: i, after: pts.length - i }, range: { after: pts[i - 1].sha, through: pts[i].sha }, at: pts[i].at };
     }
   }
   return null;
 }
 
-/** The tier measurement after an attributed slowdown: the estimate rises; the ceiling never moves. */
+/**
+ * The tier measurement after an attributed slowdown: the estimate rises to what a landing costs
+ * since then; the ceiling never moves. The week's average already holds the slow runs, so raising it
+ * by the whole ratio would count them twice: runs of 100 (three) and 150 (seven) average 135, and
+ * a landing now costs 150, not 202 (#1885).
+ */
 export function applySlowdown(measurement, tier, slowdown) {
   if (!slowdown?.found) return measurement;
   const t = measurement.tiers[tier];
-  return { ...measurement, tiers: { ...measurement.tiers, [tier]: { ...t, perLanding: Math.max(t.perLanding, t.perLanding * slowdown.ratio), slowdown: { range: slowdown.range, ratio: slowdown.ratio } } } };
+  const { ratio, runs } = slowdown;
+  const now = (t.perLanding * ratio * (runs.before + runs.after)) / (runs.before + runs.after * ratio);
+  return { ...measurement, tiers: { ...measurement.tiers, [tier]: { ...t, perLanding: Math.max(t.perLanding, now), slowdown: { range: slowdown.range, ratio: slowdown.ratio } } } };
 }
 
 // ---------------------------------------------------------------------------------------------
