@@ -1,5 +1,5 @@
 // WHERE A LOCAL FILE SOURCE'S HANDLE LIVES (issue #2184): this browser's IndexedDB, keyed by the
-// source's id. A FileSystemFileHandle can be stored there and nowhere else (it is not JSON), and it
+// source (`fileHandleKey` in ./fileSource.ts). A FileSystemFileHandle can be stored there and nowhere else (it is not JSON), and it
 // belongs to this browser on this computer, so it never travels with the production. Another
 // computer opening the production finds no handle and says "Choose the file on this computer".
 //
@@ -44,10 +44,10 @@ async function run<T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => 
 }
 
 /** Keep a source's handle. False when only this page holds it (storage refused). */
-export async function saveFileHandle(sourceId: string, handle: FileHandleLike): Promise<boolean> {
-  memory.set(sourceId, handle);
+export async function saveFileHandle(key: string, handle: FileHandleLike): Promise<boolean> {
+  memory.set(key, handle);
   try {
-    await run('readwrite', (s) => s.put(handle, sourceId));
+    await run('readwrite', (s) => s.put(handle, key));
     return true;
   } catch {
     return false;
@@ -55,19 +55,19 @@ export async function saveFileHandle(sourceId: string, handle: FileHandleLike): 
 }
 
 /** A source's handle in this browser, or null. */
-export async function loadFileHandle(sourceId: string): Promise<FileHandleLike | null> {
-  const held = memory.get(sourceId);
+export async function loadFileHandle(key: string): Promise<FileHandleLike | null> {
+  const held = memory.get(key);
   if (held) return held;
   try {
-    const handle = (await run('readonly', (s) => s.get(sourceId))) as FileHandleLike | undefined;
-    if (handle) memory.set(sourceId, handle);
+    const handle = (await run('readonly', (s) => s.get(key))) as FileHandleLike | undefined;
+    if (handle) memory.set(key, handle);
     return handle ?? null;
   } catch {
     return null;
   }
 }
 
-/** Open Chrome's picker for one CSV or .xlsx file. Null when the operator cancelled. */
+/** Open Chrome's picker for one file. Null when the operator cancelled. */
 export async function pickFile(): Promise<{ handle: FileHandleLike; format: FileFormat } | { error: string } | null> {
   const picker = (window as unknown as { showOpenFilePicker: (o: unknown) => Promise<FileHandleLike[]> }).showOpenFilePicker;
   let handles: FileHandleLike[];
@@ -80,13 +80,13 @@ export async function pickFile(): Promise<{ handle: FileHandleLike; format: File
   const handle = handles[0];
   if (!handle) return null;
   const format = fileFormatOf(handle.name);
-  if (!format) return { error: `${handle.name} is not a CSV or .xlsx file` };
+  if (!format) return { error: `${handle.name} is not an Excel, CSV or text file` };
   return { handle, format };
 }
 
 /** Ask Chrome for permission to read the file again (needs the operator's click). */
-export async function allowFile(sourceId: string): Promise<boolean> {
-  const handle = await loadFileHandle(sourceId);
+export async function allowFile(key: string): Promise<boolean> {
+  const handle = await loadFileHandle(key);
   if (!handle?.requestPermission) return Boolean(handle);
   return (await handle.requestPermission({ mode: 'read' }).catch(() => 'denied')) === 'granted';
 }

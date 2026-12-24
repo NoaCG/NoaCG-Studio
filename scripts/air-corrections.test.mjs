@@ -20,7 +20,7 @@ function rig() {
   });
   /** Another page's Update, Take or press: heard, then applied to air's record. */
   const hear = (figures, alone) => {
-    corrections.heard('Strap', 'c1', figures, alone);
+    corrections.heard('Strap', 'c1', figures, alone ? Object.keys(figures) : []);
     at.live = 'c1';
     at.aired = { ...at.aired, ...figures };
   };
