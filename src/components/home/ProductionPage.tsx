@@ -370,6 +370,7 @@ import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
+import { usePageTitle } from '../../app/pageTitle';
 import { AgentBar, AgentRecordDialog, useAgentPass } from './AgentBar';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
 import { declaredForeign, graphicControls, panelGraphic, runCapability, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
@@ -910,6 +911,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read only when the stored library moved
   const designLibrary = useMemo(() => { const list = loadGraphics(); libraryText.current = libraryStoreText(); return list; }, [libraryRev, designLibraryRev]);
   const show: Show | null = shows.find((s) => s.id === id) ?? null;
+  usePageTitle(show?.name || 'Production');
 
   const backendConfigured = isBackendConfigured();
   const { needsSignIn, status: authStatus, user } = useAuthState();

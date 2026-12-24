@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NoaCG Studio - Editor</title>
+    <title>NoaCG Studio</title>
     <meta
       name="description"
       content="The NoaCG Studio app: create on-air lower thirds, tickers, scoreboards and more without code, run them live from your browser, and export to OGraf, CasparCG, SPX Graphics, H2R Graphics, LiveOS, OBS and vMix."
@@ -25,6 +25,11 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>NoaCG Studio</h1>
+      <p>Create on-air graphics and run them live from the browser. The app needs JavaScript.</p>
+      <p><a href="/docs">Read the docs</a>, or see the <a href="/tools">tools for coding agents, CasparCG and Companion</a>.</p>
+    </noscript>
     <!-- BOOT WATCHDOG + CONNECTION CHECK. Inline and dependency-free ON PURPOSE: this script
          is the one part of /app that still runs when a filtering proxy blocks the JS chunks
          themselves (the failure class a real demo hit, docs/GOALS.md "the SVG road"). Two jobs:
