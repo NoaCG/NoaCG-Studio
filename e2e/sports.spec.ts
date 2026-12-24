@@ -29,14 +29,14 @@ import { toApp } from './_bench';
 /** Boot one catalog variant into a hidden frame and hand back its window. */
 const HARNESS = `
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function boot(id) {
+  async function boot(id, options = {}) {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     let variant = null;
     for (const list of Object.values(CATALOG)) {
       const hit = (list || []).find((v) => v.id === id);
       if (hit) variant = hit;
     }
-    return mount(variant.create({}));
+    return mount(variant.create(options));
   }
   /** Boot any template into a hidden frame. */
   async function mount(tpl) {
@@ -598,8 +598,11 @@ test('long club names never change a fixed strip’s height, and never leave the
     const BIG_SCORE = '188';
     const FIXED_STRIPS = ['sb05', 'sb06', 'sb07'];
     const out = [];
-    for (const id of ${JSON.stringify([...SCOREBOARD_IDS, 'sb24'])}) {
-      const { tpl, w, d, frame } = await boot(id);
+    // The strips at the other text sizes too: with less air to give, a name is one trimmed row there.
+    const boards = ${JSON.stringify([...SCOREBOARD_IDS, 'sb24'])}.map((id) => [id, 1])
+      .concat(FIXED_STRIPS.flatMap((id) => [[id, 0.85], [id, 1.15]]));
+    for (const [id, typeScale] of boards) {
+      const { tpl, w, d, frame } = await boot(id, { typeScale });
       await d.fonts.ready;
       const box = d.querySelector('.scoreboard-box');
       const before = box.getBoundingClientRect();

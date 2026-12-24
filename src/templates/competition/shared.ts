@@ -280,7 +280,12 @@ if (typeof noacgSnap === 'function' && typeof compClearMarks === 'function'
         }
       }).kill();
     }
-    return compSnap.apply(this, arguments);
+    var landed = compSnap.apply(this, arguments);
+    // The snap's reset takes every inline style, the size a long name or line-up was fitted to
+    // among them, so both are fitted again.
+    if (typeof fitRosterRows === 'function') fitRosterRows();
+    if (typeof fitStagedText === 'function') fitStagedText();
+    return landed;
   };
 }
 

@@ -691,10 +691,22 @@ test('a line-up with its substitutes stays in the picture, and an eleven is draw
         };
       };
       out.push({ id, five: read(5), eleven: read(11), eighteen: read(18), squad: read(26), back: read(11) });
+      // Back takes every inline style with it, the fit among them.
+      const size = () => parseFloat(win.getComputedStyle(doc.querySelector('.results-board-row-name')).fontSize);
+      read(18);
+      win.play();
+      const taken = size();
+      win.noacgSnap(null);
+      out[out.length - 1].snapped = [taken, size()];
+      // Placed closer to the edge than a long line-up may come, a short one keeps its size.
+      doc.querySelector('.results-board').style.cssText += ';top:20px;bottom:auto;transform:none';
+      out[out.length - 1].nudged = read(5).size;
     }
     return out;
-  })()`) as ({ id: string } & Record<'five' | 'eleven' | 'eighteen' | 'squad' | 'back', Read>)[];
-  for (const { id, five, eleven, eighteen, squad, back } of run) {
+  })()`) as ({ id: string; snapped: number[]; nudged: number } & Record<'five' | 'eleven' | 'eighteen' | 'squad' | 'back', Read>)[];
+  for (const { id, five, eleven, eighteen, squad, back, snapped, nudged } of run) {
+    expect(snapped[1], `${id}: a snap keeps the fit`).toBe(snapped[0]);
+    expect(nudged, `${id}: a short line-up by the edge keeps its size`).toBe(five.size);
     expect(eleven, `${id}: an eleven keeps the drawn size`).toEqual({ ...five, rows: 11 });
     expect(eighteen, id).toMatchObject({ rows: 18, inPicture: true, left: five.left });
     expect(squad, id).toMatchObject({ rows: 26, inPicture: true, left: five.left });

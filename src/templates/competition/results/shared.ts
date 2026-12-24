@@ -22,6 +22,7 @@
 
 import type { ResolvedOptions, TemplateVariant } from '../../../model/wizard';
 import type { AnimData } from '../../../blocks/animData';
+import { lateFaceRefitJs } from '../../shared/lateFace';
 import type { TypeField } from '../../types/graphicType';
 import {
   COMP_WIDTH,
@@ -124,7 +125,7 @@ function compRebuild() {
 
 // fitRosterRows(): keep a long line-up in the picture. The board grows by a row per player, which
 // is right for an eleven and wrong for an eleven with its substitutes, so once it would come closer
-// to the picture's edge than ROSTER_EDGE the ROWS shrink together: their type and the air above
+// to the picture's edge than ROSTER_EDGE (or than the operator placed it) the ROWS shrink together: their type and the air above
 // and below it, never the heading. A line-up that fits is not touched. Type stops at
 // ROSTER_TYPE_FLOOR and only the air goes on shrinking; a list too long even for that (past about
 // 26 rows) still outgrows the picture.
@@ -136,27 +137,32 @@ function fitRosterRows() {
   var root = document.querySelector('.${P}');
   if (!host || !root) return;
   var rows = host.querySelectorAll('.${P}-row');
-  host.style.removeProperty('--scale');         // back to the drawn size before measuring
-  for (var i = 0; i < rows.length; i++) {
-    rows[i].style.columnGap = rows[i].style.paddingLeft = rows[i].style.paddingRight = '';
-    for (var c = 0; c < rows[i].children.length; c++) {
-      rows[i].children[c].style.removeProperty('--scale');
-      rows[i].children[c].style.removeProperty('--type-scale');
-      rows[i].children[c].style.lineHeight = '';
+  function asDrawn() {
+    host.style.removeProperty('--scale');
+    for (var i = 0; i < rows.length; i++) {
+      rows[i].style.columnGap = rows[i].style.paddingLeft = rows[i].style.paddingRight = '';
+      for (var c = 0; c < rows[i].children.length; c++) {
+        rows[i].children[c].style.removeProperty('--scale');
+        rows[i].children[c].style.removeProperty('--type-scale');
+        rows[i].children[c].style.lineHeight = '';
+      }
     }
   }
+  asDrawn();                                    // the drawn size before measuring
   if (!rows.length) return;
   var drawn = window.getComputedStyle(host);
   var scale = parseFloat(drawn.getPropertyValue('--scale')) || 1;
   var typeScale = parseFloat(drawn.getPropertyValue('--type-scale')) || 1;
   var frame = (root.offsetParent || document.documentElement).clientHeight;
   // The layout box plus the zone's own centering, not a rect: a rect would read the entrance.
-  function fits() {
+  function air() {
     var shift = /^matrix\\(.*,([^,]+)\\)$/.exec(window.getComputedStyle(root).transform);
     var top = root.offsetTop + (shift ? parseFloat(shift[1]) : 0);
-    return top >= frame * ROSTER_EDGE && top + root.offsetHeight <= frame * (1 - ROSTER_EDGE);
+    return { above: top, below: frame - top - root.offsetHeight };
   }
-  if (!frame || fits()) return;
+  var edge = frame * ROSTER_EDGE;
+  var own = air();
+  if (!frame || (own.above >= edge && own.below >= edge)) return;
   var floor = frame * ROSTER_TYPE_FLOOR;
   // Only the height gives. Sideways every row keeps what it was drawn with, so the numbers, names
   // and notes stay in the same columns.
@@ -183,12 +189,20 @@ function fitRosterRows() {
       }
     }
   }
+  // A board the operator placed closer to an edge than that never gets further from it, however
+  // small its rows: there the room asked for is the room its place leaves.
+  apply(ROSTER_MIN_FIT);
+  var most = air();
+  function fits(now) {
+    return now.above >= Math.min(edge, most.above) - 0.5 && now.below >= Math.min(edge, most.below) - 0.5;
+  }
+  if (fits(own)) return asDrawn();
   var low = ROSTER_MIN_FIT;
   var high = 1;
   for (var pass = 0; pass < 7; pass++) {        // halve towards the largest rows that fit
     var middle = (low + high) / 2;
     apply(middle);
-    if (fits()) low = middle; else high = middle;
+    if (fits(air())) low = middle; else high = middle;
   }
   apply(low);
 }
@@ -196,6 +210,8 @@ function fitRosterRows() {
 if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
   document.fonts.ready.then(fitRosterRows);
 }
+// …and so was a name whose face landed later still.
+${lateFaceRefitJs('fitRosterRows();')}
 
 // spotlitRow(): the row the spotlight field names, held to the line-up - the first row below
 // it, the last above it - so Focus row never presses into nothing. Null only with no rows.

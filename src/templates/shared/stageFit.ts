@@ -216,6 +216,11 @@ function holdStageStrips(lines) {
       var left = tallest.noacgStageRows;
       left.rows--;
       tallest.style.height = Math.max(left.room, left.rows * left.rowH) + 'px';
+      // Back to one row, it is the line it was drawn as: it trims itself, and marks the trim.
+      if (left.rows === 1) {
+        tallest.style.whiteSpace = 'nowrap';
+        tallest.style.paddingBottom = '';
+      }
     }
   }
 }
