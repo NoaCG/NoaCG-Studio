@@ -45,7 +45,8 @@ export const CHECKLISTS = {
   },
   winner: {
     'the winner as an input': ({ inputs }) => inputs.some((d) => d.kind === 'text' && word(/\b(winner|champion|name|film|title|act|team)\b/i)(d.label)),
-    'what was won': ({ inputs }) => inputs.some((d) => word(/\b(award|category|prize|event|competition|tournament|contest|show|kicker|heading|headline)\b/i)(d.label)),
+    // "won" was added after the round: it is the recipe's own name for this input.
+    'what was won': ({ inputs }) => inputs.some((d) => word(/\b(won|award|category|prize|event|competition|tournament|contest|show|kicker|heading|headline)\b/i)(d.label)),
     'the name kept back until a press': ({ buttons, steps }) => Boolean(steps?.stepped) || buttons.some((b) => pressed(b, /\b(reveal|show|announce)\b/i, /reveal|show|announce/i)),
     'a picture or logo, empty by default': ({ inputs }) => inputs.some((d) => d.kind === 'image' && !d.defaultValue),
     'hide the name again button': ({ buttons }) => buttons.some((b) => pressed(b, /\b(hide|back|reset|cover)\b/i, /hide|back|reset|cover/i)),

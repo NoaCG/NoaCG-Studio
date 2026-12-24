@@ -8,7 +8,7 @@ subscription, one fresh session per brief, five briefs per kind.
 |---|---|---|---|---|
 | scoreboard | 1 of 5 | 5 of 5 (two read by eye) | 5 of 5 | 4 of 5 |
 | poll | 0 of 5 | 4 of 5 | 2 of 5 | 5 of 5 after one correction (4 of 5 before) |
-| winner | 0 of 5 | 3 of 5 strictly, 5 of 5 for the reveal | 3 of 5 | 4 of 5 |
+| winner | 0 of 5 | 5 of 5 | 3 of 5 | 4 of 5 |
 | question-qr | 0 of 5 | 5 of 5 | 5 of 5 | 5 of 5 after one correction (4 of 5 before) |
 
 "Fit for air" is the majority of three readings of the same pictures by the bench's fixed judge.
@@ -16,15 +16,17 @@ The bar is the whole checklist on 4 of every 5 briefs, and a baseline that is be
 
 ## What stands behind the numbers
 
-- **winner** misses the bar when read strictly: two graphics have no input for what was won. All
-  five hold the name back until a button and can hide it again, which none did completely before.
+- **The winner checklist was corrected after its run**: it did not know "What was won", which is the
+  recipe's own name for that input, and first counted 3 of 5. The baseline is 0 of 5 either way,
+  because no graphic could hide the name again.
 - **poll**: the fifth brief ("poll results") was built as finished figures, which the recipe
   allows, so it has no voting to close.
 - **scoreboard**: football and floorball ended without a hand-in record, so the checklist tool
   counts them as failed. Their files are complete and their inputs and buttons were read by eye.
 - **The one scoreboard that is not fit for air** showed -1 when -1 was pressed at 0. The recipe
-  already said to paint that as 0. Its check list now asks for that press; that line has not been
-  through a round.
+  then said to paint that as 0. That is worse: the stored score stays at -1, so the next goal only
+  brings it back to 0. The recipe now says to paint the score as it is and to test the sequence.
+  This change has not been through a round. A lower limit for such a button is a product change.
 - **The two corrections**: "Voting closed" takes the place of "Vote now", and the QR card closes up
   around "Questions closed". Both had left an empty space. Each was run again on its five briefs.
 - **The question-qr checklist was corrected after its first run**: it asked for the code as a

@@ -35,7 +35,9 @@ wants shown, `noacg types scorebug` has one. Add what is below on top of its mac
 - **One scoring button per side**, named for the team: `"+1 {f0|Home}"`, or "Goal" where the sport
   says so. Basketball needs +1, +2 and +3 for each side. Each uses `adjust` on the score, never a
   value sent.
-- **Take one back per side**: `"-1 {f0|Home}"`, the same way with `-1`. Paint a score below 0 as 0.
+- **Take one back per side**: `"-1 {f0|Home}"`, the same way with `-1`.
+  `adjust` has no lower limit, so -1 at 0 stores -1. Paint that as it is. A painted 0 would hide
+  it, and the next goal would only bring the score back to 0.
 - **Next period**: adds 1 to the period. In a set sport, "Set to A" and "Set to B" add the set won.
 - **Final**: shows FINAL, keeps the score. **Reopen** goes back to live.
 - Scoring and taking back can be pressed in every state while on air, Final included.
@@ -53,4 +55,4 @@ wants shown, `noacg types scorebug` has one. Add what is below on top of its mac
 - LIVE holds the scores, the period and every button; the team names sit in PREP.
 - Press each scoring button once, then -1, then Final (`noacg screenshot --event`): the digits
   change in place, the score is right after each press, and two-digit scores fit their slots.
-- Press -1 while a score is 0: the picture still reads 0.
+- Press -1 at 0, then score twice: the picture reads 1.
