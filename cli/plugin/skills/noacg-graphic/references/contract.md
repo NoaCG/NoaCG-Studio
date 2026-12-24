@@ -500,7 +500,7 @@ function readClock(value) {              // update(): if (fields.f5 !== undefine
   var stamp = (parts[1] || '').split('/');
   var time = parts[0].split(':');
   if (parts.length > 1 || parts[0] !== clockSent) {        // the same plain time again is a resend
-    clockBase = time.length > 1 ? (parseInt(time[0], 10) || 0) * 60 + (parseInt(time[1], 10) || 0) : parseInt(time[0], 10) || 0;
+    clockBase = (parseInt(time[time.length - 2], 10) || 0) * 60 + (parseInt(time[time.length - 1], 10) || 0);
     if (parts.length > 1) clockSince = parseInt(stamp[0], 10) || null;   // no start time: held
     else if (clockSince !== null) clockSince = Date.now(); // corrected while it runs: runs on
   }
