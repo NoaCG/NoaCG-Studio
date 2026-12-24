@@ -61,7 +61,7 @@ function rig() {
   };
   const out = () => void (at.live = null);
   corrections.read([{ id: 'c1', values: at.saved }]);
-  return { at, out, edited: (keys) => corrections.edited('c1', keys), take: (cue, figures) => corrections.sent('Strap', cue, figures), refused, hear, type, save, update, retake, held, kept: (cue) => held(cue).kept };
+  return { corrections, at, out, edited: (keys) => corrections.edited('c1', keys), take: (cue, figures) => corrections.sent('Strap', cue, figures), refused, hear, type, save, update, retake, held, kept: (cue) => held(cue).kept };
 }
 
 test('a corrected field is kept as it is on air, and only that field', () => {
@@ -293,4 +293,53 @@ test('what was edited here outside the draft is this page\'s own until it is sen
   assert.equal(r.update(), 'Undone');
   r.hear({ f0: 'Theirs again' });
   assert.equal(r.update(), 'Theirs again');
+});
+
+test('of two figures presses put on air the later is newer, and nothing else decides (#4187)', () => {
+  const r = rig();
+  const newer = (base, ours, theirs) => r.corrections.newer('Strap', 'c1', 'f0', base, ours, theirs);
+  r.save({ f0: '1' });
+  r.at.aired = { f0: '1', f1: 'Host' };
+  assert.equal(newer('0', '1', '9'), null, 'no press');
+  r.hear({ f0: '2' }, true);
+  r.hear({ f0: '3' }, true);
+  assert.equal(newer('1', '3', '2'), 'ours');
+  assert.equal(newer('1', '2', '3'), 'theirs');
+  assert.equal(newer('1', '4', '3'), null, 'this page\'s own is not on air');
+  r.hear({ f0: '4' }, true);
+  assert.equal(newer('3', '4', '2'), null, 'set back to a figure from before the save both changed');
+  assert.equal(newer('1', '2', '3'), 'theirs', 'both behind air: the later one');
+  r.type({ f0: '2' });
+  assert.equal(newer('1', '4', '3'), null, 'typed here and not sent');
+});
+
+test('a press that never reached the output does not decide, once later ones have (#4187)', () => {
+  const r = rig();
+  const newer = (base, ours, theirs) => r.corrections.newer('Strap', 'c1', 'f0', base, ours, theirs);
+  r.save({ f0: '0' });
+  r.at.aired = { f0: '0', f1: 'Host' };
+  r.hear({ f0: '1' }, true);
+  r.hear({ f0: '2' }, true);
+  assert.equal(newer('0', '2', '1'), 'ours');
+  const undo = r.corrections.sent('Strap', 'c1', { f0: '1' }, { f0: '1' });
+  undo();
+  r.hear({ f0: '3' }, true);
+  assert.equal(newer('0', '2', '1'), null);
+});
+
+test('text an Update put on air never decides, before or after a press (#4187)', () => {
+  const r = rig();
+  const newer = (base, ours, theirs) => r.corrections.newer('Strap', 'c1', 'f0', base, ours, theirs);
+  r.at.aired = { f0: 'Guest', f1: 'Host' };
+  r.hear({ f0: 'Ann' });
+  r.hear({ f0: 'Bob' });
+  assert.equal(newer('Guest', 'Bob', 'Ann'), null);
+  r.hear({ f0: '7' }, true);
+  r.hear({ f0: '8' }, true);
+  assert.equal(newer('6', '8', '7'), 'ours');
+  r.out();
+  assert.equal(newer('6', '8', '7'), null, 'off air');
+  r.at.live = 'c1';
+  r.hear({ f0: '9' });
+  assert.equal(newer('6', '8', '7'), null, 'an Update ended the run of presses');
 });

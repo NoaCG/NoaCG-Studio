@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { guardMergedCueDrafts, mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
+const { answerFromAir, guardMergedCueDrafts, mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { cueTextKey } = await import('../src/model/rundownHistory.ts');
 
 const AT = '2026-09-27T00:00:00.000Z';
@@ -402,4 +402,39 @@ test('many lost cues are counted, and an order both changed is its own loss', ()
   assert.deepEqual(mergeTeamShow(rundown(cues), as('mine'), as('theirs'), AT).lost, ['4 cues in the rundown']);
   const [a, b, c, d] = cues;
   assert.deepEqual(mergeTeamShow(rundown(cues), rundown([b, a, c, d]), rundown([a, b, d, c]), AT).lost, ['the order of the rundown']);
+});
+
+test('two people score for one team at once: the figure pressed last stands, whoever saved first, and nothing is called lost (#4187)', (t) => {
+  const cue = (values) => ({ id: 'c1', sourceId: 'anna', label: 'Score', values });
+  const at = (values, extra) => show([graphic('anna', 20)], { cues: [cue(values)], ...extra });
+  const base = at({ home: '6', away: '0', period: '1' });
+  const seven = at({ home: '7', away: '0', period: '1' });
+  const eight = at({ home: '8', away: '0', period: '1' });
+  const values = (merged) => merged.doc.cues[0].values;
+
+  assert.equal(values(mergeTeamShow(base, eight, seven, AT)).home, '7', 'air says nothing: theirs, as before');
+  const asked = [];
+  const stop = answerFromAir('show', (cueId, field, was, ours, theirs) => {
+    asked.push([cueId, field, was]);
+    return field !== 'home' ? null : ours === '8' ? 'ours' : theirs === '8' ? 'theirs' : null;
+  });
+  t.after(stop);
+  const mine = mergeTeamShow(base, eight, seven, AT);
+  assert.equal(values(mine).home, '8');
+  assert.deepEqual([mine.lost, mine.textLost], [[], []]);
+  const their = mergeTeamShow(base, seven, eight, AT);
+  assert.equal(values(their).home, '8');
+  assert.deepEqual(their.lost, []);
+  assert.deepEqual(asked, [['c1', 'home', '6'], ['c1', 'home', '6']], 'asked only about a field both changed');
+
+  // Another field each: both kept beside the figure. A field air does not settle keeps the old rule.
+  assert.deepEqual(values(mergeTeamShow(base, at({ home: '7', away: '0', period: '2' }), at({ home: '8', away: '1', period: '1' }), AT)), { home: '8', away: '1', period: '2' });
+  const typed = mergeTeamShow(base, at({ home: '8', away: '0', period: '2' }), at({ home: '7', away: '0', period: '3' }), AT);
+  assert.deepEqual(values(typed), { home: '7', away: '0', period: '3' });
+  assert.equal(typed.lost.length, 1);
+  // A question's result cue is written whole.
+  const result = { resultCues: { q1: 'c1' } };
+  assert.equal(values(mergeTeamShow({ ...base, ...result }, { ...eight, ...result }, { ...seven, ...result }, AT)).home, '7');
+  stop();
+  assert.equal(values(mergeTeamShow(base, eight, seven, AT)).home, '7');
 });
