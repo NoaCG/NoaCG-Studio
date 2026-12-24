@@ -10,6 +10,7 @@ import {
   controlName,
   labelCarriesDelta,
   fieldDescriptors,
+  withPressMins,
   eventButtons,
   eventLegality,
   eventPayload,
@@ -171,7 +172,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   }, [doc?.id]);
 
   const descriptors = useMemo(
-    () => (doc ? fieldDescriptors(doc.template.fields, { includeHidden: false }) : []),
+    () => (doc ? withPressMins(fieldDescriptors(doc.template.fields, { includeHidden: false }), eventButtons(doc.template.js)) : []),
     [doc],
   );
   const buttons = useMemo(() => (doc ? eventButtons(doc.template.js) : []), [doc]);

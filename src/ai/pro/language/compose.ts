@@ -24,7 +24,7 @@
 import { defineVariant, lineMasks } from '../../../templates/lowerThirds/shared';
 import type { Resolution, SpxTemplate } from '../../../model/types';
 import type { L3Design } from '../../../templates/lowerThirds/shared';
-import type { LineSpec, ResolvedOptions, TemplateVariant } from '../../../model/wizard';
+import { BOTTOM_INSET, type LineSpec, type ResolvedOptions, type TemplateVariant } from '../../../model/wizard';
 import { accentPlan, resolveSpacing, type ResolvedSpacing } from './structure';
 import type { DesignLanguage, LanguagePalette } from './contract';
 import {
@@ -261,6 +261,7 @@ export function variantForLanguage(
       defaultPalette: wizardPalette(language, palette, surface.value),
       defaultFontId: language.typography.fontId,
       defaultZone: 'bottom-left',
+      bottomInset: BOTTOM_INSET, // a look of its own, not one of the house family's straps
     },
     {
       name: language.name,
