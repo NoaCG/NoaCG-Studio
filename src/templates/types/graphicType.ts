@@ -266,6 +266,8 @@ export interface TypeControlEvent {
    *  `{ scoreA: 1 }`. The surface computes the new figure and it rides as ordinary payload, so
    *  the score changes exactly when the animation the event plays does, and not otherwise. */
   adjust?: Record<string, number>;
+  /** The lowest figure a lowering press leaves in an `adjust` field (`{ scoreA: 0 }`). */
+  min?: Record<string, number>;
   /** Logical field keys the press SETS to the declared figure - a score board's "New game"
    *  putting every score back to 0. The third member of the payload family: `payload` rides a
    *  field as it reads, `adjust` rides it moved, and only this one can express a reset. */
@@ -612,6 +614,15 @@ function compileControls(type: GraphicType, machine: AnimMachine): MachineContro
         adjust[id] = delta;
       }
       if (Object.keys(adjust).length > 0) control.adjust = adjust;
+    }
+    if (declared.min !== undefined) {
+      const min: Record<string, number> = {};
+      for (const [key, least] of Object.entries(declared.min)) {
+        const id = fieldIdFor(type.fields, key);
+        if (!id || control.adjust?.[id] === undefined) throw new Error(`GraphicType "${type.id}": control "${declared.event}" has a min for "${key}", which it does not adjust.`);
+        min[id] = least;
+      }
+      if (Object.keys(min).length > 0) control.min = min;
     }
     if (declared.set !== undefined) {
       const set: Record<string, string> = {};

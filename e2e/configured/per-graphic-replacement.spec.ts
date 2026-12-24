@@ -160,13 +160,18 @@ test('two outputs each swap a changed graphic in place, and hold one on air unti
   }
 
   // ── AC-2: the scorebug itself changes while on air. Both outputs keep it and say so. ──
+  // PROGRAM says that it shows another design than air, from the edit to the Out (#4172).
+  const otherDesign = page.getByTestId('program-other-design');
+  await expect(otherDesign, 'the changed lower third is not on air').toBeHidden();
   await editInLibrary(page, showId, SCOREBUG, '.scoreboard-box { padding-left: 260px !important; }');
+  await expect(otherDesign).toHaveAttribute('title', new RegExp(SCOREBUG), { timeout: 15_000 });
   await expect(page.getByTestId('production-publish-changes')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('production-publish-changes').click();
   for (const { page: air } of outputs) {
     await expect.poll(async () => (await readyOf(air))?.chg?.w ?? [], { timeout: 120_000 }).toEqual([SCOREBUG]);
     expect(await marked(air, SCOREBUG)).toBe('before');
   }
+  await expect(otherDesign).toBeVisible();
   // O3 (live-publishing G2 section 5): green, naming the graphic that takes its new design at its next Take.
   await expect(page.getByTestId('production-status')).toContainText(`${SCOREBUG}: new design at next Take`, { timeout: 30_000 });
   await page.getByTestId('production-status').click();
@@ -200,6 +205,7 @@ test('two outputs each swap a changed graphic in place, and hold one on air unti
     expect(reloads, 'no output reloaded for a graphic change').toBe(0);
   }
   await expect(page.getByTestId('production-status')).not.toContainText('new design at next Take', { timeout: 30_000 });
+  await expect(otherDesign).toBeHidden();
 
   await unpublishForCleanup(page);
   await clearPublishedShows(page);

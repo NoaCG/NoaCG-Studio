@@ -297,7 +297,7 @@ ${resetCanvasCss(o.resolution)}
 /* ── Root position (anchor zone) ── */
 .${p} {
   position: absolute;
-${zoneCssText(o.zone, o.nudge, o.resolution)}
+${zoneCssText(o.zone, o.nudge, o.resolution, o.bottomInset)}
   opacity: 0;                      /* hidden until play() runs the entrance */
 }
 

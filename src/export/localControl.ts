@@ -53,12 +53,21 @@ cd "$(dirname "$0")"
 exec python3 relay.py
 `;
 
+/** A regular file anyone may read and run. */
+const EXECUTABLE = 0o100755;
+
+/** The zip a browser downloads. JSZip writes the launchers' execute permission only for the UNIX
+ *  platform, and without it macOS and Linux refuse to start them (#4160). Windows ignores it. */
+export function packageBlob(zip: JSZip): Promise<Blob> {
+  return zip.generateAsync({ type: 'blob', platform: 'UNIX' });
+}
+
 /** Write the relay + launchers + manifest into the package root. */
 export function addLocalControlBundle(root: JSZip, payload: LocalControlPayload): void {
   root.file('relay.ps1', relayPs1);
   root.file('relay.py', relayPy);
   root.file('Start controller.cmd', LAUNCHER_CMD);
-  root.file('start-controller.command', LAUNCHER_POSIX, { unixPermissions: 0o755 });
-  root.file('start-controller.sh', LAUNCHER_POSIX, { unixPermissions: 0o755 });
+  root.file('start-controller.command', LAUNCHER_POSIX, { unixPermissions: EXECUTABLE });
+  root.file('start-controller.sh', LAUNCHER_POSIX, { unixPermissions: EXECUTABLE });
   root.file('payload.json', JSON.stringify(payload, null, 2));
 }

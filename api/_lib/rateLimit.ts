@@ -278,6 +278,12 @@ export function checkAgentProfileRateLimit(req: Request): RateLimitDecision | nu
   return decision.allowed ? null : decision;
 }
 
+/** `noacg productions`: an agent that follows a show asks again and again, so its own bucket. */
+export function checkAgentProductionsRateLimit(req: Request): RateLimitDecision | null {
+  const decision = hitRateLimit(`agent-productions:${ipHash(req)}`, agentDeliveriesRateLimitCaps(), Date.now());
+  return decision.allowed ? null : decision;
+}
+
 export function agentRedeemRateLimitCaps(): RateLimitCaps {
   return {
     windowMs: Math.max(1, envInt('AGENT_REDEEM_RATE_WINDOW_SEC', 60)) * 1000,

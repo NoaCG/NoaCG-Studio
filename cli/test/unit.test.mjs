@@ -38,6 +38,7 @@ import { AGENT_KEY_PREFIX, credentialsPath, displayPrefix, forgetKey, isAgentKey
 import { bridgeVersion, cliVersion, configDir, credentialsDir, noacgUrl } from '../dist/config.js';
 import { fieldListNotes, mappingLines, scaffoldedLine, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
 import { openUrl, openUrlCommand } from '../dist/openUrl.js';
+import { withTimeout } from '../dist/browser.js';
 
 const exec = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -2909,4 +2910,10 @@ test('the self-check reference keeps its limits: two repair rounds, opened pictu
   assert.match(text, /runs only when the user, or the app you work in, asks/);
   const skill = await readDoc('skill');
   assert.ok(skill.includes('`noacg docs self-check`'), 'the loop no longer points at it');
+});
+
+test('a deadline says what did not finish, not that the page it closed is gone', async () => {
+  let closed;
+  const waiting = new Promise((_, reject) => { closed = () => reject(new Error('Target page, context or browser has been closed')); });
+  await assert.rejects(withTimeout(waiting, 10, 'the runtime bench', async () => closed()), /the runtime bench did not finish within/);
 });

@@ -203,7 +203,12 @@ export function changedGraphics(held: PayloadVersion | null, next: PayloadVersio
  * whose own timestamp already says so.
  */
 export function rendersDiffer(now: Record<string, string>, published: Record<string, string>): boolean {
-  return Object.keys(now).some((key) => published[key] !== undefined && published[key] !== now[key]);
+  return rendersChanged(now, published).length > 0;
+}
+
+/** The graphics behind that answer, by key. */
+export function rendersChanged(now: Record<string, string>, published: Record<string, string>): string[] {
+  return Object.keys(now).filter((key) => published[key] !== undefined && published[key] !== now[key]);
 }
 
 /** "v12", or "" for no stamp. */
