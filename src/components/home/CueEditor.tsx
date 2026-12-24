@@ -1491,6 +1491,7 @@ export default function CueEditor({
   onConnectPreview,
   ownReader,
   candidate,
+  unread,
   picker,
   typed = null,
   typedForm = null,
@@ -1575,6 +1576,8 @@ export default function CueEditor({
   ownReader: OwnReader;
   /** The edited cue's live candidate (E7.1), null when it has none. */
   candidate: CueCandidate | null;
+  /** Why this cue's Take would air the graphic's sample in a connected field (#4119), or null. */
+  unread: string | null;
   /** Which person the cue shows (E7.2a), null when no collection serves its graphic. */
   picker: CandidatePicker | null;
   /** The typed data switch (E1.2a), null when the cue's graphic declares no OGraf schema. */
@@ -1734,6 +1737,7 @@ export default function CueEditor({
             {candidate.readOnly ?? (candidate.notReady ? (picker ? candidate.notReady : `${candidate.label}. ${candidate.notReady}`) : candidate.label)}
           </span>
         )}
+        {unread && <span className="pd-unsent-note" data-testid="cue-unread">{unread}</span>}
         {typed && (
           <label className="pd-typed-switch" data-testid="cue-typed">
             <input type="checkbox" checked={typed.on} onChange={(e) => typed.toggle(e.target.checked)} data-testid="cue-typed-toggle" />
