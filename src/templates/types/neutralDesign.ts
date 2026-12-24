@@ -181,12 +181,14 @@ export function neutralDesignFor(type: GraphicType): TypeDesign | null {
     palette: WIREFRAME,
     fontId: 'inter',
     create: (t, options) =>
-      wireframeNotes((category === 'scoreboard'
-        ? neutralScoreboardVariant(t)
-        : category === 'quiz'
-          ? neutralQuizVariant(t, QUIZ_CONTENT[t.id])
-          : neutralStandardVariant(t, STANDARD_FACTORIES[category])
-      ).create(options)),
+      wireframeNotes(
+        (category === 'scoreboard'
+          ? neutralScoreboardVariant(t)
+          : category === 'quiz'
+            ? neutralQuizVariant(t, QUIZ_CONTENT[t.id])
+            : neutralStandardVariant(t, STANDARD_FACTORIES[category])
+        ).create(options),
+      ),
   };
 }
 
@@ -305,7 +307,7 @@ function neutralCss(p: string, has: { accent: boolean; holders: boolean; media?:
   padding: calc(20px * var(--scale)) calc(28px * var(--scale));
   background: var(--panel-bg);     /* the panel behind the text */
   color: var(--text-color);
-  }
+}
 ${has.accent ? `.${p}-accent {
   flex: 0 0 auto;
   width: calc(6px * var(--scale));  /* a plain accent bar - the one accent colour */
@@ -489,7 +491,7 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
   padding: calc(16px * var(--scale)) calc(24px * var(--scale));
   background: var(--panel-bg);
   color: var(--text-color);
-  }
+}
 ${hasAccent ? `.${p}-accent {
   flex: 0 0 auto;
   width: calc(6px * var(--scale));  /* ${drivesAccent ? 'the marker the machine animates' : 'a plain accent bar'} */
