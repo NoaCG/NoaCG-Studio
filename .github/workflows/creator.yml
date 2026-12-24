@@ -7,8 +7,24 @@ name: Creator agent test
 on:
   push:
     branches-ignore: [main]
-    # The window stands on the preview and starts the command line.
-    paths: ['creator/**', '.github/workflows/creator.yml', 'cli/src/preview/**', 'cli/src/mcp*', 'cli/package.json', 'cli/package-lock.json']
+    # The window stands on the preview and starts the command line. Its tables and kits are made from
+    # Studio's own source (creator/scripts/shared*.ts), so a change there has to be taken over.
+    paths:
+      - 'creator/**'
+      - '.github/workflows/creator.yml'
+      - 'cli/src/**'
+      - '!cli/src/playout/**'
+      - 'cli/package.json'
+      - 'cli/package-lock.json'
+      - 'src/control/contentFormats.ts'
+      - 'src/control/cueSheet.ts'
+      - 'src/control/fileSource.ts'
+      - 'src/control/quizSheet.ts'
+      - 'src/control/sheetCues.ts'
+      - 'src/control/sheetSource.ts'
+      - 'src/model/csv.ts'
+      - 'src/model/wizard.ts'
+      - 'src/templates/packs.ts'
 
 concurrency:
   group: creator-${{ github.ref }}

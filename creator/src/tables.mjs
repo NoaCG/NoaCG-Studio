@@ -181,7 +181,8 @@ export function valuesFrom(rows, about, link) {
 export function changedValues(before, after, about, link, values) {
   const now = valuesFrom(after, about, link);
   let old = {};
-  try { old = valuesFrom(before, about, link); } catch { /* it had no values, so all are new */ }
+  // Its row can have been gone for a while. Then what it was filled with last tells what a person wrote.
+  try { old = valuesFrom(before, about, link); } catch { old = link.last ?? {}; }
   // An agent may have written a number where the table has text.
   const held = (field) => String(values[field] ?? '');
   const changed = Object.entries(now).filter(([field, value]) => old[field] !== value && held(field) !== value);
@@ -194,10 +195,11 @@ export function readLinks(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return {}; }
   const words = (one) => (one && typeof one === 'object' && !Array.isArray(one) && Object.values(one).every((value) => typeof value === 'string') ? one : undefined);
-  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, row }]) => [graphic, {
+  return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([, link]) => typeof link?.table === 'string').map(([graphic, { table, columns, lists, row, last }]) => [graphic, {
     table,
     ...(words(columns) && { columns }),
     ...(words(lists) && { lists }),
+    ...(words(last) && { last }),
     ...(((typeof row?.column === 'string' && typeof row.value === 'string') || Array.isArray(row?.cells)) && { row }),
   }]));
 }

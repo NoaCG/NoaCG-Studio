@@ -98,7 +98,8 @@ export class Workbench {
   #model() {
     const { own, choices = [] } = this.#models[this.#agent] ?? {};
     const chosen = this.#open?.project.models?.[this.#agent];
-    return choices.some(({ value }) => value === chosen) ? chosen : own;
+    // An update of the agent can take a model away, its default too.
+    return [chosen, own].find((one) => choices.some(({ value }) => value === one));
   }
 
   async #hearModels(agent, { value, choices }, fresh) {
@@ -453,6 +454,8 @@ export class Workbench {
     const done = wait.then(() => (stop.signal.aborted ? null : this.#next(async ({ history }) => {
       for (const graphic of [...this.#owed]) {
         if (stop.signal.aborted) return;
+        // Renamed or removed by the agent.
+        if (!this.graphics.some((one) => one.name === graphic)) { this.#owed.delete(graphic); await this.remember({ unchecked: [...this.#owed] }); continue; }
         const { result } = await history.turn({ label: 'Check', by: 'person', amend: true }, () => this.validate(this.#folder(graphic), stop.signal));
         if (stop.signal.aborted) return;
         this.#owed.delete(graphic);

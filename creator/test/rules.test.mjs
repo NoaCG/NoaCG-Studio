@@ -48,6 +48,8 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
   const asked = [
     edit(path.join(elsewhere, 'a.html')),
     codex({ command: 'picture', file: path.join(project, 'stage.png'), path: path.join(elsewhere, 'x') }),
+    // The person's own plugin has a server that reads everywhere.
+    { ...claude({ command: 'picture', file: path.join(elsewhere, 'stage.png'), path: 'x' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
     codex({ command: 'scaffold', out: path.join(project, 'x'), svg: path.join(elsewhere, 'a.svg') }),
     { kind: 'edit', locations: [{ path: 'a.html' }, { path: path.join(elsewhere, 'b') }] },
     { kind: 'edit', locations: [{ path: 'a.html' }], rawInput: { file_path: path.join(elsewhere, 'b') } },

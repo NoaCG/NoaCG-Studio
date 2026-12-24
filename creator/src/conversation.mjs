@@ -247,7 +247,11 @@ export class Conversation {
     this.stopped = true;
     this.free = false;
     this.#halt.resolve(null);
-    if (this.state !== 'starting') await this.#session?.cancel();
+    if (this.state === 'starting' || !this.#session) return;
+    const [session, running] = [this.#session, this.#running];
+    await session.cancel();
+    // One that does not listen is ended, so that the person can go on.
+    setTimeout(() => { if (this.#running === running && !['idle', 'checking'].includes(this.state)) void session.kill(); }, session.stopLimit).unref();
   }
 
   /** Ends everything, a running message too: what it changed is kept before the project is let go. */

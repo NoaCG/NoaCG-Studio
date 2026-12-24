@@ -54,13 +54,15 @@ export class Own {
    *  @param {string[]} [passing] those of them that are only there for now, as a pasted file is */
   async add(files, passing = []) {
     const wrong = [];
+    const { project } = this.bench;
     for (const file of files) {
       const name = path.basename(file);
       const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return undefined; } };
       const found = await tried(() => readPackage(file));
+      this.#here(project);
       if (found) await tried(() => this.#build(`Opened ${name}`, found.graphics, found));
       else if (found === undefined) continue; // told above
-      else if (kindOf(name) === 'table') await tried(async () => this.#table(await readTable({ file }, this.request), passing.includes(file) ? {} : { file }));
+      else if (kindOf(name) === 'table') await tried(async () => this.#table(project, await readTable({ file }, this.request), passing.includes(file) ? {} : { file }));
       else {
         await this.bench.step(`Added ${name}`, async ({ project }) => {
           const one = await tried(() => bring(project.folder, file));
@@ -76,8 +78,9 @@ export class Own {
   async sheet(text) {
     const sheet = sheetLink(text);
     if (!sheet) throw new Error('This is not a link to a Google Sheet.');
+    const { project } = this.bench;
     this.#work('Reading the Google Sheet');
-    try { await this.#table(await readTable({ sheet }, this.request), { sheet }); } finally { this.#work(null); }
+    try { await this.#table(project, await readTable({ sheet }, this.request), { sheet }); } finally { this.#work(null); }
   }
 
   use(name, use) {
@@ -157,6 +160,7 @@ export class Own {
       const about = await graphicAbout(folder, entry);
       const rows = await this.#rows(project, table);
       const link = links[graphic]?.table === table ? links[graphic] : { table };
+      delete link.last;
       let filled;
       try { filled = fill(rows, about, link); } catch (error) { throw new Error(`${error.message} The agent can connect them when you ask it to.`); }
       const [first] = filled.rows;
@@ -177,6 +181,7 @@ export class Own {
       const one = fill(rows, about, links[graphic]).rows.find((row) => row.place === place);
       if (!one) throw new Error('This row is not there any more.');
       links[graphic].row = one.mark;
+      delete links[graphic].last;
       await setValues(folder, entry, valuesFrom(rows, about, links[graphic]));
       await this.#keepLinks(project, links);
       return [graphic];
@@ -185,16 +190,21 @@ export class Own {
 
   /** Reads a table again from where it came from. */
   async refresh(name) {
-    const source = this.bench.project?.sources?.[name];
+    const { project } = this.bench;
+    const source = project?.sources?.[name];
     if (!canRead(source)) throw new Error('Creator does not know where this table came from. Add it again.');
     this.#work('Reading the table');
-    try { await this.#again(name, await readTable(source, this.request), source); } finally { this.#work(null); }
+    try {
+      const read = await readTable(source, this.request);
+      this.#here(project);
+      await this.#again(name, read, source);
+    } finally { this.#work(null); }
   }
 
   /** A table that was added before is read again. Another one gets a name of its own. */
-  async #table(read, source) {
-    const all = this.bench.project.sources ?? {};
-    const tables = await this.#tables(this.bench.project);
+  async #table(project, read, source) {
+    const all = project.sources ?? {};
+    const tables = await this.#tables(project);
     const named = (label) => label?.toLowerCase() === read.name.toLowerCase();
     const same = async ({ sheet, file, label }) => {
       if (source.sheet || sheet) return sheet?.sheetId === source.sheet?.sheetId && sheet?.gid === source.sheet?.gid;
@@ -209,6 +219,7 @@ export class Own {
     let label = there ? all[there].label : read.name;
     if (!there && taken(label) && source.file) label = `${read.name} (${path.basename(path.dirname(source.file))})`;
     for (let n = 2; !there && taken(label); n += 1) label = `${read.name} (${n})`;
+    this.#here(project);
     if (there) await this.#again(there, read, source);
     let name = there;
     if (!there) {
@@ -224,6 +235,11 @@ export class Own {
     else this.bench.onChange();
   }
 
+  /** What was read for one project does not go into another one that was opened in the meantime. */
+  #here(project) {
+    if (this.bench.project !== project) throw new Error('You left the project before this was read, so nothing was added.');
+  }
+
   #from(name, source, label) {
     return this.bench.remember({ sources: { ...this.bench.project.sources, [name]: { ...source, label } } });
   }
@@ -236,17 +252,24 @@ export class Own {
       const text = toCsv(read.rows);
       if (text === toCsv(before)) { said.push(`Nothing new in ${read.name}.`); return []; }
       const changed = [];
-      for (const [graphic, link] of Object.entries(await this.#links(project))) {
+      const links = await this.#links(project);
+      const had = JSON.stringify(links);
+      for (const [graphic, link] of Object.entries(links)) {
         const title = this.bench.graphics.find((one) => one.name === graphic)?.title ?? graphic;
         if (link.table !== name || !this.bench.graphics.some((one) => one.name === graphic)) continue;
         try {
           const { folder, entry } = this.bench.graphic(graphic);
-          const { values, kept } = changedValues(before, read.rows, await graphicAbout(folder, entry), link, await valuesOf(folder, entry));
+          const about = await graphicAbout(folder, entry);
+          // Kept for as long as its row is gone.
+          try { link.last = valuesFrom(before, about, link); } catch { /* it was gone before, or never there */ }
+          const { values, kept } = changedValues(before, read.rows, about, link, await valuesOf(folder, entry));
+          delete link.last;
           if (await setValues(folder, entry, values)) changed.push(graphic);
           if (kept.length) said.push(`${title} keeps what was changed by hand: ${list(kept)}.`);
         } catch (error) { said.push(`${title} stays as it was. ${error.message}`); }
       }
       await writeWhole(path.join(await folderIn(project.folder), name), text);
+      if (JSON.stringify(links) !== had) await this.#keepLinks(project, links);
       return changed;
     });
     if (said.length) this.bench.say(said.join(' '));

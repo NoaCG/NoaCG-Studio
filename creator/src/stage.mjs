@@ -28,7 +28,7 @@ export class Stage {
 
   /** Follows the graphics that are in the project now. One that cannot be shown does not stop the others. */
   follow(names) {
-    this.#turn = this.#turn.then(async () => {
+    const done = this.#turn.then(async () => {
       let changed = false;
       for (const [name, one] of this.#shown) {
         // A folder that was removed and made again is another one: the preview follows the old one.
@@ -43,7 +43,9 @@ export class Stage {
       this.#shown = new Map(names.filter((name) => this.#shown.has(name)).map((name) => [name, this.#shown.get(name)]));
       if (changed) this.onChange();
     });
-    return this.#turn;
+    // What went wrong once does not stop the looks after it.
+    this.#turn = done.catch(() => {});
+    return done;
   }
 
   async close() {
@@ -134,7 +136,8 @@ const words = (title) => title.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d{1,6})|#x(
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
 });
 
-const folderAt = (dir) => fs.statSync(dir, { throwIfNoEntry: false, bigint: true });
+/** Windows refuses a look at a folder that is just being removed: it is not there any more. */
+const folderAt = (dir) => { try { return fs.statSync(dir, { throwIfNoEntry: false, bigint: true }); } catch { return undefined; } };
 const same = (a, b) => Boolean(a && b) && a.ino === b.ino && a.dev === b.dev && a.birthtimeNs === b.birthtimeNs;
 
 /** The files of a graphic as they are now: what a person edits, and the control panel. */

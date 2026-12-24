@@ -58,3 +58,19 @@ test('the button is there only when the command can plan, and the exports go whe
   ]);
   assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
 });
+
+test('a graphic that is the project itself or lies deeper in it is found, and its show stays with its project', async () => {
+  const asked = [];
+  const kept = [];
+  let done;
+  const own = { ...bench, project: { ...project }, graphics: [{ name: '.', title: 'Bug' }, { name: 'more/strap', title: 'Strap' }], projects: { update: async (...what) => { kept.push(what); } } };
+  const studio = { plan: async () => ({ leftOut: [], ask: false }), add: (what) => { asked.push(what); return new Promise((resolve) => { done = () => resolve({ ok: true, production: 'News', url: 'https://noacg.studio' }); }); } };
+  const { actions } = studioActions({ ...rest, bench: own, studio });
+  await actions.plan({ graphics: ['.', 'more/strap'], production: 'News' });
+  const adding = actions.addtostudio();
+  assert.deepEqual(asked[0].graphics, ['.', 'more/strap']);
+  own.project = { id: 'two', name: 'Sports', folder: root };
+  done();
+  await adding;
+  assert.deepEqual([kept, own.project.production], [[['one', { production: 'News' }]], undefined]);
+});

@@ -168,6 +168,48 @@ test('a table fills a graphic, and a refresh finds the row again', async () => {
   assert.equal(fs.readFileSync(path.join(project, two, 'index.html'), 'utf8'), other);
 });
 
+test('what was changed by hand stays when a row was gone for a while', async () => {
+  const [one] = await graphics();
+  await bench.own.add([file('players.csv', CSV)]);
+  await bench.own.follow(one, 'players.csv');
+  await bench.own.row(one, 2);
+  await bench.setText({ graphic: one, selector: '#f1', text: 'Captain' });
+  for (const left of ['Nr,Name,Role\n1,Aino,Coach\n', 'Nr,Name,Role\n1,Aino,Host\n']) {
+    file('players.csv', left);
+    await bench.own.refresh('players.csv');
+    assert.match((await bench.view()).notice, /stays as it was/);
+  }
+  file('players.csv', CSV.replace('Lee', 'Lee Taylor'));
+  await bench.own.refresh('players.csv');
+  assert.deepEqual(await values(one), { f0: 'Lee Taylor', f1: 'Captain' });
+  assert.doesNotMatch(fs.readFileSync(path.join(project, 'material', 'data.json'), 'utf8'), /last/);
+});
+
+test('a table that arrives after its project was left goes nowhere', async () => {
+  const [one] = await graphics();
+  await bench.own.add([file('players.csv', CSV)]);
+  const [{ id }] = await bench.projects.list();
+  await bench.create('Sports');
+  await bench.own.add([file('players.csv', CSV)]);
+  const sports = path.join(root, 'documents', 'Sports', 'material', 'players.csv');
+  const before = fs.readFileSync(sports, 'utf8');
+  await bench.open(id);
+  file('players.csv', CSV.replace('Aino', 'Aada'));
+  let go;
+  const read = bench.own.request;
+  bench.own.request = () => new Promise((resolve) => { go = () => resolve(new Response('Nr,Name\n7,Mo\n', { headers: { 'content-type': 'text/csv' } })); });
+  const sheet = bench.own.sheet('https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd/edit#gid=0');
+  sheet.catch(() => {});
+  for (let left = 200; !go; left -= 1) { assert.ok(left); await new Promise((resolve) => { setTimeout(resolve, 10); }); }
+  const [, other] = (await bench.projects.list()).map((each) => each.id);
+  await bench.open(other);
+  go();
+  await assert.rejects(sheet, /You left the project/);
+  assert.deepEqual([fs.readFileSync(sports, 'utf8'), (await bench.view()).tables.length], [before, 1]);
+  bench.own.request = read;
+  assert.ok(one);
+});
+
 test('two tables with the same name but another kind stay apart, and the same file is read again', async () => {
   await bench.own.add([file('people.csv', CSV)]);
   await bench.own.add([file('people.json', '[{"Nr":"9","Name":"Mo"}]')]);

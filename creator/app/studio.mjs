@@ -23,10 +23,11 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
   let added = null;
   let page = null;
   // Only graphics that are really there: the names come from the window.
-  const folderOf = (name) => path.basename(bench.graphic(String(name)).folder);
+  const folderOf = (name) => bench.graphic(String(name)).folder;
   const what = ({ graphics, production, repeat }) => ({
     project: bench.project.folder,
-    graphics: graphics.map(folderOf),
+    // Named from the project's folder: one can be that folder itself, or lie deeper in it.
+    graphics: graphics.map((name) => folderOf(name) && String(name)),
     production: String(production).trim(),
     ...(repeat === 'update' || repeat === 'add' ? { repeat } : {}),
   });
@@ -56,25 +57,27 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
       /** @param {{ graphics: string[], production: string, repeat?: 'update' | 'add' }} asked */
       plan: async (asked) => {
         const one = what(asked);
+        const { id } = bench.project;
         seen = null;
         const plan = await studio.plan(one);
-        seen = { one, id: bench.project.id, leftOut: plan.leftOut };
+        seen = { one, id, leftOut: plan.leftOut };
         return plan;
       },
       /** What was planned, and only that: anything else has to be planned first. */
       addtostudio: async () => {
         if (!seen || seen.id !== bench.project?.id) throw new Error('Look at what will be added first.');
-        const { one, leftOut } = seen;
+        const { one, id, leftOut } = seen;
         const result = await studio.add({ ...one, leftOut });
         if (result.ok) {
           [added, seen] = [result.url, null];
-          await bench.remember({ production: result.production });
+          // It takes a while, and another project can be open by now.
+          await (bench.project?.id === id ? bench.remember({ production: result.production }) : bench.projects.update(id, { production: result.production }));
         }
         return result;
       },
       openstudio: () => (added && /^https?:\/\//.test(added) ? open(added) : undefined),
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
-      ograf: (graphic) => write(`${folderOf(graphic)}.zip`, (file) => ['validate', bench.graphic(String(graphic)).folder, '--zip', file]),
+      ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, (file) => ['validate', folderOf(graphic), '--zip', file]),
       /** All the graphics in one file for NoaCG Studio. */
       pack: () => write(`${bench.project.name}.json`, (file) => ['pack', ...bench.graphics.map(({ name }) => bench.graphic(name).folder), '--name', bench.project.name, '--out', file]),
     },

@@ -103,7 +103,9 @@ export function decide(call, project, pictures = null) {
     // `background` is a word or a colour, or an image file.
     const picture = /[\\/.]/.test(args.background ?? '') ? [args.background] : [];
     const own = pictures && typeof args.file === 'string' && within(realPlace(pictures), realPlace(path.resolve(project, args.file)));
-    const file = pictures && !own ? args.file : undefined;
+    // The person's own NoaCG plugin has a server without those limits.
+    const free = /^mcp__plugin_/.test(call._meta?.claudeCode?.toolName ?? '');
+    const file = (pictures || free) && !own ? args.file : undefined;
     const outside = [args.path, file, args.out, args.svg, ...(args.paths ?? []), ...picture].filter((file) => file !== undefined && !insideProject(project, file));
     return outside.length ? { allow: false, what, why: 'a NoaCG command names a place outside the project' } : { allow: true, what, why: `noacg ${args.command}` };
   }

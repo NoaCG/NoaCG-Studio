@@ -323,3 +323,39 @@ test('a project off the list keeps its folder, and is the same one when it is op
   const now = await bench.view();
   assert.deepEqual([now.project.id, now.undo], [id, 'Text: Anna']);
 });
+
+test('an edited graphic that the agent takes away does not end the checks of the others', async () => {
+  await open({ checkAfter: 60 });
+  await bench.setText({ graphic: 'strap', selector: '#f0', text: 'Anna' });
+  fs.renameSync(path.join(project, 'strap'), path.join(project, 'name-strap'));
+  await bench.setText({ graphic: 'reporter', selector: '#f0', text: 'Bo' });
+  await bench.settled();
+  assert.deepEqual([checked, (await bench.view()).notice], [['reporter'], null]);
+});
+
+test('an agent that does not listen to Stop is ended, and the next message goes out', async () => {
+  let wrong = 'ignores-cancel';
+  await open({ connect: (start) => AgentSession.start({
+    ...start, mcpServers: [], stopLimit: 300,
+    start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
+    env: { ...process.env, STAND_IN: wrong, STAND_IN_MEMORY: path.join(root, 'memory.json') },
+  }) });
+  const first = bench.send('Explain in about');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  await bench.stop();
+  await first;
+  assert.deepEqual([(await bench.view()).state, (await bench.view()).entries.at(-1).end], ['idle', 'stopped']);
+  wrong = '';
+  await bench.send('Hello');
+  assert.equal((await bench.view()).entries.at(-1).end, 'end_turn');
+});
+
+test('a default model that the agent no longer offers is not asked for', async () => {
+  await open();
+  await bench.close();
+  fs.writeFileSync(path.join(root, 'data', 'models.json'), JSON.stringify({ 'stand-in': { own: 'gone', choices: [{ value: 'large', name: 'Large' }] } }));
+  await bench.findAgents();
+  const [{ id }] = await bench.projects.list();
+  await bench.open(id);
+  assert.equal((await bench.view()).model, null);
+});
