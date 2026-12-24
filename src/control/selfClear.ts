@@ -11,13 +11,15 @@
 //    (./controlModel.ts `selfClearing`). Every other marker is moved by Takes and Outs alone.
 // 3. A report counts only if its output had run the newest Take or Out of that graphic
 //    (`ranFor` at or past its row). One that does not say what it has run counts for nothing.
-// 4. The marker clears when a report that counts says off and none that counts says on. An output
-//    that left the production's live topic no longer counts.
+// 4. The marker clears when a report that counts says off and none that counts says on. While an
+//    output on the production's live topic has such a report, one that is not there (closed, crashed)
+//    is not asked; its word counts again if it comes back.
 // 5. While a Take or an Out is known here and its row is not (`waits`), the marker is left alone.
 // 6. A report that counts and says on puts back a marker cleared here: another output still shows
 //    it, or one that restarted shows it again.
 // 7. No reports (a lost network, an old output, nothing open) leave the marker as it is. Where no
-//    output can report at all, the page's own PROGRAM monitor is what is watched (`monitorSaid`).
+//    output can report at all (unpublished, or none open), the page's own PROGRAM monitor is what is
+//    watched: up since the newest press, then off (`monitorSaid`).
 //
 // Pure folds over the session's `air` part (./airState.ts), run in Node by scripts/self-clear.test.mjs.
 // Only `.ts` runtime imports.
@@ -49,13 +51,14 @@ export interface SelfClearPart {
   waits: PerGraphic<readonly string[]>;
   /** The cue each marker cleared here named. */
   cleared: PerGraphic<string>;
-  /** The outputs last seen on the live topic. */
-  outputs: readonly string[];
-  /** Whether the PROGRAM monitor last said each graphic is up. */
-  monitor: PerGraphic<boolean>;
+  /** The outputs on the live topic; null while that is not known. */
+  outputs: readonly string[] | null;
+  /** Whether the PROGRAM monitor last said each graphic is up, or that it went off by itself: up,
+   *  then off, since the newest press known here. */
+  monitor: PerGraphic<'up' | 'off' | 'gone'>;
 }
 
-export const NO_SELF_CLEAR: SelfClearPart = { epoch: null, newest: {}, said: {}, waits: {}, cleared: {}, outputs: [], monitor: {} };
+export const NO_SELF_CLEAR: SelfClearPart = { epoch: null, newest: {}, said: {}, waits: {}, cleared: {}, outputs: null, monitor: {} };
 
 /** Bounded, as every remembered id is: a row that never came must not grow the list. */
 const MAX_WAITS = 32;
@@ -71,12 +74,18 @@ function without<T>(map: PerGraphic<T>, key: string): PerGraphic<T> {
 
 /** Clear, or put back, the marker of each graphic as its reports say (rules 3 to 6). Not a move
  *  (`AirPart.moves`): the resolve's seed is skipped for presses, never for this. */
-export function judgeSelfClear(air: AirPart, graphics: readonly string[] = Object.keys(partOf(air).said)): AirPart {
+export function judgeSelfClear(air: AirPart, graphics: readonly string[] = [...Object.keys(partOf(air).said), ...Object.keys(partOf(air).monitor)]): AirPart {
   let next = air;
   for (const graphic of graphics) {
     const part = partOf(next);
     if (part.waits[graphic]?.length) continue;
-    const counting = Object.values(part.said[graphic] ?? {}).filter((s) => s.at >= (part.newest[graphic] ?? 0));
+    if (part.outputs?.length === 0 && part.monitor[graphic] === 'gone') {
+      next = clear(next, graphic);
+      continue;
+    }
+    const all = Object.entries(part.said[graphic] ?? {}).filter(([, s]) => s.at >= (part.newest[graphic] ?? 0));
+    const here = all.filter(([output]) => part.outputs?.includes(output));
+    const counting = (here.length > 0 ? here : all).map(([, s]) => s);
     if (counting.length === 0) continue;
     next = counting.every((s) => s.off) ? clear(next, graphic) : putBack(next, graphic);
   }
@@ -102,6 +111,7 @@ export function markerKnown(air: AirPart, graphic: string, oid: string | null): 
   const waits = part.waits[graphic] ?? [];
   return withPart(air, {
     cleared: without(part.cleared, graphic),
+    ...(part.monitor[graphic] === 'gone' ? { monitor: { ...part.monitor, [graphic]: 'off' } } : {}),
     ...(oid && !waits.includes(oid) ? { waits: { ...part.waits, [graphic]: [...waits, oid].slice(-MAX_WAITS) } } : {}),
   });
 }
@@ -177,45 +187,38 @@ export function seedSelfClear(
   return judgeSelfClear(withPart(air, { epoch, newest, said }));
 }
 
-/** The production was published again: positions start over in a new log. */
+/** The production was published again: positions start over in a new log, and a row of the old one
+ *  this page had not read never comes, so none is waited for. */
 export function selfClearEpochReset(air: AirPart): AirPart {
   const { epoch } = partOf(air);
-  return withPart(air, { epoch: null, newest: {}, said: {}, ...(epoch ? { retired: epoch } : {}) });
+  return withPart(air, { epoch: null, newest: {}, said: {}, waits: {}, ...(epoch ? { retired: epoch } : {}) });
 }
 
 /** The page stopped following the log: nothing said on it counts any more. */
 export function selfClearStopped(air: AirPart): AirPart {
-  return air.selfClear ? withPart(air, { epoch: null, newest: {}, said: {}, waits: {}, outputs: [] }) : air;
+  return air.selfClear ? withPart(air, { epoch: null, newest: {}, said: {}, waits: {}, outputs: null }) : air;
 }
 
-/** The outputs on the live topic now: one that left it no longer counts (rule 4). An output that
- *  was never seen there still does, since its reports are all this page has of it. */
+/** The outputs on the live topic now (rule 4): none for a production that is not published. */
 export function outputsPresent(air: AirPart, outputs: readonly string[]): AirPart {
-  const part = partOf(air);
-  if (part.outputs.length === outputs.length && part.outputs.every((id) => outputs.includes(id))) return air;
-  const left = part.outputs.filter((id) => !outputs.includes(id));
-  let said = part.said;
-  for (const [graphic, by] of Object.entries(said)) {
-    const kept = left.reduce(without, by);
-    if (kept !== by) said = { ...said, [graphic]: kept };
-  }
-  return judgeSelfClear(withPart(air, { outputs, said }));
+  const was = partOf(air).outputs;
+  if (was?.length === outputs.length && was.every((id) => outputs.includes(id))) return air;
+  return judgeSelfClear(withPart(air, { outputs }));
 }
 
-/** THE PROGRAM MONITOR SAID where a graphic stands. `counts`: no output can report (the production
- *  is not published, or no output is open), so the monitor's own move off clears the marker, and
- *  its move on again puts it back. Only a move: a stage that has not shown the graphic says off too. */
-export function monitorSaid(air: AirPart, graphic: string, state: { groups?: Record<string, string> } | null, specs: SelfClearSpecs, counts: boolean): AirPart {
+/** THE PROGRAM MONITOR SAID where a graphic stands (rule 7). Only its own move off counts: a stage
+ *  that has not shown the graphic yet says off too. */
+export function monitorSaid(air: AirPart, graphic: string, state: { groups?: Record<string, string> } | null, specs: SelfClearSpecs): AirPart {
   const spec = specs.get(graphic);
   const at = spec ? state?.groups?.[spec.group] : undefined;
   if (!spec || at === undefined) return air;
-  const up = at !== spec.off;
-  const was = partOf(air).monitor[graphic];
-  if (was === up) return air;
-  const next = withPart(air, { monitor: { ...partOf(air).monitor, [graphic]: up } });
-  if (!counts || partOf(air).waits[graphic]?.length) return next;
-  if (up) return putBack(next, graphic);
-  return was ? clear(next, graphic) : next;
+  const part = partOf(air);
+  const was = part.monitor[graphic];
+  const now = at !== spec.off ? 'up' : was === 'up' || was === 'gone' ? 'gone' : 'off';
+  if (was === now) return air;
+  const next = withPart(air, { monitor: { ...part.monitor, [graphic]: now } });
+  if (now === 'up') return part.outputs?.length === 0 && !part.waits[graphic]?.length ? putBack(next, graphic) : next;
+  return judgeSelfClear(next, [graphic]);
 }
 
 /** PROGRAM's stage is a new one: what the last one said is not where this one stands. */

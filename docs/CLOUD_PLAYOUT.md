@@ -591,6 +591,7 @@ The production page presents:
     so. Each page then clears its marker from the outputs' reports, only once an output that has
     run the newest Take says off and none says on, and sends nothing. The rules, and where the
     PROGRAM monitor stands in for the outputs, are at the top of `control/selfClear.ts` (#4163).
+    An output on the older row-id road says nothing of what it has run, so there the marker stays.
   - **Update** — send the selected cue's edited values to its layer without replaying it
     (`update`). Legal only while that cue is the one on air on its layer: pushing another
     cue's data onto a live layer would be a take nobody asked for.

@@ -1682,7 +1682,7 @@ function paint() {
   document.getElementById('live-line').innerHTML = pgmNames.length
     ? 'on air: <b>● ' + esc(pgmNames.join(' · ')) + '</b>'
     : '○ nothing on air';
-  document.getElementById('v-allout').disabled = pgmNames.length === 0;
+  document.getElementById('v-allout').disabled = pgmNames.length === 0 && Object.keys(clearedLive).length === 0;
   // The toggle's faces, painted from the same decision the key runs.
   var selLive = !!(sel && pgmLive[sel.graphic] === sel.id);
   var next = spaceAction(spaceMode, { live: selLive, previewed: !!(sel && stagedId === sel.id) });

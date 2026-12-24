@@ -65,9 +65,10 @@ export const HELD_ELSEWHERE = 'held: another OBS scene that shows it is on Progr
 
 /** A mark of a graphic's air that moves with every Take or Out of it, by anyone: the cue on air,
  *  and the marker write of its last Take (./airState.ts `moveLiveCue`), so a re-Take of the same
- *  cue, or an Out and a Take back to it, moves it too. An update of its values does not. */
-export function airMark(air: Pick<AirPart, 'liveCue' | 'tookAt'>, graphic: string): string {
-  return `${air.liveCue[graphic] ?? ''}@${air.tookAt?.[graphic] ?? 0}`;
+ *  cue, or an Out and a Take back to it, moves it too. An update of its values does not, nor does
+ *  the graphic taking itself off (./selfClear.ts): nobody pressed anything. */
+export function airMark(air: Pick<AirPart, 'liveCue' | 'tookAt' | 'selfClear'>, graphic: string): string {
+  return `${air.liveCue[graphic] ?? air.selfClear?.cleared[graphic] ?? ''}@${air.tookAt?.[graphic] ?? 0}`;
 }
 
 /** A join a scene on Program held (D10): its scene, its graphic, and the graphic's `airMark` then.

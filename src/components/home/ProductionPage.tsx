@@ -1412,10 +1412,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     // A resolve or a republish empties the tracks; the entries already here are noted again at once
     // rather than at the next Presence change, so their clocks never sit at "now".
   }, [livePresence.peers, runTracksEmpty]);
-  // An output that left the topic no longer says whether a card is up (control/selfClear.ts).
+  // Which outputs can say whether a card is up (control/selfClear.ts): none while unpublished.
   useEffect(() => {
-    if (livePresence.status === 'joined') session.apply((parts) => ({ ...parts, air: outputsPresent(parts.air, livePresence.peers.map((p) => p.id)) }));
-  }, [livePresence.status, livePresence.peers, session]);
+    if (!hostedSlug) session.apply((parts) => ({ ...parts, air: outputsPresent(parts.air, []) }));
+    else if (livePresence.status === 'joined') session.apply((parts) => ({ ...parts, air: outputsPresent(parts.air, livePresence.peers.map((p) => p.id)) }));
+  }, [hostedSlug, livePresence.status, livePresence.peers, session]);
   /** This page's own Presence link and since when (M6, P4). */
   const [link, setLink] = useState<ConfirmLink>(() => ({ status: 'joining', since: wallClock() }));
   useEffect(() => {
@@ -4601,8 +4602,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     noteMachineState(graphic, state, overflow);
     // With no output that could report, PROGRAM is what says a card took itself off. The multiview's
     // cards draw a graphic more than once and are not asked.
-    const alone = !hostedSlug || (livePresence.status === 'joined' && livePresence.peers.length === 0);
-    session.apply((parts) => ({ ...parts, air: monitorSaid(parts.air, graphic, state, selfClearingRef.current, alone && !!programRef.current) }));
+    if (programRef.current) session.apply((parts) => ({ ...parts, air: monitorSaid(parts.air, graphic, state, selfClearingRef.current) }));
     armEngine.current?.onProgramState(graphic);
   };
 

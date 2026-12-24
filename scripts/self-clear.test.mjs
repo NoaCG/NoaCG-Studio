@@ -1,4 +1,4 @@
-// guards: src/control/selfClear.ts, src/control/sessionWire.ts, src/control/airState.ts
+// guards: src/control/selfClear.ts, src/control/sceneJoin.ts, src/control/sessionWire.ts, src/control/airState.ts
 //
 // A GRAPHIC THAT TAKES ITSELF OFF (#4163): a match event card leaves by its own timer, nothing on
 // the log says so, and every page kept it ON AIR, so the next Take was an Out. The rules in
@@ -6,11 +6,15 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
 import { claimAndApply, moveLiveCue, seedFromResolve } from '../src/control/airState.ts';
 import { withLiveCue } from '../src/control/liveCue.ts';
 import { createAppliedOnce } from '../src/control/commandRoads.ts';
 import { NO_AIR } from '../src/control/playoutSession.ts';
 import { markerKnown, markersFailed, monitorFresh, monitorSaid, outputsPresent, rowSeen, seedSelfClear, selfClearEpochReset, selfClearStopped } from '../src/control/selfClear.ts';
+
+const { airMark } = await import('../src/control/sceneJoin.ts');
+const { selfClearing } = await import('../src/control/controlModel.ts');
 
 const EPOCH = 'aaaaaaaa';
 const SPECS = new Map([['card', { group: 'main', off: 'off' }]]);
@@ -84,6 +88,31 @@ test('two outputs: the marker stands while either shows the card, and one that l
   assert.equal(p.on(), 'goal');
   p.do((air) => outputsPresent(air, ['A']));
   assert.equal(p.on(), null, 'B closed with the card up');
+  p.do((air) => outputsPresent(air, ['A', 'B']));
+  assert.equal(p.on(), 'goal', 'B only lost the topic for a moment');
+});
+
+test('a reload after an output crashed with the card up: the one that is there decides', () => {
+  const p = seeded(resolved('enter', 20)).do((air) => outputsPresent(air, ['B']));
+  assert.equal(p.on(), 'goal', 'B has said nothing yet');
+  p.says('off', 31, 'B');
+  assert.equal(p.on(), null);
+});
+
+test('published again with a Take on its way: the new log\'s reports still count', () => {
+  const p = page().take(10, 'goal').fast({ t: 'cue', cue: 'booking', oid: 'lost' }).do(selfClearEpochReset);
+  p.says('off', 3, 'A', { e: 'bbbbbbbb' });
+  assert.equal(p.on(), null);
+});
+
+test('a graphic taking itself off is nobody\'s press: a scene join is not stopped by it', () => {
+  const p = page().take(10, 'goal');
+  const mark = airMark(p.air, 'card');
+  p.says('off', 11);
+  assert.equal(p.on(), null);
+  assert.equal(airMark(p.air, 'card'), mark);
+  p.row({ graphic: 'card', seq: 20, msg: { t: 'cue', cue: null, oid: 'o' } });
+  assert.notEqual(airMark(p.air, 'card'), mark);
 });
 
 test('an output that shows the card again puts the marker back', () => {
@@ -176,20 +205,31 @@ test('unpublished: what the outputs said before is forgotten', () => {
 });
 
 test('no output to report: PROGRAM\'s own move off clears it, never a stage that has not shown it', () => {
-  const off = { groups: { main: 'off' } };
-  const up = { groups: { main: 'enter' } };
-  const says = (state, counts = true) => (air) => monitorSaid(air, 'card', state, SPECS, counts);
-  const p = page().do((air) => moveLiveCue(air, { card: 'goal' }, ['card']));
-  p.do(says(off));
+  const says = (main) => (air) => monitorSaid(air, 'card', { groups: { main } }, SPECS);
+  const p = page().do((air) => outputsPresent(air, [])).do((air) => moveLiveCue(air, { card: 'goal' }, ['card']));
+  p.do(says('off'));
   assert.equal(p.on(), 'goal', 'not drawn yet');
-  p.do(says(up)).do(monitorFresh).do(says(off));
+  p.do(says('enter')).do(monitorFresh).do(says('off'));
   assert.equal(p.on(), 'goal', 'a new stage');
-  p.do(says(up)).do(says(off, false));
-  assert.equal(p.on(), 'goal', 'an output is open: its report decides');
-  p.do(says(up)).do(says(off));
+  p.do(says('enter')).do(says('off'));
   assert.equal(p.on(), null);
-  p.do(says(up));
+  p.do(says('enter'));
   assert.equal(p.on(), 'goal');
+  p.do((air) => outputsPresent(air, ['A'])).do(says('off'));
+  assert.equal(p.on(), 'goal', 'an output is open: its report decides');
+  p.do((air) => outputsPresent(air, []));
+  assert.equal(p.on(), null, 'it closed');
+});
+
+test('no output to report, and the row slower than the card: it clears when the row is in', () => {
+  const says = (main) => (air) => monitorSaid(air, 'card', { groups: { main } }, SPECS);
+  const p = page().do((air) => outputsPresent(air, []));
+  p.fast({ t: 'cue', cue: 'goal', oid: 't10' }).do(says('enter')).do(says('off'));
+  assert.equal(p.on(), 'goal');
+  p.take(10, 'goal');
+  assert.equal(p.on(), null);
+  p.fast({ t: 'cue', cue: 'booking', oid: 't20' }).take(20, 'booking');
+  assert.equal(p.on(), 'booking', 'the last showing\'s end says nothing of this one');
 });
 
 test('clearing is not a press: the resolve\'s seed still lands', () => {
