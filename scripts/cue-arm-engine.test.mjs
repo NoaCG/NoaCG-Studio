@@ -394,6 +394,19 @@ test('a timed end hands a cue the outputs may not have to a press\'s own Take, a
   }
 });
 
+test('a timed end whose Out failed does not press the next cue (#4120)', async () => {
+  const r = rig({ published: true, cues: [timed('a', 2, 'out-next'), manual('b')] });
+  const pressed = [];
+  r.page.offOutputs = () => true;
+  r.page.press = async (cue) => (pressed.push(cue.id), { ok: true, note: '' });
+  r.page.send = async () => ({ ok: false, note: 'Not sent: offline.' });
+  await r.engine.fire('A', { cue: 'a', then: 'out-next', takenAt: 0, next: 'b', phase: 'counting' });
+  await settle();
+  assert.deepEqual(pressed, []);
+  assert.deepEqual(r.notes, ['Not sent: offline.']);
+  r.engine.stop();
+});
+
 test('a next cue that is gone takes nothing, and a send left alone is not written over', async () => {
   const gone = rig({ cues: [timed('a', 2, 'next'), manual('b')] });
   gone.engine.onMarker(take('a'));

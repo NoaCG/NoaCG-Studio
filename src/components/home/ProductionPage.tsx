@@ -376,7 +376,7 @@ import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
 import { usePublishedMoved } from './usePublishedMoved';
 import { newGraphicNames, notOnOutputsWhy, publishChangesDue, sceneAdditions, stampAfterAdd, type SceneChange } from '../../control/additivePublish';
-import { ADDING_AGAIN, storedNames, withoutSettledNote } from '../../control/offOutputs';
+import { ADDING_AGAIN, outputsMemory, storedNames, withoutSettledNote } from '../../control/offOutputs';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
 import { keptReport, noteMark, noteRun as trackRun, type OutputTrack } from '../../control/runTrack';
@@ -1620,9 +1620,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Publish changes is due for what only it can send: never for graphics this page adds itself. */
   const requiresPreparation = publishChangesDue({ ...publishDue, moved: !!sceneMoves?.length }, !!newGraphicsAdds && !newGraphicsAdds.refusal);
   const offOutputs = hostedSlug && notOnOutputs?.length ? { graphics: new Set(notOnOutputs), why: notOnOutputsWhy(newGraphicsAdds) } : null;
+  const [seenOnOutputs] = useState(outputsMemory);
   /** Why a Take of this graphic cannot go yet (control/offOutputs.ts, #4120), or null. */
   const offOutputsWhy = (graphic: string): string | null => {
-    if (!hostedSlug || !publishedStamp?.g || graphic in publishedStamp.g) return null;
+    if (!hostedSlug || !publishedStamp?.g || graphic in publishedStamp.g || seenOnOutputs.has(id, publishedStamp, graphic)) return null;
     if (autoPublish.active) return autoPublish.view?.line ?? ADDING_AGAIN;
     return newGraphicsAdds && !newGraphicsAdds.refusal ? ADDING_AGAIN : notOnOutputsWhy(newGraphicsAdds);
   };
@@ -1630,7 +1631,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   const askOutputs = (graphic: string): Promise<string | null> | null => {
     const why = offOutputsWhy(graphic);
     if (!why) return null;
-    return storedNames(graphic, () => readPublishedStamp(id)).then((has) => (has || graphic in (heldStamp.current.stamp?.g ?? {}) ? null : why));
+    return storedNames(graphic, () => readPublishedStamp(id)).then((has) => {
+      if (has) seenOnOutputs.add(id, heldStamp.current.stamp, graphic);
+      return has || graphic in (heldStamp.current.stamp?.g ?? {}) ? null : why;
+    });
   };
   // The outputs have it now: its Take can go, so the line saying it did not is done.
   useEffect(() => {

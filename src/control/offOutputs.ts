@@ -34,3 +34,21 @@ export async function storedNames(
   const stored = await Promise.race([read().catch(() => null), wait(OUTPUTS_READ_MS).then(() => null)]);
   return !!stored && graphic in stored.g;
 }
+
+/** What the server has said the outputs have, ahead of the page's own stamp: asked once, so a step
+ *  that asked before it cleared the air is not asked, and refused, again by its Take. It holds while
+ *  the page's stamp is the one it was asked over. */
+export function outputsMemory() {
+  let over: unknown;
+  let show = '';
+  const names = new Set<string>();
+  return {
+    has: (id: string, stamp: unknown, graphic: string) => id === show && stamp === over && names.has(graphic),
+    add: (id: string, stamp: unknown, graphic: string) => {
+      if (id !== show || stamp !== over) names.clear();
+      show = id;
+      over = stamp;
+      names.add(graphic);
+    },
+  };
+}

@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { ADDING_AGAIN, notTakenNote, storedNames, withoutSettledNote } = await import('../src/control/offOutputs.ts');
+const { ADDING_AGAIN, notTakenNote, outputsMemory, storedNames, withoutSettledNote } = await import('../src/control/offOutputs.ts');
 const never = () => new Promise(() => {});
 
 test('the line goes once the outputs have its graphic, and no other line does', () => {
@@ -25,4 +25,16 @@ test('only a stored publication that names the graphic lets the Take go; no answ
   assert.equal(await storedNames('Alert', async () => null, never), false);
   assert.equal(await storedNames('Alert', () => Promise.reject(new Error('offline')), never), false);
   assert.equal(await storedNames('Alert', never, async () => {}), false);
+});
+
+test('a graphic the server said the outputs have is not asked for again, until the page has a newer stamp', () => {
+  const memory = outputsMemory();
+  const stamp = { g: {} };
+  assert.equal(memory.has('p1', stamp, 'B'), false);
+  memory.add('p1', stamp, 'B');
+  assert.equal(memory.has('p1', stamp, 'B'), true);
+  assert.equal(memory.has('p1', stamp, 'C'), false);
+  assert.equal(memory.has('p2', stamp, 'B'), false, 'another production');
+  memory.add('p1', { g: {} }, 'C');
+  assert.equal(memory.has('p1', stamp, 'B'), false, 'another stamp');
 });

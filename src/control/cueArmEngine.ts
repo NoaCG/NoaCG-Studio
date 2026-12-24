@@ -199,7 +199,7 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     }
     const words = `Auto ${END_WORDS[arm.then]}`;
     if (candidate) p.note(candidate.selection !== undefined ? `${candidate.label} shows a live candidate, so a timed end does not take it.` : `${candidate.label} has typed data, so a timed end does not take it.`);
-    /** After the Out has gone, never waited for by it. */
+    /** After the Out has landed, never behind one that failed. */
     const pressNext = async () => {
       if (!named || !asks) return;
       const taken = await p.press!(named, words);
@@ -220,7 +220,6 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     const captured = next && nextGraphic ? p.selectionAired?.(nextGraphic, next.id, { status: 'none' }, true) : undefined;
     const cleared = out && graphic !== nextGraphic ? p.selectionAired?.(graphic, '', { status: 'none' }, true) : undefined;
     const sending = p.send(items, words);
-    void pressNext();
     const latest = nextGraphic ? p.lookStands?.(nextGraphic) : undefined;
     const sent = await sending;
     if (!sent.ok) {
@@ -229,6 +228,7 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
       p.note(sent.note);
       return;
     }
+    void pressNext();
     if (captured) {
       if (nextGraphic && reachedOutput(sent, nextGraphic)) captured.landed();
       else captured.undo();

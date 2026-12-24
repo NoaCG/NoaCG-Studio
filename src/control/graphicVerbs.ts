@@ -1032,15 +1032,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       });
     });
   };
-  /** Each graphic's newest Take of this page, by press order: a Take that waited for what the outputs
-   *  have never follows a later one of it or of its layer. */
+  /** Each graphic's newest Take that went on, by press order: a Take that waited for what the outputs
+   *  have never follows a later one of it or of its layer. A refused one holds no place. */
   const takesPressed = new Map<string, number>();
   let takePress = 0;
   const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number): Promise<GraphicTake> => {
     // A graphic the outputs do not have yet is not taken (#4120): they would drop it while every page
     // read ON AIR. The page's own note says so, and the press is made again once they have it.
     const pressed = (takePress += 1);
-    takesPressed.set(graphic, pressed);
     const missing = s.published ? (s.offOutputs?.(graphic) ?? null) : null;
     if (missing) {
       const outs = outsSent.get(graphic);
@@ -1050,6 +1049,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const later = [graphic, ...(p.layerPeers?.(graphic) ?? [])].some((g) => (takesPressed.get(g) ?? 0) > pressed);
       if (later || outsSent.get(graphic) !== outs) return { ok: false, note: REPLACED_NOTE, replaced: true };
     }
+    takesPressed.set(graphic, pressed);
     await typedFirst(p, cue);
     // From memory (W1): the page answers at once, with a place hint when its box is not of these
     // values. A page without `takeAppearanceOf` answers through `appearanceOf`.

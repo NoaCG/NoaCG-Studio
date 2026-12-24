@@ -838,6 +838,25 @@ test('a Take that asked what the outputs have never follows a later one of its g
   }
 });
 
+test('a later Take the outputs could not play does not cancel the one still asking', async () => {
+  for (const order of [['Strap', 'Score'], ['Score', 'Strap']]) {
+    const r = rig();
+    r.page.layerPeers = (graphic) => ['Score', 'Strap'].filter((g) => g !== graphic);
+    const reads = { Score: held(), Strap: held() };
+    r.sender.offOutputs = (graphic) => reads[graphic].promise;
+    void r.verbs.take(graphicCue('j1', 'Score'));
+    await settle();
+    void r.verbs.take(graphicCue('j2', 'Strap'));
+    await settle();
+    for (const g of order) {
+      reads[g].resolve(g === 'Score' ? null : 'It is being added now.');
+      await settle();
+    }
+    await settle();
+    assert.deepEqual(r.sends.map((s) => s.batches.flat().filter((i) => i.msg.t === 'cue' && i.msg.cue).map((i) => i.msg.cue).join()), ['j1'], order.join());
+  }
+});
+
 test('a failed Take marks nothing, forgets no misses, notes no step and says why once', async () => {
   const r = rig();
   const taking = r.verbs.take(graphicCue('c1', 'Strap'));
