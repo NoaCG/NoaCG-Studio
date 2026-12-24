@@ -373,6 +373,11 @@ export class BridgeClient {
     return this.page.evaluate(() => typeof (window as unknown as { noacgBridge: { timesCues?: unknown } }).noacgBridge.timesCues === 'function');
   }
 
+  /** What each field of this graphic can follow of a Google Sheet, for the plan (src/control/deliveredSheets.ts). */
+  sheetFields(template: SpxTemplate): Promise<Record<string, string[]>> {
+    return this.call('sheetFields', template);
+  }
+
   /** What this deployment's rundown takes beside graphics (src/bridge/bridgeApi.ts `rundownTakes`):
    *  nothing from one before it. */
   rundownTakes(): Promise<string[]> {

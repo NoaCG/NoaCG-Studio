@@ -89,15 +89,20 @@ function sheetPath(d: DeliveredData, path: string): { name: string; leaf: string
 
 /** What a tab read in this shape writes (control/sheetSource.ts `listLeaves` and `keyedValues`, whose key
  *  has no dots, single spaces, and is no number). */
-const LIST_LEAVES: Record<Exclude<SheetShape, 'values'>, string[]> = { lines: ['lines'], schedule: ['lines'], credits: ['lines'], standings: ['rows', 'headers'] };
+export const LIST_LEAVES: Record<Exclude<SheetShape, 'values'>, string[]> = { lines: ['lines'], schedule: ['lines'], credits: ['lines'], standings: ['rows', 'headers'] };
 const isValueLeaf = (leaf: string): boolean => /^values\.[^.\s]+( [^.\s]+)*$/.test(leaf) && !/^values\.\d+$/.test(leaf);
 
-function sheetPathProblem(d: DeliveredData, { name, leaf }: { name: string; leaf: string }): string | null {
+function sheetPathProblem(d: DeliveredData, { name, leaf }: { name: string; leaf: string }, graphic: BindableGraphic, field: string): string | null {
   const sheet = d.sheets!.find((s) => s.name === name);
   if (!sheet) return `and no sheet is named "${name}". The sheets: ${d.sheets!.map((s) => `"${s.name}"`).join(', ')}.`;
+  const takes = graphic.sheetFields && (new Map(Object.entries(graphic.sheetFields)).get(field) ?? []);
+  if (takes?.length === 0) return 'which only a text, number, choice, switch or colour can.';
   if (sheet.shape === 'values') return isValueLeaf(leaf) ? null : `and a sheet read as values is followed by the name in its first column: "sheet.${name}.values.<name>", a dot in it written as a space.`;
   const leaves = LIST_LEAVES[sheet.shape];
-  return leaves.includes(leaf) ? null : `and a sheet read as ${sheet.shape} has ${leaves.map((l) => `"sheet.${name}.${l}"`).join(' and ')}.`;
+  if (!leaves.includes(leaf)) return `and a sheet read as ${sheet.shape} has ${leaves.map((l) => `"sheet.${name}.${l}"`).join(' and ')}.`;
+  if (!takes || takes.includes(`${sheet.shape}/${leaf}`)) return null;
+  const own = takes.filter((t) => t !== 'values').map((t) => `"sheet.${name}.${t.split('/')[1]}" of a sheet read as ${t.split('/')[0]}`);
+  return `and that field ${own.length ? `takes ${own.join(' or ')}` : 'takes no list'}, or one value of a sheet read as values.`;
 }
 
 /** The sheets as sources under ids of their own, and the bindings that name them moved to those ids. */
@@ -118,6 +123,9 @@ export interface BindableGraphic {
   name: string;
   fields: readonly string[];
   ownReader: boolean;
+  /** What each field that can follow a Sheet takes (control/deliveredSheets.ts `sheetFields`). The save always
+   *  has it; a plan asked by a tool that does not send it leaves this check to the save. */
+  sheetFields?: Record<string, string[]>;
 }
 
 /** Why these bindings cannot be made of these graphics and this data, or null. */
@@ -132,7 +140,7 @@ export function deliveredDataProblem(d: DeliveredData, graphics: readonly Bindab
       if (!graphic.fields.includes(field)) return `"${name}" has no field "${field}". Its fields: ${graphic.fields.join(', ')}.`;
       const at = sheetPath(d, path);
       if (at) {
-        const problem = sheetPathProblem(d, at);
+        const problem = sheetPathProblem(d, at, graphic, field);
         if (problem) return `"${name}" field "${field}" follows "${path}", ${problem}`;
         followed.add(at.name);
         continue;
