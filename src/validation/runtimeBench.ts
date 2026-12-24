@@ -1367,10 +1367,10 @@ export async function benchTemplateRuntime(
         warnings.push(
           issue(
             'bench-field-unpainted',
-            `Field ${name} is declared and operator-editable, but its value reaches no pixels in `
-              + 'ANY of the graphic\'s states - typing into it changes nothing on air, whatever the '
-              + 'operator presses. Either the design draws it nowhere, or a colour or size decision '
-              + 'made it invisible.',
+            `Field ${name} is declared and operator-editable, but the test value typed into it reached no `
+              + 'pixels in ANY of the graphic\'s states. Either the design draws it nowhere, or a colour '
+              + 'or size decision made it invisible. Expected only for a value the graphic looks '
+              + 'something up by and never draws, such as a row number: press it with a real one to see.',
           ),
         );
       }

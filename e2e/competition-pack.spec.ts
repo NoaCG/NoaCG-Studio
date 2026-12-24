@@ -669,6 +669,93 @@ test('Focus row lights a row on its first press, and Back levels the line-up (#2
   }
 });
 
+test('a line-up with its substitutes stays in the picture, and an eleven is drawn as before (#4178)', async ({ page }) => {
+  type Read = { rows: number; inPicture: boolean; size: number; left: number };
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const out = [];
+    for (const id of ['rs01', 'rs02', 'rs03', 'rs05']) {
+      const { win, doc, frame } = await boot(id);
+      frame.style.cssText += 'width:1920px;height:1080px;border:0;';
+      await doc.fonts.ready;
+      const read = (n) => {
+        win.update(JSON.stringify({ f2: Array.from({ length: n }, (_, i) => 'Player ' + (i + 1) + ' | MF').join('\\n') }));
+        const box = doc.querySelector('.results-board-box').getBoundingClientRect();
+        const names = [...doc.querySelectorAll('.results-board-row-name')];
+        return {
+          rows: names.length,
+          inPicture: box.top >= 1080 * 0.03 && box.bottom <= 1080 * 0.97,
+          size: Math.min(...names.map((el) => parseFloat(win.getComputedStyle(el).fontSize))),
+          left: names[0].getBoundingClientRect().left,
+        };
+      };
+      out.push({ id, five: read(5), eleven: read(11), eighteen: read(18), squad: read(26), back: read(11) });
+      // Back takes every inline style with it, the fit among them.
+      const size = () => parseFloat(win.getComputedStyle(doc.querySelector('.results-board-row-name')).fontSize);
+      read(18);
+      win.play();
+      const taken = size();
+      win.noacgSnap(null);
+      out[out.length - 1].snapped = [taken, size()];
+      // Placed closer to the edge than a long line-up may come, a short one keeps its size.
+      doc.querySelector('.results-board').style.cssText += ';top:20px;bottom:auto;transform:none';
+      out[out.length - 1].nudged = read(5).size;
+    }
+    return out;
+  })()`) as ({ id: string; snapped: number[]; nudged: number } & Record<'five' | 'eleven' | 'eighteen' | 'squad' | 'back', Read>)[];
+  for (const { id, five, eleven, eighteen, squad, back, snapped, nudged } of run) {
+    expect(snapped[1], `${id}: a snap keeps the fit`).toBe(snapped[0]);
+    expect(nudged, `${id}: a short line-up by the edge keeps its size`).toBe(five.size);
+    expect(eleven, `${id}: an eleven keeps the drawn size`).toEqual({ ...five, rows: 11 });
+    expect(eighteen, id).toMatchObject({ rows: 18, inPicture: true, left: five.left });
+    expect(squad, id).toMatchObject({ rows: 26, inPicture: true, left: five.left });
+    expect(eighteen.size, id).toBeLessThan(five.size);
+    expect(squad.size, `${id}: never under the type floor`).toBeGreaterThanOrEqual(20 - 0.01);
+    expect(back, `${id}: the drawn size comes back`).toEqual(eleven);
+  }
+});
+
+test('a table or a timing tower of twenty stays in the picture with its columns in line (#4197)', async ({ page }) => {
+  type Read = { rows: number; top: number; bottom: number; size: number; smallest: number; columns: number[]; off: number };
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const out = [];
+    for (const id of ['st01', 'st02', 'st03', 'st04', 'tt01', 'tt02', 'tt03', 'tt04']) {
+      const { win, doc, frame } = await boot(id);
+      frame.style.cssText += 'width:1920px;height:1080px;border:0;';
+      await doc.fonts.ready;
+      const line = (i) => 'Competitor ' + (i + 1) + (id < 'tt' ? ' | 12 | 4 | 1:24.803 | 40' : ' | +1.204 | PIT');
+      const read = (n) => {
+        win.update(JSON.stringify({ f2: Array.from({ length: n }, (_, i) => line(i)).join('\\n') }));
+        const box = doc.querySelector('.results-board-box').getBoundingClientRect();
+        const rows = [...doc.querySelectorAll('.results-board-row')];
+        const type = (el) => parseFloat(win.getComputedStyle(el).fontSize);
+        const words = rows.flatMap((row) => [...row.querySelectorAll('*')]).filter((el) => !el.children.length && el.textContent.trim());
+        return {
+          rows: rows.length, top: Math.round(box.top), bottom: Math.round(box.bottom),
+          size: type(rows[0].querySelector('.results-board-row-name')), smallest: Math.min(...words.map(type)),
+          columns: [...rows[0].querySelectorAll('.results-board-row-name, .results-board-cell, .results-board-row-tag')].map((el) => Math.round(el.getBoundingClientRect().left)),
+          // How far a figure stands from its heading, the most over every row.
+          off: Math.max(0, ...rows.flatMap((row) => [...row.querySelectorAll('.results-board-cell')].map((cell, i) =>
+            Math.round(Math.abs(cell.getBoundingClientRect().right - doc.querySelectorAll('.results-board-col')[i].getBoundingClientRect().right))))),
+        };
+      };
+      out.push({ id, five: read(5), ten: read(10), twenty: read(20), back: read(10) });
+    }
+    return out;
+  })()`) as ({ id: string } & Record<'five' | 'ten' | 'twenty' | 'back', Read>)[];
+  for (const { id, five, ten, twenty, back } of run) {
+    expect(ten, `${id}: ten rows keep the drawn size`).toMatchObject({ rows: 10, size: five.size, columns: five.columns });
+    expect(twenty, `${id}: columns stay where they were`).toMatchObject({ rows: 20, columns: five.columns, off: five.off });
+    expect(twenty.top, `${id}: inside the picture's top`).toBeGreaterThanOrEqual(1080 * 0.03);
+    expect(twenty.bottom, `${id}: inside the picture's bottom`).toBeLessThanOrEqual(1080 * 0.97);
+    expect(twenty.smallest, `${id}: never under the type floor`).toBeGreaterThanOrEqual(20 - 0.01);
+    expect(back, `${id}: the drawn size comes back`).toEqual(ten);
+  }
+});
+
 test('Focus competitor and Spotlight light a row on their first press on every tower and podium board (#2268)', async ({ page }) => {
   // The timing tower's Focus competitor and the podium board's Spotlight did nothing on air until
   // a number was typed: their fields started at 0, which names no row. They now start at 1, and a

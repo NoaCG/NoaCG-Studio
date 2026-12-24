@@ -39,7 +39,7 @@ import { cueOnAir } from './folderAir.ts';
 import { folderStep, type StepMember } from './folderStep.ts';
 import { leftAlone, pressOuts, withLiveCue } from './liveCue.ts';
 import { clockRank, runTogether, togetherNote, togetherPlan } from './serverPlayout.ts';
-import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
+import { controlReadOnly, isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 import { hasOscOut } from './oscSend.ts';
 import { storePart, type StorePart } from './storePart.ts';
 import { notTakenNote } from './offOutputs.ts';
@@ -228,7 +228,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     const failed: string[] = [];
     for (const id of ids) {
       const cue = p.cues.find((c) => c.id === id);
-      if (!cue || !hasOscOut(cue) || !p.controlOut || !session.alive()) continue;
+      // A cue locked again since (a teammate's undo of its test) is asked too: its refusal is the note.
+      if (!cue || !(hasOscOut(cue) || controlReadOnly(cue)) || !p.controlOut || !session.alive()) continue;
       const r = await p.controlOut(cue);
       said?.push(r.note);
       if (!r.ok) failed.push(r.note);
