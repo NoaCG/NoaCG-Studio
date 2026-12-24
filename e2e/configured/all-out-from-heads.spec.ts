@@ -5,6 +5,7 @@
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
+// covers: api/_lib/me/productions.ts
 //
 // ALL OUT CLEARS WHAT THE SERVER SAYS IS ON (docs/work-specs/playout-workflow-simplification D11,
 // AC-13). The production page used to clear only the graphics its own list had a cue marker for,
@@ -13,6 +14,9 @@
 // did nothing. The server's heads (migration 0069, 0071) know what is on, so All out clears those
 // too, reads "Clearing…" until the heads say each is off, and names any that is not. A second
 // production page on the same production follows the same rule.
+//
+// WHAT AN AGENT READS (`noacg productions`, api/_lib/me/productions.ts) says the same at each step:
+// the graphic up without a cue, nothing after All out, then a cue with the texts the output reports.
 //
 // It lives in the configured suite because the heads are the database's: offline there is no head
 // to read and no stop for the server to record.
@@ -42,6 +46,20 @@ test('All out clears a graphic the server says is on that this page holds no cue
     return ((data?.graphics ?? {}) as Record<string, { on?: boolean }>)[graphic]?.on ?? false;
   };
 
+  /** The production as `GET /api/me/productions` answers it for this account. */
+  const read = () =>
+    page.evaluate(async (id) => {
+      const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+      const token = (await (await getSupabase())!.auth.getSession()).data.session!.access_token;
+      const answer = await fetch(`/api/me/productions?id=${id}`, { headers: { authorization: `Bearer ${token}` } });
+      return (await answer.json()).production as {
+        published: boolean;
+        rundown: Array<{ id: string; label: string; values: Record<string, string> }>;
+        onAir: Array<{ graphic: string; cue?: { id: string; label: string }; showing?: Record<string, string> }>;
+      };
+    }, showId);
+  expect(await read()).toMatchObject({ published: true, onAir: [] });
+
   // Nothing is on, and the panic control is still there to press once published.
   await expect(page.getByTestId('verb-out-all')).toBeEnabled();
 
@@ -56,8 +74,12 @@ test('All out clears a graphic the server says is on that this page holds no cue
       await sendControlVerb({ slug: show.hostedSlug!, showId: show.id, items: [{ graphic: name, msg: { t: 'play' } }] });
       return { graphic: name, slug: show.hostedSlug! };
     }, showId);
-  const { graphic } = await playBare();
+  const { graphic, slug } = await playBare();
   await expect.poll(() => headOn(graphic), { timeout: 20_000 }).toBe(true);
+  const played = await read();
+  expect(played.onAir).toMatchObject([{ graphic }]);
+  expect(played.onAir[0].cue, 'played without a cue').toBeUndefined();
+  expect(JSON.stringify(played), 'the control link operates the show, so it is never answered').not.toContain(slug);
   await expect(page.getByTestId('cue-list').locator('.pd-tag.air')).toHaveCount(0);
 
   // All out clears it anyway, and says so only once the head agrees.
@@ -65,6 +87,7 @@ test('All out clears a graphic the server says is on that this page holds no cue
   await expect.poll(() => headOn(graphic), { timeout: 20_000 }).toBe(false);
   await expect(page.getByTestId('verb-out-all')).toHaveText('■ All out', { timeout: 10_000 });
   await expect(page.getByTestId('production-note').filter({ hasText: 'did not clear' })).toHaveCount(0);
+  expect((await read()).onAir).toEqual([]);
 
   // A SECOND PRODUCTION PAGE on the same production: pressable with nothing it knows of up, and
   // the same graphic, put on air bare again, comes off from there too.
@@ -77,6 +100,12 @@ test('All out clears a graphic the server says is on that this page holds no cue
   await expect.poll(() => headOn(graphic), { timeout: 20_000 }).toBe(false);
   await expect(other.getByTestId('verb-out-all')).toHaveText('■ All out', { timeout: 10_000 });
   await other.close();
+
+  // An ordinary Take, read back with the cue it was taken from.
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => headOn(graphic), { timeout: 20_000 }).toBe(true);
+  const taken = await read();
+  expect(taken.onAir).toMatchObject([{ graphic, cue: { id: taken.rundown[0].id, label: taken.rundown[0].label } }]);
 
   await unpublishForCleanup(page);
   await clearPublishedShows(page);

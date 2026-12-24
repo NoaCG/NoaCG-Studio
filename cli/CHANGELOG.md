@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+- `noacg productions` lets your agent see your shows: the list of your productions and your teams',
+  and for one of them its graphics, its rundown with every cue's texts, and what is on air. It only
+  reads, and cannot play, stop or publish anything. A key from before this version does not have it:
+  run `noacg login` once more and allow reading your productions. What is on air is known for
+  published productions, and not for clips played through NoaCG Bridge.
+
 - `noacg coverage` lists a picture once when several states look exactly the same, and names every
   state it stands for (`standsFor` in `review.json`, `sameAs` in `coverage.json`). A scoreboard with
   many buttons had the same picture to open again and again, and `noacg record --review` asked for a

@@ -18,6 +18,7 @@
 // leaves is NAMES AND FIELDS: no template code, no assets, no data-URL values - a chat client
 // assembles from ids, and the code stays with NoaCG (key decision 5).
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { serviceRoleDb } from '../agentAccessStore.js';
 import type { McpTool, McpToolResult } from './mcp.js';
 import { CATALOG_INDEX_PATH, type CatalogIndex, type CatalogType } from '../../../src/templates/catalogIndex.js';
@@ -187,7 +188,14 @@ export interface ProductionDetailRow extends LibraryProductionRow {
   teamName?: string;
   graphics: unknown;
   cues: unknown;
+  /** The rundown's folders and the fields filled from production data: read for `noacg productions`
+   *  (./productions.ts), and not part of what the connector answers. */
+  folders?: unknown;
+  bindings?: unknown;
 }
+
+/** The user's productions and their teams', as both lists answer them. */
+export type ProductionRows = Pick<LibraryRows, 'productions' | 'teams' | 'scanLimited'>;
 
 /** The reads behind noacg_library. Every method is scoped by the user id it is given. */
 export interface LibraryStore {
@@ -217,10 +225,10 @@ const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
 /** A value worth repeating to the model: short text, never an inlined file. */
-function sample(value: unknown): string | undefined {
+export function sample(value: unknown, max = MAX_VALUE_CHARS): string | undefined {
   if (typeof value !== 'string' && typeof value !== 'number') return undefined;
   const text = String(value);
-  return text.length <= MAX_VALUE_CHARS && !text.startsWith('data:') ? text : undefined;
+  return text.length <= max && !text.startsWith('data:') ? text : undefined;
 }
 
 /** A graphic's operator fields: id, title, type, a short current value, dropdown choices. */
@@ -245,6 +253,13 @@ function cap<T>(rows: T[]): { rows: T[]; more: number } {
   return { rows: rows.slice(0, LIBRARY_MAX_ROWS), more: Math.max(0, rows.length - LIBRARY_MAX_ROWS) };
 }
 
+/** The productions a list shows, newest first. A production moved into a team leaves a personal
+ *  record of the same id behind (model/teamShows.ts); the team's copy is the production. Pure. */
+export function liveProductions(productions: LibraryProductionRow[]): LibraryProductionRow[] {
+  const teamIds = new Set(productions.filter((p) => p.teamId).map((p) => p.id));
+  return productions.filter((p) => p.teamId || !teamIds.has(p.id)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 export type LibraryView = Record<string, unknown> & { graphics: Array<Record<string, unknown> & { id: string }> };
 
 /** The library as the tool answers it, before the answered graphics' fields are read. Pure. */
@@ -263,9 +278,6 @@ export function libraryView(rows: LibraryRows, query = ''): LibraryView {
     return asked.every((w) => matches(words, w));
   };
   const teamName = new Map(rows.teams.map((t) => [t.id, t.name]));
-  // A production moved into a team leaves a personal record of the same id behind
-  // (model/teamShows.ts); the team's copy is the production.
-  const teamIds = new Set(rows.productions.filter((p) => p.teamId).map((p) => p.id));
 
   const graphics = cap(
     rows.graphics
@@ -294,9 +306,8 @@ export function libraryView(rows: LibraryRows, query = ''): LibraryView {
       }),
   );
   const productions = cap(
-    rows.productions
-      .filter((p) => (p.teamId || !teamIds.has(p.id)) && wanted(p.name, p.teamId ? teamName.get(p.teamId) : null))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    liveProductions(rows.productions)
+      .filter((p) => wanted(p.name, p.teamId ? teamName.get(p.teamId) : null))
       .map((p) => ({
         id: p.id,
         name: p.name ?? '',
@@ -383,7 +394,7 @@ function productionRow(r: Record<string, unknown>): LibraryProductionRow {
   return { id: String(r.id), name: str(r.name), updatedAt: String(r.updated_at), brandId: str(r.brandId), ...(r.team_id ? { teamId: String(r.team_id) } : {}) };
 }
 
-export function supabaseLibraryStore(): LibraryStore {
+export function supabaseLibraryStore(): LibraryStore & { productions(userId: string): Promise<ProductionRows> } {
   async function teamsOf(userId: string): Promise<LibraryTeamRow[]> {
     const db = await serviceRoleDb();
     const { data, error } = await db.from('team_members').select('role, team:teams(id, name)').eq('user_id', userId);
@@ -394,32 +405,50 @@ export function supabaseLibraryStore(): LibraryStore {
     });
   }
 
-  return {
-    async library(userId) {
-      const db = await serviceRoleDb();
-      const docs = (kind: string, columns: string) =>
-        db.from('documents').select(columns).eq('user_id', userId).eq('kind', kind).eq('deleted', false).order('updated_at', { ascending: false }).limit(LIBRARY_SCAN_ROWS);
-      const teamsRead = teamsOf(userId);
-      const [graphics, looks, shows, teamShows] = await Promise.all([
-        docs('graphic', 'id, updated_at, name:body->>name, type:body->>type, folder:body->>folder'),
-        docs('look', 'id, updated_at, name:body->>name, palette:body->brand->palette, fontId:body->brand->>fontId, customFont:body->brand->customFont->>family, logo:body->brand->logo->>path, notes:body->brand->>notes'),
-        docs('show', 'id, updated_at, name:body->>name, brandId:body->>brandId'),
+  const docsOf = (db: SupabaseClient, userId: string) => (kind: string, columns: string) =>
+    db.from('documents').select(columns).eq('user_id', userId).eq('kind', kind).eq('deleted', false).order('updated_at', { ascending: false }).limit(LIBRARY_SCAN_ROWS);
+  const rowsOf = (r: { data: unknown; error: { message: string } | null }) => {
+    if (r.error) throw new Error(r.error.message);
+    return (r.data ?? []) as Array<Record<string, unknown>>;
+  };
+
+  async function productions(userId: string): Promise<ProductionRows> {
+    const db = await serviceRoleDb();
+    const teamsRead = teamsOf(userId);
+    const [shows, teamShows] = (
+      await Promise.all([
+        docsOf(db, userId)('show', 'id, updated_at, name:body->>name, brandId:body->>brandId'),
         teamsRead.then(async (teams) =>
           teams.length
             ? await db.from('team_productions').select('id, team_id, updated_at, name:doc->>name, brandId:doc->>brandId').in('team_id', teams.map((t) => t.id)).order('updated_at', { ascending: false }).limit(LIBRARY_SCAN_ROWS)
             : { data: [], error: null },
         ),
+      ])
+    ).map(rowsOf);
+    return {
+      productions: [...teamShows, ...shows].map(productionRow),
+      teams: await teamsRead,
+      scanLimited: [shows, teamShows].some((r) => r.length >= LIBRARY_SCAN_ROWS),
+    };
+  }
+
+  return {
+    productions,
+
+    async library(userId) {
+      const docs = docsOf(await serviceRoleDb(), userId);
+      const [graphicsRead, looksRead, held] = await Promise.all([
+        docs('graphic', 'id, updated_at, name:body->>name, type:body->>type, folder:body->>folder'),
+        docs('look', 'id, updated_at, name:body->>name, palette:body->brand->palette, fontId:body->brand->>fontId, customFont:body->brand->customFont->>family, logo:body->brand->logo->>path, notes:body->brand->>notes'),
+        productions(userId),
       ]);
-      const teams = await teamsRead;
-      const reads = [graphics, looks, shows, teamShows];
-      for (const r of reads) if (r.error) throw new Error(r.error.message);
-      const rowsOf = (r: { data: unknown }) => (r.data ?? []) as Array<Record<string, unknown>>;
+      const [graphics, looks] = [graphicsRead, looksRead].map(rowsOf);
       return {
-        graphics: rowsOf(graphics).map((r) => ({ id: String(r.id), name: str(r.name), type: str(r.type), folder: str(r.folder), updatedAt: String(r.updated_at) })),
-        brands: rowsOf(looks).map((r) => ({ id: String(r.id), name: str(r.name), palette: r.palette, fontId: str(r.fontId), customFont: str(r.customFont), logo: Boolean(r.logo), notes: str(r.notes) })),
-        productions: [...rowsOf(teamShows), ...rowsOf(shows)].map(productionRow),
-        teams,
-        scanLimited: reads.some((r) => rowsOf(r).length >= LIBRARY_SCAN_ROWS),
+        graphics: graphics.map((r) => ({ id: String(r.id), name: str(r.name), type: str(r.type), folder: str(r.folder), updatedAt: String(r.updated_at) })),
+        brands: looks.map((r) => ({ id: String(r.id), name: str(r.name), palette: r.palette, fontId: str(r.fontId), customFont: str(r.customFont), logo: Boolean(r.logo), notes: str(r.notes) })),
+        productions: held.productions,
+        teams: held.teams,
+        scanLimited: held.scanLimited || [graphics, looks].some((r) => r.length >= LIBRARY_SCAN_ROWS),
       };
     },
 
@@ -437,7 +466,7 @@ export function supabaseLibraryStore(): LibraryStore {
         teamsOf(userId),
         db
           .from('documents')
-          .select('id, updated_at, name:body->>name, brandId:body->>brandId, graphics:body->graphics, cues:body->cues')
+          .select('id, updated_at, name:body->>name, brandId:body->>brandId, graphics:body->graphics, cues:body->cues, folders:body->folders, bindings:body->bindings')
           .eq('user_id', userId)
           .eq('kind', 'show')
           .eq('deleted', false)
@@ -448,7 +477,7 @@ export function supabaseLibraryStore(): LibraryStore {
       if (teams.length) {
         const { data, error } = await db
           .from('team_productions')
-          .select('id, team_id, updated_at, name:doc->>name, brandId:doc->>brandId, graphics:doc->graphics, cues:doc->cues')
+          .select('id, team_id, updated_at, name:doc->>name, brandId:doc->>brandId, graphics:doc->graphics, cues:doc->cues, folders:doc->folders, bindings:doc->bindings')
           .eq('id', id)
           .in('team_id', teams.map((t) => t.id))
           .maybeSingle();
@@ -463,13 +492,13 @@ export function supabaseLibraryStore(): LibraryStore {
             if (designs.error) throw new Error(designs.error.message);
             graphics = withDesignFields(r.graphics, (designs.data ?? []) as Array<{ name: string; fields: unknown }>);
           }
-          return { ...productionRow(r), teamName: teams.find((t) => t.id === r.team_id)?.name, graphics, cues: r.cues };
+          return { ...productionRow(r), teamName: teams.find((t) => t.id === r.team_id)?.name, graphics, cues: r.cues, folders: r.folders, bindings: r.bindings };
         }
       }
       if (personal.error) throw new Error(personal.error.message);
       if (!personal.data) return null;
       const r = personal.data as Record<string, unknown>;
-      return { ...productionRow(r), graphics: r.graphics, cues: r.cues };
+      return { ...productionRow(r), graphics: r.graphics, cues: r.cues, folders: r.folders, bindings: r.bindings };
     },
   };
 }
