@@ -1015,6 +1015,7 @@ function noacgMachineStop() {
   `)}var tl = styled || noacgExitTimeline();
   noacgSoundExecute((edge && edge.sound) || NOACG_ANIM.steps[NOACG_ANIM.steps.length - 1].sound, noacgMachine.groups[0].id, tl, !!(edge && edge.sound));
   noacgGroupTl = {};
+  if (styled) noacgGroupTl[noacgMachine.groups[0].id] = styled; // a snap or a press finishes its swap
   noacgResetPointers();
   return tl;
 }
@@ -1158,14 +1159,19 @@ function noacgSnap(assignments, opts) {${loopCode(`
   `)}gsap.killTweensOf('*');
   // A state's calls run on the frame after its press and later, on the press's own timeline, so one
   // left alone lands after the snap: a celebration on a board already taken Back. The snap runs its
-  // target states' calls itself, except in a group at its initial state: what runs there (a point,
-  // one more minute, an exit's stopClock) still counts, so its timeline is left to run. A change
-  // that has begun is finished first, as a second press does: a ticker halfway through one would
-  // otherwise make it again.
+  // target states' calls itself, except in a group at its initial state: a press there (a point, one
+  // more minute) still counts, so its timeline is left to run. A styled change there (an exit) has
+  // lost its tweens, so its swap runs now, with its calls: later it would park the graphic off frame.
+  // A change that has begun is finished first, as a second press does: a ticker halfway through one
+  // would otherwise make it again.
   noacgMachine.groups.forEach(function (group) {
     var tl = noacgGroupTl[group.id];
     var from = noacgCurrent[group.id];
-    if (!tl || (want[group.id] === group.initial && from === group.initial)) return;
+    if (!tl) return;
+    if (want[group.id] === group.initial && from === group.initial) {
+      if (!tl.__noacgSwap) return;
+      tl.__noacgSwap();
+    }
     var at = tl.time();
     if (at > 0 && !tl.__noacgSwap && from !== group.initial) {
       var step = noacgStepFor(group, from);

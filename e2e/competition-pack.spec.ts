@@ -1386,28 +1386,49 @@ test('a press overtaken by a snap in the same moment does not land after it, or 
     clock.win.noacgSnap(at(clock.win));
     await settle();
 
-    // An exit the author drew as a styled arrow still stops the clock when it is skipped.
+    // An exit with a style, on an arrow of its own or on Stop: skipped, it still stops the clock,
+    // and the next Take stands where the first one did.
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { parseAnimData, spliceAnimData } = await __noacgImport('/src/blocks/animData.ts');
     const drawn = variantById('gt01').create({});
-    const data = parseAnimData(drawn.js);
-    const main = data.machine.groups[0];
-    main.transitions.push({ from: main.defaultPath[0], to: main.defaultPath[main.defaultPath.length - 1], trigger: 'operator', event: 'clear', style: 'fade' });
-    const exit = await mount({ ...drawn, js: spliceAnimData(drawn.js, data) });
-    exit.win.play();
-    await settle();
-    const stops = counted(exit.win, 'stopClock');
-    exit.win.noacgDispatch('clear');
-    exit.win.noacgSnap(at(exit.win));
-    await settle();
-    return { back, items: skipped, change, minutes: minutes.times, stops: stops.times };
+    const exits = {};
+    const skip = (style, how) => async () => {
+      const data = parseAnimData(drawn.js);
+      const main = data.machine.groups[0];
+      const off = main.defaultPath[main.defaultPath.length - 1];
+      if (how === 'arrow') main.transitions.push({ from: main.defaultPath[0], to: off, trigger: 'operator', event: 'clear', style });
+      else main.transitions.find((t) => t.trigger === 'lifecycle' && t.event === 'stop').style = style;
+      const { win, doc } = await mount({ ...drawn, js: spliceAnimData(drawn.js, data) });
+      const look = () => {
+        const root = getComputedStyle(doc.querySelector(data.root));
+        return root.opacity + ' ' + new DOMMatrix(root.transform).e;
+      };
+      win.play();
+      await settle();
+      const shown = look();
+      const stops = counted(win, 'stopClock');
+      if (how === 'arrow') win.noacgDispatch('clear');
+      else win.stop();
+      win.noacgSnap(at(win));
+      const once = stops.times;
+      await settle();
+      const later = stops.times;
+      win.play();
+      await settle();
+      exits[style + ' ' + how] = { once, later, again: look() === shown };
+    };
+    await pool(['fade', 'push-left'].flatMap((style) => [skip(style, 'arrow'), skip(style, 'stop')]), 4);
+    return { back, items: skipped, change, minutes: minutes.times, exits };
   })()`) as Record<string, unknown>;
 
   expect(run.back, 'Back shows the result without the celebration').toEqual({ same: true, result: true, celebrating: false });
   expect(run.items, 'a skipped Skip moves the ticker one item').toBe(1);
   expect(run.change, 'Back halfway finishes the change, and the next Skip makes one').toEqual({ halfway: 0, finished: 1, next: 2 });
   expect(run.minutes, 'the added minute is kept').toBe(1);
-  expect(run.stops, 'a skipped styled exit stops the clock').toBe(1);
+  const skippedExit = { once: 1, later: 1, again: true };
+  expect(run.exits, 'a skipped styled exit stops the clock and leaves nothing behind').toEqual({
+    'fade arrow': skippedExit, 'fade stop': skippedExit, 'push-left arrow': skippedExit, 'push-left stop': skippedExit,
+  });
 });
 
 test('a board with no data, and an image field with no file, degrade quietly', async ({ page }) => {
