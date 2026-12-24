@@ -1669,7 +1669,7 @@ function poll() {
       reading = null;
       if (!data || !data.rows) return;
       var log = data.log || 0;
-      var changed = logId && log !== logId;
+      var changed = (logId && log !== logId) || data.head < cursor;
       logId = log;
       if (changed) { cursor = 0; return; }
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }

@@ -171,7 +171,7 @@ ${applyMessageJs(looks)}
         polling = false;
         if (!data || !data.rows) return;
         var log = data.log || 0;
-        if (logId && log !== logId) {
+        if ((logId && log !== logId) || data.head < cursor) {
           // Another log since the last read (a new show, or a new export at this address), so this
           // cursor means nothing in it. Recover from it like a fresh page. What this page shows
           // stays until that log plays or stops it: nothing leaves the air because a relay started.
@@ -218,7 +218,7 @@ ${applyMessageJs(looks)}
   // inline styles across the GRAPHIC's root subtree, which would strip a hide set inside it.
   var SETTLE_MS = 1200;         // an entrance plus an exit; overshooting only costs blank frames
   var revealing = null;
-  var shown = null;             // the root's own opacity while a recovery hides it
+  var rootOpacity = null;       // the root's own opacity while a recovery hides it
   var MAX_PAGES = 40;           // the tail RPC answers 500 rows at a time — the same ceiling
                                 // the hosted renderer's catch-up walk uses
 
@@ -428,7 +428,7 @@ ${applyMessageJs(looks)}
       }
 
       var root = document.documentElement;
-      if (shown === null) shown = root.style.opacity;
+      if (rootOpacity === null) rootOpacity = root.style.opacity;
       root.style.opacity = '0';
       if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
       var airing = [];
@@ -461,8 +461,8 @@ ${applyMessageJs(looks)}
       follow();
       clearTimeout(revealing);
       revealing = setTimeout(function () {
-        root.style.opacity = shown;
-        shown = null;
+        root.style.opacity = rootOpacity;
+        rootOpacity = null;
         if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(false);
       }, SETTLE_MS);
     });

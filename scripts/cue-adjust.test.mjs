@@ -928,7 +928,7 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // starts when a sound fails to load (issue #3068), for the shorter log read (issue #3073), and
     // for countdowns that keep their time and logs told apart (issues #4156, #4157).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), '02c35f96d05fe87d5e3297072a17293089496c4b3b71132148befb6f77889917');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), 'c72f65b3a23e335159971fd5203979bd031c584cc81354bfadc756a7cc6e9d33');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));
