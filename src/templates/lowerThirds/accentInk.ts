@@ -13,7 +13,7 @@ import { contrastRatio, parseCssColor } from '../../model/cssVars';
 const READS = 4.5;
 
 /** `usual`: the family's own ink, kept (as the variable) whenever it reads on the accent. */
-export function accentInkFor(palette: Palette, usual: 'panel' | 'text', floor = READS): string {
+export function accentInkFor(palette: Palette, usual: 'panel' | 'text'): string {
   const accent = parseCssColor(palette.accent);
   const inks = usual === 'panel' ? [
     ['var(--panel-bg)', palette.panel],
@@ -29,6 +29,6 @@ export function accentInkFor(palette: Palette, usual: 'panel' | 'text', floor = 
     // A see-through ink would show the accent through the letters.
     return ink && ink.a >= 0.8 ? contrastRatio(ink, accent) : 0;
   });
-  const first = ratios.findIndex((r) => r >= floor);
+  const first = ratios.findIndex((r) => r >= READS);
   return inks[first >= 0 ? first : ratios.indexOf(Math.max(...ratios))][0];
 }

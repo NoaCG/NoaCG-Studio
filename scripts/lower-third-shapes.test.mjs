@@ -53,12 +53,13 @@ test('the new lower thirds derive the right picture from the words', () =>
       }
 
       const long = 'Maria Fernanda Villanueva-Santacruz de la Torre Montenegro-Echeverria';
+      const one = 'Wolfeschlegelsteinhausenbergerdorffwelchevoralternwarengewissenhaft'.repeat(2);
       const fit = {};
-      for (const id of ['lt73', 'lt74', 'lt75', 'lt76', 'lt77', 'lt78']) {
-        const doc = await (await open(id)).type(long, 'Director');
+      for (const [value, name] of [[long, 'long'], [one, 'one word']]) for (const id of ['lt73', 'lt74', 'lt75', 'lt76', 'lt77', 'lt78']) {
+        const doc = await (await open(id)).type(value, 'Director');
         const box = doc.getElementById('f0').getBoundingClientRect();
         const size = parseFloat(doc.defaultView.getComputedStyle(doc.getElementById('f0')).fontSize);
-        fit[id] = { left: box.left, right: box.right, size };
+        fit[`${id}, ${name}`] = { left: box.left, right: box.right, size };
       }
 
       const inks = [];
@@ -83,8 +84,8 @@ test('the new lower thirds derive the right picture from the words', () =>
       'Maria de la Torre Montenegro': { count: 3, text: 'Maria de la Torre Montenegro' },
     });
     for (const [id, { left, right, size }] of Object.entries(out.fit)) {
-      assert.ok(left >= 119.5 && right <= 1800.5, `${id}: a long name stays in the safe area (${left} to ${right})`);
-      assert.ok(size >= 20, `${id}: a long name stays readable (${size}px)`);
+      assert.ok(left >= 119.5 && right <= 1800.5, `${id}: the name stays in the safe area (${left} to ${right})`);
+      assert.ok(size >= 20, `${id}: the name stays readable (${size}px)`);
     }
     assert.deepEqual(out.inks, [], 'words printed on the accent read in every palette');
   }));

@@ -45,7 +45,7 @@ export const lt78: TemplateVariant = defineVariant(
       { title: 'Role', sample: 'Host' },
     ],
     logo: 'none',
-    // No wipes: they would cut the tail, which stands outside the box.
+    // No wipes: they would cut the tail before the bubble.
     animationPresets: ['fade', 'pop-spring', 'slide-up', 'blur-in'],
     defaultPalette: paletteById('wine-pink'),
     defaultFontId: 'sora',

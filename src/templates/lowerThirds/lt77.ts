@@ -6,7 +6,8 @@
 // The steps are built from the name at run time (splitSteps), because only the name knows how many
 // words it has. #f0 stays the one element the value is written into: the runtime wraps its words in
 // place and keeps the spaces, so its text still reads as the typed name. At most three steps; a
-// longer name joins its shortest neighbours. A word never breaks, so a long one brings the size down.
+// longer name joins its shortest neighbours. A long one brings the size down, and breaks
+// only when it does not fit at the smallest size either.
 //
 // Motion: the stairs uncover from the top step down, then the role slides out from the last one.
 
@@ -61,12 +62,13 @@ function splitSteps() {
     name.appendChild(step);
   });
 }
-// A step that is wider than its room brings the whole name down.
+// A step that needs a second row brings the whole name down.
 function stepsTooWide(name) {
   var steps = name.querySelectorAll('.lower-third-step');
-  var room = parseFloat(window.getComputedStyle(document.querySelector('.lower-third-box')).maxWidth);
   for (var i = 0; i < steps.length; i++) {
-    if (steps[i].offsetWidth + parseFloat(window.getComputedStyle(steps[i]).marginLeft) > room) return true;
+    var style = window.getComputedStyle(steps[i]);
+    var text = steps[i].offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (text > parseFloat(style.lineHeight) * 1.5) return true;
   }
   return false;
 }
@@ -127,7 +129,9 @@ ${maskLine('lower-third', o, 1, 'lower-third-title', '        ')}
   display: block;
   width: fit-content;              /* the block hugs its word */
   padding: calc(8px * var(--scale)) calc(30px * var(--scale)) calc(10px * var(--scale)) calc(28px * var(--scale));
-  white-space: nowrap;             /* one step, one row */
+  box-sizing: border-box;
+  max-width: calc(${growCap(o)}px - ${STEP * 2}px * var(--scale));  /* room on the lowest step too; past the smallest size a word wraps */
+  overflow-wrap: anywhere;
   background: var(--panel-bg);
 }
 .lower-third-step:nth-child(2) { margin-left: calc(${STEP}px * var(--scale)); }
