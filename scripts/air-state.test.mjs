@@ -724,6 +724,9 @@ test('after this page applied a command, a stage is rebuilt from what was aired 
   assert.deepEqual(score[0].msg.data, { f5: `10:00@${T}`, f1: '2' });
   const lt = items.filter((i) => i.graphic === 'lt');
   assert.deepEqual(lt.map((i) => i.msg.t), ['update', 'snap', 'update'], 'a known state is snapped to');
+  const count = { s: 'run', d: 5, l: 0, a: 0, h: false, f: '4' };
+  const counting = restoreItems(air, { lt: { groups: { main: 'in' }, count } }, CLOCKS).items.find((i) => i.msg.t === 'snap');
+  assert.deepEqual(counting.msg, { t: 'snap', snap: { main: 'in' }, count }, 'its countdown goes on (#4174)');
 });
 
 test('a boot replay that carries the entrance needs no play of its own; off-air layers are not rebuilt', () => {

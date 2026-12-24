@@ -24,6 +24,7 @@
 
 import type { ClockReplay, ControlEventRow, ControlSendItem, LiveReportMap } from './hostedControl';
 import type { AppliedOnce } from './commandRoads';
+import { countState, type CountState } from '../model/countRecovery.ts';
 import type { LogEntry } from './eventLog';
 import type { AirPart, LogPart } from './playoutSession';
 import { withLiveCue, type LiveCueMap } from './liveCue.ts';
@@ -547,7 +548,7 @@ export function seedOffAirClocks(
  */
 export function restoreItems(
   air: AirPart,
-  machineStates: Readonly<Record<string, { groups?: Record<string, string>; held?: Record<string, string> } | null | undefined>>,
+  machineStates: Readonly<Record<string, { groups?: Record<string, string>; held?: Record<string, string>; count?: CountState } | null | undefined>>,
   specs: ClockSpecs,
   only?: LiveCueMap,
 ): { air: AirPart; items: ReplayItem[] } {
@@ -564,7 +565,11 @@ export function restoreItems(
       if (graphic in speaking) speaking = without(speaking, graphic);
     }
     const data = heldClockData(replaying ? report?.data : (air.aired[graphic] ?? report?.data), graphic, { clocks, speaking }, specs);
-    const groups = replaying ? report?.state?.groups : machineStates[graphic]?.groups;
+    const poseOf = replaying ? report?.state : machineStates[graphic];
+    const groups = poseOf?.groups;
+    // A countdown goes on from its count, as the output's own rebuild does (#4174).
+    const count = countState(poseOf?.count);
+    const pose = groups ? { t: 'snap' as const, snap: groups, ...(count ? { count } : {}) } : null;
     // Its place and size go with the first data write (rule 4: what was applied, never what is
     // prepared): the report's while its rows replay, else what this page aired.
     // (`looks` was seeded from the reports, so an entry cleared since is cleared, not the report's.)
@@ -588,7 +593,7 @@ export function restoreItems(
     if (typed) {
       items.push({ graphic, msg: { t: 'update', data: {}, typed, ...(look ? { appearance: look } : {}) } });
       // The data again after the pose, as the native rebuild restates it (a snap clears inline styles).
-      if (groups) items.push({ graphic, msg: { t: 'snap', snap: groups } }, { graphic, msg: { t: 'update', data: {}, typed } });
+      if (pose) items.push({ graphic, msg: pose }, { graphic, msg: { t: 'update', data: {}, typed } });
       else {
         // No pose to snap to: the commands it took since its entrance (the report's steps, or what
         // this page aired since its envelope) carry its entrance and every step, so PROGRAM stands
@@ -609,7 +614,7 @@ export function restoreItems(
     const heldState = replaying || (!(graphic in machineStates) && air.bootReplay !== null) ? report?.state : machineStates[graphic];
     const first = data ? heldFirst(data, heldState) : data;
     if (data || look) items.push({ graphic, msg: { t: 'update', data: first ?? {}, ...(look ? { appearance: look } : {}) } });
-    if (groups) items.push({ graphic, msg: { t: 'snap', snap: groups } });
+    if (pose) items.push({ graphic, msg: pose });
     // Without a state the graphic plays in, unless the replayed rows carry its entrance.
     else if (!rows.some((item) => item.msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
     if (data) items.push({ graphic, msg: { t: 'update', data } });
