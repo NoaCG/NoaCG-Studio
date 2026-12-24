@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { Companion, rgbPicture } from '../dist/playout/companion.js';
 import { readCompanionLook, readCompanionPress } from '../dist/playout/companionRequest.js';
+import { runCompanion } from '../dist/commands/companion.js';
+import { parseArgs } from '../dist/output.js';
 import { createBridgeServer } from '../dist/playout/server.js';
 import { startFakeCompanion } from './_fakeCompanion.mjs';
 
@@ -43,7 +45,7 @@ test('a button that is not the one the cue was made for is not pressed, and the 
     assert.equal(r.error.code, 'refused');
     return r.error.message;
   };
-  assert.equal(await why({ name: 'Camera 1' }), 'At page 2, row 0, column 0 in Companion is now “Logo on”, not “Camera 1”. Nothing was pressed.');
+  assert.equal(await why({ name: 'Camera 1' }), 'The button at page 2, row 0, column 0 in Companion is now “Logo on”, not “Camera 1”. Nothing was pressed.');
   assert.match(await why({ row: 1 }), /is now a button without text, not “Logo on”/);
   assert.match(await why({ row: 3 }), /has no button at page 2, row 3, column 0/);
   assert.match(await why({ pageName: 'Router' }), /Page 2 in Companion is now “Mixer”, not “Router”/);
@@ -91,6 +93,55 @@ test('no answer to the look presses nothing; no answer to the press is uncertain
   const nobody = await companion.press(press(fake, { address: '127.0.0.1:1' }));
   assert.equal(nobody.error.code, 'unreachable');
   assert.equal((await companion.press(press(fake, { address: '8.8.8.8:8000' }))).error.code, 'refused');
+});
+
+test('a Companion that stops answering ends in an answer, on kept connections too', async (t) => {
+  const { fake, companion } = await withFake(t);
+  const places = [{ page: 2, row: 0, column: 0 }];
+  let stray = null;
+  const note = (e) => (stray = e);
+  process.on('unhandledRejection', note);
+  t.after(() => process.off('unhandledRejection', note));
+  await companion.look({ address: fake.address, places });
+  fake.onRead = () => undefined;
+  await assert.rejects(companion.look({ address: fake.address, places }), /did not answer in time/);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(stray, null, 'nothing is left behind that would end the Bridge');
+});
+
+test('a page being read does not hold up a press', async (t) => {
+  const { fake, companion } = await withFake(t);
+  fake.onRead = (req, res) => setTimeout(() => fake.answer(req, res), 40);
+  const reading = companion.page({ address: fake.address, page: 2, pictures: false });
+  assert.equal((await companion.press(press(fake))).ok, true);
+  assert.equal((await reading).buttons.length, 3);
+});
+
+test('one lookup of a name serves the look, the check and the press', async (t) => {
+  const { fake } = await withFake(t);
+  const port = fake.address.split(':')[1];
+  let asked = 0;
+  let answer = null;
+  const companion = new Companion(false, undefined, fake.satellitePort, () => (asked++, answer ?? new Promise(() => undefined)));
+  t.after(() => companion.close());
+  const at = { address: `studio.local:${port}`, places: [] };
+  await Promise.all([assert.rejects(companion.look(at), /too long/), assert.rejects(companion.look(at), /too long/)]);
+  await assert.rejects(companion.look(at), /too long/);
+  assert.equal(asked, 1, 'a name that is not found is looked up once at a time');
+  asked = 0;
+  answer = Promise.resolve('127.0.0.1');
+  const fresh = new Companion(false, undefined, fake.satellitePort, () => (asked++, answer));
+  t.after(() => fresh.close());
+  assert.equal((await fresh.press(press(fake, { address: at.address }))).ok, true);
+  assert.equal(asked, 1, 'the press goes to the address that was checked');
+});
+
+test('an error answered to the press is uncertain, because the press had arrived', async (t) => {
+  const { fake, companion } = await withFake(t);
+  fake.onPress = (req, res) => res.writeHead(500).end();
+  const r = await companion.press(press(fake));
+  assert.equal(r.error.code, 'uncertain');
+  assert.match(r.error.message, /answered 500/);
 });
 
 test('another program at the address is not read as an empty Companion', async (t) => {
@@ -169,4 +220,25 @@ test('the Bridge serves the three routes to a paired page only, and looks spend 
   assert.deepEqual((await call('/companion/press', press(fake, { name: 'X' }))).body.error.code, 'refused');
   assert.equal((await call('/companion/press', { ...press(fake), page: 'two' })).status, 400);
   assert.equal(log.filter((l) => l.startsWith('companion ')).length, 2);
+});
+
+test('the command lists every button with the names a cue uses, and presses nothing', async (t) => {
+  const { fake } = await withFake(t);
+  const run = async (...args) => {
+    const out = [];
+    const code = await runCompanion(parseArgs(['companion', '--address', fake.address, ...args]), { result: (v) => out.push(v), say: () => undefined, log: () => undefined });
+    return { code, ...out[0] };
+  };
+  const all = await run();
+  assert.equal(all.code, 0);
+  assert.deepEqual(all.buttons, [
+    { page: 2, row: 0, column: 0, name: 'Logo on', pageName: 'Mixer' },
+    { page: 2, row: 0, column: 1, name: 'Logo off', pageName: 'Mixer', fault: true },
+    { page: 2, row: 1, column: 0, name: '', pageName: 'Mixer' },
+  ]);
+  assert.deepEqual((await run('--page', '1')).buttons, []);
+  const gone = await run('--page', '9');
+  assert.deepEqual([gone.code, gone.ok, gone.error], [1, false, 'Companion has no page 9.']);
+  await assert.rejects(run('--page', '0'), /page number from 1/);
+  assert.deepEqual(fake.pressed, []);
 });

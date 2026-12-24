@@ -123,6 +123,7 @@ npx @noacg/cli save ./football-scoreboard
 | `logout [--local]` / `whoami` | Revoke + forget this machine's key / show which key is held and whether it is still valid. |
 | `save <dir\|zip>... [--name N] [--folder F] [--no-bench]` | Validate (gate + bench), refuse on errors, then put the graphics in your NoaCG library in one delivery and print each `#/graphic/<id>` link. All of them arrive or none; running the same command again after an interruption resumes it and never saves a second copy. Save = the library, never a production. |
 | `bridge [--port 8899] [--origin URL]… [--no-open] [--quiet]` | NoaCG Bridge: hold the AMCP socket a browser cannot, on a loopback-only HTTP surface the NoaCG page speaks the playout protocol to. It opens a link that pairs your browser with one click; binds `127.0.0.1` and refuses anything else; refuses origins that are not your NoaCG. Leave it running. `caspar agent` is its old name and still runs it. |
+| `companion [--address 127.0.0.1:8000] [--page N]` | The buttons of a Bitfocus Companion on your network: each one's page, row, column, text and page name, as a Companion cue names them. `--json` for an agent to pick from. It reads and never presses. |
 | `caspar status\|send\|play\|stop [--server HOST] [--amcp-port 5250]` | The same AMCP with no browser at all: check a server, send one command, or put a production's output URL on a channel (`play --url <output URL> --channel 1 --layer 20`). |
 
 Add `--json` to any command for one JSON object on stdout. Exit codes: 0 clean, 1 findings or
@@ -173,7 +174,8 @@ graphics. This shape is about 590 tokens against about 1,160 for the seven-tool 
 The teaching is in the skill, which loads only when a graphic is being made.
 
 `bridge` and `caspar` are deliberately not MCP tools: they drive live playout hardware, which is
-an operator's decision rather than an authoring agent's.
+an operator's decision rather than an authoring agent's. `companion` reads the network around your
+computer, so it is a terminal command too.
 
 ## Develop
 

@@ -25,7 +25,7 @@ export const testBlocker = (cue: Pick<ShowCue, 'label' | 'source' | 'control'>, 
   controlBlocker(openedCue(cue), destinations, paired);
 
 /** The rundown row's dim summary for a control cue of any kind. */
-export function controlRowSummary(row: Pick<ShowCue, 'source' | 'control'>, destinations: readonly OscDestination[] | undefined): string {
+export function controlRowSummary(row: Pick<ShowCue, 'label' | 'source' | 'control'>, destinations: readonly OscDestination[] | undefined): string {
   const cue = openedCue(row);
   if (companionControlOf(cue)) return companionRowSummary(cue);
   if (midiControlOf(cue)) return midiRowSummary(cue);

@@ -3250,7 +3250,6 @@ test('a Companion cue is made by picking a button, presses it once on Take, and 
   await page.getByTestId('verb-take').click();
   await expect(row.getByTestId('cue-osc-refused')).toHaveAttribute('title', /now “Camera 1”, not “Logo off”/);
   expect(fake.companion).toHaveLength(1);
-  await editor.getByTestId('companion-refresh').click();
   await editor.getByTestId('companion-use-now').click();
   await expect(row.getByTestId('cue-companion-warning')).toHaveCount(0);
 
