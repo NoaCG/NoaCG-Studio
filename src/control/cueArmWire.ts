@@ -45,6 +45,11 @@ import type { ArmAnswer, ArmRequest, ArmsRead } from './cueArmRpc';
 const AIRED_JITTER_MS = 250;
 /** How soon an unanswered request is asked again. */
 const RETRY_MS = 1_000;
+/** A page that has not read the shared values the next cue needs leaves the fire to the others this
+ *  long, looking again this often. Then it asks all the same, with most of the server's 5 s left for
+ *  an ask that is lost, so an Out still runs with no other page open. */
+const UNREADY_WAIT_MS = 2_000;
+const UNREADY_LOOK_MS = 200;
 /** How often an operator's hold, resume or Manual is asked before the page says it did not land. */
 const PRESS_TRIES = 3;
 /** How often, and how far apart, the first read is asked before the page gives up on it. */
@@ -59,6 +64,8 @@ export interface CueArmWireOptions {
   set: (arms: CueArms) => void;
   /** The server said `ok` to THIS page's fire: send the end action once, like a press. */
   fire: (lane: string, arm: LaneArm) => void | Promise<void>;
+  /** This page cannot judge the arm's next cue yet (./cueArmEngine.ts `unready`). */
+  unready?: (arm: LaneArm) => boolean;
   /** A refusal worth a sentence on this page. */
   note?: (text: string) => void;
   now?: () => number;
@@ -230,6 +237,10 @@ export function createCueArmWire(o: CueArmWireOptions): CueArmWire {
       if (asking.has(lane)) continue;
       const at = dueAt(lane, arm);
       if (at === null || t < at) continue;
+      if (arm.phase === 'running' && t < (deadline(arm) ?? 0) + UNREADY_WAIT_MS && o.unready?.(arm)) {
+        notBefore.set(lane, t + UNREADY_LOOK_MS);
+        continue;
+      }
       void ask(lane, arm.phase === 'waiting' ? 'aired' : 'fire');
     }
     schedule();

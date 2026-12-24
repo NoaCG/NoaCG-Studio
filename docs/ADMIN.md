@@ -418,6 +418,7 @@ There is no schema migration for dashboard retirement.
 current account/render/grant state; feedback sentiment plus the entire unresolved backlog;
 AI results by week, profile and reason for the last eight finished weeks, external and internal apart (#3224);
 how many graphics of the monthly review sample still lack feedback (#3436);
+stored files nothing uses, how many are due for deletion and when the nightly check last ran (#4047; a last check older than a day means it fails, see the header of migration 0181);
 recent operator actions; and disabled routes/features. Counts and money
 are aggregated in SQL by the existing functions rather than truncated client-side row scans.
 No emails, user ids, feedback messages, prompts or assets appear in its result. A focused private

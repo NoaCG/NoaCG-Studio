@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { multiviewMode, multiviewCards, cardWords, onWords, routeItems, deliverItems, poseClock, PROGRAM_CARD } = await import('../src/control/multiview.ts');
+const { multiviewMode, multiviewCards, cardWords, onWords, routeItems, deliverItems, outdatedPoses, poseClock, PROGRAM_CARD } = await import('../src/control/multiview.ts');
 
 const scene = (id, graphics, name = id) => ({ id, name, graphics });
 const base = {
@@ -273,4 +273,17 @@ test('a card has one row per graphic it draws, in pool order, whatever is on air
   assert.equal(outMoved('anna', 'anna', labelOf), null);
   assert.equal(outMoved('anna', null, labelOf), null, 'already off: judged by the press itself');
   assert.equal(outMoved('anna', 'ben', labelOf), 'Out was not sent: Ben went on air as you pressed.');
+});
+
+test('PROGRAM\'s next stage never snaps to a pose from before an entrance it has not answered for (#4124)', () => {
+  const item = (graphic, t) => ({ graphic, msg: { t } });
+  const take = [item('Bug', 'cue'), item('Bug', 'update'), item('Bug', 'play'), item('Score', 'next'), item('Clock', 'update')];
+  assert.deepEqual(outdatedPoses(take, true), ['Bug'], 'a step answered by the stage leaves the others standing');
+  assert.deepEqual(outdatedPoses(take, false), ['Bug', 'Score'], 'with no stage up a step is missed too, an update is not');
+  const poses = poseClock();
+  for (const g of ['Bug', 'Score', 'Clock']) poses.reported(g);
+  poses.missed(outdatedPoses(take, false));
+  assert.deepEqual(Object.keys(poses.fresh({ Bug: 'off', Score: 'on', Clock: 'on' })), ['Clock']);
+  poses.reported('Bug');
+  assert.deepEqual(Object.keys(poses.fresh({ Bug: 'on', Score: 'on', Clock: 'on' })), ['Bug', 'Clock'], 'its answer stands again');
 });

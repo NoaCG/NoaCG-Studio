@@ -79,8 +79,16 @@ graphic without a cue, and a folder gathers its cues.
 `noacg pack` and the save door take `duration` only.
 
 A production export writes all three. An ending loses its Next, and the export says so, where the import would take a
-cue the production never did: before a cue with typed OGraf data, or last when a graphic has no cue. Typed data, cue
-shortcuts and cues that are not graphics (server items, OSC, HTTP and MIDI) are not carried, and the export says so.
+cue the production never did: before a cue with typed OGraf data, or last when a graphic has no cue.
+
+**A cue's shortcut and typed OGraf data (optional, additive).** A cue of the top-level rundown may carry `"hotkey"`, its
+keyboard shortcut (`src/model/cueShortcuts.ts`), and `"typed"` and `"typedArgs"`, its typed values and its actions'
+arguments (`src/model/ografTyped.ts`). A graphic whose data an OGraf package declares carries that as `"ograf"`. A
+key the shortcut dialog refuses, typed data this version cannot read, or typed values on a graphic that declares none
+refuse the file. A build from before them installs the cue with its plain `values` and no shortcut. An export leaves
+out what its own import would refuse, and names it.
+
+Cues that are not graphics (server items, OSC, HTTP and MIDI) are not carried, and the export says so.
 
 **Folders and pins (optional, additive; show-control-surfaces AC-6).** Beside the top-level
 rundown a pack may carry the folders and pins its operator needs, by cue label and folder name:

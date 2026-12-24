@@ -23,9 +23,12 @@ private footage, output links, control links and keys.
 
 ## Contribute code or docs
 
-[Browse good first issues](https://github.com/NoaCG/NoaCG-Studio/contribute) or
+[Browse issues where help is wanted](https://github.com/NoaCG/NoaCG-Studio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) or
 [request a playout integration](https://github.com/NoaCG/NoaCG-Studio/issues/new?template=playout.yml).
 For a new integration, start with [the playout guide](docs/playout/ADD_A_PLAYOUT_SYSTEM.md).
+
+You can also [share the setup for your mixer or other equipment](docs/playout/SHARE_A_SETUP.md),
+without writing code.
 
 Pull requests made with Claude Code, Codex or another coding agent are welcome. Work in your
 fork. Give the agent the issue and the expected result, and point it to [AGENTS.md](AGENTS.md).
@@ -134,8 +137,17 @@ Maintainers label issues and pull requests so they are easy to find:
 
 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) applies to every space in this project.
 
-## Licence
+## Licence and contributor agreement
 
-By contributing you agree that your contributions are licensed under the
-[GNU AGPL-3.0](LICENSE), the same licence as the project. Contributions to the `cli/` package are
-under Apache-2.0, that package's licence.
+By contributing you agree that your contribution is licensed under the licence of the part you
+change: the [GNU AGPL-3.0](LICENSE) for NoaCG Studio itself, Apache-2.0 for the `cli/` package, and
+MIT for `companion-module/` and the shared setups in `docs/playout/setups/`.
+
+For the AGPL part you also accept the [contributor agreement](docs/CONTRIBUTOR_AGREEMENT_V1.md). You
+keep your copyright, and you let Mirko Ahonen, who runs NoaCG, license your work on other terms too,
+including commercially. Tick the box in the pull request yourself. If the pull request has several
+authors, each of the others accepts the agreement in a comment. A maintainer checks this before
+merging, and never ticks the box for you. Adding your name to the list below does not need it.
+
+Everyone who contributes is named in the [list of contributors](docs/CONTRIBUTORS.md), however small
+the change. Add your line in your first pull request, or tell us if you would rather not be listed.

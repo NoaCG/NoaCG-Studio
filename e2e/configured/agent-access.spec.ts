@@ -975,10 +975,10 @@ test.describe('agent access (configured)', () => {
       expect(allowed.code, allowed.stderr).toBe(0);
       const who = JSON.parse((await run(['whoami', '--json'])).stdout) as { valid: boolean; account: { email: string }; key: { scopes: string[] } };
       expect(who).toMatchObject({ valid: true, account: { email } });
-      // The published CLI asks for the production line; this checkout's CLI (before its release) also
-      // for adding to an existing production and for new versions, in the same consent.
-      expect(who.key.scopes.slice(0, 2)).toEqual(['graphics:create', 'productions:create']);
-      expect(who.key.scopes.slice(2).every((s) => ['productions:edit', 'graphics:update', 'profile:read', 'productions:read'].includes(s))).toBe(true);
+      // One consent for everything the CLI can do: save graphics, make a production, add to one, save
+      // new versions, and read the account's profile.
+      // Reading productions is asked for from the release after 0.14.0 on.
+      expect(who.key.scopes.filter((s) => s !== 'productions:read')).toEqual(['graphics:create', 'productions:create', 'productions:edit', 'graphics:update', 'profile:read']);
 
       // A NOVEL, SANITIZED BRIEF: a harbour regatta's name strap, start countdown and results ticker.
       const tag = randomBytes(3).toString('hex');

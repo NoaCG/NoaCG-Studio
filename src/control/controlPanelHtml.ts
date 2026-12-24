@@ -28,6 +28,7 @@ import {
   eventLegality,
   fieldDescriptors,
   machineStateNames,
+  withPressMins,
   OVERFLOW_FIELD_HINT,
   OVERFLOW_FIELD_MARK,
   OVERFLOW_NOTE_MANY,
@@ -39,6 +40,7 @@ import {
 import type { RemoteControlConfig } from './realtimeControl';
 import { pickOptions, type PickGroup } from './liveControls';
 import { clockSpecFromHtml, type ClockSpec } from './matchClockWire';
+import { ADJUSTED_VALUE_PAGE_JS } from './adjustedValue';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { isImageAsset } from '../assets/assetUtils';
 
@@ -144,9 +146,9 @@ function emitArrangement(
 }
 
 /** The descriptors + their current values, serialized into the page's generic renderer. */
-function emitControls(fields: SpxField[]): EmittedControl[] {
+function emitControls(fields: SpxField[], events: ControlButton[]): EmittedControl[] {
   const byId = new Map(fields.map((f) => [f.field, f]));
-  return fieldDescriptors(fields).map((d) => ({ ...d, value: byId.get(d.key)?.value ?? '' }));
+  return withPressMins(fieldDescriptors(fields), events).map((d) => ({ ...d, value: byId.get(d.key)?.value ?? '' }));
 }
 
 export function emitGraphic(
@@ -187,7 +189,7 @@ export function emitGraphic(
   return {
     name: template.name,
     channel: controlChannelName(template.name),
-    controls: emitControls(template.fields),
+    controls: emitControls(template.fields, events),
     events,
     legal: eventLegality(template.js),
     // The arrangement, resolved: the page renders from this and never re-derives it.
@@ -423,6 +425,7 @@ function relayPost(items, fails) {
 }
 
 ${MATCH_CLOCK_PAGE_JS}
+${ADJUSTED_VALUE_PAGE_JS}
 
 function el(tag, attrs, kids) {
   var e = document.createElement(tag);
@@ -639,7 +642,7 @@ GRAPHICS.forEach(function (g) {
     var effect = clockRowStep(CLOCK, msg, CLOCK.events ? clock.held : state[CLOCK.field], at === undefined ? Date.now() : at);
     if (effect && effect.when === 'before') applyClock(effect.value);
     post(msg, failed);
-    if (effect && effect.stop) post({ t: 'event', event: effect.stop });
+    if (effect && effect.press) post({ t: 'event', event: effect.press });
     if (effect && effect.when === 'after') applyClock(effect.value);
   }
   // Bank the clock's new value onto the wire, which is what puts it in the log this panel replays
@@ -685,7 +688,7 @@ GRAPHICS.forEach(function (g) {
       var stepWrap = el('label', { class: 'stepsize' }, [el('span', {}, ['step']), stepBox]);
       function bump(dir) {
         var s = c.step != null ? c.step : (parseFloat(stepBox.value) || 1);
-        input.value = String(clamp(c, (parseFloat(input.value) || 0) + dir * s));
+        input.value = String(clamp(c, Number(adjustedValue(state[c.key], dir * s, c.pressMin))));
         onChange(c.key, input.value);
       }
       minus.onclick = function () { bump(-1); };
@@ -869,9 +872,8 @@ GRAPHICS.forEach(function (g) {
   function sendEvent(e) {
     // The SAME rule as controlModel.ts eventPayload (this page ships without it): payload
     // fields ride at their current value; adjust fields (a goal's +1) ride moved by their
-    // delta, counted from the current value (anything that does not read as an integer counts
-    // from 0); set fields (a score board's "New game") ride at the figure the control declares;
-    // add fields (a puzzle's "Reveal letter") ride with the source box's value appended as a line
+    // delta, counted from the current value (adjustedValue, carried above); set fields (a score
+    // board's "New game") ride at the figure the control declares; add fields (a puzzle's "Reveal letter") ride with the source box's value appended as a line
     // unless it is already one, and remove fields with the last such line taken out - an empty
     // source, or a line the list does not hold, leaves the list off the wire. The new value is
     // written into the panel's own state + box - the press aired it, so it is what the next
@@ -891,7 +893,7 @@ GRAPHICS.forEach(function (g) {
     var adjust = e.adjust || {};
     for (var ak in adjust) {
       if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
-      stage(ak, String((parseInt(String(state[ak] == null ? '' : state[ak]), 10) || 0) + adjust[ak]));
+      stage(ak, adjustedValue(state[ak], adjust[ak], (e.min || {})[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {

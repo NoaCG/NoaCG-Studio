@@ -438,7 +438,8 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
         name: `${values}-${ground}`,
         ...settled(values),
         ground,
-        state: 'on air, settled',
+        // The first text stays, so the frame says which: read as "empty values", a full list looked wrong.
+        state: values === 'empty' && empty[first] ? `on air, settled, every value but ${byKey.get(first)?.title || first} taken out` : 'on air, settled',
         ops: [],
         ...(values === 'long' && ground === 'video' ? { crops: [...textKeys, ...imageKeys] } : {}),
         ...(values === 'most' && ground === 'video' ? { crops: listKeys } : {}),

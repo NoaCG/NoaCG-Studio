@@ -8,6 +8,7 @@
 import { paletteById } from '../../model/wizard';
 import { RATING_BOARD_GRID, RATING_BOARD_SAMPLE_AVERAGE, RATING_BOARD_SAMPLES, RESULT_BOARD_GRID, RESULT_BOARDS_CATALOG } from '../poll/results';
 import type { GraphicType } from './graphicType';
+import { CLOSED_BADGE_FIELD } from './livePoll';
 import { resultBoardType } from './resultBoard';
 
 export const ratingBoardType: GraphicType = {
@@ -16,9 +17,10 @@ export const ratingBoardType: GraphicType = {
   description: 'A rating’s result as columns for its scale, with the average, as a lower third or full screen.',
   structure: resultBoardType.structure,
   fields: [
-    ...resultBoardType.fields.map((f) => (f.role === 'line' ? { ...f, value: RATING_BOARD_SAMPLES[f.key as 'question' | 'options' | 'footnote' | 'cue'] } : f)),
+    ...resultBoardType.fields.filter((f) => f !== CLOSED_BADGE_FIELD).map((f) => (f.role === 'line' ? { ...f, value: RATING_BOARD_SAMPLES[f.key as 'question' | 'options' | 'footnote' | 'cue'] } : f)),
     { key: 'average', label: 'Average', kind: 'text', value: RATING_BOARD_SAMPLE_AVERAGE, role: 'data' },
     { key: 'averageLabel', label: 'Average label', kind: 'text', value: RATING_BOARD_SAMPLES.averageLabel, role: 'data' },
+    CLOSED_BADGE_FIELD,
   ],
   machine: resultBoardType.machine,
   controls: resultBoardType.controls,

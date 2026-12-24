@@ -29,6 +29,7 @@ const T = 1_800_000_000_000;
 const HELD = [
   undefined, '0:30', '0:25', '1:10', '45:00@1799999000000',
   '0:30@1799990000000/0:30/0:30', '0:30@1799999990500/0:30/0:30', '0:00@1799999990500/0:00/0:00', '0:18@/0:30/0:25', '0:18@p700/0:30/0:25', '0:18@out/0:30/0:30', '0:25@0/0:30/0:25',
+  `0:25@0z${T + 1}/0:30/0:25`, `0:25@0z${T}/0:30/0:25`,
   '0:30@/0:30', '5:00@1800000000000', 'junk@x/y/z/w',
 ];
 const ROWS = [
@@ -92,10 +93,28 @@ test('Interval and Full time hold a running clock that they stop, and move no ot
     return want;
   };
   for (const event of ['interval', 'final']) {
-    assert.deepEqual(step(CLOCKS.nativeHolds, event, running), { value: '1:00@/0:00/0:00', when: 'after', stop: 'clockStop' });
+    assert.deepEqual(step(CLOCKS.nativeHolds, event, running), { value: '1:00@/0:00/0:00', when: 'after', press: 'clockStop' });
     assert.equal(step(CLOCKS.nativeHolds, event, '1:00@/0:00/0:00'), null, 'already held');
     assert.equal(step(CLOCKS.native, event, running), null, 'a graphic whose clock runs through it');
   }
+});
+
+test('a time typed after a countdown ran out waits for Start (#4175)', () => {
+  const typed = (clock, held, at) => {
+    const value = clockValueAfterUpdate(held, '5:00');
+    assert.equal(page.clockAfterUpdate(held, '5:00'), value);
+    const msg = { t: 'update', data: { [clock.field]: value } };
+    const want = clockRowEffect({ msg }, clock, value, at);
+    assert.deepEqual(page.clockRowStep(clock, msg, value, at), want);
+    return want;
+  };
+  const held = `0:06@${T}/45:00/45:00`;
+  const waits = { value: '5:00@/45:00/5:00', when: 'after', press: 'clockStop' };
+  assert.deepEqual(typed(CLOCKS.nativeDown, held, T + 6000), waits, 'on the instant it reaches zero');
+  assert.deepEqual(typed(CLOCKS.nativeDown, held, T + 600_000), waits);
+  assert.deepEqual(typed(CLOCKS.nativeDown, held, T + 5999), { value: `5:00@${T + 5999}/45:00/5:00`, when: 'after', press: 'clockStart' }, 'before it, a correction runs on, on an output that saw it run out too');
+  assert.deepEqual(typed(CLOCKS.duration, `0:06@${T}/0:30/0:30`, T + 6000), { value: '5:00@/0:30/5:00', when: 'after', press: 'clock_pause' });
+  assert.deepEqual(typed(CLOCKS.native, `0:06@${T}/0:00/0:06`, T + 600_000), { value: `5:00@${T + 600_000}/0:00/5:00`, when: 'after' }, 'a clock counting up never runs out');
 });
 
 test('a stop keeps the part of a second already run, and the next start runs on from it (#4112)', () => {

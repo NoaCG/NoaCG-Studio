@@ -49,6 +49,8 @@ export interface Production extends Listed {
     note?: string;
     folder?: string;
     endsAfterSeconds?: number;
+    /** What the timer does: this cue out, the next cue taken with this one left on, or both. */
+    then?: string;
   }>;
   onAir: Array<{ graphic: string; cue?: { id: string; label: string }; showing?: Record<string, string>; reportedAt?: string }> | null;
   onAirNote?: string;
@@ -87,6 +89,8 @@ export function productionsText(list: ProductionList, now = Date.now()): string 
   return lines.join('\n');
 }
 
+const ENDS: Record<string, string> = { out: 'goes out', next: 'takes the next cue, and itself stays on,', 'out-next': 'goes out and takes the next cue' };
+
 /** One production as text: what is on air first, then the rundown in order. Pure. */
 export function productionText(p: Production, now = Date.now()): string {
   const titles = new Map(p.graphics.map((g) => [g.name, new Map(g.fields.map((f) => [f.id, f.title]))]));
@@ -121,7 +125,7 @@ export function productionText(p: Production, now = Date.now()): string {
       c.longValues?.length ? `long text in ${c.longValues.join(', ')}, not shown` : '',
       c.typedData ? 'its data is typed and not shown here' : '',
       c.followsData ? 'its texts follow live data' : '',
-      c.endsAfterSeconds ? `goes out after ${c.endsAfterSeconds} s` : '',
+      c.endsAfterSeconds ? `${ENDS[c.then ?? 'out'] ?? ENDS.out} after ${c.endsAfterSeconds} s` : '',
       c.note ? `note: ${quoted(c.note)}` : '',
     ].filter(Boolean).join('; ');
     lines.push(`${i + 1}. ${c.label || '(no label)'} [${c.id}]${c.folder ? `, folder ${c.folder}` : ''}, ${what}${extra ? `: ${extra}` : ''}`);

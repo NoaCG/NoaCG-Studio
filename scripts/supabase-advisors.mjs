@@ -116,6 +116,9 @@ const ACCEPTED_CLASSES = {
     'agent_review_feedback (0176) holds what reviewers wrote about those items; only the agent_review_* ' +
     'functions read or write it, each after its reviewer check, with every client and service role ' +
     'privilege revoked and the absence asserted by 0176\'s self-check. ' +
+    'unused_files and unused_files_check (0181, #4047) hold the stored files no record names; only ' +
+    '0181\'s functions read or write them, with every client and service role privilege revoked and the ' +
+    'absence on both tables asserted by its self-check. ' +
     'agent_passes and agent_presses (0182, an agent allowed to play a rehearsal, and its presses) are ' +
     'read and written only by the agent_pass_* functions, with every client privilege revoked.',
   anon_security_definer_function_executable:
