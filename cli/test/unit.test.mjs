@@ -1601,7 +1601,7 @@ test('a saved production says how to go on air: for the named player, or every r
 const planOf = (actions = {}, extra = {}) => (body) => ({
   production: { id: 'p1', url: 'https://noacg.test/app#/production/p1', name: 'News', isNew: false, published: true },
   graphics: body.graphics.map((g, i) => ({ name: g.name, poolName: g.name, layer: 20 + i, action: 'add', ...(actions[g.name] ? { graphicId: `lib-${g.name}`, url: `https://noacg.test/app#/graphic/lib-${g.name}`, ...actions[g.name] } : {}) })),
-  cues: [{ graphic: 'N1', label: 'Score' }], cuesLeftOut: 0, position: { place: 'last', beside: 'Goodbye' }, folders: [], pins: [], ...extra,
+  cues: [{ graphic: 'N1', label: 'Score' }, { graphic: 'N1', label: 'Bye', duration: 8 }], cuesLeftOut: 0, position: { place: 'last', beside: 'Goodbye' }, folders: [], pins: [], ...extra,
 });
 
 test('save --plan says where the graphics would go and that nothing is on air, and sends no graphic', async (t) => {
@@ -1621,7 +1621,7 @@ test('save --plan says where the graphics would go and that nothing is on air, a
     '- "N0": new on layer 20',
     '- "N1": new on layer 21',
     '- "N2": new on layer 22',
-    '1 new cue after the last cue "Goodbye": "Score"',
+    '2 new cues after the last cue "Goodbye": "Score", "Bye" (out after 8 s)',
     'Off air: a save takes nothing, stops nothing and publishes nothing.',
     'Nothing was saved.',
   ]);

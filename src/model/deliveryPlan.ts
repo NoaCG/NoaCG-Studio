@@ -75,8 +75,8 @@ export interface PlannedAction {
 
 export interface DeliveryPlan {
   graphics: PlannedAction[];
-  /** Cues the save would put in, in order. */
-  cues: Array<{ graphic: string; label: string }>;
+  /** Cues the save would put in, in order. `duration`: seconds on air until it goes out by itself. */
+  cues: Array<{ graphic: string; label: string; duration?: number }>;
   /** Rundown rows left out because their graphic is there already and keeps its own cues. */
   cuesLeftOut: number;
   /** Where the new cues go in an existing production: next to which cue (null: it has none). */
@@ -215,8 +215,8 @@ export function planDelivery(input: {
   const layers = request.layers?.filter((_, i) => isNew[i]);
   const { cues: _cues, layers: _layers, ...rest } = request;
   const partial: ProductionRequest = { ...rest, ...(layers?.length ? { layers } : {}), ...(cues.length ? { cues } : {}) };
-  const labelsOf = (entries: Array<{ id: string; graphicId: string }>, rows: Array<{ sourceId: string; label: string }>) =>
-    rows.map((c) => ({ graphic: entries.find((e) => e.id === c.sourceId)!.graphicId, label: c.label }));
+  const labelsOf = (entries: Array<{ id: string; graphicId: string }>, rows: Array<{ sourceId: string; label: string; auto?: { after: number } }>) =>
+    rows.map((c) => ({ graphic: entries.find((e) => e.id === c.sourceId)!.graphicId, label: c.label, ...(c.auto ? { duration: c.auto.after } : {}) }));
 
   if (!show) {
     const made = deliveredProduction({ id: 'plan', at, request: partial, graphics: delivering, mintId });

@@ -314,7 +314,7 @@ export interface PlannedAction {
 export interface DeliveryPlan {
   production: { id?: string; url?: string; name: string; isNew: boolean; team?: true; published?: true };
   graphics: PlannedAction[];
-  cues: Array<{ graphic: string; label: string }>;
+  cues: Array<{ graphic: string; label: string; duration?: number }>;
   cuesLeftOut: number;
   position?: { place: 'last' | 'first'; beside: string | null };
   folders: NonNullable<ProductionRequest['folders']>;

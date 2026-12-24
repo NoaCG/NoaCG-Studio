@@ -628,7 +628,7 @@ stay as ordinary library records and copies.
 `noacg save ... --production N --plan` (MCP: `repeat: "plan"`) says what the save would do and
 writes nothing. Body `{ graphics: [{ name, type, item?, fields?, ownReader? }], production, repeat?, files? }`,
 with the save's own credential lines and refusals. The answer names the production (new or there,
-a team's, published), each graphic with its layer and what happens to it, the new cues in order and
+a team's, published), each graphic with its layer and what happens to it, the new cues in order (a timed one with its `duration`) and
 the cue they stand beside, folders, pins and shared data, what only a new production can take
 (`onlyForNew`), and the account's storage with at most what this set adds. The rules are pure, in
 `src/model/deliveryPlan.ts`. A deployment without the route answers 404: `--plan` then says so, and a

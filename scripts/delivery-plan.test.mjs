@@ -40,6 +40,10 @@ test('an add is planned by the add itself: the same names, layers and refusals',
   assert.deepEqual(plan({ show: show({ cues: [] }) }).position, { place: 'last', beside: null });
   assert.match(plan({ request: { name: 'News', layers: [21] } }).refused, /Layer 21 is already taken/);
   assert.match(plan({ show: show({ cues: [{ id: 'c', label: 'Bye', auto: { after: 5, then: 'next' } }] }) }).refused, /takes the next cue by itself/);
+  const timed = [{ graphic: 'Strap', label: 'Anna', duration: 7.5 }];
+  for (const over of [{ request: { name: 'News', cues: timed } }, { show: show(), request: { name: 'News', cues: timed } }]) {
+    assert.deepEqual(plan(over).cues.map((c) => [c.label, c.duration]).filter(([, d]) => d), [['Anna', 7.5]], 'a timed cue is said');
+  }
   const pinned = plan({ request: { name: 'News', pins: [{ cue: 'Strap' }], cues: [{ graphic: 'Strap', label: 'Strap' }] } });
   assert.match(pinned.refused, /folders and pins come with a new production/);
   assert.deepEqual(pinned.onlyForNew, ['pins'], 'named, never dropped in silence');

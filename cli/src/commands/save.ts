@@ -611,7 +611,7 @@ export function describePlan(plan: DeliveryPlan): string[] {
   }
   if (plan.cues.length) {
     const place = plan.position ? (plan.position.beside === null ? '' : ` ${plan.position.place === 'last' ? 'after the last cue' : 'before the first cue'} "${plan.position.beside}"`) : '';
-    lines.push(`${count(plan.cues.length, 'new cue')}${place}: ${plan.cues.map((c) => `"${c.label}"`).join(', ')}`);
+    lines.push(`${count(plan.cues.length, 'new cue')}${place}: ${plan.cues.map((c) => `"${c.label}"${c.duration === undefined ? '' : ` (out after ${c.duration} s)`}`).join(', ')}`);
   }
   lines.push(...notDone(plan));
   if (plan.folders.length) lines.push(`${count(plan.folders.length, 'folder')}: ${plan.folders.map((f) => `"${f.name}"`).join(', ')}`);
