@@ -1,4 +1,4 @@
--- live-path add: a column production_source_snapshots.recipes, empty for every source
+-- live-path add: a column production_source_snapshots.recipe_marks, empty for every source
 --
 -- WHICH RECIPE WROTE EACH VALUE OF A CONNECTOR, the schema (#1679). What fills and reads it, and
 -- why, is the next file, 0187. This one is small and alone because it locks a table the data route
@@ -12,7 +12,7 @@
 -- The tail: one statement of 50 ms and the ledger insert's 30 ms.
 set lock_timeout = '40ms';
 set statement_timeout = '50ms';
-alter table public.production_source_snapshots add column if not exists recipes jsonb not null default '{}'::jsonb;
+alter table public.production_source_snapshots add column if not exists recipe_marks jsonb not null default '{}'::jsonb;
 
 -- The CLI's ledger insert runs under the last setting.
 set statement_timeout = '30ms';

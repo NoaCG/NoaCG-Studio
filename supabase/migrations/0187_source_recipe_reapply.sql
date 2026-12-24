@@ -8,7 +8,7 @@
 -- whose recipe changed since its text was written, from the revision already accepted.
 --
 -- The fence is the recipe, never the text alone. Each write keeps a mark of the recipe that made it
--- (production_source_snapshots.recipes, 0186): the field's own list adapter and output, nothing
+-- (production_source_snapshots.recipe_marks, 0186): the field's own list adapter and output, nothing
 -- else. So:
 --   * the same recipe never writes twice, and a value an operator typed over the source's stays,
 --     even when a later build of the evaluator words the text differently;
@@ -178,7 +178,7 @@ begin
     select coalesce(jsonb_object_agg(w.key, w.value), '{}'::jsonb) into v_in
       from jsonb_each(p_writes) w
      where not (coalesce(v_read.snapshot, '{}'::jsonb) ? w.key)
-        or (v_current and v_snap.recipes->w.key <> v_marked->w.key and v_read.snapshot->w.key <> w.value
+        or (v_current and v_snap.recipe_marks->w.key <> v_marked->w.key and v_read.snapshot->w.key <> w.value
             -- Still the source's own text there (in the tree Resume will send, while that is held).
             and coalesce(v_pending_tree, v_data) #> string_to_array(w.key, '.') = v_read.snapshot->w.key);
     -- A value put there by hand stays, against the text the new recipe makes: otherwise the next
@@ -186,29 +186,29 @@ begin
     if v_current then
       select v_read.snapshot || coalesce(jsonb_object_agg(w.key, w.value), '{}'::jsonb) into v_read.snapshot
         from jsonb_each(p_writes) w
-       where v_read.snapshot ? w.key and v_snap.recipes->w.key <> v_marked->w.key and not v_in ? w.key;
+       where v_read.snapshot ? w.key and v_snap.recipe_marks->w.key <> v_marked->w.key and not v_in ? w.key;
     end if;
     -- The rest needs no write. Text written before 0187 kept a mark is left as it airs, since nobody
     -- can say with which recipe it was made, and is marked here, whether or not the answer holds a
     -- value for it now: a mapping repaired later then differs from its mark. Text the current recipe
     -- gives just the same takes the current mark, and so does a value typed by hand: it stays.
-    v_marks := v_snap.recipes;
+    v_marks := v_snap.recipe_marks;
     if v_current then
       select v_marks || coalesce(jsonb_object_agg(m.key, m.value), '{}'::jsonb) into v_marks
         from jsonb_each(v_marked) m
-       where not v_in ? m.key and (p_writes ? m.key or not v_snap.recipes ? m.key);
+       where not v_in ? m.key and (p_writes ? m.key or not v_snap.recipe_marks ? m.key);
     end if;
     v_fill := v_in <> '{}'::jsonb and not coalesce((v_entry->>'paused')::boolean, false);
     if not v_fill then
       update public.production_source_snapshots p
-         set checked_at = now(), status = v_state, status_at = now(), recipes = v_marks
+         set checked_at = now(), status = v_state, status_at = now(), recipe_marks = v_marks
        where p.show_id = v_show and p.source_id = p_source;
       update public.control_source_reads r set snapshot = v_read.snapshot
        where r.show_id = v_show and r.source_id = p_source and r.snapshot is distinct from v_read.snapshot;
       return jsonb_build_object('ok', true, 'acceptedRevision', v_snap.accepted_revision);
     end if;
   else
-    v_marks := v_snap.recipes;
+    v_marks := v_snap.recipe_marks;
   end if;
 
   if v_status not in ('changed', 'unchanged') then
@@ -351,7 +351,7 @@ begin
   update public.control_source_reads r set snapshot = v_snapshot, status = v_state, updated_at = now()
    where r.show_id = v_show and r.source_id = p_source;
   if v_fill then
-    update public.production_source_snapshots p set checked_at = now(), status = v_state, status_at = now(), recipes = v_marks
+    update public.production_source_snapshots p set checked_at = now(), status = v_state, status_at = now(), recipe_marks = v_marks
      where p.show_id = v_show and p.source_id = p_source;
     return jsonb_build_object('ok', true, 'acceptedRevision', v_snap.accepted_revision, 'filled', true,
                               'writes', coalesce(jsonb_array_length(v_result->'writes'), 0),
@@ -362,7 +362,7 @@ begin
      set accepted_revision = v_revision, provider_sequence = coalesce(v_sequence, p.provider_sequence),
          config_revision = (p_report->>'configRevision')::integer,
          checked_at = now(), changed_at = now(), status = v_state, status_at = now(),
-         byte_size = v_bytes, payload = p_report->'payload', recipes = v_marks
+         byte_size = v_bytes, payload = p_report->'payload', recipe_marks = v_marks
    where p.show_id = v_show and p.source_id = p_source;
   return jsonb_build_object('ok', true, 'acceptedRevision', v_revision,
                             'writes', coalesce(jsonb_array_length(v_result->'writes'), 0),
@@ -422,7 +422,7 @@ begin
     v_a := public.control_source_report_by_key(v_key, 'e1', v_report || '{"status":"changed","payload":{"name":"Aino"}}',
              '{"external.e1.name":"Aino","external.e1.count":"1"}');
     if (v_a->>'ok')::boolean is not true
-       or (select p.recipes from public.production_source_snapshots p where p.show_id = v_show) <> '{}'::jsonb then
+       or (select p.recipe_marks from public.production_source_snapshots p where p.show_id = v_show) <> '{}'::jsonb then
       raise exception '0187 self-check failed: a report with no recipe (%)', v_a;
     end if;
 
@@ -430,7 +430,7 @@ begin
     update public.production_source_snapshots set checked_at = now() - interval '16 seconds' where show_id = v_show;
     v_a := public.control_source_report_by_key(v_key, 'e1', v_same || jsonb_build_object('recipe', v_plain),
              '{"external.e1.name":"Other wording","external.e1.count":"1"}');
-    if v_a ? 'filled' or (select count(*) from public.production_source_snapshots p, jsonb_object_keys(p.recipes) where p.show_id = v_show) <> 2 then
+    if v_a ? 'filled' or (select count(*) from public.production_source_snapshots p, jsonb_object_keys(p.recipe_marks) where p.show_id = v_show) <> 2 then
       raise exception '0187 self-check failed: unmarked text (%)', v_a;
     end if;
 
@@ -478,7 +478,7 @@ begin
     -- The source's own text again, last written with the plain recipe; the other field typed over.
     update public.control_shows set data = jsonb_set(data, '{external,e1}', '{"name":"AINO","count":"7"}') where id = v_show;
     update public.production_source_snapshots
-       set recipes = recipes || jsonb_build_object('external.e1.name', public.control_source_recipe_mark(v_plain, 'external.e1.name', 'e1')),
+       set recipe_marks = recipe_marks || jsonb_build_object('external.e1.name', public.control_source_recipe_mark(v_plain, 'external.e1.name', 'e1')),
            checked_at = now() - interval '16 seconds' where show_id = v_show;
     -- Too long for one row: skipped, the read counts, and the change is not forgotten.
     v_a := public.control_source_report_by_key(v_key, 'e1', v_same || jsonb_build_object('recipe', v_upper),
@@ -504,7 +504,7 @@ begin
     if v_a ? 'filled' then raise exception '0187 self-check failed: one recipe was applied twice (%)', v_a; end if;
 
     -- Unmarked text whose value the answer no longer holds, then its mapping repaired: it airs.
-    update public.production_source_snapshots set recipes = '{}'::jsonb, checked_at = now() - interval '16 seconds' where show_id = v_show;
+    update public.production_source_snapshots set recipe_marks = '{}'::jsonb, checked_at = now() - interval '16 seconds' where show_id = v_show;
     perform public.control_source_report_by_key(v_key, 'e1', v_same || jsonb_build_object('recipe', v_upper), '{}');
     update public.control_shows set sources = sources #- '{0,config,mapping}' where id = v_show;
     update public.production_source_snapshots set checked_at = now() - interval '16 seconds' where show_id = v_show;
