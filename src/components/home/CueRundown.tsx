@@ -445,6 +445,7 @@ export default function CueRundown({
   const [pickerMedia, setPickerMedia] = useState<'movie' | 'audio' | undefined>();
   /** The cue the file list chooses for (agent-whole-show C2); null, it adds cues. */
   const [filling, setFilling] = useState<string | null>(null);
+  const fillingName = filling ? readWanted(cues.find((c) => c.id === filling)?.control)?.name : undefined;
   const canFill = vmixOn ? vmixMediaReady : casparOn && playoutConfigured(playoutSettings);
   useEffect(() => {
     fillingRef.current = canFill ? (cue) => {
@@ -454,6 +455,12 @@ export default function CueRundown({
     } : null;
     return () => { fillingRef.current = null; };
   }, [fillingRef, canFill]);
+  // The list went with its server: it never comes back by itself, choosing for a cue nobody is at.
+  useEffect(() => {
+    if (canFill || !filling) return;
+    setFilling(null);
+    setPickerOpen(false);
+  }, [canFill, filling]);
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
   const wordFields = useMemo(() => {
@@ -919,6 +926,7 @@ export default function CueRundown({
             open={pickerOpen}
             vmix={vmixOn}
             mediaFilter={pickerMedia}
+            wanted={fillingName}
             triggerRef={serverPick}
             onClose={() => { setPickerOpen(false); setFilling(null); }}
             library={library}

@@ -328,6 +328,8 @@ export function controlFrozen(
   for (const cue of after.cues ?? []) {
     if (cue.control === undefined && !isControlCue(cue)) continue;
     if (before?.cues.has(cue.id) || restored.has(cue.id) || write.has(cue.id)) continue;
+    // A pasted row that waits for its file, its original filled since: it holds no message.
+    if (!before?.ids.has(cue.id) && readWanted(cue.control)) continue;
     if (before?.ids.has(cue.id) || unreadable(cue) || !before?.held.has(JSON.stringify(cue.control ?? null))) return CONTROL_KEPT;
   }
   return null;

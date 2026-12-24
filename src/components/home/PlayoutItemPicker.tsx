@@ -271,6 +271,7 @@ function ServerPicker({
   library,
   onAdd,
   mediaFilter,
+  wanted,
   vmix = false,
   triggerRef,
 }: {
@@ -281,6 +282,9 @@ function ServerPicker({
   library: GraphicDoc[];
   /** An Add-menu shortcut into the same server library, restricted to video or audio. */
   mediaFilter?: 'movie' | 'audio';
+  /** One file is chosen for the cue that waits for this one (docs/work-specs/agent-whole-show/spec.md C2):
+   *  named over the list, and a clip may be a still. */
+  wanted?: string;
   vmix?: boolean;
   triggerRef?: RefObject<HTMLElement | null>;
   /** `mediaKind` is the server's own word for a media file (`movie`, `still`, `audio`), which is
@@ -441,7 +445,7 @@ function ServerPicker({
     if (!name || adding) return;
     setAdding(true);
     try {
-      const item: PickerItem = kind === 'media' ? { kind, name, ...(mediaFilter ? { mediaKind: mediaFilter } : {}) } : { kind, name, fields: fieldsFor(name) ?? typedFields() };
+      const item: PickerItem = kind === 'media' ? { kind, name, ...(mediaFilter && !(wanted && mediaFilter === 'movie') ? { mediaKind: mediaFilter } : {}) } : { kind, name, fields: fieldsFor(name) ?? typedFields() };
       if (await onAdd([item])) { setTyped(''); setAdded('Added 1 cue'); }
     } finally { setAdding(false); }
   };
@@ -453,7 +457,7 @@ function ServerPicker({
   const listedNames = (items ?? []).map(item => item.name);
   const typedName = typed.trim();
   const typedRename = checkNames && typedName && !mediaNameSafe(typedName) ? safeMediaName(typedName, listedNames) : null;
-  const filtered = (items ?? []).filter(item => item.kind !== 'folder' && (kind !== 'media' || !mediaFilter || item.kind?.toLowerCase() === mediaFilter));
+  const filtered = (items ?? []).filter(item => item.kind !== 'folder' && (kind !== 'media' || !mediaFilter || item.kind?.toLowerCase() === mediaFilter || (!!wanted && mediaFilter === 'movie' && item.kind?.toLowerCase() === 'still')));
   const view = items ? folderView(filtered, folder) : null;
   const folders = vmix
     ? (items ?? []).filter(item => item.kind === 'folder').map(item => ({ name: item.name.slice(path ? path.length + 1 : 0), count: null }))
@@ -477,6 +481,7 @@ function ServerPicker({
 
   return (
     <LibMenu open={open} onClose={onClose} triggerRef={triggerRef} surface="pd-picker" role="none" testid="playout-picker">
+      {wanted && <p className="pd-unsent-note" data-testid="picker-wanted">Choose one file: {wanted}</p>}
       <div className="pd-picker-head">
         {vmix ? <strong>vMix media</strong> : <div className="pd-picker-tabs" role="tablist">
           <button role="tab" aria-selected={kind === 'template'} onClick={() => setKind('template')} data-testid="picker-templates">

@@ -380,6 +380,7 @@ test('a row that waits for its clip becomes that clip when a file is chosen', as
   if (process.env.NOACG_SHOT) await page.screenshot({ path: `${process.env.NOACG_SHOT}-wanted.png` });
 
   await page.getByTestId('wanted-file-choose').click();
+  await expect(page.getByTestId('picker-wanted')).toContainText('Opening sting, 10 seconds');
   await (await pickerFile(page, 'GIORNO')).getByTestId('picker-add').click();
   await expect(page.getByTestId('playout-picker')).toHaveCount(0);
   await expect(page.getByTestId('playout-cue-editor')).toBeVisible();

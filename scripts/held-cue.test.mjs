@@ -208,6 +208,7 @@ test('a wanted clip says what it waits for and cannot be taken (C1)', () => {
   const keep = controlKeep(show([c, cue('X')]));
   assert.equal(controlFrozen(keep, show([{ ...c, label: 'Opener' }, cue('X')])), null, 'renamed as any row');
   assert.equal(controlFrozen(keep, show([cue('X')])), null, 'and removed as any row');
+  assert.equal(controlFrozen(controlKeep(show([])), show([wants('Pasted')])), null, 'and pasted after its original was filled');
 });
 
 test('the chosen file turns the row into an ordinary cue in the same place (C2)', async () => {

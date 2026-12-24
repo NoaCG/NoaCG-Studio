@@ -1050,12 +1050,11 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   /** Ends every press this session still sends when the session ends (#2655 R3): one per session,
    *  so a page mounted again in its place keeps its own presses. */
   const sessionStop = useMemo(() => stopOf(session), [session]);
-  /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   /** Opens the server's file list for a cue that waits for its file (home/CueRundown). */
   const fillingRef = useRef<((cue: ShowCue) => void) | null>(null);
-  /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
   /** The locked cues whose Send test is under way. */
   const testing = useRef(new Set<string>());
+  /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
@@ -6964,8 +6963,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
           />
         )}
 
-        {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
-            cannot read shows there read-only. */}
+        {/* A cue that waits for its clip or sound file (home/WantedFileEditor). */}
         {editingCue && readWanted(editingCue.control) && (
           <WantedFileEditor
             key={editingCue.id}
@@ -6977,6 +6975,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
             writeRundown={writeRundown}
           />
         )}
+        {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
+            cannot read shows there read-only. */}
         {deviceCue && isControlCue(deviceCue) && !readWanted(deviceCue.control) && !httpControlOf(deviceCue) && !midiControlOf(deviceCue) && !companionControlOf(deviceCue) && (
           <OscCueEditor
             key={deviceCue.id}
