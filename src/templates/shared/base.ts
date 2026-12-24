@@ -24,7 +24,7 @@ import {
   type BundledFont,
 } from '../../model/fonts';
 import { TOKEN_VARS, type ThemeTokens, tokenVarsCss } from '../../model/themeTokens';
-import type { ResolvedOptions, Zone9 } from '../../model/wizard';
+import { BOTTOM_INSET, type ResolvedOptions, type Zone9 } from '../../model/wizard';
 
 // ── Fonts ────────────────────────────────────────────────────────────────────
 
@@ -177,10 +177,10 @@ export interface ZoneDecl {
  * The full set of positioning declarations for an anchor zone (unused sides explicitly
  * reset so re-positioning an existing template fully overrides the previous zone).
  */
-export function zoneDecls(zone: Zone9, nudge: { x: number; y: number }, res: Resolution): ZoneDecl[] {
+export function zoneDecls(zone: Zone9, nudge: { x: number; y: number }, res: Resolution, bottom = BOTTOM_INSET): ZoneDecl[] {
   const hInset = Math.round(res.width * 0.0625); // ≈ classic 120 px side inset at 1920
   const topInset = Math.round(res.height * 0.08);
-  const bottomInset = Math.round(res.height * 0.11);
+  const bottomInset = Math.round(res.height * bottom);
 
   const [v, h] = zone.split('-') as ['top' | 'mid' | 'bottom', 'left' | 'center' | 'right'];
   const decls: ZoneDecl[] = [];
@@ -214,8 +214,8 @@ export function zoneDecls(zone: Zone9, nudge: { x: number; y: number }, res: Res
 }
 
 /** Pretty CSS text for the zone declarations (used in freshly generated templates). */
-export function zoneCssText(zone: Zone9, nudge: { x: number; y: number }, res: Resolution): string {
-  return zoneDecls(zone, nudge, res)
+export function zoneCssText(zone: Zone9, nudge: { x: number; y: number }, res: Resolution, bottom = BOTTOM_INSET): string {
+  return zoneDecls(zone, nudge, res, bottom)
     // Freshly generated code omits the explicit "auto"/"none" resets for readability.
     .filter((d) => !(d.value === 'auto' || (d.prop === 'transform' && d.value === 'none')))
     .map((d) => `  ${d.prop}: ${d.value};`.padEnd(35) + `/* ${d.comment} */`)
