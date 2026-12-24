@@ -1772,7 +1772,7 @@ test('the EXPORTED CONTROLLER stamps the clock too: the origin rides the wire be
   const held = rows.slice(beforeInterval).map((r) => r.msg as { t: string; event?: string; data?: Record<string, string> });
   expect(held[0]).toMatchObject({ t: 'event', event: 'interval' });
   expect(held[1]).toMatchObject({ t: 'event', event: 'clockStop' });
-  expect(held[2].data!.f5, 'the time at the press, held').toMatch(/^(10:00|9:\d\d)@\/10:00\/10:00$/);
+  expect(held[2].data!.f5, 'the time at the press, held').toMatch(/^(10:00|9:\d\d)@(p\d{1,3})?\/10:00\/10:00$/);
 
   await ctl.close();
   await air.close();

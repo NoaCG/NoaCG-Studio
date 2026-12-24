@@ -1546,6 +1546,8 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
   await expect(page.getByTestId('cue-bound-f0')).toContainText('Sheet: News desk');
   await expect(page.getByTestId('cue-bound-f0').locator('input')).toHaveValue('Ann Lee');
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('Chief Editor');
+  // Its rundown row reads what a Take would air, never the cue's own old text (#4123).
+  await expect(cues.nth(0).locator('.pd-cue-sum')).toHaveText('Ann Lee · Chief Editor');
   await openDataPanel(page);
   await expect(page.getByTestId(`source-line-${sourceId}`)).toContainText(/Sheet: News desk · checked \d+ s ago/);
 
@@ -1561,6 +1563,11 @@ test('Connect data previews the whole graphic, connects it in one confirmation a
   await expect(program.locator('#f0')).toHaveText('Ann Lee');
   tab.csv = 'Name,Value\nName,Bo Chen\nRole,Chief Editor\n';
   await expect(program.locator('#f0')).toHaveText('Bo Chen', { timeout: 15_000 });
+  // The row follows it, and the find knows the guest by the name on air.
+  await expect(cues.nth(0).locator('.pd-cue-sum')).toHaveText('Bo Chen · Chief Editor');
+  await page.getByTestId('rundown-find').fill('bo chen');
+  await expect(page.getByTestId('rundown-find-match')).toHaveCount(1);
+  await page.getByTestId('rundown-find').fill('');
 
   // ── A display rename keeps the connection. ──
   review = await reuseSource(page);

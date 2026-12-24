@@ -196,6 +196,16 @@ export function clockOriginOf(raw: string | undefined | null): number | null {
   return Number.isFinite(stamp) && stamp > 0 ? stamp : null;
 }
 
+/**
+ * The ms a HELD value had already run of the second it shows (#4112): `p` and a number in the origin
+ * slot, `"1:05@p700/0:00/0:00"`, or 0. A word there, as `out` is, reads as no origin to every reader
+ * from before it, a graphic's own code included (`parseInt(slot) || null`), so to them it is 1:05, held.
+ */
+export function clockPartOf(raw: string | undefined | null): number {
+  const part = /@p(\d{1,3})(\/|$)/.exec(String(raw ?? ''));
+  return part ? Number.parseInt(part[1], 10) : 0;
+}
+
 /** "45:00" -> 2700 · "90" -> 90. The template's own parser, kept identical on purpose. */
 export function clockSeconds(raw: string | undefined | null): number {
   const parts = plainClockValue(raw).split(':');
@@ -222,7 +232,7 @@ export function formatClock(total: number): string {
 // or off air. `"0:18@/0:30/0:25"` is held on air at 0:18, length 0:30, last sent 0:25;
 // `"0:30@1800000000000/0:30/0:30"` runs. `plainClockValue` reads the time, `clockOriginOf` the origin
 // (a number stops at the slash, a word is none), and the template's own parsers read them the same
-// way. A native clock carries the same shape once a clock row has moved it (#1889), with the design's
+// way. A clock stopped part-way into a second says how far (`clockPartOf`): `"0:18@p700/0:30/0:25"`. A native clock carries the same shape once a clock row has moved it (#1889), with the design's
 // reset time as its length: its cue keeps sending the time it was typed with, so after a Pause, a
 // Reset or a correction only `sent` tells a resend from an edit. A native value written before that
 // (plain, or `time@origin`) still reads, and the next clock row rewrites it in this shape.
@@ -323,6 +333,15 @@ export function clockValueAt(raw: string | undefined | null, countsDown: boolean
   if (origin === null) return formatClock(base);
   const elapsed = Math.max(0, Math.floor((now - origin) / 1000));
   return formatClock(countsDown ? Math.max(0, base - elapsed) : base + elapsed);
+}
+
+/** The ms already run of the second the clock shows at `now`: a stop keeps it, and the next start runs
+ *  on from it, so stoppages cost no time. None once a countdown has reached zero. */
+function clockPartAt(raw: string, countsDown: boolean, now: number): number {
+  const origin = clockOriginOf(raw);
+  if (origin === null) return clockPartOf(raw);
+  const ran = Math.max(0, now - origin);
+  return countsDown && ran >= clockSeconds(raw) * 1000 ? 0 : ran % 1000;
 }
 
 /** Start the clock from where it stands: the value it reads at `at`, stamped with `at`. */
@@ -466,12 +485,14 @@ function slottedRowEffect(
   const events = clock.events ?? NATIVE_CLOCK_EVENTS;
   // Interval or Full time holds a running clock exactly as Stop does, and moves no other (#4114).
   const holds = clock.holds?.includes(msg.event) && clockOriginOf(from) !== null;
+  // The second it stands in is kept through the stop and runs on at the start (#4112).
+  const part = clockPartAt(from, clock.countsDown, at);
   switch (holds ? events.stop : msg.event) {
     case events.start:
-      return { value: durationValue(clockValueAt(from, clock.countsDown, at), at, length, sent), when: 'before' };
+      return { value: durationValue(clockValueAt(from, clock.countsDown, at), at - part, length, sent), when: 'before' };
     case events.stop:
       return {
-        value: durationValue(clockValueAt(from, clock.countsDown, at), offAir ? OFF_AIR : '', length, sent),
+        value: durationValue(clockValueAt(from, clock.countsDown, at), offAir ? OFF_AIR : part ? `p${part}` : '', length, sent),
         when: 'after',
         ...(holds ? { stop: events.stop } : {}),
       };

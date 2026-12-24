@@ -4937,6 +4937,83 @@ test("an output's own report after a Take leaves the vote's counts running, and 
   assert.equal(await r.verbs.followFigures('v1', { f1: 'Yes | 2\nNo | 0' }, VOTE), false);
 });
 
+test("a page opened after the board was moved leaves its figures to the operator, read from the log, and one that cannot read it waits (#4096)", async () => {
+  const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });
+  const reads = [];
+  /** A page just opened onto a production on air: its own memory holds no press. */
+  const opened = () => {
+    let clock = 10_000;
+    const r = rig({ liveCue: { Score: 'v1' }, voteFigures: { Score: ['f1'] }, ioWith: { now: () => clock, graphicLog: (...of) => { const h = held(); reads.push({ of, answer: h }); return h.promise; } } });
+    r.page.cueById = () => cue;
+    const follow = async () => {
+      clock += 2_000;
+      const going = r.verbs.followFigures('v1', { f1: 'Yes | 2\nNo | 0' }, VOTE);
+      await settle();
+      r.sends.at(-1)?.answer.resolve({ ...noneLeft });
+      return going;
+    };
+    return { ...r, follow };
+  };
+  const row = (t) => ({ graphic: 'Score', msg: { t } });
+
+  // Show result was pressed since the Take: asked once, held meanwhile, and nothing sent after.
+  const moved = opened();
+  assert.equal(await moved.follow(), false, 'held while the log is read');
+  assert.equal(await moved.follow(), false);
+  assert.deepEqual(reads.map((q) => q.of), [['slug-1', 'Score']], 'one read at a time');
+  reads[0].answer.resolve([row('play'), row('cue'), row('event'), row('live'), row('update')]);
+  await settle();
+  assert.equal(await moved.follow(), false);
+  assert.equal(moved.sends.length, 0);
+  // The next Take hands them back, with nothing read again.
+  moved.verbs.heard([row('play')], () => false);
+  assert.equal(await moved.follow(), true);
+  assert.equal(reads.length, 1);
+
+  // Taken again after the result, the figures are the vote's.
+  const taken = opened();
+  await taken.follow();
+  reads[1].answer.resolve([row('event'), row('play'), row('cue')]);
+  await settle();
+  assert.equal(await taken.follow(), true);
+
+  // A read that failed says nothing of the board: held, and asked again.
+  const failed = opened();
+  await failed.follow();
+  reads[2].answer.resolve(null);
+  await settle();
+  assert.equal(await failed.follow(), false);
+  assert.equal(reads.length, 4);
+  // A press heard while that read is out is newer than what it answers.
+  failed.verbs.heard([row('next')], () => false);
+  reads[3].answer.resolve([row('play')]);
+  await settle();
+  assert.equal(await failed.follow(), false);
+  assert.equal(failed.sends.length, 0);
+
+  // A full page holds no press: the vote's own counts in it say they were following; other rows
+  // alone leave the press before them unknown, so the figures stay the operator's until a Take.
+  const counts = { graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 1\nNo | 0' }, vote: { round: 'r1', total: 1 } } };
+  const long = opened();
+  await long.follow();
+  reads[4].answer.resolve([counts, ...Array.from({ length: 499 }, () => row('update'))]);
+  await settle();
+  assert.equal(await long.follow(), true);
+  const busy = opened();
+  await busy.follow();
+  reads[5].answer.resolve(Array.from({ length: 500 }, () => row('update')));
+  await settle();
+  assert.equal(await busy.follow(), false);
+  busy.verbs.heard([row('play')], () => false);
+  assert.equal(await busy.follow(), true);
+  // A short page with no press is the whole log: nothing was moved.
+  const fresh = opened();
+  await fresh.follow();
+  reads[6].answer.resolve([row('update')]);
+  await settle();
+  assert.equal(await fresh.follow(), true);
+});
+
 test("a board moved or taken on another screen stops or restarts a vote's counts here, as this page's own press does (#3423 review)", async () => {
   let clock = 10_000;
   const cue = graphicCue('v1', 'Score', { f1: 'Yes | 0\nNo | 0' });

@@ -153,7 +153,7 @@ import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ogra
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
 import { declaredSteps } from '../../control/ografSteps';
 import type { OgrafStepsView } from './OgrafSteps';
-import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
+import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, typedRowValues, TYPED_VALUES_PART } from '../../control/typedSend';
 import { createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
 import { createPublishedSchemas } from '../../control/publishedSchemas';
 import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
@@ -640,6 +640,7 @@ const GRAPHIC_VERB_IO: GraphicVerbIo = {
   stopGeneration: sendStopGeneration,
   stopSending,
   sendsInOrder,
+  graphicLog: async (slug, graphic) => (await readControlLog(slug, { after: null, graphic }))?.rows ?? null,
   setTimeout: (run, ms) => setTimeout(run, ms),
   clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 };
@@ -2143,7 +2144,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         // page has left is not written through it, and is saved at its session's end instead.
         writeCue: (cueId, fields, recoveredFrom, confirm, commit, laterSaves) =>
           draftOwner.current === session.key
-            ? historyRef.current!.writeDraft(cueId, (expectedText, options) => updateShowCueChecked(session.key, cueId, fields, expectedText, options), recoveredFrom, confirm, commit, laterSaves)
+            ? historyRef.current!.writeDraft(cueId, (expectedText, options, carry) => {
+              const text = carry ? carry(fields) : fields;
+              return text ? updateShowCueChecked(session.key, cueId, text, expectedText, options) : { shows: loadShows(), error: RUNDOWN_CHANGED };
+            }, recoveredFrom, confirm, commit, laterSaves)
             : Promise.resolve(false),
         retainCue: (cueId, fields, confirm, commit) => historyRef.current?.retainDraft(cueId,
           (expectedText, options) => updateShowCueChecked(session.key, cueId, fields, expectedText, options), confirm, commit) ?? false,
@@ -2189,7 +2193,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
   }, [flushCueDraft]);
   const drawnDraft = useDrawnDraft(cueDraft.part, session.geometry as StorePart<unknown>);
   // Operate has no Undo, so a change elsewhere is said there only when it dropped typed text.
-  const typedDropped = useRef(false);
+  /** The cue whose typed text was just dropped, by name (#4125). */
+  const typedDropped = useRef<string | null>(null);
   /** The verbs' `cuesEdited`, set once they exist below. */
   const rundownEdited = useRef<GraphicVerbs['cuesEdited']>(() => {});
   const history = useRundownHistory(
@@ -2197,16 +2202,20 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     setShows,
     (said) => {
       const dropped = typedDropped.current;
-      typedDropped.current = false;
-      setRundownNote(operate && said === RUNDOWN_CHANGED ? (dropped ? 'This text was changed on another page, so what you typed was not kept.' : null) : said);
+      typedDropped.current = null;
+      if (said !== RUNDOWN_CHANGED) setRundownNote(said);
+      else if (operate) setRundownNote(dropped === null ? null : 'This text was changed on another page, so what you typed was not kept.');
+      else setRundownNote(dropped === null ? said : `${said} What you typed in “${dropped}” was not kept.`);
     },
     (a, b) => historySafety.current(a, b),
     () => {
-      typedDropped.current = cueDraft.part.get() !== null;
+      const typed = cueDraft.part.get();
+      typedDropped.current = typed && (cuesRef.current.find((c) => c.id === typed.cueId)?.label ?? typed.label);
       cancelDraft();
     },
     cueDraft.rebased,
     (before, after) => rundownEdited.current(before, after),
+    cueDraft.carried,
   );
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);
@@ -2622,18 +2631,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       },
     };
   };
-  /** Each typed cue's rundown summary from its typed values (E2.1, `typedSummary`), made once per
-   *  rundown and graphics, not per row and render. */
+  /** Each typed cue's rundown summary from its typed values, bound ones from the tree (E2.1,
+   *  `typedSummary`), made once per rundown, graphics and tree, not per row and render. */
   const typedSummaries = useMemo(() => {
     const out = new Map<string, string>();
     for (const cue of cues) {
       const envelope = typedValuesOf(cue.typed);
       const graphic = envelope ? cueGraphicName(cue) : null;
       const declared = graphic ? declaredOf(graphic) : envelope && isOgrafCue(cue) ? ografDeclared(playoutItemFor(cue)) : null;
-      if (envelope && declared?.status === 'ok' && declared.fields) out.set(cue.id, typedSummary(declared.fields, envelope.values));
+      if (envelope && declared?.status === 'ok' && declared.fields) out.set(cue.id, typedSummary(declared.fields, typedRowValues(declared.fields, envelope.values, graphic ? bindings?.[graphic] : undefined, liveData)));
     }
     return out;
-  }, [cues, cueGraphicName, declaredOf, playoutItemFor]);
+  }, [cues, cueGraphicName, declaredOf, playoutItemFor, liveData, bindings]);
   /** A cue as stored now, read after a verb's wait (E2.1): the typed form writes the record itself,
    *  so its last edit is newer than the render the press was made from. */
   const storedCue = (cue: ShowCue): ShowCue => loadShows().find((s) => s.id === id)?.cues?.find((c) => c.id === cue.id) ?? cue;
@@ -3224,13 +3233,18 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     const take = candidateTake(cue);
     return take.status === 'ok' ? take.values : Object.fromEntries(fields.map((f) => [f, '']));
   };
+  /** The native values a Take of this cue would air, over its own: bound fields and the live
+   *  candidate. PREVIEW settles with them and the rundown row names the cue by them (#4123). */
+  const takeValuesOf = (cue: ShowCue, values: Record<string, string>): Record<string, string> => ({
+    ...withBoundValues(cueGraphicName(cue) ?? '', { ...values, ...followFigures[cue.id] }),
+    ...candidateOverlay(cue),
+  });
   // The PREVIEW settles with bound fields overlaid too, for the same reason Take does: the
   // monitor has to show what a Take would actually put on air, not the cue's prepared value. The
   // monitor reads the cue's values from the draft itself (D12) and settles them through this.
   const nativeSettleOf = (cue: ShowCue, values: Record<string, string>) =>
     JSON.stringify({
-      ...withBoundValues(cueGraphicName(cue) ?? '', { ...values, ...followFigures[cue.id] }),
-      ...candidateOverlay(cue),
+      ...takeValuesOf(cue, values),
       ...(connectPreview && connectPreview.graphic === cueGraphicName(cue) ? connectPreview.values : {}),
     });
   // A cue with typed data settles PREVIEW with the values its Take carries, as they are (E1.2a), so
@@ -6833,7 +6847,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
         liveGraphics={liveGraphics}
         pinnedItems={pinnedItemsOf(show.profile)}
         onPinItem={writePinItem}
-        candidateValues={(cue) => (cue.selection === undefined ? null : candidateOverlay(cue))}
+        takeValues={takeValuesOf}
         typedSummaryOf={(cue) => typedSummaries.get(cue.id) ?? null}
         accentPreview={accentPreview?.productionId === show.id ? accentPreview : null}
         onAccentPreview={(cueId, color) => setAccentPreview(color ? { productionId: show.id, cueId, color } : null)}

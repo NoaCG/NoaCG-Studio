@@ -16,6 +16,8 @@
 // Pure and Node-runnable (scripts/result-staging.test.mjs): type imports only.
 
 import type { Show } from './shows';
+import { VOTE_OPTIONS_TITLES, VOTE_QUESTION_TITLES } from './voteFields.ts';
+import { lastTitled } from './wordCloud.ts';
 
 type Field = { field: string; title?: string };
 
@@ -73,7 +75,9 @@ export function voteCueIds(show: Pick<Show, 'graphics' | 'cues'> & Mapped, quest
   });
 }
 
-const questionField = (fields: readonly Field[]) => fields.filter((f) => f.title?.trim().toLowerCase() === 'question').pop()?.field;
+/** The field a result writes its question to: a vote board's by any of its titles, a quiz answer
+ *  board's (no Options) by "Question" alone, as control/resultStaging.ts maps them. */
+const questionField = (fields: readonly Field[]) => lastTitled(fields, lastTitled(fields, VOTE_OPTIONS_TITLES) ? VOTE_QUESTION_TITLES : ['question']);
 
 /** What a cue's Question says, '' with none. */
 function cueQuestion(show: Pick<Show, 'graphics' | 'cues'>, cueId: string): string {
