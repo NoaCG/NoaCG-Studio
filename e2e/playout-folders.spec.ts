@@ -3092,6 +3092,63 @@ test('an HTTP cue is made from + Add, sends the exact request on Take, and a dev
   expect(fake.http).toHaveLength(2);
 });
 
+test('a MIDI cue is made from + Add, sends the exact message on Take, and a missing output is named', async ({ page }) => {
+  // Issue #3151: the output and the message reach the Bridge exactly; what came of it is on the row.
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc', 'midi'], midiPorts: ['Desk', 'loopMIDI Port'] });
+  await production(page);
+  await page.waitForTimeout(300);
+  expect(fake.midiPortsAsked, 'a rundown with no MIDI cue asks the Bridge nothing about MIDI').toBe(0);
+
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-midi').click();
+  const editor = page.getByTestId('midi-cue-editor');
+  await expect(editor.getByTestId('midi-bridge-status')).toHaveText('NoaCG Bridge ready');
+  await expect(editor.getByTestId('midi-take-blocked')).toContainText('has no MIDI output');
+
+  await editor.getByTestId('cue-label').fill('Strobe');
+  await editor.getByTestId('cue-label').press('Tab');
+  await editor.getByTestId('midi-port').selectOption('loopMIDI Port');
+  await editor.getByTestId('midi-data1').fill('200');
+  await editor.getByTestId('midi-data1').press('Tab');
+  await expect(editor.getByTestId('midi-take-blocked')).toContainText('The note is a whole number from 0 to 127');
+  await editor.getByTestId('midi-data1').fill('64');
+  await editor.getByTestId('midi-data1').press('Tab');
+  await expect(editor.getByTestId('midi-take-blocked')).toHaveCount(0);
+  const row = cue(page, 'Strobe');
+  await expect(row).toContainText('loopMIDI Port  Note on 64  127  ch 1');
+  expect(fake.midi, 'editing sends nothing').toHaveLength(0);
+
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => fake.midi.length).toBe(1);
+  expect(fake.midi[0]).toEqual({ sendId: expect.any(String), port: 'loopMIDI Port', message: { type: 'note-on', channel: 1, data1: 64, data2: 127 } });
+  await expect(row.getByTestId('cue-osc-sent')).toHaveText(/^SENT \d\d:\d\d:\d\d$/);
+  await expect(row.getByTestId('cue-osc-sent')).toHaveAttribute('title', /Sent to loopMIDI Port\. MIDI gets no reply/);
+
+  // Show Control for a lighting desk, then the output unplugged: refused, and said on the row.
+  await editor.getByTestId('midi-type').selectOption('show');
+  await editor.getByTestId('midi-cue').fill('12.5');
+  await editor.getByTestId('midi-cue').press('Tab');
+  await editor.getByTestId('midi-send-test').click();
+  await expect.poll(() => fake.midi.length).toBe(2);
+  expect(fake.midi[1].message).toEqual({ type: 'show', device: 127, format: 'lighting', command: 'go', cue: '12.5', list: '' });
+  await expect(row).toContainText('loopMIDI Port  Go cue 12.5');
+  fake.midiPorts = [];
+  await editor.getByTestId('midi-refresh').click();
+  await expect(editor.getByTestId('midi-bridge-status')).toHaveText('This computer has no MIDI outputs.');
+  await expect(editor.getByTestId('midi-port')).toContainText('loopMIDI Port (not found)');
+  await page.getByTestId('verb-take').click();
+  await expect(row.getByTestId('cue-osc-refused')).toHaveAttribute('title', /no MIDI output named loopMIDI Port/);
+
+  // Reloading and selecting send nothing.
+  await settleDurableWrites(page);
+  await page.reload();
+  await selectCue(page, 'Strobe');
+  await expect(editor.getByTestId('midi-cue')).toHaveValue('12.5');
+  await page.waitForTimeout(300);
+  expect(fake.midi).toHaveLength(3);
+});
+
 test('a winner graphic and a lighting cue go together on one folder Take, with no playout server', async ({ page }) => {
   // docs/work-specs/osc-control-cues/spec.md AC-1: browser output, one Take, one datagram.
   await seedSettings(page);

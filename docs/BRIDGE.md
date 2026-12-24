@@ -501,6 +501,8 @@ Routes, all JSON:
 | `POST /amcp` | yes | one raw line, the terminal's route |
 | `POST /osc` | yes | From 0.13.0: `{ sendId, host, port, address, args }` -> `{ sent: { to, bytes } }`, one OSC message as one UDP datagram; no target, no adapter. A repeated `sendId` answers the first outcome with `repeat: true` and sends nothing. Destinations: loopback, private, link-local and 100.64/10 IPv4 unicast; public only with `--allow-public-osc`; broadcast, multicast and `0.0.0.0` never (`docs/work-specs/osc-control-cues/spec.md` D6, D7) |
 | `POST /http` | yes | From 0.15.0: `{ sendId, method, url, body? }` -> `{ sent: { to, status } }`, one HTTP request for an HTTP cue (issue #3151); no target, no adapter. `method` is GET, POST, PUT, PATCH or DELETE; no body on GET; URL http or https, at most 2048 characters, no user name or password; body at most 8192 bytes, sent as `application/json` when it reads as a JSON object or list, else `text/plain`. The host is resolved once and the request goes to that checked address (the OSC destination rule, plus `169.254.169.254` refused; public only with `--allow-public-osc`); no redirect is followed. A 2xx answer is `sent`; any other status is an error with hop `target`, code `refused` and the status line as `raw`. Nothing connected is `unreachable` (not sent); a connection that opened and then gave no answer within 3 s is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC and HTTP sends share one rate limit. Loopback is allowed, so a cue can reach a program's web API on this computer directly (vMix's included), outside the Bridge's vMix checks |
+| `POST /midi` | yes | From 0.17.0: `{ sendId, port, message }` -> `{ sent: { to, bytes } }`, one MIDI message for a MIDI cue (issue #3151); no target, no adapter. `port` is a name from `/midi/ports`. `message` is `{ type: 'note-on' \| 'note-off' \| 'control', channel, data1, data2 }`, `{ type: 'program', channel, data1 }`, or a MIDI Show Control command `{ type: 'show', device, format, command, cue, list }`; channel 1 to 16, data 0 to 127. `sent` means the MIDI driver took it: MIDI has no receipt. An output that is missing, busy or refuses it is `refused` (not sent); a driver that took the message and did not answer is `uncertain`. A repeated `sendId` answers the first outcome with `repeat: true`. OSC, HTTP and MIDI sends share one rate limit. Listed as `midi` only by a Bridge that carries a MIDI driver for its system |
+| `POST /midi/ports` | yes | From 0.17.0: `{}` -> `{ ports }`, the MIDI outputs of the Bridge's computer now, by name |
 
 **Two lists, two questions** (0.4.2, `CLIP_PLAYBACK_PLAN.md` §6.9). `features` on `/health` is what
 this Bridge build understands; it names no server, so it says nothing about one. `capabilities` on
@@ -1165,6 +1167,27 @@ commit and configure line), the recipe and the exact source archive. Outside the
 same recipe for the CLI tests. `--measure <file> [--in s] [--out s]` prints the reading Normalize
 uses, for checking a recording in the studio.
 
+
+### The MIDI driver inside the exe
+
+MIDI outputs need native code: the prebuilt driver of `@julusian/midi` (MIT, with RtMidi inside, also
+MIT), 350 KB for Windows. `build-bridge-exe.mjs` adds it as a single-executable asset with both
+licences, and its proof has the exe unpack it, load it and read the build machine's outputs. At run
+time (`cli/src/playout/midiWorker.ts`) it is written to
+`%LOCALAPPDATA%\NoaCG\Bridge\midi\<checksum>\` with the licences beside it and re-checked before
+every load. From npm it is an optional dependency, so a system without a prebuilt driver installs the
+CLI as before and its Bridge does not list `midi`.
+
+**It never runs in the Bridge's own process.** A fault in native code, or in a device's driver under
+it, would stop the Bridge and with it a show's clips. The first MIDI request starts a second process
+(the exe again, with `--midi-worker`), the only one that loads the driver. A process that takes a
+message and does not answer within a second is stopped, and the next press starts another. A Bridge
+nobody sends MIDI through never starts it. A port is closed two seconds after its last message,
+because most Windows MIDI drivers let one program in at a time.
+
+Checked: the bytes of every message against a fake driver, and the real driver loading in the Windows
+exe on a build machine. Not checked: a real MIDI device or a virtual port such as loopMIDI, a desk's
+answer to Show Control, and macOS.
 
 ### The server's media folder and the audio jobs
 
