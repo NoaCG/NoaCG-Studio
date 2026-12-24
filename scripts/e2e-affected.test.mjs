@@ -2232,6 +2232,10 @@ test('ci04: an unknown reach, an unknown root file or a stale map never plans an
   assert.equal(unknownNew.focusApplied, true, 'an unmapped module still escalates');
   assert.equal(unknownNew.catalog, true);
   assert.equal(unknownNew.catalogReachUnknown, true, 'and the plan says why');
+  // #1863: a file only the reach would have raised the gate for says so too, with nothing escalated.
+  const reachOnly = planFor(['src/export/bundledFonts.ts'], { sprintFocus: true, catalogReach: null });
+  assert.deepEqual([reachOnly.focusApplied, reachOnly.catalogReachUnknown], [false, true]);
+  assert.equal(planFor(['src/export/bundledFonts.ts'], { sprintFocus: true }).catalogReachUnknown, false);
 });
 
 test('ci04: catalogReachOf follows Node helpers and page imports, and refuses what it cannot resolve', () => {
@@ -2267,6 +2271,13 @@ test('ci04: catalogReachOf follows Node helpers and page imports, and refuses wh
   assert.ok(strict({ 'src/model/easings.ts': "const out = `s.src = new URL('./${lib.lottie}', import.meta.url).href;`;" }), 'emitted text inside a template literal is not an import');
   const commented = strict({ 'e2e/_bench.ts': "// await import('/src/old.ts');\nconst m = await import('/src/preview/composeDocument.ts');" });
   assert.ok(commented, 'a commented-out page import is not read');
+  // #1863: code after a comment that closes on its own line is code, on the Node and the src side.
+  const after = strict({
+    'e2e/_bench.ts': "/* the page side */ const m = await import('/src/preview/composeDocument.ts');\n/* off */ // await import('/src/old.ts');",
+    'src/model/easings.ts': "/* a */ /* b */ import { y } from './curve';\n/** import z from './gone' */",
+    'src/model/curve.ts': '',
+  });
+  assert.ok(after.has('src/preview/composeDocument.ts') && after.has('src/model/curve.ts'));
   assert.equal(catalogReachOf([], read), null, 'no catalog spec: unknown');
   assert.equal(catalogReachOf(['e2e/catalog/b.spec.ts'], (f) => (f === 'e2e/catalog/b.spec.ts' ? "const x = 1;" : null)), null, 'no page import: unknown');
   assert.equal(catalogReachOf(['e2e/catalog/c.spec.ts'], (f) => (f === 'e2e/catalog/c.spec.ts' ? "await import('/src/gone.ts');" : null)), null, 'a page import naming no file: unknown');

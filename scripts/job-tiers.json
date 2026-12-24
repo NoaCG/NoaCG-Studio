@@ -1,0 +1,16 @@
+{
+  "$comment": "The growth tier of every CI job (scripts/growth-controls.mjs tierOfJob): the first rule whose workflow file and job-name pattern match wins, and a job no rule names is fixed overhead. A change that gives an existing job another tier needs a reviewed revision in growth-ceilings.json, like a change of the ceilings themselves.",
+  "rules": [
+    { "workflow": "configured-suite.yml", "tier": "backend" },
+    { "workflow": "hosted-latency.yml", "tier": "backend" },
+    { "workflow": "ci.yml", "job": "^Configured E2E\\b", "tier": "backend" },
+    { "workflow": "catalog-gates.yml", "tier": "graphics" },
+    { "workflow": "fit-sweep.yml", "tier": "graphics" },
+    { "workflow": "ci.yml", "job": "^Catalog calibration\\b", "tier": "graphics" },
+    { "workflow": "nightly.yml", "job": "^Catalog calibration\\b", "tier": "graphics" },
+    { "workflow": "nightly.yml", "job": "^Type floor, overflow sweep\\b", "tier": "graphics" },
+    { "workflow": "ci.yml", "job": "^(E2E \\d|E2E plan$|E2E retry\\b|Combined E2E report$)", "tier": "offline" },
+    { "workflow": "nightly.yml", "job": "^(Nightly E2E \\d|Nightly shard plan$|Combined nightly report$)", "tier": "offline" },
+    { "workflow": "quarantine.yml", "job": "^Quarantine \\(", "tier": "offline" }
+  ]
+}
