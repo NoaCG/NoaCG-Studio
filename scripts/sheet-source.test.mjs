@@ -34,7 +34,9 @@ const {
   sheetCsvUrl,
   sheetShapeFor,
   sheetWrites,
+  withoutErrors,
 } = await import('../src/control/sheetSource.ts');
+const { parseDelimited } = await import('../src/model/csv.ts');
 
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
 
@@ -750,6 +752,85 @@ test('a failed formula in a Sheet is no value: its field keeps what it shows and
   const list = await readSheet(async () => ({ ok: true, status: 200, text: async () => 'One\n#NAME?\n#yle\n' }), { sheetId: ID, gid: '0' }, AbortSignal.timeout(1000));
   assert.deepEqual(list.noValue, [{ row: 1, col: 0, why: '#NAME?' }]);
   assert.equal(sheetContent('lines', list.rows, list.noValue).leaves.lines, 'One\n#yle', 'a hashtag is text');
+});
+
+test('a failed formula takes the empty cells it had filled with it: their fields keep what they show (#4316)', async () => {
+  const b = browser();
+  const paths = ['SDP', 'KOK', 'KESK', 'PS'].map((k) => `sheet.s1.values.${k}`);
+  b.sheet.csv = 'SDP,39.1\nKOK,31.2\nKESK,29.4\nPS,18\n';
+  const t = tab(b, 'A', { shape: 'values', paths });
+  const next = async (csv) => {
+    const before = t.writes.length;
+    b.sheet.csv = csv;
+    await b.clock.advance(SHEET_READ_MS);
+    return t.writes.slice(before).map((w) => w.sheet.s1.values);
+  };
+  await b.clock.advance(0);
+  assert.equal(t.writes.length, 1);
+  // One import fills B1 to B4 and fails.
+  assert.deepEqual(await next('SDP,#N/A\nKOK,\nKESK,\nPS,\n'), []);
+  assert.match(t.status().problems.join(' '), /No value in B1:B4 \(#N\/A\), so their fields keep what they have/);
+  // Still fetching is the same.
+  assert.deepEqual(await next('SDP,Loading...\nKOK,\nKESK,\nPS,\n'), []);
+  // A figure typed over inside the range stops the whole import: the typed one airs, the rest hold.
+  assert.deepEqual(await next('SDP,#REF!\nKOK,\nKESK,30\nPS,\n'), [{ KESK: '30' }]);
+  assert.match(t.status().problems.join(' '), /B1:B4 \(#REF!\)/);
+  // An empty cell past the failed one's own still clears, and so does every one once it is mended.
+  assert.deepEqual(await next('SDP,#N/A\nKOK,32\nKESK,30\nPS,\n'), [{ KOK: '32', PS: '' }]);
+  assert.deepEqual(await next('SDP,40\nKOK,\nKESK,30\nPS,18\n'), [{ SDP: '40', KOK: '', PS: '18' }]);
+  t.reader.stop();
+});
+
+test('a list keeps what it has when a failed formula emptied the rows below it (#4316)', () => {
+  const read = (shape, csv) => {
+    const { rows, noValue } = withoutErrors(parseDelimited(csv, ','));
+    return sheetContent(shape, rows, noValue);
+  };
+  const points = read('standings', 'Team,P,Pts\nAjax,1,#N/A\nPSV,1,\nAZ,1,\n');
+  assert.deepEqual([points.leaves, points.held], [{}, ['rows', 'headers']]);
+  assert.deepEqual(points.problems, ['No value in C2:C4 (#N/A), so the list keeps what it has']);
+  assert.deepEqual(read('lines', 'NEWS,#N/A\nSPORT,\n').leaves, {}, 'no bare labels');
+  assert.deepEqual(read('lines', 'One\n#N/A\n\n\nTyped by hand\n').leaves, {});
+  assert.deepEqual(read('credits', 'Director,#N/A\nCamera,\n,\nMusic,Cy\n').leaves, {});
+  // One bad cell alone changes nothing below or beside it.
+  assert.deepEqual(read('standings', 'Team,P,Pts\nAjax,#N/A,\nPSV,1,3\n').leaves, { headers: 'P | Pts', rows: 'Ajax\nPSV | 1 | 3' });
+  // A blank row between credits, and names under one role, are how credits are written.
+  assert.deepEqual(read('credits', 'Director,Ann\nCamera,#N/A\n,\nMusic,Cy\n').leaves, { lines: 'Director | Ann\nCamera:\n\nMusic | Cy' });
+  // So are a role or a heading on a row of its own, and a note beside the table is nothing to it.
+  assert.deepEqual(read('credits', 'Director,\n,#N/A\nCamera,\n,Bob\n# Crew,\nMusic,Cy\n').leaves, { lines: 'Director:\nCamera:\nBob\n# Crew\nMusic | Cy' });
+  assert.deepEqual(read('lines', 'NEWS,a,\nSPORT,#N/A,\n,,call Bob\n').leaves, { lines: 'NEWS\ta\nSPORT\n' });
+  // An import of both columns that failed between other credits would cut the list short.
+  assert.deepEqual(read('credits', 'Director,Ann\n#REF!,\n,\n,\nMusic,Cy\n').leaves, {});
+});
+
+test('a failed heading or a value typed over an import never puts a wrong or empty text on air (#4316)', () => {
+  const read = (csv) => {
+    const { rows, noValue } = withoutErrors(parseDelimited(csv, ','), 'sheet');
+    return sheetContent('values', rows, noValue);
+  };
+  for (const head of ['Field ID,Label,#REF!', '#REF!,Label,Value']) {
+    const lost = read(`${head}\nf0,Headline,\nf1,Name,\n`);
+    assert.deepEqual([lost.leaves, lost.held], [{}, ['values.f0', 'values.f1']], head);
+    assert.match(lost.problems[0], /^No value in [AC]1 \(#REF!\), a column heading/);
+  }
+  // The import fills Label and Value; its own first Value is typed over.
+  assert.deepEqual(read('Field ID,Label,Value\nf0,#REF!,typed\nf1,,\nf2,,\n').leaves, { 'values.f0': 'typed' });
+  // In a file #REF! is a deleted reference, never a stopped import: a cell emptied further down clears.
+  const file = withoutErrors([['Venue', '#REF!'], ['Home', 'Ajax'], ['Breaking', '']]);
+  assert.deepEqual(sheetContent('values', file.rows, file.noValue).leaves, { 'values.Home': 'Ajax', 'values.Breaking': '' });
+});
+
+test('a tab full of failed cells is read at once (#4316)', () => {
+  const tall = Array.from({ length: 50_000 }, (_, i) => [`k${i}`, i % 2 ? '#REF!' : '']);
+  const wide = Array.from({ length: 700 }, (_, r) => Array.from({ length: 700 }, (_, c) => (r === c ? '#REF!' : '')));
+  for (const all of [tall, wide]) {
+    for (const shape of ['values', 'standings', 'credits', 'lines']) {
+      const { rows, noValue } = withoutErrors(all, 'sheet');
+      const from = Date.now();
+      sheetContent(shape, rows, noValue);
+      assert.ok(Date.now() - from < 5_000, `${shape}: ${Date.now() - from} ms`);
+    }
+  }
 });
 
 test('storage that refuses the lease does not silence the only open page: it keeps its lease in memory and reads', async () => {
