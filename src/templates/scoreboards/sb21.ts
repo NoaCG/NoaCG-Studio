@@ -62,23 +62,36 @@ ${spotlightHolderHtml('f9')}
   align-items: stretch;            /* heading block and columns share the slab's height */
   gap: calc(26px * var(--scale));  /* air between the heading and the columns */
   padding: calc(14px * var(--scale)) calc(30px * var(--scale)) calc(16px * var(--scale)) calc(38px * var(--scale));
+}
+
+/* The painted slab. The lean lives on this layer, which no entrance moves: they animate
+   .scoreboard-box itself, and would leave it standing straight. The type stays upright on it. */
+.scoreboard-box::before {
+  content: '';                     /* pseudo-elements render only with content set */
+  position: absolute;              /* fills the box exactly… */
+  inset: 0;                        /* …edge to edge */
+  z-index: -1;                     /* behind the names and the chips */
   background: var(--panel-bg);     /* the sport slab */
   box-shadow: var(--panel-shadow); /* one hard lift */
   transform: skewX(-6deg);         /* the sport lean */
 }
-/* Everything inside un-leans, so type stays upright on the leaning slab. */
-.scoreboard-box > * { transform: skewX(6deg); }
 
-/* The accent bar — fused to the slab's left edge, full height. */
+/* The accent bar — fused to the slab's left edge, full height. Its paint leans on ::after,
+   because an entrance may draw the bar itself. */
 .scoreboard-accent {
   position: absolute;              /* pinned over the slab's edge */
   left: 0;                         /* flush left */
   top: 0;                          /* full height, top… */
   bottom: 0;                       /* …to bottom */
   width: var(--accent-weight);     /* the family's bar weight */
+}
+.scoreboard-accent::after {
+  content: '';                     /* pseudo-elements render only with content set */
+  position: absolute;              /* fills the bar exactly… */
+  inset: 0;                        /* …edge to edge */
   background: var(--accent);       /* the one accent surface */
   box-shadow: var(--accent-glow);  /* the family's halo */
-  transform: none;                 /* the bar leans WITH the slab — it is part of the edge */
+  transform: skewX(-6deg);         /* leans with the slab — it is part of the edge */
 }
 
 /* The heading — a vertical kicker block reading up the slab's left side. */

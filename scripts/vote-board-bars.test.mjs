@@ -18,7 +18,8 @@
 // letter takes the group's name, the group was numbered apart from it, and only the plate was
 // bound, so a two-answer question left the letters C and D on air. A long answer on such a row is
 // measured against the row's own plate, though the plate is off until the answer has text (#4183),
-// and a plate that grows with its text has its final width on the first update (#4193).
+// and a plate that grows with its text has its final width on the first update (#4193)
+// and keeps it while the platform's "Locked in" badge shows (#4254).
 //
 // All run on the real import, the real proposal and the real composer, in Chromium, on a clock
 // this file drives (scripts/driven-clock.mjs).
@@ -307,6 +308,40 @@ const PLATES_GROW = async ({ markup, takes, reveal }) => {
   return { growing: plates.length, state, out };
 };
 
+/** The verdict board with its question on a plate of its own, level with the badge's corner. */
+const QUESTION_PLATE_QUIZ = VERDICT_QUIZ.replace(/<text data-name="Question"[^>]*>/,
+  '<g data-name="Question plate"><rect x="160" y="60" width="1040" height="130" fill="#345"/></g><text data-name="Question" x="200" y="140" font-size="48" fill="#fff">');
+
+/** Runs in the browser: the width of one plate, its text long, at every step to the reveal, and
+ *  after the same data is sent again while the answer is locked. The board draws nothing for the
+ *  lock, so the platform's own badge shows. */
+const PLATE_TO_REVEAL = async ({ markup, name, title, words }) => {
+  const svg = window.NOACG_SVG.importSvgMarkup(markup);
+  const plate = svg.shapes.find((s) => s.label === name);
+  const template = window.NOACG_IMPORTED.IMPORTED_SVG.create({
+    designSvg: { ...window.NOACG_DRAFT.svgDesignOptions(window.__importDraft(svg)), growth: [{ candidateId: plate.id, axis: 'x' }] },
+  });
+  const w = await window.__mountDesign(template);
+  await new Promise((resolve) => setTimeout(resolve, 400));   // the fit measures again once the page has loaded
+  const art = w.document.querySelector('.imported-design-art');
+  const width = () => Math.round(art.querySelector(`g[data-name="${name}"]`).getBoundingClientRect().width * art.getScreenCTM().inverse().a);
+  const field = (title) => template.fields.find((f) => f.title === title).field;
+  const send = () => w.update(JSON.stringify({ [field('Answer A')]: 'Yes', [field('Answer B')]: '', [field('Answer C')]: '', [field('Answer D')]: '', [field('Selected answer')]: 'A', [field(title)]: words }));
+  send();
+  w.play();
+  w.__advance(4000);
+  const badge = () => { const el = art.querySelector('[data-noacg-default="locked"]'); return el ? Math.round(el.getBoundingClientRect().left) : null; };
+  const out = { play: width() };
+  for (const event of ['select', 'lock', 'next']) {
+    w.noacgDispatch(event);
+    w.__advance(1500);
+    out[w.noacgMachineState().groups.main] = width();
+    if (event === 'lock') { const at = badge(); send(); w.__advance(500); out['locked, sent again'] = width(); out.badgeStays = at !== null && at === badge(); }
+  }
+  document.getElementById('fx')?.remove();
+  return out;
+};
+
 /** Groups that must NOT be bound whole, each around a live text: a vote's bar (scaling it would
  *  stretch the words), a standings row's place number (it stays with the slot), and a score
  *  figure in a group named like a flash (hiding it would hide the score). */
@@ -355,6 +390,8 @@ const runs = await withBundledPage(SPECS, async (page) => {
     }),
     platesUnderVerdicts: await page.evaluate(PLATES_GROW, { markup: VERDICT_QUIZ, takes: [{ A: LONG_ANSWER }, { A: LONG_ANSWER, B: 'Yes' }] }),
     platesOnReveal: await page.evaluate(PLATES_GROW, { markup: VERDICT_QUIZ, reveal: true, takes: [{ A: 'No', B: 'Yes', C: LONG_ANSWER }] }),
+    answerToReveal: await page.evaluate(PLATE_TO_REVEAL, { markup: VERDICT_QUIZ, name: 'Answer row A', title: 'Answer A', words: LONG_ANSWER }),
+    questionToReveal: await page.evaluate(PLATE_TO_REVEAL, { markup: QUESTION_PLATE_QUIZ, name: 'Question plate', title: 'Question', words: `${LONG_ANSWER}?` }),
     chipPicks: await page.evaluate(BOUND, { markup: CHIP_QUIZ, role: 'answer.selected' }),
     bar: await page.evaluate(BOUND, { markup: PARTS.bar, role: 'bar' }),
     plate: await page.evaluate(BOUND, { markup: PARTS.plate, role: 'plate' }),
@@ -455,6 +492,15 @@ test('a verdict with words of its own does not hold a growing row plate back', (
   const c = after.out[0][0][2];
   assert.ok(c.size === 38 && c.width > 620, `C comes into use on the reveal and grows as far as D's verdict: ${JSON.stringify(c)}`);
 });
+
+for (const [what, key, drawn] of [['answer', 'answerToReveal', 620], ['question', 'questionToReveal', 1040]]) {
+  test(`a grown ${what} plate keeps its width through the lock and the reveal`, () => {
+    const { badgeStays, ...widths } = runs[key];
+    assert.equal(badgeStays, true, 'the "Locked in" badge shows and does not travel with the plate');
+    assert.ok(widths.play > drawn + 200, `the plate grew: ${JSON.stringify(widths)}`);
+    assert.deepEqual(widths, { play: widths.play, selected: widths.play, locked: widths.play, 'locked, sent again': widths.play, reveal: widths.play });
+  });
+}
 
 test('a group read by its own name never takes a row from the layer named for it', () => {
   assert.deepEqual(runs.chipPicks, KEYS.map((k) => `g Selected ${k}`));

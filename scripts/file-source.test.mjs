@@ -23,6 +23,7 @@ import './lib/tsResolve.mjs';
 
 const { FILE_MAX_BYTES, FILE_NOT_HERE, FILE_PERMISSION, FILE_SETTLE_MS, createFileReader, fileAsk, fileChoice, fileFormatOf, fileHandleKey, fileNameOf, fileRead, parseCsvFile, parseXlsx, readCsvFile, readTextFile } = await import('../src/control/fileSource.ts');
 const { cellNames, offeredValues, sheetContent, SHEET_READ_MS } = await import('../src/control/sheetSource.ts');
+const { bridgeFileHandle } = await import('../src/control/bridgeFile.ts');
 const { isSourcePath, proposeMapping, sourceIdOf, sourcePrefix } = await import('../src/model/productionData.ts');
 const { fillsFields, sourceKindWord } = await import('../src/model/shows.ts');
 
@@ -398,7 +399,7 @@ test('a file read that stalls past the timeout is a missed read, and reading car
   handle.getFile = async () => ({ ...(await getFile()), arrayBuffer: () => new Promise(() => {}) });
   await r.clock.advance(SHEET_READ_MS + 10_000);
   assert.equal(r.status().state, 'failing');
-  assert.match(r.status().error, /did not open in 10 seconds/);
+  assert.match(r.status().error, /did not open in time/);
   assert.equal(r.writes.length, 1);
   // The reader is not stuck on the stalled read: once the file answers, reading goes on.
   handle.getFile = getFile;
@@ -878,4 +879,75 @@ test('a .tsv file’s cells are apart at its tabs, whatever else they hold', asy
   const handle = fakeHandle('names.tsv', text);
   const read = await fileRead({ handle: async () => handle, format: 'csv', name: 'names.tsv', wait: async () => {} }).read(signal());
   assert.deepEqual(read.rows, [['a, b, c', '1'], ['d, e, f', '2']]);
+});
+
+// ── A file NoaCG Bridge reads ─────────────────────────────────────────────────
+
+/** The Bridge's read route over a file the test changes (cli/src/playout/dataFile.ts). */
+function fakeBridge(body) {
+  const b = { body, modified: 1, running: true, problem: null, sent: 0, asked: [] };
+  b.save = (text) => { b.body = text; b.modified += 1; };
+  b.ask = async (route, ref, known) => {
+    b.asked.push([route, ref]);
+    if (!b.running) return { refused: { error: 'NoaCG Bridge is not running', fix: 'Start NoaCG Bridge to go on reading it.' } };
+    if (b.problem) return { body: { problem: { code: b.problem, detail: 'a reason' } } };
+    const bytes = Buffer.from(b.body);
+    const file = { name: 'ticker.csv', size: bytes.length, modified: b.modified };
+    if (known.size === file.size && known.modified === file.modified) return { body: { file } };
+    b.sent += 1;
+    return { body: { file, bytes: bytes.toString('base64') } };
+  };
+  return b;
+}
+
+test('through the Bridge a file is followed, held while the Bridge is stopped, and followed again; unchanged it sends no bytes (AC-8)', async () => {
+  const bridge = fakeBridge('Järvi\n');
+  const ref = { production: 'show-1', source: 'f1' };
+  const r = reader(bridgeFileHandle(ref, 'ticker.csv', bridge.ask));
+  await r.clock.advance(FILE_SETTLE_MS);
+  assert.deepEqual(r.writes, [{ file: { f1: { lines: 'Järvi' } } }]);
+  assert.deepEqual(bridge.asked[0], ['read', ref]);
+  assert.equal(bridge.sent, 1);
+  await r.clock.advance(3 * SHEET_READ_MS);
+  assert.equal(bridge.sent, 1);
+  assert.equal(r.status().state, 'ok');
+
+  bridge.save('Järvi\nLahti\n');
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: 'Järvi\nLahti' } } });
+  assert.equal(bridge.sent, 2);
+
+  bridge.running = false;
+  bridge.save('Oulu\n');
+  await r.clock.advance(4 * SHEET_READ_MS);
+  assert.equal(r.writes.length, 2);
+  assert.equal(r.status().error, 'NoaCG Bridge is not running');
+  assert.equal(r.status().fix, 'Start NoaCG Bridge to go on reading it.');
+  assert.equal(r.status().stale, true);
+  assert.equal(fileAsk(r.status().error), null);
+
+  bridge.running = true;
+  await r.clock.advance(SHEET_READ_MS + FILE_SETTLE_MS);
+  assert.deepEqual(r.writes.at(-1), { file: { f1: { lines: 'Oulu' } } });
+  assert.equal(r.status().state, 'ok');
+  r.reader.stop();
+});
+
+test('what the Bridge says of a file reads as Chrome’s own answers do', async () => {
+  const bridge = fakeBridge('a\n');
+  const look = fileRead({ handle: async () => bridgeFileHandle({ production: 'p', source: 's' }, 'ticker.csv', bridge.ask), format: 'csv', wait: async () => {} });
+  const signal = AbortSignal.timeout(5000);
+  const says = async (problem) => {
+    bridge.problem = problem;
+    const read = await look.read(signal);
+    assert.equal(read.ok, false);
+    return [fileAsk(read.error), (await look.canRead(signal)) === null];
+  };
+  // Which click it wants, and whether this page is still the one to read it.
+  assert.deepEqual(await says('not-chosen'), ['choose', false]);
+  assert.deepEqual(await says('missing'), ['choose', false]);
+  assert.deepEqual(await says('slow'), [null, false]);
+  assert.deepEqual(await says('busy'), [null, true]);
+  assert.deepEqual(await says('unreadable'), [null, true]);
+  assert.deepEqual(await says('a-later-word'), [null, true]);
 });

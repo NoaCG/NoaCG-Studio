@@ -52,8 +52,10 @@ neither is visible in the source and every gate here was green through both.
   `data-stage-fill` records what the design's own sample actually filled, the reserve stays the
   line box (that is what holds the panel, and it is still a `height`), and the excess is measured
   against the larger of the two. A sample fits itself by definition; only the operator's text
-  past it shrinks. A row the design never showed us gets one row's CONTENT height from a cached
-  per-face probe, so a rebuilt standings row does not shrink for a wrap that never happened.
+  past it shrinks. A row the design never showed us is left alone while it is one row
+  that fits, and otherwise gets one row's height and content height read off that row with its wrapping
+  held. A per-face probe used to answer instead, and it returned half the glyph box, so every
+  rebuilt row shrank at the first Update on air (#4190, 54 designs).
 - **A PAINTED BACKDROP IS NOT THE TEXT.** The width axis read `scrollWidth`, and a design's slab
   is often a pseudo-element that overhangs on purpose - ss02's chip and headline both lean
   `skewX(-8deg)`, which counts towards scrollable overflow. So a 16px lean on a 920px row read as
@@ -89,7 +91,8 @@ Five more readings, binding on anyone extending this:
   queue entry are BUILT by the design's runtime and replaced wholesale on every update, so
   anything remembered on them is gone and re-measuring takes the reserve from the operator's
   value instead of the design's. After calibration, a new leaf gets one row - which is what a
-  board does with a long club name: keep the row, shrink the name. The panel also holds its own
+  board does with a long club name: keep the row, shrink the name. `play()` builds the rows again, so
+  it fits them again too: what the Take shows is what the next Update shows. The panel also holds its own
   measured height, so a reflow the line fit never saw cannot move it either.
 
 - **MEASURE BOTH AXES.** A `min-width` floor does not stabilise a board, it changes which

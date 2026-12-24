@@ -116,3 +116,12 @@ test('a copy whose library record cannot be read is asked about, and never updat
 test('the pool\'s library links are listed once each', () => {
   assert.deepEqual(pooledGraphicIds({ graphics: [{ graphicId: 'a' }, { graphicId: 'a' }, {}, { graphicId: 'b' }] }), ['a', 'b']);
 });
+
+test('a graphic saved under the name as its title spells it in HTML is still found by its name', () => {
+  const tea = { name: 'Tea & cake', type: 'lower-third', item: ITEM('d') };
+  const old = 'Tea &amp; cake';
+  const at = { show: show({ graphics: [{ name: old, layer: 21, graphicId: 'lib-1' }] }), graphics: [tea] };
+  const update = plan({ ...at, records: [delivered({ name: old })], repeat: 'update' });
+  assert.deepEqual([update.graphics[0].action, update.graphics[0].graphicId, update.graphics[0].poolName], ['update', 'lib-1', old]);
+  assert.deepEqual(actions(plan({ ...at, records: [] })), ['ask'], 'and in a copy whose record cannot be read');
+});

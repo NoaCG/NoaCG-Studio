@@ -191,11 +191,21 @@ test('a package folder is read for its graphic, its name and its authored size',
   assert.equal(pkg.name, 'Mini strap');
   assert.deepEqual([pkg.width, pkg.height], [1280, 720]);
 
+  // The name is what the title says, not how the HTML spells it.
+  const html = await fs.readFile(path.join(dir, 'mini.html'), 'utf8');
+  await fs.writeFile(path.join(dir, 'mini.html'), html.replace('<title>Mini strap</title>', '<title>Q&amp;A card</title>'));
+  assert.equal((await readPreviewPackage(dir)).name, 'Q&A card');
+
   // A second page beside the graphic: the manifest still names which one is the graphic.
   await fs.writeFile(path.join(dir, 'notes.html'), '<p>notes</p>');
   assert.equal((await readPreviewPackage(dir)).entry, 'mini.html');
   await fs.rm(path.join(dir, 'mini.ograf.json'));
   await assert.rejects(readPreviewPackage(dir), /2 pages at its top/);
+});
+
+test('the title is read as the app reads it', async () => {
+  const [cli, app] = await Promise.all(['../src/htmlText.ts', '../../src/model/htmlText.ts'].map((f) => fs.readFile(path.join(here, f), 'utf8')));
+  assert.equal(cli, app, 'cli/src/htmlText.ts and src/model/htmlText.ts have drifted - copy one over the other');
 });
 
 test('a folder that is not a package is refused in words a person can act on', async () => {

@@ -22,6 +22,13 @@ internal names.
   fields, as `noacg scaffold --svg` does in a terminal: `scaffold` takes `svg`, `as` and `fill` and
   answers with the same Mapping.
 
+- A graphic whose page title holds a character that HTML spells out, such as `&`, gets the right name.
+  `noacg validate` made `tea_amp_cake.html` from the title `Tea &amp; cake`, and the control panel and
+  the preview showed `&amp;`. Now they say "Tea & cake" and the files are `tea_cake.html` and
+  `tea_cake.ograf.json`. The next validate renames a package that has the old names, and its OGraf id
+  with them, so point OBS or your renderer at the new file. A name with a dollar amount, such as
+  "Win $100", is also written into the title as you typed it.
+
 - `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
   column and names that a Companion cue needs. An agent can use it to pick the right button when it
   prepares a show. It never presses one.
