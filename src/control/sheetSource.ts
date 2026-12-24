@@ -511,6 +511,8 @@ export interface SheetReaderIo {
   readLease: (key: string) => SheetLease | null;
   /** False when the storage refused the write (full, or unavailable). */
   writeLease: (key: string, lease: SheetLease) => boolean | void;
+  /** An exception inside a read, for the browser's error reporting: the reader itself goes on. */
+  reportError: (error: unknown) => void;
   /** The published row's lease (control/hostedControl.ts `publishedLeaseDoor`): when given, the
    *  storage above is not used. */
   door?: SheetLeaseDoor;
@@ -711,6 +713,9 @@ function patchOf(writes: Record<string, string>): JsonObject {
   return patch;
 }
 
+/** A read that threw where none should: a fault of ours, said as a missed read. */
+const FAULT = { ok: false as const, error: 'the read stopped on an unexpected error', fix: 'Reading carries on by itself.' };
+
 let claims = 0;
 
 /** A reader's lease: three of its renewals (its reads, for a Sheet), so a closed tab hands over soon. */
@@ -824,6 +829,14 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
     busy = true;
     try {
       await read();
+    } catch (error) {
+      // Nothing thrown inside a read may end the reading: the next read is set first, then the line
+      // says this one was missed, and the error still reaches the browser's own error reporting.
+      if (!stopped) {
+        schedule(renew);
+        report(missedStatus(shown ?? initialStatus('this'), FAULT, io.now(), 'this'));
+      }
+      io.reportError(error);
     } finally {
       busy = false;
     }
@@ -912,6 +925,9 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
     let result: SourceRead;
     try {
       result = o.read ? await o.read(abort.signal) : await readSheet(io.fetch, o.link!, abort.signal);
+    } catch (error) {
+      io.reportError(error);
+      result = FAULT;
     } finally {
       io.clearTimer(cut);
     }
@@ -922,7 +938,16 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
       schedule(0);
       return;
     }
-    const { next, writes } = nextReadState(held, result, { ...o, connected: o.connected() }, io.now(), 'this');
+    let turned: ReturnType<typeof nextReadState>;
+    try {
+      turned = nextReadState(held, result, { ...o, connected: o.connected() }, io.now(), 'this');
+    } catch (error) {
+      // Kept with the lease like any missed read, so every page of the source says it and counts it.
+      io.reportError(error);
+      result = FAULT;
+      turned = { next: { ...held, status: missedStatus(held.status, FAULT, io.now(), 'this') }, writes: {} };
+    }
+    const { next, writes } = turned;
     const kept = await door.settle(answer.claim, writes, next).catch(() => false);
     if (stopped) return;
     if (!kept) {

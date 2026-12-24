@@ -231,6 +231,7 @@ function fakeClock() {
 function browser() {
   const clock = fakeClock();
   const leases = new Map();
+  const errors = [];
   const sheet = { status: 200, csv: 'one\ntwo\n', fetches: 0, hold: null };
   const fetcher = async () => {
     sheet.fetches += 1;
@@ -245,8 +246,9 @@ function browser() {
     fetch: fetcher,
     readLease: (key) => (leases.has(key) ? structuredClone(leases.get(key)) : null),
     writeLease: (key, lease) => leases.set(key, structuredClone(lease)),
+    reportError: (error) => errors.push(error.message),
   };
-  return { clock, leases, sheet, io };
+  return { clock, leases, sheet, io, errors };
 }
 
 /** A tab's reader of source s1, connected to `paths`, recording what it writes and says. */
@@ -351,6 +353,85 @@ test('a read that never answers is cut at 10 s and counts as missed', async () =
   assert.equal(a.status().state, 'failing');
   assert.match(a.status().error, /10 seconds/);
   release();
+  a.reader.stop();
+});
+
+test('an exception inside a read is a missed read: the values hold, every tab says so, three are stale, and the next good read writes (#4068)', async () => {
+  for (const where of ['read', 'project', 'connected']) {
+    const b = browser();
+    let broken = false;
+    let value = 'one';
+    const fail = (at) => {
+      if (broken && at === where) throw new Error(`${at} broke`);
+    };
+    const writes = [];
+    const statuses = [];
+    const reader = createSheetReader({
+      key: 'prod-1:s1',
+      sourceId: 's1',
+      shape: 'values',
+      tab: 'A',
+      world: 'local',
+      io: b.io,
+      read: async () => {
+        fail('read');
+        return { ok: true, payload: value };
+      },
+      project: (payload) => {
+        fail('project');
+        return { writes: { 'sheet.s1.values.f0': payload }, problems: [], fingerprint: payload };
+      },
+      connected: () => {
+        fail('connected');
+        return new Set(['sheet.s1.values.f0']);
+      },
+      paused: () => false,
+      write: async (patch) => {
+        writes.push(patch);
+        return true;
+      },
+      onStatus: (s) => statuses.push(s),
+    });
+    await b.clock.advance(0);
+    const other = tab(b, 'B');
+    broken = true;
+    value = 'two';
+    await b.clock.advance(SHEET_READ_MS);
+    assert.equal(statuses.at(-1).state, 'failing', where);
+    assert.match(statuses.at(-1).error, /unexpected error/);
+    assert.equal(statuses.at(-1).missed, 1);
+    assert.deepEqual(b.errors, [`${where} broke`]);
+    await b.clock.advance(2 * SHEET_READ_MS);
+    assert.equal(statuses.at(-1).stale, true, `${where}: three misses are stale`);
+    assert.equal(other.status().state, 'failing', `${where}: the other tab says it too`);
+    assert.equal(other.status().reader, 'other');
+    assert.equal(writes.length, 1, `${where}: a broken read writes nothing`);
+    broken = false;
+    await b.clock.advance(SHEET_READ_MS);
+    assert.deepEqual(writes.at(-1), { sheet: { s1: { values: { f0: 'two' } } } }, where);
+    assert.equal(statuses.at(-1).state, 'ok');
+    assert.equal(statuses.at(-1).missed, 0);
+    reader.stop();
+    other.reader.stop();
+  }
+});
+
+test('an exception around a read, or in what is told about it, never ends the reading (#4068)', async () => {
+  const b = browser();
+  let broken = true;
+  const a = tab(b, 'A', {
+    inbox: () => {
+      if (broken) throw new Error('inbox broke');
+    },
+  });
+  await b.clock.advance(0);
+  assert.equal(a.status().state, 'failing');
+  assert.deepEqual(b.errors, ['inbox broke']);
+  broken = false;
+  b.sheet.csv = 'three\n';
+  await b.clock.advance(SHEET_READ_MS);
+  assert.deepEqual(a.writes.at(-1), { sheet: { s1: { lines: 'three' } } });
+  assert.equal(a.status().state, 'ok');
   a.reader.stop();
 });
 
