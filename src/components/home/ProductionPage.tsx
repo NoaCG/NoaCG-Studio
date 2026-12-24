@@ -157,7 +157,7 @@ import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSend
 import { createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
 import { createPublishedSchemas } from '../../control/publishedSchemas';
 import { getPath, personText, pickedLabel, setPath, resolveBindings, overlayBoundValues, selectedFields, selectionReadOnly, sourceIdOf, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonObject, type JsonValue, type ResolvedValues } from '../../model/productionData';
-import { nativeSamples, typedSamples, unreadFields, unreadReason, type SampleField } from '../../control/unreadFields';
+import { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay, type SampleField } from '../../control/unreadFields';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
 import { collectionEntities, readCollectionRecipe, selectionCheck, selectionGate } from '../../control/sourceMapping';
@@ -2521,8 +2521,12 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
       }),
     [session, fieldsOf, declaredOf],
   );
-  const unreadReasonOf = (cue: ShowCue, graphic: string): string | null =>
-    unreadReason(unreadOf(cue, graphic, cueDraft.view(cue).values), bindingsRef.current?.[graphic], sourcesRef.current);
+  /** Until the shared values are read, the tree here says nothing about the source. */
+  const unreadWords = (unread: readonly SampleField[], graphic: string): string | null =>
+    unread.length > 0 && valuesOnTheWay(publishedRef.current, session.data.get())
+      ? 'This production’s shared values are still loading.'
+      : unreadReason(unread, bindingsRef.current?.[graphic], sourcesRef.current);
+  const unreadReasonOf = (cue: ShowCue, graphic: string): string | null => unreadWords(unreadOf(cue, graphic, cueDraft.view(cue).values), graphic);
   /** The typed values a Take of this cue would carry, for PREVIEW: the same envelope and adapter,
    *  without the outputs' capability, which is no question for a monitor on this page. */
   const typedPreviewMemo = useRef(createTypedSendMemo());
@@ -3058,6 +3062,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     },
     armsServer: setArmsServer,
     fire: (graphic, arm) => armEngine.current?.fire(graphic, arm),
+    fireUnready: (arm) => armEngine.current?.unready(arm) ?? false,
     note: setNote,
     // Reported on every status change AND on every poll tick, so this stays true rather than
     // recording only the first answer.
@@ -4558,8 +4563,10 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     cues,
     send: sendVerb,
     cueView,
-    withBoundValues,
+    // The newest tree, as `notReady` judged it.
+    withBoundValues: (graphic, values) => overlayBoundValues(values, boundNow(graphic)),
     notReady: unreadReasonOf,
+    dataUnread: valuesOnTheWay(!!hostedSlug, { dataKey, treeRead }),
     takeAppearanceOf: (cue, graphic) => verbPage.current?.takeAppearanceOf?.(cue, graphic) ?? {},
     placeTaken: (...taken) => verbPage.current?.placeTaken?.(...taken),
     lookStands: verbs.lookStands,
@@ -4722,7 +4729,8 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     livePlayoutLayers: allOutLayers,
     graphicOf: cueGraphicName,
     cueView,
-    resolvedOf: (graphic) => resolvedRef.current[graphic] ?? {},
+    // The newest tree, as `unreadFor` judged it: a render behind, a value just read would be missing.
+    resolvedOf: boundNow,
     cueById: (cueId) => cuesRef.current.find((c) => c.id === cueId),
     // A send to on-air graphics: the style as the stored record gives it once the page's writes
     // landed, beside the place and size the graphic holds (control/adjustGeometry.ts `lookAppearance`).
@@ -4784,7 +4792,7 @@ export default function ProductionPage({ id, sub, dock = false, operate = false,
     selectionFor: (cue, graphic) => selectionTake(cue, graphic, selectionFacts()),
     unreadFor: (cue, graphic) => {
       const unread = unreadOf(cue, graphic, cueDraft.view(cue).values);
-      const reason = unreadReason(unread, bindingsRef.current?.[graphic], sourcesRef.current);
+      const reason = unreadWords(unread, graphic);
       return reason ? { reason, fields: unread.map((f) => f.key) } : null;
     },
     // After the wait: a typed form's edit it landed is in the record, newer than this render's cue.

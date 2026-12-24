@@ -2164,6 +2164,14 @@ test('Snap and an event on an aired candidate send what its instance shows, neve
   await again;
 });
 
+test('Snap sends a connected field from the production data, and leaves one with nothing there as air has it (#4119)', async () => {
+  const airCue = graphicCue('a', 'Strap', { f0: 'Sample headline', f1: 'Sample name', f2: 'own' });
+  const r = rig({ liveCue: { Strap: 'a' }, bound: { Strap: { f0: 'file.s.f0', f1: 'file.s.f1' } }, tree: { Strap: { f0: 'Real headline' } } });
+  void r.verbs.snap(sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue }), null);
+  await settle();
+  assert.deepEqual(r.sends[0].batches[0][1].msg.data, { f0: 'Real headline', f2: 'own' });
+});
+
 test('Snap and an event on an ordinary cue leave alone the fields of a candidate whose Take is out on the layer (E7.1)', async () => {
   const airCue = graphicCue('plain', 'Strap', { f0: 'prepared', f1: 'prepared', f2: 'own' });
   const view = sel({ selectedGraphic: 'Strap', selectedLayerLive: true, airCue });

@@ -1,14 +1,14 @@
 // guards: src/control/unreadFields.ts
 //
 // A CONNECTED FIELD WITH NOTHING TO SHOW YET (#4119): which fields would air the graphic's own
-// sample, and what the operator reads. That a Take is then refused, an Update leaves the field and a
-// timed end passes over the cue are scripts/graphic-verbs.test.mjs and scripts/cue-arm-engine.test.mjs;
-// the walk with two accounts is e2e/configured/teams.spec.ts.
+// sample, and what the operator reads. That a Take is then refused, an Update and a Snap leave the field
+// and a timed end does not take the cue are scripts/graphic-verbs.test.mjs, scripts/cue-arm-engine.test.mjs
+// and scripts/cue-auto.test.mjs; the page's walk is e2e/production-data.spec.ts.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { nativeSamples, typedSamples, unreadFields, unreadReason } = await import('../src/control/unreadFields.ts');
+const { nativeSamples, typedSamples, unreadFields, unreadReason, valuesOnTheWay } = await import('../src/control/unreadFields.ts');
 
 const field = (key, defaultValue, kind = 'text') => ({ key, label: key.toUpperCase(), kind, defaultValue });
 const FIELDS = [field('f0', 'Coalition talks reach midnight deadline'), field('f1', 'BREAKING'), field('f2', ''), field('f3', '#ff0000', 'color'), field('n0', 0, 'number'), field('n1', 2, 'number')];
@@ -17,7 +17,9 @@ const keys = (o) => unreadFields({ bound, tree: {}, values: {}, samples: () => n
 
 test('a connected field whose path holds nothing counts while its cue holds the authored sample, or no value', () => {
   assert.deepEqual(keys({}), ['f0', 'f1']);
-  assert.deepEqual(keys({ values: { f0: 'Coalition talks reach midnight deadline', f1: 'JUST IN' } }), ['f0'], 'typed text may go');
+  assert.deepEqual(keys({ values: { f0: 'Coalition talks reach midnight deadline', f1: 'JUST IN' } }), ['f0'], 'text typed for a shared value may go');
+  assert.deepEqual(keys({ values: { f0: 'The sample of an older copy', f1: 'JUST IN' } }), ['f0'], 'a field a source fills airs no text of its own');
+  assert.deepEqual(keys({ values: { f0: '', f1: 'JUST IN' } }), [], 'blank is no sample');
   assert.deepEqual(keys({ tree: { file: { src1: { values: { f0: null } } } } }), ['f0', 'f1'], 'null is nothing');
 });
 
@@ -44,7 +46,16 @@ test('typed OGraf data goes by the defaults its graphic declares', () => {
   const of = (values) => unreadFields({ bound: { name: 'a.n', side: 'a.s', rows: 'a.r' }, tree: {}, values, samples: () => typedSamples(declared) }).map((f) => f.label);
   assert.deepEqual(of({ name: 'Jane Doe', side: 'left', rows: ['One'] }), ['Name', 'rows']);
   assert.deepEqual(of({ name: 'Aino', rows: ['One', 'Two'] }), []);
+  assert.deepEqual(of({ name: null, rows: [] }), [], 'a null goes as null, never as the default');
   assert.deepEqual(typedSamples({ status: 'absent' }), []);
+});
+
+test('the values are on their way only while a published page has a key to read them by', () => {
+  assert.equal(valuesOnTheWay(true, { dataKey: undefined, treeRead: false }), true);
+  assert.equal(valuesOnTheWay(true, { dataKey: 'k', treeRead: false }), true);
+  assert.equal(valuesOnTheWay(true, { dataKey: null, treeRead: false }), false, 'signed out, for good');
+  assert.equal(valuesOnTheWay(true, { dataKey: 'k', treeRead: true }), false);
+  assert.equal(valuesOnTheWay(false, { dataKey: null, treeRead: false }), false);
 });
 
 test('the reason names the first field, how many more, and the source', () => {

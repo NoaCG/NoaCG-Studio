@@ -526,6 +526,11 @@ test('a next cue whose connected field would air the graphic\'s sample is not ta
   await r.advance(2000);
   assert.equal(r.sent.length, 0);
   assert.deepEqual(r.notes, ['b: Not ready: “Headline” has nothing from headlines.csv yet.']);
+  assert.equal(r.engine.unready({ next: 'b' }), false, 'the values are read, and the file has none');
+  r.page.dataUnread = true;
+  assert.equal(r.engine.unready({ next: 'b' }), true);
+  assert.equal(r.engine.unready({ next: 'a' }), false, 'a next cue with nothing missing');
+  assert.equal(r.engine.unready({}), false, 'an Out alone needs no values');
   r.engine.stop();
 });
 

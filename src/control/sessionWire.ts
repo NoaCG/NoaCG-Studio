@@ -232,6 +232,8 @@ export interface SessionWirePage {
   armsServer: (state: 'pending' | 'on' | 'missing') => void;
   /** The server said `ok` to this page's fire. */
   fire: (graphic: string, arm: LaneArm) => void | Promise<void>;
+  /** This page cannot judge that arm's next cue yet (./cueArmEngine.ts `unready`). */
+  fireUnready?: (arm: LaneArm) => boolean;
   note: (text: string) => void;
   follow: (status: ControlFollowStatus) => void;
   commandStatus: (status: string) => void;
@@ -392,6 +394,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         get: session.arms.get,
         set: (arms) => writeArms(session, arms),
         fire: (graphic, a) => page().fire(graphic, a),
+        unready: (a) => page().fireUnready?.(a) ?? false,
         note: (text) => page().note(text),
         rpc: io.armRpc,
       });

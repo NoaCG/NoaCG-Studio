@@ -203,9 +203,11 @@ win; that is the existing doctrine and it is left alone.
 **A bound field whose path holds nothing yet** (a file only a teammate's computer can read, a Sheet not
 read yet, a shared value nobody set) never airs the graphic's authored sample (#4119,
 `control/unreadFields.ts`). While its cue holds that sample or no value, a Take is refused with the
-reason, a timed end passes over the cue, an Update leaves the field as air has it, and PREVIEW shows
-a field its source has not filled blank. Text the operator typed into the cue before binding still goes. A blank default, a number's 0, a
-colour, a choice and a switch are not samples.
+reason, a timed end does not take it, an Update, a Reset and a Back leave the field as air has it, and
+PREVIEW shows a field its source has not filled blank. A field a source fills never airs its cue's own
+text at all, whoever wrote it. Text typed for a shared value nobody set still goes. A blank, a number's
+0, a colour, a choice and a switch are not samples. For up to 2 s after a timed end, a page that has not read
+the shared values yet leaves it to the other open pages.
 
 ### 2.8 Relationship to Data Hub, connectors, PUSH and PULL
 

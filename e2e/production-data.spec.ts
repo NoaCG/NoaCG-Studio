@@ -1935,17 +1935,18 @@ test('a linked file this browser never read: the cue is not taken with the sampl
   await settleDurableWrites(page);
 
   // The other computer: the same production, no handle (the stub's never outlives a reload), and
-  // none of the values this browser had read.
+  // none of the values this browser had read, nor its record of having written them.
   await page.addInitScript((id) => {
     if (sessionStorage.getItem('e2e-other-computer')) return;
     sessionStorage.setItem('e2e-other-computer', '1');
     const trees = JSON.parse(localStorage.getItem('spx-gfx-production-data') ?? '{}');
     delete trees[id];
     localStorage.setItem('spx-gfx-production-data', JSON.stringify(trees));
+    for (const key of Object.keys(localStorage)) if (key.startsWith('spx-gfx-sheet-reader:')) localStorage.removeItem(key);
   }, showId);
   await page.reload();
   await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
-  await expect(page.getByTestId('cue-unread')).toHaveText(/^Not ready: “.+” and 1 more have nothing from results\.csv yet\.$/);
+  await expect(page.getByTestId('cue-unread')).toHaveText('Not ready: “Name” has nothing from results.csv yet.');
   await expect(preview.locator('#f0')).toHaveText('');
   await expect(page.getByTestId('verb-take')).toBeDisabled();
   await page.keyboard.press('Space');

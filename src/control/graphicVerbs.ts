@@ -1553,6 +1553,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const airValues = (p: GraphicPage, sel: VerbSelection, kept: Record<string, string> = {}): Record<string, string> => {
     if (!sel.airCue) return {};
     const values = { ...p.cueView(sel.airCue).values, ...kept };
+    // A bound field is the production tree's, as in a Take. With nothing in the tree it is left as air
+    // has it: its cue's own text is often the graphic's sample (#4119).
+    if (sel.selectedGraphic) {
+      for (const key of Object.keys(p.boundFields(sel.selectedGraphic))) delete values[key];
+      Object.assign(values, p.boundNow(sel.selectedGraphic));
+    }
     // The cue's own candidate fields, and every field the layer protects: a candidate's Take may
     // have reached the output while the marker still names this cue (E7.1).
     const fields = [...new Set([...p.candidateFields(sel.airCue), ...(sel.selectedGraphic ? p.airedCandidateFields(sel.selectedGraphic) : [])])];

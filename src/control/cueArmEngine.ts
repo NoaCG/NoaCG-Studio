@@ -86,6 +86,8 @@ export interface CueArmPage {
   /** Why a Take of this cue would air the graphic's sample in a connected field, or null
    *  (./unreadFields.ts, #4119): a timed end does not take it either. */
   notReady?: (cue: ShowCue, graphic: string) => string | null;
+  /** This page has not read the production's shared values yet, so `notReady` may only mean that. */
+  dataUnread?: boolean;
   /** What a Take of the cue carries for place and size, and what settles it once the outputs have
    *  it, as a pressed Take does (./graphicVerbs.ts `GraphicPage`): with the place hint, a cue not
    *  measured yet airs on time and the output resolves its preset. Absent, none. */
@@ -130,6 +132,9 @@ export interface CueArmEngine {
   runDue: () => void;
   /** A timed cue's end action, sent once: its Out, the armed next cue's Take, or both in order. */
   fire: (graphic: string, arm: LaneArm) => Promise<void>;
+  /** This page would refuse the armed next cue only because it has not read the shared values yet, so
+   *  it should not be the one page the server lets fire (./cueArmWire.ts `unready`). */
+  unready: (arm: LaneArm) => boolean;
   /** H, or a chip: hold a counting lane, or resume a held one. */
   hold: (graphic: string | null) => void;
   /** Manual: the timed end is dropped for this airing; a missed lane is cleared the same way. */
@@ -239,6 +244,14 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
     if (gone) p.note('The cue armed to be taken next is gone, so only Out ran.');
   };
 
+  const unready = (arm: LaneArm): boolean => {
+    const p = page();
+    if (!p.dataUnread || !arm.next) return false;
+    const next = p.cues.find((c) => c.id === arm.next && isGraphicCue(c));
+    const graphic = next && next.selection === undefined && next.typed === undefined ? p.graphicOf(next) : null;
+    return !!next && !!graphic && !!p.notReady?.(next, graphic);
+  };
+
   const runDue = () => {
     if (stopped) return;
     const now = io.wallClock();
@@ -294,6 +307,7 @@ export function startCueArmEngine(session: PlayoutSession, io: CueArmEngineIo, p
 
   return {
     specFor,
+    unready,
     onMarker: (batch) => {
       if (stopped) return;
       // A timed cue's Take arms its layer; anything else on the layer replaces it (cueAuto.ts
