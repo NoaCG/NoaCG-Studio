@@ -538,8 +538,8 @@ A reload needs the start time to come from outside the page. NoaCG keeps it for 
 graphic: the element carries the field's id, the class `<prefix>-clock` and `data-count="up"`, and
 the events are named exactly `clockStart`, `clockStop` and `clockReset`. Its output then sends the
 field stamped, `<time>@<start>/<reset time>/<last sent>`: `1:05@1766500000000/0:00/0:00` has run
-since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. It counts in whole
-seconds, so there each stop still drops part of a second. A second clock in the same graphic
+since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. `1:05@p700/0:00/0:00` is held
+700 ms into that second, and the next start is stamped 700 ms earlier. A second clock in the same graphic
 survives Out the same way (its own variables and events) but not a reload; where that matters, make
 each clock its own graphic. On another playout server a reload shows the last time it was sent: tell
 the user.
