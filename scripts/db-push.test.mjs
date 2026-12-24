@@ -287,6 +287,19 @@ test('the ordinary migration vocabulary passes', () => {
 
 // ── REVOKE: the rule that decides whether the lock-down idiom is noise or a finding ───────────────
 
+test('a table dropped and made again needs --allow, since its rows are gone', () => {
+  const ids = (sql) => classifyMigration('9998', 'm', `set lock_timeout = '1s';\nset statement_timeout = '1s';\n${sql}`).findings.flatMap((f) => f.reasons.map((r) => r.id)).filter((id) => !id.startsWith('live-path'));
+  const make = (t) => `create table public.${t} (id uuid primary key);\nrevoke all on public.${t} from public, anon, authenticated;\n`;
+  assert.deepEqual(ids(`drop table public.community_posts;\n${make('community_posts')}`), ['drop']);
+  assert.deepEqual(ids(`create table if not exists public.teams (id uuid primary key);\ndrop table public.teams;`), ['drop'], 'an earlier file made it');
+  assert.deepEqual(ids(`${make('scratch')}drop table public.scratch, public.teams;`), ['drop'], 'every table of the list counts');
+  // Its own table, made first.
+  assert.deepEqual(ids(`${make('scratch')}drop table public.scratch;`), []);
+  assert.deepEqual(ids('create temp table scratch (n int);\ndrop table if exists scratch;'), []);
+  assert.deepEqual(ids('create temp table scratch (n int);\ndrop table public.scratch;'), ['drop'], 'the temporary one is not the public one');
+  assert.deepEqual(ids('create temp table teams (n int);\ndrop table teams;\ndrop table teams;'), ['drop'], 'the second drop reaches the permanent one');
+});
+
 test('a REVOKE on an object the same migration created removes nothing', () => {
   const sql = `
     create table public.new_table (id uuid primary key);
