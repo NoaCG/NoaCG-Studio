@@ -530,6 +530,9 @@ test('the picture check sees a real picture over the text, and leaves a well pla
   // A slot's own word gives way to its picture, and so does a title under a card laid over it.
   const word = '<div style="position:absolute; left:20px; top:80px; width:320px; height:180px"><span>PHOTO</span><img id="f1" style="left:0; top:0"></div>';
   assert.deepEqual(await check(box, word), []);
+  // A layout as large as the photo that fills it is no slot, so its own label counts.
+  const live = '<b style="position:absolute; left:450px; top:200px">LIVE</b><img id="f1">';
+  assert.match((await check(`#f1 { ${over} } body { height:400px } h1 { z-index:2 }`, live)).join('\n'), /covers the text "LIVE" \(100%\)/);
   const card = '<div style="position:absolute; inset:0; background:#123"><img id="f1" style="left:0; top:0"></div>';
   assert.deepEqual(await check('#f1 { width:300px }', card), []);
   // A picture in the row pushes the words after it out of the frame.

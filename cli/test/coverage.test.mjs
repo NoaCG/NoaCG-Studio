@@ -579,6 +579,8 @@ test('a stand-in picture that covers a text or pushes it out of the frame is a p
   const inSlot = (text) => read(text, { covered: { f4: 1 }, hidden: 1, slots: ['f4'] });
   assert.deepEqual(judge([inSlot('PHOTO'), inSlot('SR')], [read('PHOTO'), read('SR')]), []);
   assert.deepEqual(judge([inSlot('SALT ROAD')], [read('SALT ROAD')]).map((p) => p.text), ['SALT ROAD'], 'a caption the picture lies over');
+  // A photo that fills the box of the whole layout: the operator's title lies above it, the label under it.
+  assert.deepEqual(judge([inSlot('LIVE'), read(title, { slots: ['f4'] })], [read('LIVE'), read(title)]).map((p) => p.text), ['LIVE']);
   assert.deepEqual(judge([read('2', { covered: { f4: 1 } })], [read('2')]).length, 1, 'a score is short and still a loss');
   // A card laid over the title hides it with or without a photo in it.
   assert.deepEqual(judge([covered], [read(title, { hidden: 1 })]), []);

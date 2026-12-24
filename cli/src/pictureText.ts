@@ -94,7 +94,7 @@ export function readTexts(pictures: Record<string, string>): TextRead[] {
   const slots = Array.from(document.querySelectorAll('*')).flatMap((el) => {
     const key = shown(el)?.key;
     const slot = key && el.parentElement;
-    if (!slot) return [];
+    if (!slot || slot === document.body) return [];
     const area = (e: Element) => { const r = e.getBoundingClientRect(); return r.width * r.height; };
     return area(slot) <= area(el) * 1.3 && area(slot) >= area(el) / 4 ? [{ key, slot }] : [];
   });
@@ -189,14 +189,17 @@ function fieldWords(values: string[]): Set<string> {
  * The texts a stand-in covers, and those inside the frame without pictures and outside it with
  * them. `without` are the reads of the same state with every picture field empty: a text that is
  * hidden or outside there too is not the picture's doing. A text in the picture's own slot that no
- * field holds (`values`) is the mark or the initials the slot shows until its picture comes.
+ * field holds (`values`) is the mark or the initials the slot shows until its picture comes. A box
+ * that also holds a field's text is a layout the picture fills, no slot: its labels count.
  */
 export function pictureTextProblems(withPictures: TextRead[], without: TextRead[][], values: string[]): TextProblem[] {
   const words = fieldWords(values);
   const empty = without.map((reads) => new Map(numbered(reads).map(({ read, id }) => [id, read])));
+  const holdsField = (t: TextRead) => words.has(t.text.toLowerCase());
+  const layouts = new Set(withPictures.filter(holdsField).flatMap((t) => t.slots));
   const before = (id: string) => empty.flatMap((reads) => reads.get(id) ?? []);
   return numbered(withPictures).flatMap(({ read: t, id }): TextProblem[] => {
-    const covering = Object.entries(t.covered).filter(([key]) => !t.slots.includes(key) || words.has(t.text.toLowerCase()));
+    const covering = Object.entries(t.covered).filter(([key]) => !t.slots.includes(key) || layouts.has(key));
     const [key, share] = covering.sort((a, b) => b[1] - a[1])[0] ?? [];
     if (key && share! >= LOST_SHARE) return before(id).length && before(id).every((w) => w.hidden >= LOST_SHARE) ? [] : [{ text: t.text, key, share: share! }];
     if (t.outside >= LOST_SHARE && before(id).some((w) => w.outside < 0.01)) return [{ text: t.text, share: t.outside }];
