@@ -92,9 +92,9 @@ half hours, each reading as `locator.click: Test timeout` in a shared helper - w
 flakiness from the outside and was filed as a flake until it was traced back
 (`docs/CI_STABILITY.md` class 5).
 
-### The shared bank - lt01…lt72
+### The shared bank - lt01…lt78
 
-lt01…lt72 on shared.ts (prefix 'lower-third', `dataRegion: true` - the
+lt01…lt78 on shared.ts (prefix 'lower-third', `dataRegion: true` - the
 first category to create as NOACG_ANIM data blocks) + animPresets.ts (the shared marked-region
 GSAP preset bank, prefix-parameterized - it animates any category's `.{prefix}-box` structure;
 on a data category the preset's emit is converted at create, and blocks/presetApply.ts derives
@@ -112,3 +112,14 @@ that swings on it). `designMotion.ts` holds the seam: the design passes a refine
 whichever preset was picked; a preset swapped later in the Motion panel rewrites the steps without
 it, so every part a refine animates rests VISIBLE in the design's CSS. Both leave `line-reveal`
 out of their presets, because it is the one preset that scales the accent on X.
+
+**lt73-lt78 GROW TO THE SAFE AREA, not to the bank's usual width cap.** A long name widens the design to the
+horizontal safe area, then wraps, then comes down in size to the shared floor. `growFit.ts` holds
+both halves (`growCapCss` + `growFitJs`); it REPLACES `keepWords.ts`, and a design never carries
+both, because two fits on one line undo each other. lt77 "Stairs" rebuilds the inside of `#f0` (one
+block per word) and passes its own "too big" test.
+
+**WORDS PRINTED ON THE ACCENT ask `accentInkFor(palette, usual)`** (`accentInk.ts`): the family's
+ink token is usually the panel's colour, which disappears with a see-through panel. It keeps the
+token wherever that reads and otherwise takes an ink that does. It runs at create, so a colour changed
+later in the Style panel keeps the ink it had.

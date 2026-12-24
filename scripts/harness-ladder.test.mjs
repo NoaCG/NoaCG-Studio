@@ -346,6 +346,35 @@ test('the subscription arm runs claude -p with the rung\'s model and effort, the
   assert.deepEqual(cell.digest.problems, []);
 });
 
+test('a session cut without a word is paused once, until the reset another one named, then failed (#1469)', async () => {
+  const cut = { status: 1, stdout: '', stderr: '' };
+  const limited = (at) => ({ status: 1, stdout: JSON.stringify({ is_error: true, result: `Claude AI usage limit reached|${at}` }), stderr: '' });
+  const at = Math.floor(Date.now() / 1000) + 3600;
+  const resetsAt = new Date(at * 1000).toISOString();
+  const answers = [];
+  const claude = { run: (file, args) => (args.includes('auth') ? { status: 0, stdout: JSON.stringify({ loggedIn: true, authMethod: 'oauth_token' }), stderr: '' } : answers.shift()) };
+  const a = arm(claude);
+  const [one, two, three] = [1, 2, 3].map((n) => path.join(tmp(), `cell-${n}`));
+  const ledger = heldLedger();
+  const outcomes = async (cellDir, ...next) => {
+    answers.push(...next);
+    const cells = [];
+    while (answers.length) cells.push(await cellOf(a, { cellDir, ledger }));
+    return cells.map((c) => [c.outcome, c.resetsAt ?? null]);
+  };
+  assert.deepEqual(await outcomes(one, cut, cut), [['paused', null], ['failed', null]], 'a second silent end is a failure');
+  assert.equal(pendingCells(ledger, 'L0', [{ brief: BRIEF, arm: a }]).length, 0);
+  assert.deepEqual(await outcomes(two, limited(at)), [['paused', resetsAt]]);
+  assert.deepEqual(await outcomes(three, cut, limited(at), cut), [['paused', resetsAt], ['paused', resetsAt], ['paused', resetsAt]], 'the limit it was told of in between starts the count again');
+  // An end that says why, or one that handed in its record, is not that.
+  for (const said of [{ status: null, error: new Error('ENOENT'), stdout: '', stderr: '' }, { ...cut, stderr: "error: unknown option '--effort'" }]) {
+    assert.deepEqual(await outcomes(path.join(tmp(), 'cell'), said), [['failed', null]]);
+  }
+  const { run } = standInClaude();
+  const handedIn = await cellOf(arm({ run: (file, args, opts) => (args.includes('auth') ? run(file, args, opts) : (run(file, args, opts), cut)) }));
+  assert.equal(handedIn.outcome, 'not-ready', 'its record is kept, not made again');
+});
+
 test('the sponsor hand-in declares sample artwork without changing the frame decision', async () => {
   const { briefs } = JSON.parse(readFileSync(path.join(ROOT, 'benchmarks/harness/short/briefs.json'), 'utf8'));
   const brief = briefs.find((b) => b.id === 'short-sponsor-strip');

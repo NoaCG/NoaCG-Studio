@@ -43,6 +43,8 @@ import {
   outOfOrder,
   touching,
   classifyMigration,
+  cleanupBuildProblems,
+  isCleanup,
   classifyStatement,
   holdAlarms,
   holdOverdue,
@@ -76,6 +78,7 @@ import {
   unreachable,
 } from './db-push.mjs';
 import { decide, stateOf } from './held-retry.mjs';
+import { repository } from './cleanup-proof.mjs';
 
 // ── The arguments: an unknown one stops the run before it contacts anything ─────────────────────
 
@@ -283,6 +286,19 @@ test('the ordinary migration vocabulary passes', () => {
 });
 
 // ── REVOKE: the rule that decides whether the lock-down idiom is noise or a finding ───────────────
+
+test('a table dropped and made again needs --allow, since its rows are gone', () => {
+  const ids = (sql) => classifyMigration('9998', 'm', `set lock_timeout = '1s';\nset statement_timeout = '1s';\n${sql}`).findings.flatMap((f) => f.reasons.map((r) => r.id)).filter((id) => !id.startsWith('live-path'));
+  const make = (t) => `create table public.${t} (id uuid primary key);\nrevoke all on public.${t} from public, anon, authenticated;\n`;
+  assert.deepEqual(ids(`drop table public.community_posts;\n${make('community_posts')}`), ['drop']);
+  assert.deepEqual(ids(`create table if not exists public.teams (id uuid primary key);\ndrop table public.teams;`), ['drop'], 'an earlier file made it');
+  assert.deepEqual(ids(`${make('scratch')}drop table public.scratch, public.teams;`), ['drop'], 'every table of the list counts');
+  // Its own table, made first.
+  assert.deepEqual(ids(`${make('scratch')}drop table public.scratch;`), []);
+  assert.deepEqual(ids('create temp table scratch (n int);\ndrop table if exists scratch;'), []);
+  assert.deepEqual(ids('create temp table scratch (n int);\ndrop table public.scratch;'), ['drop'], 'the temporary one is not the public one');
+  assert.deepEqual(ids('create temp table teams (n int);\ndrop table teams;\ndrop table teams;'), ['drop'], 'the second drop reaches the permanent one');
+});
 
 test('a REVOKE on an object the same migration created removes nothing', () => {
   const sql = `
@@ -1452,6 +1468,16 @@ test('the kinds read the shipped history the way the research does', async () =>
   const realtime = [...checkoutStateBefore(GATED).policies].filter(([key]) => key.startsWith('realtime.messages|'));
   assert.ok(realtime.length >= 8, `${realtime.length} realtime.messages policies replayed`);
   for (const [key, p] of realtime) assert.ok(p.topics?.length, key);
+});
+
+test('no shipped cleanup removes what shipped code still names', () => {
+  const cleanups = files.filter((f) => f >= GATED).map((file) => ({ file, ...classifyMigration(file.slice(0, 4), file, texts.get(file)) })).filter(isCleanup);
+  if (!cleanups.length) return;
+  const repo = repository();
+  const landed = new Set(repo.migrationsOnMain());
+  for (const { version, file } of cleanups) {
+    assert.deepEqual(cleanupBuildProblems(version, texts.get(file), { repo, landed: landed.has(file) }).map((p) => `${p.check}: ${p.why}`), [], file);
+  }
 });
 
 test('what the first review of the kinds found slips through stays refused', () => {

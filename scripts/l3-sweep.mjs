@@ -551,7 +551,7 @@ const results = await page.evaluate(async (CATEGORY) => {
     // A FULL-FRAME BAND states no width at all: it sets `width: 100%` beside the `max-width:
     // none`, so it takes exactly the picture it sits in and its cap is the FRAME, not the safe
     // area. Holding it to the safe-area cap asks it to be 240px narrower than the shape it is —
-    // edge contact is the whole silhouette (lowerThirds/lt63, the catalog's one such band).
+    // edge contact is the whole silhouette (lowerThirds/lt63 and lt76).
     // Read that pair from the BOX RULE rather than from the file at large: `width: 100%` on a
     // child — an alert's flag cap, an info-card's printed rule — says nothing about the box's
     // own footprint, and half the opt-out designs carry one.

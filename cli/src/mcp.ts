@@ -29,7 +29,7 @@ import { describeInspection } from './commands/inspect.js';
 import { docTopics, readDoc } from './commands/docs.js';
 import { fieldListNotes, scaffoldRequestFrom } from './commands/scaffold.js';
 import { describePack, makePack, shareProblem } from './commands/pack.js';
-import { refuseSharedData, rundownInput } from './rundown.js';
+import { refuseSaveOnly, rundownInput } from './rundown.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, mustBePackageFolder, notRegenerated, regenerateInPlace, sourcesOf } from './commands/validate.js';
@@ -401,7 +401,7 @@ export async function pack(input: Input, connect: () => Promise<BridgeClient> = 
   const save = saves && Boolean(await resolveKey(origin));
   if (!save && !input.out) return refuse(notLoggedIn(origin));
   const { cues: rundown, ...handover } = input.rundown !== undefined ? rundownInput(input.rundown, 'rundown') : { cues: undefined };
-  refuseSharedData(handover, 'rundown');
+  refuseSaveOnly(handover, rundown, 'rundown');
   const problem = input.share
     ? shareProblem(input.share, save, input.name, {
         save: 'this machine logged in to NoaCG (`noacg login`)',

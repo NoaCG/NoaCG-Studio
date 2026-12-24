@@ -34,7 +34,7 @@ import { itemIdentity, notLoggedIn } from './save.js';
 import { describeValidation } from './validate.js';
 import { mustBeInside } from '../folderGuard.js';
 import { handoverProblem, type Handover } from '../handover.js';
-import { cuesFromSheet, readDeliveryRundown, refuseSharedData, type RundownCue, type RundownSheet } from '../rundown.js';
+import { cuesFromSheet, readDeliveryRundown, refuseSaveOnly, type RundownCue, type RundownSheet } from '../rundown.js';
 
 export interface PackOptions {
   name: string;
@@ -158,7 +158,7 @@ export async function makePack(inputs: string[], opts: PackOptions, bridge: Brid
   const names = graphics.map((g) => String(g.name));
   const dup = names.find((n, i) => names.indexOf(n) !== i);
   if (dup) return { ...base, reason: 'bad-rundown', error: `Two graphics are both named "${dup}" - rename one (its definition's name) so the production can tell them apart.` };
-  const stray = (opts.rundown ?? []).find((c) => !names.includes(c.graphic));
+  const stray = (opts.rundown ?? []).find((c) => !names.includes(c.graphic ?? ''));
   if (stray) return { ...base, reason: 'bad-rundown', error: `The rundown cues "${stray.graphic}", which is not one of: ${names.map((n) => `"${n}"`).join(', ')}.` };
   const handover = handoverProblem(opts, opts.rundown, names);
   if (handover) return { ...base, reason: 'bad-rundown', error: handover };
@@ -316,7 +316,7 @@ export async function runPack(args: ParsedArgs, out: Out): Promise<number> {
   const rundownFile = flagString(args, 'rundown');
   const given = rundownFile ? await readDeliveryRundown(rundownFile, inputs.length) : undefined;
   const { cues: rundown, ...handover } = given && 'rundown' in given ? given.rundown : { cues: undefined };
-  refuseSharedData(handover, `--rundown ${rundownFile}`);
+  refuseSaveOnly(handover, rundown, `--rundown ${rundownFile}`);
   // Everything a share needs is the user's own words, so it is refused before any browser starts.
   const problem = share ? shareProblem(share, save, name) : null;
   if (problem) throw new UsageError(problem);

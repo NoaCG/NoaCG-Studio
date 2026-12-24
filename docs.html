@@ -16,6 +16,8 @@
   />
   <meta name="theme-color" content="#0a0c10" />
   <link rel="canonical" href="https://noacg.studio/docs" />
+  <!-- The same guides as plain text, made by scripts/docs-text.mjs. -->
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="These docs as plain text" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
@@ -145,7 +147,8 @@
             <li><strong>OBS and vMix</strong> show a graphic as a
               <a href="#browser-source">browser source</a>.</li>
             <li><strong>CasparCG</strong>: the playout dashboard loads it there through
-              <a href="/tools#bridge">NoaCG Bridge</a>.</li>
+              <a href="/tools#bridge">NoaCG Bridge</a>. The same program also connects to vMix and
+              OBS.</li>
           </ul>
           <p>Where an empty box shows a grey suggestion you can use, such as a name or a port,
             press <strong>Tab</strong> to type it in.</p>
@@ -1299,6 +1302,22 @@ Storm warning issued</code></pre>
             A browser source paints nothing until OBS first shows it, on preview or program. To
             check a scene before the show, put it on preview once.
           </p>
+          <h4 id="obs-bridge">With NoaCG Bridge</h4>
+          <p>
+            <a href="/tools#bridge">NoaCG Bridge</a> 0.15.0 or later, running on the OBS computer,
+            can add the output to a scene for you. It needs OBS 28 or later. We have tested this
+            against a simulated OBS, not yet a real one, so try it before your show.
+          </p>
+          <ol>
+            <li>In OBS, open <strong>Tools &rarr; WebSocket Server Settings</strong> and tick
+              <strong>Enable WebSocket server</strong>. The Bridge reads the port and password from
+              OBS.</li>
+            <li>Start the Bridge and pair the browser from the page it opens.</li>
+            <li>In <strong>Settings &rarr; Playout</strong>, choose the OBS <strong>Scene</strong>
+              the output goes to.</li>
+            <li>In the production's Playout panel, press <strong>Put on air</strong> on the OBS row.
+              <strong>Take off</strong> hides the source again. You still cut scenes in OBS.</li>
+          </ol>
 
           <h3 id="vmix">vMix</h3>
           <p>
@@ -1439,11 +1458,10 @@ Storm warning issued</code></pre>
             within two minutes. With a Bridge older than 0.8.0 each browser keeps its own setup.
           </p>
           <p>
-            The production page has a <strong>Put on air</strong> / <strong>Take off</strong> row
-            beside its output URL, and <strong>Put on air</strong> sits beside
-            <strong>Connect</strong> in its Playout settings too. Put on air sends the one command
-            above, and only when you press it: pairing and connecting never touch a layer. After
-            that, every cue reaches the page CasparCG is showing through the production itself,
+            To put a production on its layer, open its <strong>Playout</strong> panel and switch on
+            <strong>CasparCG via Bridge</strong>. The first Publish then loads the output, and
+            <strong>Load</strong> and <strong>Unload</strong> do it by hand. Load sends the one
+            command above. Pairing and connecting never touch a layer. After that, every cue reaches the page CasparCG is showing through the production itself,
             and the Bridge sends nothing more.
           </p>
           <h4 id="casparcg-network">Network and browsers</h4>

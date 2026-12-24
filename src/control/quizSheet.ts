@@ -216,7 +216,7 @@ export type SheetFile = Pick<FileLike, 'name' | 'size' | 'arrayBuffer'>;
  *  cells that hold an error, or a formula saved without its result: they are read as empty. */
 export async function readSheetFile(file: SheetFile): Promise<{ ok: true; rows: string[][]; noValue?: NoValueCell[]; note?: string } | { ok: false; error: string }> {
   const format = fileFormatOf(file.name);
-  if (!format || format === 'text') return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
+  if (!format || format === 'text' || format === 'json') return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
   if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1_000_000} MB.` };
   try {
     const bytes = await file.arrayBuffer();

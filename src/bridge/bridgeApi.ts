@@ -33,6 +33,8 @@ import { newGraphicDoc, type GraphicDocBase, type GraphicOrigin } from '../model
 import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
 import { importZipTemplate, type ImportedTemplateResult } from '../model/importTemplate';
 import { definitionUnreadable, replaceDefinitionInHtml } from '../model/spxDefinition';
+import { SHOW_ROW_KINDS } from '../model/deliveredCues';
+import { sheetFields } from '../control/deliveredSheets';
 import type { SpxTemplate } from '../model/types';
 import { paletteById, type WizardOptions, type Zone9 } from '../model/wizard';
 import { packGraphicEntry, type PackGraphicFile } from '../packs/graphicsPack';
@@ -688,6 +690,10 @@ export function timesCues(): true {
   return true;
 }
 
+/** What a delivered rundown may hold here beside graphics (model/deliveredCues.ts). A deployment from
+ *  before one of these would drop it without a word, so the CLI asks first. */
+export const rundownTakes = (): string[] => [...SHOW_ROW_KINDS, 'devices', 'sheets'];
+
 // ── Community packs (docs/work-specs/community-packs/spec.md AC-12) ──────────
 
 /** The studio's own checks over a pack an agent is about to share, the ones the submit sheet runs:
@@ -725,6 +731,8 @@ export const bridgeApi = {
   graphicDoc,
   sheetCues,
   timesCues,
+  rundownTakes,
+  sheetFields: (template: SpxTemplate) => sheetFields({ type: template.type, template }),
   communityCheck,
   ografHost,
   hostTagFor,

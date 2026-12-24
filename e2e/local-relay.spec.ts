@@ -1593,6 +1593,55 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
   await a.locator('#v-retake').click();
   await expect.poll(lastWhole).toMatchObject({ f0: 'TWO', f1: '5' });
 
+  // A press made before a window has read the other's Take (#4267) shows on air and stays out of the
+  // cue taken there, in both windows. First an Update of the cue it replaced, then a goal in cue 2,
+  // which both windows follow again; then a goal for the cue it replaced.
+  const crossed = async (press: () => Promise<void>) => {
+    await take(a, 'c1');
+    await a.locator('#cue-c1').click();
+    holdReads();
+    await a.waitForTimeout(300);
+    await b.locator('#cue-c2').click();
+    await b.locator('#v-take').click();
+    await expect(b.locator('#cue-c2')).toHaveClass(/on-air/);
+    const at = rows.length;
+    await press();
+    await expect.poll(() => rows.slice(at).filter((r) => r.stream === 'program').map((r) => (r.msg as Msg & { cue?: string }).cue).at(-1)).toBe('c1');
+    read();
+    await expect(a.locator('#cue-c2')).toHaveClass(/on-air/);
+    await a.locator('#cue-c2').click();
+    await a.waitForTimeout(300);
+    for (const w of [a, b]) await expect(field(w, 'F0')).toHaveValue('TWO');
+  };
+  await crossed(() => a.locator('#v-update').click());
+  for (const w of [a, b]) await expect(field(w, 'F1')).toHaveValue('5');
+  await plus(a).click();
+  // Counted from the cue's own figure, not the one air still shows of the other.
+  const both = '6';
+  for (const w of [a, b]) await expect(field(w, 'F1')).toHaveValue(both);
+  await b.locator('#v-update').click();
+  await expect.poll(lastWhole).toMatchObject({ f0: 'TWO', f1: both });
+  await expect(field(b, 'F2')).toHaveValue('10:00');
+  await crossed(() => plus(a).click());
+  for (const w of [a, b]) await expect(field(w, 'F1')).toHaveValue(both);
+  // An action button's row too, with a figure typed into cue 2 just before its Take, which the other
+  // window reads together with the crossed press; and a window opened after it finds the same.
+  await field(b, 'F1').fill('40');
+  await b.locator('#v-update').click();
+  await expect(field(a, 'F1')).toHaveValue('40');
+  await b.locator('#cue-c2').click();
+  await field(b, 'F1').fill('41');
+  await crossed(async () => {
+    await b.evaluate(() => fetch('/relay/send', { method: 'POST', body: JSON.stringify({ graphic: 'Board', stream: 'program', msg: { t: 'event', event: 'goal', payload: { f1: '99' }, cue: 'c1' } }) }));
+  });
+  const late = await context.newPage();
+  await routeOrigin(late, origin, serve);
+  await late.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(late.locator('#cue-c2')).toHaveClass(/on-air/);
+  await late.locator('#cue-c2').click();
+  for (const w of [a, b, late]) await expect(field(w, 'F1')).toHaveValue('41');
+  await late.close();
+
   // A goal the relay took and never answered: the log has it, so the cue keeps it past the window.
   await take(a, 'c1');
   await a.route(`${origin}/relay/send`, async (route) => {
@@ -1602,7 +1651,7 @@ test('two exported controllers keep in step on a clock graphic: over a Take, a c
   await plus(a).click();
   await expect(a.locator('#feed')).toContainText('NOT CONFIRMED', { timeout: 12_000 });
   await a.waitForTimeout(300);
-  await expect(field(a, 'F1')).toHaveValue(String(score + 2));
+  await expect(field(a, 'F1')).toHaveValue(String(score + 3));
   for (const p of [a, b]) await p.close();
 });
 

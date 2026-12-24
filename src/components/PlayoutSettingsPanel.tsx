@@ -303,7 +303,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
           href={DOWNLOADS_BRIDGE_URL}
           target="_blank"
           rel="noopener"
-          title="A browser cannot open CasparCG's AMCP socket, so NoaCG Bridge, a small program on this computer, holds it. Run it and it opens a page that pairs this browser."
+          title="A browser cannot talk to CasparCG, vMix or OBS directly, so NoaCG Bridge, one small program on this computer, does it. Run it and it opens a page that pairs this browser."
           data-testid="bridge-download"
         >
           Download NoaCG Bridge

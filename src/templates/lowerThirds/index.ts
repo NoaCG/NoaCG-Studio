@@ -1,4 +1,4 @@
-// The lower-third catalog: 65 hand-tuned designs across six style families. Each is a
+// The lower-third catalog: 71 hand-tuned designs across the style families. Each is a
 // TemplateVariant whose create(options) generates a complete, teachable SPX template (see
 // shared.ts + docs/DESIGN_LANGUAGE.md).
 //
@@ -96,6 +96,12 @@ import { lt69 } from './lt69';
 import { lt70 } from './lt70';
 import { lt71 } from './lt71';
 import { lt72 } from './lt72';
+import { lt73 } from './lt73';
+import { lt74 } from './lt74';
+import { lt75 } from './lt75';
+import { lt76 } from './lt76';
+import { lt77 } from './lt77';
+import { lt78 } from './lt78';
 
 
 /** The matrix above, in browse order: the generalist straps, grouped by style family. */
@@ -123,6 +129,9 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   lt18, // Line Handle — compact minimal social mark (social-handle type, minimal)
   lt60, // Lowercase Quiet - no capitals, no accent bar: weight and a hairline carry it
   lt72, // Hanging Badge - an event name badge on a clip: event header band, centred name, swings in
+  lt73, // Ticket - an admission ticket: name on the body, role on the tear-off stub
+  lt74, // Sunrise - a banded half sun rising from the panel's top edge
+  lt78, // Talk Bubble - a speech bubble whose tail points at the speaker
   // Editorial (the magazine / newsroom voice: rules, kickers, printed hierarchy)
   lt25, // Masthead — a rule across the top, name, tracked accent kicker
   lt26, // Byline — publication kicker printed above the name and role
@@ -133,6 +142,7 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   lt59, // Byline Serif - the catalog's first serif strap, printed on paper stock
   lt63, // Print Band - the full-width paper band; name and role share one row
   lt67, // Matte Window - the framed cut-out: a paper mat with a window of picture, the name inside
+  lt75, // Monogram - the surname's initial, huge in a colour tile, beside a serif name
   // Cinematic (the documentary voice: scrims, hairlines, wide light caps)
   lt32, // Scrim — name and role on a scrim that fades into the shot
   lt33, // Wide Caps — one name in very wide tracked caps, centred
@@ -155,6 +165,8 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   lt58, // Clean Call - minimal hairline call-to-action strap
   lt61, // Poster Slab - a condensed poster billing on a cut slab
   lt66, // Top Corner - the corner block: a standing slab in the top corner, name stacked in caps
+  lt76, // Slope - a full-width sporting band that climbs from left to right under a colour stripe
+  lt77, // Stairs - one block per word of the name, stepping down to the role
   lt62, // House Weather - current conditions: place, tabular temperature, condition, wind
   // The three game-show families - each the lower third of a quiz + score + strap set
   lt68, // Sticker Strap - neo-brutal paper label, ink title strip (lower-third type, sticker)

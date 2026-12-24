@@ -7,12 +7,13 @@
 // alongside the control ones the covers line beside it selects.
 // covers: src/control/cueData.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
-// covers: src/control/contentFormats.ts
+// covers: src/control/contentFormats.ts, src/control/xlsxFile.ts
 // covers: src/control/sheetSource.ts
 // covers: src/control/feedSource.ts
 // covers: src/control/{fileSource,fileHandles,bridgeFile}.ts
 // covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers,cueDraft,unreadFields}.ts
 
+import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { test, expect, type Page } from '@playwright/test';
 import { BRIDGE, seedSettings } from './_fakeBridge';
@@ -2046,7 +2047,7 @@ test('a local file connects with one pick, a saved change reaches PROGRAM with n
   // Without the browser's file access (Firefox, Safari), Connect data says what to use instead.
   await page.evaluate(() => delete (window as unknown as Record<string, unknown>).showOpenFilePicker);
   await page.getByTestId('cue-connect').click();
-  await expect(review.getByTestId('cue-connect-file-unsupported')).toHaveText('To link an Excel, CSV or text file on this computer, open NoaCG in Chrome or Edge, or connect NoaCG Bridge.');
+  await expect(review.getByTestId('cue-connect-file-unsupported')).toHaveText('To link an Excel, CSV, text or JSON file on this computer, open NoaCG in Chrome or Edge, or connect NoaCG Bridge.');
   await expect(review.getByTestId('cue-connect-file-pick')).toHaveCount(0);
   // Its connected line offers no button it cannot honour, only where the file can be read.
   await page.keyboard.press('Escape');
@@ -2068,6 +2069,24 @@ async function workbookFile(sheets: Record<string, string[][]>): Promise<string>
   });
   return zip.generateAsync({ type: 'base64' });
 }
+
+test('the Excel starter file links as it was downloaded, and its rows feed the table (#2184)', async ({ page }) => {
+  test.setTimeout(60_000);
+  await stubFilePicker(page, 'league.xlsx');
+  await bootstrapGraphic(page, { name: 'League Table' });
+  const showId = await productionFor(page, 'Excel League');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  const [download] = await Promise.all([page.waitForEvent('download'), review.getByTestId('cue-connect-template-xlsx').click()]);
+  expect(download.suggestedFilename()).toBe('league-table-rows.xlsx');
+  await saveLocalFile(page, readFileSync((await download.path())!).toString('base64'));
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review).toBeHidden();
+  const stored = await storedBindings(page, showId);
+  const { id } = stored.sources[0];
+  expect(Object.values(stored.bindings['League Table'] ?? {}).sort()).toEqual([`file.${id}.headers`, `file.${id}.rows`]);
+});
 
 test('a workbook with several sheets asks which one, and a text file fills the field it is named after (#1507)', async ({ page }) => {
   test.setTimeout(120_000);
@@ -2141,7 +2160,7 @@ test('a workbook with several sheets asks which one, and a text file fills the f
 
 test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on after it is started again (#1507)', async ({ page }) => {
   test.setTimeout(120_000);
-  const disk = { running: true, windowOpen: false, text: 'Name;Value\nName;Ann Lee\nRole;Editor\n', at: 1, chosen: new Set<string>(), sent: 0 };
+  const disk = { running: true, windowOpen: false, name: 'results.csv', text: 'Name;Value\nName;Ann Lee\nRole;Editor\n', at: 1, chosen: new Set<string>(), sent: 0 };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' };
   await page.route(`${BRIDGE}/**`, async (route) => {
     if (!disk.running) return route.abort('connectionrefused');
@@ -2152,7 +2171,7 @@ test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on a
     if (path === '/health') return say({ agent: 'noacg-bridge', version: '0.18.0', adapters: [], features: ['data-file'] });
     if (!path.startsWith('/data-file/')) return say({});
     const { production, source, size, modified } = req.postDataJSON() as { production: string; source: string; size?: number; modified?: number };
-    const file = { name: 'results.csv', size: Buffer.byteLength(disk.text), modified: disk.at };
+    const file = { name: disk.name, size: Buffer.byteLength(disk.text), modified: disk.at };
     if (path === '/data-file/choose' && disk.windowOpen) return;
     if (path === '/data-file/choose') disk.chosen.add(`${production} ${source}`);
     if (path === '/data-file/forget') disk.chosen.delete(`${production} ${source}`);
@@ -2230,6 +2249,87 @@ test('in a browser that cannot open files, NoaCG Bridge reads one, and goes on a
   // So is a disconnected one.
   await line.getByTestId('cue-connected-disconnect').click();
   await expect.poll(() => disk.chosen.size).toBe(0);
+
+  // A JSON file goes the same way, is read again after a reload, and is forgotten.
+  Object.assign(disk, { name: 'guest.json', text: JSON.stringify({ name: 'Eva Holm' }), at: 5 });
+  await page.getByTestId('cue-connect').click();
+  await review.getByTestId('cue-connect-file-pick').click();
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(line).toContainText(/Connected to guest\.json · read \d+ s ago/, { timeout: 12_000 });
+  // Noted where a page from before JSON files does not look: it would read the file as a CSV.
+  const noted = await page.evaluate(() => new Promise<string[]>((resolve) => {
+    const open = indexedDB.open('spx-gfx-file-handles');
+    open.onsuccess = () => {
+      const [store] = open.result.objectStoreNames;
+      const keys = open.result.transaction(store).objectStore(store).getAllKeys();
+      keys.onsuccess = () => resolve(keys.result.map(String));
+    };
+  }));
+  expect(noted.filter((key) => key.startsWith('bridge'))).toEqual([expect.stringMatching(new RegExp(`^bridge-json:${showId}:`))]);
+  await settleDurableWrites(page);
+  await page.reload();
+  await openCue();
+  await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
+  await line.getByTestId('cue-connected-disconnect').click();
+  await expect.poll(() => disk.chosen.size).toBe(0);
+});
+
+test('a JSON file is reviewed like a JSON address, feeds two graphics and airs a saved change (#1507)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubFilePicker(page, 'match.json');
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'JSON File Show');
+  await addCatalogGraphic(page, showId, 'Underline');
+  const saveMatch = (name: string, role = 'Editor') => saveLocalFile(page, JSON.stringify({ guest: { name, role } }));
+  await saveMatch('Ann Lee');
+  const cues = page.getByTestId('cue-list').locator('.pd-cue');
+  await cues.nth(0).locator('.pd-cue-label').click();
+
+  // Its values are offered for a look, then connected.
+  await page.getByTestId('cue-connect').click();
+  const review = page.getByTestId('cue-connect-menu');
+  await review.getByTestId('cue-connect-file-pick').click();
+  await expect(review.getByTestId('cue-connect-held')).toBeVisible();
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Ann Lee');
+  await expect(review.getByTestId('cue-connect-label')).toHaveValue('match.json');
+  await expect(review.getByTestId('cue-connect-read-by-noacg')).toHaveCount(0);
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(review).toBeHidden();
+  const line = page.getByTestId('cue-connected-line');
+  await expect(line).toContainText(/Connected to match\.json · read \d+ s ago/, { timeout: 12_000 });
+
+  // The second graphic reads the same file: one source, with what both need.
+  await cues.nth(1).locator('.pd-cue-label').click();
+  await page.getByTestId('cue-connect').click();
+  await review.getByTestId('cue-connect-reuse').selectOption({ index: 1 });
+  await expect(review.getByTestId('cue-connect-row-f0')).toContainText('Ann Lee');
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(review).toBeHidden();
+  const { bindings, sources } = await storedBindings(page, showId);
+  expect(sources).toHaveLength(1);
+  expect(sources[0]).toEqual(expect.objectContaining({ kind: 'file', label: 'match.json', config: expect.objectContaining({ name: 'match.json > JSON', file: 'match.json', format: 'json', v: 1 }) }));
+  expect(bindings.Hairline?.f0).toBe(`file.${sources[0].id}.guest.name`);
+  expect(bindings.Underline?.f0).toBe(bindings.Hairline?.f0);
+
+  // A saved change airs; a file cut in half holds the value and says so.
+  await cues.nth(0).locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  const card = page.frameLocator('[data-testid="program-stage"] iframe[title="Hairline"]');
+  await expect(card.locator('body')).toContainText('Ann Lee', { timeout: 12_000 });
+  await saveMatch('Cy Dale');
+  await expect(card.locator('body')).toContainText('Cy Dale', { timeout: 12_000 });
+  await saveLocalFile(page, '{"guest":{"name":"Di F');
+  await expect(line).toContainText('can’t read it as JSON', { timeout: 12_000 });
+  await expect(card.locator('body')).toContainText('Cy Dale');
+
+  // With no handle here, Choose the file… takes it by its own name.
+  await saveMatch('Di Fox');
+  await settleDurableWrites(page);
+  await page.reload();
+  await cues.nth(0).locator('.pd-cue-label').click();
+  await line.getByTestId('source-file-ask').click({ timeout: 12_000 });
+  await expect(line).toContainText(/read \d+ s ago/, { timeout: 12_000 });
+  await expect(page.frameLocator('iframe[title="Cue preview"]').locator('#f0')).toHaveText('Di Fox', { timeout: 12_000 });
 });
 
 test('one Sheet score on two boards updates both; a ± press moves the shared value until its cell changes', async ({ page }) => {

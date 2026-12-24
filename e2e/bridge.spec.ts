@@ -56,6 +56,7 @@ type Bridge = {
   readPackage(b: Uint8Array, n: string): Promise<{ kind: string; imported: { template: Template; noacg: { type: string | null; stale: boolean } | null } | null; ograf: { errors: string[]; noacg: { type: string; source?: unknown } | null; stale: boolean } | null }>;
   inspect(i: unknown): { descriptors: unknown[]; buttons: unknown[] };
   timesCues(): true;
+  rundownTakes(): string[];
   sheetCues(t: Template, b: Uint8Array, n: string, o?: { timed?: boolean }): Promise<{ ok: boolean; cues?: { label: string; duration?: number }[]; error?: string }>;
 };
 type Template = { name: string; type: string; html: string; css: string; js: string; fields: { field: string; ftype: string }[]; settings: Record<string, string> };
@@ -96,9 +97,11 @@ test('a spreadsheet\'s Duration comes back with its cue, and is refused to a cal
     const b = window.noacgBridge;
     const { template } = await b.scaffold({ fields: [{ label: 'Name', kind: 'text', value: '' }], name: 'Guest' });
     const bytes = new TextEncoder().encode('Name,Duration\nAnna,8\nBo,\n');
-    return { can: b.timesCues(), timed: await b.sheetCues(template, bytes, 'guests.csv', { timed: true }), old: await b.sheetCues(template, bytes, 'guests.csv') };
+    return { can: b.timesCues(), takes: b.rundownTakes(), timed: await b.sheetCues(template, bytes, 'guests.csv', { timed: true }), old: await b.sheetCues(template, bytes, 'guests.csv') };
   });
   expect(read.can).toBe(true);
+  // What `noacg save` asks before it sends a rundown that holds more than graphics.
+  expect(read.takes).toEqual(['osc', 'http', 'midi', 'companion', 'clip', 'devices', 'sheets']);
   expect(read.timed.error).toBeUndefined();
   expect(read.timed.cues?.map((c) => [c.label, c.duration ?? null])).toEqual([['Anna', 8], ['Bo', null]]);
   expect(read.old.error).toContain('cannot set Duration');

@@ -1,12 +1,13 @@
 // gate: build
-// guards: scripts/candidate-dispatch.mjs, .github/workflows/configured-suite.yml
+// guards: scripts/candidate-dispatch.mjs, .github/workflows/configured-suite.yml, scripts/workflow-yaml.mjs
 // measures: none - an in-memory GitHub run model and the workflow's own concurrency text, no live Actions
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { attribute, dispatch, exitCode, main, reconcile, saver, SETTLE_MS, settle as settleOnce, WORKFLOW } from './candidate-dispatch.mjs';
+import { ACCEPTED_SETTLE_MS, attribute, CLAIM_MS, dispatch, exitCode, main, reconcile, saver, SETTLE_MS, settle as settleOnce, WORKFLOW } from './candidate-dispatch.mjs';
+import { parseWorkflow } from './workflow-yaml.mjs';
 
 // Pure-table cases read the listing twice unchanged unless a case says otherwise.
 const settle = (intent, run, facts = {}) => settleOnce(intent, run, { recheck: () => ({ complete: facts.complete, runs: facts.runs }), ...facts });
@@ -42,16 +43,10 @@ test('concurrency: schedules, main dispatches, branch dispatches and landings ne
 });
 
 test('checkout: every job tests github.sha, the commit fixed when the event was created', () => {
-  const lines = workflowText.split('\n');
-  let checkouts = 0;
-  lines.forEach((line, at) => {
-    const m = /^(\s*)- uses: actions\/checkout@/.exec(line);
-    if (!m) return;
-    checkouts += 1;
-    for (let i = at + 1; i < lines.length && (lines[i].trim() === '' || lines[i].search(/\S/) > m[1].length); i += 1) {
-      assert.doesNotMatch(lines[i], /^\s+ref:/, `checkout at line ${at + 1} pins a ref`);
-    }
-  });
+  // Read as YAML, so `with: { ref: ... }` is seen as well as the spelled-out form.
+  const steps = Object.values(parseWorkflow(workflowText).jobs).flatMap((job) => job.steps ?? []).filter((step) => /^actions\/checkout@/.test(step.uses ?? ''));
+  for (const step of steps) assert.equal(step.with?.ref, undefined, 'a checkout pins a ref');
+  const checkouts = steps.length;
   assert.ok(checkouts >= 3, 'the plan, shard and verdict jobs each check out');
 });
 
@@ -107,7 +102,7 @@ function harness(heads, options) {
   const deps = { api: gh.api, now: () => gh.clock, save: saver(dir),
     observe: (request) => { observed.push({ ...request, postsBefore: gh.posts }); } };
   const send = (ref, extra = {}) => dispatch({ repository: REPO, workflow: WF, ref, sha: gh.heads[ref], ...extra }, deps);
-  const records = () => readdirSync(dir).map((f) => JSON.parse(readFileSync(path.join(dir, f), 'utf8')));
+  const records = () => readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(path.join(dir, f), 'utf8')));
   const lines = [];
   const cli = (argv) => main(argv, { api: gh.api, now: () => gh.clock, observe: () => {}, print: (l) => lines.push(JSON.parse(l)) });
   return { gh, dir, deps, send, observed, records, lines, cli, done: () => rmSync(dir, { recursive: true, force: true }) };
@@ -413,7 +408,8 @@ test('decision table: one case per row, first matching row wins', () => {
   check('A1 a new run, no proof', attribute(noId, { runs: [run(21)], complete: true }, T0), 'A1', 'unproven', 2);
   check('A2 nothing, settled', attribute(noId, { runs: [run(7)], complete: true }, T0 + SETTLE_MS), 'A2', 'not-delivered', 2);
   check('A3 nothing yet', attribute(noId, { runs: [], complete: true }, T0 + 1000), 'A3', 'absent', 2);
-  check('A3 accepted, never final', attribute({ ...noId, delivery: 'accepted' }, { runs: [], complete: true }, T0 + SETTLE_MS), 'A3', 'absent', 2);
+  check('A2 accepted, settled after the longer wait', attribute({ ...noId, delivery: 'accepted' }, { runs: [], complete: true }, T0 + ACCEPTED_SETTLE_MS), 'A2', 'not-delivered', 2);
+  check('A3 accepted, not yet final', attribute({ ...noId, delivery: 'accepted' }, { runs: [], complete: true }, T0 + SETTLE_MS), 'A3', 'absent', 2);
   check('A4 unreadable', attribute({ ...intent, runId: 20 }, { runs: [], complete: true }, T0), 'A4', 'unresolved', 1);
   check('A5 other commit', attribute({ ...intent, runId: 20 }, { runs: [run(20, { head_sha: sha('d') })], complete: true }, T0), 'A5', 'mismatch', 1);
   check('A5 other branch', attribute({ ...intent, runId: 20 }, { runs: [run(20, { head_branch: 'x' })], complete: true }, T0), 'A5', 'mismatch', 1);
@@ -426,6 +422,9 @@ test('decision table: one case per row, first matching row wins', () => {
   check('V2 the listing shows a newer failed attempt of R', settle(intent, R, facts([run(20, { run_attempt: 2, conclusion: 'failure' })])), 'V2', 'verdict', 1);
   check('V3 incomplete, finished', settle(intent, R, facts([R], { complete: false })), 'V3', 'unresolved', 1);
   check('V3 R not listed, running', settle(intent, run(20, { status: 'queued', conclusion: null }), facts([])), 'V3', 'running', 3);
+  check('V3 a listed run names no workflow', settle(intent, R, facts([R, run(6, { path: undefined, conclusion: 'failure' })])), 'V3', 'unresolved', 1);
+  check('V3 a listed run names another workflow', settle(intent, R, facts([R, run(6, { path: '.github/workflows/ci.yml' })])), 'V3', 'unresolved', 1);
+  check('V9 the second read holds a run it cannot name', settle(intent, R, facts([R], { recheck: () => ({ complete: true, runs: [R, run(22, { path: undefined })] }) })), 'V9', 'running', 3);
   const rerun = run(6, { run_attempt: 3, status: 'completed', conclusion: 'cancelled' });
   check('V4 failed earlier attempt of a cancelled re-run', settle(intent, R, facts([R, rerun], { attempts: () => ['success', 'failure'] })), 'V4', 'verdict', 1);
   check('V4 an earlier attempt with no conclusion', settle(intent, R, facts([R, run(6, { run_attempt: 2 })], { attempts: () => [null] })), 'V4', 'verdict', 1);
@@ -539,6 +538,44 @@ test('a recovery refused before sending frees its claim; one GitHub answered kee
     assert.equal(h.cli(['reconcile', first.record, '--recover']), 1, 'GitHub answered the last one: its claim holds');
     assert.match(h.lines.at(-1).reason, /already recovered/);
     assert.equal(h.gh.posts, posts + 1);
+  } finally { h.done(); }
+});
+
+test('a recovery claim orphaned before its dispatch is claimed again once, after a wait; a dispatched one never', () => {
+  const h = harness({ 'claude/one': sha('1') });
+  try {
+    const first = h.send('claude/one');
+    Object.assign(h.gh.runs[0], { status: 'completed', conclusion: 'cancelled' });
+    const recover = () => h.cli(['reconcile', first.record, '--recover']);
+    // A process claimed the recovery and died before its own record: nothing was sent.
+    writeFileSync(`${first.record}.recovery`, JSON.stringify({ claimedAt: new Date(h.gh.clock).toISOString() }));
+    h.gh.clock += CLAIM_MS - 1;
+    assert.equal(recover(), 1);
+    assert.match(h.lines.at(-1).reason, /already recovered/);
+    assert.equal(h.gh.posts, 1);
+    h.gh.clock += 1;
+    assert.equal(recover(), 3);
+    assert.equal(h.gh.posts, 2);
+    // Sent once now: however long after, and with its final save lost, it is never sent again.
+    const record = JSON.parse(readFileSync(first.record, 'utf8'));
+    delete record.recoveredBy;
+    writeFileSync(first.record, JSON.stringify(record));
+    h.gh.clock += 10 * CLAIM_MS;
+    assert.equal(recover(), 1);
+    assert.equal(h.gh.posts, 2);
+  } finally { h.done(); }
+});
+
+test('a slow recovery that lost its claim to a newer one sends nothing', () => {
+  const h = harness({ 'claude/one': sha('1') });
+  try {
+    const first = h.send('claude/one');
+    Object.assign(h.gh.runs[0], { status: 'completed', conclusion: 'cancelled' });
+    const lines = [];
+    const overtaken = () => writeFileSync(`${first.record}.recovery-2`, JSON.stringify({ claimedAt: new Date(h.gh.clock).toISOString() }));
+    assert.equal(main(['reconcile', first.record, '--recover'], { api: h.gh.api, now: () => h.gh.clock, observe: overtaken, print: (l) => lines.push(JSON.parse(l)) }), 1);
+    assert.match(lines.at(-1).reason, /another caller took over/);
+    assert.equal(h.gh.posts, 1);
   } finally { h.done(); }
 });
 

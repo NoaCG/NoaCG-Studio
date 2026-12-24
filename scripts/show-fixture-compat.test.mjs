@@ -183,6 +183,7 @@ test('a file source saved before a sheet could be chosen still type-checks, besi
       { id: 'f1', kind: 'file', label: 'scores.xlsx', config: { name: 'scores.xlsx', format: 'xlsx', shape: 'values' } },
       { id: 'f2', kind: 'file', label: 'scores.xlsx (Results)', config: { name: 'scores.xlsx > Results', file: 'scores.xlsx', format: 'xlsx', sheet: 'Results', shape: 'lines' } },
       { id: 'f3', kind: 'file', label: 'home_score.txt', config: { name: 'home_score.txt', format: 'text', shape: 'values' } },
+      { id: 'f4', kind: 'file', label: 'match.json', config: { name: 'match.json > JSON', file: 'match.json', format: 'json', shape: 'values', v: 1, configRevision: 1, lists: { scorers: 'lines' }, mapping: { v: 1, sourceId: 'f4', configRevision: 1, outputs: { scorers: { from: 'scorers', columns: [{ from: 'name' }] } } } } },
     ],
   };
   assert.deepEqual(showTypeErrors(files), []);

@@ -12,12 +12,39 @@ internal names.
 
 ## Unreleased
 
+- `noacg save --production` can deliver a whole running order, not only its graphics. A cue in the
+  `--rundown` file can be an OSC, HTTP or MIDI message, a Bitfocus Companion button, or a place for
+  a clip or sound, and `devices` lists the desks the OSC cues send to. Every message arrives locked:
+  nothing reaches a light, a sound desk or a mixer until you test it or allow it in the production.
+  For a clip, you choose the file yourself. `sheets` connects a Google Sheet tab, so a field of a
+  graphic follows a cell of it. All of these come with a new production. If your NoaCG
+  cannot keep them yet, the command says so and saves nothing.
+
+- A `--rundown` file with a key that means nothing, such as a misspelt `folders`, is refused by name.
+  Before, it was left out without a word.
+
 - A graphic whose page title holds a character that HTML spells out, such as `&`, gets the right name.
   `noacg validate` made `tea_amp_cake.html` from the title `Tea &amp; cake`, and the control panel and
   the preview showed `&amp;`. Now they say "Tea & cake" and the files are `tea_cake.html` and
   `tea_cake.ograf.json`. The next validate renames a package that has the old names, and its OGraf id
   with them, so point OBS or your renderer at the new file. A name with a dollar amount, such as
   "Win $100", is also written into the title as you typed it.
+
+- `noacg screenshot` says what `validate` warns about a button it presses, such as one that counts a
+  text field as a number. Before, only `validate` said it.
+- `noacg coverage --data winner=Anna` gives a field a value for the pictures of the buttons, steps
+  and Out. A winner left empty in the graphic on purpose is there when Reveal is pressed.
+- Long text is tried in more of a list line. `validate` also lengthens the names and titles before the
+  last part, and `coverage` those after the first. Times, codes and numbers in front stay as they are.
+- `validate` warns when a number breaks onto two lines, such as a score of 188 in a narrow box.
+- `validate` no longer says that a long text is cut when the graphic fits it a moment after the
+  update. When a text is cut only if it changes on air, and a new Take shows it whole, it says so.
+
+- `noacg docs show` tells an agent what a whole show can hold beside graphics, and what is left for you
+  to do: test or allow the device messages, choose the clips and fill in addresses.
+
+- `noacg save --update`, and the plan for a published production, now say that the new version reaches
+  the outputs by itself when automatic updates are on.
 
 - `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
   column and names that a Companion cue needs. An agent can use it to pick the right button when it
