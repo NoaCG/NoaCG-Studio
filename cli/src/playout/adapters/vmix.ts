@@ -63,7 +63,7 @@ export interface VmixAdapter extends PlayoutAdapter<VmixTarget> {
 
 const unsupported = (what: string): { ok: false; error: AgentError } => ({
   ok: false,
-  error: { hop: 'agent', code: 'unsupported', detail: `This vMix Bridge cannot honour ${what}, so nothing was sent.` },
+  error: { hop: 'agent', code: 'unsupported', detail: `This NoaCG Bridge cannot honour ${what}, so nothing was sent.` },
 });
 const uncertain = (detail: string): { ok: false; error: AgentError } =>
   ({ ok: false, error: { hop: 'target', code: 'uncertain', detail } });
