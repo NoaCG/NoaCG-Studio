@@ -198,7 +198,7 @@ export function emitGraphic(
     stateNames: machineStateNames(template.js),
     // The clock, read off the markup rather than declared: the same reader the hosted renderer
     // uses, run once here so the page ships with the answer instead of a DOM parse.
-    clock: clockSpecFromHtml(template.html ?? ''),
+    clock: clockSpecFromHtml(template.html ?? '', template.js),
     images,
     entries: (opts?.entries ?? []).map((e) => ({ id: e.id, label: e.label, values: e.values })),
     remote,
@@ -639,6 +639,7 @@ GRAPHICS.forEach(function (g) {
     var effect = clockRowStep(CLOCK, msg, CLOCK.events ? clock.held : state[CLOCK.field], at === undefined ? Date.now() : at);
     if (effect && effect.when === 'before') applyClock(effect.value);
     post(msg, failed);
+    if (effect && effect.stop) post({ t: 'event', event: effect.stop });
     if (effect && effect.when === 'after') applyClock(effect.value);
   }
   // Bank the clock's new value onto the wire, which is what puts it in the log this panel replays

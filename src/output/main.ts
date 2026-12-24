@@ -1095,8 +1095,8 @@ async function boot(): Promise<void> {
   // machine; the stamp itself carries it (control/matchClockWire.ts).
   const speakingClocks = new Map<string, SpeakingClockPair>();
   /** What clocks a graphic's body runs: read again whenever a new body takes over. */
-  function learnClocks(spec: { key: string; html: string }): void {
-    const clock = clockSpecFromHtml(spec.html);
+  function learnClocks(spec: { key: string; html: string; js: string }): void {
+    const clock = clockSpecFromHtml(spec.html, spec.js);
     if (clock) clockSpecs.set(spec.key, clock);
     else clockSpecs.delete(spec.key);
     const speaking = speakingClocksFromHtml(spec.html);
@@ -1273,6 +1273,7 @@ async function boot(): Promise<void> {
       // hands it the values held above, and this play is its entrance.
       if (msg.t === 'play') swapper.beforePlay(row.graphic);
       stage.apply(row.graphic, msg.t === 'event' ? { ...msg, at: rowInstant(row.created_at, rowNow) } : msg, at);
+      if (effect?.stop) stage.apply(row.graphic, { t: 'event', event: effect.stop }, at);
       if (msg.t === 'play') countPlay();
       if (msg.t === 'stop') countStop();
     }
