@@ -217,6 +217,8 @@ ${applyMessageJs(looks)}
   // The opacity goes on documentElement deliberately: the runtime's own entrance reset clears
   // inline styles across the GRAPHIC's root subtree, which would strip a hide set inside it.
   var SETTLE_MS = 1200;         // an entrance plus an exit; overshooting only costs blank frames
+  var revealing = null;
+  var shown = null;             // the root's own opacity while a recovery hides it
   var MAX_PAGES = 40;           // the tail RPC answers 500 rows at a time — the same ceiling
                                 // the hosted renderer's catch-up walk uses
 
@@ -403,6 +405,7 @@ ${applyMessageJs(looks)}
         // under whatever the new log has said to it so far.
         if (following) {
           var off = mine.some(function (row) { return row.msg && row.msg.t === 'stop'; });
+          if (off && typeof update === 'function') update(JSON.stringify(merged));
           if (off) apply({ t: 'stop' });
           else for (k = 0; k < mine.length; k++) apply(mine[k].msg);
         }
@@ -425,7 +428,7 @@ ${applyMessageJs(looks)}
       }
 
       var root = document.documentElement;
-      var prior = root.style.opacity;
+      if (shown === null) shown = root.style.opacity;
       root.style.opacity = '0';
       if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
       var airing = [];
@@ -456,8 +459,10 @@ ${applyMessageJs(looks)}
       gate.open = false;
       openGate();
       follow();
-      setTimeout(function () {
-        root.style.opacity = prior;
+      clearTimeout(revealing);
+      revealing = setTimeout(function () {
+        root.style.opacity = shown;
+        shown = null;
         if (typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(false);
       }, SETTLE_MS);
     });

@@ -198,6 +198,18 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({'head': HEAD})
 
 
+FALLBACK = '  (OBS scene fallback, see GETTING-ON-AIR.md)'
+
+
+def sources():
+    """What the window lists for each graphic: its address part, from the package's manifest."""
+    try:
+        with open(os.path.join(ROOT, 'payload.json'), 'r', encoding='utf-8') as f:
+            return [g['source'] + (FALLBACK if g.get('fallback') else '') for g in json.load(f)['graphics']]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
     server = None
@@ -212,12 +224,15 @@ def main():
         print('No free port between 8787 and 8826.')
         sys.exit(1)
     print('NoaCG local relay v1 -- http://localhost:%d/' % port)
-    print('Point OBS/vMix browser sources at the graphics on this address; keep this window open.')
-    print('Ctrl+C stops it.')
+    print('Keep this window open. Ctrl+C stops it.')
+    print('Load the graphics in OBS or vMix at exactly these addresses:')
+    for source in sources():
+        print('  http://localhost:%d/%s' % (port, source))
     if NEW_SHOW:
-        print('New show: nothing is on air. The last show is kept in relay-log.previous.jsonl.')
+        print('New show. The last one is kept in relay-log.previous.jsonl. A picture still up from it stays until you take it off.')
     elif HEAD:
         print('Carrying on: what was on air comes back.')
+    sys.stdout.flush()
     threading.Thread(target=keep_log_fresh, daemon=True).start()
     if os.path.exists(os.path.join(ROOT, PANEL)):
         webbrowser.open('http://localhost:%d/%s' % (port, PANEL))

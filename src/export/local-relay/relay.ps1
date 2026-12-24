@@ -65,9 +65,18 @@ for ($p = $Port; $p -lt ($Port + 40); $p++) {
 if ($null -eq $listener) { Write-Host 'No free port between 8787 and 8826.'; exit 1 }
 
 Write-Host "NoaCG local relay v1 -- http://localhost:$Port/"
-Write-Host 'Point OBS/vMix browser sources at the graphics on this address; keep this window open.'
-Write-Host 'Ctrl+C stops it.'
-if ($newShow) { Write-Host 'New show: nothing is on air. The last show is kept in relay-log.previous.jsonl.' }
+Write-Host 'Keep this window open. Ctrl+C stops it.'
+# The address each graphic is loaded at, from the package's manifest.
+Write-Host 'Load the graphics in OBS or vMix at exactly these addresses:'
+try {
+  $payload = [IO.File]::ReadAllText((Join-Path $root 'payload.json')) | ConvertFrom-Json
+  foreach ($g in $payload.graphics) {
+    $note = ''
+    if ($g.PSObject.Properties['fallback']) { $note = '  (OBS scene fallback, see GETTING-ON-AIR.md)' }
+    Write-Host "  http://localhost:$Port/$($g.source)$note"
+  }
+} catch { }
+if ($newShow) { Write-Host 'New show. The last one is kept in relay-log.previous.jsonl. A picture still up from it stays until you take it off.' }
 elseif ($script:head -gt 0) { Write-Host 'Carrying on: what was on air comes back.' }
 
 # Open the operator page: the production CONTROLLER when the package has one, else the
