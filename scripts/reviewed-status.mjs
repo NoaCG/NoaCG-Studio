@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// THE REVIEW CHECK'S READER - what ci.yml's `Reviewed` job runs.
+// THE REVIEW CHECK'S READER - what the `Reviewed` job runs, in reviewed.yml and ci.yml.
 //
 //   node scripts/reviewed-status.mjs        # in the job; every input is an environment variable
 //

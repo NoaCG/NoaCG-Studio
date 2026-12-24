@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { checkInputs, cloudDescription, cloudQueue, reviveReviewed } from './cloud-queue.mjs';
 
@@ -24,7 +25,7 @@ function fakes({ remoteSha = SHA, lines = null, pr = { number: 7, url: 'https://
     if (args[0] === 'run' && args[1] === 'list') {
       const run = current();
       look += 1;
-      return { status: 0, out: JSON.stringify(run ? [{ databaseId: 42, status: run.status }] : []), err: '' };
+      return { status: 0, out: JSON.stringify(run ? [{ databaseId: 42, status: run.status, workflowName: 'CI' }] : []), err: '' };
     }
     if (args[0] === 'run' && args[1] === 'view') {
       const run = runs[Math.min(look - 1, runs.length - 1)];
@@ -156,4 +157,67 @@ test('malformed Actions output refuses instead of dispatching a duplicate CI run
   };
   assert.throws(() => reviveReviewed({ branch: 'feature', sha: SHA, gh, ...clock() }), /JSON/);
   assert.equal(calls.length, 1);
+});
+
+/** `gh` over several runs of one commit: `runs` maps a run id to its workflow, state and jobs. */
+function severalRuns(runs) {
+  const calls = [];
+  const gh = (args) => {
+    calls.push(args.join(' '));
+    if (args[1] === 'list') return { status: 0, out: JSON.stringify(Object.entries(runs).map(([id, run]) => ({ databaseId: Number(id), status: run.status, workflowName: run.workflow }))), err: '' };
+    if (args[1] === 'view') return { status: 0, out: JSON.stringify({ jobs: runs[args[2]].jobs }), err: '' };
+    if (args[1] === 'rerun') runs[args[2]] = { ...runs[args[2]], status: 'in_progress', jobs: [{ databaseId: 1, name: 'Reviewed', status: 'queued', conclusion: null }] };
+    return { status: 0, out: '', err: '' };
+  };
+  return { gh, calls, reruns: () => calls.filter((c) => c.startsWith('run rerun')) };
+}
+const reviewedJob = (conclusion, databaseId = 901) => ({ databaseId, name: 'Reviewed', status: conclusion ? 'completed' : 'in_progress', conclusion });
+const build = { databaseId: 900, name: 'Build', status: 'in_progress', conclusion: null };
+
+test('#1341: Reviewed in its own workflow is re-run while CI is still going', () => {
+  const { gh, reruns } = severalRuns({
+    42: { workflow: 'CI', status: 'in_progress', jobs: [build, reviewedJob(null)] },
+    43: { workflow: 'Reviewed', status: 'completed', jobs: [reviewedJob('failure', 902)] },
+  });
+  const { now, sleep } = clock();
+  assert.deepEqual(reviveReviewed({ branch: 'feature', sha: SHA, gh, now, sleep }), { outcome: 'rerun', run: 43 });
+  assert.deepEqual(reruns(), ['run rerun 43 --job 902']);
+  assert.equal(now(), 0, 'no wait for the CI run');
+});
+
+test('#1341: with a red Reviewed in both workflows, each is re-run once, when its own run has finished', () => {
+  const runs = {
+    42: { workflow: 'CI', status: 'in_progress', jobs: [reviewedJob('failure')] },
+    43: { workflow: 'Reviewed', status: 'completed', jobs: [reviewedJob('failure', 902)] },
+  };
+  const { gh, reruns } = severalRuns(runs);
+  const { now, sleep } = clock();
+  const slept = (ms) => { sleep(ms); if (now() >= 3000) runs[42].status = 'completed'; };
+  assert.deepEqual(reviveReviewed({ branch: 'feature', sha: SHA, gh, now, sleep: slept, waitMs: 60_000, pollMs: 1000 }), { outcome: 'rerun', run: 43 });
+  assert.deepEqual(reruns(), ['run rerun 43 --job 902', 'run rerun 42 --job 901']);
+});
+
+test('#1341: one look without waiting re-runs what it can and says what is left', () => {
+  const { gh, reruns } = severalRuns({
+    42: { workflow: 'CI', status: 'in_progress', jobs: [reviewedJob('failure')] },
+    43: { workflow: 'Reviewed', status: 'completed', jobs: [reviewedJob('failure', 902)] },
+  });
+  assert.deepEqual(reviveReviewed({ branch: 'feature', sha: SHA, gh, ...clock(), waitMs: 0 }), { outcome: 'timeout', run: 42 });
+  assert.deepEqual(reruns(), ['run rerun 43 --job 902']);
+});
+
+test('#1341: another workflow of the pull request is no reason to skip the missing CI run', () => {
+  const { gh, calls } = severalRuns({ 44: { workflow: 'Catalog gates', status: 'completed', jobs: [] } });
+  assert.deepEqual(reviveReviewed({ branch: 'feature', sha: SHA, gh, ...clock(), observe() {} }), { outcome: 'dispatched' });
+  assert.ok(calls.includes('workflow run ci.yml --ref feature -f require_review=true'));
+});
+
+test('#1341: reviewed.yml always answers on pull requests and merge groups, under the required name', () => {
+  const read = (name) => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
+  const own = read('reviewed');
+  assert.match(own, /^on:\n {2}pull_request:\n {2}merge_group:\n/m);
+  assert.match(own, /^ {4}name: Reviewed$/m);
+  // A skipped job passes a required check, so a condition here would open the gate.
+  assert.doesNotMatch(own, /^ {4}(?: {2}- )?if:/m);
+  assert.match(own, /run: node scripts\/reviewed-status\.mjs/);
 });

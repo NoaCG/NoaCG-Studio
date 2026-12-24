@@ -168,6 +168,7 @@ Each tier answers a different question. All of them live in `.github/workflows/`
 
 | When | Workflow | What runs |
 |---|---|---|
+| Every pull request and merge group, once per commit | `reviewed.yml` | `Reviewed`: the `/check` verdict on the pull request's head. In its own workflow so that a late stamp needs only this job again, not the end of the CI run |
 | Every pull request, once per commit (a branch push alone runs nothing) | `ci.yml` | `npm run build` (the gates `scripts/gates.mjs` discovers from file headers, typecheck, lint, dependency rules, the bundle) and the CLI package; the factory-tier gates, which need a browser or servers; the E2E specs this change can affect, planned by `scripts/e2e-affected.mjs` from the pull request's base on `main` and sharded by measured duration; the catalog calibration gate when the plan flags it; `Reviewed` on pull requests |
 | The merge group | `ci.yml` | the same, planned from the group's base; its `CI gate` is what lets the group merge |
 | Every push to `main` | `ci.yml` | the full E2E suite (a run whose commit `main` has already moved past cancels itself), a check that Vercel accepted the commit, and the red-main answers below |

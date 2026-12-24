@@ -133,7 +133,7 @@ test('cloud absence protection and all existing dispatch paths preserve original
     const observe = () => { calls.push('observe'); if (verdict === 'throw') throw Error('lookup'); return { decision: verdict }; };
     const gh = (args) => { calls.push(args); return { status: 0, out: args[0] === 'run' ? '[]' : '' }; };
     assert.deepEqual(reviveReviewed({ branch: 'feature', sha: SHA, gh, observe }), { outcome: 'dispatched' });
-    assert.deepEqual(calls, [ ['run', 'list', '--workflow', 'ci.yml', '--commit', SHA, '--event', 'pull_request', '--json', 'databaseId,status', '--limit', '1'], 'observe', ['workflow', 'run', 'ci.yml', '--ref', 'feature', '-f', 'require_review=true'] ]);
+    assert.deepEqual(calls, [ ['run', 'list', '--commit', SHA, '--event', 'pull_request', '--json', 'databaseId,status,workflowName', '--limit', '30'], 'observe', ['workflow', 'run', 'ci.yml', '--ref', 'feature', '-f', 'require_review=true'] ]);
     calls.length = 0;
     const result = dispatchRecovery({ dispatchCi: 'feature', command: 'original recovery' }, { gh, observe, print() {} });
     assert.equal(result, true); assert.deepEqual(calls, ['observe', ['workflow', 'run', 'ci.yml', '--ref', 'feature']]);
