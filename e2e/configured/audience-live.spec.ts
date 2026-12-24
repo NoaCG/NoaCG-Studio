@@ -937,7 +937,7 @@ test.describe(() => {
     await settleDurableWrites(messages);
     await expect(voteCue).toHaveCount(2, { timeout: 20_000 });
     await voteCue.nth(1).click();
-    await page.getByTestId('verb-take').click();
+    await takeAdded(voteCue.nth(1));
     const boardOnAir = air.frameLocator('iframe[title="House Vote"]:not([data-prepared])').locator('body');
     await expect(boardOnAir).toContainText('4 votes', { timeout: 30_000 });
     await messages.evaluate(() => {
