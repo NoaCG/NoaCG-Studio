@@ -5,8 +5,10 @@
 // directly, so nothing conflicts. On a renderer without BroadcastChannel it does nothing.
 
 export function controlReceiverScript(templateName: string, channelName: string): string {
+  // A name may hold anything a person types: it must end neither this script nor its comment.
+  const name = templateName.replace(/</g, '&lt;').replace(/\*\//g, '* /');
   return `<script id="spx-control-receiver">
-/* Control receiver — ${templateName}.
+/* Control receiver — ${name}.
    A control panel on the same machine (controlpanel.html) posts messages here; we forward
    them to the graphic's own update()/play()/stop()/next() — and, when this graphic carries a
    state machine, 'event' and 'snap' to noacgDispatch()/noacgSnap() (the machine cues a
