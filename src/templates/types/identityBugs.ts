@@ -528,12 +528,19 @@ export const sponsorRotatorType: GraphicType = {
           ],
         },
         {
-          // Pose-only: entering it plays nothing. Holding a partner on screen IS entering it —
+          // Nothing moves: its one call puts up the partner a change was bringing in, if Hold was
+          // pressed in the middle of one. Holding a partner on screen IS entering it —
           // the machine cancels the armed timer on the way out of the cycling state, and
           // nothing re-arms it until the operator resumes.
           id: 'held',
           name: 'Held',
-          timeline: null,
+          timeline: {
+            name: 'Hold',
+            duration: 0.01,
+            ease: 'in',
+            calls: [{ time: 0, call: 'sponsorFinishChange' }],
+            layers: {},
+          },
           edges: [
             { from: { waypoint: 0 }, to: 'held', trigger: 'operator', event: 'hold' },
             { from: 'advance', to: 'held', trigger: 'operator', event: 'hold' },

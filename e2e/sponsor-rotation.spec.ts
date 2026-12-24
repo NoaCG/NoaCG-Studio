@@ -242,7 +242,14 @@ test('Next sponsor answers every press, and keeps the partner held while held', 
     at = (at + 1) % 3;
     expect(await showing(page, 'a'), `running, press ${i + 1}`).toBe(at);
   }
+  // Two presses and Hold inside one crossfade: each press counts, and Hold keeps the last one.
+  await call(page, 'a', 'w.noacgDispatch("skip");');
+  await page.clock.runFor(100);
+  await call(page, 'a', 'w.noacgDispatch("skip");');
+  await page.clock.runFor(100);
   await press('hold');
+  at = (at + 2) % 3;
+  expect(await showing(page, 'a'), 'quick presses, then Hold').toBe(at);
   for (let i = 0; i < 3; i++) {
     await press('skip');
     at = (at + 1) % 3;
@@ -288,15 +295,21 @@ test('Next item answers every press on a ticker, restarts the wait, and keeps a 
   await page.clock.runFor(1500);
   expect(await line(), 'and the ticker moves on by itself').toBe(0);
 
+  // Two presses and Pause inside one change: each press counts, and Pause keeps the last one.
+  await call(page, 'a', 'w.noacgDispatch("skip");');
+  await page.clock.runFor(100);
+  await call(page, 'a', 'w.noacgDispatch("skip");');
+  await page.clock.runFor(100);
   await press('pause');
+  expect(await line(), 'quick presses, then Pause').toBe(2);
   await press('skip');
-  expect(await line(), 'paused, first press').toBe(1);
+  expect(await line(), 'paused, first press').toBe(3);
   await press('skip');
-  expect(await line(), 'paused, second press').toBe(2);
+  expect(await line(), 'paused, second press').toBe(0);
   await page.clock.runFor(20_000);
-  expect(await line(), 'still paused').toBe(2);
+  expect(await line(), 'still paused').toBe(0);
   await press('resume');
-  expect(await line(), 'Resume moves on').toBe(3);
+  expect(await line(), 'Resume moves on').toBe(1);
   await page.clock.runFor(3900);
-  expect(await line(), 'and keeps cycling').toBe(0);
+  expect(await line(), 'and keeps cycling').toBe(2);
 });

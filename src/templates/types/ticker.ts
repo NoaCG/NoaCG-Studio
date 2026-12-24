@@ -41,7 +41,10 @@ const BEAT: TypeTimeline = {
   name: 'Advance',
   duration: 0.6,
   ease: 'in',
-  calls: [{ time: 0.3, call: 'tickerShowNext' }],
+  calls: [
+    { time: 0, call: 'tickerStartChange' },
+    { time: 0.3, call: 'tickerShowNext' },
+  ],
   layers: {
     track: {
       y: [
@@ -95,11 +98,18 @@ export const tickerType: GraphicType = {
           ],
         },
         {
-          // Pose-only: entering it plays nothing. Pausing IS entering it — the machine cancels
+          // Nothing moves: its one call puts up the item a change was bringing in, if Pause was
+          // pressed in the middle of one. Pausing IS entering it — the machine cancels
           // the armed timer on the way out of the cycling state, and nothing re-arms it.
           id: 'paused',
           name: 'Paused',
-          timeline: null,
+          timeline: {
+            name: 'Pause',
+            duration: 0.01,
+            ease: 'in',
+            calls: [{ time: 0, call: 'tickerFinishChange' }],
+            layers: {},
+          },
           edges: [
             { from: { waypoint: 0 }, to: 'paused', trigger: 'operator', event: 'pause' },
             { from: 'advance', to: 'paused', trigger: 'operator', event: 'pause' },
