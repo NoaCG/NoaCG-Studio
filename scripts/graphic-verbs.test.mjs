@@ -5311,3 +5311,291 @@ test('unpublished, a card taken again after it cleared itself, or after an Out, 
   says('off');
   assert.deepEqual(r.liveCue(), {});
 });
+
+// ── UNDO OF A RESET (#4201): New game puts every score to its declared figure, and Undo puts them
+// back, on air and in the cue, unless something changed them since. ──
+{
+  const NEW_GAME = { event: 'newGame', label: 'New game', set: { home: '0', away: '0' } };
+  const setIo = {
+    movedKeys: (button) => [...Object.keys(button.adjust ?? {}), ...Object.keys(button.set ?? {})],
+    pressSend: (button, boundMap, valueOf) => {
+      const moved = { ...Object.fromEntries(Object.entries(button.adjust ?? {}).map(([k, d]) => [k, String(Number(valueOf(k) ?? 0) + d)])), ...button.set };
+      return { payload: moved, fields: Object.fromEntries(Object.entries(moved).filter(([k]) => !boundMap[k])) };
+    },
+  };
+  const cue = graphicCue('a1', 'Score', { home: '3', away: '2' });
+  const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue: cue });
+  const board = (over = {}) => rig({ aired: { Score: { home: '3', away: '2' } }, saved: { a1: { home: '3', away: '2' } }, ioWith: setIo, ...over });
+  const press = async (r, button, answer = { ...noneLeft }) => {
+    const going = r.verbs.event(view, button);
+    await settle();
+    r.sends.at(-1).answer.resolve(answer);
+    await going;
+    await settle();
+  };
+  const lives = (r) => r.log.filter(([k]) => k === 'writeLive').map((row) => row[2]);
+
+  test('Undo after New game sends the scores back and writes them into the cue, once', async () => {
+    const r = board();
+    assert.equal(r.verbs.undoReset(), null, 'nothing to undo before a reset');
+    await press(r, NEW_GAME);
+    const undoing = r.verbs.undoReset();
+    await settle();
+    assert.deepEqual(sentAs(r.sends[1].batches), [[{ graphic: 'Score', msg: { t: 'update', data: { home: '3', away: '2' } } }]]);
+    r.sends[1].answer.resolve({ ...noneLeft });
+    assert.equal((await undoing).outcome, 'accepted');
+    await settle();
+    assert.equal(lives(r).at(-1), '{"home":"3","away":"2"}');
+    assert.equal(r.notes.at(-1), '✓ Undid: New game');
+    assert.equal(r.verbs.undoReset(), null);
+  });
+
+  test('a second New game that changes nothing keeps the scores the first one replaced', async () => {
+    const r = board();
+    await press(r, NEW_GAME);
+    await press(r, NEW_GAME);
+    const undoing = r.verbs.undoReset();
+    await settle();
+    assert.deepEqual(r.sends[2].batches[0][0].msg.data, { home: '3', away: '2' });
+    r.sends[2].answer.resolve({ ...noneLeft });
+    await undoing;
+  });
+
+  test('Undo leaves a score given since New game alone, and says so', async () => {
+    const r = board();
+    await press(r, NEW_GAME);
+    await press(r, { event: 'score1', label: '+1', adjust: { home: 1 } });
+    assert.equal((await r.verbs.undoReset()).outcome, 'refused');
+    assert.equal(r.sends.length, 2, 'nothing is sent');
+    assert.match(r.notes.at(-1), /has changed since New game/);
+    assert.equal(r.verbs.undoReset(), null, 'the next Undo is the rundown\'s');
+  });
+
+  test('an Undo whose send failed can be pressed again; a refused New game leaves nothing to undo', async () => {
+    const r = board();
+    await press(r, NEW_GAME);
+    const undoing = r.verbs.undoReset();
+    await settle();
+    r.sends[1].answer.reject(new Error('not a control command'));
+    assert.notEqual((await undoing).outcome, 'accepted');
+    assert.notEqual(r.verbs.resetAt(), null);
+    const other = board();
+    await press(other, NEW_GAME, { ...noneLeft, skipped: ['Score'] });
+    assert.equal(other.verbs.undoReset(), null);
+  });
+
+  test('scores bound to production data go back there, and nothing is sent or written into the cue for them', async () => {
+    const tree = { Score: { home: '3', away: '2' } };
+    const r = board({ bound: { Score: { home: 'match.home', away: 'match.away' } }, tree });
+    await press(r, NEW_GAME);
+    Object.assign(tree.Score, { home: '0', away: '0' });
+    const undoing = r.verbs.undoReset();
+    await settle();
+    assert.equal(r.sends.length, 1);
+    assert.deepEqual(r.log.filter(([k]) => k === 'press').at(-1), ['press', 'match.home=3,match.away=2']);
+    assert.deepEqual(lives(r), []);
+    void undoing;
+  });
+
+  /** A page whose presses of the production data land when the test says, on the tree the rig reads. */
+  const boundBoard = (home) => {
+    const tree = { Score: { home, away: '2' } };
+    const r = board({ bound: { Score: { home: 'match.home', away: 'match.away' } }, tree });
+    const out = [];
+    r.page.pressBound = (presses) => {
+      r.log.push(['press', presses.map((q) => ('by' in q ? `${q.path}+${q.by}` : `${q.path}=${q.text}`)).join(',')]);
+      const h = held();
+      out.push(() => {
+        for (const q of presses) {
+          const key = q.path.slice('match.'.length);
+          tree.Score[key] = 'by' in q ? String(Number(tree.Score[key]) + q.by) : q.text;
+        }
+        h.resolve(true);
+      });
+      return h.promise;
+    };
+    const land = async () => {
+      out.shift()();
+      await settle();
+    };
+    /** Press without waiting for the shared values to land. */
+    const go = async (button) => {
+      void r.verbs.event(view, button);
+      await settle();
+      r.sends.at(-1).answer.resolve({ ...noneLeft });
+      await settle();
+    };
+    return { r, tree, land, go, pressed: () => r.log.filter(([k]) => k === 'press').map(([, what]) => what) };
+  };
+  const PLUS = { event: 'score1', label: '+1', adjust: { home: 1 } };
+
+  test('Undo puts shared scores back once New game has landed in the production data', async () => {
+    const { r, tree, land, go, pressed } = boundBoard('3');
+    await go(NEW_GAME);
+    const undoing = r.verbs.undoReset();
+    await settle();
+    assert.equal(pressed().length, 1, 'nothing goes while it is out');
+    await land();
+    assert.equal(pressed().at(-1), 'match.home=3,match.away=2');
+    await land();
+    assert.equal((await undoing).outcome, 'accepted');
+    assert.deepEqual(tree.Score, { home: '3', away: '2' });
+    assert.equal(r.notes.at(-1), '✓ Undid: New game');
+  });
+
+  test('New game pressed while a shared +1 is still out cannot be undone, whether the tree holds it or not, and Undo says so once', async () => {
+    for (const heardFirst of [false, true]) {
+      const { r, tree, land, go, pressed } = boundBoard('2');
+      await go(PLUS);
+      if (heardFirst) tree.Score.home = '3';
+      await go(NEW_GAME);
+      await land();
+      await land();
+      assert.equal((await r.verbs.undoReset()).outcome, 'refused');
+      assert.match(r.notes.at(-1), /cannot be undone/);
+      assert.equal(pressed().length, 2);
+      assert.equal(r.verbs.undoReset(), null);
+    }
+  });
+
+  test('two refused New games leave Undo to the rundown', async () => {
+    const r = board();
+    const going = [r.verbs.event(view, NEW_GAME), r.verbs.event(view, NEW_GAME)];
+    for (const n of [0, 1]) {
+      await settle();
+      r.sends[n].answer.resolve({ ...noneLeft, skipped: ['Score'] });
+      await going[n];
+    }
+    await settle();
+    assert.equal(r.verbs.resetAt(), null);
+  });
+
+  test('New game, Undo, New game on a slow link ends at the zeros, and Undo still has the first scores', async () => {
+    const r = board();
+    const one = r.verbs.event(view, NEW_GAME);
+    await settle();
+    const undoing = r.verbs.undoReset();
+    const two = r.verbs.event(view, NEW_GAME);
+    await settle();
+    r.sends[0].answer.resolve({ ...noneLeft });
+    await one;
+    await settle();
+    r.sends[1].answer.resolve({ ...noneLeft });
+    await two;
+    assert.equal((await undoing).outcome, 'refused');
+    assert.deepEqual(r.sends.map((send) => send.batches[0].at(-1).msg.t), ['event', 'event']);
+    const later = r.verbs.undoReset();
+    await settle();
+    assert.deepEqual(r.sends[2].batches[0][0].msg.data, { home: '3', away: '2' });
+    r.sends[2].answer.resolve({ ...noneLeft });
+    assert.equal((await later).outcome, 'accepted');
+  });
+
+  test('a shared +1 after New game, not landed when Undo is pressed, is never written over', async () => {
+    const { r, tree, land, go } = boundBoard('3');
+    await go(NEW_GAME);
+    await go(PLUS);
+    const undoing = r.verbs.undoReset();
+    await land();
+    await land();
+    assert.equal((await undoing).outcome, 'refused');
+    assert.deepEqual(tree.Score, { home: '1', away: '0' });
+  });
+
+  test('an Undo pressed for a refused New game never puts another graphic\'s scores on it', async () => {
+    const r = board({ aired: { Score: { home: '3', away: '2' }, Second: { home: '0', away: '0' } }, saved: { a1: { home: '3', away: '2' }, b1: { home: '0', away: '0' } } });
+    await press(r, NEW_GAME);
+    const second = sel({ selectedGraphic: 'Second', selectedLayerLive: true, airCue: graphicCue('b1', 'Second', { home: '0', away: '0' }) });
+    const written = lives(r).length;
+    const going = r.verbs.event(second, NEW_GAME);
+    await settle();
+    const undoing = r.verbs.undoReset();
+    await settle();
+    r.sends[1].answer.resolve({ ...noneLeft, skipped: ['Second'] });
+    await going;
+    await settle();
+    assert.equal(r.sends.length, 2, 'nothing goes to the second graphic');
+    assert.equal((await undoing).outcome, 'refused');
+    assert.equal(lives(r).length, written);
+    const next = r.verbs.undoReset();
+    await settle();
+    assert.equal(r.sends[2].batches[0][0].graphic, 'Score');
+    r.sends[2].answer.resolve({ ...noneLeft });
+    assert.equal((await next).outcome, 'accepted');
+  });
+
+  test('Undo pressed before New game is answered belongs to New game, and a refused New game leaves nothing', async () => {
+    for (const skipped of [[], ['Score']]) {
+      const r = board();
+      const going = r.verbs.event(view, NEW_GAME);
+      await settle();
+      assert.notEqual(r.verbs.resetAt(), null, 'known from the press on');
+      const undoing = r.verbs.undoReset();
+      await settle();
+      assert.equal(r.sends.length, 1);
+      r.sends[0].answer.resolve({ ...noneLeft, skipped });
+      await going;
+      await settle();
+      if (skipped.length > 0) {
+        assert.equal((await undoing).outcome, 'refused');
+        assert.equal(r.sends.length, 1);
+        assert.equal(r.verbs.resetAt(), null);
+        continue;
+      }
+      assert.deepEqual(r.sends[1].batches[0][0].msg.data, { home: '3', away: '2' });
+      r.sends[1].answer.resolve({ ...noneLeft });
+      assert.equal((await undoing).outcome, 'accepted');
+    }
+  });
+
+  test('a score saved in the cue since New game, not aired yet, is never written over', async () => {
+    const r = board();
+    await press(r, NEW_GAME);
+    r.page.savedValues = () => ({ home: '5', away: '0' });
+    assert.equal((await r.verbs.undoReset()).outcome, 'refused');
+    assert.equal(r.sends.length, 1);
+  });
+
+  test('a correction saved after New game reached the cue is never written over, even one that reads as the cue did before', async () => {
+    for (const read of [false, true]) {
+      const r = board({ saved: { a1: { home: '8', away: '2' } } });
+      await press(r, NEW_GAME);
+      if (read) r.verbs.cuesRead([graphicCue('a1', 'Score', { home: '0', away: '0' })]);
+      const undoing = r.verbs.undoReset();
+      await settle();
+      assert.equal(r.sends.length, read ? 1 : 2);
+      if (!read) r.sends[1].answer.resolve({ ...noneLeft });
+      assert.equal((await undoing).outcome, read ? 'refused' : 'accepted');
+    }
+  });
+
+  test('an Undo that got no answer can be pressed again though this page already shows its scores', async () => {
+    const r = board();
+    await press(r, NEW_GAME);
+    const undoing = r.verbs.undoReset();
+    await settle();
+    r.sends[1].answer.reject(Object.assign(new Error('down'), { aired: true }));
+    await undoing;
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { Score: { home: '3', away: '2' } } } }));
+    const again = r.verbs.undoReset();
+    await settle();
+    assert.deepEqual(r.sends[2].batches[0][0].msg.data, { home: '3', away: '2' });
+    r.sends[2].answer.resolve({ ...noneLeft });
+    assert.equal((await again).outcome, 'accepted');
+    await settle();
+    assert.equal(lives(r).at(-1), '{"home":"3","away":"2"}');
+  });
+
+  test('Undo after the graphic went off writes only the cue, and an old New game is not undone', async () => {
+    let now = 1000;
+    const r = board({ saved: { a1: { home: '0', away: '0' } }, ioWith: { ...setIo, now: () => now } });
+    await press(r, NEW_GAME);
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: {} } }));
+    now += 5 * 60_000 + 1;
+    assert.equal(r.verbs.undoReset(), null);
+    now -= 2;
+    assert.equal((await r.verbs.undoReset()).outcome, 'accepted');
+    assert.equal(r.sends.length, 1, 'nothing is sent');
+    assert.equal(lives(r).at(-1), '{"home":"3","away":"2"}');
+  });
+}

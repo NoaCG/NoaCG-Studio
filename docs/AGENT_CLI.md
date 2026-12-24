@@ -822,7 +822,9 @@ no `--provenance` flag).
 
 **Releasing a version, start to finish:**
 
-1. Bump `version` in `cli/package.json`, then run `npm --prefix cli run build`. **That second step
+1. In `cli/`, run `npm version X.Y.Z --no-git-tag-version`: it moves `cli/package.json` and the lock
+   file together, and the workflow refuses a release where they differ. Then run
+   `npm --prefix cli run build`. **That second step
    is not optional**: `cli/scripts/build-skill.mjs` stamps the version onto every plugin's two manifests,
    the root marketplace entry and `cli/server.json` (the MCP Registry record, below), and the
    workflow refuses a tree where they disagree. The same build refuses a Codex manifest that breaks
