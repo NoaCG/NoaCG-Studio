@@ -72,8 +72,8 @@ test('exactly a majority is said in words, in every language', async ({ page }) 
   await page.goto('/app');
   await page.keyboard.press('Escape');
   const said = await page.evaluate(async () => {
-    const { variantById } = await import('/src/templates/catalog.ts' as string);
-    const { composeDocument } = await import('/src/preview/composeDocument.ts' as string);
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const out: Record<string, string[]> = {};
     for (const id of ['ig35', 'ig44']) {
       const frame = document.createElement('iframe');
