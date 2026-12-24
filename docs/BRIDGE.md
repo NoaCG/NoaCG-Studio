@@ -1400,9 +1400,21 @@ Stated plainly, because this doc's whole purpose is to not overstate.
   against the screen consumer. NoaCG's output is premultiplied, so the mixer's key should run with
   Pre Multiplied Key on. That setting follows from the recorded mixer frames, not from a test on a
   card (`docs/work-specs/studio-day-playout/evidence/server-media-routing.md`, Limits).
+- **CasparCG 2.5.1 on Linux** (the project's own Ubuntu packages, software graphics, 2026-12-24).
+  Media copies (`/media/copy`), the media list and an OGraf server's renderer page in an HTML layer
+  worked. Two faults of the server itself, neither caused by the Bridge:
+  - Started with no UTF-8 locale, it shuts down with "Could not convert character encoding" as soon
+    as a page writes a non-ASCII character to its console. Start it with `LANG=C.UTF-8` or another
+    UTF-8 locale.
+  - `INFO <channel>` copies the channel's state while the channel may be replacing it, and the server
+    can crash when the two meet. Read about 200 times a second while clips changed ten times a
+    second, it crashed after 105 changes on average (9 crashes). With one reading straight after each
+    change, as the page reads after a press, 10,485 changes passed without a crash. CasparCG fixed it
+    after 2.5.1 (pull request 1819, 13 October 2026, not yet in a release). Do not poll `INFO` faster
+    than the Bridge does.
 - **NOT verified**: the hosted-origin permission prompt in Chrome on `https://noacg.studio`
   (needs a person at the keyboard); that the Firefox and Chrome policies in §1b-ff silence the
-  prompt on that laptop; a Linux server (whether its media scanner is running there); Safari;
+  prompt on that laptop; Safari;
   SmartScreen on a machine that never saw the exe; a genuine 2.3.3; the level heard on an audio
   output (it was measured on a recording and the peak meter); phase 3 driven from the page itself on
   the real server, which is the owner's check.
