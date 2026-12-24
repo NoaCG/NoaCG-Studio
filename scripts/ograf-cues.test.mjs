@@ -18,8 +18,8 @@ import './lib/tsResolve.mjs';
 const shows = await import('../src/model/shows.ts');
 const { cueKind, casparRouted, isServerCue } = await import('../src/model/controlCue.ts');
 const { OGRAF_NO_LAYER, settleOgrafCues, ografPlaceName, sourceMatches } = await import('../src/model/ografItem.ts');
-const { answersForItself, ografAirWords, ografAllOutOffered, ografClears, ografCueIdentity, ografMayBeUp, ografMoveRefusal, ografNextMoves, ografPlacesToRead, ografServerRefusal } = await import('../src/control/ografCues.ts');
-const { applyOgrafReading, OGRAF_UNSURE_MS } = await import('../src/control/ografTally.ts');
+const { answersForItself, ografAirWords, ografAllOutOffered, ografClears, ografCueIdentity, ografMayBeUp, ografMayReturn, ografMoveRefusal, ografNextMoves, ografPlacesToRead, ografServerRefusal } = await import('../src/control/ografCues.ts');
+const { applyOgrafReading, OGRAF_RETURN_MS, OGRAF_UNSURE_MS } = await import('../src/control/ografTally.ts');
 const { clearOgraf, runOgrafVerb } = await import('../src/control/ografVerbs.ts');
 const { ografDataOf } = await import('../src/control/ografCues.ts');
 const { act, actOgraf, connectOgraf, itemSlot, listOgraf, ografServerHeld, loadPlayoutSettings, readOgrafGraphic, readOgrafPlaces, savePlayoutSettings, MIN_PLAYOUT_V, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
@@ -241,6 +241,7 @@ function model() {
     const fault = m.fault[action.verb];
     if (fault === 'refused') return fail();
     if (fault === 'lost') return fail({ uncertain: true });
+    if (fault === 'unloaded') return fail({ uncertain: true, ograf: { unloaded: true } });
     const held = m.mine.get(address);
     const wrong = action.expectedInstance && held && held.instance !== action.expectedInstance;
     let answer;
@@ -307,7 +308,7 @@ function rig({ cues, items, settings = SETTINGS, bridge = model(), showId = 'p1'
   r.allOut = () => clearOgraf(store, io, r.items);
   r.own = () => store.ownership.get();
   r.ask = () => {
-    const slots = ografPlacesToRead(r.own(), r.items, r.settings.ograf?.baseUrl, r.now).map((p) => p.slot);
+    const slots = ografPlacesToRead(r.own(), r.items, r.settings.ograf?.baseUrl).map((p) => p.slot);
     return { asked: r.own().ograf, slots };
   };
   r.fold = ({ asked }, reading) => store.apply((parts) => applyOgrafReading(parts, reading, { showId, cues: r.cues, items: r.items, now: r.now, asked }));
@@ -383,6 +384,70 @@ test('AC-3 a Take with no clear answer: both cues are not confirmed, nothing is 
     assert.deepEqual(r.up(), settled);
     assert.equal(r.bridge.sent.length, 2, 'a reading sends nothing');
   }
+});
+
+test('a Take that fails at the clear was never on its way: only what was there is in doubt', async () => {
+  const r = rig(ONE());
+  r.bridge.fault.take = 'unloaded';
+  const said = await r.press('take', 'q');
+  assert.match(said.note, /sent but not confirmed/);
+  assert.deepEqual(r.up(), {});
+  // A place typed in wrong answers so every time and can never be read: it is chosen again at once.
+  r.read(new Set([addressOf(board)]));
+  assert.equal(ografMoveRefusal(r.own(), board, r.cues), null);
+  assert.equal(ografServerRefusal(r.own(), r.cues), null);
+
+  r.bridge.fault = {};
+  await r.press('take', 'a');
+  r.bridge.fault.take = 'unloaded';
+  await r.press('take', 'b');
+  assert.deepEqual(r.up(), { a: 'Not confirmed' });
+  assert.match(ografMoveRefusal(r.own(), strap, r.cues), /off first/);
+  r.read();
+  assert.deepEqual(r.up(), { a: 'ON AIR' });
+});
+
+test('a Take that fails at the clear where a graphic was just lost leaves All out able to reach it', async () => {
+  const r = rig(ONE());
+  await r.press('take', 'a');
+  r.bridge.gone = new Set([addressOf(strap)]);
+  r.read();
+  assert.deepEqual(r.up(), {});
+  // The renderer is back with its graphic, and no reading has seen it yet.
+  r.bridge.gone = null;
+  r.bridge.fault.take = 'unloaded';
+  await r.press('take', 'b');
+  assert.equal(ografAllOutOffered(r.own(), r.items), true);
+  await r.allOut();
+  assert.equal(r.bridge.sent.at(-1).verb, 'clear');
+});
+
+test('an unanswered clear does not keep All out lit for good once its cue has left the rundown', async () => {
+  const r = rig({ cues: [cue('a', 'strap')], items: [strap] });
+  await r.press('take', 'a');
+  r.bridge.fault.clear = 'lost';
+  await r.allOut();
+  r.bridge.places.clear(); r.bridge.mine.clear();
+  r.cues = []; r.items = [];
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), true);
+  r.now += OGRAF_UNSURE_MS;
+  r.read();
+  assert.equal(ografAllOutOffered(r.own(), r.items), false);
+});
+
+test('an unanswered clear on a place that cannot be read holds its graphic there for 30 s, not for good', async () => {
+  const r = rig(ONE());
+  const unread = new Set([addressOf(strap)]);
+  r.read(unread);
+  r.bridge.fault.clear = 'lost';
+  await r.allOut();
+  r.read(unread);
+  assert.match(ografMoveRefusal(r.own(), strap, r.cues), /last press is settled/);
+  r.now += OGRAF_UNSURE_MS;
+  r.read(unread);
+  assert.equal(ografMoveRefusal(r.own(), strap, r.cues), null);
+  assert.equal(ografAllOutOffered(r.own(), r.items), true, 'All out still clears it');
 });
 
 test('AC-3 a Take of another cue of the same graphic with no clear answer leaves both not confirmed', async () => {
@@ -761,6 +826,12 @@ test('an action goes once to the OGraf target; every answer that is not clear is
   routes['/act'] = { ok: false, v: MIN_PLAYOUT_V, session: 's', instance: 'i', error: { hop: 'target', code: 'refused', detail: 'No.', cleared: true, loaded: true } };
   const loaded = await actOgraf(SETTINGS, SERVER, TAKE);
   assert.deepEqual([loaded.state, loaded.uncertain, loaded.instance, loaded.ograf], ['server', undefined, 'i', { cleared: true, loaded: true }]);
+  const uncertain = (extra) => ({ ok: false, v: MIN_PLAYOUT_V, session: 's', error: { hop: 'target', code: 'uncertain', detail: 'Look.', ...extra } });
+  routes['/act'] = uncertain({});
+  assert.equal((await actOgraf(SETTINGS, SERVER, TAKE)).ograf.unloaded, true, 'it failed at the clear');
+  assert.equal((await actOgraf(SETTINGS, SERVER, { verb: 'out', slot: TAKE.slot })).ograf.unloaded, undefined);
+  routes['/act'] = uncertain({ cleared: true });
+  assert.equal((await actOgraf(SETTINGS, SERVER, TAKE)).ograf.unloaded, undefined, 'it failed after it');
   routes['/act'] = { ok: false, error: { hop: 'target', code: 'not-found', detail: 'Gone.' } };
   assert.equal((await actOgraf(SETTINGS, SERVER, { verb: 'out', slot: TAKE.slot })).ograf.notFound, true);
   for (const unclear of [new Error('reset'), 'not json', '', { ok: false }, { ok: false, error: { hop: 'target', code: 'uncertain', detail: 'Look.' } }, []]) {
@@ -877,10 +948,20 @@ test('a renderer that loses its connection for a moment: the cue leaves and come
   assert.deepEqual(r.up(), { a: 'ON AIR' });
   r.read();
   assert.deepEqual(r.up(), {});
+  assert.equal(ografMayReturn(r.own(), r.now), true, 'its return is looked for as often as while it was up');
   r.bridge.gone = null;
   r.bridge.act = act;
   r.read();
   assert.deepEqual(r.up(), { a: 'ON AIR' });
+  assert.equal(ografMayReturn(r.own(), r.now), false);
+  r.bridge.gone = new Set([addressOf(strap)]);
+  r.read();
+  assert.equal(ografMayReturn(r.own(), r.now + OGRAF_RETURN_MS), false, 'and not for ever');
+  r.bridge.gone = null;
+  r.read();
+  await r.press('out', 'a');
+  r.read();
+  assert.equal(ografMayReturn(r.own(), r.now), false, 'an Out is not a loss');
 });
 
 test('All out finds a graphic whose cue and item are both gone, through a reload or a Bridge restart', async () => {

@@ -15,6 +15,11 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## Unreleased
+
+When the renderer page of an OGraf server is not open, a Take now says that the renderer is not
+connected, or has no such place, and that nothing was sent.
+
 ## 0.17.0 - 2026-12-24
 
 A cue can now send a MIDI message, so a lighting desk, a sound desk or another MIDI device fires from

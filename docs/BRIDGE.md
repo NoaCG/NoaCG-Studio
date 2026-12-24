@@ -1374,8 +1374,10 @@ Stated plainly, because this doc's whole purpose is to not overstate.
 - **OGraf, the rest of it.** The protocol and `adapters/ograf.ts` landed on 2026-09-26 (§3a),
   proved request by request against a fake server (`e2e/bridge-ograf.spec.ts`), and since
   2026-12-23 on a pinned SuperFly.tv `ograf-server` with its renderer page in a browser
-  (`scripts/ograf-bridge-check.mjs`). The Bridge half of its cues is in 0.16.0 (§3a). Still to come:
-  the page's settings, picker and cues (`docs/work-specs/bridge-ograf-cues/spec.md`), and the same round with the renderer page in CasparCG's HTML producer
+  (`scripts/ograf-bridge-check.mjs`). The Bridge half of its cues is in 0.16.0 (§3a), and the page's
+  settings, picker and cues are live, run from the page against that server on 2026-12-24
+  (`docs/work-specs/bridge-ograf-cues/spec.md`, "Phase notes, the real round"). Still to come: the same
+  round with the renderer page in CasparCG's HTML producer
   ([issue #790](https://github.com/NoaCG/NoaCG-Studio/issues/790)).
 - **Not part of this**: uploading or syncing files to the server's folders. AMCP has no upload;
   that is a helper on the server box or a share the Bridge writes to, a separate design.

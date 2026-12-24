@@ -481,15 +481,15 @@ so a later snap never clears a time typed since. Call `holdClock` from no lifecy
 ```
 
 ```js
-var clockBase = 0;                       // seconds counted up to clockSince
+var clockBase = 0;                       // seconds counted up to clockSince, never rounded
 var clockSince = null;                   // when it was started (epoch ms), null while held
 var clockSent = '0:00';                  // the time the operator's page last sent
 function clockNow() {
-  return clockBase + (clockSince === null ? 0 : Math.max(0, Math.floor((Date.now() - clockSince) / 1000)));
+  return clockBase + (clockSince === null ? 0 : Math.max(0, (Date.now() - clockSince) / 1000));
 }
 function paintClock() {
   var clock = document.querySelector('.graphic-clock');
-  var s = clockNow();
+  var s = Math.floor(clockNow());        // rounded only here, so a stop loses nothing
   if (clock) clock.textContent = Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60);
 }
 function startClock() { if (clockSince === null) clockSince = Date.now(); paintClock(); }
@@ -538,7 +538,8 @@ A reload needs the start time to come from outside the page. NoaCG keeps it for 
 graphic: the element carries the field's id, the class `<prefix>-clock` and `data-count="up"`, and
 the events are named exactly `clockStart`, `clockStop` and `clockReset`. Its output then sends the
 field stamped, `<time>@<start>/<reset time>/<last sent>`: `1:05@1766500000000/0:00/0:00` has run
-since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. A second clock in the same graphic
+since that epoch millisecond, and `1:05@/0:00/0:00` is held at 1:05. It counts in whole
+seconds, so there each stop still drops part of a second. A second clock in the same graphic
 survives Out the same way (its own variables and events) but not a reload; where that matters, make
 each clock its own graphic. On another playout server a reload shows the last time it was sent: tell
 the user.
