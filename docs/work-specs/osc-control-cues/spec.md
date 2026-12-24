@@ -271,7 +271,7 @@ Phase 5 (folders), notes for the phases after it:
   sends the server cues first as before, then the graphics and the OSC cues in the same phase: the
   OSC cues one after another in rundown order, without waiting for the graphics' cloud answer. An
   OSC send is never taken back after Out or All out; one not yet sent when Out comes is skipped.
-  `togetherNote` counts it apart: "1 of 1 on air, 1 of 1 OSC sent".
+  `togetherNote` counts it apart: "1 of 1 on air, 1 of 1 sent to devices".
 - The folder's own Take check (`takeBlocker` for a folder in `serverPlayout.ts`) now carries
   `controlBlockerOf` too, so the TAKE button and the panel judge an OSC member the same way.
 - One by one: a step onto an OSC cue sends it through the cue's own Take and takes nothing off

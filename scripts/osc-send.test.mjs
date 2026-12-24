@@ -214,9 +214,9 @@ test('All together: OSC goes with the graphics, in rundown order, never taken ba
 
 test('the folder note counts OSC as sent, apart from what is on air', () => {
   const r = (id, ok, control, note = ok ? `✓ ${id}` : `${id} was not sent: no Bridge.`) => ({ cueId: id, label: id, ok, sent: true, note, ...(control ? { control: true } : {}) });
-  assert.equal(togetherNote('Winner', [r('A', true), r('L', true, true)]), '✓ Take: Winner, 1 of 1 on air, 1 of 1 OSC sent');
-  assert.equal(togetherNote('Lights only', [r('L', true, true)]), '✓ Take: Lights only, 1 of 1 OSC sent');
-  assert.equal(togetherNote('Winner', [r('A', true), r('L', false, true)]), 'Take: Winner, 1 of 1 on air, 0 of 1 OSC sent. L was not sent: no Bridge.');
+  assert.equal(togetherNote('Winner', [r('A', true), r('L', true, true)]), '✓ Take: Winner, 1 of 1 on air, 1 of 1 sent to devices');
+  assert.equal(togetherNote('Lights only', [r('L', true, true)]), '✓ Take: Lights only, 1 of 1 sent to devices');
+  assert.equal(togetherNote('Winner', [r('A', true), r('L', false, true)]), 'Take: Winner, 1 of 1 on air, 0 of 1 sent to devices. L was not sent: no Bridge.');
 });
 
 test('One by one: an OSC step sends and takes nothing off, so the graphic it goes with stays up', () => {
