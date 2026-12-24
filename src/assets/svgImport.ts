@@ -2009,7 +2009,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
   // is normally hidden in Illustrator (that is how the designer sees their base look), so
   // hidden is a hint here rather than a disqualification. A group inside <defs>/<symbol> is
   // still excluded — nothing there is a layer.
-  const labelOfField = new Map([...candidates, ...images, ...outlines].map((c) => [c.id, c.label]));
+  const bindable = [...candidates, ...images, ...outlines];
   const groups: SvgGroupCandidate[] = Array.from(svg.querySelectorAll('g'))
     .filter((el) => !el.hasAttribute(SVG_CANDIDATE_ATTR))
     .filter((el) => !isInNonRendered(el, svg))
@@ -2019,9 +2019,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
       const id = `g${i}`;
       el.setAttribute(SVG_CANDIDATE_ATTR, id);
       const { label } = stripFieldPrefix(layerName(el));
-      const lentName = Array.from(el.querySelectorAll(`[${SVG_CANDIDATE_ATTR}]`)).some(
-        (inner) => labelOfField.get(inner.getAttribute(SVG_CANDIDATE_ATTR)!) === label,
-      );
+      const lentName = bindable.some((c) => c.label === label && el.querySelector(`[${SVG_CANDIDATE_ATTR}="${c.id}"]`));
       return { id, label, ...(lentName ? { ownName: label } : {}), hidden: isHiddenSubtree(el, svg) };
     });
 
@@ -2145,7 +2143,7 @@ export function importSvgMarkup(source: string): SvgImportResult {
   // Shapes are deliberately NOT numbered with the rest: they share a name with the group they
   // sit in ("Panel"), so numbering the whole set would start the rectangle list at "Panel 2".
   // The picker prints each one's size beside its name, which is what tells them apart anyway.
-  numberRepeats([...candidates, ...images, ...outlines, ...groups]);
+  numberRepeats([...bindable, ...groups]);
   // ONE ELEMENT, ONE NAME. The exclusion above is about shapes that are ONLY shapes; a dual-role
   // backplate is a numbered picture row too, so leaving its shape label as first computed would
   // print "Backplate 2" in Pictures and plain "Backplate" in the growth picker for the very

@@ -144,23 +144,6 @@ function sortKeys(keys: Iterable<string>): string[] {
 }
 
 /**
- * A group read by the name the designer gave it, where numbering it apart from its own text made
- * that name unreadable: `Answer row C` holding its letter as live text is labelled `Answer row C 2`,
- * and only its plate would be bound, leaving the letter on air (#4152).
- *
- * Only for a drawing the runtime SHOWS AND HIDES per row, which has to take everything in it. A
- * gauge would stretch the text inside it, and a plate that travels with its competitor would carry
- * off a place number that belongs to the slot. And not where a text role reads the same name: the
- * group `Goal 1` around a team's figure is that figure's wrapper, not its flash.
- */
-function matchOwnName(role: RecipeRole, ownName: string, roles: readonly RecipeRole[]): ReturnType<typeof matchRole> {
-  if (role.pool === 'text' || !role.perRow || !role.paint?.includes('look') || role.paint.includes('gauge')) return null;
-  const name = readableName(ownName, roles);
-  const namesText = roles.some((r) => (r.kind === 'field' || r.pool === 'text') && !r.countdown && matchRole(r, name));
-  return namesText ? null : matchRole(role, name);
-}
-
-/**
  * Propose a binding for ONE recipe, or null when the names carry no distinctive evidence of it.
  *
  * ONE LAYER, ONE JOB: a name matching several roles takes the LAST one in declaration order, so a
@@ -188,10 +171,21 @@ export function proposeBinding(svg: SvgImportResult, recipe: BehaviourRecipe): P
       if (match) roleOf.set(layer.id, { role, ...match, rank: layer.shape || layer.round ? 2 : 0 });
     }
   }
+  // A GROUP READ BY THE NAME THE DESIGNER GAVE IT, where numbering it apart from its own text made
+  // that name unreadable: `Answer row C` holding its letter as live text is labelled
+  // `Answer row C 2`, and only its plate would be bound, leaving the letter on air (#4152).
+  // Only for a drawing the runtime SHOWS AND HIDES per row, which has to take everything in it: a
+  // gauge would stretch the text inside it, and a plate that travels with its competitor would
+  // carry off a place number that belongs to the slot. And not where a text role reads the same
+  // name: the group `Goal 1` around a team's figure is that figure's wrapper, not its flash.
+  const textRoles = recipe.roles.filter((r) => !r.countdown && (r.kind === 'field' || r.pool === 'text'));
+  const rowLooks = recipe.roles.filter((r) => r.perRow && r.pool !== 'text' && r.paint?.includes('look'));
   for (const layer of layers) {
     if (!layer.ownName || roleOf.has(layer.id)) continue;
-    for (const role of recipe.roles) {
-      const match = matchOwnName(role, layer.ownName, recipe.roles);
+    const name = readableName(layer.ownName, recipe.roles);
+    if (textRoles.some((r) => matchRole(r, name))) continue;
+    for (const role of rowLooks) {
+      const match = matchRole(role, name);
       if (match) roleOf.set(layer.id, { role, ...match, rank: 1 });
     }
   }

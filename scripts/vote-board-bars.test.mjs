@@ -199,7 +199,7 @@ const QUIZ_ROWS = async ({ markup, filled }) => {
   w.play();
   w.__advance(4000);
   const painted = (el) => {
-    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    for (let n = el; n; n = n.parentElement) {
       const cs = w.getComputedStyle(n);
       if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
     }
@@ -221,24 +221,20 @@ const frame = (rows) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 13
 const PARTS = {
   bar: frame((n) => wrap(`Bar ${n}`, n, label('', n, 'votes', 120)) + label(`Option ${n}`, n, 'Yes')),
   plate: frame((n) => wrap(`Row ${n}`, n, label('', n, n, 120)) + label(`Position ${n}`, n, n, 1200) + label(`Name ${n}`, n, 'Ann') + label(`Points ${n}`, n, '10', 1000)),
-  'team.flash': frame((n) => wrap(`Goal ${n}`, n, label('', n, '0', 120)) + label(`Team ${n}`, n, 'Home')),
+  flash: frame((n) => wrap(`Goal ${n}`, n, label('', n, '0', 120)) + label(`Team ${n}`, n, 'Home')),
 };
 
-/** Runs in the browser: which kind of layer (g group, s shape) a role is bound to, per row. */
-const BOUND_KINDS = ({ markup, role }) => {
-  const proposal = window.NOACG_NAMING.bestProposal(window.NOACG_SVG.importSvgMarkup(markup));
-  return Object.values(proposal?.layers?.[role] ?? {}).map((id) => id[0]).join('');
+/** Runs in the browser: the layer a role is bound to on each row, as its kind (g group, s shape)
+ *  and its label. */
+const BOUND = ({ markup, role }) => {
+  const svg = window.NOACG_SVG.importSvgMarkup(markup);
+  const labels = new Map([...svg.groups, ...svg.shapes].map((l) => [l.id, l.label]));
+  const bound = window.NOACG_NAMING.bestProposal(svg)?.layers?.[role] ?? {};
+  return Object.values(bound).map((id) => `${id[0]} ${labels.get(id)}`);
 };
 
 /** The lettered quiz with a chip on each row, drawn FIRST and named close to a pick. */
 const CHIP_QUIZ = LETTERED_QUIZ.replace('<g data-name="Answer row A">', `${KEYS.map((k, i) => wrap(`Audience pick ${k}`, i + 3, label('', i + 3, '24%', 120))).join('')}$&`);
-
-/** Runs in the browser: the name of the layer each row's pick is bound to. */
-const PICKS = ({ markup }) => {
-  const svg = window.NOACG_SVG.importSvgMarkup(markup);
-  const picks = window.NOACG_NAMING.bestProposal(svg)?.layers?.['answer.selected'] ?? {};
-  return Object.values(picks).map((id) => svg.groups.find((g) => g.id === id)?.label);
-};
 
 const SHARES = [5, 10, 15, 20, 25, 10, 10, 5];
 
@@ -255,8 +251,10 @@ const runs = await withBundledPage(SPECS, async (page) => {
     figmaScore: await page.evaluate(LABELS_AND_RECIPE, { markup: FIGMA_SCOREBOARD }),
     twoAnswers: await page.evaluate(QUIZ_ROWS, { markup: LETTERED_QUIZ, filled: 'AB' }),
     fourAnswers: await page.evaluate(QUIZ_ROWS, { markup: LETTERED_QUIZ, filled: 'ABCD' }),
-    chipPicks: await page.evaluate(PICKS, { markup: CHIP_QUIZ }),
-    parts: Object.fromEntries(await Promise.all(Object.entries(PARTS).map(async ([role, markup]) => [role, await page.evaluate(BOUND_KINDS, { markup, role })]))),
+    chipPicks: await page.evaluate(BOUND, { markup: CHIP_QUIZ, role: 'answer.selected' }),
+    bar: await page.evaluate(BOUND, { markup: PARTS.bar, role: 'bar' }),
+    plate: await page.evaluate(BOUND, { markup: PARTS.plate, role: 'plate' }),
+    flash: await page.evaluate(BOUND, { markup: PARTS.flash, role: 'team.flash' }),
   };
 });
 
@@ -317,9 +315,11 @@ test('a quiz row drawn with its letter as live text goes away whole when its ans
 });
 
 test('a group read by its own name never takes a row from the layer named for it', () => {
-  assert.deepEqual(runs.chipPicks, KEYS.map((k) => `Selected ${k}`));
+  assert.deepEqual(runs.chipPicks, KEYS.map((k) => `g Selected ${k}`));
 });
 
 test('a bar, a standings plate and a score figure keep their shape bound, never the group around their text', () => {
-  assert.deepEqual(runs.parts, { bar: 'ss', plate: 'ss', 'team.flash': 'ss' });
+  assert.deepEqual(runs.bar, ['s Bar 1', 's Bar 2']);
+  assert.deepEqual(runs.plate, ['s Row 1', 's Row 2']);
+  assert.deepEqual(runs.flash, ['s Goal 1', 's Goal 2']);
 });
