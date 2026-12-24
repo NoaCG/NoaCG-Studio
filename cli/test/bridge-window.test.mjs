@@ -92,7 +92,7 @@ test('the window says one line per step, and Enter prints a new link that pairs 
     const window = bridge.text();
     assert.match(window, /1\. Pair your browser with this link\. It works once, within two minutes\./);
     assert.match(window, /To pair another browser, copy the link into it, or press Enter here for a new one\./);
-    assert.match(window, /2\. On that page, enter the IP address of your CasparCG server\./);
+    assert.match(window, /2\. vMix and OBS on this computer connect by themselves\. For CasparCG, enter\s+the IP address of your server on that page\./);
     assert.doesNotMatch(window, /—/, 'no em dash in what an operator reads');
     const first = window.match(/app\?bridge=\d+&code=([0-9a-f]+)/)[1];
 
