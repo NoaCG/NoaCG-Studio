@@ -125,9 +125,9 @@ export default function MultiviewPage({ id }: { id: string }) {
   const machineStates = useRef<Record<string, { groups?: Record<string, string> } | null>>({});
   /** A card rebuilt after a command it never drew does not snap to the pose from before it. */
   const [poses] = useState(poseClock);
-  const notePose = (graphic: string, state: { groups?: Record<string, string> } | null) => {
+  const notePose = (graphic: string, state: { groups?: Record<string, string> } | null, answer = false) => {
     machineStates.current[graphic] = state;
-    poses.reported(graphic);
+    poses.reported(graphic, answer);
   };
   const view = useRef<MultiviewHandle>(null);
   const specs = useRef<ClockSpecs>(clockSpecsFrom([]));
@@ -143,10 +143,10 @@ export default function MultiviewPage({ id }: { id: string }) {
       });
       if (to) {
         to(out);
-        return [];
+        return { missed: [], out };
       }
       // The graphics no card's stage took (`deliverItems`).
-      return view.current?.apply(out) ?? [];
+      return { missed: view.current?.apply(out) ?? [], out };
     },
     [session],
   );
@@ -162,7 +162,7 @@ export default function MultiviewPage({ id }: { id: string }) {
       if (Object.keys(only).length === 0) return;
       fold(
         (a, s, now) => {
-          const restore = restoreItems(a, poses.fresh(machineStates.current), s, only);
+          const restore = restoreItems(a, poses.fresh(machineStates.current), s, only, poses.steps());
           return programItems(restore.air, restore.items, s, now);
         },
         (out) => view.current?.applyTo(cardId, out),
@@ -179,8 +179,11 @@ export default function MultiviewPage({ id }: { id: string }) {
   };
   const page = useRef<SessionWirePage | null>(null);
   page.current = {
-    resolveWaiting: nothing,
-    starting: nothing,
+    // Each request asks what is on air (`poseClock`): the first, and the one after each failure.
+    resolveWaiting: (waiting) => {
+      if (waiting) poses.asked();
+    },
+    starting: poses.asked,
     resolved: (r) => {
       draw(r.output);
       setResolved(true);
@@ -193,12 +196,12 @@ export default function MultiviewPage({ id }: { id: string }) {
     },
     recovered: (r) => {
       for (const [graphic, report] of Object.entries(r.live)) {
-        if (report && typeof report === 'object' && 'state' in report) notePose(graphic, (report.state as { groups?: Record<string, string> } | null) ?? null);
+        if (report && typeof report === 'object' && 'state' in report) notePose(graphic, (report.state as { groups?: Record<string, string> } | null) ?? null, true);
       }
       // Every card drawn by now is rebuilt from it, once, through the cards that draw each graphic.
       recovered.current = true;
       fold((a, sp, now) => {
-        const restore = restoreItems(a, reportedPoses(r.live), sp);
+        const restore = restoreItems(a, poses.fresh(reportedPoses(r.live)), sp, undefined, poses.steps());
         return programItems(restore.air, restore.items, sp, now);
       });
     },
@@ -212,7 +215,8 @@ export default function MultiviewPage({ id }: { id: string }) {
     follow: (s) => setFollowing(s.status === 'SUBSCRIBED'),
     commandStatus: nothing,
     hear: (items) => {
-      poses.missed(fold((a, s, now) => claimAndApply(a, items, session.applied, s, now)));
+      const { missed, out } = fold((a, s, now) => claimAndApply(a, items, session.applied, s, now));
+      poses.missed(missed, out);
     },
     machineState: (graphic, state) => notePose(graphic, (state as { groups?: Record<string, string> } | null) ?? null),
     refreshData: nothing,

@@ -555,13 +555,15 @@ export function reportedPoses(live: LiveReportMap): Record<string, NonNullable<N
  * a layer nothing reported, or a stage after this page applied a command, is rebuilt from what was
  * aired, with the clocks' wire values over the plain ones. The items go through `programItems`.
  * `only`, when given, names the layers to rebuild: the boot recovery passes the ones it seeded,
- * since a layer this page took during the read is already on the stage (`seedFromResolve`).
+ * since a layer this page took during the read is already on the stage (`seedFromResolve`). `steps`
+ * are the `next`s no stage took since that state (./multiview.ts `poseClock`), played after it.
  */
 export function restoreItems(
   air: AirPart,
   machineStates: Readonly<Record<string, { groups?: Record<string, string>; held?: Record<string, string>; count?: CountState } | null | undefined>>,
   specs: ClockSpecs,
   only?: LiveCueMap,
+  steps?: ReadonlyMap<string, readonly ReplayItem[]>,
 ): { air: AirPart; items: ReplayItem[] } {
   let clocks = air.clocks;
   let speaking = air.speaking;
@@ -586,6 +588,8 @@ export function restoreItems(
     // (`looks` was seeded from the reports, so an entry cleared since is cleared, not the report's.)
     const look = replaying ? reportedLook(report) : air.looks?.[graphic];
     const items: ReplayItem[] = [];
+    // The rows after a report carry their own steps.
+    const missed = replaying ? [] : (steps?.get(graphic) ?? []);
     // A graphic this page aired typed data on is rebuilt with that envelope, never its empty native
     // data (E1.2a). While its rows replay, its report's envelope and steps are the base (E1.2b):
     // the rows after the report carry the rest.
@@ -604,16 +608,16 @@ export function restoreItems(
     if (typed) {
       items.push({ graphic, msg: { t: 'update', data: {}, typed, ...(look ? { appearance: look } : {}) } });
       // The data again after the pose, as the native rebuild restates it (a snap clears inline styles).
-      if (pose) items.push({ graphic, msg: pose }, { graphic, msg: { t: 'update', data: {}, typed } });
+      if (pose) items.push({ graphic, msg: pose }, { graphic, msg: { t: 'update', data: {}, typed } }, ...missed);
       else {
         // No pose to snap to: the commands it took since its entrance (the report's steps, or what
         // this page aired since its envelope) carry its entrance and every step, so PROGRAM stands
         // where air does.
         // A replayed entrance starts it again, so nothing before it is needed.
-        const steps: readonly ControlSendItem['msg'][] = reported ? reported.steps : (air.typedSteps?.[graphic] ?? []);
+        const taken: readonly ControlSendItem['msg'][] = reported ? reported.steps : (air.typedSteps?.[graphic] ?? []);
         if (!rows.some((item) => item.msg.t === 'play')) {
-          if (!steps.some((msg) => msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
-          items.push(...steps.map((msg) => ({ graphic, msg })));
+          if (!taken.some((msg) => msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
+          items.push(...taken.map((msg) => ({ graphic, msg })));
         }
       }
       all.push(...items, ...(replaying ? rows : []));
@@ -629,7 +633,7 @@ export function restoreItems(
     // Without a state the graphic plays in, unless the replayed rows carry its entrance.
     else if (!rows.some((item) => item.msg.t === 'play')) items.push({ graphic, msg: { t: 'play' } });
     if (data) items.push({ graphic, msg: { t: 'update', data } });
-    all.push(...items, ...rows);
+    all.push(...items, ...missed, ...rows);
   }
   return { air: clocks === air.clocks && speaking === air.speaking ? air : { ...air, clocks, speaking }, items: all };
 }
