@@ -18,9 +18,13 @@
 
 import type { BracketAdapter } from './bracketAdapter.js';
 import { mappingEntries, proposeMapping, RECIPE_VERSION, sourcePaths, sourcePrefix, withBindings, type BindingEntry, type MappingRow, type OfferedValue, type ProductionBindings, type RecipeFormat, type RecipeList, type RecipeValue, type SourceRecipe } from '../model/productionData.ts';
-import { isObject, readExternalRegistration, SEGMENT, type SourceListAdapter } from './externalSource.ts';
+import type { FileChoice } from './fileSource.ts';
+import { isObject, readExternalRegistration, readFileSettings, SEGMENT, type ExternalRegistration, type JsonSettings, type SourceListAdapter } from './externalSource.ts';
 import { normalizeFeedAddress } from './feedSource.ts';
 import { MAX_SEGMENTS, readSourceRecipe, scalarText } from './sourceMapping.ts';
+/** What JSON is read from: a connector's address, or a file on the computer (./fileSource.ts). */
+export type JsonKind = 'external' | 'file';
+
 /** How much of a sample is offered, so a hostile one costs a bounded walk. */
 export const MAX_OFFERS = 200;
 export const MAX_COLLECTIONS = 20;
@@ -31,7 +35,7 @@ export const LIST_CELLS: Record<SourceListAdapter, number> = { lines: 1, schedul
 
 /** A list of records in the sample: offered to a list field, its columns picked from `keys`. */
 export interface JsonCollection {
-  /** The bound path, `external.<id>.<from>`. */
+  /** The bound path, `external.<id>.<from>` or `file.<id>.<from>`. */
   path: string;
   from: string;
   label: string;
@@ -73,10 +77,10 @@ function recordKey(items: Record<string, unknown>[], keys: string[]): string | n
  * MAX_OFFERS values and MAX_COLLECTIONS lists, as deep as a recipe path reads (MAX_SEGMENTS keys), and a walk of at most MAX_VISITS
  * values, so a hostile sample costs a bounded walk.
  */
-export function jsonOffers(sourceId: string, sample: unknown, bounds: { depth?: number; max?: number } = {}): JsonOffers {
+export function jsonOffers(sourceId: string, sample: unknown, bounds: { depth?: number; max?: number } = {}, kind: JsonKind = 'external'): JsonOffers {
   const depth = bounds.depth ?? MAX_SEGMENTS;
   const max = bounds.max ?? MAX_OFFERS;
-  const prefix = sourcePrefix(sourceId, 'external');
+  const prefix = sourcePrefix(sourceId, kind);
   const scalars: OfferedValue[] = [];
   const collections: JsonCollection[] = [];
   let visits = 0;
@@ -222,6 +226,15 @@ export interface ConnectorSource {
   registered?: true;
 }
 
+/** A JSON file's record: the file, and the same settings as a connector's. */
+export interface JsonFileSource {
+  id: string;
+  kind: 'file';
+  label: string;
+  config: FileChoice & { shape: 'values'; v: 1; configRevision: number; lists?: Record<string, SourceListAdapter>; mapping?: SourceRecipe };
+  paused?: boolean;
+}
+
 /** The address a trusted agent could read, or null: https on any port and any host, with no user
  *  name or password in it (./externalSource.ts `parseConnectorConfig` takes the same). */
 export function agentAddress(text: string): string | null {
@@ -259,7 +272,7 @@ export function agentRegistration(o: { id: string; label: string; endpoint: stri
 export type ConnectorPlan =
   | {
       /** The record to write: a reused source's configuration replaced, a new one added. */
-      source: ConnectorSource;
+      source: ConnectorSource | JsonFileSource;
       entries: BindingEntry[];
       /** The reused source's configuration as read (JSON), which the write is fenced on; null for a new one. */
       fence: string | null;
@@ -326,7 +339,7 @@ export function connectorPlan(o: {
   graphic: string;
   bindings: ProductionBindings | undefined;
   /** The source as stored (reused), or the new one's id, label and endpoint. */
-  source: { id: string; label: string; endpoint?: string; config?: unknown; paused?: boolean };
+  source: { id: string; label: string; endpoint?: string; config?: unknown; paused?: boolean; /** The file, for JSON read from one. */ file?: FileChoice };
   rows: MappingRow[];
   choices: Record<string, string | null>;
   collections: JsonCollection[];
@@ -347,18 +360,20 @@ export function connectorPlan(o: {
 }): ConnectorPlan {
   const { id } = o.source;
   // A reused source is read the way the route reads it; a new one starts at config revision 1.
-  const reused = o.source.config === undefined ? null : readExternalRegistration({ id, kind: 'external', config: o.source.config });
-  if (reused && !reused.ok) return { error: 'This connector has no configuration this build reads.' };
-  const stored = reused?.ok ? reused.registration : null;
+  const { file } = o.source;
+  const noun = file ? 'file' : 'connector';
+  const reused = o.source.config === undefined ? null : file ? readFileSettings(o.source.config) : readExternalRegistration({ id, kind: 'external', config: o.source.config });
+  if (reused && !reused.ok) return { error: `This ${noun} has no configuration this build reads.` };
+  const stored: (JsonSettings & Partial<ExternalRegistration>) | null = reused?.ok ? reused.registration : null;
   const configRevision = stored ? stored.configRevision : 1;
-  const prefix = `${sourcePrefix(id, 'external')}.`;
+  const prefix = `${sourcePrefix(id, file ? 'file' : 'external')}.`;
   const entries = mappingEntries(o.graphic, o.rows, o.choices);
   const after = withBindings(o.bindings ?? {}, entries, () => false).bindings;
   const bound = new Set(sourcePaths(after, id).map((p) => p.path.slice(prefix.length)));
 
   // What the source already holds, for the leaves another graphic still reads.
   const before = stored ? readSourceRecipe(stored.mapping, id, configRevision) : null;
-  const refusal = (why: string) => `This connector's saved mapping cannot be read here (${why}). It is kept as it is: saving would drop how its fields read it.`;
+  const refusal = (why: string) => `This ${noun}'s saved mapping cannot be read here (${why}). It is kept as it is: saving would drop how its fields read it.`;
   // A later version is read-only here: never replaced.
   if (before?.status === 'read-only') return { error: refusal(`it is version ${before.version}, a later one`) };
   // An unreadable one is replaced only explicitly: its unreadable outputs (another graphic's
@@ -420,19 +435,20 @@ export function connectorPlan(o: {
   const recipe: SourceRecipe | undefined = Object.keys(outputs).length > 0 ? { v: 1, sourceId: id, configRevision, outputs } : undefined;
   const read = readSourceRecipe(recipe, id, configRevision);
   if (read.status === 'invalid' || read.status === 'read-only') return { error: `This mapping cannot be saved: ${read.status === 'invalid' ? read.error : 'a later version'}.` };
-  const config: ConnectorSource['config'] = {
-    v: 1,
-    configRevision,
-    endpoint: stored ? stored.endpoint : (o.source.endpoint ?? ''),
+  const settings = {
     ...(Object.keys(lists).length > 0 ? { lists } : {}),
     ...(recipe ? { mapping: recipe } : {}),
   };
+  const fence = stored ? JSON.stringify(o.source.config) : null;
+  const paused = o.source.paused ? { paused: true } : {};
+  if (file) return { source: { id, kind: 'file', label: o.source.label, config: { ...file, shape: 'values', v: 1, configRevision, ...settings }, ...paused }, entries, fence, bindings: after };
+  const config: ConnectorSource['config'] = { v: 1, configRevision, endpoint: stored?.endpoint ?? o.source.endpoint ?? '', ...settings };
   if (noacg) config.read = { everyMs: noacg.everyMs };
   if (shaped) config.adapter = kept as BracketAdapter;
   return {
-    source: { id, kind: 'external', label: o.source.label, config, ...(o.source.paused ? { paused: true } : {}) },
+    source: { id, kind: 'external', label: o.source.label, config, ...paused },
     entries,
-    fence: stored ? JSON.stringify(o.source.config) : null,
+    fence,
     bindings: after,
   };
 }
@@ -446,8 +462,9 @@ export function needsRepair(
   sourceId: string,
   offers: JsonOffers,
   outputs: Record<string, RecipeValue | RecipeList> = {},
+  kind: JsonKind = 'external',
 ): Set<string> {
-  const prefix = `${sourcePrefix(sourceId, 'external')}.`;
+  const prefix = `${sourcePrefix(sourceId, kind)}.`;
   const offered = new Set([...offers.scalars.map((s) => s.path), ...offers.collections.map((c) => c.path)]);
   const input = (path: string) => {
     const leaf = path.slice(prefix.length);

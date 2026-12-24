@@ -639,7 +639,9 @@ function settled(sb: Backend, id: string, a: NonNullable<StoreAnswer>, map: Unit
 
 // ── The controller ──────────────────────────────────────────────────────────────────────────────
 
-type TeamNote = string | { teamId: string; updatedBy: string | null; at: string; detail: string };
+type TeamLine = string | { teamId: string; updatedBy: string | null; at: string; detail: string };
+/** Several when a failed save's line covered some: they are read together. */
+type TeamNote = TeamLine | TeamLine[];
 
 /** What the team surfaces render from: the teams, their members, each production's head, and the
  *  per-production save state. */
@@ -819,6 +821,8 @@ const localCueDrafts = new Map<string, LocalCueDraft[]>();
 const inflight = new Set<string>();
 /** The line a failed save left in `notes`, to take back when a later save lands. */
 const failureNotes = new Map<string, string>();
+/** The unread lines failed saves' lines covered ("replaced by theirs"), shown again once a save lands (#4097). */
+const coveredNotes = new Map<string, TeamLine[]>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let running: { userId: string; stop: () => void } | null = null;
 /** Productions this tab is deleting or has deleted (#2568). Ids are never reused, so no read, save
@@ -839,6 +843,7 @@ export function teamMemberName(teamId: string, userId: string | null, members: T
 /** Use the live page's username read. A join name must not show while that read is pending or unavailable. */
 export function teamNoteText(note: TeamNote | undefined, namedMembers: TeamMember[] = []): string | undefined {
   if (note === undefined || typeof note === 'string') return note;
+  if (Array.isArray(note)) return note.map((line) => teamNoteText(line, namedMembers)).join(' ');
   const member = namedMembers.find((m) => m.teamId === note.teamId && m.userId === note.updatedBy);
   const author = note.updatedBy && note.updatedBy === running?.userId
     ? 'Your other window'
@@ -920,6 +925,7 @@ export function stopTeamSync(): void {
   sendingShows.clear();
   localCueDrafts.clear();
   failureNotes.clear();
+  coveredNotes.clear();
   knownAssets.clear();
   storedAssets = new StoredKeys();
   refusedAssets.clear();
@@ -1078,7 +1084,7 @@ async function refreshOnce(): Promise<void> {
       }
       if (!heads.some(h => h.id === id && h.teamId === edit.teamId)) {
         setSaving(id, 'failed');
-        setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });
+        noteFailure(id, 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.');
         continue;
       }
       if (edit.tab === outboxTab()) restore(id, edit);
@@ -1484,13 +1490,19 @@ async function pushSave(id: string): Promise<void> {
   } else {
     saveRetries.delete(id);
     // A failure's line goes with the failure, or it reads as a problem after the retry has saved.
+    // The lines it covered come back, before one written since, also when the failure's was read.
     if (state.notes[id] === failureNotes.get(id)) dismissTeamNote(id);
+    const covered = coveredNotes.get(id);
+    if (covered) setState({ notes: { ...state.notes, [id]: covered.concat(state.notes[id] ?? []) } });
     failureNotes.delete(id);
+    coveredNotes.delete(id);
     if (dirty.has(id)) scheduleSave(id);
   }
 }
 
 function noteFailure(id: string, message: string): void {
+  const shown = state.notes[id];
+  if (shown !== undefined && shown !== failureNotes.get(id)) coveredNotes.set(id, (coveredNotes.get(id) ?? []).concat(shown));
   failureNotes.set(id, message);
   setState({ notes: { ...state.notes, [id]: message } });
 }
@@ -1598,6 +1610,7 @@ function forgetHeldEdit(owner: NonNullable<typeof running>, id: string): void {
   localCueDrafts.delete(id);
   saveRetries.delete(id);
   failureNotes.delete(id);
+  coveredNotes.delete(id);
   const saving = { ...state.saving }, notes = { ...state.notes };
   delete saving[id];
   delete notes[id];
