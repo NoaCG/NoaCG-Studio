@@ -428,7 +428,7 @@ export function renderProductionControllerHtml(payload: ControllerPayload): stri
   <span class="clock mono" id="clock">00:00:00</span>
   <span class="spacer"></span>
   <a href="show_controlpanel.html" title="The per-graphic panel: every field and event button of every graphic">per-graphic panel →</a>
-  <button class="allout" id="v-allout" disabled title="Play every live layer off and clear the frame">■ All out</button>
+  <button class="allout" id="v-allout" disabled title="Play every layer off and clear the frame">■ All out</button>
 </header>
 <div class="nolisten" id="nolisten">
   <strong>The relay is not answering.</strong> Start this page through the bundled launcher
@@ -1493,12 +1493,14 @@ function outCue(stream, pinned) {
   ], '■ Out: ' + cue.graphic);
 }
 function allOut() {
+  // Every graphic, not only what this page knows is live: an overlay left open since an earlier
+  // show keeps a picture no log names (#4158).
   var items = [];
-  for (var g in pgmLive) {
-    items.push({ graphic: g, stream: 'program', msg: { t: 'stop', sound: false } });
-    items.push({ graphic: g, stream: 'program', msg: { t: 'cue', cue: null } });
-  }
-  if (items.length) send(items, '■ All out');
+  PAYLOAD.graphics.forEach(function (g) {
+    items.push({ graphic: g.name, stream: 'program', msg: { t: 'stop', sound: false } });
+    items.push({ graphic: g.name, stream: 'program', msg: { t: 'cue', cue: null } });
+  });
+  send(items, '■ All out');
 }
 // THE TOGGLE. One control puts the selected cue on air and takes it off again - the SPX
 // gesture - and the button says which of the two it is about to do. Re-take (replaying a live
@@ -1654,6 +1656,9 @@ function keepAired(cue) {
 // One read at a time: a slow answer beside a second read would apply the same rows twice. A read
 // with no answer after 5 s is given up, and an answer that still comes is not used.
 var reading = null;
+// Which log the cursor counts in: the relay's "log". When it changes (a new show, #4158), the
+// cursor starts again. What is live here stays so: an overlay left open keeps its picture too.
+var logId = 0;
 // ── THE RELAY STOPPING MID-SHOW (#4155). The header says so once reads fail and none has been
 // answered for RELAY_DOWN_MS, or one hangs, and says SHOW again at the first answer. ──
 var RELAY_DOWN_MS = 1500;
@@ -1686,6 +1691,11 @@ function poll() {
       reading = null;
       noteRelay(!!(data && data.rows));
       if (!data || !data.rows) return;
+      var log = data.log || 0;
+      var changed = (logId && log !== logId) || data.head < cursor;
+      logId = log;
+      // Which clock row was followed last is counted in the old log's ids too.
+      if (changed) { cursor = 0; clockRowAt = {}; return; }
       for (var i = 0; i < data.rows.length; i++) { cursor = data.rows[i].id; applyRow(data.rows[i]); }
     })
     .catch(function () {
@@ -1752,7 +1762,7 @@ function paint() {
   document.getElementById('live-line').innerHTML = pgmNames.length
     ? 'on air: <b>● ' + esc(pgmNames.join(' · ')) + '</b>'
     : bootLog ? '' : '○ nothing on air';
-  document.getElementById('v-allout').disabled = pgmNames.length === 0;
+  document.getElementById('v-allout').disabled = !relayOk;
   // The toggle's faces, painted from the same decision the key runs.
   var selLive = !!(sel && pgmLive[sel.graphic] === sel.id);
   var next = spaceAction(spaceMode, { live: selLive, previewed: !!(sel && stagedId === sel.id) });
@@ -2060,6 +2070,8 @@ fetch('/relay/ping')
     if (!d || !d.ok) throw new Error('no relay');
     relayOk = true;
     cursor = d.head || 0;
+    logId = d.log || 0;
+    paint();
     readBoot(0, cursor);
     setTimeout(finishBootRead, 5000);
     paintMode();
