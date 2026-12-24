@@ -635,7 +635,7 @@ async function countdownPackage(page: Page, context: BrowserContext, origin: str
 }
 
 test('a countdown on air comes back at the time it has reached, not at its full length (#4156)', async ({ page, context }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(120_000);
   const { open, rows } = await countdownPackage(page, context, 'http://relay-countdown.local');
 
   /** The log of one airing, each row sent so many seconds ago, and what a page opened on it reads. */
@@ -844,7 +844,7 @@ test('a baseline that describes a log which no longer exists is thrown away, not
 });
 
 test('a note taken off air in another log does not hide what is on air in this one (#4157)', async ({ page, context }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(120_000);
   const { air, ctl, rows } = await cupTiePackage(page, context, 'http://relay-newlog.local');
   const board = air.locator('.scoreboard');
 
@@ -906,7 +906,7 @@ test('a note taken off air in another log does not hide what is on air in this o
 });
 
 test('a controller left open across a new show still takes and takes off, and a fresh one can clear a picture left up (#4158)', async ({ page, context }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(120_000);
   const { air, ctl, rows } = await cupTiePackage(page, context, 'http://relay-newshow.local');
   const board = air.locator('.scoreboard');
   const take = ctl.locator('#v-take');
