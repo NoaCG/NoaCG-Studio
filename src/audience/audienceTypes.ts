@@ -281,6 +281,12 @@ export const UPVOTE_CLOSED = 'That question is no longer open for upvotes.';
  *  viewer's fault, and trying again shortly works. */
 export const TOO_MANY_VOTES = 'Too many votes at once. Try again in a few seconds.';
 
+/** What a phone page says when the room as a whole is sending too fast (0179): trying again works. */
+export const ROOM_BUSY = 'Many people are sending right now. Try again in a moment.';
+
+/** What a phone page says when this phone itself sent several messages in a row (0179). */
+export const TOO_MANY_MESSAGES = 'Too many messages. Wait a moment.';
+
 /** What a phone page says when it already sent its one word to this question (W3). */
 export const WORD_ALREADY_SENT = 'You have already sent your word.';
 

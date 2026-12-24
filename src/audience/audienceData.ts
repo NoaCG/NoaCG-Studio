@@ -31,6 +31,8 @@ import {
   OPERATOR_SETTLE_MAX,
   NOT_SENT,
   QUESTION_CLOSED,
+  ROOM_BUSY,
+  TOO_MANY_MESSAGES,
   TOO_MANY_VOTES,
   NICKNAME_REFUSED,
   UPVOTE_IN,
@@ -211,7 +213,7 @@ async function joinRead(slug: string, device: string): Promise<JoinRow | null> {
   return one<JoinRow>(await res.json());
 }
 
-/** A refusal's words for a viewer: the two that say what they are, otherwise the generic one. */
+/** A refusal's words for a viewer: those that say what they are, otherwise the generic one. */
 function refusalOf(message: string): SubmitResult {
   // The one refusal that says what it is (0111): the round closed or changed under the phone.
   if (/question has closed/.test(message)) return { ok: false, error: QUESTION_CLOSED, closed: true };
@@ -223,6 +225,9 @@ function refusalOf(message: string): SubmitResult {
   if (/your upvote is already in/.test(message)) return { ok: false, error: UPVOTE_IN };
   // The round's burst cap (0127): a big room voting at once, not this phone's fault.
   if (/too many votes at once/.test(message)) return { ok: false, error: TOO_MANY_VOTES };
+  // The message caps (0179): the room's, or this phone's own.
+  if (/too many messages at once/.test(message)) return { ok: false, error: ROOM_BUSY };
+  if (/too many messages from this phone/.test(message)) return { ok: false, error: TOO_MANY_MESSAGES };
   // A nickname's length (0159): said, so the phone can fix it.
   if (/nickname is 1 to 24 characters/.test(message)) return { ok: false, error: NICKNAME_REFUSED };
   return { ok: false, error: REFUSED };

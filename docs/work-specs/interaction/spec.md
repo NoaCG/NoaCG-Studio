@@ -877,7 +877,7 @@ fresh read-only review challenged them before the final assessment:
   A source's "votes" figure is what the server counted; a vote that changed nothing (older than one
   it holds) shows as dropped.
 - C8. Each source has its own limits. A chat vote never passes the message throttle (the intake's
-  10 in 10 seconds, the server's 20 per 10 seconds on messages). Phones keep 0035's 300 votes per
+  10 in 10 seconds, the server's 100 per 10 seconds on messages, 20 before 0179). Phones keep 0035's 300 votes per
   10 seconds a round, now counted over phone votes only, so a chat burst cannot crowd phones out;
   chat has its own ceiling of 5,000 per round in 10 seconds.
 - C9. The tally gives phone and chat apart and their sum; a result cue carries the sum. Clear
@@ -1017,7 +1017,8 @@ challenged them before the final assessment:
   locale's `[:space:]` (added after the first `/so`).
 - W3. One word per phone per question. A second send from the same phone is refused with "You have
   already sent your word."; a word cannot be changed once sent.
-- W4. Words never count against the message throttle (20 per 10 seconds per production), and the
+- W4. Words never count against the message throttle (100 per 10 seconds per production, 20 before
+  0179), and the
   message throttle no longer counts words. A Word round has its own cap, 300 words in 10 seconds,
   as phone votes have.
 - W5. A phone that sent its word shows the word instead of the box, also after a reload: the join
