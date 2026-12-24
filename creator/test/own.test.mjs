@@ -146,8 +146,9 @@ test('a table fills a graphic, and a refresh finds the row again', async () => {
   file('players.csv', 'Nr,Name,Role\n2,Lee Taylor,Striker\n1,Aino,Coach\n3,Kim,Goalkeeper\n');
   await bench.own.refresh('players.csv');
   assert.deepEqual(await values(one), { f0: 'Lee Taylor', f1: 'Captain' });
-  assert.match((await bench.view()).notice, /keeps what was changed by hand: Role/);
+  // The check that follows by itself leaves it there to read.
   await bench.settled();
+  assert.match((await bench.view()).notice, /keeps what was changed by hand: Role/);
   await bench.undo();
   assert.deepEqual(await values(one), { f0: 'Lee', f1: 'Captain' });
   await bench.redo();

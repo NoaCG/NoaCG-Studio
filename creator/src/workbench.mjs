@@ -457,9 +457,9 @@ export class Workbench {
         if (stop.signal.aborted) return;
         this.#owed.delete(graphic);
         await this.remember({ unchecked: [...this.#owed] });
-        if (!result.ok) this.#say(`The check found something in ${graphic}. Ask the agent to look at it.`);
+        if (!result.ok) this.#say([this.#notice, `The check found something in ${graphic}. Ask the agent to look at it.`].filter(Boolean).join(' '));
       }
-    })));
+    }, { keepNotice: true })));
     this.#check = { stop, done };
   }
 
@@ -468,13 +468,14 @@ export class Workbench {
     this.#check = null;
   }
 
-  /** One thing after another, and nothing while an agent works. What goes wrong is told, not thrown. */
-  #next(work) {
+  /** One thing after another, and nothing while an agent works. What goes wrong is told, not thrown.
+   *  The check comes by itself, so it does not take away what the person is still reading. */
+  #next(work, { keepNotice = false } = {}) {
     const open = this.#need();
     const run = async () => {
       if (this.#open !== open) return;
       if (open.talk.state !== 'idle' || open.sending) return this.#say('Wait until the agent is done.');
-      this.#notice = null;
+      if (!keepNotice) this.#notice = null;
       try { await work(open); } catch (error) { this.#say(error.message); }
       this.onChange();
     };
