@@ -326,6 +326,7 @@ function stageUnpin(el) {
   el.style.fontSize = '';
   el.style.maxWidth = '';
   el.style.height = '';
+  el.style.minHeight = '';
   el.style.whiteSpace = '';
   el.style.overflowWrap = '';
   el.style.textAlign = '';
@@ -335,6 +336,7 @@ function stageUnpin(el) {
 function fitOneStagedLine(el) {
   el.style.fontSize = '';                       // back to the design size before measuring
   el.style.maxWidth = '';
+  el.style.minHeight = '';
   var cs = window.getComputedStyle(el);
   var design = parseFloat(cs.fontSize);
   if (!design) return;
@@ -522,6 +524,28 @@ function fitOneStagedLine(el) {
     var atSize = parseFloat(atCs.fontSize);
     var spill = el.scrollHeight - over;
     if (atSize <= floor + 0.01 && spill > stageLineHeight(el, atCs, atSize) / 2) el.style.height = '';
+  }
+  // A LINE THAT TRIMS ITSELF, AND PAINTS NOTHING, LETS GO THE SAME WAY. A scoreboard name capped at
+  // a width hides its own overflow, so once it wraps past the floor the pin above does not bleed a
+  // hair: it slices the second row through the letters (#4176, "Borussia Mönchengladbach" on sb24).
+  // Counted in ROWS, because two tight rows can stand taller than the room and still report less
+  // than half a row of spill. A line with a ground or a border of its own is a drawn tile, and that
+  // keeps its size as before.
+  if (limitW && !multicol && room > 0 && cs.overflowY !== 'visible') {
+    var ownBg = cs.backgroundColor;
+    var drawn = (cs.backgroundImage && cs.backgroundImage !== 'none') ||
+      (ownBg && ownBg !== 'rgba(0, 0, 0, 0)' && ownBg !== 'transparent') ||
+      parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
+    var rows = stageRowCount(el);
+    var ownCs = window.getComputedStyle(el);
+    var ownSize = parseFloat(ownCs.fontSize);
+    if (!drawn && rows > 1 && ownSize <= floor + 0.01 &&
+        rows * stageLineHeight(el, ownCs, ownSize) > room + 0.5) {
+      // At least the room it was drawn for: a later line can hand this one enough width to be a
+      // single row again, and it must then sit exactly where a name that never wrapped sits.
+      el.style.minHeight = room + 'px';
+      el.style.height = '';
+    }
   }
 
   // ONCE IT HAS WRAPPED, CENTRE IT. A label that took two rows inside a tile was drawn as one,

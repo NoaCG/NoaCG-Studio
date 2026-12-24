@@ -114,11 +114,87 @@ function compRebuild() {
           + '</div>';
   });
   host.innerHTML = html;
+  fitRosterRows();                 // a long line-up takes smaller rows, never the picture's edge
   // The rebuild replaced the lit row too. An update while a row is spotlit (a new note, a new
   // number) lights the row the field names now, without moving it again.
   var root = document.querySelector('.${P}');
   var lit = root && root.classList.contains('${P}-spotlit') ? spotlitRow() : null;
   if (lit) lit.classList.add('${P}-row-on');
+}
+
+// fitRosterRows(): keep a long line-up in the picture. The board grows by a row per player, which
+// is right for an eleven and wrong for an eleven with its substitutes, so once it would come closer
+// to the picture's edge than ROSTER_EDGE the ROWS shrink together: their type and the air above
+// and below it, never the heading. A line-up that fits is not touched. Type stops at
+// ROSTER_TYPE_FLOOR and only the air goes on shrinking; a list too long even for that (past about
+// 26 rows) still outgrows the picture.
+var ROSTER_EDGE = 0.035;           // the room kept above and below, as a share of the picture
+var ROSTER_TYPE_FLOOR = 20 / 1080; // the smallest type a row may carry: 20 px on a 1080 picture
+var ROSTER_MIN_FIT = 0.25;         // how far the rows' air may close
+function fitRosterRows() {
+  var host = document.getElementById('${P}-rows');
+  var root = document.querySelector('.${P}');
+  if (!host || !root) return;
+  var rows = host.querySelectorAll('.${P}-row');
+  host.style.removeProperty('--scale');         // back to the drawn size before measuring
+  for (var i = 0; i < rows.length; i++) {
+    rows[i].style.columnGap = rows[i].style.paddingLeft = rows[i].style.paddingRight = '';
+    for (var c = 0; c < rows[i].children.length; c++) {
+      rows[i].children[c].style.removeProperty('--scale');
+      rows[i].children[c].style.removeProperty('--type-scale');
+      rows[i].children[c].style.lineHeight = '';
+    }
+  }
+  if (!rows.length) return;
+  var drawn = window.getComputedStyle(host);
+  var scale = parseFloat(drawn.getPropertyValue('--scale')) || 1;
+  var typeScale = parseFloat(drawn.getPropertyValue('--type-scale')) || 1;
+  var frame = (root.offsetParent || document.documentElement).clientHeight;
+  // The layout box plus the zone's own centering, not a rect: a rect would read the entrance.
+  function fits() {
+    var shift = /^matrix\\(.*,([^,]+)\\)$/.exec(window.getComputedStyle(root).transform);
+    var top = root.offsetTop + (shift ? parseFloat(shift[1]) : 0);
+    return top >= frame * ROSTER_EDGE && top + root.offsetHeight <= frame * (1 - ROSTER_EDGE);
+  }
+  if (!frame || fits()) return;
+  var floor = frame * ROSTER_TYPE_FLOOR;
+  // Only the height gives. Sideways every row keeps what it was drawn with, so the numbers, names
+  // and notes stay in the same columns.
+  var row = window.getComputedStyle(rows[0]);
+  var across = { columnGap: row.columnGap, paddingLeft: row.paddingLeft, paddingRight: row.paddingRight };
+  var sizes = [];
+  for (var s = 0; s < rows[0].children.length; s++) {
+    sizes.push(parseFloat(window.getComputedStyle(rows[0].children[s]).fontSize) || floor);
+  }
+  for (var r = 0; r < rows.length; r++) {
+    for (var side in across) rows[r].style[side] = across[side];
+    for (var k = 0; k < rows[r].children.length; k++) {
+      var part = rows[r].children[k];
+      part.style.setProperty('--scale', String(scale));
+      if (window.getComputedStyle(part).lineHeight === 'normal') part.style.lineHeight = '1.15';
+    }
+  }
+  function apply(fit) {
+    host.style.setProperty('--scale', String(scale * fit));
+    for (var n = 0; n < rows.length; n++) {
+      for (var t = 0; t < rows[n].children.length; t++) {
+        var least = Math.min(1, floor / sizes[t]);
+        rows[n].children[t].style.setProperty('--type-scale', String(typeScale * Math.max(fit, least)));
+      }
+    }
+  }
+  var low = ROSTER_MIN_FIT;
+  var high = 1;
+  for (var pass = 0; pass < 7; pass++) {        // halve towards the largest rows that fit
+    var middle = (low + high) / 2;
+    apply(middle);
+    if (fits()) low = middle; else high = middle;
+  }
+  apply(low);
+}
+// A list that arrived before the webfonts was measured in the fallback face: measure it again.
+if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+  document.fonts.ready.then(fitRosterRows);
 }
 
 // spotlitRow(): the row the spotlight field names, held to the line-up - the first row below

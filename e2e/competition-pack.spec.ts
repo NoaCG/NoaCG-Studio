@@ -669,6 +669,41 @@ test('Focus row lights a row on its first press, and Back levels the line-up (#2
   }
 });
 
+test('a line-up with its substitutes stays in the picture, and an eleven is drawn as before (#4178)', async ({ page }) => {
+  type Read = { rows: number; inPicture: boolean; size: number; left: number };
+  await toApp(page);
+  const run = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const out = [];
+    for (const id of ['rs01', 'rs02', 'rs03', 'rs05']) {
+      const { win, doc, frame } = await boot(id);
+      frame.style.cssText += 'width:1920px;height:1080px;border:0;';
+      await doc.fonts.ready;
+      const read = (n) => {
+        win.update(JSON.stringify({ f2: Array.from({ length: n }, (_, i) => 'Player ' + (i + 1) + ' | MF').join('\\n') }));
+        const box = doc.querySelector('.results-board-box').getBoundingClientRect();
+        const names = [...doc.querySelectorAll('.results-board-row-name')];
+        return {
+          rows: names.length,
+          inPicture: box.top >= 1080 * 0.03 && box.bottom <= 1080 * 0.97,
+          size: Math.min(...names.map((el) => parseFloat(win.getComputedStyle(el).fontSize))),
+          left: names[0].getBoundingClientRect().left,
+        };
+      };
+      out.push({ id, five: read(5), eleven: read(11), eighteen: read(18), squad: read(26), back: read(11) });
+    }
+    return out;
+  })()`) as ({ id: string } & Record<'five' | 'eleven' | 'eighteen' | 'squad' | 'back', Read>)[];
+  for (const { id, five, eleven, eighteen, squad, back } of run) {
+    expect(eleven, `${id}: an eleven keeps the drawn size`).toEqual({ ...five, rows: 11 });
+    expect(eighteen, id).toMatchObject({ rows: 18, inPicture: true, left: five.left });
+    expect(squad, id).toMatchObject({ rows: 26, inPicture: true, left: five.left });
+    expect(eighteen.size, id).toBeLessThan(five.size);
+    expect(squad.size, `${id}: never under the type floor`).toBeGreaterThanOrEqual(20 - 0.01);
+    expect(back, `${id}: the drawn size comes back`).toEqual(eleven);
+  }
+});
+
 test('Focus competitor and Spotlight light a row on their first press on every tower and podium board (#2268)', async ({ page }) => {
   // The timing tower's Focus competitor and the podium board's Spotlight did nothing on air until
   // a number was typed: their fields started at 0, which names no row. They now start at 1, and a
