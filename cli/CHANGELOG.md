@@ -36,6 +36,13 @@ internal names.
 - `noacg save --update`, and the plan for a published production, now say that the new version reaches
   the outputs by itself when automatic updates are on.
 
+- `noacg scaffold` refuses a `--font` or `--palette` that does not exist and lists the real ones. Before, it
+  took the first one without a word.
+
+- `noacg validate` warns when a font's `@font-face` rule names a file that is not in the package.
+
+- `noacg productions` says which device cues are still locked.
+
 - `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
   column and names that a Companion cue needs. An agent can use it to pick the right button when it
   prepares a show. It never presses one.
