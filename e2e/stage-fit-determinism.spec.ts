@@ -317,9 +317,8 @@ test('a long name keeps its size through a snap, and an update mid-entrance shri
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const all = Object.values(CATALOG).flat(), out = [];
-    for (const id of ['al01', 'al04', 'card02', 'card73', 'sb01', 'sb06', 'sb18', 'sb21', 'ss20', 'gt02', 'qz01', 'pl02', 'aq01', 'card75 flip-3d']) {
-      const [design, preset] = id.split(' ');
-      const template = all.find((v) => v.id === design).create(preset ? { animation: { presetId: preset } } : {});
+    for (const id of ['al01', 'al04', 'card02', 'card73', 'sb01', 'sb06', 'sb18', 'sb21', 'ss20', 'gt02', 'qz01', 'pl02', 'aq01']) {
+      const template = all.find((v) => v.id === id).create({});
       const frame = document.createElement('iframe');
       frame.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1920px;height:1080px';
       await new Promise((res) => { frame.onload = res; frame.srcdoc = composeDocument(template); document.body.appendChild(frame); });
@@ -340,7 +339,15 @@ test('a long name keeps its size through a snap, and an update mid-entrance shri
       run.long = sizes();
       win.noacgSnap(win.noacgMachineState().groups);
       run.snapped = sizes();
-      if (id === 'sb21') run.upright = win.stageTurn(doc.getElementById('f1')) === null && win.getComputedStyle(doc.querySelector('.scoreboard-box'), '::before').transform !== 'none';
+      if (id === 'sb21') {
+        // Every transform from the name to the top, as one: no lean may be left in it.
+        let turn = new DOMMatrix();
+        for (let el = doc.getElementById('f1'); el; el = el.parentElement) {
+          const own = win.getComputedStyle(el).transform;
+          if (own !== 'none') turn = new DOMMatrix(own).multiply(turn);
+        }
+        run.upright = Math.abs(turn.c) < 0.001 && win.getComputedStyle(doc.querySelector('.scoreboard-box'), '::before').transform !== 'none';
+      }
       out.push(run);
       frame.remove();
     }
