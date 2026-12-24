@@ -275,6 +275,8 @@ test('values for the presses reach every press, step and Out, and leave the samp
   assert.deepEqual([worked, valueSets.sample.f1, valueSets.pressed.f0, valueSets.pressed.f1], ['pressed', '', 'Best film', 'Anna']);
   for (const name of ['event-reveal', 'next-2', 'update', 'out', 'out-end', 'take-2']) assert.equal(renders.find((r) => r.name === name).values, 'pressed', name);
   assert.equal(renders.find((r) => r.name === 'take').values, 'sample');
+  const given = coveragePlan({ ...input, pressed: { f0: 'Best song' } }).renders.find((r) => r.name === 'update');
+  assert.equal(given.ops[0].value, longer('Best song'), 'an update grows the value the graphic holds');
   const plain = coveragePlan(input);
   assert.deepEqual([plain.worked, plain.valueSets.pressed, plain.renders.find((r) => r.name === 'event-reveal').values], ['sample', undefined, 'sample']);
 });

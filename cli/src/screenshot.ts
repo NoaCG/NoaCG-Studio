@@ -1273,7 +1273,13 @@ export function describeSequence(shot: SequenceShot): string[] {
 async function buttonWarnings(bridge: BridgeClient, template: SpxTemplate, ops: FrameOp[]): Promise<string[]> {
   const pressed = [...new Set(ops.flatMap((op) => (op.kind === 'event' ? [op.event] : [])))];
   if (!pressed.length) return [];
-  const { merged } = await bridge.validate((await bridge.normalize(template)).template, { bench: false });
+  let merged;
+  try {
+    ({ merged } = await bridge.validate((await bridge.normalize(template)).template, { bench: false }));
+  } catch (e) {
+    // The pictures are made: they are worth more than what could be said about them.
+    return [`What validate says of these buttons could not be read (${e instanceof Error ? e.message.split('\n')[0] : String(e)}).`];
+  }
   return merged.warnings.map((w) => w.message).filter((m) => pressed.some((event) => m.startsWith(`Machine controls: "${event}" `)));
 }
 

@@ -179,21 +179,24 @@ export function stressData(template: SpxTemplate): Record<string, string> {
 }
 
 const cellsOf = (line: string) => line.split(/([|\t])/);
-const letters = (cell: string) => (cell.match(/\p{L}/gu) ?? []).length;
+const isName = (cell: string) =>
+  (cell.match(/\p{L}/gu) ?? []).length >= 4 && !/[\d#/\\]|\.\p{L}{2,4}$/u.test(cell) && (/\s/.test(cell) || !/^(?:\p{Ll}|\p{Lu}\P{Ll}*$)/u.test(cell));
 
 /**
  * The lists again with the cells BEFORE each line's last one grown, or null when there is none to
  * grow (#769). `stressLines` keeps them once, so a long name in front of a number was never tried.
  * The bench judges this beside the stress data; the stress picture stays as it is.
  *
- * Only a cell an operator writes: a word of four letters or more, that no other line repeats and
- * that is not a lower-case word alone. The others are what a runtime reads ("win", "12:30", "FIN"),
- * and doubled they are values that cannot occur.
+ * Only a name or a title: four letters or more, no digit, colour or file in it, no single word all
+ * in one case, and no other line that repeats it. The others are what a runtime reads ("win",
+ * "12:30", "LIVE", "crest.png"), and doubled they are values that cannot occur. The numbers stay at
+ * their samples: one can choose which row is drawn.
  */
 export function leadStressData(template: SpxTemplate): Record<string, string> | null {
   const out = stressData(template);
   let grown = false;
   for (const f of template.fields) {
+    if (f.ftype === 'number') out[f.field] = String(f.value ?? '');
     if (f.ftype !== 'textarea' || !f.value) continue;
     const lines = String(f.value).replace(/\r\n?/g, '\n').split('\n');
     const seen = new Map<string, number>();
@@ -203,7 +206,7 @@ export function leadStressData(template: SpxTemplate): Record<string, string> | 
       const cells = cellsOf(line);
       return cells.map((cell, i) => {
         const word = cell.trim();
-        if (i === cells.length - 1 || letters(word) < 4 || seen.get(word) !== 1 || /^\p{Ll}\S*$/u.test(word)) return cell;
+        if (i === cells.length - 1 || !isName(word) || seen.get(word) !== 1) return cell;
         grown = true;
         return cell.replace(word, () => stressText(word));
       }).join('');

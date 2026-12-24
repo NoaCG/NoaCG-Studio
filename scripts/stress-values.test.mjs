@@ -128,5 +128,9 @@ test('the parts before a list line\'s last one are grown on their own, but never
   assert.equal(list('10:30 | Opening words | A2'), '10:30 | Opening words Opening words | A2');
   // A time, a code, a lower-case key and a word two lines share stay as they are.
   assert.equal(list('10:30 | A2\nFIN | 3\nyellow | Berg\nHome team | 1\nHome team | 2'), null);
+  assert.equal(list('LIVE | 3\n12 March | Oslo\ncrest.png | Berg\n#FFAABB | 4'), null);
+  assert.equal(list('Producer | Jane'), 'Producer Producer | Jane');
+  const agenda = template([{ field: 'f0', ftype: 'textarea', title: 'Talks', value: 'Maya Okonkwo | 42' }, { field: 'f1', ftype: 'number', title: 'Now', value: '1' }]);
+  assert.equal(leadStressData(agenda).f1, '1', 'a number that chooses the row keeps choosing it');
   assert.equal(list('Only words\n# Heading'), null);
 });

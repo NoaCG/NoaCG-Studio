@@ -467,6 +467,8 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   // After the Take the graphic is worked with the values an operator would have filled in.
   if (input.pressed) valueSets.pressed = { ...sample, ...input.pressed };
   const worked = input.pressed ? 'pressed' : 'sample';
+  const longAt = (key: string) =>
+    input.pressed?.[key] !== undefined && stress[key] === undefined && TEXT.has(byKey.get(key)?.ftype ?? '') ? longer(input.pressed[key]) : long[key];
   for (const button of input.buttons) {
     renders.push({ name: `event-${safe(button.event, 'x')}`, values: worked, ground: 'video', state: `${button.label || button.event} after the Take`, ops: [{ kind: 'event', event: button.event }], offsets: [...strip, LATER_MS] });
   }
@@ -487,15 +489,15 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
       }
     }
   }
-  if (first) renders.push({ name: 'update', values: worked, ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
+  if (first) renders.push({ name: 'update', values: worked, ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: longAt(first) }], offsets: strip });
   // The values that change on air in a poll, a score or a ticker: each list and number, updated
   // at the end of the path, where a reveal graphic shows them (#3582).
   // A first text that is a list of numbers (a poll result's options) is in it too: its update
   // above only grows the labels.
   const live = dataKeys
     .filter((k) => byKey.get(k)?.ftype === NUMBER || (byKey.get(k)?.ftype === 'textarea' && (valueSets[worked][k] ?? '').trim().includes('\n')))
-    .map((key) => ({ key, title: byKey.get(key)?.title || key, value: updated(valueSets[worked][key] ?? '', byKey.get(key)?.ftype ?? '', long[key] ?? '') }))
-    .filter(({ key, value }) => key !== first || value !== long[key]);
+    .map((key) => ({ key, title: byKey.get(key)?.title || key, value: updated(valueSets[worked][key] ?? '', byKey.get(key)?.ftype ?? '', longAt(key) ?? '') }))
+    .filter(({ key, value }) => key !== first || value !== longAt(key));
   const room = MAX_UPDATES - (first ? 1 : 0);
   for (const { key, value, title } of live.slice(0, room)) {
     renders.push({ name: `update-${safe(key, 'x')}`, values: worked, ground: 'video', state: `an Update of ${title}${steps > 1 ? ` at ${end}` : ''}`, ops: [...path, { kind: 'set', key, value }], offsets: strip });

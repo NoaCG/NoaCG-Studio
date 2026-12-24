@@ -397,7 +397,7 @@ test.describe('runtime bench detection fixtures', () => {
           html: doc('<div class="fx"><div style="position:absolute;left:200px;top:700px;width:520px;background:#123">' +
             '<div class="fx-mask" style="overflow:hidden"><span id="f0" style="display:block;font-size:40px;color:#fff">High school league final</span></div></div></div>'),
           js: FIXTURE_JS + ${JSON.stringify(js)},
-          fields: [{ field: 'f0', ftype: 'textfield', title: 'League', value: 'High school league final' }],
+          fields: [{ field: 'f0', ftype: 'textfield', title: 'League', value: 'High school league final' }, { field: 'f1', ftype: 'number', title: 'Round', value: '1' }],
         }), { houseContract: false });
       })()`);
       return (res as { warnings: { rule: string; message: string }[] }).warnings.filter((w) => w.rule === 'bench-stress').map((w) => w.message);

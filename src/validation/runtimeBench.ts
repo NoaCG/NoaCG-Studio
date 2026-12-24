@@ -148,8 +148,8 @@ const OFF_AIR_BUDGET_MS = 2_000;
 export const MAX_BENCH_ARROWS = 24;
 /** How long a finding on the long values may take to fit itself away. */
 const LATE_FIT_MS = 600;
-/** The start of a finding that says a box cuts its text: what is cut, and by what. */
-const CUT = /^.+? is (?:cut off by its mask|clipped by) \S+/;
+/** The start of a finding that says a box cuts its text: what is cut, and by what. '' for others. */
+const cutBy = (message: string) => /^.+? is (?:cut off by its mask|clipped by) \S+/.exec(message)?.[0] ?? '';
 /** What a layout finding is about, without the state it was found in or its measurements. */
 const subject = (message: string) => message.split(/ (?:once|at) /)[0].replace(/\d+%/g, '');
 const ON_AIR_ONLY = ' It happens when the values change while the graphic is on air: a Take with the same values shows the text whole, as the stress picture does. Measure the box again in update().';
@@ -1460,12 +1460,12 @@ export async function benchTemplateRuntime(
     const waitingBefore = new Set(win.document.getAnimations());
     call('update', JSON.stringify(benchValues(template, 'stress')));
     await wait(120);
+    finishStarted(win, waitingBefore);
     for (let i = 0; i < presses; i++) {
       call('next');
       await wait(80);
     }
     await wait(80);
-    finishStarted(win, waitingBefore);
     const doubled = 'once every text value is doubled in length';
     // A panel grown by long text is the likeliest way a graphic comes to cover its own line, so
     // the occlusion check belongs here as much as in the settled frame. All of them are remapped
@@ -1483,17 +1483,25 @@ export async function benchTemplateRuntime(
       };
     };
     const messages = (found: FrameIssues[]) => found.flatMap((f) => [...f.errors, ...f.warnings].map((i) => i.message));
-    let stressed = judge(doubled);
     // A graphic that fits its text a moment after the update (a timer, an observer, a font) is read
     // again before it is blamed (#1244). Only while the same words are up: a list that has turned
-    // to its next line says nothing about the line that was found.
-    if (messages(stressed.found).length) {
+    // to its next line says nothing about the line that was found. At the graphic's own speed: at
+    // the bench's, half a second is ten of its animation.
+    const judgeSettled = async (phrase: string) => {
+      let now = judge(phrase);
+      if (!messages(now.found).length) return now;
+      const { words } = now;
+      g.gsap?.globalTimeline?.timeScale(1);
       await waitFor(() => {
-        const later = judge(doubled);
-        if (later.words === stressed.words) stressed = later;
-        return !messages(stressed.found).length || later.words !== stressed.words;
+        const later = judge(phrase);
+        if (later.words !== words) return true;
+        now = later;
+        return !messages(now.found).length;
       }, LATE_FIT_MS, 100);
-    }
+      g.gsap?.globalTimeline?.timeScale(TIME_SCALE);
+      return now;
+    };
+    const stressed = await judgeSettled(doubled);
     for (const found of stressed.found) recordLayout(found, doubled, 'bench-stress');
 
     // A number can choose what is drawn (the next talk, a page): one digit wider points past the
@@ -1508,32 +1516,36 @@ export async function benchTemplateRuntime(
       await wait(160);
       finishStarted(win, waiting);
       const sampled = `${doubled}, with every number at its sample`;
-      for (const found of judge(sampled).found) recordLayout(found, sampled, 'bench-stress');
+      for (const found of (await judgeSettled(sampled)).found) recordLayout(found, sampled, 'bench-stress');
     }
 
     // A list line's last part was lengthened above; the parts before it now are (#769). A warning
     // only: what stands there can be a value the graphic reads, where a long one never occurs.
     const lead = leadStressData(template);
     if (lead) {
+      const [threwBefore, asyncBefore] = [errors.length, asyncErrors.length];
       const waiting = new Set(win.document.getAnimations());
-      call('update', JSON.stringify(lead));
+      const took = call('update', JSON.stringify(lead));
       await wait(160);
       finishStarted(win, waiting);
       const phrase = 'once the earlier parts of each list line are doubled too';
       const known = new Set([...errors, ...warnings].flatMap((i) => (i.rule === 'bench-stress' ? [subject(i.message)] : [])));
-      const grown = judge(phrase).found.flatMap((f) => [...f.errors, ...f.warnings]).filter((i) => !known.has(subject(i.message)));
-      recordLayout({ errors: [], warnings: grown }, phrase, 'bench-stress');
+      const found = took ? (await judgeSettled(phrase)).found.flatMap((f) => [...f.errors, ...f.warnings]) : [];
+      errors.length = threwBefore;
+      asyncErrors.length = asyncBefore;
+      recordLayout({ errors: [], warnings: found.filter((i) => !known.has(subject(i.message))) }, phrase, 'bench-stress');
     }
 
     // The stress picture is a Take with the long values already in place; the pass above changed
     // them on air. A box sized by its entrance cuts the text only on air, so the finding says so:
     // read beside a picture that shows the text whole, it looked untrue (#1244).
-    const cuts = messages(stressed.found).filter((m) => CUT.test(m));
+    const cuts = messages(stressed.found).map(cutBy).filter(Boolean);
     if (cuts.length && Date.now() - startedAt < (opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 2) {
       phase = 'stress (a new Take)';
       call('stop');
       await waitFor(() => !onAir(), OFF_AIR_BUDGET_MS);
       call('update', JSON.stringify(benchValues(template, 'stress')));
+      const waiting = new Set(win.document.getAnimations());
       call('play');
       if (await waitFor(onAir, ON_AIR_BUDGET_MS)) {
         await wait(SETTLE_MS);
@@ -1542,13 +1554,14 @@ export async function benchTemplateRuntime(
           await wait(80);
         }
         await wait(80);
-        const taken = judge(doubled);
-        const stillCut = new Set(messages(taken.found).map((m) => CUT.exec(m)?.[0]));
+        // A mask is not measured while its line still moves, so a slow entrance would read as whole.
+        finishStarted(win, waiting);
+        const taken = await judgeSettled(doubled);
+        const stillCut = messages(taken.found).map(cutBy);
+        const onAirOnly = cuts.filter((cut) => !stillCut.includes(cut));
         if (taken.words === stressed.words) {
-          for (const m of cuts.filter((one) => !stillCut.has(CUT.exec(one)?.[0]))) {
-            for (const list of [errors, warnings]) {
-              for (const one of list) if (one.rule === 'bench-stress' && one.message.startsWith(CUT.exec(m)![0])) one.message += ON_AIR_ONLY;
-            }
+          for (const one of [...errors, ...warnings]) {
+            if (one.rule === 'bench-stress' && onAirOnly.includes(cutBy(one.message))) one.message += ON_AIR_ONLY;
           }
         }
       }
