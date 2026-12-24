@@ -205,6 +205,23 @@ test('--panel shows the control panel after the presses, with what is greyed and
   assert.equal((await run(['screenshot', '--panel', fixture, '--state', 'off', '--out', out])).code, 0, '--panel takes no value');
 });
 
+test('--panel names a tick it does not understand and a press the panel ignores, and takes a list with Windows line endings (#769)', { skip }, async () => {
+  const pkg = path.join(dir, 'panel-boxes');
+  await fs.cp(fixture, pkg, { recursive: true });
+  const html = path.join(pkg, 'timer_fixture.html');
+  const more = ', { "field": "f3", "ftype": "checkbox", "title": "Live", "value": "1" }, { "field": "f4", "ftype": "textarea", "title": "Names", "value": "Ann" }\n    ]\n};';
+  await fs.writeFile(html, (await fs.readFile(html, 'utf8')).replace(/\s*\]\s*\};/, more));
+  // A graphic that says Add point is the choice on air.
+  await fs.appendFile(path.join(pkg, 'js', 'template.js'), "\n(function () { var own = window.noacgMachineState; window.noacgMachineState = function () { var s = own(); s.showing = ['addPoint']; return s; }; })();\n");
+  const r = await run(['screenshot', pkg, '--panel', '--data', 'f3=yes', '--data', 'f4=Ann\r\nBen', '--event', 'wait:1600ms', '--event', 'addPoint', '--out', path.join(dir, 'boxes.png'), '--json']);
+  assert.equal(r.code, 0, r.stderr);
+  const { notes, numbers } = JSON.parse(r.stdout);
+  assert.match(notes.join('\n'), /f3 cannot hold "yes"/);
+  assert.doesNotMatch(notes.join('\n'), /f4/);
+  assert.match(notes.join('\n'), /addPoint was on air already/);
+  assert.equal(numbers.f2, '0', 'the ignored press counted nothing');
+});
+
 test('own values keep the long text in the other fields of a stress frame, and a picture outside the package is named (#769)', async () => {
   const { missingPictures, stillData } = await import('../dist/screenshot.js');
   const bridge = { stateData: async () => ({ f0: 'long long', f1: '188' }) };

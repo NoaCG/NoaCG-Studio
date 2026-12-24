@@ -127,6 +127,8 @@ function pressOn(panel: Page, op: Exclude<FrameOp, { kind: 'wait' | 'set' }>): P
     const name = op.kind === 'event' ? op.event : op.kind;
     if (!button) return `The panel has no button for ${name}.`;
     if (button.disabled) return `${name} was greyed out at that moment, so it was not pressed.`;
+    // The panel drops a press on the choice that is on air already.
+    if (button.getAttribute('aria-pressed') === 'true') return `${name} was on air already, so the press did nothing.`;
     button.click();
     return null;
   }, op);
@@ -136,7 +138,8 @@ function pressOn(panel: Page, op: Exclude<FrameOp, { kind: 'wait' | 'set' }>): P
  *  box cannot hold is left out, because setting it anyway would empty the field on air. */
 function typeInto(panel: Page, template: SpxTemplate, key: string, raw: string): Promise<string | null> {
   const field = template.fields.find((f) => f.field === key);
-  const value = field?.ftype === 'filelist' ? raw.trim().replace(/^\.\//, '') : raw;
+  // A box keeps every line break as \n.
+  const value = field?.ftype === 'filelist' ? raw.trim().replace(/^\.\//, '') : raw.replace(/\r\n?/g, '\n');
   const choice = (field?.items ?? []).findIndex((item) => item.value === value);
   return panel.evaluate(
     ({ key, value, choice }) => {
@@ -152,8 +155,10 @@ function typeInto(panel: Page, template: SpxTemplate, key: string, raw: string):
       // A colour has two boxes, and the text one takes every value.
       const box = wrap.querySelector<HTMLInputElement>('input[type="text"], input.num-input, textarea, select, input[type="checkbox"]');
       if (!box) return `The panel has no box for ${key}, so its value was not changed.`;
-      if (box.type === 'checkbox') box.checked = value === '1' || value === 'true';
-      else {
+      if (box.type === 'checkbox') {
+        if (!['1', 'true', '0', 'false', ''].includes(value)) return refused;
+        box.checked = value === '1' || value === 'true';
+      } else {
         const before = box.value;
         box.value = value;
         if (box.value !== value) {
