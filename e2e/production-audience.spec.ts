@@ -3535,6 +3535,8 @@ test('a phone question reaches phones only once approved, takes one upvote per p
   await settleDurableWrites(ws);
   const program = page.frameLocator('[data-testid="program-stage"] iframe[title="House Q&A"]');
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  // The Playout page hears of the new cue from the other tab: "last" is it only once it is listed.
+  await expect(page.locator('.pd-cue')).toHaveCount(4);
   await page.locator('.pd-cue').last().click();
   await page.getByTestId('verb-take').click();
   await expect(program.locator('body')).toContainText('What about schools?');

@@ -44,7 +44,7 @@ import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
 import { dropRows, rewordRow } from './questionRows';
 import { scrubAudienceCues } from './quizCues';
-import { planResultCue, readResultCues, type ResultPlan, type ResultTargetKey } from './resultCues';
+import { mappedCueIds, mapResultCue, planResultCue, readResultCues, writeOtherVoteCues, type ResultPlan, type ResultTargetKey } from './resultCues';
 import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
 import { hasLiveData } from './liveDataMark';
 import { ownReaderHolds } from './ownReaderHolds';
@@ -684,6 +684,10 @@ export interface Show {
    *  the production so a reload, another tab and another operator update the same cue. ADDITIVE
    *  OPTIONAL; absent = no result staged. */
   resultCues?: Record<string, string>;
+  /** Every cue a vote, rating or quiz has had its result put on, one per graphic: `voteCueKey` to
+   *  the Question last written there (model/resultCues.ts, #4093). All of them follow the vote.
+   *  ADDITIVE OPTIONAL. */
+  voteCues?: Record<string, string>;
   /** The production's QUESTION LIST (model/questions.ts; docs/work-specs/interaction/spec.md): the
    *  questions the operator prepares and puts live on phones, in the operator's order. ADDITIVE
    *  OPTIONAL; absent = none written. Read through `showQuestions`, which drops damaged entries and
@@ -3493,7 +3497,7 @@ export function setShowJoinPage(showId: string, patch: { title?: string; waiting
  * card's cues (model/joinCues.ts `planJoinCue`) still applies after that.
  */
 function sampleCue(show: Show, adopt: string | null | undefined): ShowCue | undefined {
-  if (!adopt || Object.values(readResultCues(show.resultCues)).includes(adopt)) return undefined;
+  if (!adopt || mappedCueIds(show).has(adopt)) return undefined;
   const cue = show.cues?.find((c) => c.id === adopt);
   const graphic = cue && show.graphics.find((g) => g.id === cue.sourceId);
   return graphic && untouchedSeed(cue as ShowCue & Record<string, unknown>, graphic.name, seedValues(graphic.template.fields)) ? cue : undefined;
@@ -3507,7 +3511,8 @@ function sampleCue(show: Show, adopt: string | null | undefined): ShowCue | unde
  * it cannot take them. `chosen` is a graphic the operator just picked, remembered in the same
  * write; `adopt` is a cue already on that graphic (a catalog board's seeded cue) to use as the
  * result cue instead of adding one. `closeOnly` (Stop, S7) writes only into an existing result cue
- * and never adds. Only result values are written (S9). Nothing airs: this writes the record.
+ * and never adds. Only result values are written (S9). A vote's cues on other graphics get the same
+ * result in the same write (#4093). Nothing airs: this writes the record.
  */
 export function stageShowResult(
   showId: string,
@@ -3599,7 +3604,8 @@ export function stageShowResult(
       if (receipt) held.stagedFrom = { ...receipt, fields: [...receipt.fields] };
       else delete held.stagedFrom;
     }
-    show.resultCues = { ...readResultCues(show.resultCues), [questionId]: cue.id };
+    mapResultCue(show, questionId, cue.id, opts.target);
+    writeOtherVoteCues(show, questionId, cue.id, (fields, html) => opts.valuesFor(fields, html, show), opts.target);
     // An explicit pick is remembered, whether it added a cue or landed on the one already there (S5).
     if (opts.chosen && opts.remember !== false && takes(show.graphics.find((g) => g.id === opts.chosen)?.template.fields ?? [])) show[opts.target ?? 'resultTarget'] = opts.chosen;
     return true;

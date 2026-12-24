@@ -29,7 +29,8 @@ export interface LogEntry {
   kind: 'take' | 'out' | 'update' | 'next' | 'play' | 'stop' | 'event' | 'snap' | 'note' | 'auto';
   text: string;
   /** A running vote's counts following on air (#3467): how many updates this one line stands for.
-   *  Consecutive ones on a graphic fold into it (`appendLogEntries`), so the operator's own presses
+   *  Consecutive ones on a graphic fold into it (`appendLogEntries`), a vote on two graphics into a
+   *  line each (#4093), so the operator's own presses
    *  stay readable; the command log the outputs read keeps every row. */
   votes?: number;
   /** The vote round the line's updates carry: another round's start a new line. */
@@ -148,7 +149,7 @@ const foldedInto = (line: LogEntry, e: LogEntry) =>
 
 /** Newest first, capped, and idempotent on row id. A vote's follow update right after another of
  *  the same round on the same graphic folds into that line, which takes the newer row's id and
- *  time. A row older than the line (a refill after a gap) is a line of its own, as any late row
+ *  time and the top; only that round's updates of other graphics may stand between. A row older than the line (a refill after a gap) is a line of its own, as any late row
  *  is, so it never folds across a press between. */
 export function appendLogEntries(current: LogEntry[], incoming: LogEntry[]): LogEntry[] {
   if (incoming.length === 0) return current;
@@ -160,9 +161,11 @@ export function appendLogEntries(current: LogEntry[], incoming: LogEntry[]): Log
     const head = list[0];
     // A page's own lines (negative ids, the newest lowest) come in order; log rows by id.
     const newer = !!head && (e.id < 0 ? head.id < 0 : head.id > 0 && e.id > head.id);
-    if (e.votes && head?.votes && newer && head.graphic === e.graphic && head.round === e.round) {
-      const votes = head.votes + e.votes;
-      list = [{ ...e, text: voteText(votes), votes, from: head.from }, ...list.slice(1)];
+    const at = e.votes && newer ? list.findIndex((line) => !line.votes || line.round !== e.round || line.graphic === e.graphic) : -1;
+    const line = list[at];
+    if (e.votes && line?.votes && line.round === e.round) {
+      const votes = line.votes + e.votes;
+      list = [{ ...e, text: voteText(votes), votes, from: line.from }, ...list.filter((l) => l !== line)];
     } else list = [e.votes ? { ...e, from: e.id } : e, ...list];
   }
   return list.slice(0, LOG_LIMIT);
