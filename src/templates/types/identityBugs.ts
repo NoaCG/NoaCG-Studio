@@ -60,7 +60,7 @@ import { bug33 } from '../cornerBug/bug33';
 import { bug34 } from '../cornerBug/bug34';
 import { bug35 } from '../cornerBug/bug35';
 import { bug36 } from '../cornerBug/bug36';
-import type { GraphicType, TypeBranch } from './graphicType';
+import type { GraphicType, TypeBranch, TypeTimeline } from './graphicType';
 
 // ── STATION IDENT ────────────────────────────────────────────────────────────
 
@@ -471,6 +471,17 @@ export const sponsorStripType: GraphicType = {
 const SPONSOR_HOLD = 6;
 /** The crossfade between two sponsors; the swap happens at its midpoint. */
 const SPONSOR_BEAT = 0.5;
+/** One change of sponsor: the logos blend on this beat and the selection changes at its midpoint. */
+const SPONSOR_CHANGE: TypeTimeline = {
+  name: 'Advance',
+  duration: SPONSOR_BEAT,
+  ease: 'in',
+  calls: [
+    { time: 0, call: 'sponsorBlend' },
+    { time: SPONSOR_BEAT / 2, call: 'sponsorShowNext' },
+  ],
+  layers: {},
+};
 
 /** ROTATING SPONSOR BUG — one slot, several partners, advancing on a timer.
  *
@@ -505,37 +516,46 @@ export const sponsorRotatorType: GraphicType = {
         {
           id: 'advance',
           name: 'Next sponsor',
-          // Blend the logos on this same beat. The selected partner changes at its midpoint.
-          timeline: {
-            name: 'Advance',
-            duration: SPONSOR_BEAT,
-            ease: 'in',
-            calls: [
-              { time: 0, call: 'sponsorBlend' },
-              { time: SPONSOR_BEAT / 2, call: 'sponsorShowNext' },
-            ],
-            layers: {},
-          },
+          timeline: SPONSOR_CHANGE,
           edges: [
             // On air, hold the first partner, then start cycling — no operator input at all.
             { from: { waypoint: 0 }, to: 'advance', trigger: 'timer', after: SPONSOR_HOLD },
             // Then keep going: a self-transition replays the beat for as long as it runs.
             { from: 'advance', to: 'advance', trigger: 'timer', after: SPONSOR_HOLD },
-            // The operator can always jump to the next partner.
+            // The operator can always jump to the next partner, from the first and from every later one.
             { from: { waypoint: 0 }, to: 'advance', trigger: 'operator', event: 'skip' },
+            { from: 'advance', to: 'advance', trigger: 'operator', event: 'skip' },
           ],
         },
         {
-          // Pose-only: entering it plays nothing. Holding a partner on screen IS entering it —
+          // Nothing moves: its one call puts up the partner a change was bringing in, if Hold was
+          // pressed in the middle of one. Holding a partner on screen IS entering it —
           // the machine cancels the armed timer on the way out of the cycling state, and
           // nothing re-arms it until the operator resumes.
           id: 'held',
           name: 'Held',
-          timeline: null,
+          timeline: {
+            name: 'Hold',
+            duration: 0.01,
+            ease: 'in',
+            calls: [{ time: 0, call: 'sponsorFinishChange' }],
+            layers: {},
+          },
           edges: [
             { from: { waypoint: 0 }, to: 'held', trigger: 'operator', event: 'hold' },
             { from: 'advance', to: 'held', trigger: 'operator', event: 'hold' },
             { from: 'held', to: 'advance', trigger: 'operator', event: 'resume' },
+          ],
+        },
+        {
+          // Next sponsor while held: the same crossfade, and no timer, so the partner stays held.
+          id: 'held-next',
+          name: 'Held on next sponsor',
+          timeline: SPONSOR_CHANGE,
+          edges: [
+            { from: 'held', to: 'held-next', trigger: 'operator', event: 'skip' },
+            { from: 'held-next', to: 'held-next', trigger: 'operator', event: 'skip' },
+            { from: 'held-next', to: 'advance', trigger: 'operator', event: 'resume' },
           ],
         },
       ],
