@@ -6,6 +6,7 @@ import {
   addSavedEntryCues,
   addShowCue,
   addHttpCue,
+  addMidiCue,
   addOscCue,
   graphicLayer,
   savedEntriesToAdd,
@@ -71,8 +72,7 @@ import type { SourceStatusStore } from '../../control/sheetSource';
 import { keptWrite } from '../../model/keptWrite';
 import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
-import { httpControlOf } from '../../control/httpSend';
-import { controlRowSummary } from '../../control/controlSend';
+import { controlKindName, controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
 
 /** "A, B and C" — a warning an operator reads under pressure has to be a sentence. */
@@ -780,6 +780,12 @@ export default function CueRundown({
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
+    { id: 'add-midi', label: 'MIDI cue', help: 'Sends one MIDI message to a device on this computer on Take.', disabled: false, footer: false, run: () => {
+      const result = addMidiCue(show.id, selectedCue?.id, heldFolderId ?? undefined);
+      setShows(result.shows);
+      setRundownNote(result.error);
+      if (result.cueId) selectCue(result.cueId);
+    } },
     { id: 'add-empty-folder', label: 'New folder', help: undefined, disabled: false, footer: false, run: () => void newEmptyFolder() },
     { id: 'add-folder', label: 'Folder from selected cues', help: undefined, disabled: !folderCueIds.length, footer: false, run: () => void newFolder(folderCueIds) },
   ];
@@ -1053,7 +1059,7 @@ export default function CueRundown({
           const oscCue = isControlCue(cue);
           const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
           const kind = oscCue
-            ? { glyph: '⇢', tone: 'control', name: httpControlOf(cue) ? 'HTTP cue' : 'OSC cue' }
+            ? { glyph: '⇢', tone: 'control', name: controlKindName(cue) }
             : poolEntry
             ? poolEntry.type === 'picture' ? { glyph: '▧', tone: 'image', name: 'NoaCG image' } : { glyph: 'T', tone: 'graphic', name: 'Graphic' }
             : playoutItem?.kind === 'media'

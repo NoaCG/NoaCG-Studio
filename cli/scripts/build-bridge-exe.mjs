@@ -10,6 +10,10 @@
 // the proof below then also measures a generated tone. Without one the exe is built with no audio
 // reader, which a release refuses (--require-ffmpeg).
 //
+// THE MIDI DRIVER. The prebuilt native file of `@julusian/midi` (MIT, with RtMidi inside) for the
+// exe's platform goes in the same way, with both licences beside it (src/playout/midiWorker.ts).
+// The proof below has the exe unpack it, load it and read this computer's MIDI outputs.
+//
 // HOW. Node's single executable application support (node --experimental-sea-config): esbuild
 // bundles src/playoutEntry.ts and everything it reaches into ONE CommonJS file, Node turns that
 // into a preparation blob, the running node.exe is copied, and postject injects the blob into
@@ -27,7 +31,7 @@
 // (More info -> Run anyway). Signing needs an identity the project has to buy.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -40,6 +44,7 @@ const outDir = path.join(root, 'dist-exe');
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const version = pkg.bridgeVersion;
 if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error(`cli/package.json has no bridgeVersion to build (got ${JSON.stringify(version)})`);
+const midiPackage = path.dirname(require.resolve('@julusian/midi/package.json'));
 const check = !process.argv.includes('--no-check');
 const flagValue = (name) => {
   const i = process.argv.indexOf(name);
@@ -86,6 +91,7 @@ step('bundle src/playoutEntry.ts with esbuild', () => {
 // 2. The preparation blob.
 const seaConfig = path.join(outDir, 'sea-config.json');
 const blob = path.join(outDir, 'bridge.blob');
+const midiLicense = path.join(outDir, 'midi-LICENSE.txt');
 step('write the single-executable blob', () => {
   const assets = {};
   if (ffmpegDir) {
@@ -101,6 +107,11 @@ step('write the single-executable blob', () => {
     writeFileSync(manifest, JSON.stringify({ version: /^FFmpeg (\S+)/.exec(built)?.[1] ?? 'unknown', files }));
     assets['ffmpeg/manifest.json'] = manifest;
   }
+  assets['midi/midi.node'] = path.join(midiPackage, 'prebuilds', `midi-${process.platform}-${process.arch}`, 'node-napi-v7.node');
+  const rtmidi = /Copyright \(c\) [\d-]+ Gary P\. Scavone[\s\S]*?(?=\*\/)/.exec(readFileSync(path.join(midiPackage, 'vendor', 'rtmidi', 'RtMidi.h'), 'utf8'))?.[0];
+  if (!rtmidi) throw new Error('RtMidi.h no longer opens with its licence: the exe must carry it');
+  assets['midi/LICENSE.txt'] = midiLicense;
+  writeFileSync(midiLicense, `@julusian/midi\n\n${readFileSync(path.join(midiPackage, 'LICENSE'), 'utf8').trim()}\n\nRtMidi\n\n${rtmidi.replace(/^ {4}/gm, '').trim()}\n`);
   writeFileSync(
     seaConfig,
     JSON.stringify({ main: bundle, output: blob, disableExperimentalSEAWarning: true, assets }, null, 2),
@@ -130,9 +141,12 @@ writeFileSync(`${exe}.sha256`, `${sha}  ${exeName}\n`);
 
 // 5. Prove it starts and answers as itself.
 if (check) {
-  await step('start the exe and ask /health', async () => {
+  await step('start the exe, ask /health and read the MIDI outputs', async () => {
     const port = 48000 + Math.floor(Math.random() * 1000);
-    const child = spawn(exe, ['--no-open', '--quiet', '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const token = randomUUID();
+    // A fresh cache folder, so the proof unpacks the MIDI driver as a first use would.
+    const home = path.join(outDir, 'midi-home');
+    const child = spawn(exe, ['--no-open', '--quiet', '--port', String(port), '--token', token], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LOCALAPPDATA: home, XDG_CACHE_HOME: home } });
     let stderr = '';
     child.stderr.on('data', (c) => (stderr += c.toString()));
     try {
@@ -151,8 +165,21 @@ if (check) {
         throw new Error(`/health answered ${JSON.stringify(health)}, expected agent noacg-bridge version ${version}`);
       }
       process.stdout.write(`[bridge-exe] /health: ${JSON.stringify(health)}\n`);
+      if (!health.features?.includes('midi')) throw new Error('the exe does not offer MIDI');
+      const ask = async (route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+      const midi = await ask('/midi/ports', {});
+      process.stdout.write(`[bridge-exe] /midi/ports: ${JSON.stringify(midi)}\n`);
+      // A Linux machine without a sound system loads the driver and is then told by it that there is none.
+      const noSoundSystem = process.platform === 'linux' && /Failed to initialise RtMidi/.test(midi.error?.detail ?? '');
+      if (!Array.isArray(midi.ports) && !noSoundSystem) throw new Error('the exe could not load its MIDI driver');
+      // Told, not required: a build machine's only output is a software synth with no sound card.
+      if (midi.ports?.length) process.stdout.write(`[bridge-exe] /midi: ${JSON.stringify(await ask('/midi', { sendId: 'proof', port: midi.ports[0], message: { type: 'note-off', channel: 1, data1: 60, data2: 0 } }))}\n`);
     } finally {
+      const ended = new Promise((r) => child.once('exit', r));
       child.kill();
+      await ended;
+      // Windows holds a loaded library until the MIDI process, which ends with the Bridge, is gone.
+      rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
   });
   if (ffmpegDir) {
@@ -185,6 +212,6 @@ if (check) {
   }
 }
 
-for (const f of [bundle, blob, seaConfig, path.join(outDir, 'ffmpeg-manifest.json')]) if (existsSync(f)) rmSync(f);
+for (const f of [bundle, blob, seaConfig, midiLicense, path.join(outDir, 'ffmpeg-manifest.json')]) if (existsSync(f)) rmSync(f);
 const mb = (readFileSync(exe).length / 1024 / 1024).toFixed(1);
 process.stdout.write(`[bridge-exe] ${path.relative(root, exe)} (${mb} MB, sha256 ${sha.slice(0, 12)}…) - NoaCG Bridge ${version}\n`);

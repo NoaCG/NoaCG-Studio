@@ -1,5 +1,6 @@
 // guards: scripts/agent-review.mjs
 // guards: supabase/migrations/0175_agent_review_outcomes.sql
+// guards: supabase/migrations/0176_agent_review_feedback.sql
 //
 // What a reviewer reads of a graphic (consent-and-review AC-4), over rows as `agent_review_item`
 // answers them, and the two promises around it: nothing lands in this public checkout, and the
@@ -13,7 +14,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { outcomeLines, outcomeOf, outsideCheckout, withAssets } from './agent-review.mjs';
+import { judgement, listLine, outcomeLines, outcomeOf, outsideCheckout, withAssets } from './agent-review.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const saved = '2026-12-01T10:00:00.000Z';
@@ -77,11 +78,27 @@ test('stored files come back into the template, and a missing one is said rather
   await assert.rejects(withAssets(climbing, 'someone', async () => assert.fail('asked')), /not in storage/);
 });
 
-test('the reviewer check and the log are in front of every read, and the command has no other way in', async () => {
-  const sql = (await readFile(new URL('../supabase/migrations/0175_agent_review_outcomes.sql', import.meta.url), 'utf8')).replace(/--[^\n]*/g, '');
-  const body = /create or replace function public\.agent_review_item\([\s\S]*?\$\$;/.exec(sql)[0];
-  assert.ok(body.indexOf('not a listed reviewer') < body.indexOf('agent_review_stamp'));
-  assert.match(body, /insert into public\.admin_audit_log/);
+test('the list says what an item is and what waits, and never its content', () => {
+  const item = { id: 'i', createdAt: saved, types: ['lower-third', 'deleted'], outcomes: { g: { firstAiredAt: saved } }, feedback: 2, unanswered: 1, brief: 'SECRET' };
+  assert.equal(listLine(item), 'i  2026-12-01 10:00 UTC  lower-third, deleted, aired, feedback 2 (1 without a change)');
+  assert.equal(listLine({ ...item, outcomes: {}, feedback: 0, unanswered: 0 }), 'i  2026-12-01 10:00 UTC  lower-third, deleted, no feedback');
+});
+
+test('feedback has both verdicts and a note that fits', () => {
+  assert.deepEqual(judgement({ look: 'good', use: 'poor' }, ' hard to reach \n'), { p_look: 'good', p_use: 'poor', p_note: 'hard to reach' });
+  assert.throws(() => judgement({ look: 'good' }), /--use is one of/);
+  assert.throws(() => judgement({ look: 'nice', use: 'good' }), /--look is one of/);
+  assert.throws(() => judgement({ look: 'good', use: 'good' }, 'x'.repeat(2001)), /2000/);
+});
+
+test('the reviewer check and the log are in front of every read and write, and the command has no other way in', async () => {
+  const sql = (await readFile(new URL('../supabase/migrations/0176_agent_review_feedback.sql', import.meta.url), 'utf8')).replace(/--[^\n]*/g, '');
+  for (const name of ['agent_review_item', 'agent_review_list', 'agent_review_judge', 'agent_review_answer']) {
+    const body = new RegExp(`create or replace function public\\.${name}\\([\\s\\S]*?\\$\\$;`).exec(sql)[0];
+    assert.match(body, /declare\s+v_role text := public\.agent_review_role\(p_reviewer\);/, name);
+    assert.match(body, /insert into public\.admin_audit_log/, name);
+  }
+  assert.match(sql, /revoke all on table public\.agent_review_feedback from public, anon, authenticated, service_role;/);
   const script = await readFile(new URL('./agent-review.mjs', import.meta.url), 'utf8');
   assert.deepEqual([...script.matchAll(/sb\.from\('([a-z_]+)'\)/g)].map((m) => m[1]), ['admin_users']);
 });

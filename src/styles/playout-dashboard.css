@@ -2443,6 +2443,8 @@ span.pd-mv-name { cursor: default; }
 .pd-osc-dest, .pd-osc-arg { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
 .pd-osc-arg select { flex: 0 0 auto; }
 .pd-osc-arg input { flex: 1 1 8em; min-width: 0; }
+.pd-midi-port { display: flex; gap: 6px; align-items: center; }
+.pd-midi-port select { flex: 1 1 0; min-width: 0; width: auto; }
 /* The On Out message: the same fields, under a hairline so the two messages read apart. */
 .pd-osc-out { grid-column: 1 / -1; display: grid; grid-template-columns: inherit; gap: 8px 14px; padding-top: 8px; border-top: 1px solid var(--line, rgba(255, 255, 255, 0.08)); }
 .pd-osc-tests { display: flex; gap: 8px; flex-wrap: wrap; }

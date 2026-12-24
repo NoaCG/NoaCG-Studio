@@ -12,11 +12,10 @@ internal names.
 
 ## Unreleased
 
-- Four more recipes for the graphic skill: `scoreboard`, `poll`, `winner` and `question-qr`. A
-  scoreboard gets a button that takes a point back, and Final and Reopen. A poll can close the vote,
-  show the result and call the winner. A winner graphic holds the name back until you press the
-  button. A question with a QR code can shrink to a corner and show that questions are closed. Your
-  agent reads the one it needs by itself, so there is nothing to do.
+- A Bridge started with `noacg bridge` can send MIDI messages for MIDI cues, on Windows, macOS and
+  Linux. On macOS and Linux, a message the system refuses can still read as sent. It has not been
+  tried with a real MIDI device yet, and sending from Linux is untested. The MIDI driver is an
+  optional part of the install: without it everything else works.
 
 - `noacg coverage` ends its long test values on the sample's own last word. Before, a value could stop
   mid-sentence ("Got a question for the"), so a graphic that showed every word looked as if it had cut
@@ -241,6 +240,16 @@ internal names.
 - `noacg pack --save` against a NoaCG without accounts, such as one running on your own machine, now
   says plainly that nothing was sent. Before, it said the package may or may not have arrived. Nothing
   to do.
+
+- A spreadsheet given to `--rundown` reads right in more cases. A CSV that Excel saved without
+  UTF-8 keeps its accented letters, and an Excel cell holding an error such as `#DIV/0!` is left
+  empty and named, where the error used to become the cue's text.
+
+- Four more recipes for the graphic skill: `scoreboard`, `poll`, `winner` and `question-qr`. A
+  scoreboard gets a button that takes a point back, and Final and Reopen. A poll can close the vote,
+  show the result and call the winner. A winner graphic holds the name back until you press the
+  button. A question with a QR code can shrink to a corner and show that questions are closed. Your
+  agent reads the one it needs by itself, so there is nothing to do.
 
 ## 0.13.0 - 2026-12-12
 

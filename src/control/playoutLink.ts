@@ -62,6 +62,7 @@ import {
   type CasparSlot,
   type CasparTarget,
   type ListItem,
+  type MidiRequestWire,
   type OscRequestWire,
   type HttpRequestWire,
   type PlayoutAction,
@@ -522,7 +523,9 @@ interface BridgeReply {
   loadProblem?: string;
   mediaFolder?: string;
   cancelled?: true;
-  /** `/osc`: where the datagram went (and its size); `/http`: where the request went and the
+  /** `/midi/ports`: the MIDI outputs of the Bridge's computer. */
+  ports?: string[];
+  /** `/osc`: where the datagram went (and its size); `/midi`: which output took the message; `/http`: where the request went and the
    *  device's status. `repeat`: this answer repeats an earlier send. */
   sent?: { to: string; bytes?: number; status?: number };
   repeat?: true;
@@ -549,7 +552,7 @@ const bridgePayloadFields = {
   adapters: true, agent: true, cancelled: true, capabilities: true, channel: true, channels: true, code: true,
   command: true, expiresIn: true, features: true, generation: true, instance: true, items: true,
   lines: true, link: true, linked: true, loadProblem: true, mediaFolder: true, observedAt: true, overlays: true, players: true,
-  png: true, raw: true, renderers: true, repeat: true, sent: true, servers: true, session: true, slots: true, status: true,
+  png: true, ports: true, raw: true, renderers: true, repeat: true, sent: true, servers: true, session: true, slots: true, status: true,
   token: true, version: true, vmix: true, warning: true,
   check: true, id: true, state: true, progress: true, fileKey: true, measure: true, waveform: true, problem: true,
   copied: true, listed: true,
@@ -1234,14 +1237,18 @@ export type OscSendResult =
   | { state: 'sent'; to: string; repeat: boolean }
   | { state: 'refused' | 'uncertain' | 'no-bridge'; detail: string };
 
-/** Whether the paired Bridge can send OSC now, for the OSC cue editor's status line. An unpaired
+/** Why a Bridge without this kind of cue cannot send it. MIDI is also missing where a current
+ *  Bridge has no MIDI driver for its system, so it does not say "too old". */
+const cannotSend = (kind: 'osc' | 'http' | 'midi') =>
+  `This NoaCG Bridge ${kind === 'midi' ? 'cannot send MIDI' : `is too old to send ${kind.toUpperCase()}`} cues. Download the current NoaCG Bridge.`;
+
+/** Whether the paired Bridge can send a control cue of this kind now, for its editor's status line. An unpaired
  *  browser asks nothing of any local address (docs/work-specs/osc-control-cues/spec.md D5). */
-export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: 'osc' | 'http' = 'osc'): Promise<{ ready: boolean; detail: string }> {
-  const what = kind === 'osc' ? 'OSC' : 'HTTP';
-  if (!bridgePaired(settings)) return { ready: false, detail: `Connect NoaCG Bridge in Playout settings to send ${what} cues.` };
+export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: 'osc' | 'http' | 'midi' = 'osc'): Promise<{ ready: boolean; detail: string }> {
+  if (!bridgePaired(settings)) return { ready: false, detail: `Connect NoaCG Bridge in Playout settings to send ${kind.toUpperCase()} cues.` };
   const probed = await probeBridge(settings.agentUrl);
   if (probed.unreachable) return { ready: false, detail: probed.unreachable.detail };
-  if (!probed.features.includes(kind)) return { ready: false, detail: `This NoaCG Bridge is too old to send ${what} cues. Download the current NoaCG Bridge.` };
+  if (!probed.features.includes(kind)) return { ready: false, detail: cannotSend(kind) };
   return { ready: true, detail: 'NoaCG Bridge ready' };
 }
 
@@ -1323,6 +1330,53 @@ export async function sendHttp(settings: Pick<PlayoutSettings, 'agentUrl' | 'age
   } finally {
     answered();
   }
+}
+
+/** How long the page waits for `/midi`. The Bridge answers within 4 s even when it has to start its
+ *  MIDI process first (cli/src/playout/midi.ts). */
+export const MIDI_CUE_TIMEOUT_MS = 6000;
+
+/** ONE MIDI MESSAGE THROUGH THE PAIRED BRIDGE, the way `sendOsc` sends one OSC message. `sent`: the
+ *  MIDI driver took it. Nothing here ever resends. */
+export async function sendMidi(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: MidiRequestWire): Promise<OscSendResult> {
+  if (!bridgePaired(settings)) return { state: 'no-bridge', detail: 'Connect NoaCG Bridge in Playout settings to send MIDI cues.' };
+  const answered = noteSendStarted();
+  try {
+    const known = currentBridges.get(settings.agentUrl);
+    const probed = known ? { unreachable: null, features: known } : await probeBridge(settings.agentUrl);
+    if (probed.unreachable) return { state: 'no-bridge', detail: probed.unreachable.detail };
+    if (!probed.features.includes('midi')) return { state: 'no-bridge', detail: cannotSend('midi') };
+    const call = await callBridge(settings.agentUrl, '/midi', { ...request }, MIDI_CUE_TIMEOUT_MS, settings.agentToken);
+    const uncertain = { state: 'uncertain', detail: 'Send uncertain. Check the device.' } as const;
+    if ('timedOut' in call || 'networkError' in call) {
+      currentBridges.delete(settings.agentUrl);
+      return uncertain;
+    }
+    if (call.http === 401) return { state: 'no-bridge', detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const body = call.body;
+    if (call.bodyKind !== 'object') return uncertain;
+    if (body.ok === true && body.sent && typeof body.sent.to === 'string') return { state: 'sent', to: body.sent.to, repeat: body.repeat === true };
+    const detail = body.error?.detail;
+    if (body.ok === false && typeof detail === 'string' && detail) return { state: body.error?.code === 'uncertain' ? 'uncertain' : 'refused', detail };
+    return uncertain;
+  } finally {
+    answered();
+  }
+}
+
+/** The MIDI outputs of the Bridge's computer, or why they cannot be read. Asking also starts the
+ *  Bridge's MIDI process, so a later Take does not wait for it. */
+export async function readMidiPorts(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<{ ports: string[] } | { detail: string }> {
+  const bridge = await oscBridgeState(settings, 'midi');
+  if (!bridge.ready) return { detail: bridge.detail };
+  const call = await callBridge(settings.agentUrl, '/midi/ports', {}, MIDI_CUE_TIMEOUT_MS, settings.agentToken);
+  if ('http' in call) {
+    if (call.http === 401) return { detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const ports: unknown = call.body?.ports;
+    if (Array.isArray(ports)) return { ports: ports.filter((p) => typeof p === 'string') };
+    if (call.body?.error?.detail) return { detail: call.body.error.detail };
+  }
+  return { detail: 'The MIDI outputs could not be read.' };
 }
 
 /** Only an accepted All out can finish a native cut after the production closes. In that case
