@@ -48,12 +48,16 @@ with reader as materialized (
     coalesce((o.metadata->>'size')::bigint, 0) as bytes,
     coalesce(o.metadata->>'mimetype', '') as type, o.created_at
   from storage.objects o where o.bucket_id = 'user-assets'
-), judged as (
+), judged as materialized (
+  -- Two equality joins, each at most one row a file, so the time grows with the files and not with
+  -- files times references.
   select s.*, exists (select 1 from auth.users u where u.id::text = s.folder and not s.is_team)
       or exists (select 1 from public.teams t where t.id::text = s.folder and s.is_team) as has_owner,
-    (select bool_and(r.only_deleted) from refs r
-      where r.ref = s.name or (s.file like 'audio-%' and r.ref = substr(s.file, 7))) as only_deleted
+    case when n.ref is null then h.only_deleted
+      else n.only_deleted and coalesce(h.only_deleted, true) end as only_deleted
   from stored s
+  left join refs n on n.ref = s.name
+  left join refs h on h.ref = case when s.file like 'audio-%' then substr(s.file, 7) end
 ), listed as (
   select j.*, case when only_deleted is false then null when only_deleted then 'deleted record only'
       when has_owner then 'nothing names it' else 'account or team gone' end as why,
