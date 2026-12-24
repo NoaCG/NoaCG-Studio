@@ -465,7 +465,7 @@ test('the picture check sees a real picture over the text, and leaves a well pla
       <script>function update(data) { const d = JSON.parse(data); ${set} }
       function noacgDispatch() { document.body.classList.add('pressed'); }</script>`;
     const { findings, notes } = await checkPictures({
-      keys: ['f1'], sample: { f1: '' }, title: () => 'Still', presses, dir: out,
+      keys: ['f1'], sample: { f0: 'Best Nordic Short', f1: '' }, title: () => 'Still', presses, dir: out,
       render: (ops, more) => shootSequence('https://example.test', html, undefined, {
         width: 600, height: 400, data: { f1: '' }, ops, buttons: [], offsets: [1500], settleAt: 1500, compact: true, background: GROUND_PLATES.video, ...more,
       }),
@@ -488,17 +488,37 @@ test('the picture check sees a real picture over the text, and leaves a well pla
   const over = 'left:0; top:0; width:600px; height:400px';
   assert.equal((await check(`#f1 { ${over}; background-size:cover }`, '<div id="f1" class="bg"></div>', "if (d.f1) document.getElementById('f1').style.backgroundImage = `url(${d.f1})`;".replaceAll('`', "'").replace("'url(${d.f1})'", "'url(' + d.f1 + ')'"))).length, 1);
   assert.equal((await check(`svg { position:absolute; ${over} }`, '<svg viewBox="0 0 600 400"><image id="f1" width="600" height="400" preserveAspectRatio="xMidYMid slice"/></svg>', "if (d.f1) document.getElementById('f1').setAttribute('href', d.f1);")).length, 1);
+  const paint = (image) => `if (d.f1) document.getElementById('f1').style.backgroundImage = ${image};`;
+  const tinted = paint("'linear-gradient(transparent, rgba(0,0,0,.6)), url(' + d.f1 + ')'");
+  assert.equal((await check(`#f1 { ${over}; background-size:cover }`, '<div id="f1" class="bg"></div>', tinted)).length, 1, 'a photo under a tint of its own');
+  // Where a contained picture lies: at the left edge it reaches the title, at the right it does not.
+  const title = 'h1 { left:0; width:150px; font-size:10px; top:2px }';
+  const contained = `${over}; object-fit:contain; object-position`;
+  assert.match((await check(`#f1 { ${contained}:0 0 } ${title}`)).join('\n'), /^picture-wide-take: .*Best Nordic Short/);
+  const aligned = (at) => check(`svg { position:absolute; ${over} } ${title}`, `<svg viewBox="0 0 600 400"><image id="f1" width="600" height="400" preserveAspectRatio="${at} meet"/></svg>`, "if (d.f1) document.getElementById('f1').setAttribute('href', d.f1);");
+  assert.equal((await aligned('xMinYMin')).length, 1);
+  assert.equal((await aligned('xMaxYMax')).length, 0);
+  // A slot's own word gives way to its picture, and so does a title under a card laid over it.
+  const word = '<div style="position:absolute; left:20px; top:80px; width:320px; height:180px"><span>PHOTO</span><img id="f1" style="left:0; top:0"></div>';
+  assert.deepEqual(await check(box, word), []);
+  const card = '<div style="position:absolute; inset:0; background:#123"><img id="f1" style="left:0; top:0"></div>';
+  assert.deepEqual(await check('#f1 { width:300px }', card), []);
   // A picture in the row pushes the words after it out of the frame.
   assert.match((await check('h1, #f1 { position:static } body { display:flex; width:max-content } h1 { order:2 }')).join('\n'), /pushes out of the frame the text "Best Nordic Short"\./);
   // A fault only a press shows, whose picture fades in from part way through the step.
   const press = [[{ event: 'reveal', label: 'Reveal' }]];
   const late = `${box} #f1 { opacity:0; transition:opacity .6s .25s } .pressed #f1 { opacity:1; top:0 }`;
-  assert.match((await check(late, undefined, undefined, press)).join('\n'), /^picture-wide-reveal: after Reveal, /);
+  assert.match((await check(late, undefined, undefined, press)).join('\n'), /^picture-wide-event-reveal: after Reveal, /);
   // An alert with an endless pulse that takes itself off: read while it is up, not once it has gone.
   const alert = `#f1 { top:0; animation:pulse 2s infinite } @keyframes pulse { 50% { opacity:.9 } }`;
   assert.equal((await check(alert, undefined, `if (d.f1) { document.getElementById('f1').src = d.f1; setTimeout(() => { document.body.innerHTML = ''; }, 5000); }`)).length, 1);
+  // The same alert beside a line that stays: the last read holds only that line.
+  const beside = '<img id="f1"><p style="position:absolute; right:0; bottom:0; margin:0">Channel</p>';
+  const leaves = `if (d.f1) { document.getElementById('f1').src = d.f1; setTimeout(() => { document.getElementById('f0').remove(); document.getElementById('f1').remove(); }, 5000); }`;
+  assert.equal((await check(alert, beside, leaves)).length, 1);
+  await check(late, undefined, undefined, press);
   const files = await fs.readdir(out);
-  assert.ok(files.includes('picture-wide-reveal.jpg'), 'the frame a finding names is on disk');
+  assert.ok(files.includes('picture-wide-event-reveal.jpg'), 'the frame a finding names is on disk');
 });
 
 test('ticker label coverage reads the settled block independently of the story', async (t) => {

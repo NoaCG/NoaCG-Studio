@@ -372,8 +372,8 @@ export interface SequenceShot {
   standingsProblem?: string | null;
   /** One entry per visible label block, including a block left blank on screen. */
   tickerLabels?: string[];
-  /** The settled texts of the last frame, when `readTexts` asked for them. */
-  texts?: TextRead[];
+  /** The settled texts and the frame they were read from, when `readTexts` asked for them. */
+  reads?: SettledRead[];
   /** The frame: PNG, or JPEG when `compact` and over a background. */
   image: Uint8Array;
   /** The ops that ran, the Take included, as `describeOp` writes them. */
@@ -579,30 +579,35 @@ async function runOp(page: Page, op: Exclude<FrameOp, { kind: 'wait' }>, data: R
 /** The longest a read waits for the pictures on the page, in real time. */
 const PICTURES_CAP_MS = 3000;
 
+/** The texts that stood still at one moment, and the frame of that moment. */
+export interface SettledRead {
+  texts: TextRead[];
+  image: Uint8Array;
+}
+
 /**
- * The texts of the settled page (`readTexts`) and the frame they were read from, once its pictures
- * have loaded and come to rest. A transition that starts part way through a step is held where it
- * is (`advance`), so at the settled frame a picture can still be fading in, too faint to cover
- * anything: the page is read again each time what is still running has ended. A graphic that takes
- * itself off meanwhile leaves the last read that still held a text.
+ * The texts of the settled page (`readTexts`), once its pictures have loaded. A transition that
+ * starts part way through a step is held where it is (`advance`), so at the settled frame a
+ * picture can still be fading in, too faint to cover anything: the page is read again each time
+ * what is still running has ended. Every read is kept, since an alert may have gone by the last.
  */
-async function textsAtRest(page: Page, opts: SequenceOptions, pictures: Record<string, string>): Promise<{ texts: TextRead[]; image: Uint8Array | null }> {
+async function textsAtRest(page: Page, opts: SequenceOptions, pictures: Record<string, string>): Promise<SettledRead[]> {
   const loaded = page.evaluate(() => Promise.all(Array.from(document.images).map((img) => img.decode().catch(() => undefined))).then(() => undefined));
   await Promise.race([loaded.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, PICTURES_CAP_MS))]);
-  let rest: { texts: TextRead[]; image: Uint8Array | null } = { texts: [], image: null };
+  const reads: SettledRead[] = [];
   for (let i = 0; i < 3; i++) {
     const before = await page.evaluate(readTexts, pictures);
     await advance(page, 400);
     const texts = settledTexts(before, await page.evaluate(readTexts, pictures));
     if (texts.length) {
       await rasterPausedFrame(page);
-      rest = { texts, image: await capture(page, undefined, opts) };
+      reads.push({ texts, image: await capture(page, undefined, opts) });
     }
     const endsIn = await timelinesEndIn(page);
     if (endsIn <= 0) break;
     await advance(page, Math.min(Math.ceil(endsIn) + 40, SETTLE_CAP_MS));
   }
-  return rest;
+  return reads;
 }
 
 /** The ops with the Take they start from. */
@@ -703,11 +708,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const image = strip[strip.length - 1].image;
   const sponsorStripProblem = opts.sponsorStrip ? await checkSponsorStrip(page, opts, opts.sponsorStrip, image) : undefined;
   const shot: SequenceShot = { image, ran: ops.map(describeOp), atMs: at, machine, notes, unmoved, kept, strip, crops, tickerLabels, sponsorStripProblem };
-  if (opts.readTexts) {
-    const rest = await textsAtRest(page, opts, opts.readTexts);
-    shot.texts = rest.texts;
-    shot.image = rest.image ?? image;
-  }
+  if (opts.readTexts) shot.reads = await textsAtRest(page, opts, opts.readTexts);
   if (opts.standings) {
     const hasTeam = data.f2.split('\n').some((line) => line.split('|')[0].trim());
     if (hasTeam) shot.standingsProblem = standingsProblem(data, await page.evaluate(readStandings), opts.standings === 'headings');

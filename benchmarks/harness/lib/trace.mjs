@@ -181,13 +181,16 @@ export function framesOpened(review, reads, readsBack = []) {
   // agent read it after the run that many back (a carried verdict without the count: after any).
   const back = (readsBack ?? []).map((r) => new Set(r.map(baseName)));
   // One picture can be the frame of several states (`standsFor`), and an earlier coverage can have
-  // listed it under another of their names (`seenAs`): the look is at the picture, not the name.
+  // listed it under another of their names (`seenAs`): the look is at the picture, not the name. That
+  // name held the picture only until the next coverage, so only a read between those two runs counts.
   const names = (v) => [v.file, ...(v.standsFor ?? [])].map(baseName);
+  const between = (ago) => (readsBack ?? [])[ago]?.slice(0, readsBack[ago].length - readsBack[ago - 1].length).map(baseName) ?? [];
+  const sawAs = (v) => (v.seenAs ?? []).some((n) => n.ago > 0 && between(n.ago).includes(baseName(n.file)));
   const sawSame = (v) => {
     const k = Number.isInteger(v.sameSince) && v.sameSince > 0 ? v.sameSince : v.carried ? Infinity : 0;
-    return k > 0 && back.length > 0 && [...names(v), ...(v.seenAs ?? []).map(baseName)].some((name) => back[Math.min(k, back.length - 1)].has(name));
+    return k > 0 && back.length > 0 && names(v).some((name) => back[Math.min(k, back.length - 1)].has(name));
   };
   const files = (review.verdicts ?? []).map((v) => v.file);
-  const unopened = (review.verdicts ?? []).filter((v) => !names(v).some((name) => read.has(name)) && !sawSame(v)).map((v) => v.file);
+  const unopened = (review.verdicts ?? []).filter((v) => !names(v).some((name) => read.has(name)) && !sawSame(v) && !sawAs(v)).map((v) => v.file);
   return { reviewed: files.length, opened: files.length - unopened.length, unopened, all: files.length > 0 && unopened.length === 0, fixed: review.fixed ?? 0 };
 }

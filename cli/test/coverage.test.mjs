@@ -517,7 +517,7 @@ test('a frame the last review closed and that looks the same keeps its verdict, 
   const [ha, hb] = ['a', 'b'].map((x) => x.repeat(64));
   const fix = 'fixed: the score no longer overlaps the crest';
   const last = { ...reviewed([]), frames: [{ file: a, verdict: 'ok', sha256: ha }, { file: b, verdict: ` ${fix} `, sha256: hb, sameSince: 2 }, { file: c, verdict: 'the title clips', sha256: 'not a hash' }] };
-  assert.deepEqual(earlierFrames(last), [{ file: a, sha256: ha, verdict: 'ok', sameSince: 0, seenAs: [a] }, { file: b, sha256: hb, verdict: fix, sameSince: 2, seenAs: [b] }, { file: c, sha256: null, verdict: '', sameSince: 0, seenAs: [c] }], 'an open verdict closes nothing, and only a real hash is a picture');
+  assert.deepEqual(earlierFrames(last), [{ file: a, sha256: ha, verdict: 'ok', sameSince: 0, seenAs: [{ file: a, ago: 1 }] }, { file: b, sha256: hb, verdict: fix, sameSince: 2, seenAs: [{ file: b, ago: 1 }] }, { file: c, sha256: null, verdict: '', sameSince: 0, seenAs: [{ file: c, ago: 1 }] }], 'an open verdict closes nothing, and only a real hash is a picture');
   assert.deepEqual(earlierFrames({ format: 'other', frames: [] }), []);
   assert.deepEqual(earlierFrames(null), []);
   // b is drawn as before and was closed then: carried, with the verdict that closed it, so a fix
@@ -558,7 +558,7 @@ test('a picture drawn twice byte for byte is listed once, with every state it st
   const same = (hashes, last) => new Map(earlierFrames(last).filter((e) => hashes[e.file] === e.sha256).map((e) => [e.file, { verdict: e.verdict, sameSince: e.sameSince + 1, seenAs: e.seenAs }]));
   const apart = { 'sample.jpg': 'c'.repeat(64), 'goal.jpg': hb, 'pause.jpg': ha };
   const next = reviewFor(DIGEST, drawn(apart), same(apart, closed(review))).frames;
-  assert.deepEqual(next.map((f) => [f.file, f.verdict, f.seenAs]), [['sample.jpg', '', undefined], ['goal.jpg', 'ok', undefined], ['pause.jpg', 'ok', ['sample.jpg']]]);
+  assert.deepEqual(next.map((f) => [f.file, f.verdict, f.seenAs]), [['sample.jpg', '', undefined], ['goal.jpg', 'ok', undefined], ['pause.jpg', 'ok', [{ file: 'sample.jpg', ago: 1 }]]]);
   // A goal that stopped drawing now looks like the sample. Nobody judged that, so it is open.
   const dead = { 'sample.jpg': ha, 'goal.jpg': ha, 'pause.jpg': ha };
   const [only, ...rest] = reviewFor(DIGEST, drawn(dead), same(dead, closed(review))).frames;
@@ -568,16 +568,29 @@ test('a picture drawn twice byte for byte is listed once, with every state it st
 });
 
 test('a stand-in picture that covers a text or pushes it out of the frame is a problem (#4054)', () => {
-  const read = (text, more = {}) => ({ text, outside: 0, covered: {}, x: 10, y: 10, ...more });
+  const read = (text, more = {}) => ({ text, outside: 0, covered: {}, hidden: 0, slots: [], x: 10, y: 10, opacity: 1, ...more });
   const title = 'Best Nordic Short';
-  assert.deepEqual(pictureTextProblems([read(title, { covered: { f4: 0.62, f5: 0.2 } })], null), [{ text: title, key: 'f4', share: 0.62 }]);
-  assert.deepEqual(pictureTextProblems([read(title, { covered: { f4: LOST_SHARE / 2 } })], null), [], 'a graze is not a loss');
-  assert.deepEqual(pictureTextProblems([read('AB', { covered: { f4: 1 } })], null), [], 'the initials a photo replaces');
+  const values = [title, 'Salt Road | Ida\nLow Tide | Emil'];
+  const judge = (reads, ...without) => pictureTextProblems(reads, without, values);
+  const covered = read(title, { covered: { f4: 0.62, f5: 0.2 }, hidden: 0.62 });
+  assert.deepEqual(judge([covered], [read(title)]), [{ text: title, key: 'f4', share: 0.62 }]);
+  assert.deepEqual(judge([read(title, { covered: { f4: LOST_SHARE / 2 } })], [read(title)]), [], 'a graze is not a loss');
+  // What the slot shows until its picture comes is replaced on purpose; the operator's words are not.
+  const inSlot = (text) => read(text, { covered: { f4: 1 }, hidden: 1, slots: ['f4'] });
+  assert.deepEqual(judge([inSlot('PHOTO'), inSlot('SR')], [read('PHOTO'), read('SR')]), []);
+  assert.deepEqual(judge([inSlot('SALT ROAD')], [read('SALT ROAD')]).map((p) => p.text), ['SALT ROAD'], 'a caption the picture lies over');
+  assert.deepEqual(judge([read('2', { covered: { f4: 1 } })], [read('2')]).length, 1, 'a score is short and still a loss');
+  // A card laid over the title hides it with or without a photo in it.
+  assert.deepEqual(judge([covered], [read(title, { hidden: 1 })]), []);
+  assert.equal(judge([covered], [read(title)], [read(title, { hidden: 1 })]).length, 1, 'but not if it was readable at some moment without');
   const out = read(title, { outside: 0.5 });
-  assert.deepEqual(pictureTextProblems([out], [read(title)]), [{ text: title, share: 0.5 }]);
-  assert.deepEqual(pictureTextProblems([out], [out]), [], 'a text that is outside without a picture too is not the picture\'s doing');
-  assert.deepEqual(pictureTextProblems([read(title), out], [read(title), out]), [], 'the same words twice are told apart');
-  assert.deepEqual(settledTexts([read('News'), read(title)], [read('News', { x: 4 }), read(title)]).map((t) => t.text), [title], 'a crawl passes behind a logo by design');
+  assert.deepEqual(judge([out], [read(title)]), [{ text: title, share: 0.5 }]);
+  assert.deepEqual(judge([out], [out]), [], 'a text that is outside without a picture too is not the picture\'s doing');
+  assert.deepEqual(judge([read(title), out], [read(title), out]), [], 'the same words twice are told apart');
+  const names = (before, after) => settledTexts(before, after).map((t) => t.text);
+  assert.deepEqual(names([read('News'), read(title)], [read('News', { x: 4 }), read(title)]), [title], 'a crawl passes behind a logo by design');
+  assert.deepEqual(names([read('LIVE'), read(title)], [read(title)]), [title], 'a text that blinks off does not take the others with it');
+  assert.deepEqual(names([read(title)], [read(title, { opacity: 0.6 })]), [], 'a line on its way out is not settled');
 });
 
 test('record --review accepts a complete review of the current digest and refuses a missing, open, stale or foreign one', () => {

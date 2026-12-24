@@ -355,11 +355,13 @@ export async function checkPictures({ keys, sample, title, path: steps, presses,
   const findings: string[] = [];
   const notes: string[] = [];
   if (!keys.length) return { findings, notes };
+  const pressName = (press: Array<{ event: string }>) => press.map((b) => safe(b.event, 'x')).join('-');
   const starts: Array<{ name: string; state: string; ops: FrameOp[] }> = [
     { name: 'take', state: 'after the Take', ops: [] },
     ...(steps ? [{ name: 'end', state: 'at the last step', ops: steps }] : []),
-    ...presses.map((press) => ({
-      name: press.map((b) => safe(b.event, 'x')).join('-'),
+    ...presses.map((press, i) => ({
+      // Two events can read the same once made safe for a file name.
+      name: `event-${pressName(press)}${presses.slice(0, i).some((p) => pressName(p) === pressName(press)) ? `-${i + 1}` : ''}`,
       state: `after ${press.map((b) => b.label || b.event).join(' and ')}`,
       ops: press.map((b) => ({ kind: 'event' as const, event: b.event })),
     })),
@@ -368,13 +370,16 @@ export async function checkPictures({ keys, sample, title, path: steps, presses,
   const readCase = async ({ shape, start }: (typeof cases)[number]) => {
     const loaded = keys.map((key) => [key, fixturePhoto(key, shape.width, shape.height)]);
     const shot = await render(start.ops, { data: { ...sample, ...Object.fromEntries(loaded) }, readTexts: Object.fromEntries(loaded.map(([key, uri]) => [uri, key])) });
-    const texts = shot.texts ?? [];
-    // Only a text outside the frame asks where it stood without the pictures.
-    const without = texts.some((t) => t.outside > 0) ? (await render(start.ops, { readTexts: {} })).texts ?? null : null;
-    return { image: shot.image, problems: pictureTextProblems(texts, without) };
+    const reads = shot.reads ?? [];
+    // Only a text that is covered or outside asks how it stood without the pictures.
+    const suspect = reads.some((r) => r.texts.some((t) => t.outside > 0 || Object.keys(t.covered).length));
+    const bare = suspect ? (await render(start.ops, { data: { ...sample, ...Object.fromEntries(keys.map((key) => [key, ''])) }, readTexts: {} })).reads ?? [] : [];
+    const problems = reads.flatMap((r) => pictureTextProblems(r.texts, bare.map((b) => b.texts), Object.values(sample)).map((p) => ({ ...p, image: r.image })));
+    return problems.filter((p, i) => problems.findIndex((q) => q.key === p.key && q.text === p.text) === i);
   };
   // The picture of a fault fixed since the last run would still be there, saying otherwise.
-  await Promise.all(cases.flatMap(({ shape, start }) => ['jpg', 'png'].map((ext) => fs.rm(path.join(dir, `picture-${shape.name}-${start.name}.${ext}`), { force: true }))));
+  const stale = (await fs.readdir(dir)).filter((file) => /^picture-(wide|tall)-.*\.(jpg|png)$/.test(file));
+  await Promise.all(stale.map((file) => fs.rm(path.join(dir, file), { force: true })));
   const said = new Set<string>();
   for (let i = 0; i < cases.length; i += PARALLEL) {
     const batch = cases.slice(i, i + PARALLEL);
@@ -386,13 +391,14 @@ export async function checkPictures({ keys, sample, title, path: steps, presses,
         notes.push(`${name}: the picture check could not be made (${read.reason instanceof Error ? read.reason.message.split('\n')[0] : String(read.reason)})`);
         continue;
       }
-      const fresh = read.value.problems.filter((p) => !said.has(`${p.key ?? ''}|${p.text}`));
+      const fresh = read.value.filter((p) => !said.has(`${p.key ?? ''}|${p.text}`));
       if (!fresh.length) continue;
-      const file = `${name}.${extOf(read.value.image)}`;
-      await fs.writeFile(path.join(dir, file), read.value.image);
       // One finding a picture, however many texts it hides: they have one cause.
-      for (const key of new Set(fresh.map((p) => p.key))) {
-        const texts = fresh.filter((p) => p.key === key).map((p) => {
+      for (const [n, key] of [...new Set(fresh.map((p) => p.key))].entries()) {
+        const its = fresh.filter((p) => p.key === key);
+        const file = `${name}${n ? `-${n + 1}` : ''}.${extOf(its[0].image)}`;
+        await fs.writeFile(path.join(dir, file), its[0].image);
+        const texts = its.map((p) => {
           said.add(`${p.key ?? ''}|${p.text}`);
           return `"${p.text.length > 60 ? `${p.text.slice(0, 60)}...` : p.text}"${key ? ` (${Math.round(p.share * 100)}%)` : ''}`;
         });

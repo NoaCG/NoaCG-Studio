@@ -27,8 +27,14 @@ export interface ReviewFrame {
   /** Every state this one picture is the frame of, its own first, when coverage drew it more than
    *  once byte for byte. The copies are not listed on their own. */
   standsFor?: StoodFor[];
-  /** The other names earlier reviews listed this same picture under, for a host that counts looks. */
-  seenAs?: string[];
+  /** The other names earlier reviews listed this same picture under, for a host that counts looks:
+   *  a name holds the picture only for the run it was listed in, `ago` coverage runs back. */
+  seenAs?: SeenAs[];
+}
+
+export interface SeenAs {
+  file: string;
+  ago: number;
 }
 
 export interface StoodFor {
@@ -60,7 +66,7 @@ export interface CoverageManifest {
 export interface SameFrame {
   verdict: string;
   sameSince: number;
-  seenAs?: string[];
+  seenAs?: SeenAs[];
 }
 
 /** The frames whose picture an earlier frame already is, byte for byte: the copy's file, then the
@@ -104,7 +110,7 @@ export function reviewFor(digest: string, frames: Array<{ file: string; sha256?:
       const before = all.map((c) => same.get(c.file));
       if (!before.every((s) => s !== undefined)) return { ...base, verdict: '' };
       const verdict = before.every((s) => s.verdict) ? before[0].verdict : '';
-      const seenAs = [...new Set(before.flatMap((s) => s.seenAs ?? []))].filter((file) => !all.some((c) => c.file === file));
+      const seenAs = before.flatMap((s) => s.seenAs ?? []).filter((n, i, names) => !all.some((c) => c.file === n.file) && names.findIndex((m) => m.file === n.file && m.ago === n.ago) === i);
       return { ...base, verdict, ...(verdict ? { carried: true } : {}), sameSince: Math.min(...before.map((s) => s.sameSince)), ...(seenAs.length ? { seenAs } : {}) };
     }),
   };
@@ -113,18 +119,20 @@ export function reviewFor(digest: string, frames: Array<{ file: string; sha256?:
 /** Each frame a review lists, with the sha256 of the picture it recorded, the verdict that closed
  *  it (`ok` or `fixed: <what>`; empty when open), and for how many coverage runs its picture had
  *  been the same. A picture that stood for several frames is one entry for each of them. None for anything that is not a review. */
-export function earlierFrames(review: unknown): Array<{ file: string; sha256: string | null; verdict: string; sameSince: number; seenAs: string[] }> {
+export function earlierFrames(review: unknown): Array<{ file: string; sha256: string | null; verdict: string; sameSince: number; seenAs: SeenAs[] }> {
   const r = review as Partial<Review> | null;
   if (!r || typeof r !== 'object' || r.format !== REVIEW_FORMAT || !Array.isArray(r.frames)) return [];
   return r.frames.filter((f) => typeof f?.file === 'string').flatMap((f) => {
     const stoodFor = Array.isArray(f.standsFor) ? f.standsFor.map((c) => c?.file).filter((file) => typeof file === 'string') : [];
-    const seenAs = Array.isArray(f.seenAs) ? f.seenAs.filter((file) => typeof file === 'string') : [];
-    return [...new Set([f.file, ...stoodFor])].map((file) => ({
+    const names = [...new Set([f.file, ...stoodFor])];
+    // As the next run will count them: this review is one run back from it.
+    const seenAs = [...names.map((file) => ({ file, ago: 1 })), ...(Array.isArray(f.seenAs) ? f.seenAs : []).filter((n) => typeof n?.file === 'string' && Number.isInteger(n.ago)).map((n) => ({ file: n.file, ago: n.ago + 1 }))];
+    return names.map((file) => ({
       file,
       sha256: typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/.test(f.sha256) ? f.sha256 : null,
       verdict: verdictState(f.verdict) === 'open' ? '' : String(f.verdict).trim(),
       sameSince: Number.isInteger(f.sameSince) ? Number(f.sameSince) : 0,
-      seenAs: [...new Set([f.file, ...stoodFor, ...seenAs])],
+      seenAs,
     }));
   });
 }
