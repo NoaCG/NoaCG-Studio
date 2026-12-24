@@ -278,14 +278,14 @@ issue, remain for ci17.
 ### Rules
 
 The two rule families that kept recurring in review, written as observable lines. Each line has
-one test named after it (`Rule E1: ...` to `Rule E22: ...` and `Rule X1: ...` to `Rule X10: ...` in `scripts/growth-controls.test.mjs`),
+one test named after it (`Rule E1: ...` to `Rule E22: ...` and `Rule X1: ...` to `Rule X11: ...` in `scripts/growth-controls.test.mjs`),
 and each test fails when its line is broken in the code (mutation-checked). Where order matters,
 the first matching line wins.
 
 **Evidence completeness (E).** A tier's evidence comes from the newest weekly report, or from the
 frozen seed until one is published. First match wins:
 
-- E1. No measurement of the tier, or no window end: **missing**.
+- E1. No measurement of the tier, no per-landing or per-day figure, or no window end: **missing**.
 - E2. Window end more than 8 days before today: **stale**.
 - E3. The tier's evidence is not complete (E5 to E11): **partial**.
 - E4. Otherwise: **complete**.
@@ -299,7 +299,8 @@ A week's measurement is **partial for every tier** when any of these holds:
 - E8. A planned job read was stopped by the call budget. Planned reads never exceed what is left of
   the budget: one per stratum first, then rounds of shares by weight (post-landing strata count
   twice), never more than a stratum's completed runs. So this happens only when a read needs extra
-  pages; a stratum the budget cannot reach stays unsampled (E6).
+  pages; a stratum the budget cannot reach stays unsampled (E6). The pull request clocks, read
+  first, leave 40% of the calls to the job reads; a clock they could not read is unknown.
 - E9. A run was still unfinished at collection.
 - E10. A run's jobs were still full at the last permitted page; its jobs count as a lower bound.
 - E11. The window holds no landing. The weekly collector then publishes no report and fails for its
@@ -332,7 +333,8 @@ What each state lets the controls do. A change that adds nothing is never refuse
 - E19. A stale durations table: the offline table line refuses from 85% instead of 95%.
 - E20. A breach clears only on evidence that judges it, and is otherwise kept with its stop: cost
   when the tier is complete and at or under 100%; latency when the timing read is complete,
-  adequate and in bounds; age when its read was complete.
+  adequate and in bounds, for the phase clock only when phases were read; age when its read was
+  complete; the envelope (the whole week over its runner-minutes a day) on a complete week under it.
 - E21. A growth stop refuses any addition to its tier, whether or not an exception waives it.
   Offline included: the stop, like an unreadable report (E18), is judged before any waiver.
 - E22. The search for the newest weekly report reads every page of the artifact listing, and
@@ -350,7 +352,9 @@ from those can tie a renewal to what it renews; the tier is the one scope a chan
 - X2. An exception is valid only with: an id no earlier entry has; a known tier; at least one cover,
   each in the exception's tier (X1) and naming a real job or spec; a positive per-landing or per-day
   allowance; an owner; a review link that is an issue comment in NoaCG/NoaCG-Studio; and from and
-  expires dates at most 30 days apart.
+  expires dates at most 30 days apart. A new entry starts at most 3 days after the day it is
+  judged, and the runs and review comment it cites exist on GitHub (one that could not be looked
+  up is named for the reviewer instead).
 - X3. The first exception ever recorded in a tier needs no receipt. Every later exception in that
   tier (a renewal, a replacement or a new one, whatever its id, name, file or covers) needs a
   measured repayment receipt: a positive repayment, at least one run id, every run id numeric,
@@ -382,7 +386,9 @@ from those can tie a renewal to what it renews; the tier is the one scope a chan
   can tell a job given a covered name from the covered job given new work, so the allowance and
   the 30 days are the bound, and the next exception in the tier needs a receipt (X3).
 - X9. A covered addition is waived up to the room left: the allowance minus the measured cost of its
-  jobs. No room is given unless the tier's evidence is complete (partial or stale evidence reads a
+  jobs and minus what landed since that measurement ended, priced from the commits, so one
+  allowance is not given again to each change of the week. No room is given when that could not
+  be read, for a job moved into the tier (X10), unless the tier's evidence is complete (partial or stale evidence reads a
   job's cost only as a lower bound), nor for an existing job no measurement
   prices: only a spec, or a job new to the repository in this change (not one moved into the tier,
   X10), keeps its full allowance. Offline spec additions
@@ -399,6 +405,26 @@ from those can tie a renewal to what it renews; the tier is the one scope a chan
   and waived together in one tier check, so one allowance is spent once.
   No exception moves a ceiling, an estimate, `MAIN_RUNNERS` or `SHARD_CAP_MINUTES`: those need a new
   version and a reviewed revision, and are still named for the owner.
+- X11. Which tier a job counts in is data, `scripts/job-tiers.json`. An edit to it that moves an
+  existing job to another tier needs a new version and a reviewed revision, like a ceiling.
+
+**What a workflow edit costs.** `scripts/workflow-yaml.mjs` reads both sides as YAML, at any
+indentation and with matrices written inline; a file it cannot read is priced as the widest job.
+A job is priced for each run it joins, so a trigger that loses a branch or path filter, and a job
+condition that is dropped or gains an unbracketed `||`, is priced for the runs it now joins. A
+workflow run through `workflow_call` runs as often as its callers. A job named from its matrix is
+priced entry by entry, each in the tier its own name runs in.
+
+Known limits, by decision (#1885):
+
+- An edit to a filter or a condition that is neither dropped nor widened as above, and more work
+  inside an existing job's steps, are not priced on the pull request. The weekly report measures
+  them, and its breach stops the tier.
+- A new offline spec is priced at the table's default, on the assumption that it runs in full
+  plans and in the selections that name it; a spec many changes select costs more, and the weekly
+  report shows it.
+- Phase ages need the plan's private ledger, which CI does not have: they are judged only where a
+  coordinator runs `ages --ledger`.
 
 Each earlier escape is replayed against these lines in `Rule replay: ...` tests: covers worded
 differently over one job, a templated name in another tier, a rename, a retirement plus a new key, a
@@ -429,6 +455,10 @@ rename record anywhere.
   - Phase age alarms keep their own rolling issue per plan (`Plan phases past their age ceiling:
     <wave file>`): the post-landing check reads no ledger, and a coordinator checking one plan
     must never close or overwrite another plan's phase alarm.
+  - GitHub reports job times on the US Pacific clock across its autumn change: in the hour that
+    repeats (09:00 to 10:00 UTC on the first Sunday of November) a job can read an hour too long.
+    The report takes such a job's end from its last step, and counts a delivery sample that ends
+    in that hour as unknown (#1939; the evidence is in phase-ci14.md, section 1).
   - Every child process under `scripts/` must pass `windowsHide` (`scripts/windows-hide.test.mjs`).
   - ci06 landed at 21:15Z on 2026-10-31: no complete measurement of its selected PR runs exists
     yet, so its cost stays a projection.

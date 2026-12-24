@@ -54,6 +54,10 @@
 //
 //   - e2e/editor-foo.spec.ts: 3.4 min, protects the saved graphic reopening as it was, expires 2026-11-10
 //
+// Such a line clears the table line only. Above the offline TIER's line the spec needs an offline
+// exception in growth-ceilings.json instead: the two lists are one scope with one exception at a
+// time (Rule X5), so file the one whose line the change would cross.
+//
 // An automatic repair never writes one (root/auto-fix rule); a reviewer reads it like any claim.
 //
 // A COST CEILING NEVER BLOCKS A LANDING (owner, 2026-11-12; land-2c). Where everything above would
@@ -69,7 +73,8 @@ import { fileURLToPath } from 'node:url';
 
 import { planMinutes } from './e2e-affected.mjs';
 import { budgetMinutes, minutesByFile, readTable, specFilesOnDisk } from './e2e-durations.mjs';
-import { TIERS, assessTiers, ceilingsRevision, exceptionStatus, knownCovers, ledgerChanges, needsRevision, priceAdditions, receiptAfter, reportCadence, summarizeTiers, tableDateProblem, tableFreshness } from './growth-controls.mjs';
+import { JOB_TIERS_FILE, TIERS, assessTiers, ceilingsRevision, exceptionStatus, knownCovers, ledgerChanges, needsRevision, newExceptionProblems, priceAdditions, receiptAfter, reportCadence, summarizeTiers, tableDateProblem, tableFreshness, tierMapMoves } from './growth-controls.mjs';
+import { withRetries } from './gh-retry.mjs';
 import { measured } from './measured.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -367,18 +372,110 @@ const gitShow = (rev, file, cwd = ROOT) => { try { return execFileSync('git', ['
 /** What every landing follows (`/check`, `/verify`, `/queue-merge`), so a workflow it starts runs per landing. */
 const LANDING_PROCEDURES = ['.agent-workflows/queue-merge.md', '.agent-workflows/check.md', '.agent-workflows/verify.md'];
 
+// What the dispatch search can follow: workflows, scripts and the landing procedures, outside the
+// trees it ignores (growth-controls.mjs landingDispatched); and the work specs, for their exceptions.
+const FOLLOWED = /^(?!(src|e2e|api|docs|public|supabase|contracts)\/).*(\.(mjs|cjs|js|ts|sh|py|ya?ml|md)|^package\.json|^scripts\/job-tiers\.json)$|^docs\/work-specs\/[^/]+\/spec\.md$/;
+const blobs = new Map();
+
+/** Those files at one commit, by path, read in one git call: one process per file took half a minute. */
+function filesAt(rev, root) {
+  const git = (args, input) => execFileSync('git', args, { cwd: root, input, windowsHide: true, maxBuffer: 512 << 20, stdio: ['pipe', 'pipe', 'ignore'] });
+  const tree = new Map(git(['ls-tree', '-r', '-z', rev]).toString('utf8').split('\0').map((l) => /^100\d+ blob (\w+)\t(.+)$/s.exec(l)).filter((m) => m && FOLLOWED.test(m[2])).map((m) => [m[2], m[1]]));
+  const wanted = [...new Set(tree.values())].filter((oid) => !blobs.has(oid));
+  const out = wanted.length ? git(['cat-file', '--batch'], `${wanted.join('\n')}\n`) : null;
+  for (let at = 0, i = 0; i < wanted.length; i += 1) {
+    const end = out.indexOf(10, at);
+    const [oid, , size] = out.toString('utf8', at, end).split(' ');
+    if (oid !== wanted[i] || !/^\d+$/.test(size ?? '')) throw new Error(`git did not return ${wanted[i]}`);
+    blobs.set(oid, out.toString('utf8', end + 1, end + 1 + Number(size)));
+    at = end + 2 + Number(size);
+  }
+  return tree;
+}
+
+/** The repository at one commit, or this checkout when `rev` is null, as the dispatch search reads it. */
+function repoSide(rev, root) {
+  if (rev === null) return { workflows: workflowsOnDisk(root), read: (f) => { try { return readFileSync(path.join(root, f), 'utf8'); } catch { return null; } }, procedures: LANDING_PROCEDURES };
+  const tree = filesAt(rev, root);
+  const listed = [...tree.keys()].filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f));
+  return { workflows: Object.fromEntries(listed.map((f) => [f.split('/').pop(), blobs.get(tree.get(f))])), read: (f) => blobs.get(tree.get(f)) ?? null, procedures: LANDING_PROCEDURES };
+}
+
 /**
  * The repository as the dispatch search reads it (growth-controls.mjs landingDispatched): every
  * workflow and a file reader, at `base` from git and at the head from this checkout.
  */
 export function repoView(base, root = ROOT) {
-  const listed = (gitShow(base, '.github/workflows/', root) ?? '').split('\n').filter((f) => /\.ya?ml$/.test(f));
-  const disk = (f) => { try { return readFileSync(path.join(root, f), 'utf8'); } catch { return null; } };
-  return {
-    base: { workflows: Object.fromEntries(listed.map((f) => [f, gitShow(base, `.github/workflows/${f}`, root) ?? ''])), read: (f) => gitShow(base, f, root), procedures: LANDING_PROCEDURES },
-    head: { workflows: workflowsOnDisk(root), read: disk, procedures: LANDING_PROCEDURES },
-  };
+  return { base: repoSide(base, root), head: repoSide(null, root) };
 }
+
+/**
+ * The files one change adds and the workflows it touches, from `base` to `head` (this checkout
+ * when null), as priceAdditions takes them. Throws when git cannot diff the two.
+ */
+function changeBetween(base, head, root) {
+  const added = [];
+  const workflows = {};
+  const name = (f) => f.split('/').pop();
+  const now = (f) => (head === null ? readFileSync(path.join(root, f), 'utf8') : gitShow(head, f, root) ?? '');
+  const diff = execFileSync('git', ['diff', '--name-status', `${base}...${head ?? 'HEAD'}`], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  for (const line of diff.split('\n')) {
+    const [status, ...rest] = line.trim().split(/\s+/);
+    const file = rest.at(-1);
+    if (!status || !file) continue;
+    // A rename adds nothing unless it moves a case into a priced kind (an offline spec moved
+    // into e2e/configured/ is a new backend case).
+    const kind = (f) => (/^e2e\/configured\//.test(f) ? 'backend' : /^e2e\/catalog\//.test(f) ? 'graphics' : 'other');
+    if (/^A/.test(status) || (/^R/.test(status) && kind(rest[0]) !== kind(file))) added.push(file);
+    if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) continue;
+    const from = /^R/.test(status) ? rest[0] : file;
+    if (/^[AMR]/.test(status)) workflows[name(file)] = { base: gitShow(base, from, root) ?? '', head: now(file), baseFile: name(from) };
+    if (/^D/.test(status)) workflows[name(file)] = { base: gitShow(base, file, root) ?? '', head: '' };
+  }
+  return { added, workflows };
+}
+
+/**
+ * What landed between the end of the judged measurement and `base`, priced as each change was: it
+ * has used exception room that no measured cost shows yet. Null when git cannot say (no such
+ * commit in this clone), which waives nothing.
+ */
+export function landedSince({ since, base, root = ROOT, estimates }) {
+  try {
+    const rev = execFileSync('git', ['rev-list', '-1', '--first-parent', `--before=${since}T00:00:00Z`, base], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (!rev) return null;
+    return priceAdditions({ ...changeBetween(rev, base, root), estimates, repo: { base: repoSide(rev, root), head: repoSide(base, root) } });
+  } catch { return null; }
+}
+
+const REPO = process.env.GH_REPO || process.env.GITHUB_REPOSITORY || 'NoaCG/NoaCG-Studio';
+const ghApi = withRetries((args) => execFileSync('gh', args, { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000 }));
+
+/**
+ * Whether the runs and the review comment a new record cites exist (`missing`), or could not be
+ * looked up (`unread`). `records` are `{ what, runs?, reviewed? }`. A record that cites something
+ * GitHub says is not there is refused; one that could not be looked up is named for the person who
+ * reviews it, as weaker evidence never tightens the gate.
+ */
+export function checkCitations(records, gh = ghApi) {
+  const missing = [];
+  const unread = [];
+  const look = (what, cited, route) => {
+    try { return JSON.parse(gh(['api', '-X', 'GET', `repos/${REPO}/${route}`])); } catch (e) {
+      (/HTTP (404|410)\b/.test(`${e?.stderr ?? ''} ${e?.message ?? ''}`) ? missing : unread).push(`${what} cites ${cited}`);
+      return null;
+    }
+  };
+  for (const { what, runs = [], reviewed = null } of records) {
+    for (const id of new Set(runs.map(String))) if (/^\d+$/.test(id)) look(what, `run ${id}`, `actions/runs/${id}`);
+    const comment = /#issuecomment-(\d+)$/.exec(reviewed ?? '')?.[1];
+    // The comment exists, and on the issue the link names.
+    if (comment) { const got = look(what, reviewed, `issues/comments/${comment}`); if (got && got.html_url !== reviewed) missing.push(`${what} cites ${reviewed}, which is a comment on another page (${got.html_url})`); }
+  }
+  return { missing, unread };
+}
+/** The job-to-tier map's rules on one side of a change, or null when it has none. */
+const tierRules = (side) => { try { return JSON.parse(side.read(JOB_TIERS_FILE)).rules; } catch { return null; } };
 const runnersIn = (text) => Number(/export const MAIN_RUNNERS = (\d+);/.exec(text ?? '')?.[1] ?? NaN);
 
 /** The configured suite's stack constants as one side of a change holds them (scripts/configured-shards.mjs). */
@@ -426,7 +523,7 @@ export function stackAdditions({ base, head, estimates: e }) {
  * when there is none), the files this change adds, the workflows it touches, and the ceilings
  * and exception records before and after. Never throws: what it cannot read is missing evidence.
  */
-export function growthAssessment({ base, reportPath, table, today, root = ROOT }) {
+export function growthAssessment({ base, reportPath, table, today, root = ROOT, gh = ghApi }) {
   const ceilings = JSON.parse(readFileSync(path.join(root, 'scripts', 'growth-ceilings.json'), 'utf8'));
   const reasons = [];
   // The newest COMPLETE weekly report (`growth-report.mjs fetch` picks it and records the newest
@@ -436,7 +533,9 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
   // cost. The bad report is named here and alarmed once after landing (`growth-report.mjs health`).
   let report = null;
   if (reportPath) { try { report = JSON.parse(readFileSync(reportPath, 'utf8')); } catch { report = { none: true, gate: { newest: { state: 'missing', why: 'the report fetch wrote nothing readable' }, judgedOn: null } }; } }
-  const gate = report?.gate ?? null;
+  let gate = report?.gate ?? null;
+  // A report with nothing measured in it is a broken file, not an old week.
+  if (report && !report.none && !report.measurement?.tiers) { gate = { newest: { ...gate?.newest, state: 'missing', why: 'the report holds no measurement' }, judgedOn: null }; report = null; }
   if (report?.none) report = null;
   // Refusals are judged on the newest complete measurement alone (land-2 B5, superseding #2379's
   // floor): a newer partial report's lower bound only warns, so partial evidence never turns ok
@@ -461,32 +560,22 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
   }
   if (newest && newest.state !== 'complete') reasons.push(`the newest weekly growth report${newest.run ? ` (run ${newest.run})` : ''} is ${newest.state}${newest.why ? `: ${newest.why}` : ''}; judged on ${gate.judgedOn ? `the newest complete report, run ${gate.judgedOn.run}` : `the frozen seed measured to ${ceilings.measurement.windowEnd}`} at the normal line, and the owner (${ceilings.owner}) is alarmed after landing`);
   const fresh = tableFreshness({ recordedAt: table.source?.recordedAt, today, boundDays: ceilings.freshnessDays, pending: report?.table?.pending ?? [] });
-  const added = [];
-  const workflows = {};
+  let change = { added: [], workflows: {} };
   let ledger = [];
   let offline = [];
   let diffFailed = false;
   let tableDate = null;
   const newExceptions = [];
-  let revisionNote = null;
+  // Changes of what the gate allows, each shown under its own title so no one lands one unseen.
+  const notices = [];
+  const cited = [];
+  // Every workflow before and after, so a manual-only workflow is priced per landing only when a
+  // per-landing workflow starts it.
+  let repo;
   if (base) {
-    let diff = '';
     // An unreadable diff is unknown added cost, never zero: refused, and said so.
-    try { diff = execFileSync('git', ['diff', '--name-status', `${base}...HEAD`], { cwd: root, encoding: 'utf8', windowsHide: true }); } catch { diffFailed = true; reasons.push(`cannot diff ${base}: what this change adds is unknown, so it is refused`); }
-    for (const line of diff.split('\n')) {
-      const [status, ...rest] = line.trim().split(/\s+/);
-      const file = rest.at(-1);
-      if (!status || !file) continue;
-      // A rename adds nothing unless it moves a case into a priced kind (an offline spec moved
-      // into e2e/configured/ is a new backend case).
-      const kind = (f) => (/^e2e\/configured\//.test(f) ? 'backend' : /^e2e\/catalog\//.test(f) ? 'graphics' : 'other');
-      if (/^A/.test(status) || (/^R/.test(status) && kind(rest[0]) !== kind(file))) added.push(file);
-      if (/^[AMR]/.test(status) && /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
-        const from = /^R/.test(status) ? rest[0] : file;
-        workflows[file.split('/').pop()] = { base: gitShow(base, from, root) ?? '', head: readFileSync(path.join(root, file), 'utf8'), baseFile: from.split('/').pop() };
-      }
-      if (/^D/.test(status) && /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) workflows[file.split('/').pop()] = { base: gitShow(base, file, root) ?? '', head: '' };
-    }
+    try { change = changeBetween(base, null, root); } catch { diffFailed = true; reasons.push(`cannot diff ${base}: what this change adds is unknown, so it is refused`); }
+    if (!diffFailed) repo = repoView(base, root);
     const baseTable = gitShow(base, 'scripts/e2e-durations.json', root);
     if (baseTable !== null) {
       // An unreadable base table has no date to compare, and must not block the change that repairs it.
@@ -499,42 +588,58 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
     if (baseLedger) {
       const before = baseLedger;
       const capIn = (text) => Number(/export const SHARD_CAP_MINUTES = (\d+);/.exec(text ?? '')?.[1] ?? NaN);
-      ledger = ledgerChanges({ base: before, head: ceilings, mainRunners: { base: runnersIn(gitShow(base, 'scripts/e2e-capacity.mjs', root)), head: MAIN_RUNNERS }, shardCap: { base: capIn(gitShow(base, 'scripts/e2e-durations.mjs', root)), head: capIn(readFileSync(path.join(root, 'scripts', 'e2e-durations.mjs'), 'utf8')) } });
+      ledger = ledgerChanges({ base: before, head: ceilings, mainRunners: { base: runnersIn(gitShow(base, 'scripts/e2e-capacity.mjs', root)), head: MAIN_RUNNERS }, shardCap: { base: capIn(gitShow(base, 'scripts/e2e-durations.mjs', root)), head: capIn(readFileSync(path.join(root, 'scripts', 'e2e-durations.mjs'), 'utf8')) }, tierMoves: repo ? tierMapMoves({ base: tierRules(repo.base), head: tierRules(repo.head), workflows: repo.base.workflows }) : [] });
       // A PR that adds an exception is flagged for the separate review the spec requires; the
       // coordinator or owner decides, never the change's own author or an automatic repair.
       // A reviewed revision of the ceilings is legal, never silent: it is named for the owner too.
       const revision = ceilingsRevision(before, ceilings);
-      if (revision) revisionNote = `this change revises the frozen ceilings file to version ${revision.version} (${revision.rationale ?? 'no rationale'}; authority ${revision.authority ?? 'none'}; ${revision.reviewed ?? 'no review link'}): the owner confirms it before it lands`;
+      if (revision) cited.push({ what: `ceilings revision ${revision.version}`, reviewed: revision.reviewed });
+      if (revision) notices.push(`this change revises the frozen ceilings file to version ${revision.version} (${revision.rationale ?? 'no rationale'}; authority ${revision.authority ?? 'none'}; ${revision.reviewed ?? 'no review link'}): the owner confirms it before it lands`);
       const before_ids = new Set((before.exceptions ?? []).map((e) => e.id));
-      for (const e of ceilings.exceptions ?? []) if (!before_ids.has(e.id)) newExceptions.push(e.id);
+      for (const e of ceilings.exceptions ?? []) if (!before_ids.has(e.id)) {
+        newExceptions.push(e.id);
+        cited.push({ what: `exception ${e.id}`, runs: e.repaid?.runs, reviewed: e.reviewed });
+        ledger.push(...newExceptionProblems(e, today).map((p) => `exception ${e.id} ${p}`));
+      }
       // Only an exception this change adds is judged here. One already on record that a rename or
       // a removed job makes invalid simply covers nothing: removing an excepted job is
       // cost-reducing maintenance and must land.
       for (const e of exceptionStatus(ceilings.exceptions, today, ceilings.exceptionMaxDays, knownCoversOnDisk(root)).invalid) if (newExceptions.includes(e.id)) ledger.push(`exception ${e.id} is invalid: ${e.problems.join('; ')}`);
     }
     const baseSpecs = (gitShow(base, 'docs/work-specs', root) ?? '').split('\n').filter((n) => n.endsWith('/'));
-    const baseExceptions = baseSpecs.flatMap((dir) => parseExceptions(gitShow(base, `docs/work-specs/${dir}spec.md`, root) ?? '').map((e) => ({ ...e, from: `docs/work-specs/${dir}spec.md` })));
+    const baseExceptions = baseSpecs.flatMap((dir) => parseExceptions((repo ? repo.base.read(`docs/work-specs/${dir}spec.md`) : gitShow(base, `docs/work-specs/${dir}spec.md`, root)) ?? '').map((e) => ({ ...e, from: `docs/work-specs/${dir}spec.md` })));
     const offlineIn = (c) => (c?.exceptions ?? []).filter((e) => e.tier === 'offline');
     const baseIds = new Set(offlineIn(baseLedger).map((e) => e.id));
-    offline = offlineExceptionChanges(baseExceptions, readExceptions(root), { today, baseEntries: offlineIn(baseLedger), newEntries: offlineIn(ceilings).filter((e) => !baseIds.has(e.id)) });
+    const headExceptions = readExceptions(root);
+    const lineKey = (e) => JSON.stringify([e.from, e.spec, e.minutes, e.expires]);
+    const baseLines = new Set(baseExceptions.map(lineKey));
+    for (const e of headExceptions) if (!baseLines.has(lineKey(e))) {
+      notices.push(`this change adds a budget exception line for ${e.spec} (${e.minutes} min, to ${e.expires}) in ${e.from}`);
+      cited.push({ what: `the budget exception for ${e.spec}`, runs: e.repaid?.runs });
+    }
+    offline = offlineExceptionChanges(baseExceptions, headExceptions, { today, baseEntries: offlineIn(baseLedger), newEntries: offlineIn(ceilings).filter((e) => !baseIds.has(e.id)) });
   }
-  // Every workflow before and after, so a manual-only workflow is priced per landing only when a
-  // per-landing workflow starts it.
-  const repo = base && !diffFailed ? repoView(base, root) : undefined;
-  const items = priceAdditions({ added, workflows, estimates: ceilings.estimates, repo });
+  const citations = checkCitations(cited, gh);
+  ledger.push(...citations.missing.map((c) => `${c}, which GitHub does not have`));
+  const items = priceAdditions({ ...change, estimates: ceilings.estimates, repo });
   // A change to the configured stack count adds no spec and no job, so it is priced here (#2172).
   if (repo) items.push(...stackAdditions({ base: stacksIn(repo.base.read('scripts/configured-shards.mjs')), head: stacksIn(repo.head.read('scripts/configured-shards.mjs')), estimates: ceilings.estimates }));
   const known = knownCoversOnDisk(root);
-  const tiers = assessTiers({ ceilings, measurement, items, today, stops, known, trustEvidence: true });
+  // Only an active exception gives room that earlier landings can have used.
+  const landed = exceptionStatus(ceilings.exceptions, today, ceilings.exceptionMaxDays, known).active.length ? (base ? landedSince({ since: measurement.windowEnd, base, root, estimates: ceilings.estimates }) : null) : [];
+  const assessWith = (judged) => assessTiers({ ceilings, measurement, items: judged, today, stops, known, landed, trustEvidence: true });
+  const tiers = assessWith(items);
   let status = tiers.status;
   for (const t of TIERS) if (tiers.tiers[t].status !== 'ok' && tiers.tiers[t].items.length) reasons.push(`${t} tier ${tiers.tiers[t].status}: ${tiers.tiers[t].why}`);
   if (tableDate) reasons.push(tableDate);
   if (ledger.length || offline.length || diffFailed || tableDate) { status = 'refuse'; reasons.push(...ledger, ...offline); }
-  if (revisionNote) { reasons.push(revisionNote); if (status === 'ok') status = 'warn'; }
-  if (newExceptions.length) { reasons.push(`this change adds budget exception(s) ${newExceptions.join(', ')}: each needs a separate, recorded review before it lands`); if (status === 'ok') status = 'warn'; }
+  if (newExceptions.length) notices.push(`this change adds budget exception(s) ${newExceptions.join(', ')}: each needs a separate, recorded review before it lands`);
+  if (citations.unread.length) notices.push(`GitHub could not be asked whether these exist, so the reviewer checks them: ${citations.unread.join('; ')}`);
+  reasons.push(...notices);
+  if (notices.length && status === 'ok') status = 'warn';
   if (Object.keys(named).length > Object.keys(stops).length && status === 'ok') status = 'warn';
   if (newest && newest.state !== 'complete' && status === 'ok') status = 'warn';
-  else if (!newest && cadence.overdue) { reasons.push(`${cadence.reason} - an owned failure (${ceilings.owner}); tier evidence is the frozen seed until it runs`); if (status === 'ok') status = 'warn'; }
+  else if (!newest && cadence.overdue) { reasons.push(`${cadence.reason} - an owned failure (${ceilings.owner}); ${report ? `the tiers are judged on it, week to ${report.measurement.windowEnd}, until a newer one runs` : 'tier evidence is the frozen seed until one runs'}`); if (status === 'ok') status = 'warn'; }
   if (fresh.stale) { reasons.push(fresh.reason); if (status === 'ok') status = 'warn'; }
   const markdown = [
     ...summarizeTiers(tiers),
@@ -547,11 +652,10 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
     ...offline.map((p) => `- Budget exceptions: ${p}.`),
     '',
   ].join('\n');
-  const assessWith = (extra) => assessTiers({ ceilings, measurement, items: extra, today, stops, known, trustEvidence: true });
   // The refusals that guard the records and the change's own evidence, not the cost (land-2 C5):
   // these still refuse; every other refusal is a cost refusal and becomes a repayment.
   const recordRefusal = recordRefusalOf({ ledger, offline, diffFailed, tableDate });
-  return { status, reasons, markdown, table: fresh, tiers, items, stops, gate, estimates: ceilings.estimates, assessWith, ledger, recordRefusal };
+  return { status, reasons, markdown, table: fresh, tiers, items, stops, gate, estimates: ceilings.estimates, assessWith, ledger, notices, recordRefusal };
 }
 
 /** Whether a refusal guards the records or the change's own evidence, which still refuse (land-2 C5, B6). Pure. */
@@ -646,6 +750,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (args.includes('--github-output') && process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, `capacity=${result.status}\ncapacity_reason=${result.reason.replace(/\r?\n/g, ' ')}\ncapacity_owner=${verdict.owner}\ncapacity_repay=${JSON.stringify(verdict.repay)}\n`);
   }
+  // Whatever the verdict: a change of what the gate allows is seen before it lands.
+  for (const n of growth.notices) console.log(`::warning title=This change moves a growth limit::${n.replace(/\r?\n/g, ' ')}`);
   if (result.status === 'refuse') console.log(`::error title=E2E capacity::${result.reason}`);
   else if (result.status === 'repay') console.log(`::warning title=E2E capacity::lands and owes a repayment (${verdict.repay.map((r) => r.tier).join(', ')}): ${result.reason}`);
   else if (result.status === 'warn') console.log(`::warning title=E2E capacity::${result.reason}`);

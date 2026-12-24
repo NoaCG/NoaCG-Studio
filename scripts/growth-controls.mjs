@@ -2,7 +2,7 @@
 // (docs/work-specs/cicd-improvement/spec.md, D7 and AC-9; ceilings frozen in
 // docs/work-specs/cicd-improvement/evidence/phase-ci01.md section 4, held in growth-ceilings.json).
 //
-// No I/O here. Two callers use it:
+// No I/O here but its own job-to-tier map (job-tiers.json), read once. Two callers use it:
 //   - scripts/e2e-capacity.mjs, the existing capacity line every pull request and merge group
 //     already passes. It prices what this change ADDS to each tier and refuses additive growth
 //     tier by tier. There is no aggregate per-PR gate: the sum of the tiers is a weekly report
@@ -42,6 +42,10 @@
 //   9. A breach gets one bounded correction; still breached at its due date, growth in the
 //      affected tiers stops until it is measured back in bounds.
 
+import { readFileSync } from 'node:fs';
+
+import { parseWorkflow } from './workflow-yaml.mjs';
+
 export const TIERS = ['offline', 'backend', 'graphics', 'overhead'];
 const DAY = 86_400_000;
 
@@ -53,83 +57,98 @@ const round1 = (x) => Math.round(x * 10) / 10;
 // ---------------------------------------------------------------------------------------------
 // Tiers of jobs (ci01 section 4.2): each job counts once, in one tier, by workflow and job name.
 
+export const JOB_TIERS_FILE = 'scripts/job-tiers.json';
+const JOB_TIERS = JSON.parse(readFileSync(new URL('./job-tiers.json', import.meta.url), 'utf8')).rules;
+
 /** The tier a workflow job's runner-minutes belong to. `workflow` is the file name (ci.yml). */
-export function tierOfJob(workflow, jobName) {
+export function tierOfJob(workflow, jobName, rules = JOB_TIERS) {
   const wf = String(workflow).split('/').pop();
   // A workflow's own name for a job may hold `${{ }}` expressions that become numbers at run time
   // (`E2E ${{ matrix.shardIndex }}/...` runs as `E2E 1/6 (full)`): the same job is one tier at
   // PR time and in the weekly report.
   const name = String(jobName).replace(/\$\{\{[^}]*\}\}/g, '1');
-  if (wf === 'configured-suite.yml' || wf === 'hosted-latency.yml') return 'backend';
-  if (wf === 'ci.yml' && /^Configured E2E\b/.test(name)) return 'backend';
-  if (wf === 'catalog-gates.yml' || wf === 'fit-sweep.yml') return 'graphics';
-  if ((wf === 'ci.yml' || wf === 'nightly.yml') && /^Catalog calibration\b/.test(name)) return 'graphics';
-  if (wf === 'nightly.yml' && /^Type floor, overflow sweep\b/.test(name)) return 'graphics';
-  if (wf === 'ci.yml' && /^(E2E \d|E2E plan$|E2E retry\b|Combined E2E report$)/.test(name)) return 'offline';
-  if (wf === 'nightly.yml' && /^(Nightly E2E \d|Nightly shard plan$|Combined nightly report$)/.test(name)) return 'offline';
-  if (wf === 'quarantine.yml' && /^Quarantine \(/.test(name)) return 'offline';
-  return 'overhead';
+  return rules.find((r) => r.workflow === wf && (!r.job || new RegExp(r.job).test(name)))?.tier ?? 'overhead';
+}
+
+/**
+ * Existing jobs a change of the map itself gives another tier (Rule X11). A renamed job or file is
+ * priced as new where it lands (Rule X10); an edited map would move the cost with no price at all.
+ * `base` and `head` are the two maps' rules, `workflows` maps a file name to its text at the base.
+ */
+export function tierMapMoves({ base, head, workflows = {} }) {
+  if (!base || !head) return [];
+  const out = [];
+  for (const [wf, text] of Object.entries(workflows)) {
+    const shape = workflowShape(text);
+    const moved = shape.jobs.filter((j) => shape.runNames[j].some((name) => tierOfJob(wf, name, base) !== tierOfJob(wf, name, head)));
+    for (const j of moved) out.push(`${JOB_TIERS_FILE} moves the job ${shape.names[j] ?? j} of ${wf} to another tier without a reviewed revision (rationale, authority)`);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Pricing what a change adds.
 
-/** Jobs a workflow file declares, and whether it runs on a schedule or on changes. */
+/** The most matrix combinations GitHub runs for one job. */
+const MATRIX_MAX = 256;
+const asList = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+const isExpression = (x) => typeof x === 'string' && x.includes('${{');
+
+/**
+ * A job's matrix as the list of combinations it runs, each `{ axis: value }`, or null when it is
+ * built at run time (`${{ fromJSON(...) }}`): that cannot be counted here and is measured weekly.
+ * Combinations of the axes, plus each `include` entry counted as its own run, so an include that
+ * only extends an existing combination is overcounted, never undercounted; `exclude` only removes,
+ * so it is ignored, which can only overcount too.
+ */
+function matrixRuns(matrix) {
+  if (matrix == null) return [{}];
+  if (typeof matrix !== 'object' || Array.isArray(matrix)) return null;
+  const { include, ...axes } = matrix;
+  delete axes.exclude;
+  if (isExpression(include) || Object.values(axes).some((v) => isExpression(v) || asList(v).some(isExpression))) return null;
+  let runs = Object.keys(axes).length ? [{}] : [];
+  for (const [axis, values] of Object.entries(axes)) runs = runs.flatMap((r) => (asList(values).length ? asList(values) : [null]).map((v) => ({ ...r, [axis]: v }))).slice(0, MATRIX_MAX);
+  return [...runs, ...asList(include)].slice(0, MATRIX_MAX);
+}
+
+/** A job's name as one matrix combination runs it: `${{ matrix.x }}` becomes its value. */
+const nameIn = (name, combo) => name.replace(/\$\{\{\s*matrix\.([\w.-]+)\s*\}\}/g, (whole, key) => {
+  const v = key.split('.').reduce((o, k) => o?.[k], combo);
+  return v == null || typeof v === 'object' ? whole : String(v);
+});
+
+/**
+ * Jobs a workflow file declares, how wide each runs and under which names, and what starts them.
+ * A file this cannot read is one job of the widest matrix on an unknown trigger: unreadable is
+ * never free.
+ */
 export function workflowShape(text) {
-  const lines = String(text ?? '').split(/\r?\n/);
-  const jobs = [];
-  const names = {};
-  const width = {};
-  const axes = {};
-  const dynamic = {};
-  const includes = {};
-  let inJobs = false;
-  let current = null;
-  let matrixIndent = null;
-  let strategyIndent = null;
-  let axis = null;
-  for (const line of lines) {
-    if (/^jobs:\s*$/.test(line)) { inJobs = true; continue; }
-    if (inJobs && /^\S/.test(line)) inJobs = false;
-    if (!inJobs) continue;
-    const key = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
-    if (key) { current = key[1]; jobs.push(current); axes[current] = []; matrixIndent = null; strategyIndent = null; axis = null; continue; }
-    const nm = /^ {4}name:\s*(.+?)\s*$/.exec(line);
-    if (nm && current && !names[current]) names[current] = nm[1].replace(/^['"]|['"]$/g, '');
-    // A static matrix runs the job once per combination: count each axis's values. A matrix built
-    // at run time (`${{ fromJSON(...) }}`) cannot be counted here and is measured weekly instead.
-    const indent = line.search(/\S/);
-    if (/^\s+strategy:\s*$/.test(line)) { strategyIndent = indent; continue; }
-    const inStrategy = strategyIndent !== null && indent === strategyIndent + 2;
-    if (inStrategy && /^\s+matrix:\s*$/.test(line)) { matrixIndent = indent; axis = null; continue; }
-    if (inStrategy && /^\s+matrix:\s*\$\{\{/.test(line) && current) { dynamic[current] = true; continue; }
-    if (strategyIndent !== null && indent >= 0 && indent <= strategyIndent) strategyIndent = null;
-    if (matrixIndent === null || indent < 0) continue;
-    if (indent <= matrixIndent) { matrixIndent = null; axis = null; continue; }
-    const kv = /^\s+([A-Za-z0-9_-]+):\s*(.*?)\s*$/.exec(line);
-    if (kv && indent === matrixIndent + 2) {
-      axis = null;
-      if (/\$\{\{/.test(kv[2])) { dynamic[current] = true; continue; }
-      // `include` adds its entries (each `- ` item); `exclude` only removes, so it is ignored, which
-      // can only overcount.
-      if (kv[1] === 'include') { axis = 'include'; continue; }
-      if (kv[1] === 'exclude') continue;
-      const list = /^\[(.*)\]$/.exec(kv[2]);
-      if (list) axes[current].push(list[1].split(',').filter((x) => x.trim()).length);
-      else if (kv[2] === '') { axis = axes[current].length; axes[current].push(0); }
-      continue;
-    }
-    if (axis === 'include' && /^\s+-\s/.test(line) && indent === matrixIndent + 4) { includes[current] = (includes[current] ?? 0) + 1; continue; }
-    if (axis !== null && axis !== 'include' && /^\s+-\s/.test(line) && indent === matrixIndent + 4) axes[current][axis] += 1;
+  const shape = { jobs: [], names: {}, crons: [], triggers: new Set(), filters: {}, width: {}, dynamic: {}, runNames: {}, conditions: {}, calls: {} };
+  let doc;
+  try { doc = parseWorkflow(text); if (typeof doc !== 'object' || Array.isArray(doc)) throw new Error('not a map'); } catch {
+    return { ...shape, jobs: ['unreadable'], names: { unreadable: 'a workflow file that cannot be read' }, triggers: new Set(['unreadable']), width: { unreadable: 1 }, dynamic: { unreadable: true }, runNames: { unreadable: ['unreadable'] }, unreadable: true };
   }
-  // Combinations of the axes, plus each `include` entry (counted as its own run: an include that
-  // only extends an existing combination is overcounted, never undercounted).
-  for (const j of jobs) width[j] = (axes[j].length ? axes[j].reduce((a, n) => a * Math.max(1, n), 1) : includes[j] ? 0 : 1) + (includes[j] ?? 0);
-  const on = /^on:\s*\n([\s\S]*?)(?=^\S)/m.exec(`${text ?? ''}\n_end:`)?.[1] ?? '';
-  const crons = [...on.matchAll(/cron:\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
-  const inline = /^on:[ \t]*\[?([^\n\]]*)\]?[ \t]*$/m.exec(String(text ?? ''))?.[1] ?? '';
-  const triggers = new Set([...on.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]).concat(inline.split(/[\s,]+/).filter(Boolean)));
-  return { jobs, names, crons, triggers, width, dynamic };
+  const on = doc.on;
+  if (on !== null && typeof on === 'object' && !Array.isArray(on)) {
+    for (const [t, filter] of Object.entries(on)) {
+      shape.triggers.add(t);
+      if (t === 'schedule') shape.crons = asList(filter).map((x) => x?.cron).filter(Boolean);
+      else if (filter && typeof filter === 'object') shape.filters[t] = filter;
+    }
+  } else for (const t of asList(on)) shape.triggers.add(t);
+  for (const [job, body] of Object.entries(doc.jobs ?? {})) {
+    const { name, strategy, uses } = body ?? {};
+    shape.jobs.push(job);
+    if (typeof name === 'string') shape.names[job] = name;
+    if (body?.if != null) shape.conditions[job] = String(body.if);
+    if (typeof uses === 'string') shape.calls[job] = uses;
+    const runs = isExpression(strategy) ? null : matrixRuns(strategy?.matrix);
+    if (runs === null) shape.dynamic[job] = true;
+    shape.width[job] = runs?.length ?? 1;
+    shape.runNames[job] = (runs ?? [{}]).map((combo) => nameIn(shape.names[job] ?? job, combo));
+  }
+  return shape;
 }
 
 /** Runs per day of a five-field cron line (minute, hour, day-of-month, month, day-of-week). */
@@ -154,23 +173,67 @@ export function cronRunsPerDay(cron) {
 }
 
 const FOLLOWS = ['workflow_run', 'deployment_status', 'check_suite', 'check_run', 'status'];
-const KNOWN = new Set(['pull_request', 'pull_request_target', 'merge_group', 'push', 'schedule', ...FOLLOWS]);
+const KNOWN = new Set(['pull_request', 'pull_request_target', 'merge_group', 'push', 'schedule', 'workflow_call', ...FOLLOWS]);
+
+/** Whether a push trigger also runs on pull requests' branches: no branch filter, or one that takes any name. */
+function pushesEverywhere(filter = {}) {
+  if (filter.branches != null) return asList(filter.branches).some((b) => /^\*/.test(String(b)));
+  return filter['branches-ignore'] != null || (filter.tags == null && filter['tags-ignore'] == null);
+}
+
+/** Triggers that lost a filter (`paths`, `types`, ...) between two shapes: what they ran before is not known, only that it was less. */
+function unfiltered(before, after) {
+  // Dropping a push trigger's branch filter is priced by the pushes it adds (`pushesEverywhere`).
+  return Object.entries(before.filters).filter(([t, was]) => after.triggers.has(t) && Object.keys(was).some((k) => k !== 'inputs' && !(t === 'push' && /^branches/.test(k)) && !(k in (after.filters[t] ?? {})))).map(([t]) => t);
+}
+
+/** Whether a job's `if:` may let more runs through than before: any edit but a condition added with `&&`. */
+function widened(before, after) {
+  const plain = (c) => c?.replace(/^\s*\$\{\{|\}\}\s*$/g, '').replace(/\s+/g, ' ').trim();
+  const [was, now] = [plain(before), plain(after)];
+  if (was === undefined || was === now) return false;
+  if (now === undefined) return true;
+  const rest = [`${was} && `, `(${was}) && `].find((x) => now.startsWith(x));
+  // Without its brackets, an `||` on either side would bind the other way.
+  return !rest || now.slice(rest.length).includes('||') || (was.includes('||') && !rest.startsWith('('));
+}
 
 /**
  * How often a workflow's jobs run: per landing by trigger (every PR run, the merge-group run, the
- * push that lands; a job that follows other runs as if on every one; any other trigger at least
- * once per landing, because an unknown frequency is not zero, except a dispatch beside a cron,
- * which is that schedule's manual re-run) and per day by its crons. A workflow whose only trigger
- * is `workflow_dispatch` runs when someone asks: none per landing, unless `dispatched` says a
- * per-landing workflow starts it (`landingDispatched`). Not knowing that counts as dispatched.
+ * push that lands, and every push to a PR's branch when no branch filter keeps them out; a job that
+ * follows other runs as if on every one; a called workflow as often as its callers, `called`; any
+ * other trigger at least once per landing, because an unknown frequency is not zero, except a
+ * dispatch beside a cron, which is that schedule's manual re-run) and per day by its crons. A
+ * workflow whose only trigger is `workflow_dispatch` runs when someone asks: none per landing,
+ * unless `dispatched` says a per-landing workflow starts it (`landingDispatched`). Not knowing that
+ * counts as dispatched. A trigger in `without` counts for nothing.
  */
-export function cadence(shape, e, { dispatched = true } = {}) {
-  const has = (t) => shape.triggers.has(t);
-  let runs = (has('pull_request') || has('pull_request_target') ? e.prRunsPerLanding : 0) + (has('merge_group') ? 1 : 0) + (has('push') ? 1 : 0);
+export function cadence(shape, e, { dispatched = true, called = null, without = [] } = {}) {
+  const has = (t) => shape.triggers.has(t) && !without.includes(t);
+  let runs = (has('pull_request') || has('pull_request_target') ? e.prRunsPerLanding : 0) + (has('merge_group') ? 1 : 0) + (has('push') ? 1 + (pushesEverywhere(shape.filters.push) ? e.prRunsPerLanding : 0) : 0);
   if (FOLLOWS.some(has)) runs = Math.max(runs, e.runsPerLanding.everyRun);
+  // Callers that cannot be read are taken as every run of a landing; one outside the repository as one.
+  if (has('workflow_call')) runs += called ? Math.max(called.runs, 1) : e.runsPerLanding.everyRun;
   const manualOnly = shape.triggers.size === 1 && has('workflow_dispatch') && !dispatched;
-  if (!manualOnly && [...shape.triggers].some((t) => !KNOWN.has(t) && !(t === 'workflow_dispatch' && shape.crons.length))) runs = Math.max(runs, 1);
-  return { runs, daily: shape.crons.reduce((n, c) => n + cronRunsPerDay(c), 0) };
+  if (!manualOnly && [...shape.triggers].some((t) => !KNOWN.has(t) && has(t) && !(t === 'workflow_dispatch' && shape.crons.length))) runs = Math.max(runs, 1);
+  return { runs, daily: shape.crons.reduce((n, c) => n + cronRunsPerDay(c), 0) + (called?.daily ?? 0) };
+}
+
+/** How often the repository's workflows call `file` (`uses: ./.github/workflows/<file>`), through callers of callers too. */
+export function callsOf(file, workflows, e, starts = null, seen = [file]) {
+  const out = { runs: 0, daily: 0 };
+  for (const [wf, text] of Object.entries(workflows)) {
+    if (!String(text ?? '').includes(file)) continue;
+    const shape = workflowShape(text);
+    const jobs = shape.jobs.filter((j) => shape.calls[j]?.replace(/@.*$/, '').split('/').pop() === file);
+    if (!jobs.length) continue;
+    const called = shape.triggers.has('workflow_call') && !seen.includes(wf) ? callsOf(wf, workflows, e, starts, [...seen, wf]) : null;
+    const c = cadence(shape, e, { dispatched: !starts || starts.has(wf), called });
+    const width = jobs.reduce((n, j) => n + (shape.dynamic[j] ? e.dynamicMatrixWidth : shape.width[j]), 0);
+    out.runs += c.runs * width;
+    out.daily += c.daily * width;
+  }
+  return out;
 }
 
 const escapeRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -333,16 +396,30 @@ export function priceAdditions({ added = [], workflows = {}, estimates, repo }) 
   const manualOnly = (text) => { const t = workflowShape(text).triggers; return t.size === 1 && t.has('workflow_dispatch'); };
   // A manual workflow the change does not touch, which a landing now starts and did not before.
   const priced = { ...workflows };
+  let baseTiers;
+  try { baseTiers = JSON.parse(repo?.base?.read?.(JOB_TIERS_FILE) ?? 'null')?.rules; } catch { /* today's map */ }
   for (const f of headStarts ?? []) {
     const was = repo.base?.workflows?.[f];
     if (priced[f] || was === undefined || !manualOnly(was) || !baseStarts() || baseStarts().has(f)) continue;
     priced[f] = { base: was, head: repo.head.workflows[f] };
   }
+  // A called workflow runs as often as its callers, so a caller the change adds is its growth.
+  const callable = (text) => /\bworkflow_call\b/.test(text ?? '');
+  for (const [f, head] of Object.entries(repo?.head?.workflows ?? {})) {
+    if (!priced[f] && callable(head) && repo.base?.workflows?.[f] !== undefined) priced[f] = { base: repo.base.workflows[f], head };
+  }
+  const calledOn = (side, starts, f, shape) => (repo?.[side]?.workflows && shape.triggers.has('workflow_call') ? callsOf(f, repo[side].workflows, e, starts) : null);
   for (const [wf, { base, head, baseFile = wf }] of Object.entries(priced)) {
     const before = workflowShape(base);
     const after = workflowShape(head);
-    const was = cadence(before, e, { dispatched: !manualOnly(base) || !baseStarts() || baseStarts().has(baseFile) });
-    const now = cadence(after, e, { dispatched: !headStarts || headStarts.has(wf) });
+    const dispatched = !manualOnly(base) || !baseStarts() || baseStarts().has(baseFile);
+    const calledBefore = calledOn('base', null, baseFile, before);
+    const was = cadence(before, e, { dispatched, called: calledBefore });
+    const now = cadence(after, e, { dispatched: !headStarts || headStarts.has(wf), called: calledOn('head', headStarts, wf, after) });
+    // A trigger that lost its filter ran less often before, by how much nobody knows, so what it
+    // runs now is priced whole (Rule X10).
+    const opened = unfiltered(before, after);
+    const wasOpen = opened.length ? cadence(before, e, { dispatched, called: calledBefore, without: opened }) : was;
     // A renamed key or a renamed display name is the same job, not a new one. A removed job earns
     // no credit: pricing it would let a cheap removal pay for an expensive addition.
     // Each old job has at most one successor: once a renamed key inherits it, a second copy under
@@ -350,29 +427,33 @@ export function priceAdditions({ added = [], workflows = {}, estimates, repo }) 
     const taken = new Set(after.jobs.filter((j) => before.jobs.includes(j)));
     for (const job of after.jobs) {
       const name = after.names[job] ?? job;
-      const tier = tierOfJob(wf, name);
       // Offline jobs are priced here like any other (Rule X10); offline SPEC minutes stay the table line's.
       // A name finds the old job only when its old key is gone: a copy of a job under a new key,
       // even with the same name, is a new job (Rule X10).
       const oldKey = before.jobs.includes(job) ? job : before.jobs.find((j) => (before.names[j] ?? j) === name && !taken.has(j));
       if (oldKey !== undefined) taken.add(oldKey);
-      // A job moved into another tier by a rename brings its whole cost there: it is new to that
-      // tier, so its old tier's headroom or exceptions never cover it.
-      // The old job's tier comes from its old file name: renaming the workflow file can move it too.
-      const moved = oldKey !== undefined && tierOfJob(baseFile, before.names[oldKey] ?? oldKey) !== tier;
-      const fresh = oldKey === undefined || moved;
       // A new job pays for every run of every matrix entry, at the slowest measured job of its tier;
       // an existing job pays for the runs a more frequent trigger or schedule adds and for any
       // matrix entries it gains, never less than nothing. A matrix built at run time is counted at
-      // the widest one in the repository.
-      const widthOf = (shape, k) => (shape.dynamic[k] ? e.dynamicMatrixWidth : shape.width[k] ?? 1);
-      const w = widthOf(after, job);
-      const wasW = fresh ? 0 : widthOf(before, oldKey);
-      const runs = fresh ? now.runs * w : Math.max(0, now.runs * w - was.runs * wasW);
-      const daily = fresh ? now.daily * w : Math.max(0, now.daily * w - was.daily * wasW);
-      if (runs <= 0 && daily <= 0) continue;
-      const minutes = e.newJobMinutesByTier?.[tier] ?? e.newJobMinutes;
-      items.push({ tier, id: `job:${wf}/${name}`, perLanding: runs * minutes, perDay: daily * minutes, how: `${moved ? 'job moved into this tier' : fresh ? 'new job' : 'more runs of a job'} at ${minutes} runner-min${w > 1 ? ` x ${w} matrix entries` : ''}${runs ? `, +${runs.toFixed(2)} runs per landing` : ''}${daily ? `, +${daily.toFixed(2)} runs per day` : ''}` });
+      // the widest one in the repository. Each entry is tiered by the name it runs under.
+      const widths = (shape, k, tierOf) => shape.runNames[k].reduce((by, n) => { const t = tierOf(n); by[t] = (by[t] ?? 0) + (shape.dynamic[k] ? e.dynamicMatrixWidth : 1); return by; }, {});
+      // The old job's tier comes from its old file name and the old map: renaming the workflow file can move it too.
+      const wasIn = oldKey === undefined ? {} : widths(before, oldKey, (n) => tierOfJob(baseFile, n, baseTiers));
+      // A condition that may let more runs through had an unknown cost before, so it is priced whole.
+      const looser = oldKey !== undefined && widened(before.conditions[oldKey], after.conditions[job]);
+      const ranBefore = looser ? { runs: 0, daily: 0 } : wasOpen;
+      for (const [tier, w] of Object.entries(widths(after, job, (n) => tierOfJob(wf, n)))) {
+        // A job moved into another tier by a rename brings its whole cost there: it is new to that
+        // tier, so its old tier's headroom or exceptions never cover it.
+        const moved = oldKey !== undefined && !wasIn[tier];
+        const fresh = oldKey === undefined || moved;
+        const runs = fresh ? now.runs * w : Math.max(0, now.runs * w - ranBefore.runs * wasIn[tier]);
+        const daily = fresh ? now.daily * w : Math.max(0, now.daily * w - ranBefore.daily * wasIn[tier]);
+        if (runs <= 0 && daily <= 0) continue;
+        const minutes = e.newJobMinutesByTier?.[tier] ?? e.newJobMinutes;
+        const what = moved ? 'job moved into this tier' : fresh ? 'new job' : looser ? 'job with a wider condition' : opened.length ? `job whose ${opened.join(', ')} trigger lost a filter` : 'more runs of a job';
+        items.push({ tier, id: `job:${wf}/${name}`, perLanding: runs * minutes, perDay: daily * minutes, ...(moved ? { moved } : {}), how: `${what} at ${minutes} runner-min${w > 1 ? ` x ${w} matrix entries` : ''}${runs ? `, +${runs.toFixed(2)} runs per landing` : ''}${daily ? `, +${daily.toFixed(2)} runs per day` : ''}` });
+      }
     }
   }
   return items;
@@ -425,7 +506,7 @@ export function knownCovers(workflowTexts, specPaths) {
 /** complete | partial | stale | missing, with the age in days of the measurement window's end. */
 export function evidenceOf(measurement, tier, today, freshnessDays) {
   const t = measurement?.tiers?.[tier];
-  if (!measurement || !t || !Number.isFinite(t.perLanding)) return { state: 'missing', ageDays: null, why: 'no measurement of this tier' };
+  if (!measurement || !t || !Number.isFinite(t.perLanding) || !Number.isFinite(t.perDay)) return { state: 'missing', ageDays: null, why: 'no measurement of this tier' };
   const ageDays = Math.floor((dayMs(today) - dayMs(measurement.windowEnd)) / DAY);
   if (!Number.isFinite(ageDays)) return { state: 'missing', ageDays: null, why: 'the measurement has no window end' };
   if (ageDays > freshnessDays) return { state: 'stale', ageDays, why: `measured to ${measurement.windowEnd}, ${ageDays} days ago (bound ${freshnessDays})` };
@@ -534,6 +615,14 @@ export function exceptionProblems(e, earlier, maxDays, known = null, today = nul
   return p;
 }
 
+/** How many days ahead of the day it is judged a new exception may start (Rule X2). */
+export const EXCEPTION_LEAD_DAYS = 3;
+
+/** What only the change that adds an exception is asked: it starts about now, so its review is still fresh when it does. */
+export function newExceptionProblems(e, today) {
+  return dayMs(e.from) - dayMs(today) > EXCEPTION_LEAD_DAYS * DAY ? [`starts ${e.from}, more than ${EXCEPTION_LEAD_DAYS} days after today (${today}): file it when it is needed`] : [];
+}
+
 /**
  * A measured repayment receipt: positive repayment, at least one numeric run id, measured on or
  * after `since` and on or before `until` (the exception's own start, or the day it is judged when
@@ -570,7 +659,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * What a change does to the ceilings file. The exception ledger is append-only; every other
  * field moves only with a higher version and a new revision naming a reviewed rationale and the
  * owner's authority. `mainRunners` and `shardCap` are the offline line's MAIN_RUNNERS and
- * SHARD_CAP_MINUTES before and after: the two levers that set its capacity.
+ * SHARD_CAP_MINUTES before and after: the two levers that set its capacity. `tierMoves` are the
+ * existing jobs an edited map gives another tier (`tierMapMoves`), and so another ceiling.
  */
 /** The revision a change to the ceilings file carries, if it changed anything but the exception ledger. */
 export function ceilingsRevision(base, head) {
@@ -581,7 +671,7 @@ export function ceilingsRevision(base, head) {
 /** Whether a ledgerChanges problem is one only an owner-reviewed revision passes (cf22 fix 2). */
 export const needsRevision = (problem) => /without a (?:new version and a )?reviewed revision/.test(problem);
 
-export function ledgerChanges({ base, head, mainRunners = null, shardCap = null }) {
+export function ledgerChanges({ base, head, mainRunners = null, shardCap = null, tierMoves = [] }) {
   const problems = [];
   if (!base || !head) return problems;
   // One id, one entry: a duplicate id would let an edited copy stand in front of its original.
@@ -599,6 +689,7 @@ export function ledgerChanges({ base, head, mainRunners = null, shardCap = null 
   if (problems.length === 0 && !same(prefix, (base.exceptions ?? []).map((e) => e.id))) problems.push('new exceptions must be appended after the existing ones: the ledger is append-only, in order');
   const revised = head.version > base.version && (head.revisions ?? []).some((r) => r.version === head.version && r.rationale && r.authority && ISSUE_COMMENT.test(r.reviewed ?? ''));
   if (!same(stripLedger(base), stripLedger(head)) && !revised) problems.push('the frozen ceilings, estimates or measurement changed without a new version and a reviewed revision (rationale, authority)');
+  if (!revised) problems.push(...tierMoves);
   if (mainRunners && mainRunners.head > mainRunners.base && !revised) problems.push(`MAIN_RUNNERS rose from ${mainRunners.base} to ${mainRunners.head}: more runners never buy budget without a reviewed revision`);
   if (shardCap && shardCap.head > shardCap.base && !revised) problems.push(`SHARD_CAP_MINUTES rose from ${shardCap.base} to ${shardCap.head}: a longer shard never buys budget without a reviewed revision`);
   return problems;
@@ -610,9 +701,10 @@ export function ledgerChanges({ base, head, mainRunners = null, shardCap = null 
 /**
  * Judge each tier alone. `items` are what this change adds (priceAdditions); `measurement` is
  * the latest weekly report's (or the frozen seed's); `stops` maps a tier to the breach that
- * stopped its growth.
+ * stopped its growth. `landed` are what earlier changes added since the measurement ended, which
+ * have already used their part of an exception's room; null when that could not be read.
  */
-export function assessTiers({ ceilings, measurement, items = [], today, stops = {}, exceptions = ceilings.exceptions ?? [], known = null, jobsOf = coverJobs(measurement), trustEvidence = false }) {
+export function assessTiers({ ceilings, measurement, items = [], today, stops = {}, exceptions = ceilings.exceptions ?? [], known = null, jobsOf = coverJobs(measurement), trustEvidence = false, landed = [] }) {
   const { active, invalid } = exceptionStatus(exceptions, today, ceilings.exceptionMaxDays, known);
   const jobCost = measurement?.jobs ?? {};
   const jobsIn = (covers) => [...new Set(covers.flatMap(jobsOf))];
@@ -642,13 +734,17 @@ export function assessTiers({ ceilings, measurement, items = [], today, stops = 
     const tierItems = items.filter((i) => i.tier === tier);
     // An exception waives added cost only up to what is left of its approved allowance after the
     // measured cost of what it covers: growing an excepted job needs approval for the growth.
-    const left = new Map(mine.map((e) => [e.id, { perLanding: Math.max(0, e.claimed.perLanding - costOf(e, 'perLanding')), perDay: Math.max(0, e.claimed.perDay - costOf(e, 'perDay')) }]));
+    // What landed since that measurement is in no measured cost yet, so it is taken off as well: the
+    // room is one allowance, not one for every change until the next weekly report.
+    const spent = (e, key) => costOf(e, key) + (landed ?? []).filter((i) => i.tier === tier && e.covers.includes(i.id)).reduce((a, i) => a + i[key], 0);
+    const left = new Map(mine.map((e) => [e.id, { perLanding: Math.max(0, e.claimed.perLanding - spent(e, 'perLanding')), perDay: Math.max(0, e.claimed.perDay - spent(e, 'perDay')) }]));
     const charged = tierItems.map((i) => {
       // Room rests on measured cost (Rule X9): unless the tier's evidence is complete (partial or
       // stale evidence reads a job's cost only as a lower bound), or for an existing job no
-      // measurement prices, the room is unknown, so nothing is waived. A spec, or
-      // a job new in this change, keeps its full allowance.
-      if (!waives) return i;
+      // measurement prices, or when what landed since could not be read, the room is unknown, so
+      // nothing is waived. A spec, or a job new in this change, keeps its full allowance. A job
+      // moved in from another tier has no room here (X10), also under a covered name.
+      if (!waives || landed === null || i.moved) return i;
       if (/^job:/.test(i.id) && jobsOf(i.id).length === 0 && !/^new job/.test(i.how ?? '')) return i;
       const e = covered(i);
       if (!e) return i;
@@ -665,7 +761,7 @@ export function assessTiers({ ceilings, measurement, items = [], today, stops = 
     const exLanding = mine.reduce((a, e) => a + (e.perLanding ?? 0), 0);
     const exDay = mine.reduce((a, e) => a + (e.perDay ?? 0), 0);
     const usedLanding = m ? Math.max(0, m.perLanding - exLanding) : null;
-    const usedDay = m ? Math.max(0, (m.perDay ?? 0) - exDay) : null;
+    const usedDay = m ? Math.max(0, m.perDay - exDay) : null;
     const share = m ? Math.max(usedLanding / ceiling.perLanding, usedDay / ceiling.perDay) : null;
     const after = m ? Math.max((usedLanding + addedLanding) / ceiling.perLanding, (usedDay + addedDay) / ceiling.perDay) : null;
     const line = ev.state === 'complete' || trustEvidence ? ceilings.refuseShare : ceilings.warnShare;
@@ -744,6 +840,16 @@ export function applySlowdown(measurement, tier, slowdown) {
 
 // ---------------------------------------------------------------------------------------------
 // Clocks (ci01 section 4.3): observable starts, never reset.
+
+/**
+ * Whether a GitHub stamp falls in the hour its clock repeats: the first Sunday of November, 09:00 to
+ * 10:00 UTC (US Pacific falls back at 09:00). On 2026-11-01 GitHub stamped what happened from 08:00
+ * to 09:00 one hour late, so a stamp in that hour may be either (evidence/phase-ci14.md, section 2).
+ */
+export function inRepeatedHour(at) {
+  const d = new Date(at);
+  return d.getUTCMonth() === 10 && d.getUTCDay() === 0 && d.getUTCDate() <= 7 && d.getUTCHours() === 9;
+}
 
 const minutesBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 60_000;
 
@@ -924,6 +1030,12 @@ export function planBreaches(ceilings, measurement, today) {
 export function planStepMet(step, measurement) {
   const t = measurement?.tiers?.[step.tier];
   return t?.evidence === 'complete' && Number.isFinite(t?.[step.measure]) && t[step.measure] <= step.target;
+}
+
+/** The week's whole cost over the account's daily envelope: an owned, dated action, never a growth stop. */
+export function envelopeBreach(aggregate, ceilings) {
+  const line = ceilings.envelopeRunnerMinutesPerDay;
+  return aggregate.perDay > line ? [{ key: 'envelope:aggregate', kind: 'envelope', subject: 'aggregate', detail: `all tiers together used ${Math.round(aggregate.perDay)} runner-minutes a day, over the ${line} envelope` }] : [];
 }
 
 /** Cost breaches: a tier whose measured cost, net of active exceptions, is over its ceiling. */
