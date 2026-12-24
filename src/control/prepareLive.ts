@@ -366,7 +366,7 @@ export function bridgeChecks(f: BridgeFacts): CheckLine[] {
         tone: f.outputRequired ? 'warn' : 'idle',
         note: f.outputRequired ? undefined : true,
         label: `Layer ${where} does not show this production's output`,
-        advice: f.outputRequired ? 'Press Put on air in Playout settings to load the managed CasparCG destination.' : 'If the output should run on CasparCG, press Put on air in Playout settings. If it runs in OBS or vMix, there is nothing to do.',
+        advice: f.outputRequired ? 'Press Load in Playout settings to load the managed CasparCG destination.' : 'If the output should run on CasparCG, press Load in Playout settings. If it runs in OBS or vMix, there is nothing to do.',
       });
     }
   }

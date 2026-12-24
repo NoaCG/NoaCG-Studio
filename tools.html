@@ -14,7 +14,7 @@
 
   EACH CARD ANSWERS THREE THINGS, in this order: what it is, who needs it, and the one step to
   use it. The words are the landing page's (index.html): a template, your own SVGs, your AI
-  coding agent; a browser source, or NoaCG Playout to CasparCG with NoaCG Bridge. A reader who
+  coding agent; a browser source, or NoaCG Playout with NoaCG Bridge. A reader who
   arrives from the landing meets the same names here.
 
   EACH PRODUCT, ITS OWN VERSION LINE (owner, 2026-10-24). The Bridge is for the operator connecting
@@ -26,6 +26,9 @@
   resolves ITS OWN artifact: src/downloads/downloads.ts asks GitHub for the newest release by tag
   prefix and npm for @noacg/cli's `latest`, and shows the version of exactly the file or package
   it links to.
+
+  ONE BRIDGE FOR EVERY PLAYOUT SYSTEM (owner, 2026-12-24, #1660). There is one program, never a
+  download per system, so the card names the systems it reaches and what each one asks for.
 
   ONE BRIDGE ON THE PAGE. The Bridge card offers the download only. It used to add
   `npx -y @noacg/cli bridge`, which runs the Bridge code inside the newest CLI: that can be newer
@@ -47,10 +50,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NoaCG Bridge for CasparCG, Companion module and CLI - NoaCG Studio</title>
+  <title>NoaCG Bridge for CasparCG, vMix and OBS, Companion module and CLI - NoaCG Studio</title>
   <meta
     name="description"
-    content="Three optional tools for NoaCG Studio. NoaCG Bridge connects NoaCG Playout to CasparCG. The Companion module runs a production from a Stream Deck through Bitfocus Companion. The NoaCG CLI lets your AI coding agent, such as Claude Code or Codex, make NoaCG graphics. Also here: the Template Library, SVG templates to edit and import."
+    content="Three optional tools for NoaCG Studio. NoaCG Bridge connects NoaCG Playout to CasparCG, vMix and OBS. The Companion module runs a production from a Stream Deck through Bitfocus Companion. The NoaCG CLI lets your AI coding agent, such as Claude Code or Codex, make NoaCG graphics. Also here: the Template Library, SVG templates to edit and import."
   />
   <meta name="theme-color" content="#0a0c10" />
   <link rel="canonical" href="https://noacg.studio/tools" />
@@ -59,7 +62,7 @@
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
   <meta property="og:title" content="NoaCG tools: NoaCG Bridge, the Companion module and the NoaCG CLI" />
-  <meta property="og:description" content="NoaCG Bridge connects NoaCG Playout to CasparCG. The Companion module runs a production from a Stream Deck. The NoaCG CLI lets your AI coding agent make NoaCG graphics." />
+  <meta property="og:description" content="NoaCG Bridge connects NoaCG Playout to CasparCG, vMix and OBS. The Companion module runs a production from a Stream Deck. The NoaCG CLI lets your AI coding agent make NoaCG graphics." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://noacg.studio/tools" />
   <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
@@ -88,16 +91,28 @@
       <!-- NoaCG BRIDGE. `id="bridge"` is an address: Playout settings in the studio links here. -->
       <div class="dl-col">
       <section class="dl-card" id="bridge" data-testid="download-bridge">
-        <p class="kicker">For playout on CasparCG</p>
+        <p class="kicker">For your playout system</p>
         <h2>NoaCG Bridge</h2>
         <p class="dl-what">
-          A small Windows program that connects NoaCG Playout to your CasparCG server. From the
-          same rundown it also plays the templates and clips already on the server.
+          One small Windows program that connects NoaCG Playout to your playout systems. The same
+          download works with all of them.
         </p>
+        <ul data-testid="bridge-systems">
+          <li><strong>CasparCG</strong> on your studio network. The same rundown also plays the
+            templates and clips already on the server.</li>
+          <li><strong>vMix</strong> on the same computer, with its clips, stills and audio. The clip
+            controls are not tested on a real vMix yet. <a href="/docs#vmix">vMix guide</a></li>
+          <li><strong>OBS</strong> on the same computer. Not tested on a real OBS yet.
+            <a href="/docs#obs-bridge">OBS guide</a></li>
+          <li><strong>Other equipment:</strong> an <a href="/docs#ograf-server">OGraf server</a>,
+            Bitfocus Companion, and <a href="/docs#osc">OSC</a>, <a href="/docs#midi">MIDI</a> or
+            web request cues.</li>
+          <li><strong>Local files:</strong> an Excel, CSV, text or JSON file as live data.</li>
+        </ul>
         <p class="dl-note" data-testid="bridge-not-needed">
-          <strong>Using OBS, vMix or another browser source?</strong> You do not need the Bridge.
-          Start the production, open <strong>Output links</strong> and add the output URL as a
-          browser source.
+          <strong>Using OBS, vMix or another browser source?</strong> You can also work without the
+          Bridge. Publish the production, copy the link under <strong>Browser source</strong> in
+          its <strong>Playout</strong> panel, and add it as a browser source.
         </p>
         <p class="dl-meta">
           Windows &middot; version <span data-version="bridge" data-testid="bridge-version">latest</span>
@@ -126,19 +141,26 @@
           <li>A NoaCG page opens in your browser. Press <strong>Pair this browser</strong>. If the
             browser asks about your local network, allow it. To use another browser, copy the
             link into it instead.</li>
-          <li>Enter the IP address of your CasparCG server and press <strong>Connect</strong>.
-            NoaCG Bridge remembers the server and its channels, so the next browser you pair
-            connects by itself and opens with the same setup.</li>
-          <li>To put a production on air, open it and press <strong>Put on air</strong> in its
-            <strong>Playout</strong> panel.</li>
+          <li>vMix and OBS on this computer connect by themselves. OBS first needs its
+            <a href="/docs#obs-bridge">WebSocket server</a> on. For CasparCG, enter the IP address of your
+            server and press <strong>Connect</strong>. NoaCG Bridge remembers the server and its
+            channels, so the next browser you pair opens with the same setup.</li>
+          <li>To put a production on air, open its <strong>Playout</strong> panel. For CasparCG or
+            vMix, switch on <strong>CasparCG via Bridge</strong> or <strong>vMix via
+            Bridge</strong> and press <strong>Load</strong>. For OBS, press <strong>Put on
+            air</strong>.</li>
         </ol>
         <p class="dl-note">
           To pair another browser later, press Enter in the NoaCG Bridge window and copy the new
           link into it, or use the button for it in Playout settings.
         </p>
         <p class="dl-note">
-          The Bridge accepts connections from this computer only. It does not open CasparCG to
-          the internet.
+          If the NoaCG Bridge you have does what you need, you can keep it. Change to a newer one
+          between shows, not during one.
+        </p>
+        <p class="dl-note">
+          The Bridge accepts connections from this computer only. It does not open your
+          playout system to the internet.
         </p>
 
         <!-- WHICH BROWSER. `id="browsers"` is an address: the pairing page and Playout settings
@@ -191,7 +213,7 @@
           If you run NoaCG on a computer in your own studio network instead of using
           noacg.studio, the browser does not ask at all.
         </p>
-        <p class="dl-more"><a href="/docs#casparcg-connect">The CasparCG guide in the docs</a> &middot; <a href="/casparcg">CasparCG HTML templates with NoaCG</a></p>
+        <p class="dl-more"><a href="/docs#casparcg-connect">CasparCG guide</a> &middot; <a href="/casparcg">CasparCG HTML templates with NoaCG</a></p>
       </section>
 
       <!-- THE SVG TEMPLATES. Not a tool to install: the Template Library's zip, every template in

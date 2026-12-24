@@ -237,8 +237,8 @@ that needs no browser at all (`noacg caspar play`, §4).
    browser's unless that is the untouched default, which is how a studio's setup moves into a
    0.8.0 Bridge the first time it sees the server (`control/studioSetup.ts`). With an older Bridge
    each browser keeps its own, as before.
-3. Per production, on the production page: **Links -> CasparCG -> Put on air**. That is one
-   action, `take` of the output URL, which the Bridge sends as
+3. Per production, in its Playout panel: switch on **CasparCG via Bridge** and press **Load** (the
+   first Publish does it by itself). That is one action, `take` of the output URL, which the Bridge sends as
 
    ```
    PLAY 1-20 [HTML] "https://noacg.studio/output?production=<slug>"
@@ -246,7 +246,7 @@ that needs no browser at all (`noacg caspar play`, §4).
 
    From that moment every cue, take, update, reveal, score change and recovery flows through the
    durable command log the `/output` page already follows (`docs/CLOUD_PLAYOUT.md`), inside
-   CasparCG's own browser. **Take it off** sends `STOP 1-20`. Loading the layer once and leaving it
+   CasparCG's own browser. **Unload** sends `STOP 1-20`. Loading the layer once and leaving it
    up is the documented CasparCG workflow (`docs/PLAYOUT_INTEGRATION.md` §3), not a shortcut.
 4. Per production, in the rundown: **＋ From the playout server…** lists the templates and clips
    already on the CasparCG box and adds them as cues beside the production's graphics (§5).
@@ -1096,8 +1096,16 @@ script refuses to report success until the result has started on a free port and
 `/health` as NoaCG Bridge with its own version, `bridgeVersion` in `cli/package.json`. Measured on this machine: 86 MB, starts,
 answers.
 
+**One Bridge for every playout system** (owner, 2026-12-24,
+[issue #1660](https://github.com/NoaCG/NoaCG-Studio/issues/1660)). CasparCG, vMix, OBS, OGraf servers,
+the OSC, HTTP, MIDI and Companion cues and local data files are all in this one program, and a new
+system is an adapter in it, never a download of its own. There was never a separate download per
+system, so nothing had to be retired. A Bridge already on a computer keeps working while the
+protocol version stays the same: a page that needs a newer feature says so by reading the Bridge's
+`features`, and the older releases stay on the Releases page.
+
 **Two products, two homes.** The NoaCG CLI is for a creator making graphics with an agent; NoaCG
-Bridge is for the operator connecting NoaCG Playout to CasparCG or vMix. To the people who use
+Bridge is for the operator connecting NoaCG Playout to a playout system. To the people who use
 them they are two tools with nothing in common, and the release path keeps them apart: the CLI is published to npm by `release-cli.yml` on a `cli-v*`
 tag, and the Bridge is published to the repository's GitHub Releases page by
 `release-bridge.yml` on a `bridge-v*` tag. Both are described, side by side, on the public
@@ -1153,6 +1161,33 @@ Bridge".
 
 ---
 
+
+### What a macOS or Linux download would need
+
+Not scheduled. Looked into on 2026-12-24 so a decision has the facts. Until then
+`npx -y @noacg/cli bridge` runs the same Bridge on both, and needs Node.
+
+- **Linux builds today.** The unchanged script made a 118.6 MB x64 program on Ubuntu which started,
+  answered `/health` and loaded its MIDI driver (that machine has no MIDI). It carried no audio
+  reader; `cli/ffmpeg/build.sh linux` already builds one. Left: a release job, a build for arm64 if
+  wanted, a file the desktop can start (a double-click opens no terminal window), and a test on a
+  desktop Linux. No signing and no fee.
+- **macOS on Apple silicon** needs a build on a Mac runner. The script already names the macOS
+  segment, but it must also remove Node's signature before the injection and sign again after it.
+  `cli/ffmpeg/build.sh` has no macOS target. The MIDI driver has one. **Intel Macs** are not covered:
+  Node 24's documentation says it does not support single-file programs on macOS x64.
+- **macOS signing.** A download that opens normally needs a Developer ID signature and Apple's
+  notarization, which need a paid Apple Developer Program membership, about 99 US dollars a year.
+  The signing certificate becomes a release secret. Without it macOS blocks the file until the user
+  allows it by hand.
+- **What each system gets.** CasparCG, OGraf servers, OSC, HTTP, Companion and OBS use code that is
+  the same everywhere. vMix runs only on Windows. Linking a local file needs a file window, which
+  the Bridge only has for Windows.
+- **Testing.** Per system: start, pair in Chrome and Firefox, connect a CasparCG server and an OBS,
+  link a file, send MIDI, and update over an older version. A real Mac and a real Linux desktop are
+  needed once each. Safari cannot reach the Bridge (§1b), so a Mac operator uses Chrome or Firefox.
+- **The Tools page** resolves one file per release now. It would offer the file for the visitor's
+  system, with the others beside it.
 
 ### The audio reader inside the exe
 

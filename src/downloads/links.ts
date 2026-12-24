@@ -1,7 +1,7 @@
 // WHERE THE INSTALLABLE TOOLS LIVE, named once for every surface that points at them.
 //
-// NoaCG ships three things you install: NoaCG Bridge (a Windows program that lets NoaCG Playout
-// drive CasparCG), the Companion module (runs a production from a Stream Deck) and the NoaCG CLI
+// NoaCG ships three things you install: NoaCG Bridge (one Windows program that lets NoaCG
+// Playout drive CasparCG, vMix, OBS and other equipment), the Companion module (runs a production from a Stream Deck) and the NoaCG CLI
 // (an npm package for coding agents and terminals). They are described on ONE public page,
 // /tools (tools.html), and in-app surfaces link there rather than each explaining the
 // tools again. The raw Bridge file stays one click away for the

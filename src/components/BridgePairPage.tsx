@@ -92,8 +92,8 @@ export default function BridgePairPage({ params }: { params: URLSearchParams }) 
           <>
             <p>
               NoaCG Bridge runs on this computer at <code>127.0.0.1:{request.port}</code>. Pairing lets
-              this browser send playout commands through it, to CasparCG on your studio network and
-              never past it. This link works once, within two minutes.
+              this browser send playout commands through it, to vMix and OBS on this computer and to
+              equipment on your studio network. This link works once, within two minutes.
             </p>
             {gated && isFirefox() && (
               <p data-testid="bridge-pair-permission-note">
@@ -229,8 +229,8 @@ function ConnectStep() {
             The computer running CasparCG on your studio network, and its AMCP port (5250 unless it
             was changed). Connecting only checks that CasparCG answers: nothing goes on air. NoaCG
             Bridge remembers the server and its channels, so the next browser you pair connects by
-            itself and opens with the same setup. To put a production on air, open it and press{' '}
-            <strong>Put on air</strong> in its Playout panel.
+            itself and opens with the same setup. To put a production on air, open its Playout
+            panel, switch on <strong>CasparCG via Bridge</strong> and press <strong>Load</strong>.
           </p>
         }
       >
