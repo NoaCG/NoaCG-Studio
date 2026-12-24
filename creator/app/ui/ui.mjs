@@ -87,7 +87,7 @@ const ENDS = {
 
 const LOOKED = [
   ['after', 'Looked at the result', false],
-  ['unsure', 'Looked at a picture, maybe from before its last change', false],
+  ['unsure', 'Looked at a picture, maybe not of its last change', false],
   ['before', 'Did not look again after its last change', true],
   ['never', 'Did not look at the result', true],
 ];

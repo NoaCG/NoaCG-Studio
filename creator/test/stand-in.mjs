@@ -179,6 +179,14 @@ async function answer(sessionId, prompt) {
   } else if (/^Look the way of Claude Code/.test(text)) {
     await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);
     await act(sessionId, { kind: 'other', name: 'mcp__noacg__noacg', title: 'noacg: noacg', _meta: { claudeCode: { toolName: 'mcp__noacg__noacg' } }, rawInput: { command: 'screenshot', path: './lower-third' } }, text.includes('asks'), () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);
+  } else if (/^Look in a browser/.test(text)) {
+    // With a browser of its own, as Codex does it with a tool server of the person's.
+    await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);
+    if (text.includes('and check')) await look(sessionId);
+    if (text.includes('and check')) await edit(sessionId, 'lower-third/index.html', '<b>LAST</b>');
+    await act(sessionId, { kind: 'other', title: 'playwright', rawInput: { server: 'playwright', tool: 'browser_take_screenshot', arguments: {} } }, false, () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);
+  } else if (/^Run unasked (.*)/.test(text)) {
+    await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: /^Run unasked (.*)/.exec(text)[1] } }, false, () => []);
   } else if (/^Look at something else/.test(text)) {
     // Changes two graphics and sees one of them, and pictures that show neither.
     await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);

@@ -468,6 +468,23 @@ test('what a NoaCG check writes beside other calls is no change by the agent', a
   assert.equal(last(conversation, 'done').looks['lower-third'], 'unsure');
 });
 
+test('a picture from a browser of the agent counts as one that nobody can judge', async () => {
+  const conversation = await talk();
+  for (const message of ['Look in a browser', 'Look in a browser and check']) {
+    await conversation.send(agent, message);
+    assert.equal(last(conversation, 'done').looks['lower-third'], 'unsure', message);
+  }
+});
+
+test('a command without a question shows in Ask when the window says that every command is asked about', async () => {
+  const conversation = await talk();
+  await conversation.send(agent, 'Run unasked dir', { auto: false });
+  assert.equal(last(conversation, 'ran'), undefined);
+  await conversation.renew(agent);
+  await conversation.send({ ...agent, asksEveryCommand: true }, 'Run unasked dir', { auto: false });
+  assert.equal(last(conversation, 'ran').command, 'dir');
+});
+
 test('an agent that ends at a no without a word is named, one that says something is not', async () => {
   const conversation = await talk();
   for (const [message, answer, end] of [['Say nothing at a no', 'refuse', 'refused'], ['Say nothing at a no', 'allow', 'end_turn'], [outside(), 'refuse', 'end_turn']]) {

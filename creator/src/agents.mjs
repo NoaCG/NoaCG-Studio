@@ -34,7 +34,7 @@ export const AGENTS = {
     // run at the start without a question, also in a folder that came from somebody else.
     session: { _meta: { claudeCode: { options: { settingSources: ['user'] } } } },
     asks: 'edits this project freely. It asks before it uses the web and before most commands on this computer. One that you allow can do anything your account can.',
-    autos: 'A command can do anything your account can.',
+    autos: 'A command can do anything your account can, such as download files.',
     unprotected: process.platform === 'win32'
       ? 'A command that you allow can do everything your account can. Claude Code has no shell protection on Windows.'
       : 'A command that you allow can do everything your account can.',
@@ -72,6 +72,8 @@ export const AGENTS = {
     keys: /^(GEMINI_|GOOGLE_)/i,
     // It has no setting that leaves out what a project's folder brings (src/brought.mjs).
     readsFolder: true,
+    // Its own settings can let one run without a question. The chat then shows it, also in Ask.
+    asksEveryCommand: true,
     args: ['acp', '--process-per-session'],
     install: 'https://antigravity.google/docs/getting-started?tab=cli',
     update: 'agy update',

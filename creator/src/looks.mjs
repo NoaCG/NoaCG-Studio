@@ -18,6 +18,9 @@ const folderOf = (project, file) => { const all = formsOf(file).map((form) => pl
 const within = (folder, file) => file === folder || file.startsWith(folder + path.sep);
 const nameOf = (file) => file.split(/[\\/]/).at(-1).toLowerCase();
 
+/** A picture from a browser of the agent's own. It can be of this graphic or of any page. */
+const byBrowser = (call) => /screenshot/i.test([call.rawInput?.tool, call._meta?.claudeCode?.toolName, call.name, call.title].find((name) => typeof name === 'string') ?? '');
+
 /** Every text in a result, however deep the agent put it. */
 function texts(value, depth = 9) {
   if (typeof value === 'string') return [value];
@@ -72,7 +75,8 @@ export class Looks {
     const raw = call.raw ?? call;
     const args = call.args ?? noacgCall(raw);
     const of = args && SHOWS.has(args.command) && typeof args.path === 'string' ? folderOf(this.project, args.path) : undefined;
-    const shows = call.picture ? of ?? this.#opened(raw, own) : undefined;
+    const opened = call.picture && !of ? this.#opened(raw, own) : of;
+    const shows = !call.picture ? undefined : opened === undefined && !args && byBrowser(raw) ? null : opened;
     // The names as the agent wrote them: without them a wrong answer could not be explained.
     this.#log.push({ at, kind: call.kind ?? null, name: call.name ?? null, byNoacg: Boolean(args), changed, picture: shows !== undefined, shows, made: shows === null ? null : made, files: namedFiles(call).slice(0, 3) });
     if (makesPicture(raw)) this.#painted.push(String(raw.rawInput?.ImageName ?? '').toLowerCase());
