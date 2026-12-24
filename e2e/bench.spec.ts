@@ -392,11 +392,12 @@ test.describe('runtime bench detection fixtures', () => {
   test('a line that fits itself after the update is whole; a box sized by its entrance says it cuts on air only (#1244)', async ({ page }) => {
     await toApp(page);
     const told = async (js: string) => {
+      await page.evaluate((source) => { (window as unknown as { graphicJs: string }).graphicJs = source; }, js);
       const res = await page.evaluate(`(async () => { ${HELPERS}
         return bench(fixture({
           html: doc('<div class="fx"><div style="position:absolute;left:200px;top:700px;width:520px;background:#123">' +
             '<div class="fx-mask" style="overflow:hidden"><span id="f0" style="display:block;font-size:40px;color:#fff">High school league final</span></div></div></div>'),
-          js: FIXTURE_JS + ${JSON.stringify(js)},
+          js: FIXTURE_JS + window.graphicJs,
           fields: [{ field: 'f0', ftype: 'textfield', title: 'League', value: 'High school league final' }, { field: 'f1', ftype: 'number', title: 'Round', value: '1' }],
         }), { houseContract: false });
       })()`);
