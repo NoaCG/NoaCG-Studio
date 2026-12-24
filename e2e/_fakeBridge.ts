@@ -335,6 +335,8 @@ export interface Fake {
    *  button is not there or not called what the cue says. */
   companion: { sendId: string; address: string; page: number; row: number; column: number; pageName: string; name?: string }[];
   companionLooks: number;
+  /** The address of every page the picker read. */
+  companionPagesFrom: string[];
   companionPages: { page: number; name: string; buttons: { row: number; column: number; text: string; fault?: true; image?: string }[] }[];
   /** Every `/midi` request the page made, in order (issue #3151). Answered as sent. */
   midi: { sendId: string; port: string; message: Record<string, unknown> }[];
@@ -379,6 +381,7 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
     httpStatus: () => 200,
     companion: [],
     companionLooks: 0,
+    companionPagesFrom: [],
     companionPages: [],
     midi: [],
     midiPorts: [],
@@ -461,6 +464,7 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
       return json(route, { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: `${to} answered ${status}.`, raw: String(status) }, ...(repeat ? { repeat: true } : {}) });
     }
     if (path.startsWith('/companion/')) {
+      if (path === '/companion/page') fake.companionPagesFrom.push(String(body.address));
       const refuse = (detail: string, code = 'refused') => json(route, { ok: false, v: 2, error: { hop: 'agent', code, detail } });
       if (!fake.companionPages.length) return refuse('Companion at 127.0.0.1:8000 does not answer.', 'unreachable');
       const at = (p: { page: number; row: number; column: number }) => fake.companionPages.find((x) => x.page === p.page)?.buttons.find((b) => b.row === p.row && b.column === p.column);
@@ -477,7 +481,7 @@ export async function fakeBridge(page: Pick<Page, 'route'> | BrowserContext, ini
       }
       const request = body as unknown as Fake['companion'][number];
       const button = at(request);
-      if (!button || shown.name !== request.pageName || (request.name !== undefined && request.name !== button.text)) return refuse(`At page ${request.page}, row ${request.row}, column ${request.column} in Companion is now “${button?.text ?? ''}”, not “${request.name ?? ''}”. Nothing was pressed.`);
+      if (!button || shown.name !== request.pageName || (request.name !== undefined && request.name !== button.text)) return refuse(`The button at page ${request.page}, row ${request.row}, column ${request.column} in Companion is now “${button?.text ?? ''}”, not “${request.name ?? ''}”. Nothing was pressed.`);
       fake.companion.push(request);
       return json(route, { ok: true, v: 2, sent: { to: request.address } });
     }
