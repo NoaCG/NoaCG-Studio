@@ -598,9 +598,9 @@ test('long club names never change a fixed strip’s height, and never leave the
     const BIG_SCORE = '188';
     const FIXED_STRIPS = ['sb05', 'sb06', 'sb07'];
     const out = [];
-    // The strips at the other text sizes too: with less air to give, a name is one trimmed row there.
+    // The strips at the other text sizes too: with less air to give, a name may be trimmed there.
     const boards = ${JSON.stringify([...SCOREBOARD_IDS, 'sb24'])}.map((id) => [id, 1])
-      .concat(FIXED_STRIPS.flatMap((id) => [[id, 0.85], [id, 1.15]]));
+      .concat(FIXED_STRIPS.flatMap((id) => [[id, 0.85], [id, 1.2]]));
     for (const [id, typeScale] of boards) {
       const { tpl, w, d, frame } = await boot(id, { typeScale });
       await d.fonts.ready;
@@ -613,6 +613,7 @@ test('long club names never change a fixed strip’s height, and never leave the
       const cut = [];
       for (const el of d.querySelectorAll('.scoreboard-team')) {
         const cs = w.getComputedStyle(el);
+        if (typeScale === 1 && el.style.webkitLineClamp) cut.push(el.id + ' trimmed by its strip');
         if (cs.webkitLineClamp !== 'none') continue;      // trims itself, and marks the trim
         const range = d.createRange();
         range.selectNodeContents(el);

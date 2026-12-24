@@ -179,6 +179,7 @@ function stagedLines() {
     // icon sits inside a fixed circular frame that was never ours to resize.
     if (text.length < 3) continue;
     if (el.className && String(el.className).indexOf('noacg-data-source') >= 0) continue;
+    if (el.noacgStageRows) stageUnpin(el);                  // the clamp a strip set is not the design's
     // A DESIGN THAT ALREADY BOUNDS ITS OWN LINE IS LEFT ALONE. \`-webkit-line-clamp\` is the
     // author saying how many rows this line may have; imposing a reserve on top of that fights
     // a decision already made, and the audience pack's own gate caught it - a clamped question
@@ -200,7 +201,8 @@ function fitStagedText() {
 
 // A STRIP THAT IS ON AIR FOR A WHOLE MATCH NEVER CHANGES HEIGHT (\`data-stage-strip\` on its panel).
 // A line there may take extra rows only from the air the strip already has: while the strip stands
-// taller than it was drawn, the tallest such line gives a WHOLE row back, never half of one.
+// taller than it was drawn, the tallest such line gives a WHOLE row back, never half of one, and an
+// ellipsis marks what went.
 function holdStageStrips(lines) {
   var strips = document.querySelectorAll('[data-stage-strip][data-stage-room]');
   for (var s = 0; s < strips.length; s++) {
@@ -215,12 +217,10 @@ function holdStageStrips(lines) {
       if (!tallest) break;
       var left = tallest.noacgStageRows;
       left.rows--;
-      tallest.style.height = Math.max(left.room, left.rows * left.rowH) + 'px';
-      // Back to one row, it is the line it was drawn as: it trims itself, and marks the trim.
-      if (left.rows === 1) {
-        tallest.style.whiteSpace = 'nowrap';
-        tallest.style.paddingBottom = '';
-      }
+      tallest.style.paddingBottom = '';
+      tallest.style.display = '-webkit-box';
+      tallest.style.webkitBoxOrient = 'vertical';
+      tallest.style.webkitLineClamp = String(left.rows);
     }
   }
 }
@@ -344,6 +344,9 @@ function stageUnpin(el) {
   el.style.overflowWrap = '';
   el.style.textAlign = '';
   el.style.display = '';
+  el.style.webkitBoxOrient = '';
+  el.style.webkitLineClamp = '';
+  el.noacgStageRows = null;
 }
 
 function fitOneStagedLine(el) {
