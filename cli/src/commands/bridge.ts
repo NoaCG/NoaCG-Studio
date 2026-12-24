@@ -59,6 +59,7 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   const obs = createObsAdapter({ configDir: obsConfig });
   // The ATEM key switch has not been tried on a real mixer, so a Bridge carries it only when it is
   // started for that try (docs/work-specs/bridge-atem-key). Without the flag no page offers it.
+  // The help leaves it out for the same reason.
   const atem = flagBool(args, 'atem', false) ? createAtemAdapter() : null;
   const token = await resolveToken(flagString(args, 'token'), args.flags['new-token'] === true);
   const origins = allowedOrigins(flagList(args, 'origin'));

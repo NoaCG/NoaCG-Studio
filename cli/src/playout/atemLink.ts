@@ -35,12 +35,12 @@ interface Reading {
   keyers?: number;
   keys: Map<number, KeyParts>;
   inputs: Map<number, string>;
-  black: boolean;
+  black?: boolean;
   /** The mixer has said "that is all of it". */
   complete: boolean;
 }
 
-const empty = (): Reading => ({ keys: new Map(), inputs: new Map(), black: false, complete: false });
+const empty = (): Reading => ({ keys: new Map(), inputs: new Map(), complete: false });
 
 const text = (b: Buffer, start: number, length: number) => {
   const part = b.subarray(start, start + length);
@@ -71,13 +71,13 @@ function partsOf(r: Reading, index: number): KeyParts {
 
 /** The whole reading in the protocol's words, or null while some of it has not come. */
 function infoOf(r: Reading): AtemInfo | null {
-  if (!r.complete || r.version === undefined || !r.model || r.keyers === undefined) return null;
+  if (!r.complete || r.version === undefined || !r.model || r.keyers === undefined || r.black === undefined) return null;
   const input = (id: number): AtemInput => ({ id, name: r.inputs.get(id) || `Input ${id}` });
   const keyers: AtemKeyer[] = [];
   for (let index = 0; index < r.keyers; index++) {
     const p = r.keys.get(index);
-    if (p?.onAir === undefined || p.inTransition === undefined || p.fill === undefined || p.key === undefined) return null;
-    keyers.push({ keyer: index + 1, onAir: p.onAir, inTransition: p.inTransition, tie: p.tie === true, fill: input(p.fill), key: input(p.key) });
+    if (p?.onAir === undefined || p.inTransition === undefined || p.fill === undefined || p.key === undefined || p.tie === undefined) return null;
+    keyers.push({ keyer: index + 1, onAir: p.onAir, inTransition: p.inTransition, tie: p.tie, fill: input(p.fill), key: input(p.key) });
   }
   return {
     model: r.model,

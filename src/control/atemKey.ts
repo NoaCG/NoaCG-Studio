@@ -5,8 +5,9 @@
 // It warns and never decides: no state here stops a Take, and nothing but a press switches the key.
 
 import type { AtemInfo, AtemKeyer, AtemKeySetup } from './playoutProtocol';
-import { createPolledSwitch, polledProblem, type PolledIo, type PolledState } from './polledSwitch.ts';
+import { createPolledSwitch, type PolledIo, type PolledState } from './polledSwitch.ts';
 import type { ReadyTone } from './readiness';
+import { takeBounce } from './takeBounce.ts';
 
 /** How often the key is read. */
 export const ATEM_READ_MS = 3000;
@@ -18,7 +19,7 @@ export interface AtemSetup {
   dsk?: AtemKeySetup & { keyer: number };
 }
 
-export type AtemState = PolledState<AtemInfo>;
+export type AtemState = PolledState<AtemInfo, boolean>;
 
 export interface AtemView {
   state: string;
@@ -31,15 +32,31 @@ export interface AtemView {
   notes: string[];
 }
 
+/** How many readings a refused press is said for: long enough to read, and gone before what it says
+ *  about the mixer (fading, not answering) can be long out of date. */
+const REFUSED_READINGS = 3;
+
+/** What to say went wrong. A press that failed is said until a later reading shows the key as it was
+ *  asked to be; a refused one, which sent nothing, for a few readings at most. An unclear one stays:
+ *  a mixer that ignored it reads the same as before, and the operator has to know. */
+function atemProblem({ read, sent }: AtemState, now: AtemKeyer | undefined): string | undefined {
+  if (sent && sent.result.state !== 'ok') {
+    const later = read ? read.at - sent.at : 0;
+    const there = later > 0 && now?.onAir === sent.press && !now.inTransition;
+    if (!there && (sent.result.uncertain || later < REFUSED_READINGS)) return sent.result.detail;
+  }
+  return read && read.result.state !== 'ok' ? read.result.detail : undefined;
+}
+
 /** What the row says, from what was read. */
 export function atemKeyView(s: AtemState, dsk: NonNullable<AtemSetup['dsk']>): AtemView {
-  const failed = polledProblem(s);
+  const info = s.read?.result.state === 'ok' ? s.read.reading : undefined;
+  const now = info?.keyers.find((k) => k.keyer === dsk.keyer);
+  const failed = atemProblem(s, now);
   const notes = failed ? [failed] : [];
   const tone = (t: ReadyTone): ReadyTone => (failed ? 'bad' : t);
   if (!s.read) return { state: '…', tone: tone('idle'), notes };
-  const info = s.read.reading;
-  if (s.read.result.state !== 'ok' || !info) return { state: 'Not answering', tone: 'bad', badge: 'Key?', notes };
-  const now = info.keyers.find((k) => k.keyer === dsk.keyer);
+  if (!info) return { state: 'Not answering', tone: 'bad', badge: 'Key?', notes };
   const changed = info.model !== dsk.model ? `This is ${info.model} now, not ${dsk.model}.`
     : !now ? `This ATEM has no DSK ${dsk.keyer}.`
       : now.fill.id !== dsk.fill || now.key.id !== dsk.key ? `DSK ${dsk.keyer} carries ${now.fill.name} now.`
@@ -78,5 +95,17 @@ export function readAtemSetup(v: unknown): AtemSetup | undefined {
 /** What the page asks the Bridge for this setup: the mixer, and the key on (true) or off. */
 export type AtemIo = PolledIo<AtemInfo, boolean>;
 
-/** The key's lifetime on the page. A new setup is a new one. */
-export const createAtemKey = (io: AtemIo) => createPolledSwitch<AtemInfo, boolean>(io, ATEM_READ_MS, 'the mixer');
+/** The key's lifetime on the page. A new setup is a new one. The button turns into its opposite as
+ *  soon as a press is answered, so the second click of a double-click is dropped (./takeBounce.ts). */
+export function createAtemKey(io: AtemIo, now: () => number = Date.now) {
+  const bounce = takeBounce(now);
+  const key = createPolledSwitch<AtemInfo, boolean>({
+    ...io,
+    send: async (on) => {
+      const result = await io.send(on);
+      bounce.took(String(on));
+      return result;
+    },
+  }, ATEM_READ_MS, 'the mixer');
+  return { ...key, press: async (on: boolean) => { if (!bounce.justTook(String(!on))) await key.press(on); } };
+}

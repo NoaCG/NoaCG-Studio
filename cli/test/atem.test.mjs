@@ -74,6 +74,15 @@ test('a press switches that one key, says what the mixer then reports, and is no
     assert.deepEqual(atem.commands.map((c) => c.body), [[0, 1, 0, 0], [0, 0, 0, 0]]);
   }));
 
+test('a mixer that never said its TIE or its fade to black is not read as off', async () => {
+  for (const missing of ['DskP', 'FtbS']) {
+    await withAtem({ missing: [missing] }, async (_atem, adapter) => {
+      const r = await adapter.status(target);
+      assert.equal(r.ok, false, missing);
+    }, { timings: { answerMs: 200 } });
+  }
+});
+
 const refusals = [
   ['the key carries another input now', {}, (atem) => { atem.keyers[0].fill = 7; }, {}, 'refused', /now carries Laptop/],
   ['the key has another key input now', {}, (atem) => { atem.keyers[0].key = 7; }, {}, 'refused', /not the input that was set up/],

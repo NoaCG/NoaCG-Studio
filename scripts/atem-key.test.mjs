@@ -49,7 +49,7 @@ test('TIE is said, and does not take the button away', () => {
   assert.match(view.notes[0], /TIE is on/);
 });
 
-test('an unclear press is said until a later reading, is sent once, and a reading from before it is dropped', async () => {
+test('an unclear press is said until a later reading shows the key there, is sent once, and a reading from before it is dropped', async () => {
   const reads = [];
   const sent = [];
   const key = createAtemKey({
@@ -63,10 +63,40 @@ test('an unclear press is said until a later reading, is sent once, and a readin
   await new Promise((r) => setImmediate(r));
   assert.equal(key.part.get().read, undefined, 'asked before the press');
   assert.deepEqual(atemKeyView(key.part.get(), dsk).notes, ['unclear']);
+  // The mixer ignored it: the warning stays with the key still off.
+  const ignored = { ...key.part.get(), read: { at: 9, result: ok, reading: info({}, { onAir: false }) } };
+  assert.deepEqual([atemKeyView(ignored, dsk).state, atemKeyView(ignored, dsk).notes], ['Off', ['unclear']]);
   reads[1]({ result: ok, reading: info() });
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(atemKeyView(key.part.get(), dsk), { state: 'On', tone: 'ok', press: 'off', notes: [] });
   assert.deepEqual(sent, [true]);
+  key.stop();
+});
+
+test('a refused press is said for a few readings, and no longer than it is true', () => {
+  const sent = { at: 1, result: { state: 'server', detail: 'DSK 1 is fading.' }, press: true };
+  const at = (n, key) => atemKeyView({ busy: false, sent, read: { at: n, result: ok, reading: info({}, key) } }, dsk);
+  assert.deepEqual(at(2, { onAir: false }).notes, ['DSK 1 is fading.']);
+  assert.deepEqual(at(4, { onAir: false }).notes, []);
+  assert.deepEqual(at(2, { onAir: true }), { state: 'On', tone: 'ok', press: 'off', notes: [] });
+});
+
+test('the second click of a double-click never switches the key back', async () => {
+  let time = 1000;
+  const sent = [];
+  const key = createAtemKey({
+    read: async () => ({ result: ok, reading: info() }),
+    send: async (on) => { sent.push(on); return ok; },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  }, () => time);
+  await key.press(true);
+  time += 150;
+  await key.press(false);
+  assert.deepEqual(sent, [true]);
+  time += 400;
+  await key.press(false);
+  assert.deepEqual(sent, [true, false]);
   key.stop();
 });
 

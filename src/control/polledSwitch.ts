@@ -19,14 +19,14 @@ export interface PolledIo<Reading, Press> {
 }
 
 /** `at` orders what the row heard: a reading and a press answer, counted as they arrive. */
-export interface PolledState<Reading> {
+export interface PolledState<Reading, Press = unknown> {
   read?: { at: number; result: PlayoutResult; reading?: Reading };
-  sent?: { at: number; result: PlayoutResult };
+  sent?: { at: number; result: PlayoutResult; press: Press };
   busy: boolean;
 }
 
 export interface PolledSwitch<Reading, Press> {
-  part: StorePart<PolledState<Reading>>;
+  part: StorePart<PolledState<Reading, Press>>;
   press: (press: Press) => Promise<void>;
   stop: () => void;
 }
@@ -43,7 +43,7 @@ export function polledProblem(s: PolledState<unknown>): string | undefined {
 /** One target's lifetime: reads start at once and stop with `stop`. A new target is a new one, so
  *  nothing read for another is ever shown. `look` is where the operator checks after an unclear press. */
 export function createPolledSwitch<Reading, Press>(io: PolledIo<Reading, Press>, everyMs: number, look: string): PolledSwitch<Reading, Press> {
-  const part = storePart<PolledState<Reading>>({ busy: false });
+  const part = storePart<PolledState<Reading, Press>>({ busy: false });
   let alive = true;
   let generation = 0;
   let timer: unknown;
@@ -76,7 +76,7 @@ export function createPolledSwitch<Reading, Press>(io: PolledIo<Reading, Press>,
         result = { state: 'bridge', detail: `NoaCG Bridge gave no clear answer. Look at ${look} before trying again.`, uncertain: true };
       }
       if (!alive) return;
-      part.set(prev => ({ ...prev, busy: false, sent: { at: ++heard, result } }));
+      part.set(prev => ({ ...prev, busy: false, sent: { at: ++heard, result, press } }));
       void readOnce();
     },
     stop() {

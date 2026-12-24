@@ -32,7 +32,7 @@ export interface ObsOutputIo {
   clearTimeout: (timer: unknown) => void;
 }
 
-export type ObsOutputState = PolledState<ObsSceneReading>;
+export type ObsOutputState = PolledState<ObsSceneReading, { verb: 'take' | 'out'; url: string }>;
 
 export interface ObsOutputView {
   state: string;

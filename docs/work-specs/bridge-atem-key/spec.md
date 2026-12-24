@@ -31,7 +31,8 @@ Everything below is **derived** from those.
   of them differs at a press, nothing is sent, and the operator chooses the key again.
 - **D5. Never by itself, never twice.** Nothing switches the key but a press: not a page opening, a
   reconnect, or somebody else switching it at the mixer. A press without a confirmation is said to be
-  uncertain and is not sent again.
+  uncertain, for as long as the mixer does not show the key there, and is not sent again. The second click
+  of a double-click is not a press.
 - **D6. A cut.** The key's own fade needs a second command and says less about how it ended. It can come
   later if a real show asks for it.
 - **D7. Off for users.** `noacg bridge` carries the ATEM only when started with `--atem`. The page shows

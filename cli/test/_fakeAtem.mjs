@@ -44,6 +44,8 @@ export async function startFakeAtem(init = {}) {
     onCommand: 'obey',
     /** Leaves out the "that is all of it" that ends the first burst. */
     unfinished: false,
+    /** Commands left out of the first burst, by name. */
+    missing: [],
     ...init,
   };
   const socket = createSocket('udp4');
@@ -66,7 +68,7 @@ export async function startFakeAtem(init = {}) {
     // A command NoaCG does not read, as a real burst is full of.
     command('Warn', Buffer.from('nothing to see here\0')),
     ...(atem.unfinished ? [] : [command('InCm', Buffer.alloc(4))]),
-  ];
+  ].filter((c) => !atem.missing.includes(c.toString('latin1', 4, 8)));
 
   const send = (c, flags, body = Buffer.alloc(0), acked = 0) => {
     if (atem.silent) return;

@@ -2345,7 +2345,8 @@ test('ATEM: the production page warns while the graphics key is off, and one pre
   await expect(badge).toHaveText('Key off');
   await expect(row).toHaveAttribute('data-tone', 'warn');
   expect(atem.actions).toEqual([]);
-  await row.getByTestId('atem-key-press').click();
+  // A double-click is one press: the button has already turned into Take off.
+  await row.getByTestId('atem-key-press').dblclick({ delay: 60 });
   await expect(row.getByTestId('atem-key-state')).toHaveText('On');
   await expect(badge).toHaveCount(0);
   expect(atem.actions).toEqual([{ verb: 'key', slot: { adapter: 'atem', keyer: 1 }, on: true, expected: { model: ATEM_KEY.model, fill: 5, key: 6 } }]);
