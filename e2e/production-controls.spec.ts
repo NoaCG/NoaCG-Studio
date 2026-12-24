@@ -1341,7 +1341,8 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   const goalA = ctl.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' });
   await goalA.click();
   await expect.poll(() => programEvents().length).toBe(1);
-  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' } });
+  const cue = (rows.findLast((r) => (r.msg as { t: string }).t === 'cue')!.msg as { cue: string }).cue;
+  expect(programEvents()[0]).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' }, cue });
   await expect(air.locator('#f1')).toHaveText('1', { timeout: 10_000 });
   // The box moved with the press, and the second goal counts from it.
   await expect(ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]')).toHaveValue('1');
