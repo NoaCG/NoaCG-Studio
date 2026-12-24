@@ -48,6 +48,14 @@ export function httpNote(label: string, device: string, outcome: HttpSendResult)
   return `${label} was not sent: ${outcome.detail}`;
 }
 
+/** Why a 2xx answer still did nothing, or null. Bitfocus Companion answers 204 to a press where it
+ *  has no button. Only its own address reads that way: from other devices 204 is plain success. */
+export function httpNothingDone(request: Pick<HttpRequestWire, 'method' | 'url'>, status: number): string | null {
+  if (status !== 204 || request.method !== 'POST') return null;
+  const place = /^\/api\/location\/(\d+)\/(-?\d+)\/(-?\d+)\/(press|down|up|rotate-left|rotate-right)\/?$/i.exec(new URL(request.url).pathname);
+  return place && `Companion has no button at page ${place[1]}, row ${place[2]}, column ${place[3]}. Nothing was pressed.`;
+}
+
 /** The rundown row's dim summary for an HTTP cue: `POST 192.168.1.50/api/go`. */
 export function httpRowSummary(cue: Pick<ShowCue, 'source' | 'control'>): string {
   if (controlReadOnly(cue)) return 'Cue from a newer version';
@@ -69,7 +77,9 @@ export async function httpTake(
   if (which === 'out') return { ok: false, note: `${label} was not sent: ${cue.label} has no On Out request.` };
   const built = httpRequest(cue, io.sendId(cue.id));
   if (!built.ok) return { ok: false, note: `${label} was not sent: ${built.reason}` };
-  const outcome = await io.send(built.request);
+  const answer = await io.send(built.request);
+  const nothing = answer.state === 'sent' ? httpNothingDone(built.request, answer.status) : null;
+  const outcome: HttpSendResult = nothing ? { state: 'answered', detail: nothing } : answer;
   return {
     ok: outcome.state === 'sent',
     note: httpNote(cue.label, built.device, outcome),
