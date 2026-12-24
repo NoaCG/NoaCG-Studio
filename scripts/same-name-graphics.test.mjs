@@ -122,6 +122,20 @@ test('two members’ same-named graphics both stay in the production and both re
   });
 });
 
+test('the picture graphic a library graphic moves aside takes what is kept by its name along (#4223)', async () => {
+  await withStore(async (store) => {
+    const { id } = store.createShowNamed('Logos');
+    store.addGraphicToShow(id, { ...template('Logo', '<p>ours</p>'), type: 'picture' });
+    store.setFieldBinding(id, 'Logo', 'f0', 'api.logo');
+    store.setShowProfile(id, { v: 1, arrange: { Logo: { next: { name: 'Swap' } } }, pinnedGraphics: ['Logo'] });
+    const { shows } = store.addGraphicToShow(id, template('Logo', '<p>library</p>'), { graphicId: 'lib' });
+    const saved = shows.find((s) => s.id === id);
+    assert.deepEqual(saved.graphics.map((g) => [g.name, g.graphicId]), [['Logo 2', undefined], ['Logo', 'lib']]);
+    assert.deepEqual(saved.bindings, { 'Logo 2': { f0: 'api.logo' } });
+    assert.deepEqual(saved.profile, { v: 1, arrange: { 'Logo 2': { next: { name: 'Swap' } } }, pinnedGraphics: ['Logo 2'] });
+  });
+});
+
 test('Duplicate and a kit saved twice take free names, so the library never holds same-named twins', async () => {
   await withStore(async (store) => {
     const { doc } = store.createGraphic(template('Lower third', '<p>a</p>'), { name: 'Lower third' });

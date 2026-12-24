@@ -390,10 +390,40 @@ test('a field connected while the save was out follows our graphic to its new na
   }
 });
 
-test('a graphic their own edit renamed keeps our change to its connection where it was made', () => {
-  const pic = (name) => ({ id: 'pic', name, layer: 20 });
+// THE PRODUCTION'S OWN PICTURE GRAPHIC MOVES ASIDE for a library graphic of its name (#4223).
+const pic = (name, extra = {}) => ({ id: 'pic', name, layer: 20, ...extra });
+const logo = { id: 'new', name: 'Logo', layer: 21 };
+
+test('a connection made while the graphic moved aside goes with it on either side, never to the new graphic', () => {
   const base = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a' } } });
-  const theirs = show([pic('Logo 2'), { id: 'new', name: 'Logo', layer: 21 }], { bindings: base.bindings });
+  const aside = show([pic('Logo 2'), logo], { bindings: { 'Logo 2': { f0: 'api.a' } } });
+  const joined = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a', f1: 'api.b' } } });
+  for (const [ours, theirs] of [[aside, joined], [joined, aside]]) {
+    const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+    assert.deepEqual(doc.graphics.map((g) => [g.id, g.name]), [['pic', 'Logo 2'], ['new', 'Logo']]);
+    assert.deepEqual(doc.bindings, { 'Logo 2': { f0: 'api.a', f1: 'api.b' } });
+    assert.deepEqual(lost, []);
+    assert.equal(mergeTeamShow(base, show([pic('Logo')]), aside, AT).doc.bindings, undefined);
+  }
+  // The first connection of all, and the new graphic's own, made in the same moment.
+  const own = show([pic('Logo 2'), logo], { bindings: { Logo: { f0: 'api.new' } } });
+  for (const [ours, theirs] of [[own, base], [base, own]]) {
+    assert.deepEqual(mergeTeamShow(show([pic('Logo')]), ours, theirs, AT).doc.bindings, { Logo: { f0: 'api.new' }, 'Logo 2': { f0: 'api.a' } });
+  }
+});
+
+test('a graphic whose new name did not stand keeps its connections, and ours takes a name of its own', () => {
+  const base = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a' } } });
+  const ours = show([pic('Logo 2'), logo], { bindings: { 'Logo 2': { f0: 'api.a' }, Logo: { f0: 'api.new' } } });
+  const theirs = show([pic('Logo', { layer: 30 })], { bindings: base.bindings });
+  const { doc } = mergeTeamShow(base, ours, theirs, AT);
+  assert.deepEqual(doc.graphics.map((g) => [g.id, g.name]), [['pic', 'Logo'], ['new', 'Logo 2']]);
+  assert.deepEqual(doc.bindings, { Logo: { f0: 'api.a' }, 'Logo 2': { f0: 'api.new' } });
+});
+
+test('a graphic an older page renamed keeps its connection where that page left it', () => {
+  const base = show([pic('Logo')], { bindings: { Logo: { f0: 'api.a' } } });
+  const theirs = show([pic('Logo 2'), logo], { bindings: base.bindings });
   assert.equal(mergeTeamShow(base, show([pic('Logo')]), theirs, AT).doc.bindings, undefined);
   assert.deepEqual(mergeTeamShow(base, show([pic('Logo')], { bindings: { Logo: { f0: 'api.b' } } }), theirs, AT).doc.bindings, { Logo: { f0: 'api.b' } });
 });

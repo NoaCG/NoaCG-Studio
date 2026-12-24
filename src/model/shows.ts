@@ -41,7 +41,7 @@ import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
-import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
+import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, renamePoolGraphic, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
 import { dropRows, rewordRow } from './questionRows';
@@ -1073,10 +1073,7 @@ export function addGraphicToShow(
     // With a folder held, the cues go in it (#3394), or the add is refused as a drop there would be.
     const refused = seeds.length && opts?.into !== undefined ? newCueIntoRefusal(show, seeds[0], opts.into) : null;
     if (refused) return refused;
-    if (place.rename) {
-      const moved = show.graphics[place.rename.index];
-      show.graphics[place.rename.index] = { ...moved, name: place.rename.name, template: { ...moved.template, name: place.rename.name } };
-    }
+    if (place.rename) renamePoolGraphic(show, place.rename.index, place.rename.name);
     // Adding again replaces the copy's design as it always has (an explicit act; the wizard's re-import
     // review names what a new version does not carry over). It is a copy-truth design write, so it
     // stamps (live-publishing G1, Terms). Update is the production page's door, which asks first.
