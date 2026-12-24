@@ -9,10 +9,9 @@
 // A press runs only from an answer that came back quickly: one that was held up on its way may belong to
 // a moment that has passed. It is then reported as not run, which is true and lets the agent go on.
 //
-// No React and no timers of its own: the page gives it both (scripts/agent-session.test.mjs).
+// No React and no timers of its own: the page gives it both (scripts/agent-operate.test.mjs).
 
-import type { AgentPassDoor } from '../backend/agentPass';
-import type { AgentPress, AgentResult, AgentState } from './agentOperate';
+import type { AgentPassDoor, AgentPress, AgentResult, AgentState } from '../backend/agentPass';
 
 export type AgentView =
   | { at: 'none' }

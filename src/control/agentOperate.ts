@@ -11,6 +11,7 @@
 //
 // Pure: runtime imports carry `.ts` so Node resolves them (scripts/agent-operate.test.mjs).
 
+import type { AgentPress, AgentResult, AgentState } from '../backend/agentPass';
 import type { ShowCue } from '../model/shows';
 import type { GraphicVerbs } from './graphicVerbs';
 import type { LiveCueMap } from './liveCue';
@@ -22,36 +23,6 @@ import { canonicalJson } from '../model/ografTyped.ts';
 import { contentHash } from '../model/contentHash.ts';
 import { liveSelection } from './liveControls.ts';
 import { ACTIONS_PROTOCOL, ACTION_VERB, judgeAction, readActionPress } from './panelActions.ts';
-
-/** A press as the database hands it over: the sender's own object, then what the server checked. */
-export interface AgentPress {
-  n: number;
-  verb: string;
-  /** The cue's id, or for `action` the graphic's name. */
-  target: string;
-  /** The cue's or the control's revision, as the agent read it. */
-  rev?: unknown;
-  /** `action`: the control's id, the cue it was offered for, and its arguments. */
-  control?: unknown;
-  cue?: unknown;
-  args?: unknown;
-}
-
-export interface AgentResult {
-  n: number;
-  outcome: 'ran' | 'refused' | 'failed' | 'unknown';
-  note: string;
-  /** What the record calls the cue or the control. */
-  label: string;
-}
-
-/** What the page tells the agent. No field values: `noacg productions` reads those. */
-export interface AgentState {
-  v: 1;
-  cues: { id: string; label: string; graphic?: string; kind?: string; on?: true; rev?: string; timed?: true }[];
-  onAir: { graphic: string; cue: string }[];
-  controls: { graphic: string; id: string; label: string; cue: string; rev: string; options?: string[]; args?: 'step' | 'json'; blocked?: string }[];
-}
 
 /** What a press may touch, read from the page as it is when the press runs. */
 export interface AgentPage {

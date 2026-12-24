@@ -3,7 +3,36 @@
 // `agentPassDoor` means there is nobody to ask here (offline, or signed out).
 
 import { getSupabase, hasSession } from './supabase';
-import type { AgentPress, AgentResult, AgentState } from '../control/agentOperate';
+
+/** A press as the database hands it over: the sender's own object, then what the server checked. */
+export interface AgentPress {
+  n: number;
+  verb: string;
+  /** The cue's id, or for `action` the graphic's name. */
+  target: string;
+  /** The cue's or the control's revision, as the agent read it. */
+  rev?: unknown;
+  /** `action`: the control's id, the cue it was offered for, and its arguments. */
+  control?: unknown;
+  cue?: unknown;
+  args?: unknown;
+}
+
+export interface AgentResult {
+  n: number;
+  outcome: 'ran' | 'refused' | 'failed' | 'unknown';
+  note: string;
+  /** What the record calls the cue or the control. */
+  label: string;
+}
+
+/** What the page tells the agent. No field values: `noacg productions` reads those. */
+export interface AgentState {
+  v: 1;
+  cues: { id: string; label: string; graphic?: string; kind?: string; on?: true; rev?: string; timed?: true }[];
+  onAir: { graphic: string; cue: string }[];
+  controls: { graphic: string; id: string; label: string; cue: string; rev: string; options?: string[]; args?: 'step' | 'json'; blocked?: string }[];
+}
 
 /** This database has no agent passes yet: do not ask again until the page is opened anew. */
 export class AgentPassUnavailable extends Error {}
