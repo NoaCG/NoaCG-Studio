@@ -52,13 +52,14 @@ test('All out clears a graphic the server says is on that this page holds no cue
       const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
       const token = (await (await getSupabase())!.auth.getSession()).data.session!.access_token;
       const answer = await fetch(`/api/me/productions?id=${id}`, { headers: { authorization: `Bearer ${token}` } });
-      return (await answer.json()).production as {
+      return ((await answer.json()).production ?? {}) as {
         published: boolean;
         rundown: Array<{ id: string; label: string; values: Record<string, string> }>;
         onAir: Array<{ graphic: string; cue?: { id: string; label: string }; showing?: Record<string, string> }>;
       };
     }, showId);
-  expect(await read()).toMatchObject({ published: true, onAir: [] });
+  // The record reaches the account with the page's next sync, a moment after the publish.
+  await expect.poll(read, { timeout: 30_000 }).toMatchObject({ published: true, onAir: [] });
 
   // Nothing is on, and the panic control is still there to press once published.
   await expect(page.getByTestId('verb-out-all')).toBeEnabled();
