@@ -193,22 +193,22 @@ function one<T>(data: unknown): T | null {
  * visible within 3 seconds at 1.6 Mbps and 563 ms latency). The client library is the largest
  * thing the page would load and adds a round trip of its own, so a phone loads it only when it
  * sends. The request is the one the client makes for this call: the same function, the public
- * key in `apikey` and as the bearer, so the database sees the same caller. Any failure reads as
- * nothing to show, as before.
+ * key in `apikey` and as the bearer, so the database sees the same caller.
+ *
+ * Null is the server's own answer: no such page. A read that failed (no connection, a server error)
+ * throws, so a phone on a weak network keeps its question on screen instead of being told that
+ * nothing is open.
  */
 async function joinRead(slug: string, device: string): Promise<JoinRow | null> {
   const cfg = loadBackendConfig();
   if (!isBackendConfigured(cfg)) throw new Error('This build has no cloud backend.');
-  try {
-    const res = await fetch(`${cfg.url.replace(/\/+$/, '')}/rest/v1/rpc/audience_join_by_slug`, {
-      method: 'POST',
-      headers: { apikey: cfg.anonKey, Authorization: `Bearer ${cfg.anonKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_join_slug: slug, p_device: device }),
-    });
-    return res.ok ? one<JoinRow>(await res.json()) : null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(`${cfg.url.replace(/\/+$/, '')}/rest/v1/rpc/audience_join_by_slug`, {
+    method: 'POST',
+    headers: { apikey: cfg.anonKey, Authorization: `Bearer ${cfg.anonKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_join_slug: slug, p_device: device }),
+  });
+  if (!res.ok) throw new Error(`The join page could not be read (${res.status}).`);
+  return one<JoinRow>(await res.json());
 }
 
 /** A refusal's words for a viewer: the two that say what they are, otherwise the generic one. */
