@@ -1059,6 +1059,124 @@ test('a scorebug over the relay: the stepper bumps the score on air, and the clo
   await air.close();
 });
 
+// ── THE CONTROLLER OPENED MID-SHOW (#4153) ──
+// A reload, or a second window, stands where a page open since the start would: what is on each
+// layer, and the values air was last sent.
+test('a controller reloaded mid-show knows what is on air, takes the figures on air again, and All out clears it all (#4153)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  await awaitDurableReady(page);
+  const b64 = await page.evaluate(async () => {
+    const { variantById, variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const show = shows.createShowNamed('Reload Night');
+    for (const [name, tpl] of [['Bug', variantById('sb05')!.create({})], ['Strap', variantsFor('lower-third')[0].create({})]] as const) {
+      const { doc } = createGraphic(tpl, { name });
+      shows.addGraphicToShow(show.id, { ...tpl, name }, { graphicId: doc!.id });
+    }
+    const pool = shows.loadShows().find((s) => s.id === show.id)!;
+    const cueOf = (name: string) => pool.cues!.find((c) => c.sourceId === pool.graphics.find((g) => g.name === name)!.id)!;
+    shows.updateShowCue(show.id, cueOf('Bug').id, { label: 'Kick off', values: { f0: 'ASHTON', f1: '88', f2: 'MARSKE', f3: '84' } });
+    shows.updateShowCue(show.id, cueOf('Strap').id, { label: 'Anna', values: { f0: 'Anna Andersson' } });
+    shows.addShowCue(show.id, pool.graphics.find((g) => g.name === 'Strap')!.id, { label: 'Ben', values: { f0: 'Ben Bergman' } });
+    const fresh = shows.loadShows().find((s) => s.id === show.id)!;
+    return (await buildShowZipFor(fresh, 'html-overlay')).generateAsync({ type: 'base64' });
+  });
+  const zip = await JSZip.loadAsync(b64, { base64: true });
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) {
+    if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  }
+  const manifest = JSON.parse(files.get('payload.json')!) as { graphics: { name: string; file: string }[] };
+  const { serve, rows } = relayServe(files);
+  const origin = 'http://reload-host.local';
+  const open = async (path: string) => {
+    const p = await context.newPage();
+    await routeOrigin(p, origin, serve);
+    await p.goto(`${origin}/${path}`, { waitUntil: 'load' });
+    return p;
+  };
+  const outputs = await Promise.all(manifest.graphics.map((g) => open(`${g.file}?stream=program`)));
+  const bug = outputs[manifest.graphics.findIndex((g) => g.name === 'Bug')];
+  const strap = outputs[manifest.graphics.findIndex((g) => g.name === 'Strap')];
+  const shown = (p: Page, sel: string) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).opacity);
+  type Msg = { t: string; data?: Record<string, string> };
+  const program = (from: number, graphic: string) => rows.slice(from).filter((r) => r.stream === 'program' && r.graphic === graphic).map((r) => r.msg as Msg);
+  const cueRow = (p: Page, name: string) => p.locator('.cue', { hasText: name });
+
+  // An earlier cue on the strap, taken off; then the show: Ben, the board, a goal, its clock running.
+  const ctl = await open('controller.html');
+  await expect(ctl.locator('#live-line')).toHaveText('○ nothing on air');
+  await cueRow(ctl, 'Anna').click();
+  await ctl.locator('#v-take').click();
+  await expect(cueRow(ctl, 'Anna')).toHaveClass(/on-air/);
+  await ctl.locator('#v-out').click();
+  await expect(cueRow(ctl, 'Anna')).not.toHaveClass(/on-air/);
+  await cueRow(ctl, 'Ben').click();
+  await ctl.locator('#v-take').click();
+  await expect(cueRow(ctl, 'Ben')).toHaveClass(/on-air/);
+  await cueRow(ctl, 'Kick off').click();
+  await ctl.locator('#v-take').click();
+  await expect(cueRow(ctl, 'Kick off')).toHaveClass(/on-air/);
+  const plus = (p: Page) => p.locator('.field', { hasText: 'Score A' }).locator('button.step', { hasText: '+' });
+  await plus(ctl).click();
+  await expect(bug.locator('#f1')).toHaveText('89', { timeout: 10_000 });
+  await ctl.locator('#editor-events').getByRole('button', { name: '⚡ Start clock' }).click();
+  const clockOnAir = () => program(0, 'Bug').map((m) => m.data?.f5).filter((v) => v && v.includes('@')).at(-1);
+  await expect.poll(clockOnAir).toBeTruthy();
+  const running = clockOnAir();
+  // The log is longer than one of the relay's pages.
+  const send = (graphic: string, msg: unknown) =>
+    ctl.evaluate(async (item) => { await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ items: Array.from({ length: 300 }, () => item) }) }); }, { graphic, stream: 'preview', msg });
+  await send('Strap', { t: 'cue', cue: null });
+  await send('Strap', { t: 'cue', cue: null });
+
+  // THE RELOAD, with the second page of its read of the log lost once: a failed read is not a short
+  // log, so nothing is claimed about air until the rest is in.
+  let lost = 0;
+  await ctl.route((url) => url.origin === origin && url.pathname === '/relay/log' && url.searchParams.get('after') === '500', (route) => {
+    lost += 1;
+    return lost === 1 ? route.abort() : serve(route);
+  });
+  await ctl.reload({ waitUntil: 'load' });
+  await expect.poll(() => lost).toBe(1);
+  await expect(ctl.locator('#live-line')).toHaveText('');
+  await expect(ctl.locator('#live-line')).toContainText('on air: ● ', { timeout: 10_000 });
+  await expect(cueRow(ctl, 'Ben')).toHaveClass(/on-air/);
+  await expect(cueRow(ctl, 'Kick off')).toHaveClass(/on-air/);
+  await expect(cueRow(ctl, 'Anna')).not.toHaveClass(/on-air/);
+  await expect(ctl.locator('#v-allout')).toBeEnabled();
+
+  // The board's cue shows air's score, the next goal counts from it, and a Re-take sends both with
+  // the running clock, never the prepared 88.
+  await cueRow(ctl, 'Kick off').click();
+  await expect(ctl.locator('.field', { hasText: 'Score A' }).locator('input')).toHaveValue('89');
+  await plus(ctl).click();
+  await expect(bug.locator('#f1')).toHaveText('90', { timeout: 10_000 });
+  let from = rows.length;
+  await ctl.locator('#v-retake').click();
+  await expect.poll(() => program(from, 'Bug').map((m) => m.t)).toEqual(['update', 'play', 'cue']);
+  expect(program(from, 'Bug')[0].data).toMatchObject({ f1: '90', f3: '84', f5: running });
+
+  // A SECOND WINDOW stands in the same place, and its All out clears every layer.
+  const second = await open('controller.html');
+  await expect(cueRow(second, 'Kick off')).toHaveClass(/on-air/);
+  await cueRow(second, 'Kick off').click();
+  await expect(second.locator('.field', { hasText: 'Score A' }).locator('input')).toHaveValue('90');
+  // A cue off air starts from its prepared values.
+  await cueRow(second, 'Anna').click();
+  await expect(second.locator('.field input').first()).toHaveValue('Anna Andersson');
+  from = rows.length;
+  await second.locator('#v-allout').click();
+  await expect.poll(() => shown(bug, '.scoreboard')).toBe('0');
+  await expect.poll(() => shown(strap, '.lower-third')).toBe('0');
+  await expect(second.locator('#live-line')).toHaveText('○ nothing on air');
+  for (const p of [ctl, second, ...outputs]) await p.close();
+});
+
 // ── THE EXPORTED PAGES' IMPORTED CLOCK (#1887) ──────────────────────────────────────────────
 //
 // The standalone control panel and the production controller carry the wire's clock decision
@@ -1252,10 +1370,10 @@ test('the exported panel and controller stamp an imported duration on Take, a ru
   await panel.getByRole('button', { name: '✎ Update' }).click();
   await expect.poll(() => refused).toBe(1);
 
-  // A SECOND CONTROLLER WINDOW (or this one reloaded) boots at the log's head and still learns the
-  // running clock from the log, 600 rows back and past the relay's 500-row page: its own cue's
-  // 0:30 reaches the running clock as a correction, stamped, never as a plain time that would
-  // stop the count.
+  // A SECOND CONTROLLER WINDOW (or this one reloaded) learns the running clock from the log, 600
+  // rows back and past the relay's 500-row page, and the 0:20 its live cue last sent (#4153): its
+  // Take resends that and moves nothing, never its prepared 0:30 as a correction, and then counts the
+  // length from this press, as the first window's own Take would.
   // ITS TAKE IS PRESSED BEFORE THAT READ IS DONE (#2074): the press waits for the read, so it works
   // from the running clock and not from the design's 0:30.
   filler(600);
@@ -1281,15 +1399,14 @@ test('the exported panel and controller stamp an imported duration on Take, a ru
   expect(sent(from), 'nothing is sent while the boot read is out').toEqual([]);
   answerBoot2();
   await expect.poll(() => ctl2.evaluate(() => (window as unknown as { clocks: Record<string, { held?: string }> }).clocks['program|Countdown']?.held)).toMatch(/^0:30@1/);
-  await expect.poll(() => sent(from).length).toBe(4);
-  expect(sent(from)[0]).toBe('update f2=0:30@0/0:30/0:30');
-  expect(sent(from)[1]).toMatch(new RegExp(`^update f2=0:30@${STAMP}/0:30/0:30$`));
-  expect(sent(from)[2]).toMatch(new RegExp(`^update f2=0:30@${STAMP}/0:30/0:30$`));
-  expect(sent(from)[3]).toBe('play');
+  await expect.poll(() => sent(from).length).toBe(3);
+  expect(sent(from)[0]).toMatch(new RegExp(`^update f2=0:20@${STAMP}/0:30/0:20$`));
+  expect(sent(from)[1]).toMatch(new RegExp(`^update f2=0:30@${STAMP}/0:30/0:20$`));
+  expect(sent(from)[2]).toBe('play');
   await ctl2.close();
 
   // THE STANDALONE PANEL FOLLOWS THE RELAY TOO: still open from above, it has read the clock the
-  // controller set, so its ■ Stop banks that clock off air (length 0:30, sent 0:30), never the
+  // controller set, so its ■ Stop banks that clock off air (length 0:30, sent 0:20), never the
   // value it last sent itself, which was already off air and would bank nothing.
   const heard = rows.length;
   await panel.waitForResponse((r) => r.url().includes('/relay/log') && Number(new URL(r.url()).searchParams.get('after')) >= heard);
@@ -1300,7 +1417,7 @@ test('the exported panel and controller stamp an imported duration on Take, a ru
   await panel.getByRole('button', { name: '■ Stop' }).click();
   await expect.poll(() => sent(from).length).toBe(2);
   expect(sent(from)[0]).toBe('stop');
-  expect(sent(from)[1]).toMatch(/^update f2=0:[23]\d@out\/0:30\/0:30$/);
+  expect(sent(from)[1]).toMatch(/^update f2=0:[23]\d@out\/0:30\/0:20$/);
   const banked = sent(from)[1].slice('update f2='.length);
 
   // Back on the first controller window, which follows that row: the clock is off air already, so
