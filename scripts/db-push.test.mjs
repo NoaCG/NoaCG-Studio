@@ -43,6 +43,8 @@ import {
   outOfOrder,
   touching,
   classifyMigration,
+  cleanupBuildProblems,
+  isCleanup,
   classifyStatement,
   holdAlarms,
   holdOverdue,
@@ -76,6 +78,7 @@ import {
   unreachable,
 } from './db-push.mjs';
 import { decide, stateOf } from './held-retry.mjs';
+import { repository } from './cleanup-proof.mjs';
 
 // ── The arguments: an unknown one stops the run before it contacts anything ─────────────────────
 
@@ -1452,6 +1455,16 @@ test('the kinds read the shipped history the way the research does', async () =>
   const realtime = [...checkoutStateBefore(GATED).policies].filter(([key]) => key.startsWith('realtime.messages|'));
   assert.ok(realtime.length >= 8, `${realtime.length} realtime.messages policies replayed`);
   for (const [key, p] of realtime) assert.ok(p.topics?.length, key);
+});
+
+test('no shipped cleanup removes what shipped code still names', () => {
+  const cleanups = files.filter((f) => f >= GATED).map((file) => ({ file, ...classifyMigration(file.slice(0, 4), file, texts.get(file)) })).filter(isCleanup);
+  if (!cleanups.length) return;
+  const repo = repository();
+  const landed = new Set(repo.migrationsOnMain());
+  for (const { version, file } of cleanups) {
+    assert.deepEqual(cleanupBuildProblems(version, texts.get(file), { repo, landed: landed.has(file) }).map((p) => `${p.check}: ${p.why}`), [], file);
+  }
 });
 
 test('what the first review of the kinds found slips through stays refused', () => {

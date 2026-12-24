@@ -52,19 +52,23 @@ export interface PlanResponse extends Omit<DeliveryPlan, 'graphics'> {
 
 const refused = (reason: string, status = 400, code: Parameters<typeof apiError>[0] = 'invalid'): Response => apiError(code, `${reason} Nothing was saved.`, status);
 
-type AskedGraphic = PlannedGraphic & { ownReader?: true };
+/** What the bridge answered for a graphic (src/control/deliveredSheets.ts `sheetFields`). */
+const isSheetFields = (v: unknown): v is Record<string, string[]> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && Object.values(v).every((t) => Array.isArray(t) && t.every((x) => typeof x === 'string'));
+
+type AskedGraphic = PlannedGraphic & { ownReader?: true; sheetFields?: Record<string, string[]> };
 
 function plannedGraphics(raw: unknown): AskedGraphic[] | string {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_SET_GRAPHICS) return `\`graphics\` must be a list of 1 to ${MAX_SET_GRAPHICS} graphics.`;
   const out: AskedGraphic[] = [];
   for (const [i, value] of raw.entries()) {
-    const g = (value && typeof value === 'object' ? value : {}) as { name?: unknown; type?: unknown; item?: unknown; fields?: unknown; ownReader?: unknown };
+    const g = (value && typeof value === 'object' ? value : {}) as { name?: unknown; type?: unknown; item?: unknown; fields?: unknown; ownReader?: unknown; sheetFields?: unknown };
     const name = typeof g.name === 'string' ? g.name.trim() : '';
     if (!name || name.length > SHAPE_LIMITS.name) return `Graphic ${i + 1} needs a name of 1-${SHAPE_LIMITS.name} characters.`;
     if (typeof g.type !== 'string' || !(g.type in TEMPLATE_TYPE_LABELS)) return `Graphic ${i + 1} ("${name}") needs a known \`type\`.`;
     if (g.item !== undefined && (typeof g.item !== 'string' || !ITEM_IDENTITY.test(g.item))) return `Graphic ${i + 1} ("${name}"): \`item\` must be a hex sha256.`;
     if (g.fields !== undefined && (!Array.isArray(g.fields) || g.fields.length > SHAPE_LIMITS.fields || g.fields.some((f) => typeof f !== 'string'))) return `Graphic ${i + 1} ("${name}"): \`fields\` must list its field ids.`;
-    out.push({ name, type: g.type as TemplateType, ...(g.fields ? { fields: g.fields as string[] } : {}), ...(typeof g.item === 'string' ? { item: g.item } : {}), ...(g.ownReader === true ? { ownReader: true } : {}) });
+    out.push({ name, type: g.type as TemplateType, ...(g.fields ? { fields: g.fields as string[] } : {}), ...(typeof g.item === 'string' ? { item: g.item } : {}), ...(g.ownReader === true ? { ownReader: true } : {}), ...(isSheetFields(g.sheetFields) ? { sheetFields: g.sheetFields } : {}) });
   }
   return out;
 }
@@ -114,7 +118,7 @@ export function createDeliveryPlanHandler(deps: GraphicsDeps = {}): { fetch(req:
         const graphics = plannedGraphics(body.graphics);
         if (typeof graphics === 'string') return refused(graphics);
         if (body.repeat !== undefined && body.repeat !== 'update' && body.repeat !== 'add') return refused('`repeat` must be "update" or "add".');
-        const shaped = productionRequestShape(body.production, graphics.map((g) => ({ name: g.name, fields: g.fields ?? [], ownReader: g.ownReader === true })));
+        const shaped = productionRequestShape(body.production, graphics.map((g) => ({ name: g.name, fields: g.fields ?? [], ownReader: g.ownReader === true, ...(g.sheetFields ? { sheetFields: g.sheetFields } : {}) })));
         if (!shaped.ok) return refused(shaped.reason);
 
         const store = storeOf();
