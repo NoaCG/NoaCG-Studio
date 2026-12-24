@@ -139,6 +139,11 @@ async function answer(sessionId, prompt) {
     update(sessionId, { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected' });
     update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'A tool did not start', description: 'noacg' });
     update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'Plugin', description: 'invalid manifest in C:\\x\\plugin.json' });
+    // Its program starts anew and says it again.
+    const skipped = { sessionUpdate: 'notice', severity: 'warning', title: 'Codex is ignoring 2 unrecognized configuration settings', description: 'user (config.toml)' };
+    update(sessionId, skipped);
+    update(sessionId, { sessionUpdate: 'notice', severity: 'warning', title: 'A tool did not start', description: 'noacg' });
+    setTimeout(() => update(sessionId, skipped), 100);
     talk(notices ? 'Told it.' : '**Remote Control connected**');
   } else if (/^Paint/.test(text)) {
     // The way Codex reports its own image model. It asks nobody.

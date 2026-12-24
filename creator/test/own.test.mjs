@@ -349,3 +349,15 @@ test('an earlier project that cannot be opened leaves nothing behind', async () 
   assert.deepEqual((await bench.projects.list()).map(({ name }) => name), ['News']);
   assert.equal((await bench.view()).busy, null);
 });
+
+test('what is beside a message that was not sent waits in its project', async () => {
+  await bench.own.add([file('Logo.png', 'a')]);
+  bench.own.ask(true);
+  const [{ id }] = await bench.projects.list();
+  await bench.create('Sports');
+  let { given, ask } = await bench.view();
+  assert.deepEqual([given, ask], [[], false]);
+  await bench.open(id);
+  ({ given, ask } = await bench.view());
+  assert.deepEqual([given.map(({ name }) => name), ask], [['Logo.png'], true]);
+});

@@ -417,7 +417,9 @@ export class Conversation {
       if (!reads) this.onChange();
     } else if (event.type === 'notice') {
       const said = warning(agent.name, event.text);
-      if (said.note && this.entries.some((one) => one.note && one.agent === agent.id && one.details === said.details)) return;
+      // Codex says the same again when its program starts once more, also after its answer.
+      const since = said.note ? 0 : this.entries.findLastIndex((one) => one.type === 'person') + 1;
+      if (this.entries.slice(since).some((one) => one.type === 'warned' && one.agent === agent.id && one.text === said.text && (said.note || one.details === said.details))) return;
       this.#speaking = null;
       this.#add({ type: 'warned', agent: agent.id, ...said });
     } else if (event.type === 'request') {

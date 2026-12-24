@@ -385,7 +385,9 @@ test('what the program of an agent says about itself is not taken for the agent,
   await conversation.send(agent, 'Tell me');
   assert.equal(last(conversation, 'agent').text, 'Told it.');
   // What only a programmer reads stays one click away.
-  assert.deepEqual(conversation.entries.filter(({ type }) => type === 'warned').map(({ text, details }) => [text, details]), [['A tool did not start. noacg', undefined], ['Stand-in sent a warning', 'Plugin. invalid manifest in C:\\x\\plugin.json']]);
+  assert.deepEqual(conversation.entries.filter(({ type }) => type === 'warned').map(({ text, details }) => [text, details]), [['A tool did not start. noacg', undefined], ['Stand-in sent a warning', 'Plugin. invalid manifest in C:\\x\\plugin.json'], ['Stand-in skipped 2 settings that it does not know in its own settings file. That is not an error, and nothing here is affected.', 'Codex is ignoring 2 unrecognized configuration settings. user (config.toml)']]);
+  await new Promise((resolve) => { setTimeout(resolve, 250); });
+  assert.equal(conversation.entries.filter(({ note }) => note).length, 1);
 });
 
 test('what an agent said before its question stands above it', async () => {

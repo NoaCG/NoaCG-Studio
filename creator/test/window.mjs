@@ -157,6 +157,7 @@ async function own() {
 
   // Escape goes back from the first screen to the same graphic, and a button there says so.
   await window.click('#strip button:has-text("Reporter")');
+  await window.fill('#message', 'Not sent yet');
   await window.click('#home');
   await until(() => window.innerText('#goback'), 'Back to Evening news');
   await until(() => window.innerText('#agents .row'), 'Stand-in\nSigned in');
@@ -164,6 +165,8 @@ async function own() {
   await window.keyboard.press('Escape');
   await until(async () => (await view()).project?.name, 'Evening news');
   assert.equal(await window.getAttribute('#strip button:has-text("Reporter")', 'aria-pressed'), 'true');
+  assert.equal(await window.inputValue('#message'), 'Not sent yet');
+  await window.fill('#message', '');
   await window.click('#tostudio');
   await window.waitForSelector('#openstudio:has-text("Late show")');
   await window.keyboard.press('Escape');

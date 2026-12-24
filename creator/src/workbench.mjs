@@ -171,6 +171,7 @@ export class Workbench {
       onChange: changed,
     });
     this.#open = { project, history, stage, talk, sending: false };
+    this.own.enter(id);
     this.#agent = this.#usable(project.agent) ?? this.#agent;
     if (history.noticed) this.#say('Files of this project were changed outside Creator. Undo takes that back.');
     await this.#follow();
@@ -193,7 +194,7 @@ export class Workbench {
     this.#open = null;
     this.#owed.clear();
     this.#notice = null;
-    this.own.leave();
+    this.own.leave(open.project.id);
     this.onChange();
   }
 

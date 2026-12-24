@@ -447,10 +447,11 @@ function drawAgent() {
   const chosen = models?.find(({ value }) => value === model);
   by('agent').textContent = one.name;
   by('who').replaceChildren(
-    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem }) => make('label', { title: problem ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, problem && make('small', {}, 'Not ready')))),
+    make('fieldset', {}, make('legend', {}, 'Agent'), agents.map(({ id, name, problem }) => make('label', { title: problem ?? '' }, make('input', { type: 'radio', name: 'agent', value: id, checked: id === agent, disabled: Boolean(problem), onchange: () => act('agent', id).then(() => act('models')) }), name, problem && make('small', {}, 'Not ready'))),
+      // Away from "New conversation", and only for one that may need it.
+      !one.signedIn && make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, 'Sign in')),
     ...(models ? [make('fieldset', {}, make('legend', {}, 'Model'), make('select', { id: 'model', ariaLabel: 'Model', onchange: ({ target }) => act('model', target.value) }, models.map(({ value, name }) => make('option', { value, selected: value === chosen?.value }, name))))] : []),
-    make('div', { class: 'rare' }, make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('fresh'); } }, 'New conversation'),
-      make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('signin', agent); } }, one.signedIn ? 'Sign in again' : 'Sign in')),
+    make('div', { class: 'rare' }, make('button', { class: 'quiet', onclick: () => { by('who').hidePopover(); void act('fresh'); } }, 'New conversation')),
   );
 }
 above(by('agent'), by('who'));
@@ -542,6 +543,7 @@ function draw() {
 let project = null;
 /** The project that was left last, and what was on the picture. */
 let left = null;
+const drafts = new Map();
 const backTo = () => view.projects.find((one) => one.id === left?.id && !one.missing);
 const goBack = () => { if (backTo()) void act('open', left.id); };
 creator.onView((next) => {
@@ -550,7 +552,10 @@ creator.onView((next) => {
   // Another project: nothing of the last one stays.
   const other = project !== view.project?.id;
   if (other) {
+    // What is written stays with its project.
+    if (project) drafts.set(project, by('message').value);
     project = view.project?.id;
+    by('message').value = drafts.get(project) ?? '';
     ({ shown, together } = project && project === left?.id ? left : { shown: null, together: false });
     selected = null;
     points = [];

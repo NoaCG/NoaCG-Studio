@@ -14,6 +14,7 @@ const canRead = (source) => Boolean(source?.file || source?.sheet);
 const list = (names) => new Intl.ListFormat('en').format(names);
 
 export class Own {
+  #left = new Map(); // by project
   #given = [];
   #ask = false;
   #busy = null;
@@ -43,7 +44,15 @@ export class Own {
     };
   }
 
-  leave() {
+  /** What is beside the message waits there until its project is opened again. */
+  leave(id) {
+    this.#left.set(id, [this.#given, this.#ask]);
+    this.#clear();
+  }
+
+  enter(id) { [this.#given, this.#ask] = this.#left.get(id) ?? [[], false]; }
+
+  #clear() {
     this.#given = [];
     this.#ask = false;
   }
@@ -104,7 +113,7 @@ export class Own {
   /** For the message that goes out now. */
   async take(project) {
     const [given, ask] = [this.#given, this.#ask];
-    this.leave();
+    this.#clear();
     const all = await brought(project.folder);
     const there = await this.#there(project, given);
     return {
