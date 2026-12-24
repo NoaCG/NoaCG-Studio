@@ -5,7 +5,7 @@ import type { Route } from './router';
 export const HOME_SECTIONS = { productions: 'Productions', teams: 'Teams', graphics: 'Graphics', videos: 'Videos', looks: 'Brands' } as const;
 
 /** What a route's tab says, or null where the page itself knows the name (a production, a graphic). */
-export function routeTitle(route: Route): string | null {
+function routeTitle(route: Route): string | null {
   switch (route.view) {
     case 'home':
       return HOME_SECTIONS[route.section as keyof typeof HOME_SECTIONS] ?? 'Home';
@@ -35,4 +35,11 @@ export function usePageTitle(name: string | null): void {
   useEffect(() => {
     if (name !== null) document.title = name ? `${name} - NoaCG Studio` : 'NoaCG Studio';
   }, [name]);
+}
+
+/** The routed surfaces' tab. Mounted beside them, so a page shown INSTEAD of a surface (sign-in
+ *  consent, a password reset) keeps the title it sets itself. */
+export function RouteTitle({ route }: { route: Route }): null {
+  usePageTitle(routeTitle(route));
+  return null;
 }
