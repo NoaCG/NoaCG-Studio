@@ -377,7 +377,8 @@ that a row exists. Read-only support work never changes access.
 
 ### Reviewing agent-made graphics
 
-`node scripts/agent-review.mjs` lists review items (`list`), writes one into a private folder with its
+`node scripts/agent-review.mjs` lists review items (`list`), lists what the
+monthly draw picked and nobody has judged yet (`sample`), writes one into a private folder with its
 brief, frames, buttons and what became of it (`show`), records a verdict on the look and on the use
 (`judge`), and links that feedback to the change it led to (`answer`). Its header has the forms. Only
 accounts that turned on "Allow NoaCG to use my data to improve NoaCG" have items
@@ -415,6 +416,7 @@ There is no schema migration for dashboard retirement.
 `scripts/admin-report.sql` reads current/previous activity for external, internal and all users;
 current account/render/grant state; feedback sentiment plus the entire unresolved backlog;
 AI results by week, profile and reason for the last eight finished weeks, external and internal apart (#3224);
+how many graphics of the monthly review sample still lack feedback (#3436);
 recent operator actions; and disabled routes/features. Counts and money
 are aggregated in SQL by the existing functions rather than truncated client-side row scans.
 No emails, user ids, feedback messages, prompts or assets appear in its result. A focused private
