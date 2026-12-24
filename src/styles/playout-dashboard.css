@@ -3272,8 +3272,9 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-add-field input { flex: 1; min-width: 0; }
 /* On the PROGRAM header, what is up on the server - a badge beside the layer badge, dimmer:
    it names a fact the monitor cannot show. */
+.pd-server-badge { opacity: 0.8; }
 /* It gives way before PROGRAM's own words do: a place on an OGraf server is a long name. */
-.pd-server-badge { opacity: 0.8; flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pd-server-badge--named { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── TIMED CUES (docs/RUNDOWN_AUTOMATION_PLAN.md §2.0, §2.1) ───────────────────────────────────
    A timed row wears its length and end in the same mono figures as a clip's length; on air the

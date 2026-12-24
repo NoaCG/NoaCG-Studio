@@ -493,7 +493,7 @@ export default function PlayoutMonitors({
   );
   const serverBadge = serverLayers.length > 0 && (
     <span
-      className="pd-layer-badge pd-server-badge"
+      className={`pd-layer-badge pd-server-badge${serverLayers.some((l) => l.where) ? ' pd-server-badge--named' : ''}`}
       title={staleWords(false, serverLost)?.badge ?? 'Playing on the playout server through NoaCG Bridge.'}
       data-testid="playout-on-air"
       data-stale={serverLost ? true : undefined}
