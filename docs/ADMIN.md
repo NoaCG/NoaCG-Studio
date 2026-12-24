@@ -377,12 +377,13 @@ that a row exists. Read-only support work never changes access.
 
 ### Reviewing agent-made graphics
 
-`node scripts/agent-review.mjs show <item id> --as <your email>` writes one review item into a
-private folder: the brief, each graphic's frames and buttons, and whether it was kept, edited,
-installed and aired. Only accounts that turned on "Allow NoaCG to use my data to improve NoaCG" have
-items (`docs/work-specs/consent-and-review/spec.md`). `--as` must be in `admin_users`; the database
-checks it and logs every read. Build the CLI first (`npm --prefix cli run build`), keep the folder
-out of this public repository, and delete it after the review.
+`node scripts/agent-review.mjs` lists review items (`list`), writes one into a private folder with its
+brief, frames, buttons and what became of it (`show`), records a verdict on the look and on the use
+(`judge`), and links that feedback to the change it led to (`answer`). Its header has the forms. Only
+accounts that turned on "Allow NoaCG to use my data to improve NoaCG" have items
+(`docs/work-specs/consent-and-review/spec.md`). `--as` must be in `admin_users`; the database checks it
+and logs what was read or changed. Build the CLI first (`npm --prefix cli run build`), keep the folder out of this
+public repository, and delete it after the review.
 
 ## 5. The audit log
 
