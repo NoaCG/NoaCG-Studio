@@ -121,7 +121,7 @@ export const ig46: TemplateVariant = defineInfographicVariant(
    stands in the lane the right padding reserves. */
 .infographic-row {
   position: relative;              /* the figure is placed against the row */
-  padding-top: calc(16px * var(--scale));  /* air above the name */
+  padding-top: calc(12px * var(--scale));  /* air above the name; Finland's 13 districts fit the picture */
 }
 .infographic-party {
   display: block;                  /* a box of its own, so a long name wraps and shrinks inside it */
@@ -134,7 +134,7 @@ export const ig46: TemplateVariant = defineInfographicVariant(
 }
 .infographic-bar-track {
   height: calc(3px * var(--scale));  /* the row's rule, which is also its bar */
-  margin-top: calc(12px * var(--scale));  /* air between the name and its rule */
+  margin-top: calc(10px * var(--scale));  /* air between the name and its rule */
   background: rgba(255, 255, 255, 0.16);  /* the empty rule */
 }
 .infographic-bar-fill {
