@@ -322,4 +322,14 @@ test('Codex counts unchanged images across passes and refuses stale or late view
     assert.deepEqual(during, bytes === 'new' ? ['changed.jpg'] : []);
   }
   assert.deepEqual(inspectedFiles(work, calls.slice(0, 2), views), []);
+  // The picture viewed as changed.jpg stood for kept.jpg too, which still holds it: the last review
+  // says so, and only for the name it was listed under.
+  const outputs = path.join(work, 'outputs', 'coverage');
+  const last = JSON.parse(readFileSync(path.join(outputs, 'review.json'), 'utf8'));
+  writeFileSync(path.join(outputs, 'kept.jpg'), 'old');
+  const kept = (seenAs) => writeFileSync(path.join(outputs, 'review.json'), JSON.stringify({ ...last, frames: [...last.frames, { file: 'kept.jpg', sha256: createHash('sha256').update('old').digest('hex'), seenAs }] }));
+  kept([{ file: 'changed.jpg', ago: 1 }]);
+  assert.deepEqual(inspectedFiles(work, calls, views), ['same.jpg', 'kept.jpg']);
+  kept([{ file: 'same.jpg', ago: 1 }]);
+  assert.deepEqual(inspectedFiles(work, calls, views), ['same.jpg']);
 });
