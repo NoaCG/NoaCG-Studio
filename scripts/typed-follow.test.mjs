@@ -14,7 +14,7 @@ import './lib/tsResolve.mjs';
 
 const { OGRAF_STANDARD, TYPED_VERSION, TYPED_READER, describeOgraf, readOgrafDeclared } = await import('../src/model/ografTyped.ts');
 const { typedSendFor, typedOutputsFor } = await import('../src/control/typedSend.ts');
-const { createTypedFollow } = await import('../src/control/typedFollow.ts');
+const { connectedSince, createTypedFollow } = await import('../src/control/typedFollow.ts');
 
 const manifest = { id: 'stranger-score', name: 'Score', main: 'graphic.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, round: { type: 'integer', minimum: 0 } } } };
 const declared = readOgrafDeclared({ v: 1, manifest });
@@ -888,4 +888,38 @@ test('#3287 store: a read for a publication the page has moved past, or for a pr
   store.reset();
   assert.equal(store.published('Results', reimportedDeclared), false);
   assert.equal(waits.length, 0);
+});
+
+test('an untouched seed: only a field connected or pointed elsewhere since the page started from it is followed (#4066)', () => {
+  const start = { Results: { title: 'match.name', round: 'match.round' }, Other: { round: 'match.round' } };
+  assert.deepEqual(connectedSince(start, start), {}, 'nothing connected since: the seed moves nothing by itself');
+  assert.deepEqual(connectedSince(start, { Results: { title: 'match.name' } }), {}, 'a disconnected field is not followed');
+  assert.deepEqual(connectedSince(start, { ...start, Results: { ...start.Results, round: 'final.round' } }), { Results: { round: 'final.round' } }, 'the field, not its neighbour');
+  assert.deepEqual(connectedSince(undefined, start), start, 'nothing was connected at the start');
+  assert.deepEqual(connectedSince({}, { constructor: { valueOf: 'a.b' } }), { constructor: { valueOf: 'a.b' } }, 'names Object already has');
+  assert.deepEqual(connectedSince(start, undefined), {});
+
+  // As the page asks: the title's shared value is another than the one on air, and stays there.
+  const p = page();
+  const now = { Results: { title: 'match.name', round: 'match.round' } };
+  p.state.tree = { match: { name: 'Seeded', round: 5 } };
+  p.state.typedAired = { Results: envelope({ title: 'On air', round: 2 }) };
+  const pass = (bound) =>
+    p.follow.pass(
+      {
+        typedAired: p.state.typedAired,
+        unpublished: true,
+        readable: true,
+        decide: (graphic, aired) => (bound[graphic] ? typedSendFor({ typed: aired }, { declared, bindings: bound[graphic], tree: p.state.tree, treeRead: true, published: false, presence: joined, showId: 's1' }) : { status: 'none' }),
+        outputs: () => null,
+      },
+      { send: async (graphic, typed) => (p.sent.push(typed.values), (p.state.typedAired = { [graphic]: typed }), true), refused: () => assert.fail('refused') },
+    );
+  pass(connectedSince({ Results: { title: 'match.name' } }, { Results: { title: 'match.name' } }));
+  assert.deepEqual(p.sent, []);
+  pass(connectedSince({ Results: { title: 'match.name' } }, now));
+  pass(connectedSince({ Results: { title: 'match.name' } }, now));
+  assert.deepEqual(p.sent, [{ title: 'On air', round: 5 }], 'the connected field, once');
+  pass(now);
+  assert.deepEqual(p.sent.at(-1), { title: 'Seeded', round: 5 }, 'a changed value makes every field follow again');
 });
