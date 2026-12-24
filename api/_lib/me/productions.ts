@@ -55,6 +55,9 @@ export interface ProductionsStore {
   productions(userId: string): Promise<ProductionRows>;
   production(userId: string, id: string): Promise<ProductionDetailRow | null>;
   air(ids: readonly string[]): Promise<AirRow[]>;
+  /** One row with what its outputs last reported. The list leaves that out: a report can carry an
+   *  inlined picture per graphic, and it would read fifty of them to say which graphics are on. */
+  airWithReports(id: string): Promise<AirRow[]>;
 }
 
 export interface OnAir {
@@ -214,34 +217,37 @@ export function pickProduction(productions: LibraryProductionRow[], wanted: stri
 
 export function supabaseProductionsStore(): ProductionsStore {
   const library = supabaseLibraryStore();
+  const readAir = async (ids: readonly string[], reports: boolean): Promise<AirRow[]> => {
+    if (ids.length === 0) return [];
+    const db = await serviceRoleDb();
+    const live = reports ? ', live' : '';
+    const [shows, heads] = await Promise.all([
+      db.from('control_shows').select(`id, owner_id, team_id, output_seen_at, publishedAt:published_ver->>at, live_cue${live}`).in('id', [...ids]),
+      db.from('control_heads').select(`show_id, graphics${live}`).in('show_id', [...ids]),
+    ]);
+    if (shows.error) throw new Error(shows.error.message);
+    if (heads.error) throw new Error(heads.error.message);
+    const headOf = new Map(((heads.data ?? []) as unknown as Array<Record<string, unknown>>).map((h) => [String(h.show_id), h]));
+    return ((shows.data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => {
+      const head = headOf.get(String(r.id));
+      return {
+        id: String(r.id),
+        ownerId: String(r.owner_id),
+        teamId: r.team_id ? String(r.team_id) : null,
+        publishedAt: text(r.publishedAt) || null,
+        outputSeenAt: text(r.output_seen_at) || null,
+        liveCue: r.live_cue,
+        live: r.live,
+        headGraphics: head?.graphics,
+        headLive: head?.live,
+      };
+    });
+  };
   return {
     productions: (userId) => library.productions(userId),
     production: (userId, id) => library.production(userId, id),
-    async air(ids) {
-      if (ids.length === 0) return [];
-      const db = await serviceRoleDb();
-      const [shows, heads] = await Promise.all([
-        db.from('control_shows').select('id, owner_id, team_id, output_seen_at, publishedAt:published_ver->>at, live_cue, live').in('id', [...ids]),
-        db.from('control_heads').select('show_id, graphics, live').in('show_id', [...ids]),
-      ]);
-      if (shows.error) throw new Error(shows.error.message);
-      if (heads.error) throw new Error(heads.error.message);
-      const headOf = new Map(((heads.data ?? []) as Array<Record<string, unknown>>).map((h) => [String(h.show_id), h]));
-      return ((shows.data ?? []) as Array<Record<string, unknown>>).map((r) => {
-        const head = headOf.get(String(r.id));
-        return {
-          id: String(r.id),
-          ownerId: String(r.owner_id),
-          teamId: r.team_id ? String(r.team_id) : null,
-          publishedAt: text(r.publishedAt) || null,
-          outputSeenAt: text(r.output_seen_at) || null,
-          liveCue: r.live_cue,
-          live: r.live,
-          headGraphics: head?.graphics,
-          headLive: head?.live,
-        };
-      });
-    },
+    air: (ids) => readAir(ids, false),
+    airWithReports: (id) => readAir([id], true),
   };
 }
 
@@ -287,7 +293,7 @@ export function createProductionsHandler(deps: ProductionsDeps = {}): { fetch(re
           row = await store.production(userId, picked.id);
         }
         if (!row) return apiError('not_found', `The production "${wanted.trim()}" is no longer there.`, 404);
-        const body = JSON.stringify({ production: productionDetail(row, airOf(await store.air([row.id]), row, userId)) });
+        const body = JSON.stringify({ production: productionDetail(row, airOf(await store.airWithReports(row.id), row, userId)) });
         if (Buffer.byteLength(body) > MAX_ANSWER_BYTES) return apiError('too_large', `"${row.name ?? ''}" is too large to read here. Open it in NoaCG instead.`, 413);
         return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
       } catch (e) {

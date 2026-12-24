@@ -92,7 +92,11 @@ function store(rows: AirRow[] = [air()]): ProductionsStore & { asked: string[] }
     },
     async air(ids) {
       asked.push(`air:${ids.length}`);
-      return rows.filter((r) => ids.includes(r.id));
+      return rows.filter((r) => ids.includes(r.id)).map((r) => ({ ...r, live: undefined, headLive: undefined }));
+    },
+    async airWithReports(id) {
+      asked.push(`reports:${id}`);
+      return rows.filter((r) => r.id === id);
     },
   };
 }
