@@ -18,6 +18,7 @@
 // nothing to span; the kicker and the note take the frame's top and bottom margins, so the
 // middle belongs to the two things that change.
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { NUMERIC_FIGURES } from '../shared/numerals';
 import { defineStartingSoonVariant } from './shared';
@@ -199,7 +200,9 @@ function clockPainted(secondsLeft, totalSeconds) {
 }
 
 /* Every field line sits in its own mask, so it can slide in from behind its own edge. */
-.starting-soon-mask { overflow: hidden; }
+.starting-soon-mask {
+${REVEAL_MASK_CSS}
+}
 .starting-soon-mask > span { display: inline-block; overflow-wrap: break-word; }
 
 /* ── The margins ── */

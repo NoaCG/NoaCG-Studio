@@ -312,16 +312,24 @@ test.describe('runtime bench detection fixtures', () => {
       return {
         shipped: await cuts(''),
         edited: await cuts('.scoreboard-time { font-size: calc(130px * var(--scale)); } ' +
-          '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(100px * var(--scale)); }'),
+          '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(100px * var(--scale)); overflow: hidden; clip-path: none; }'),
         // A transform the design keeps at rest does not exempt the line.
         moved: await cuts('.scoreboard-time { font-size: calc(130px * var(--scale)); transform: translateY(0.5px); } ' +
+          '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(100px * var(--scale)); overflow: hidden; clip-path: none; }'),
+        // The catalog's own mask cuts by its clip-path, a little outside its box (#4242): the same
+        // numeral is whole in 100px, and cut again in 80px.
+        room: await cuts('.scoreboard-time { font-size: calc(130px * var(--scale)); } ' +
           '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(100px * var(--scale)); }'),
+        clipped: await cuts('.scoreboard-time { font-size: calc(130px * var(--scale)); } ' +
+          '.scoreboard-side .scoreboard-mask:has(.scoreboard-time) { height: calc(80px * var(--scale)); }'),
         tight: await cuts('.scoreboard-name { line-height: 0.9; }'),
       };
     });
     expect(told.shipped).toEqual([]);
     expect(told.edited.some((m) => m.startsWith('#f6 ') && m.includes("bottom edge cuts"))).toBe(true);
     expect(told.moved.some((m) => m.startsWith('#f6 ') && m.includes('bottom edge cuts'))).toBe(true);
+    expect(told.room).toEqual([]);
+    expect(told.clipped.some((m) => m.startsWith('#f6 ') && m.includes('bottom edge cuts'))).toBe(true);
     expect(told.tight).toEqual([]);
   });
 

@@ -241,9 +241,26 @@ test('a server without the function gets the old heartbeat, and is asked again o
   assert.deepEqual(calls, ['checkin', 'checkin']);
 });
 
-test('a check-in that fails falls back to the old heartbeat, and is tried again five beats on', async () => {
+test('a check-in that fails once is asked again in the same beat, and no old heartbeat is sent', async () => {
   const calls = [];
-  const answers = ['failed', 'ok'];
+  const answers = ['failed', 'ok', 'ok', 'failed', 'ok'];
+  const beat = createCheckin({
+    info: async () => INFO,
+    checkin: async (info) => { calls.push(['checkin', info]); return answers.shift(); },
+    seen: async () => { calls.push(['seen']); return true; },
+  });
+  // The old heartbeat would put an output of unknown build on record beside this one.
+  assert.equal(await beat(), true);
+  assert.equal(calls.length, 2);
+  assert.equal(await beat(), true);
+  assert.equal(calls.length, 3);
+  assert.equal(await beat(), true);
+  assert.deepEqual(calls, new Array(5).fill(['checkin', INFO]));
+});
+
+test('a check-in that fails twice falls back to the old heartbeat, and is tried again five beats on', async () => {
+  const calls = [];
+  const answers = ['failed', 'failed', 'ok'];
   const beat = createCheckin({
     info: async () => INFO,
     checkin: async () => { calls.push('checkin'); return answers.shift() ?? 'ok'; },
@@ -251,10 +268,23 @@ test('a check-in that fails falls back to the old heartbeat, and is tried again 
   });
   // A server in trouble is not asked twice a minute: one request a beat until the next try.
   for (let i = 0; i < FAILED_RETRY_BEATS; i++) await beat();
-  assert.deepEqual(calls, ['checkin', ...new Array(FAILED_RETRY_BEATS).fill('seen')]);
+  assert.deepEqual(calls, ['checkin', 'checkin', ...new Array(FAILED_RETRY_BEATS).fill('seen')]);
   await beat();
   await beat();
   assert.deepEqual(calls.slice(-2), ['checkin', 'checkin']);
+});
+
+test('a server that loses the function between the two asks gets the old heartbeat, as one without it', async () => {
+  const calls = [];
+  const answers = ['failed', 'absent'];
+  const beat = createCheckin({
+    info: async () => INFO,
+    checkin: async () => { calls.push('checkin'); return answers.shift(); },
+    seen: async () => { calls.push('seen'); return true; },
+  });
+  assert.equal(await beat(), true);
+  for (let i = 1; i < ABSENT_RETRY_BEATS; i++) await beat();
+  assert.deepEqual(calls, ['checkin', 'checkin', ...new Array(ABSENT_RETRY_BEATS).fill('seen')]);
 });
 
 test('a beat never throws, whatever fails under it', async () => {
@@ -393,8 +423,8 @@ test('a parked output whose check-in fails asks the check-in again a normal inte
   // stands in) the check-in itself is asked at 1,600, and again at 1,700 after a second failure,
   // instead of FAILED_RETRY_BEATS beats later; then the slow pace again.
   assert.deepEqual(calls, [
-    ['checkin', 1_500], ['seen', 1_500],
-    ['checkin', 1_600], ['seen', 1_600],
+    ['checkin', 1_500], ['checkin', 1_500], ['seen', 1_500],
+    ['checkin', 1_600], ['checkin', 1_600], ['seen', 1_600],
     ['checkin', 1_700],
     ['checkin', 2_200],
   ]);
@@ -408,7 +438,7 @@ test('a parked output whose check-in fails asks the check-in again a normal inte
   });
   createCheckinPace({ ...SHORT, now: awake.now, setTimer: awake.setTimer, beat: awakeBeat });
   await awake.advance(800);
-  assert.deepEqual(awakeCalls, ['checkin', 'checkin', 'checkin', 'seen', 'seen', 'seen', 'seen', 'seen', 'checkin', 'checkin']);
+  assert.deepEqual(awakeCalls, ['checkin', 'checkin', 'checkin', 'checkin', 'seen', 'seen', 'seen', 'seen', 'seen', 'checkin', 'checkin']);
 });
 
 test('a command during a parked beat beats again as soon as that one ends', async () => {

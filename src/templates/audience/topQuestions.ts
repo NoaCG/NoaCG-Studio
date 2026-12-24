@@ -9,6 +9,7 @@
 // The two are siblings of the house question card and leaderboard: the void panel, the amber edge,
 // the mono label chip. The upvote mark is a drawn triangle, so no font has to hold the glyph.
 
+import { CLAMP_TRIM_CSS } from '../shared/revealMask';
 import { paletteById, type ResolvedOptions, type TemplateVariant } from '../../model/wizard';
 import { NUMERIC_FIGURES } from '../shared/numerals';
 import { bylineCss, kickerCss, labelFace, panelCss } from './familyCss';
@@ -225,7 +226,7 @@ ${kickerCss('noacg')}
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-  overflow: hidden;
+${CLAMP_TRIM_CSS}
   overflow-wrap: break-word;
   font-size: calc(36px * var(--scale) * var(--type-scale));
   font-weight: 500;

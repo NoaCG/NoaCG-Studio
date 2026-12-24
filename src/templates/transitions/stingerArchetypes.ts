@@ -31,6 +31,7 @@ function labelCss(extra = ''): string {
 ${extra}}
 .transition-mask {
   overflow: visible;                    /* stinger presets animate the mark, not text inside it */
+  clip-path: none;                 /* and not by the shared mask's edge either */
   padding-block: calc(12px * var(--scale));  /* full-size display glyphs stay inside the reveal */
   margin-block: calc(-12px * var(--scale));  /* preserve the lockup's authored centre */
 }

@@ -255,19 +255,20 @@ import * as m251 from './templates/types/graphicType.ts';
 import * as m252 from './templates/types/neutralDesign.ts';
 import * as m253 from './templates/types/recipeTemplate.ts';
 import * as m254 from './templates/types/registry.ts';
-import * as m255 from './validation/designRulesWarnings.ts';
-import * as m256 from './validation/fieldPaint.ts';
-import * as m257 from './validation/productionGate.ts';
-import * as m258 from './validation/publishGate.ts';
-import * as m259 from './validation/runtimeBench.ts';
-import * as m260 from './validation/stressValues.ts';
-import * as m261 from './validation/structuralIntentCheck.ts';
-import * as m262 from './validation/templateBench.ts';
-import * as m263 from './validation/validateTemplate.ts';
-import * as m264 from './video/bridgeRegistry.ts';
-import * as m265 from './video/compile.ts';
-import * as m266 from './video/hyperframes/bridge.ts';
-import * as m267 from './video/hyperframes/validate.ts';
+import * as m255 from './validation/clipBox.ts';
+import * as m256 from './validation/designRulesWarnings.ts';
+import * as m257 from './validation/fieldPaint.ts';
+import * as m258 from './validation/productionGate.ts';
+import * as m259 from './validation/publishGate.ts';
+import * as m260 from './validation/runtimeBench.ts';
+import * as m261 from './validation/stressValues.ts';
+import * as m262 from './validation/structuralIntentCheck.ts';
+import * as m263 from './validation/templateBench.ts';
+import * as m264 from './validation/validateTemplate.ts';
+import * as m265 from './video/bridgeRegistry.ts';
+import * as m266 from './video/compile.ts';
+import * as m267 from './video/hyperframes/bridge.ts';
+import * as m268 from './video/hyperframes/validate.ts';
 
 export const MODULES: Record<string, unknown> = {
   '/e2e/_env-probe.ts': m0,
@@ -525,19 +526,20 @@ export const MODULES: Record<string, unknown> = {
   '/src/templates/types/neutralDesign.ts': m252,
   '/src/templates/types/recipeTemplate.ts': m253,
   '/src/templates/types/registry.ts': m254,
-  '/src/validation/designRulesWarnings.ts': m255,
-  '/src/validation/fieldPaint.ts': m256,
-  '/src/validation/productionGate.ts': m257,
-  '/src/validation/publishGate.ts': m258,
-  '/src/validation/runtimeBench.ts': m259,
-  '/src/validation/stressValues.ts': m260,
-  '/src/validation/structuralIntentCheck.ts': m261,
-  '/src/validation/templateBench.ts': m262,
-  '/src/validation/validateTemplate.ts': m263,
-  '/src/video/bridgeRegistry.ts': m264,
-  '/src/video/compile.ts': m265,
-  '/src/video/hyperframes/bridge.ts': m266,
-  '/src/video/hyperframes/validate.ts': m267,
+  '/src/validation/clipBox.ts': m255,
+  '/src/validation/designRulesWarnings.ts': m256,
+  '/src/validation/fieldPaint.ts': m257,
+  '/src/validation/productionGate.ts': m258,
+  '/src/validation/publishGate.ts': m259,
+  '/src/validation/runtimeBench.ts': m260,
+  '/src/validation/stressValues.ts': m261,
+  '/src/validation/structuralIntentCheck.ts': m262,
+  '/src/validation/templateBench.ts': m263,
+  '/src/validation/validateTemplate.ts': m264,
+  '/src/video/bridgeRegistry.ts': m265,
+  '/src/video/compile.ts': m266,
+  '/src/video/hyperframes/bridge.ts': m267,
+  '/src/video/hyperframes/validate.ts': m268,
 };
 
 export const LAZY: Record<string, () => Promise<unknown>> = {

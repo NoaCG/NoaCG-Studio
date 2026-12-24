@@ -417,3 +417,9 @@ test('profile favourite copies a library graphic into a new folder that validate
     await closeBrowser();
   }
 });
+
+test('a type without a neutral start is refused in one plain sentence (#4240)', { skip }, async () => {
+  const r = await run(['scaffold', '--type', 'ticker', '--design', 'neutral', '--out', path.join(os.tmpdir(), `noacg-no-neutral-${process.pid}`)]);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /^noacg: The "ticker" type has no neutral scaffold\. Start from one of its designs instead: [\w, ]+\.\n$/);
+});

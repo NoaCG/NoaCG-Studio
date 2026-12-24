@@ -14,6 +14,7 @@
 // Each preset carries a hand-tuned `autoEase` pair; the wizard's easing presets
 // (model/easings.ts) can override it.
 
+import { MASK_PARK } from '../shared/revealMask';
 import type { AnimPresetId } from '../../model/wizard';
 
 /** A template's existing Continue chain, carried through re-emits so a preset swap never
@@ -178,7 +179,7 @@ var stepReveals = { ${revealEntries.join(', ')} };
 function hidePendingSteps(tl) {
   currentStep = 0;                         // a fresh play restarts the step sequence
   stepGroups.forEach(function (group) { group.forEach(function (sel) {
-    tl.set(sel, stepReveals[sel] === 'rise' ? { opacity: 0, y: 14 } : { yPercent: 110 });
+    tl.set(sel, stepReveals[sel] === 'rise' ? { opacity: 0, y: 14 } : { yPercent: ${MASK_PARK} });
   }); });
 }
 function revealNextStep() {
@@ -191,7 +192,7 @@ function revealNextStep() {
   group.forEach(function (sel, i) {
     var rise = stepReveals[sel] === 'rise';
     tl.fromTo(sel,
-      rise ? { opacity: 0, y: 14 } : { yPercent: 110 },
+      rise ? { opacity: 0, y: 14 } : { yPercent: ${MASK_PARK} },
       rise ? { opacity: 1, y: 0, duration: duration / animSpeed, ease: ease }
            : { yPercent: 0, duration: duration / animSpeed, ease: ease },
       i * 0.08 / animSpeed                 // per-part stagger within the press
@@ -240,7 +241,7 @@ const SLIDE_DIRECTIONS = {
     comment: 'the whole graphic rises in from below; text lines follow in sequence',
     boxFrom: 'y: 26',
     boxOut: 'y: 18',
-    lineFrom: '{ yPercent: 110 }',                   // below the mask edge
+    lineFrom: `{ yPercent: ${MASK_PARK} }`,                   // below the mask edge
     lineTo: '{ yPercent: 0',
   },
   down: {
@@ -249,7 +250,7 @@ const SLIDE_DIRECTIONS = {
     comment: 'the whole graphic settles in from above; text lines follow in sequence',
     boxFrom: 'y: -26',
     boxOut: 'y: -18',
-    lineFrom: '{ yPercent: -110 }',                  // above the mask edge
+    lineFrom: `{ yPercent: -${MASK_PARK} }`,                  // above the mask edge
     lineTo: '{ yPercent: 0',
   },
   left: {
@@ -356,7 +357,7 @@ function buildInTimeline() {
   );`
   }
   tl.fromTo([${linesInIntro(cfg)}],
-    { yPercent: 110 },                               // start hidden below the mask edge
+    { yPercent: ${MASK_PARK} },                               // start hidden below the mask edge
     { yPercent: 0, duration: 0.7 / animSpeed, stagger: 0.14 / animSpeed },
     '-=0.4'
   );
@@ -367,7 +368,7 @@ function buildInTimeline() {
 // buildOutTimeline(): the exit — text drops back, accent retracts, the panel sweeps off.
 function buildOutTimeline() {
   var tl = gsap.timeline({ defaults: { ease: easeOut } });
-  tl.to([${lineList(cfg.lineCount)}], { yPercent: 110, duration: 0.35 / animSpeed, stagger: 0.05 / animSpeed });${
+  tl.to([${lineList(cfg.lineCount)}], { yPercent: ${MASK_PARK}, duration: 0.35 / animSpeed, stagger: 0.05 / animSpeed });${
     cfg.hasAccent
       ? `
   tl.to('.${cfg.prefix}-accent', { scaleX: 0, transformOrigin: 'right center', duration: 0.3 / animSpeed }, '-=0.1');`

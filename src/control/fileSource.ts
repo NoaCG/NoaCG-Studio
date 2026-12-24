@@ -125,7 +125,18 @@ export const FILE_NOT_HERE = 'this computer has not chosen the file';
  *  it again under the same source keeps every connection. */
 export const FILE_GONE = 'can’t find the file (moved, renamed or deleted)';
 /** Choose the file… takes only a file of the same name, so a renamed file is named back first. */
-const GONE_FIX = 'Put it back under the same name, or choose it where it is now.';
+export const GONE_FIX = 'Put it back under the same name, or choose it where it is now.';
+
+export const FILE_TOO_LARGE = { error: 'the file is larger than 1 MB', fix: 'Keep it under 1 MB, or move older rows to another file.' };
+
+/** Thrown by a handle that knows itself why this page cannot have the file (./bridgeFile.ts). */
+export class FileRefusal extends Error {
+  readonly answer: { error: string; fix: string };
+  constructor(answer: { error: string; fix: string }) {
+    super(answer.error);
+    this.answer = answer;
+  }
+}
 
 /** Whether a failing status needs the operator's click, and which. */
 export function fileAsk(error: string | null | undefined): 'allow' | 'choose' | null {
@@ -396,7 +407,7 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-const TIMED_OUT = { ok: false as const, error: 'the file did not open in 10 seconds', fix: 'Reading carries on by itself.' };
+export const TIMED_OUT = { ok: false as const, error: 'the file did not open in time', fix: 'Reading carries on by itself.' };
 
 const NOT_NOW = { ok: false as const, error: 'can’t read the file just now', fix: 'Reading carries on by itself.' };
 const STILL_WRITTEN = { ok: false as const, error: 'the file is still being written', fix: 'Reading carries on by itself.' };
@@ -448,6 +459,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
     try {
       file = await untilAborted(handle.getFile(), signal);
     } catch (error) {
+      if (error instanceof FileRefusal) return { ok: false, ...error.answer };
       const name = errorName(error);
       if (name === 'TimeoutError') return TIMED_OUT;
       if (name === 'NotFoundError') return { ok: false, error: FILE_GONE, fix: GONE_FIX };
@@ -455,7 +467,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
       // Excel holds a file while it saves it: the next read finds it again.
       return NOT_NOW;
     }
-    if (file.size > FILE_MAX_BYTES) return { ok: false, error: 'the file is larger than 1 MB', fix: 'Keep it under 1 MB, or move older rows to another file.' };
+    if (file.size > FILE_MAX_BYTES) return { ok: false, ...FILE_TOO_LARGE };
     return { file };
   };
   /** What a settled file's bytes hold. */
@@ -542,6 +554,7 @@ export function fileRead(o: { handle: () => Promise<FileHandleLike | null>; form
       // A handle whose file is gone cannot read either: another computer's may.
       await untilAborted(can.handle.getFile(), signal);
     } catch (error) {
+      if (error instanceof FileRefusal) return { error: error.answer.error, fix: error.answer.fix };
       const name = errorName(error);
       if (name === 'NotFoundError') return { error: FILE_GONE, fix: GONE_FIX };
       if (name === 'TimeoutError') return { error: TIMED_OUT.error, fix: TIMED_OUT.fix };

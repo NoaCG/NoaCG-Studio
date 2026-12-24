@@ -31,6 +31,7 @@ import {
   stateById,
   syncWaypointNames,
 } from './animMachine';
+import { MASK_PARK } from '../templates/shared/revealMask';
 import { composeFilter, filterKeysUsed, normalizeFilterTrack, parseFilter, sameFilterShape, withFilterComponent } from './filterTrack';
 
 /** Two stored times match within half a serializer step. */
@@ -910,7 +911,7 @@ export function moveKeyframe(
  *  legacy press (mask lines slide up within their mask; everything else fades and rises). */
 function channelTracks(channel: 'mask' | 'rise', duration: number): AnimLayerTracks {
   return channel === 'mask'
-    ? { yPercent: [{ time: 0, value: 110 }, { time: duration, value: 0 }] }
+    ? { yPercent: [{ time: 0, value: MASK_PARK }, { time: duration, value: 0 }] }
     : {
         opacity: [{ time: 0, value: 0 }, { time: duration, value: 1 }],
         y: [{ time: 0, value: 14 }, { time: duration, value: 0 }],

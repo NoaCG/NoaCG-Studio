@@ -37,8 +37,8 @@ import {
   type NoValueCell,
 } from '../../control/sheetSource';
 import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../../control/feedSource';
-import { fileChoice, fileHandleKey, fileNameOf, fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
-import { canPickFiles, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
+import { fileChoice, fileNameOf, fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
+import { canPickFiles, forgetBridgeFile, pickBridgeFile, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
 import { agentAddress, agentRegistration, columnsFor, connectorPlan, jsonOffers, plannedRead, storedList, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource, type JsonCollection } from '../../control/connectorReview';
 import { collectionReads, JSON_DEFAULT_EVERY_MS, jsonEveryMs } from '../../control/jsonSource';
@@ -52,7 +52,7 @@ import { useStorePart } from './useStorePart';
 import type { SourceListAdapter } from '../../control/externalSource';
 import { productionDataKey } from '../../control/productionDataApi';
 import { viewOf, type CueDraft, type CueText } from '../../control/cueDraft';
-import { FileAskButton, ago, sourceHasProblem, statusWords, useSourceStatus } from './SourcesLine';
+import { FileAskButton, ago, sourceHasProblem, statusWords, useBridgeFiles, useSourceStatus } from './SourcesLine';
 
 /** The edited cue's text, as the draft shows it. */
 export type CueEditorView = CueText;
@@ -180,7 +180,7 @@ function CueConnectedMark({ source, store }: { source: ShowSource; store: Source
 
 /** The graphic's connected state beside Connect data… (#2185): which source it follows, when that
  *  was last read, and Disconnect, which hands every field it feeds back to the cue. */
-function CueConnectedLine({ source, store, onDisconnect }: { source: ShowSource; store: SourceStatusStore; onDisconnect: () => void }) {
+function CueConnectedLine({ production, source, store, onDisconnect }: { production: string; source: ShowSource; store: SourceStatusStore; onDisconnect: () => void }) {
   const { status, now } = useSourceStatus(store, source.id);
   const fresh = !source.paused && status && (status.state === 'ok' || status.state === 'empty') && status.checkedAt !== null;
   const when = fresh ? `read ${ago(status.checkedAt!, now)}` : statusWords(source.paused, status, now, false);
@@ -189,7 +189,7 @@ function CueConnectedLine({ source, store, onDisconnect }: { source: ShowSource;
       <span className={sourceHasProblem(source.paused, status) ? 'status-warn' : undefined}>
         Connected to {source.kind === 'file' ? source.label : `${sourceKindWord(source)}: ${source.label}`} · {when}
       </span>{' '}
-      {source.kind === 'file' && <FileAskButton source={source} status={status} store={store} />}{' '}
+      {source.kind === 'file' && <FileAskButton production={production} source={source} status={status} store={store} />}{' '}
       <button type="button" className="link-inline" onClick={onDisconnect} data-testid="cue-connected-disconnect">
         Disconnect
       </button>
@@ -269,6 +269,9 @@ function CueConnectReview({
   const [read, setRead] = useState<ConnectRead | null>(null);
   const [reading, setReading] = useState(false);
   const [firstTab, setFirstTab] = useState(false);
+  /** Whether NoaCG Bridge opens the file window, and whether it has it open now. */
+  const [bridgeFiles, bridgeGone] = useBridgeFiles(true);
+  const [bridgeOpen, setBridgeOpen] = useState(false);
   /** The workbook's sheet being read, until the review shows it. */
   const [sheetPicked, setSheetPicked] = useState<string | null>(null);
   /** The one-button Connect (#2185): read, and link at once when the proposal needs nothing from
@@ -541,7 +544,7 @@ function CueConnectReview({
    *  permission asked on this click when a reload took it away. */
   const reuseFile = async (source: FileShowSource) => {
     const name = fileNameOf(source.config);
-    const key = fileHandleKey(source.id, source.config);
+    const file = { production: show.id, id: source.id, config: source.config };
     // Any read still in flight lands nowhere: this pick's answer, or its refusal, is the one shown.
     cancelRead();
     // The last review goes now, so nothing read from another source is offered under this file
@@ -554,35 +557,63 @@ function CueConnectReview({
     setReading(true);
     // Another choice made while Chrome asks (a newer read) makes this one land nowhere.
     const no = readNo.current;
-    const handle = await loadFileHandle(key);
+    const handle = await loadFileHandle(file);
     if (no !== readNo.current) return;
     setReading(false);
     if (!handle) {
       return setRead({
         error: `This computer has not chosen ${name}`,
         // The connected line's Choose the file… keeps this source and its connections; Local file… would make another.
-        fix: canPickFiles() ? 'Use Choose the file… on the cue’s connected line, which keeps its connections.' : 'Open this production in Chrome or Edge on the computer that has it.',
+        fix: bridgeFiles || canPickFiles() ? 'Use Choose the file… on the cue’s connected line, which keeps its connections.' : 'Open this production in Chrome or Edge, or start NoaCG Bridge, on the computer that has it.',
       });
     }
     setReading(true);
-    const allowed = await allowFile(key);
+    const allowed = await allowFile(file);
     if (no !== readNo.current) return;
     setReading(false);
     if (!allowed) return setRead({ error: `Chrome did not allow reading ${name}`, fix: 'Choose it again and press Allow.' });
     void readFile({ name, format: source.config.format, handle, sheet: source.config.sheet }, undefined, source.config.shape);
   };
-  /** Local file…: Chrome's picker, then the one-button Connect on what it read (#2184). */
+  /** The file window NoaCG Bridge has open, and its choice until the source is connected: leaving the
+   *  review closes the one and has the Bridge forget the other. */
+  const bridgeWindow = useRef<AbortController | null>(null);
+  const bridgeChoice = useRef<string | null>(null);
+  const dropBridgeFile = () => {
+    bridgeWindow.current?.abort();
+    bridgeWindow.current = null;
+    if (bridgeChoice.current) void forgetBridgeFile(show.id, bridgeChoice.current, true);
+    bridgeChoice.current = null;
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => dropBridgeFile, []);
+  /** Local file…: the file window (NoaCG Bridge's when it can, else Chrome's), then the one-button Connect on what it read (#2184). */
   const chooseFile = async () => {
     cancelRead();
     setReading(false);
+    dropBridgeFile();
     const no = readNo.current;
-    const picked = await pickFile();
-    if (!picked || no !== readNo.current) return;
+    const newId = `s${uuid().replace(/-/g, '').slice(0, 10)}`;
+    let picked: Awaited<ReturnType<typeof pickBridgeFile>>;
+    if (bridgeFiles) {
+      const leave = (bridgeWindow.current = new AbortController());
+      setBridgeOpen(true);
+      picked = await pickBridgeFile(show.id, newId, { leave: leave.signal });
+      if (leave.signal.aborted) return;
+      setBridgeOpen(false);
+      if (picked && 'handle' in picked) bridgeChoice.current = newId;
+      if (picked && 'error' in picked && picked.bridge === false) {
+        bridgeGone();
+        if (no !== readNo.current) return;
+        return setRead({ error: picked.error, fix: canPickFiles() ? 'Press Local file… again to choose it in the browser.' : 'Start NoaCG Bridge, then try again.' });
+      }
+    } else picked = await pickFile();
+    if (no !== readNo.current) return dropBridgeFile();
+    if (!picked) return;
     if ('error' in picked) return setRead({ error: picked.error, fix: 'Choose a .xlsx, .csv, .tsv or .txt file.' });
     setReuse(null);
     setLinkText('');
     setLabel(picked.handle.name);
-    setSourceId(`s${uuid().replace(/-/g, '').slice(0, 10)}`);
+    setSourceId(newId);
     void readFile({ name: picked.handle.name, format: picked.format, handle: picked.handle, sheet: null }, undefined, sheetShapeFor(poolGraphic));
     setAuto(true);
   };
@@ -620,7 +651,10 @@ function CueConnectReview({
     if (id === '') return;
     const picked = 'file' in read ? fileChoice(read.file.name, read.file.format, read.workbook?.sheet) : null;
     // A new file's handle is kept in this browser first, so the reader finds it at its first read.
-    if (!reuse && picked && 'file' in read) await saveFileHandle(fileHandleKey(id, picked), read.file.handle);
+    // From here on closing the review leaves the file linked: the write may already have landed.
+    const choice = bridgeChoice.current === id ? id : null;
+    if (choice) bridgeChoice.current = null;
+    if (!reuse && picked && 'file' in read) await saveFileHandle({ production: show.id, id, config: picked }, read.file.handle);
     const source: ShowSource =
       reuse ??
       ('feed' in read
@@ -633,11 +667,12 @@ function CueConnectReview({
             label: label.trim() || poolGraphic.name,
             config: { sheetId: read.link.sheetId, gid: read.link.gid, ...(read.link.published ? { published: true } : {}), shape },
           });
-    await finish(() => {
+    const connected = await finish(() => {
       const result = connectShowSource(show.id, source, entries);
       const renamed = !result.error && reuse && label.trim() && label.trim() !== reuse.label;
       return renamed ? { ...result, shows: renameShowSource(show.id, reuse.id, label) } : result;
     }, source.id);
+    if (!connected && choice) bridgeChoice.current = choice;
   };
   /** A connector's one write. Replace the saved mapping passes the replacing plan (#2916). */
   const connectJson = (made: ReturnType<typeof connectorPlan> | null) => {
@@ -661,9 +696,9 @@ function CueConnectReview({
     return failure ? null : result;
   };
   /** The one write's outcome: the review closes only once storage has agreed to it. */
-  const finish = async (write: () => { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null) => {
+  const finish = async (write: () => { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null): Promise<boolean> => {
     const result = await land(write);
-    if (!result) return;
+    if (!result) return false;
     const fields = result.refused.map((r) => r.fieldId.toUpperCase()).join(', ');
     onRefused(
       result.refused.length === 0
@@ -676,6 +711,7 @@ function CueConnectReview({
     );
     if (sourceToRead) store.poke(sourceToRead);
     close();
+    return true;
   };
   // The one-button Connect lands here once its read is in: a Sheet or a feed that matched at least
   // one field, with no field torn between two matches or already following something else and no
@@ -804,18 +840,19 @@ function CueConnectReview({
       )}
       {/* A file on this computer (#2184): Chrome reads it while the page is open.
           Firefox and Safari have no way to keep a file linked, so they say what does. */}
-      {!read && !reading && !reuse && linkText.trim() === '' && (
+      {!read && !reading && !reuse && linkText.trim() === '' && (bridgeFiles !== null || canPickFiles()) && (
         <div className="pd-connect-other" data-testid="cue-connect-file">
-          {canPickFiles() ? (
+          {bridgeFiles || canPickFiles() ? (
             <>
               <p className="hint">Or link a file on this computer: Excel, CSV or text. It is read again whenever it changes.</p>
-              <button type="button" disabled={saving} onClick={() => void chooseFile()} data-testid="cue-connect-file-pick">
+              <button type="button" disabled={saving || bridgeOpen} onClick={() => void chooseFile()} data-testid="cue-connect-file-pick">
                 Local file…
               </button>
+              {bridgeOpen && <p className="hint" data-testid="cue-connect-bridge-window">Choose the file in the window NoaCG Bridge opened.</p>}
             </>
           ) : (
             <p className="hint" data-testid="cue-connect-file-unsupported">
-              To link an Excel, CSV or text file on this computer, open NoaCG in Chrome or Edge.
+              To link an Excel, CSV or text file on this computer, open NoaCG in Chrome or Edge, or connect NoaCG Bridge.
             </p>
           )}
         </div>
@@ -1284,7 +1321,7 @@ function CueConnectData({ ownReader, fed, onDisconnect, ...props }: Omit<Paramet
     <span className="lib-menu-host pd-connect-host">
       {/* The head's compact button, as the switch beside it: the head keeps its height. */}
       {fed.map((source) => (
-        <CueConnectedLine key={source.id} source={source} store={props.store} onDisconnect={() => {
+        <CueConnectedLine key={source.id} production={props.show.id} source={source} store={props.store} onDisconnect={() => {
             // The review, if open, was made for the bindings this changes.
             close();
             onDisconnect(source);
@@ -1339,7 +1376,7 @@ export interface CueTypedForm {
   /** One per declared action that takes arguments. */
   actions: { id: string; name: string; node: TypedNode; value: JsonValue | undefined; errors: ReadonlyMap<string, string[]>; onChange: (update: (current: JsonValue | undefined) => JsonValue | undefined) => void }[];
   /** Puts a form's settling edit under the page's verb wait; answers its removal. */
-  register: (flush: () => void) => () => void;
+  register: (flush: () => void, typing: () => boolean) => () => void;
   /** This cue is the one on air on its graphic's layer, so a ⚡ press sends these arguments; else
    *  they are staged and go once it is taken (E2.2). */
   onAir: boolean;

@@ -11,6 +11,7 @@
 //   .audience (root, opacity:0) → .audience-box → [.audience-accent] [.audience-kicker]
 //     [.audience-mask > .audience-question] [.audience-answer] [#audience-queue] [.audience-by]
 
+import { MASK_PARK } from '../shared/revealMask';
 import type { AnimPresetId } from '../../model/wizard';
 import type { AnimPreset, PresetConfig } from '../lowerThirds/animPresets';
 
@@ -39,7 +40,7 @@ function entranceLines(cfg: PresetConfig, lead: string): string[] {
   }
   if (has(cfg, 'audience-mask')) {
     out.push(`  tl.fromTo('.audience-question',                 // the message slides up from behind its mask
-    { yPercent: 110 },
+    { yPercent: ${MASK_PARK} },
     { yPercent: 0, duration: 0.55 / animSpeed, ease: easeIn }, '-=0.2');`);
   }
   if (has(cfg, 'audience-queue')) {

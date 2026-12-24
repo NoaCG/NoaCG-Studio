@@ -8,6 +8,7 @@
 //   .quiz (root, opacity:0) → .quiz-box (the panel) → .quiz-mask > #f0 (question)
 //     → .quiz-options → four .quiz-option rows (.quiz-letter chip + #f1..#f4)
 
+import { MASK_PARK } from '../shared/revealMask';
 import type { AnimPresetId } from '../../model/wizard';
 import type { AnimPreset, PresetConfig } from '../lowerThirds/animPresets';
 
@@ -55,7 +56,7 @@ function buildInTimeline() {
     { opacity: 0, y: 24 },
     { opacity: 1, y: 0, duration: 0.5 / animSpeed, ease: easeIn });
   tl.fromTo('#f0',                             // the question slides up from behind its mask
-    { yPercent: 110 },
+    { yPercent: ${MASK_PARK} },
     { yPercent: 0, duration: 0.55 / animSpeed, ease: easeIn }, '-=0.25');
   // The ${rowWord(cfg)} answers walk in one after another. They are named row by row (not by the shared
   // .quiz-option class) so each keeps its own start time — that is what a stagger IS, and it

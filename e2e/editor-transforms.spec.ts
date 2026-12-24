@@ -194,7 +194,7 @@ test('Clean Steps: Position Y reads a row\'s yPercent, and the field and a canva
   const t = await catalog(page, 'card26');
   await editorWith(page, t);
   const fps = t.fps, original = await source(page), steps = await history(page);
-  // #f0's reveal runs yPercent 110 to 0 from 0.5 s to 1.2 s of In; 0.8 s is partway.
+  // #f0's reveal runs yPercent 135 to 0 from 0.5 s to 1.2 s of In; 0.8 s is partway.
   await seekFrames(page, Math.round(.8 * fps), fps);
   await select(page, '#f0');
   const at = await rendered(page, '#f0');
@@ -404,7 +404,7 @@ test('Clean Steps: a row\'s bar across a Step flag, trim, key move, key ease, Ad
   const moved = await data(page), delta = 5 / fps * moved.speed;
   expect(await history(page)).toBe(steps + 1);
   expect(moved.steps[2].spans?.['#f2']).toEqual([{ start: delta, end: before.steps[2].duration }]);
-  expect(moved.steps[2].layers['#f2'].yPercent[0]).toEqual({ time: delta, value: 110 });
+  expect(moved.steps[2].layers['#f2'].yPercent[0]).toEqual({ time: delta, value: 135 });
   expect(untouched(moved, ['#f2'])).toBe(untouched(before, ['#f2']));
   await undo(page); expect(await source(page)).toEqual(original);
   await redo(page); expect(await data(page)).toEqual(moved);

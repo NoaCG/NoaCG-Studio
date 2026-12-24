@@ -5,6 +5,7 @@
 // path (shared.ts withAnswerStep), which is why a bare `next()` still drives the whole card in
 // a playout server that has never heard of a control page.
 
+import { CLAMP_TRIM_CSS } from '../shared/revealMask';
 import { paletteById, type ResolvedOptions, type TemplateVariant } from '../../model/wizard';
 import type { StyleTag } from '../../model/fonts';
 import { bylineCss, kickerCss, labelFace, panelCss } from './familyCss';
@@ -75,7 +76,7 @@ ${rule}
   -webkit-box-orient: vertical;    /* …stacking the lines */
   -webkit-line-clamp: 4;           /* a very long answer ends in an ellipsis after four lines */
   line-clamp: 4;                   /* the standard spelling, for browsers that have it */
-  overflow: hidden;                /* what the clamp cuts is hidden, ellipsis and all */
+${CLAMP_TRIM_CSS}
   font-size: calc(22px * var(--scale) * var(--type-scale));  /* clearly under the question */
   font-weight: 400;                /* the answer is spoken, not shouted */
   line-height: 1.35;               /* an answer is prose — it needs leading */

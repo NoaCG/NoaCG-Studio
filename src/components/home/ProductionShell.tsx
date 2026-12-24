@@ -54,6 +54,8 @@ export default function ProductionShell({
   onNormalize,
   onLinks,
   onLook,
+  onAgents,
+  agentBar,
   views,
   onExport,
   onRename,
@@ -94,6 +96,10 @@ export default function ProductionShell({
   onLinks?: () => void;
   /** Setup › Look (home/ProductionLook.tsx). */
   onLook?: () => void;
+  /** Setup › Agents (home/AgentBar.tsx), for somebody signed in. */
+  onAgents?: () => void;
+  /** The line an agent asks and works on (home/AgentBar.tsx). */
+  agentBar?: React.ReactNode;
   /** Which views the production uses, and how many audience submissions are waiting. */
   views: { data: boolean; audience: boolean; host: boolean; waiting: number };
   onExport: () => void;
@@ -355,6 +361,7 @@ export default function ProductionShell({
           onNormalize={onNormalize}
           onLinks={onLinks}
           onLook={onLook}
+          onAgents={onAgents}
           onExport={onExport}
         />
         {panelDialog}
@@ -378,6 +385,7 @@ export default function ProductionShell({
           <button onClick={() => (teamNote ? dismissTeamNote(show.id) : dismissMergeNote(show.id))}>OK</button>
         </div>
       )}
+      {agentBar}
       <main className="pd-body" ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}>
         {children}
         {/* Only beside the playout surface: Data and Audience take the whole body and have no

@@ -29,6 +29,7 @@
 // Steps are meaningless here - both sides are simultaneous columns, not a reveal sequence -
 // so every variant plays as a single step (settings steps '1', no revealNextStep).
 
+import { REVEAL_MASK_CSS } from '../shared/revealMask';
 import type { SpxField, SpxTemplate } from '../../model/types';
 import { definitionScriptBlock } from '../../model/spxDefinition';
 import { resolveEasing } from '../../model/easings';
@@ -199,7 +200,7 @@ ${zoneCssText(o.zone, o.nudge, o.resolution)}
 
 /* ── Auto-fit: names wrap inside their column and never invade the VS corridor. ── */
 .versus-mask {
-  overflow: hidden;                /* lines can reveal from behind this mask */
+${REVEAL_MASK_CSS}
   max-width: min(calc(640px * var(--scale)), 100%);  /* the wrap cap — clipped at the column edge */
 }
 .versus-mask > span {
