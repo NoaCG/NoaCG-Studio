@@ -71,7 +71,7 @@ export type InsertResult = { template: SpxTemplate; selector: string } | { error
 const SCAFFOLD_FUNCTIONS = new Set([
   'keptWordOverflow', 'fitOneKeptLine', 'keptWordsChanged', 'fitKeptWords',
   'setFieldValue', 'pictureAddress', 'update', 'play', 'stop', 'next', 'motionSpeed',
-  'stageFitBoxes', 'stagedLines', 'stageLineHeight', 'stageFaceHeight', 'stageOneRow', 'stageTextWidth',
+  'stageFitBoxes', 'stagedLines', 'stageLineHeight', 'stageFaceHeight', 'stageOneRow', 'stageTurn', 'stageRectWidth', 'stageTextWidth',
   'stageContentWidth', 'stageLayoutHeight', 'fitStagedText', 'fitOneStagedLine', 'stageUnpin',
   'holdStageHeight', 'holdStageStrips', 'holdOneStageBox', 'drawnBoxOf', 'stagePaints', 'stageIsFigure', 'stageRowCount', 'stageForgetLateFaces',
 ]);

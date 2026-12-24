@@ -287,13 +287,42 @@ function stageRowCount(el) {
   return tops.length || 1;
 }
 
-function stageTextWidth(el) {
+// THE TURN A LINE STANDS UNDER: every transform from it to the top, as the four numbers of one
+// matrix, or null when they leave it as laid out (a move does). A rect is the box after them, so an
+// update during an entrance, or a line on a leaning panel, read its widths through the motion and
+// shrank a text that fits (#4198).
+function stageTurn(el) {
+  var a = 1, b = 0, c = 0, d = 1;
+  for (var p = el; p && p.nodeType === 1; p = p.parentNode) {
+    var m = /^matrix(3d)?\\(([^)]+)\\)$/.exec(window.getComputedStyle(p).transform || '');
+    if (!m) continue;
+    var n = m[2].split(',').map(parseFloat);
+    if (m[1]) n = [n[0], n[1], n[4], n[5]];
+    var a2 = n[0] * a + n[2] * b;
+    var c2 = n[0] * c + n[2] * d;
+    b = n[1] * a + n[3] * b;
+    d = n[1] * c + n[3] * d;
+    a = a2;
+    c = c2;
+  }
+  if (Math.abs(a - 1) + Math.abs(b) + Math.abs(c) + Math.abs(d - 1) < 0.001) return null;
+  return [Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d)];
+}
+
+// The width a rect had before that turn; 0 when the turn leaves nothing to read it from.
+function stageRectWidth(rect, turn) {
+  if (!turn) return rect.width;
+  var det = turn[0] * turn[3] - turn[1] * turn[2];
+  return det > 0.01 ? (rect.width * turn[3] - rect.height * turn[2]) / det : 0;
+}
+
+function stageTextWidth(el, turn) {
   if (!document.createRange) return el.scrollWidth;
   var range = document.createRange();
   range.selectNodeContents(el);
   var rects = range.getClientRects();
   var widest = 0;
-  for (var i = 0; i < rects.length; i++) if (rects[i].width > widest) widest = rects[i].width;
+  for (var i = 0; i < rects.length; i++) widest = Math.max(widest, stageRectWidth(rects[i], turn));
   return widest || el.scrollWidth;
 }
 
@@ -303,9 +332,9 @@ function stageTextWidth(el) {
 // that is not there. Seventeen designs sat just past the fit's 0.5% tolerance on nothing else.
 // \`clientWidth\` still answers one question the rect cannot: an inline box reports 0 there, and an
 // inline box has no content width to hold anything to.
-function stageContentWidth(el, cs) {
+function stageContentWidth(el, cs, turn) {
   if (!el.clientWidth) return 0;
-  var w = el.getBoundingClientRect().width
+  var w = (stageRectWidth(el.getBoundingClientRect(), turn) || el.offsetWidth)
     - (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.borderRightWidth) || 0)
     - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
   return w > 0 ? w : 0;
@@ -392,12 +421,13 @@ function fitOneStagedLine(el) {
   // element's own TEXT against its own content box is the honest test, and it is also the
   // discriminator that leaves an auto-width chip alone: a box that grows with its text never
   // reports an overflow, so only a box with a width of its own is ever touched here.
-  var contentW = stageContentWidth(el, cs);
+  var turn = stageTurn(el);
+  var contentW = stageContentWidth(el, cs, turn);
   // A WORD AT THE TYPE FLOOR THAT STILL SITS INSIDE ITS CHIP, over the padding, stays one word. It
   // cannot shrink and has no space to wrap at, so fitting it could only break it: "OU/T" on tt02.
   var wholeWord = design <= STAGE_FIT_FLOOR_PX && !/\\s/.test((el.textContent || '').trim()) &&
-    stageTextWidth(el) <= el.offsetWidth;
-  if (contentW > 0 && !wholeWord && stageTextWidth(el) > contentW + 2) {
+    stageTextWidth(el, turn) <= el.offsetWidth;
+  if (contentW > 0 && !wholeWord && stageTextWidth(el, turn) > contentW + 2) {
     limitW = contentW;
     // BOTH AXES COME FROM THE BOX AS DRAWN, and the height has to be the one measured at
     // calibration rather than the one it happens to have now: an auto-height element grows as it
@@ -449,7 +479,7 @@ function fitOneStagedLine(el) {
       // design's. One row is the honest answer for a row - that is what a row is - and it is
       // what a board does with a long club name: keep the row, shrink the name. A row that IS one
       // row already fits it, so it is left exactly as the Take drew it (#4190).
-      if (stageRowCount(el) <= 1 && (wholeWord || !(contentW > 0 && stageTextWidth(el) > contentW * 1.005))) {
+      if (stageRowCount(el) <= 1 && (wholeWord || !(contentW > 0 && stageTextWidth(el, turn) > contentW * 1.005))) {
         el.style.height = '';                 // a pin from a face that has since landed
         return;
       }
@@ -527,8 +557,8 @@ function fitOneStagedLine(el) {
     // its own box and its text agree forever and it never reports the overflow that is plainly
     // there on screen. What it has to fit inside is the furniture around it.
     var wideBy = 1;
-    var limit = limitW > 0 ? limitW : stageContentWidth(el, window.getComputedStyle(el));
-    if (limit > 0) wideBy = stageTextWidth(el) / limit;
+    var limit = limitW > 0 ? limitW : stageContentWidth(el, window.getComputedStyle(el), turn);
+    if (limit > 0) wideBy = stageTextWidth(el, turn) / limit;
     if (tallBy <= 1.005 && wideBy <= 1.005) break;    // it fits - leave the size alone
     var current = parseFloat(window.getComputedStyle(el).fontSize);
     // A wrapped block's height falls with the SQUARE of the size (shorter text, shorter rows),
@@ -655,5 +685,13 @@ function stageForgetLateFaces() {
     lines[i].noacgStageLate = false;
   }
 }
-${lateFaceRefitJs('stageForgetLateFaces(); fitStagedText();')}`;
+${lateFaceRefitJs('stageForgetLateFaces(); fitStagedText();')}
+
+// A RESET TAKES THE FIT WITH IT. It clears every inline style, the size a long value was fitted to
+// among them, so the text is fitted again before the pose is composed.
+if (typeof noacgResetGraphic === 'function') {
+  (function (reset) {
+    noacgResetGraphic = function () { reset.apply(this, arguments); fitStagedText(); };
+  })(noacgResetGraphic);
+}`;
 }
