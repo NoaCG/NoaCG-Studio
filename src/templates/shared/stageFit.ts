@@ -144,36 +144,16 @@ function stageLineHeight(el, cs, design) {
   return (line && !isNaN(line)) ? line : design * 1.2;
 }
 
-// ONE ROW'S CONTENT HEIGHT for this element's face - a DIFFERENT box from the one above, and the
-// distinction is the whole reason this function exists. \`line-height\` says how much room a row
-// TAKES; the FACE decides how tall its own glyph box IS, and on most of the bundled faces that is
-// about 1.2em whatever line-height says (measured: Space Grotesk 1.17, Inter 1.14, Manrope 1.24,
-// Oswald 1.29, Saira 1.35). \`scrollHeight\` reads the second box, so a row drawn with the tighter
-// line-height of the two reports an overflow that is not there and shrinks for nothing.
-//
-// Measured once per face and cached on the window, for the same reason the box list is: a board
-// rebuilds its rows on every update, and a graphic inserted into another carries a second copy of
-// this file. The probe is a zero-height, zero-leading box, so its scrollHeight is the glyph box
-// and nothing else.
-var STAGE_FACE_RATIOS = (window.__noacgStageFaceRatios = window.__noacgStageFaceRatios || {});
-function stageFaceHeight(cs, design) {
-  var key = cs.fontFamily + '|' + cs.fontWeight + '|' + cs.fontStyle;
-  var ratio = STAGE_FACE_RATIOS[key];
-  if (!ratio) {
-    var probe = document.createElement('div');
-    probe.style.cssText = 'position:absolute;left:-9999px;top:0;height:0;line-height:0;white-space:nowrap;visibility:hidden';
-    probe.style.fontFamily = cs.fontFamily;
-    probe.style.fontWeight = cs.fontWeight;
-    probe.style.fontStyle = cs.fontStyle;
-    probe.style.fontSize = '100px';
-    probe.textContent = 'Hxpg';                 // an ascender, an x-height, two descenders
-    document.body.appendChild(probe);
-    ratio = probe.scrollHeight / 100;
-    document.body.removeChild(probe);
-    if (!(ratio > 0)) ratio = 1.2;              // a face that will not measure gets the CSS default
-    STAGE_FACE_RATIOS[key] = ratio;
-  }
-  return ratio * design;
+// ONE ROW OF THIS LINE AS THE BROWSER DRAWS IT: the height it takes, and the height its letters
+// report (\`scrollHeight\` reads the glyph box, which on most faces is taller than a tight
+// line-height). Read off the line itself with its wrapping held, because neither can be worked out:
+// \`line-height: normal\` is the face's own, and so is the glyph box.
+function stageOneRow(el, cs) {
+  el.style.height = '';
+  el.style.whiteSpace = 'nowrap';
+  var row = { room: stageLayoutHeight(el, cs), fill: el.scrollHeight };
+  el.style.whiteSpace = '';
+  return row;
 }
 
 // EVERY LEAF TEXT ELEMENT inside the staged panel, not just the masked lines the presets
@@ -199,6 +179,7 @@ function stagedLines() {
     // icon sits inside a fixed circular frame that was never ours to resize.
     if (text.length < 3) continue;
     if (el.className && String(el.className).indexOf('noacg-data-source') >= 0) continue;
+    if (el.noacgStageRows) stageUnpin(el);                  // the clamp a strip set is not the design's
     // A DESIGN THAT ALREADY BOUNDS ITS OWN LINE IS LEFT ALONE. \`-webkit-line-clamp\` is the
     // author saying how many rows this line may have; imposing a reserve on top of that fights
     // a decision already made, and the audience pack's own gate caught it - a clamped question
@@ -214,7 +195,34 @@ function stagedLines() {
 function fitStagedText() {
   var lines = stagedLines();
   for (var i = 0; i < lines.length; i++) fitOneStagedLine(lines[i]);
+  holdStageStrips(lines);
   holdStageHeight();
+}
+
+// A STRIP THAT IS ON AIR FOR A WHOLE MATCH NEVER CHANGES HEIGHT (\`data-stage-strip\` on its panel).
+// A line there may take extra rows only from the air the strip already has: while the strip stands
+// taller than it was drawn, the tallest such line gives a WHOLE row back, never half of one, and an
+// ellipsis marks what went.
+function holdStageStrips(lines) {
+  var strips = document.querySelectorAll('[data-stage-strip][data-stage-room]');
+  for (var s = 0; s < strips.length; s++) {
+    var drawn = parseFloat(strips[s].getAttribute('data-stage-room'));
+    while (stageLayoutHeight(strips[s], window.getComputedStyle(strips[s])) > drawn + 0.5) {
+      var tallest = null;
+      for (var i = 0; i < lines.length; i++) {
+        var took = lines[i].noacgStageRows;
+        if (!took || !strips[s].contains(lines[i]) || took.rows * took.rowH <= took.room) continue;
+        if (!tallest || took.rows * took.rowH > tallest.noacgStageRows.rows * tallest.noacgStageRows.rowH) tallest = lines[i];
+      }
+      if (!tallest) break;
+      var left = tallest.noacgStageRows;
+      left.rows--;
+      tallest.style.paddingBottom = '';
+      tallest.style.display = '-webkit-box';
+      tallest.style.webkitBoxOrient = 'vertical';
+      tallest.style.webkitLineClamp = String(left.rows);
+    }
+  }
 }
 
 // THE OUTER GUARANTEE. Fitting the lines is what SHOULD keep the panel its own size, and on a
@@ -279,14 +287,49 @@ function stageRowCount(el) {
   return tops.length || 1;
 }
 
-function stageTextWidth(el) {
+// THE TURN A LINE STANDS UNDER: every transform from it to the top, as the four numbers of one
+// matrix, or null when they leave it as laid out (a move does). A rect is the box after them, so an
+// update during an entrance, or a line on a leaning panel, read its widths through the motion and
+// shrank a text that fits (#4198).
+function stageTurn(el) {
+  var a = 1, b = 0, c = 0, d = 1;
+  for (var p = el; p && p.nodeType === 1; p = p.parentNode) {
+    var m = /^matrix(3d)?\\(([^)]+)\\)$/.exec(window.getComputedStyle(p).transform || '');
+    if (!m) continue;
+    var n = m[2].split(',').map(parseFloat);
+    if (m[1]) {
+      if (n[3] || n[7] || n[11]) return [0, 0, 0, 0];   // perspective: a rect has no way back
+      n = [n[0], n[1], n[4], n[5]];
+    }
+    var a2 = n[0] * a + n[2] * b;
+    var c2 = n[0] * c + n[2] * d;
+    b = n[1] * a + n[3] * b;
+    d = n[1] * c + n[3] * d;
+    a = a2;
+    c = c2;
+  }
+  if (Math.abs(a - 1) + Math.abs(b) + Math.abs(c) + Math.abs(d - 1) < 0.001) return null;
+  return [Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d)];
+}
+
+// The width a rect had before that turn; 0 when the turn leaves nothing to read it from, and the
+// callers then read the layout box, which knows no turn but rounds to whole pixels.
+function stageRectWidth(rect, turn) {
+  if (!turn) return rect.width;
+  var det = turn[0] * turn[3] - turn[1] * turn[2];
+  return Math.abs(det) > 0.01 ? (rect.width * turn[3] - rect.height * turn[2]) / det : 0;
+}
+
+function stageTextWidth(el, turn) {
   if (!document.createRange) return el.scrollWidth;
   var range = document.createRange();
   range.selectNodeContents(el);
   var rects = range.getClientRects();
   var widest = 0;
-  for (var i = 0; i < rects.length; i++) if (rects[i].width > widest) widest = rects[i].width;
-  return widest || el.scrollWidth;
+  for (var i = 0; i < rects.length; i++) widest = Math.max(widest, stageRectWidth(rects[i], turn));
+  if (widest || !turn) return widest || el.scrollWidth;
+  var cs = window.getComputedStyle(el);
+  return el.scrollWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
 }
 
 // The room across, on the same terms: the CONTENT box, since that is the box the text sits in.
@@ -295,9 +338,9 @@ function stageTextWidth(el) {
 // that is not there. Seventeen designs sat just past the fit's 0.5% tolerance on nothing else.
 // \`clientWidth\` still answers one question the rect cannot: an inline box reports 0 there, and an
 // inline box has no content width to hold anything to.
-function stageContentWidth(el, cs) {
+function stageContentWidth(el, cs, turn) {
   if (!el.clientWidth) return 0;
-  var w = el.getBoundingClientRect().width
+  var w = (stageRectWidth(el.getBoundingClientRect(), turn) || el.offsetWidth)
     - (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.borderRightWidth) || 0)
     - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
   return w > 0 ? w : 0;
@@ -309,13 +352,17 @@ function stageContentWidth(el, cs) {
 // works on any design without being told which of its elements are boxes.
 function drawnBoxOf(el) {
   for (var p = el.parentNode; p && p.nodeType === 1 && p !== document.body; p = p.parentNode) {
-    var cs = window.getComputedStyle(p);
-    var bg = cs.backgroundColor;
-    if (cs.backgroundImage && cs.backgroundImage !== 'none') return p;
-    if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') return p;
-    if (parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0) return p;
+    if (stagePaints(window.getComputedStyle(p))) return p;
   }
   return null;
+}
+
+// Whether an element draws a box of its own: a ground, a picture or a border.
+function stagePaints(cs) {
+  var bg = cs.backgroundColor;
+  if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+  if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') return true;
+  return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
 }
 
 // Everything this runtime pins on a line, taken back off. Used by the recalibration below, which
@@ -326,15 +373,29 @@ function stageUnpin(el) {
   el.style.fontSize = '';
   el.style.maxWidth = '';
   el.style.height = '';
+  el.style.minHeight = '';
+  el.style.paddingBottom = '';
   el.style.whiteSpace = '';
   el.style.overflowWrap = '';
   el.style.textAlign = '';
   el.style.display = '';
+  el.style.webkitBoxOrient = '';
+  el.style.webkitLineClamp = '';
+  el.noacgStageRows = null;
 }
 
 function fitOneStagedLine(el) {
   el.style.fontSize = '';                       // back to the design size before measuring
   el.style.maxWidth = '';
+  el.style.minHeight = '';
+  el.style.paddingBottom = '';
+  // …and back to the design's own wrapping. A line this function let wrap stays wrapping, so the next
+  // update (a goal, with the same names) would not see it run out of its width and would fit it by
+  // another rule: a long period name left sb05 97px tall after one update and 145px after two.
+  el.style.whiteSpace = '';
+  el.style.overflowWrap = '';
+  el.style.textAlign = '';
+  el.noacgStageRows = null;
   var cs = window.getComputedStyle(el);
   var design = parseFloat(cs.fontSize);
   if (!design) return;
@@ -366,8 +427,13 @@ function fitOneStagedLine(el) {
   // element's own TEXT against its own content box is the honest test, and it is also the
   // discriminator that leaves an auto-width chip alone: a box that grows with its text never
   // reports an overflow, so only a box with a width of its own is ever touched here.
-  var contentW = stageContentWidth(el, cs);
-  if (contentW > 0 && stageTextWidth(el) > contentW + 2) {
+  var turn = stageTurn(el);
+  var contentW = stageContentWidth(el, cs, turn);
+  // A WORD AT THE TYPE FLOOR THAT STILL SITS INSIDE ITS CHIP, over the padding, stays one word. It
+  // cannot shrink and has no space to wrap at, so fitting it could only break it: "OU/T" on tt02.
+  var wholeWord = design <= STAGE_FIT_FLOOR_PX && !/\\s/.test((el.textContent || '').trim()) &&
+    stageTextWidth(el, turn) <= el.offsetWidth;
+  if (contentW > 0 && !wholeWord && stageTextWidth(el, turn) > contentW + 2) {
     limitW = contentW;
     // BOTH AXES COME FROM THE BOX AS DRAWN, and the height has to be the one measured at
     // calibration rather than the one it happens to have now: an auto-height element grows as it
@@ -417,13 +483,16 @@ function fitOneStagedLine(el) {
       // (a poll's options, a standings row, a queue entry), so a rebuild wipes the reserve every
       // time and re-measuring here would take it from the operator's value instead of the
       // design's. One row is the honest answer for a row - that is what a row is - and it is
-      // what a board does with a long club name: keep the row, shrink the name.
-      room = stageLineHeight(el, cs, design);
-      // ONE ROW IS ONE ROW IN BOTH BOXES. The reserve is the row's line box; what has to fit
-      // inside it is the row's glyph box, and on a face whose content ratio beats the design's
-      // line-height those are not the same number. Taking the row's own face here is what keeps
-      // a short club name at full size instead of shrinking it for a wrap that never happened.
-      fill = stageFaceHeight(cs, design);
+      // what a board does with a long club name: keep the row, shrink the name. A row that IS one
+      // row already fits it, so it is left exactly as the Take drew it (#4190).
+      if (stageRowCount(el) <= 1 && (wholeWord || !(contentW > 0 && stageTextWidth(el, turn) > contentW * 1.005))) {
+        el.style.height = '';                 // a pin from a face that has since landed
+        return;
+      }
+      if (cs.display === 'inline') el.style.display = 'inline-block';
+      var row = stageOneRow(el, cs);
+      room = row.room;
+      fill = row.fill;
     } else {
       el.style.height = '';                     // measure the natural block, not a reserve
       if (cs.display === 'inline') el.style.display = 'inline-block';
@@ -494,8 +563,8 @@ function fitOneStagedLine(el) {
     // its own box and its text agree forever and it never reports the overflow that is plainly
     // there on screen. What it has to fit inside is the furniture around it.
     var wideBy = 1;
-    var limit = limitW > 0 ? limitW : stageContentWidth(el, window.getComputedStyle(el));
-    if (limit > 0) wideBy = stageTextWidth(el) / limit;
+    var limit = limitW > 0 ? limitW : stageContentWidth(el, window.getComputedStyle(el), turn);
+    if (limit > 0) wideBy = stageTextWidth(el, turn) / limit;
     if (tallBy <= 1.005 && wideBy <= 1.005) break;    // it fits - leave the size alone
     var current = parseFloat(window.getComputedStyle(el).fontSize);
     // A wrapped block's height falls with the SQUARE of the size (shorter text, shorter rows),
@@ -523,6 +592,27 @@ function fitOneStagedLine(el) {
     var spill = el.scrollHeight - over;
     if (atSize <= floor + 0.01 && spill > stageLineHeight(el, atCs, atSize) / 2) el.style.height = '';
   }
+  // A LINE THAT TRIMS ITSELF, AND PAINTS NOTHING, LETS GO THE SAME WAY. A scoreboard name capped at
+  // a width hides its own overflow, so once it wraps past the floor the pin above does not bleed a
+  // hair: it slices the second row through the letters (#4176, "Borussia Mönchengladbach" on sb24).
+  // Counted in ROWS, because two tight rows can stand taller than the room and still report less
+  // than half a row of spill. A line that paints its own box is a drawn tile, and that keeps its
+  // size as before.
+  if (limitW && !multicol && room > 0 && cs.overflowY !== 'visible' && !stagePaints(cs)) {
+    var ownCs = window.getComputedStyle(el);
+    var ownSize = parseFloat(ownCs.fontSize);
+    var rowH = stageLineHeight(el, ownCs, ownSize);
+    var rows = stageRowCount(el);
+    if (rows > 1 && ownSize <= floor + 0.01 && rows * rowH > room + 0.5) {
+      // At least the room it was drawn for: a later line can hand this one enough width to be a
+      // single row again, and it must then sit exactly where a name that never wrapped sits.
+      el.style.minHeight = room + 'px';
+      el.style.height = '';
+      // The last row keeps room for the tail of a g, which hangs below a line-height this tight.
+      el.style.paddingBottom = Math.max(0, el.scrollHeight - el.clientHeight) + 'px';
+      el.noacgStageRows = { rows: rows, rowH: rowH, room: room };
+    }
+  }
 
   // ONCE IT HAS WRAPPED, CENTRE IT. A label that took two rows inside a tile was drawn as one,
   // and a ragged left edge in a coloured square reads as a mistake rather than a choice; centred,
@@ -548,9 +638,7 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
   document.fonts.ready.then(function () {
     // Re-measure from scratch: the reserve taken against the fallback face is not this design's.
     // EVERY remembered number goes, not just the reserve - a sample-fill or a drawn-box height
-    // measured against the fallback is the fallback's, by exactly the same argument, and a face
-    // ratio keyed on a family whose file had not arrived is measuring the substitute.
-    STAGE_FACE_RATIOS = window.__noacgStageFaceRatios = {};
+    // measured against the fallback is the fallback's, by exactly the same argument.
     var lines = stagedLines();
     for (var i = 0; i < lines.length; i++) {
       lines[i].removeAttribute('data-stage-room');
@@ -591,11 +679,9 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
 
 // A face that lands after that, because a value needs it, refits every line in it. The design's
 // own reserves stay: they were taken at ready in the design's own faces. What was measured since,
-// against the operator's value, goes: the face ratios (one keyed on a family whose file had not
-// arrived measured the substitute) and the one-row reserve of every line first seen after
-// calibration (a built row, a line empty at load), which was read off such a ratio.
+// against the operator's value, goes: the one-row reserve of every line first seen after calibration
+// (a built row, a line empty at load), which was measured in the substitute.
 function stageForgetLateFaces() {
-  STAGE_FACE_RATIOS = window.__noacgStageFaceRatios = {};
   var lines = stagedLines();
   for (var i = 0; i < lines.length; i++) {
     if (!lines[i].noacgStageLate) continue;
@@ -605,5 +691,13 @@ function stageForgetLateFaces() {
     lines[i].noacgStageLate = false;
   }
 }
-${lateFaceRefitJs('stageForgetLateFaces(); fitStagedText();')}`;
+${lateFaceRefitJs('stageForgetLateFaces(); fitStagedText();')}
+
+// A RESET TAKES THE FIT WITH IT. It clears every inline style, the size a long value was fitted to
+// among them, so the text is fitted again before the pose is composed.
+if (typeof noacgResetGraphic === 'function') {
+  (function (reset) {
+    noacgResetGraphic = function () { reset.apply(this, arguments); fitStagedText(); };
+  })(noacgResetGraphic);
+}`;
 }

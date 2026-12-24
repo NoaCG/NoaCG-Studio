@@ -120,8 +120,10 @@ ${colourHolderHtml('f5', '#ba0c2f')}
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
   text-transform: uppercase;       /* reads as a label, whatever the operator types */
   color: var(--label-color);       /* the family's label colour */
-  white-space: nowrap;             /* "SECOND YELLOW" stays on one line */
 }
+
+${clipOneLineCss('.scoreboard-event', 400)}
+.scoreboard-event { vertical-align: top; }  /* a clipped box sits on its bottom edge: keep it where the text was */
 
 /* The club — the card's biggest line, in the family's rounded sans. */
 .scoreboard-club {
