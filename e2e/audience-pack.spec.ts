@@ -415,17 +415,24 @@ test('every vote board says voting is closed where its badge was, until it is pl
           height: Math.round(doc.querySelector('.poll-box').offsetHeight),
         };
       };
-      settle(win);
-      const open = look();
-      finish(win.noacgDispatch('close'));
-      const closed = look();
-      finish(win.noacgDispatch('result'));
-      const result = look();
+      win.gsap.globalTimeline.timeScale(40);   // real playback, every tween in its own order
+      const rest = async (at) => {
+        await waitFor(() => win.gsap.globalTimeline.getChildren(true, true, true).every((t) => !t.isActive()), id + ' ' + at);
+        return look();
+      };
       win.play();
-      settle(win);
-      const replay = look();
-      finish(win.next());               // straight to the result, with no Close voting
-      const next = look();
+      await waitFor(() => look().cue === 1, id + ' entrance');
+      await waitFor(() => doc.fonts.status === 'loaded', id + ' fonts', 10000);   // a late face moves the panel
+      const open = await rest('open');
+      win.noacgDispatch('close');
+      const closed = await rest('closed');
+      win.noacgDispatch('result');
+      const result = await rest('result');
+      win.play();
+      await waitFor(() => look().cue === 1, id + ' second entrance');
+      const replay = await rest('replay');
+      win.next();                       // straight to the result, with no Close voting
+      const next = await rest('next');
       win.noacgSnap({ main: 'closed' });
       const snapped = look();
       const field = win.SPXGCTemplateDefinition.DataFields.find((f) => f.title === 'Closed badge').field;
@@ -447,7 +454,8 @@ test('every vote board says voting is closed where its badge was, until it is pl
     for (const at of ['closed', 'result', 'next', 'snapped'] as const) {
       expect(b[at], `${b.id} ${at}: voting is over`).toMatchObject({ cue: 0, closed: 1 });
       expect(Math.abs(b[at].drop), `${b.id} ${at}: in the badge's own place`).toBeLessThanOrEqual(6);
-      expect(b[at].height, `${b.id} ${at}: the panel holds still`).toBe(b.open.height);
+      // Within a pixel: a snap clears the text fit's rounded-up line heights.
+      expect(Math.abs(b[at].height - b.open.height), `${b.id} ${at}: the panel holds still`).toBeLessThanOrEqual(1);
     }
     expect(b.word, `${b.id}: the operator's own word`).toBe('Äänestys päättyi');
     expect(b.empty, `${b.id}: no word, no badge`).toBe('none');
