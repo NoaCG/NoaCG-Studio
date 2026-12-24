@@ -182,8 +182,9 @@ export interface CueDraft {
   rebased: (from: CueRecord, to: CueRecord) => void;
   /** A teammate changed `cueId`'s text from `from` to `to` while it was typed in (#4125). The typing
    *  goes on over `to` when they changed other parts of it; answers false, and changes nothing, when
-   *  both changed the same part. True too when this cue is not the one typed in. */
-  carried: (cueId: string, from: CueFields, to: CueFields) => boolean;
+   *  both changed the same part (with `oneText`, the name or any value). True too when this cue is
+   *  not the one typed in. */
+  carried: (cueId: string, from: CueFields, to: CueFields, oneText?: boolean) => boolean;
 }
 
 /** A cue's text from the draft when the draft is this cue's, else from the record. */
@@ -624,10 +625,10 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       // A record this page already wrote (a hide before the move) is moved with it.
       refreshOwn(to.id);
     },
-    carried: (cueId, from, to) => {
+    carried: (cueId, from, to, oneText) => {
       const d = part.get();
       if (!d || d.cueId !== cueId) return true;
-      const text = carriedCueText(from, fieldsOf(d), to);
+      const text = carriedCueText(from, fieldsOf(d), to, oneText);
       if (!text) return false;
       const next: DraftPart = { cueId, label: text.label, note: text.note ?? '', values: text.values };
       const sent = [...unanswered].filter(sending => sending.draft === d);

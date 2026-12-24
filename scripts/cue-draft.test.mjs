@@ -1382,3 +1382,10 @@ test('#4125: an edit recorded for a reload takes the teammate\'s change in, and 
   assert.ok(h.owed.bases.some(({ values }) => values.f0 === 'Two' && values.f1 === 'Guest'), 'the queued save, once it lands');
   assert.ok(h.owed.bases.every(({ values }) => values.f1 === 'Guest'));
 });
+
+test('#4125: on a question\'s result cue only the note goes on beside a teammate\'s new results', () => {
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  const typing = (patch) => { const h = harness(); h.draft.edit(OPENER, patch); return h.draft.carried('c1', held({}), held({ f1: '60%' }), true) && h.session.draft.get(); };
+  assert.deepEqual(typing({ note: 'late' }), { cueId: 'c1', label: 'Opener', note: 'late', values: { ...OPENER.values, f1: '60%' } });
+  assert.equal(typing({ values: { f0: 'Typed' } }), false);
+});

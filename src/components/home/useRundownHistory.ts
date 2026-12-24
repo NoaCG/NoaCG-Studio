@@ -21,7 +21,7 @@ type Typing = {
   cue?: CueRecord;
   /** Each time a teammate's change to other parts of this cue moved the typing's base (#4125): a
    *  save queued before it still holds the cue's old text for those parts. */
-  carried: { from: CueFields; to: CueFields }[];
+  carried: { from: CueFields; to: CueFields; oneText: boolean }[];
 };
 type PendingTeamEdit = { before: RundownSlice; after: RundownSlice; label: string; receipt: TeamRundownReceipt; group?: Group; closed: boolean; confirming: boolean };
 
@@ -78,7 +78,7 @@ export function useRundownHistory(
   /** A write of this page changed the rundown, other than a typed cue's save: before and after. */
   edited?: (before: RundownSlice, after: RundownSlice) => void,
   /** A teammate changed the typed cue's text: whether the typing can go on over it (#4125). */
-  carried?: (cueId: string, from: CueFields, to: CueFields) => boolean,
+  carried?: (cueId: string, from: CueFields, to: CueFields, oneText: boolean) => boolean,
 ) {
   const identity = JSON.stringify([show?.id, show?.teamId, libraryInUse()]);
   const owner = useRef(identity); owner.current = identity;
@@ -135,10 +135,11 @@ export function useRundownHistory(
     const key = active && now ? cueTextKey(now, active.cueId) : null;
     if (!show?.teamId || !active || active.text === null || !now || key === null) return false;
     const cue = now.cues.find(c => c.id === active.cueId)!;
-    if (!active.cue || cueTakenWhole(active.cue, cue) || Object.values(fresh()?.resultCues ?? {}).includes(cue.id)) return false;
+    if (!active.cue || cueTakenWhole(active.cue, cue)) return false;
+    const oneText = Object.values(fresh()?.resultCues ?? {}).includes(cue.id);
     const from = cueKeyFields(active.text), to = cueKeyFields(key);
-    if (!callbacks.current.carried?.(active.cueId, from, to)) return false;
-    active.carried.push({ from, to });
+    if (!callbacks.current.carried?.(active.cueId, from, to, oneText)) return false;
+    active.carried.push({ from, to, oneText });
     active.text = key;
     active.cue = cue;
     return true;
@@ -401,7 +402,7 @@ export function useRundownHistory(
       const expectedText = draft.text;
       if (session !== lifetime.current.generation || queueAtWrite !== queue.current || expectedText === null) return false;
       const carry = (fields: CueFields) => draft.carried.slice(carriedAt)
-        .reduce<CueFields | null>((text, { from, to }) => text && carriedCueText(from, text, to), fields);
+        .reduce<CueFields | null>((text, { from, to, oneText }) => text && carriedCueText(from, text, to, oneText), fields);
       return perform(options => write(expectedText, options, carry), label, held, label, { typing: draft, confirm, commit });
     }, false, { draft: true });
     if (laterSaves) overtaken = saveOrder.saved(draft, laterSaves);

@@ -96,13 +96,15 @@ const textParts = (text: CueFields): Map<string, string | null> =>
   new Map<string, string | null>([['label', text.label], ['note', text.note || null], ...Object.entries(text.values).map(([k, v]) => [`value ${k}`, v] as const)]);
 
 /** The typed text `mine`, begun over `from`, carried onto `to`, where a teammate changed other parts
- *  of the same cue (#4125): both sides' parts. Null when both changed one part to different things. */
-export function carriedCueText(from: CueFields, mine: CueFields, to: CueFields): CueFields | null {
+ *  of the same cue (#4125): both sides' parts. Null when both changed one part to different things, or,
+ *  with `oneText` (a question's result cue), when both changed the name or a value at all. */
+export function carriedCueText(from: CueFields, mine: CueFields, to: CueFields, oneText = false): CueFields | null {
   const [was, typed, now] = [textParts(from), textParts(mine), textParts(to)];
   const next = new Map(now);
+  const theirsMoved = oneText && [...new Set([...was.keys(), ...now.keys()])].some(part => part !== 'note' && now.get(part) !== was.get(part));
   for (const part of new Set([...was.keys(), ...typed.keys()])) {
     if (typed.get(part) === was.get(part) || typed.get(part) === now.get(part)) continue;
-    if (now.get(part) !== was.get(part)) return null;
+    if (now.get(part) !== was.get(part) || (theirsMoved && part !== 'note')) return null;
     if (typed.has(part)) next.set(part, typed.get(part)!);
     else next.delete(part);
   }
