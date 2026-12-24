@@ -50,6 +50,9 @@ internal names.
 - The scoreboard recipe says what a press of -1 at 0 followed by two goals reads: 2 with the lower
   limit, 1 without it.
 
+- When NoaCG turns a request down, such as a neutral start for a type that has none, you get its
+  sentence alone. Before, it came with a stack trace from inside the site.
+
 ## 0.14.0 - 2026-12-24
 
 This version is about getting graphics into your show with fewer surprises, and about your agent
