@@ -1,7 +1,7 @@
 {
   "note": "Advisor findings seen and accepted. Regenerate with `node scripts/supabase-advisors.mjs --update-baseline`. Each entry is accepted because of its lint CLASS - the reasons live in ACCEPTED_CLASSES in that script. Re-recording accepts everything currently reported, so read the diff before committing one.",
   "recordedAt": "2026-12-08",
-  "count": 285,
+  "count": 286,
   "entries": {
     "anon_security_definer_function_executable_public_audience_clear_results_p_slug text, p_question text": {
       "name": "anon_security_definer_function_executable",
@@ -982,6 +982,11 @@
       "name": "rls_enabled_no_policy",
       "level": "INFO",
       "detail": "Table \\`public.agent_operations\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_agent_review_feedback": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.agent_review_feedback\\` has RLS enabled, but no policies exist"
     },
     "rls_enabled_no_policy_public_agent_review_items": {
       "name": "rls_enabled_no_policy",
