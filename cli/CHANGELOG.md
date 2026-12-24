@@ -12,6 +12,10 @@ internal names.
 
 ## Unreleased
 
+- A CSS fade or slide that a press starts is now shown as it runs. In the frames of `noacg coverage`
+  and `noacg screenshot --event` it stood still near its start, also in the frame called settled, so
+  a working animation looked broken. Those graphics get new pictures to look at once.
+
 - `noacg validate` judges long text with your own numbers too. Before, a number that chooses what is
   shown, such as the next talk of an agenda, was raised past the end of the list, so "Survives text
   twice as long" could pass on a frame with no rows in it.

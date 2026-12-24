@@ -473,6 +473,36 @@ test('the same motion gives the same pictures on every run, on a busy machine to
   for (const other of others) assert.deepEqual(other, first);
 });
 
+test('a CSS fade that a press starts a frame later runs in the frames, and has ended in the settled one', async (t) => {
+  const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
+  const { shootSequence } = await import('../dist/screenshot.js');
+  try {
+    await launchBrowser();
+  } catch (error) {
+    if (process.env.CI) throw error;
+    return t.skip('no browser to shoot with');
+  }
+  t.after(closeBrowser);
+  const html = `<!doctype html><style>body { margin:0 } i { display:block; width:0; height:100px; background:#f00; transition:width 2s linear } .on i { width:400px }</style><i></i>
+    <script>function noacgDispatch() { requestAnimationFrame(() => document.body.classList.add('on')); }</script>`;
+  // How far the bar has come at each moment after the press, in pixels.
+  const widths = async (offsets, more = {}) => {
+    const shot = await shootSequence('https://example.test', html, undefined, {
+      width: 400, height: 100, data: {}, ops: [{ kind: 'event', event: 'go' }], buttons: [], offsets, compact: false, background: '#000000', ...more,
+    });
+    return shot.strip.map((f) => {
+      const png = decodePng(Buffer.from(f.image));
+      let x = 0;
+      while (x < png.width && png.at(x, 50)[0] > 128) x += 1;
+      return x;
+    });
+  };
+  const [half, end] = await widths([1020, 2500]);
+  assert.ok(half > 190 && half < 210, `half way after a second: ${half}`);
+  assert.equal(end, 400);
+  assert.deepEqual(await widths([1500], { settleAt: 1500 }), [400], 'the settled frame waits for the fade');
+});
+
 test('the picture check sees a real picture over the text, and leaves a well placed one alone (#4054)', async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const { shootSequence, GROUND_PLATES } = await import('../dist/screenshot.js');

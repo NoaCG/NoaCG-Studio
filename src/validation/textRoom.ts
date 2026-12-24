@@ -293,9 +293,9 @@ const WHY: Record<Limit, string> = {
   gone: 'is not shown',
   'over its limit': 'goes over its character limit',
 };
-const HOW: Record<TextRoom['takes'][number], string> = { 'wider panel': 'widens the panel', wider: 'gets wider', 'more rows': 'takes more rows', smaller: 'gets smaller' };
+const HOW: Record<TextRoom['takes'][number], string> = { 'wider panel': 'widens the panel', wider: 'takes more of its line', 'more rows': 'takes more rows', smaller: 'gets smaller' };
 
-/** The report line for a field: "Name: up to about 40 characters; longer text gets wider; past that
+/** The report line for a field: "Name: up to about 40 characters; longer text takes more of its line; past that
  *  it is cut off". A field that lost nothing says that 120 was only the longest tried: "longer text
  *  takes more rows" there read as a promise about text nobody had measured. */
 export function textRoomLine(r: TextRoom): string {

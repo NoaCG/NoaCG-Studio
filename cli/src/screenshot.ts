@@ -399,6 +399,9 @@ export interface SequenceShot {
  *  in an event handler must not hold `screenshot` or `validate` for ever (browser.ts). */
 const SEQUENCE_DEADLINE_MS = 90_000;
 
+/** Time enough for one frame, in which a dispatched event reaches the machine. */
+const FIRST_FRAME_MS = 20;
+
 async function machineState(page: Page): Promise<MachineState | null> {
   return page.evaluate(() => {
     try {
@@ -414,8 +417,14 @@ async function machineState(page: Page): Promise<MachineState | null> {
 /** Move the document's time on by `ms`: Playwright's clock for the template's timers, frames and
  *  GSAP, and the same amount for the CSS animations and transitions, which that clock does not
  *  drive. Those are HELD (paused by us) between advances and moved by hand, so real time spent
- *  in round trips never reaches them; one that starts during a step joins the held set at its end. */
+ *  in round trips never reaches them. One that starts during a step joins the held set at its end,
+ *  from its beginning, so a step stops first after one frame: that is where a press lands, and
+ *  the fade it starts then runs through the rest of the step. */
 async function advance(page: Page, ms: number): Promise<void> {
+  if (ms > FIRST_FRAME_MS) {
+    await advance(page, FIRST_FRAME_MS);
+    ms -= FIRST_FRAME_MS;
+  }
   if (ms <= 0) return;
   // step = 0 holds what is running now (an op may just have started it); then, after the clock
   // has run, every held animation moves by the step and any that started during it is held.
@@ -428,6 +437,8 @@ async function advance(page: Page, ms: number): Promise<void> {
       for (const a of all) {
         if (a.playState === 'running') {
           a.pause();
+          // What real time ran before this hold is no part of the run's own time.
+          if (a instanceof CSSTransition || a instanceof CSSAnimation) a.currentTime = 0;
           held.add(a);
         }
       }
@@ -639,7 +650,8 @@ async function runPresses(own: BenchContext, appOrigin: string, html: string, op
     if (op.kind === 'wait') await advance(page, op.ms);
     else {
       ({ threw, answered } = await runOp(page, op, data, opts.buttons));
-      await advance(page, Math.max(STEP_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
+      await advance(page, FIRST_FRAME_MS);
+      await advance(page, Math.max(STEP_MS - FIRST_FRAME_MS, Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS)));
     }
     await rasterPausedFrame(page);
     const frame = await capture(page, undefined, opts);
@@ -667,7 +679,7 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const data = { ...opts.data };
   const ops = fromTake(opts.ops);
   // At least a frame, even for --at 0: a dispatched event lands a frame later.
-  const shutters = (list: number[]) => [...new Set(list.map((ms) => Math.max(ms, 20)))].sort((a, b) => a - b);
+  const shutters = (list: number[]) => [...new Set(list.map((ms) => Math.max(ms, FIRST_FRAME_MS)))].sort((a, b) => a - b);
   let offsets = shutters(opts.offsets?.length ? opts.offsets : [opts.atMs ?? STEP_MS]);
   let atMs = offsets[0];
   for (let i = 0; i < ops.length; i++) {
@@ -680,12 +692,14 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
     const before = op.kind === 'event' ? await machineState(page) : null;
     const { threw, carried, answered } = await runOp(page, op, data, opts.buttons);
     for (const message of threw) notes.push(`${describeOp(op)}: ${message}`);
-    const endsIn = opts.settleAt === undefined ? 0 : Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
+    // What the press starts is running one frame later, not yet at the press.
+    await advance(page, FIRST_FRAME_MS);
+    const endsIn = opts.settleAt === undefined ? 0 : Math.min(FIRST_FRAME_MS + Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
     if (last && opts.settleAt !== undefined) {
       offsets = shutters(offsets.map((ms) => (ms === opts.settleAt ? Math.max(ms, endsIn) : ms)));
       atMs = offsets[0];
     }
-    await advance(page, last ? atMs : Math.max(STEP_MS, endsIn));
+    await advance(page, (last ? atMs : Math.max(STEP_MS, endsIn)) - FIRST_FRAME_MS);
     if (op.kind === 'event') {
       const after = await machineState(page);
       const same = before && after && JSON.stringify(before.groups) === JSON.stringify(after.groups);
