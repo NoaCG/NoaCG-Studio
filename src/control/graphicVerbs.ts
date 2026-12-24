@@ -809,6 +809,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       for (const batch of local.batches) applyOwn([...new Set(batch.map((item) => item.graphic))], () => p.here(batch));
       p.logSent(local.batches.flat());
       markers.press(local.pressed);
+      // PROGRAM's word on the showing before says nothing of this one (./selfClear.ts); no row to wait for.
+      session.apply((parts) => ({ ...parts, air: local.pressed.reduce((air, m) => markerKnown(air, m.graphic, null), parts.air) }));
       markers.answer(local.pressed, () => true);
       settle(() => true);
       return { ok: true as const, skipped: [], superseded: [], pressedAgain: [] };

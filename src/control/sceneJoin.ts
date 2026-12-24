@@ -33,6 +33,7 @@ import { obsScenesOf, sceneCuesOf, sceneRoleOf, type SceneJoin } from '../model/
 import type { Show } from '../model/shows';
 import type { LiveEntry } from './livePath';
 import type { AirPart } from './playoutSession';
+import type { SelfClearPart } from './selfClear';
 
 /** Longer than an output's spacing between two preparations (output/prepare.ts, 15 s). */
 export const JOIN_WAIT_MS = 20_000;
@@ -63,11 +64,15 @@ export const HELD_ON_PROGRAM = 'held: its OBS scene is on Program, press Ready t
 /** The same, when another scene that shows its cue is the one on Program (obs-overlay-default D7). */
 export const HELD_ELSEWHERE = 'held: another OBS scene that shows it is on Program, press Ready in this scene';
 
+/** What `airMark` reads of the air part. A caller that copies parts of it copies all three, or its
+ *  marks do not meet the ones read off the part itself. */
+export type MarkedAir = Pick<AirPart, 'liveCue' | 'tookAt'> & { selfClear?: Pick<SelfClearPart, 'cleared'> };
+
 /** A mark of a graphic's air that moves with every Take or Out of it, by anyone: the cue on air,
  *  and the marker write of its last Take (./airState.ts `moveLiveCue`), so a re-Take of the same
  *  cue, or an Out and a Take back to it, moves it too. An update of its values does not, nor does
  *  the graphic taking itself off (./selfClear.ts): nobody pressed anything. */
-export function airMark(air: Pick<AirPart, 'liveCue' | 'tookAt' | 'selfClear'>, graphic: string): string {
+export function airMark(air: MarkedAir, graphic: string): string {
   return `${air.liveCue[graphic] ?? air.selfClear?.cleared[graphic] ?? ''}@${air.tookAt?.[graphic] ?? 0}`;
 }
 

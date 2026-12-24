@@ -5036,3 +5036,20 @@ test("a board moved or taken on another screen stops or restarts a vote's counts
   r.sends[0].answer.resolve({ ...noneLeft });
   assert.equal(await going, true);
 });
+
+test('unpublished, a card taken again after it cleared itself, or after an Out, stands until PROGRAM says otherwise (#4163)', async () => {
+  const { monitorSaid, outputsPresent } = await import('../src/control/selfClear.ts');
+  const r = rig({ published: null });
+  const specs = new Map([['Strap', { group: 'main', off: 'off' }]]);
+  const says = (main) => r.session.apply((parts) => ({ ...parts, air: monitorSaid(parts.air, 'Strap', { groups: { main } }, specs) }));
+  r.session.apply((parts) => ({ ...parts, air: outputsPresent(parts.air, []) }));
+  await r.verbs.take(graphicCue('c1', 'Strap'));
+  says('enter');
+  says('off');
+  assert.deepEqual(r.liveCue(), {});
+  await r.verbs.take(graphicCue('c1', 'Strap'));
+  assert.deepEqual(r.liveCue(), { Strap: 'c1' });
+  says('enter');
+  says('off');
+  assert.deepEqual(r.liveCue(), {});
+});

@@ -14,7 +14,6 @@ import { NO_AIR } from '../src/control/playoutSession.ts';
 import { markerKnown, markersFailed, monitorFresh, monitorSaid, outputsPresent, rowSeen, seedSelfClear, selfClearEpochReset, selfClearStopped } from '../src/control/selfClear.ts';
 
 const { airMark } = await import('../src/control/sceneJoin.ts');
-const { selfClearing } = await import('../src/control/controlModel.ts');
 
 const EPOCH = 'aaaaaaaa';
 const SPECS = new Map([['card', { group: 'main', off: 'off' }]]);
@@ -111,6 +110,9 @@ test('a graphic taking itself off is nobody\'s press: a scene join is not stoppe
   p.says('off', 11);
   assert.equal(p.on(), null);
   assert.equal(airMark(p.air, 'card'), mark);
+  // The page draws from copied parts and presses from the part itself: one mark (sceneReady.ts).
+  const { liveCue, tookAt, selfClear } = p.air;
+  assert.equal(airMark({ liveCue, tookAt, selfClear: { cleared: selfClear.cleared } }, 'card'), mark);
   p.row({ graphic: 'card', seq: 20, msg: { t: 'cue', cue: null, oid: 'o' } });
   assert.notEqual(airMark(p.air, 'card'), mark);
 });
