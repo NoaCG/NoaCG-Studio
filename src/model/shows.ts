@@ -78,7 +78,7 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, rowClearPatch, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord, type AdjustRow, type NudgeRange } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, type ControlRecord, type HeldControlV1, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent } from './heldCue.ts';
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
 
@@ -109,7 +109,7 @@ export interface ShowCue {
   /** ADDITIVE OPTIONAL, its own `v` (docs/work-specs/osc-control-cues/spec.md D2). A control cue's
    *  message, read only through ./controlCue.ts `readControl`; one this build cannot read makes the
    *  cue read-only (`controlReadOnly`). Every other write keeps it byte for byte. */
-  control?: ControlRecord | HeldControlV1 | { v?: unknown; [later: string]: unknown };
+  control?: ControlRecord | HeldControlV1 | WantedFileV1 | { v?: unknown; [later: string]: unknown };
   /** ADDITIVE OPTIONAL. How long after an All together folder's Take this cue goes, in ms (0 to
    *  10000), so a lighting cue can land with a graphic's animation. Read only through
    *  ./showFolders.ts `togetherDelayMs`; a graphic or OSC cue in an All together folder honours it,
@@ -1889,6 +1889,48 @@ export function addPlayoutItem(
   return { shows: result.shows, cueId: result.cueIds[0] ?? null };
 }
 
+/** The production's entry for this item of the server's library: the one that is there, or a new one. */
+function playoutItemEntry(show: Show, item: Omit<PlayoutItem, 'id' | 'layer'> & { layer?: number }, output: { channel: number; layer: number } | undefined): PlayoutItem {
+  const items = show.playoutItems ?? [];
+  let entry = items.find((i) => (i.adapter ?? 'casparcg') === (item.adapter ?? 'casparcg') && i.kind === item.kind && i.name === item.name &&
+    // One graphic can sit in OBS as two sources: each is its own item.
+    i.obs?.scene === item.obs?.scene && i.obs?.source === item.obs?.source);
+  if (!entry) {
+    // The output's layer is taken only on the output's own channel; no channel means that one.
+    const avoid = output && (item.channel ?? output.channel) === output.channel ? output.layer : undefined;
+    const caspar = casparRouted(item);
+    entry = { ...item, id: uuid(), layer: caspar ? item.layer ?? defaultItemLayer(item, show, items, avoid) : 0 };
+    if (!caspar) delete entry.channel;
+    show.playoutItems = [...items, entry];
+  } else {
+    if (item.fields && !entry.fields?.length) entry.fields = item.fields;
+    // An item saved before the server's kind was kept learns it the next time it is picked.
+    if (item.mediaKind && !entry.mediaKind) entry.mediaKind = item.mediaKind;
+  }
+  return entry;
+}
+
+/** THE FILE FOR A WANTED CLIP OR SOUND (docs/work-specs/agent-whole-show/spec.md C2): the row that asked for
+ *  it becomes an ordinary cue on `item`, in the same place, with its label, note and folder. */
+export function fillWantedFile(
+  showId: string,
+  cueId: string,
+  item: Omit<PlayoutItem, 'id' | 'layer'> & { layer?: number },
+  { output }: { output?: { channel: number; layer: number } } = {},
+): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const cue = show.cues?.find((c) => c.id === cueId);
+    if (!cue || !readWanted(cue.control)) return 'This cue no longer waits for a file.';
+    const entry = playoutItemEntry(show, item, output);
+    cue.sourceId = entry.id;
+    cue.source = cueSourceOf(entry);
+    cue.values = seedPlayoutValues(entry);
+    delete cue.control;
+    delete cue.delayMs;
+    return true;
+  }, false, undefined, undefined, undefined, undefined, undefined, new Map([[cueId, 'null']]));
+}
+
 /** Append a picker batch in one production edit, reusing each file's stable pool entry. `into` puts
  *  the batch's cues last in that folder, the one held, in the batch's order (#3398); a batch any of
  *  whose cues a drop there would refuse is refused whole, with that drop's sentence. */
@@ -1901,22 +1943,7 @@ export function addPlayoutItems(
   const { shows, error } = patchShowChecked(showId, (show) => {
     if (!batch.length) return false;
     for (const item of batch) {
-      const items = show.playoutItems ?? [];
-      let entry = items.find((i) => (i.adapter ?? 'casparcg') === (item.adapter ?? 'casparcg') && i.kind === item.kind && i.name === item.name &&
-        // One graphic can sit in OBS as two sources: each is its own item.
-        i.obs?.scene === item.obs?.scene && i.obs?.source === item.obs?.source);
-      if (!entry) {
-        // The output's layer is taken only on the output's own channel; no channel means that one.
-        const avoid = output && (item.channel ?? output.channel) === output.channel ? output.layer : undefined;
-        const caspar = casparRouted(item);
-        entry = { ...item, id: uuid(), layer: caspar ? item.layer ?? defaultItemLayer(item, show, items, avoid) : 0 };
-        if (!caspar) delete entry.channel;
-        show.playoutItems = [...items, entry];
-      } else {
-        if (item.fields && !entry.fields?.length) entry.fields = item.fields;
-        // An item saved before the server's kind was kept learns it the next time it is picked.
-        if (item.mediaKind && !entry.mediaKind) entry.mediaKind = item.mediaKind;
-      }
+      const entry = playoutItemEntry(show, item, output);
       const cue: ShowCue = {
         id: uuid(),
         sourceId: entry.id,

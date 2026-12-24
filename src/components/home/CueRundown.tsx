@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
   addOgrafGraphic,
   addPlayoutItems,
+  type fillWantedFile,
   loadShows,
   addSavedEntryCues,
   addShowCue,
@@ -75,7 +76,7 @@ import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { keptWrite } from '../../model/keptWrite';
-import { isControlCue, isGraphicCue, readLocked } from '../../model/controlCue.ts';
+import { isControlCue, isGraphicCue, readLocked, readWanted } from '../../model/controlCue.ts';
 import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
@@ -217,6 +218,7 @@ export default function CueRundown({
   newEmptyFolder,
   duplicateCues,
   importSheet,
+  fillFile,
   takeOutOfFolders,
   removeFolder,
   obsScenes,
@@ -227,7 +229,11 @@ export default function CueRundown({
   setShows,
   refreshRundown,
   refreshing,
+  fillingRef,
 }: {
+  /** Filled here: opens the server's file list for the cue that waits for a file, or null without a
+   *  server to list. */
+  fillingRef: MutableRefObject<((cue: ShowCue) => void) | null>;
   /** The values a Take of a cue would air, given its own: its row and the find read those, so a
    *  connected field or a live candidate (E7.1) never shows the cue's prepared text (#4123). */
   takeValues: (cue: ShowCue, own: Record<string, string>) => Record<string, string>;
@@ -374,6 +380,8 @@ export default function CueRundown({
   uploadPictures: (files: File[], into?: string) => Promise<void>;
   /** Add one cue per row of a spreadsheet, after this one (control/quizSheet.ts, control/cueSheet.ts). */
   importSheet: (cue: ShowCue, file: File) => Promise<void>;
+  /** The chosen file becomes the cue that waited for one, as one undoable write. */
+  fillFile: (cueId: string, item: Parameters<typeof fillWantedFile>[2], output: { channel: number; layer: number }) => Promise<boolean>;
   setShows: (shows: Show[]) => void;
   refreshRundown: () => Promise<void>;
   refreshing: boolean;
@@ -435,6 +443,17 @@ export default function CueRundown({
   const [ografPickerOpen, setOgrafPickerOpen] = useState(false);
   const ografReady = ografSetUp(playoutSettings);
   const [pickerMedia, setPickerMedia] = useState<'movie' | 'audio' | undefined>();
+  /** The cue the file list chooses for (agent-whole-show C2); null, it adds cues. */
+  const [filling, setFilling] = useState<string | null>(null);
+  const canFill = vmixOn ? vmixMediaReady : casparOn && playoutConfigured(playoutSettings);
+  useEffect(() => {
+    fillingRef.current = canFill ? (cue) => {
+      setPickerMedia(readWanted(cue.control)?.file === 'sound' ? 'audio' : 'movie');
+      setFilling(cue.id);
+      setPickerOpen(true);
+    } : null;
+    return () => { fillingRef.current = null; };
+  }, [fillingRef, canFill]);
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
   const wordFields = useMemo(() => {
@@ -742,6 +761,7 @@ export default function CueRundown({
     run();
   };
   const openMedia = (kind?: 'movie' | 'audio') => {
+    setFilling(null);
     setPickerMedia(kind);
     setObsPickerOpen(false);
     setPickerOpen(o => !o);
@@ -900,17 +920,22 @@ export default function CueRundown({
             vmix={vmixOn}
             mediaFilter={pickerMedia}
             triggerRef={serverPick}
-            onClose={() => setPickerOpen(false)}
+            onClose={() => { setPickerOpen(false); setFilling(null); }}
             library={library}
             onAdd={async (items) => {
               if (!authoring) return false;
               // Retain the server picker's kind-specific channel and safe default layer.
               const settings = loadPlayoutSettings();
-              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(
-                show.id,
-                items.map(item => vmixOn ? { ...item, adapter: 'vmix' } : { ...item, adapter: 'casparcg', channel: defaultChannelFor(settings, item.kind) }),
-                { output: { channel: settings.channel, layer: settings.layer }, into: heldFolderId ?? undefined },
-              ));
+              const chosen = items.map((item) => (vmixOn ? { ...item, adapter: 'vmix' as const } : { ...item, adapter: 'casparcg' as const, channel: defaultChannelFor(settings, item.kind) }));
+              const output = { channel: settings.channel, layer: settings.layer };
+              if (filling) {
+                if (chosen.length !== 1 || chosen[0].kind !== 'media') { setRundownNote('Choose one file.'); return false; }
+                if (!(await fillFile(filling, chosen[0], output))) return false;
+                setFilling(null);
+                setPickerOpen(false);
+                return true;
+              }
+              const { shows: next, cueIds, kept } = keptWrite(() => addPlayoutItems(show.id, chosen, { output, into: heldFolderId ?? undefined }));
               setShows(next);
               const error = await kept;
               setRundownNote(error);

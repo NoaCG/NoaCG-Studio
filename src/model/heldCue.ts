@@ -21,6 +21,9 @@ export const shownControl = (raw: unknown): ControlRecord | null => readControl(
 /** Why a locked cue is not sent. */
 export const notTested = (label: string): string => `${label} has not been tested. Open it and press Send test.`;
 
+/** Why a cue that waits for its file is not taken. */
+export const noFileYet = (label: string): string => `${label} has no file yet. Choose one.`;
+
 /** A locked cue as its editor, its row and its test see it, with its message in the open; any other cue
  *  as it is. NEVER handed to a Take. */
 export function openedCue<T extends { control?: unknown }>(cue: T): T {
