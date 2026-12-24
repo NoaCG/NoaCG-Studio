@@ -390,12 +390,14 @@ export async function checkPictures({ keys, sample, title, path: steps, presses,
       if (!fresh.length) continue;
       const file = `${name}.${extOf(read.value.image)}`;
       await fs.writeFile(path.join(dir, file), read.value.image);
-      for (const p of fresh) {
-        said.add(`${p.key ?? ''}|${p.text}`);
-        const text = `"${p.text.length > 60 ? `${p.text.slice(0, 60)}...` : p.text}"`;
-        findings.push(p.key
-          ? `${name}: ${start.state}, a ${shape.words} picture in ${title(p.key)} covers ${Math.round(p.share * 100)}% of the text ${text}. Give the picture a box of its own, clear of the text. See ${file}.`
-          : `${name}: ${start.state}, a ${shape.words} picture pushes the text ${text} out of the frame. Give the picture a fixed box it is cropped to. See ${file}.`);
+      // One finding a picture, however many texts it hides: they have one cause.
+      for (const key of new Set(fresh.map((p) => p.key))) {
+        const texts = fresh.filter((p) => p.key === key).map((p) => {
+          said.add(`${p.key ?? ''}|${p.text}`);
+          return `"${p.text.length > 60 ? `${p.text.slice(0, 60)}...` : p.text}"${key ? ` (${Math.round(p.share * 100)}%)` : ''}`;
+        });
+        const picture = key ? `a ${shape.words} picture in ${title(key)} covers` : `a ${shape.words} picture pushes out of the frame`;
+        findings.push(`${name}: ${start.state}, ${picture} the text ${texts.join(', ')}. Give the picture a box of its own, clear of the text. See ${file}.`);
       }
     }
   }

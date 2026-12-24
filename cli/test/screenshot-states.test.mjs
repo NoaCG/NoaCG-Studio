@@ -476,7 +476,7 @@ test('the picture check sees a real picture over the text, and leaves a well pla
   const box = '#f1 { width:320px; height:180px; object-fit:cover }';
   assert.deepEqual(await check(box), []);
   // No box: the picture takes its own size. Under the text it is a background, over it a fault.
-  assert.match((await check('#f1 { top:0 }')).join('\n'), /^picture-wide-take: after the Take, a 16:9 picture in Still covers 100% of the text "Best Nordic Short"/);
+  assert.match((await check('#f1 { top:0 }')).join('\n'), /^picture-wide-take: after the Take, a 16:9 picture in Still covers the text "Best Nordic Short" \(100%\)\./);
   assert.deepEqual(await check('#f1 { top:0; z-index:-1 }'), []);
   assert.deepEqual(await check('#f1 { top:0; opacity:.2 }'), [], 'a tint leaves the text readable');
   // Only a tall picture reaches the text here, and a contained one leaves its slot's bars open.
@@ -489,7 +489,7 @@ test('the picture check sees a real picture over the text, and leaves a well pla
   assert.equal((await check(`#f1 { ${over}; background-size:cover }`, '<div id="f1" class="bg"></div>', "if (d.f1) document.getElementById('f1').style.backgroundImage = `url(${d.f1})`;".replaceAll('`', "'").replace("'url(${d.f1})'", "'url(' + d.f1 + ')'"))).length, 1);
   assert.equal((await check(`svg { position:absolute; ${over} }`, '<svg viewBox="0 0 600 400"><image id="f1" width="600" height="400" preserveAspectRatio="xMidYMid slice"/></svg>', "if (d.f1) document.getElementById('f1').setAttribute('href', d.f1);")).length, 1);
   // A picture in the row pushes the words after it out of the frame.
-  assert.match((await check('h1, #f1 { position:static } body { display:flex; width:max-content } h1 { order:2 }')).join('\n'), /pushes the text "Best Nordic Short" out of the frame/);
+  assert.match((await check('h1, #f1 { position:static } body { display:flex; width:max-content } h1 { order:2 }')).join('\n'), /pushes out of the frame the text "Best Nordic Short"\./);
   // A fault only a press shows, whose picture fades in from part way through the step.
   const press = [[{ event: 'reveal', label: 'Reveal' }]];
   const late = `${box} #f1 { opacity:0; transition:opacity .6s .25s } .pressed #f1 { opacity:1; top:0 }`;
