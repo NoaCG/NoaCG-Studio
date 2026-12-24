@@ -79,7 +79,7 @@ export const lt77: TemplateVariant = defineVariant(
     id: 'lt77',
     category: 'lower-third',
     name: 'Stairs',
-    styleTag: 'sticker',
+    styleTag: 'sport',
     description: 'Each word of the name on its own block, stepping down and in to the role.',
     maxLines: 2,
     suggestedLines: [

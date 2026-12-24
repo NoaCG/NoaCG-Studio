@@ -166,10 +166,10 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   lt61, // Poster Slab - a condensed poster billing on a cut slab
   lt66, // Top Corner - the corner block: a standing slab in the top corner, name stacked in caps
   lt76, // Slope - a full-width sporting band that climbs from left to right under a colour stripe
+  lt77, // Stairs - one block per word of the name, stepping down to the role
   lt62, // House Weather - current conditions: place, tabular temperature, condition, wind
   // The three game-show families - each the lower third of a quiz + score + strap set
   lt68, // Sticker Strap - neo-brutal paper label, ink title strip (lower-third type, sticker)
-  lt77, // Stairs - one block per word of the name, stepping down to the role
   lt69, // Showtime Strap - marquee pill led by a lit star (lower-third type, showtime)
   lt70, // Arcade Strap - pixel-cornered neon player tag (lower-third type, arcade)
   // Modern social / glass
