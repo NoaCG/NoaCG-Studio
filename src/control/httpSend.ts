@@ -52,7 +52,7 @@ export function httpNote(label: string, device: string, outcome: HttpSendResult)
  *  has no button. Only its own address reads that way: from other devices 204 is plain success. */
 export function httpNothingDone(request: Pick<HttpRequestWire, 'method' | 'url'>, status: number): string | null {
   if (status !== 204 || request.method !== 'POST') return null;
-  const place = /^\/api\/location\/(\d+)\/(-?\d+)\/(-?\d+)\/(press|down|up|rotate-left|rotate-right|step|style)\/?$/i.exec(new URL(request.url).pathname);
+  const place = /^\/api\/location\/(\d+)\/(-?\d+)\/(-?\d+)\/(press|down|up|rotate-left|rotate-right)\/?$/i.exec(new URL(request.url).pathname);
   return place && `Companion has no button at page ${place[1]}, row ${place[2]}, column ${place[3]}. Nothing was pressed.`;
 }
 

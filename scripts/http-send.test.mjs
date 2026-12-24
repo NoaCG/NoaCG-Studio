@@ -107,7 +107,7 @@ test("Companion's 204 (no button there) is a failed press; 204 from any other ad
   assert.deepEqual(await take(`${place}/press`), { ok: false, failed: true, note: 'Key: Companion has no button at page 2, row 0, column -1. Nothing was pressed.' });
   assert.equal((await take(`${place}/down/?x=1`)).failed, true);
   assert.equal((await take(`${place}/press`, 'POST', 200)).ok, true);
-  for (const other of ['http://127.0.0.1:8000/api/custom-variable/a/value', 'http://192.168.1.50/api/go', 'http://192.168.1.50/x/api/location/1/0/0/press']) assert.equal((await take(other)).ok, true, other);
+  for (const other of ['http://127.0.0.1:8000/api/custom-variable/a/value', 'http://192.168.1.50/api/go', 'http://192.168.1.50/x/api/location/1/0/0/press', `${place}/step`]) assert.equal((await take(other)).ok, true, other);
   assert.equal((await take(`${place}/press`, 'PUT')).ok, true);
 });
 
