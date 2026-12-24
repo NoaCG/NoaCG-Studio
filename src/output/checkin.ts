@@ -21,8 +21,10 @@
 // answer is given OBS_ANSWER_MS and then reported as unknown, and a beat never throws. On a server
 // without the new function the page calls control_output_seen as before and asks for the new one
 // again 60 beats on (an hour, or 5 parked), so a page that loaded before the migration finds it without a reload; when
-// the new call fails for another reason, the old heartbeat stands in for five beats, so a server
-// in trouble is not asked twice a minute.
+// the new call fails twice in a row for another reason, the old heartbeat stands in for five beats,
+// so a server in trouble is not asked twice a minute. One failure is only a missed beat: a machine
+// back from sleep fails its first call, and one old heartbeat puts a page of unknown build on record
+// (0170) for as long as that record is kept.
 //
 // Pure: the host, the timers and the calls come in through arguments (scripts/output-checkin.test.mjs).
 // Old CEF: CasparCG 2.3 runs this in Chromium 71, which has no crypto.randomUUID.
@@ -282,7 +284,7 @@ export interface CheckinIo {
 /** Beats between two tries of the new call on a server that has no such function: an hour at the
  *  normal pace, 5 hours parked. */
 export const ABSENT_RETRY_BEATS = 60;
-/** Beats between two tries after the new call failed for any other reason. */
+/** Beats between two tries once the new call has failed twice in a row for any other reason. */
 export const FAILED_RETRY_BEATS = 5;
 
 /**
@@ -299,6 +301,8 @@ export function createCheckin(io: CheckinIo): (retry?: boolean) => Promise<boole
   let oldBeats = 0;
   /** Why the old heartbeat stands in: the server has no new call, or the new call failed. */
   let absent = false;
+  /** The new call's last answer was a failure. */
+  let failed = false;
   return async (retry = false) => {
     try {
       if (retry && !absent) oldBeats = 0;
@@ -307,8 +311,11 @@ export function createCheckin(io: CheckinIo): (retry?: boolean) => Promise<boole
         return (await io.seen()) && absent;
       }
       const answer = await io.checkin(await io.info());
+      const again = failed;
+      failed = answer === 'failed';
       if (answer === 'ok') return true;
       absent = answer === 'absent';
+      if (failed && !again) return false;
       oldBeats = (absent ? ABSENT_RETRY_BEATS : FAILED_RETRY_BEATS) - 1;
       return (await io.seen()) && absent;
     } catch {
