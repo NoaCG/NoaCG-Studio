@@ -26,7 +26,6 @@ async function signedIn(page: Page) {
     const respond = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (new URL(route.request().url()).pathname === '/auth/v1/user') return respond(user);
     if (cloud.fail) return respond({ message: 'Injected cloud read failure', code: 'XX000' }, 503);
-    if (new URL(route.request().url()).pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
     return respond([]);
   });
   await page.goto('/app#/home');

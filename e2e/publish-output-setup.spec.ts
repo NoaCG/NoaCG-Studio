@@ -65,7 +65,6 @@ async function account(page:Page,state:Backend) {
         return answer(req.headers().accept?.includes('vnd.pgrst.object')?result:result?[result]:[]);
       }
     }
-    if(url.pathname.endsWith('/rpc/team_overview'))return answer({code:'PGRST202',message:'Could not find the function'},404);
     if(url.pathname.includes('/rpc/'))return answer(null);
     return answer([]);
   });

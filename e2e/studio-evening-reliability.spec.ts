@@ -574,7 +574,6 @@ test('cloud acknowledgement covers the current working revision; failed writes s
       }
       return respond([]);
     }
-    if (url.pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
     return respond([]);
   });
   await page.goto('/app#/home');
@@ -669,7 +668,6 @@ test('a second tab returns to Synced when the tab that made the change confirms 
       if (request.method() === 'PATCH') return respond(conditionalUpdate(url, rows, request.postDataJSON()));
       return respond([]);
     }
-    if (url.pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
     return respond([]);
   });
   const a = await context.newPage();
@@ -729,7 +727,7 @@ test('a tab that closes mid-save keeps its team edit when another tab edits the 
     if (url.pathname === '/rest/v1/teams') return respond(state.doc ? [{ id: team, name: 'Two tabs', join_code: 'testcode', owner_id: owner, created_at: state.token }] : []);
     if (url.pathname === '/rest/v1/team_members') return respond(state.doc ? [{ team_id: team, user_id: owner, display_name: 'Operator', role: 'owner', joined_at: state.token }] : []);
     if (url.pathname === '/rest/v1/team_productions') return respond(state.doc ? [{ id: state.doc.id, team_id: team, updated_at: state.token, updated_by: owner, doc: state.doc }] : []);
-    if (url.pathname === '/rest/v1/rpc/team_designs_state' || url.pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
+    if (url.pathname === '/rest/v1/rpc/team_designs_state') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
     if (/\/rpc\/team_production_save(_v2)?$/.test(url.pathname)) {
       const from = request.frame().page();
       const { p_expected, p_doc } = request.postDataJSON();

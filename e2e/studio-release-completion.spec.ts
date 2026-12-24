@@ -213,7 +213,6 @@ test('Refresh retrieves a newer personal rundown, flushes a draft, and exposes a
         return respond(conditionalUpdate(url, rows, request.postDataJSON()));
       }
     }
-    if (url.pathname === '/rest/v1/rpc/team_overview') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
     return respond([]);
   });
   const { id, question, bridge } = await rehearsal(page);
