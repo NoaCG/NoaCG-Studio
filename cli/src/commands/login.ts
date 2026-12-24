@@ -15,8 +15,9 @@
 // `noacg save a b c --production <new name>`) and ADD them to an existing production as new cues,
 // Off (`productions:edit`, `--production <existing name or id>`), and SAVE NEW VERSIONS of library
 // graphics (`graphics:update`, `noacg save ./g --replace <graphic id>`), and READ THE ACCOUNT PROFILE
-// (`profile:read`, `noacg profile`), asked once in one consent
-// (`scopes=productions:create,productions:edit,graphics:update,profile:read`): the consent card lists each as its own line, so
+// (`profile:read`, `noacg profile`) and ITS PRODUCTIONS with what is on air (`productions:read`,
+// `noacg productions`), asked once in one consent
+// (`scopes=productions:create,productions:edit,graphics:update,profile:read,productions:read`): the consent card lists each as its own line, so
 // the person allowing it sees them. A deployment that does not offer one mints the key without it,
 // and the success line says what the key can do.
 //
@@ -171,7 +172,7 @@ export async function runLogin(args: ParsedArgs, out: Out): Promise<number> {
   consent.searchParams.set('name', name);
   consent.searchParams.set('challenge', challengeFor(verifier));
   consent.searchParams.set('deny', '1');
-  consent.searchParams.set('scopes', 'productions:create,productions:edit,graphics:update,profile:read');
+  consent.searchParams.set('scopes', 'productions:create,productions:edit,graphics:update,profile:read,productions:read');
 
   // The consent page hands its code to 127.0.0.1 on THIS computer, so any browser here will do.
   // Said every time: the default browser opening is no help to somebody signed in to NoaCG in
@@ -206,7 +207,8 @@ export async function runLogin(args: ParsedArgs, out: Out): Promise<number> {
     const adds = scopes.includes('productions:edit');
     const versions = scopes.includes('graphics:update');
     const reads = scopes.includes('profile:read');
-    const more = [makes ? 'make productions of them' : '', adds ? 'add them to its productions as new cues, Off' : '', versions ? 'save new versions of its graphics' : '', reads ? 'read its profile (`noacg profile`)' : ''].filter(Boolean);
+    const sees = scopes.includes('productions:read');
+    const more = [makes ? 'make productions of them' : '', adds ? 'add them to its productions as new cues, Off' : '', versions ? 'save new versions of its graphics' : '', reads ? 'read its profile (`noacg profile`)' : '', sees ? 'read its productions and what is on air (`noacg productions`)' : ''].filter(Boolean);
     const can = more.length
       ? `save graphics to that account's library and ${more.length > 1 ? `${more.slice(0, -1).join(', ')} and ${more[more.length - 1]}` : more[0]}; it cannot publish or play anything`
       : "only save graphics to that account's library";

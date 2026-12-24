@@ -115,7 +115,10 @@ const ACCEPTED_CLASSES = {
     '(the review), with every client privilege revoked and the absence asserted by 0158\'s self-check. ' +
     'agent_review_feedback (0176) holds what reviewers wrote about those items; only the agent_review_* ' +
     'functions read or write it, each after its reviewer check, with every client and service role ' +
-    'privilege revoked and the absence asserted by 0176\'s self-check.',
+    'privilege revoked and the absence asserted by 0176\'s self-check. ' +
+    'unused_files and unused_files_check (0181, #4047) hold the stored files no record names; only ' +
+    '0181\'s functions read or write them, with every client and service role privilege revoked and the ' +
+    'absence on both tables asserted by its self-check.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +

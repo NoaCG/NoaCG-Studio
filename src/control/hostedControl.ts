@@ -11,6 +11,7 @@ import { accentColor, readOutputSetup, type ProductionOutputSetup, type RundownC
 // a read-only switcher, so picking one stages its data and airing it stays a deliberate take.
 
 import type { AppliedAppearance } from './cueAdjust';
+import type { CountState } from '../model/countRecovery';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSignedInSupabase, getSupabase } from '../backend/supabase';
 import { isBackendConfigured, loadBackendConfig } from '../backend/config';
@@ -274,7 +275,7 @@ export interface OutputPayload {
  *  the digest of the design its place was applied to (./cueAdjust.ts `lookOfOlderDesign`). A graphic
  *  airing typed data adds `typed`, `steps` and `on`, its typed baseline (E1.2b, ./outputRecovery.ts
  *  `reportedTyped`). */
-export type ReportState = { groups?: Record<string, string>; awards?: Record<string, string>; showing?: string[]; appearance?: AppliedAppearance; design?: string; typed?: unknown; steps?: number; on?: boolean } | null;
+export type ReportState = { groups?: Record<string, string>; awards?: Record<string, string>; count?: CountState; showing?: string[]; appearance?: AppliedAppearance; design?: string; typed?: unknown; steps?: number; on?: boolean } | null;
 
 export type LiveReportMap = Record<
   string,

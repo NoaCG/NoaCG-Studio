@@ -1792,7 +1792,7 @@ export default function CueRundown({
           lives in the row's ⋯ menu, so the rundown is the only list (§5). */}
       <div className="pd-rail-foot" inert={!authoring}>
         <div className="row">
-          <select ref={libraryPick} value={addPick} onChange={(e) => setAddPick(e.target.value)} data-testid="add-graphic-pick">
+          <select ref={libraryPick} aria-label="Add a graphic from your library" value={addPick} onChange={(e) => setAddPick(e.target.value)} data-testid="add-graphic-pick">
             <option value="">Add a graphic from your library…</option>
             {libraryNewestFirst.map((g) => (
               <option key={g.id} value={g.id}>{g.name}</option>

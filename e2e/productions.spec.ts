@@ -67,6 +67,11 @@ test('a production page manages cues: auto-cue on add, edit, duplicate, reorder,
   await expect(cueRows).toHaveCount(1);
   await expect(cueRows.first()).toContainText('Hairline');
 
+  // Every box says which field it is (#4195): the label drawn beside it is its accessible name.
+  await expect(page.getByTestId('cue-field-f0')).toHaveAccessibleName('F0 · Name');
+  await expect(page.getByTestId('cue-field-f1')).toHaveAccessibleName('F1 · Title');
+  await expect(page.getByTestId('add-graphic-pick')).toHaveAccessibleName('Add a graphic from your library');
+
   // Edit the cue: label, note, and a field value.
   await page.getByTestId('cue-label').fill('Anna Andersson');
   await page.getByTestId('cue-note').fill('after the intro');

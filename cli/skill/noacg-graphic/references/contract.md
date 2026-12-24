@@ -218,7 +218,8 @@ surface derives one from this list.
    guard - an event with no arrow from the current state is dropped, and the panel greys the
    button for the same reason. There is no expression language and never will be.
 3. **Controls metadata** (`machine.controls`), per event: the operator's word for it, its
-   section and order, what rides it (`payload`), what it moves (`adjust`), what it sets
+   section and order, what rides it (`payload`), what it moves (`adjust`) and where a lowering
+   press stops (`min`, as in `"adjust": { "f1": -1 }, "min": { "f1": 0 }`), what it sets
    (`set`), what it appends or takes back (`add`/`remove`), whether it is `destructive`. This
    is what makes a goal one press and a reset red. A press writes those values into the fields'
    elements and then fires its arrows; it never calls `update()`, so whatever `update()` works
