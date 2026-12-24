@@ -14,7 +14,8 @@
 // --production` and opened cold just as often, and a personal production travels in the same
 // sync pass (`show` is a sync kind, backend/sync.ts), so `productionWhenSynced` asks it through
 // the same wait rather than a second mechanism. A TEAM production is not in that pass: it arrives
-// with the team fetch (model/teamShows.ts), whose own `loading` status the production page reads.
+// with the team fetch, so a production's "no" also waits for one asked after the link was opened. A
+// tab open for a while holds a list from before a colleague shared the production (#4126).
 //
 // WHAT IT DOES NOT DO: decide what happens next. A miss can mean "deleted", "someone else's" or
 // "nobody is signed in here", and those want different answers on screen - a redirect, a prompt,
@@ -24,6 +25,7 @@
 import { isBackendConfigured } from './config';
 import { getAccessToken } from './auth';
 import { syncNow } from './syncController';
+import { refreshTeams } from './teamProductions';
 import { graphicById, type GraphicDoc } from '../model/library';
 import { loadShows, type Show } from '../model/shows';
 
@@ -61,19 +63,19 @@ export function graphicWhenSynced(id: string, timeoutMs = CLOUD_ANSWER_MS): Prom
   return recordWhenSynced(() => graphicById(id), timeoutMs);
 }
 
-/** The production for `id`, asked the same way as a graphic. It finds a team production that is
- *  already held or lands mid-wait, but the "no" comes from the personal sync pass alone. */
+/** The production for `id`, asked the same way as a graphic. The "no" comes from the personal sync
+ *  pass and a team read, both asked now. */
 export function productionWhenSynced(id: string, timeoutMs = CLOUD_ANSWER_MS): Promise<RecordLookup<Show>> {
-  return recordWhenSynced(() => loadShows().find((s) => s.id === id) ?? null, timeoutMs);
+  return recordWhenSynced(() => loadShows().find((s) => s.id === id) ?? null, timeoutMs, refreshTeams);
 }
 
-async function recordWhenSynced<T>(find: () => T | null, timeoutMs: number): Promise<RecordLookup<T>> {
+async function recordWhenSynced<T>(find: () => T | null, timeoutMs: number, alsoAsk?: () => Promise<void>): Promise<RecordLookup<T>> {
   const local = find();
   if (local) return { status: 'found', doc: local };
   // An offline build has no second place to look: its library IS this browser.
   if (!isBackendConfigured()) return { status: 'unknown' };
   if (!(await getAccessToken().catch(() => null))) return { status: 'needs-sign-in' };
-  const pulled = await cloudAnswer(find, timeoutMs);
+  const pulled = await cloudAnswer(find, timeoutMs, alsoAsk);
   return pulled ? { status: 'found', doc: pulled } : { status: 'unknown' };
 }
 
@@ -90,7 +92,7 @@ async function recordWhenSynced<T>(find: () => T | null, timeoutMs: number): Pro
  * The timeout is the backstop for neither of those happening (a pass wedged on a request that
  * never settles), so the caller is never left with a surface that waits forever.
  */
-function cloudAnswer<T>(find: () => T | null, timeoutMs: number): Promise<T | null> {
+function cloudAnswer<T>(find: () => T | null, timeoutMs: number, alsoAsk?: () => Promise<void>): Promise<T | null> {
   return new Promise((resolve) => {
     let settled = false;
     const settle = (doc: T | null): void => {
@@ -106,11 +108,13 @@ function cloudAnswer<T>(find: () => T | null, timeoutMs: number): Promise<T | nu
     };
     window.addEventListener('spx-data-changed', onData);
     const timer = setTimeout(() => settle(find()), timeoutMs);
+    const asked = alsoAsk?.().catch(() => undefined);
     // syncNow resolves when a pass that could SEE this record has completed - see the `waiting`
     // list in syncController.ts, which is the half of this fix that lives over there.
     void syncNow()
       .catch(() => ({ completed: false }))
-      .then((receipt) => {
+      .then(async (receipt) => {
+        await asked;
         const doc = find();
         if (doc) {
           settle(doc);

@@ -155,9 +155,10 @@ function playGroup(): TypeGroup {
 }
 
 /**
- * THE RESULT group: live · final. One way only — a match does not un-finish, so there is no
- * arrow back and an accidental second press is dropped by the structural guard rather than by
- * a confirmation dialog nobody reads under pressure.
+ * THE RESULT group: live · final. A second press of Full time is dropped by the structural guard
+ * rather than by a confirmation dialog nobody reads under pressure. Resume play leads back to live
+ * (#4177): a cup match goes on to extra time, and a Full time pressed by mistake has a way out. It
+ * moves no clock, and a goal is refused until it is pressed.
  */
 function resultGroup(goals = false): TypeGroup {
   return {
@@ -167,16 +168,15 @@ function resultGroup(goals = false): TypeGroup {
       {
         id: 'live',
         name: 'Live',
-        timeline: null,
+        // The look follows the machine: an interval that is still on keeps its own.
+        timeline: { name: 'Resume play', duration: 0.1, ease: 'in', calls: [{ time: 0, call: 'paintMatchState' }], layers: {} },
         // A GOAL is a self-arrow on `live`: the press moves no pointer, its control's `adjust`
         // moves that side's score, and the design's score pop shows it. On `live` rather than a
         // group of its own, so the state chip gains no word and a goal after Full time is refused.
-        edges: goals
-          ? [
-              { from: 'live', to: 'live', trigger: 'operator', event: 'goalA' },
-              { from: 'live', to: 'live', trigger: 'operator', event: 'goalB' },
-            ]
-          : [],
+        edges: [
+          { from: 'final', to: 'live', trigger: 'operator', event: 'resumePlay' },
+          ...(goals ? (['goalA', 'goalB'] as const).map((event) => ({ from: 'live', to: 'live', trigger: 'operator' as const, event })) : []),
+        ],
       },
       {
         id: 'final',

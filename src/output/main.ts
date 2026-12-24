@@ -1273,7 +1273,7 @@ async function boot(): Promise<void> {
       // hands it the values held above, and this play is its entrance.
       if (msg.t === 'play') swapper.beforePlay(row.graphic);
       stage.apply(row.graphic, msg.t === 'event' ? { ...msg, at: rowInstant(row.created_at, rowNow) } : msg, at);
-      if (effect?.stop) stage.apply(row.graphic, { t: 'event', event: effect.stop }, at);
+      if (effect?.press) stage.apply(row.graphic, { t: 'event', event: effect.press }, at);
       if (msg.t === 'play') countPlay();
       if (msg.t === 'stop') countStop();
     }

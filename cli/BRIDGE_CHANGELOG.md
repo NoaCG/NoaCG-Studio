@@ -15,6 +15,12 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## Unreleased
+
+On a slow disk, vMix could refuse a Take right after a clip with a level or a fade, with "Bridge could
+not confirm the saved vMix setup". Play next could stop for the same reason. Both now go on while
+the Bridge saves.
+
 ## 0.17.1 - 2026-12-24
 
 NoaCG Bridge now stops as soon as you press Ctrl+C. Before, it could keep running while a browser still

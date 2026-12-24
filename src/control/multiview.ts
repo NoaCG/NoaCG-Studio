@@ -305,6 +305,17 @@ export function deliverItems<T extends { graphic: string }>(
 }
 
 /**
+ * The graphics whose last reported pose PROGRAM's next stage may not snap to after these commands
+ * (`poseClock`, #4124): an entrance outdates the pose from before it until the stage answers, which
+ * one still loading its graphics has not when the next graphic to arrive replaces it. With no stage
+ * up, so does every other command that can move the graphic.
+ */
+export function outdatedPoses(items: readonly { graphic: string; msg: { t: string } }[], staged: boolean): string[] {
+  const still = ['update', 'cue', 'snap'];
+  return [...new Set(items.filter(({ msg }) => (staged ? msg.t === 'play' : !still.includes(msg.t))).map((item) => item.graphic))];
+}
+
+/**
  * WHICH REPORTED POSES A CARD'S NEW STAGE MAY SNAP TO. A card out of view has no stage, so a command
  * for its graphics reaches no renderer there, and the pose its last stage reported is the picture
  * from before that command (a graphic taken while its card was scrolled away would come back drawn

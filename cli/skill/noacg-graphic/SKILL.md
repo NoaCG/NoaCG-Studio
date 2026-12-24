@@ -9,8 +9,8 @@ description: >-
 # Make a NoaCG graphic
 
 You are building a real broadcast graphic: HTML + CSS + JS that a playout system loads, an
-operator drives from a control panel, and NoaCG saves, edits and plays out. Design it the way you
-normally design - this skill tells you the CONTRACT the graphic must satisfy, how its FIELDS AND
+operator drives from a control panel, and NoaCG saves, edits and plays out. The design is
+yours - this skill tells you the CONTRACT the graphic must satisfy, how its FIELDS AND
 BEHAVIOUR should work for the operator, the TOOLS that check it, and how it reaches the user's
 library. It sets no house look: the look is yours, within the basics in "Made for the viewer",
 unless the user switches on one of the opt-in tools at the end of this file. If you were not told
@@ -91,8 +91,20 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
    `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them.
-2. **Design and build.** Map the operator's actions to In, Hold and Out first
-   (see "Motion follows the show"). Edit the sources with your ordinary tools. Keep the contract
+2. **Design and build.** Before you touch the CSS, settle whose graphic this is. A short brief
+   leaves the show unsaid: pick the one it most plausibly belongs to (what programme, over what
+   pictures, for whom); do not ask. Take colour, typeface, surface and scale from that show and
+   from the graphic's job, as the show's own designer would. The brief and a brand the user gave
+   win over all of it. An invented show's name never goes on air.
+   Two looks come to mind by themselves and belong to no show: a dark plate with white sans and a
+   yellow-orange edge, and a cream card with a serif and a rust-red rule. Note three one-line directions
+   that are neither and differ in surface, type and colour, then build the one that serves this
+   graphic's job and this show best: television, not a web card. Keep a convention viewers rely on,
+   such as red for breaking news.
+   A scaffold is a wireframe, and its grey panel, typeface and accent are placeholders to replace;
+   `noacg fonts` lists the faces.
+   Map the operator's actions to In, Hold and Out (see "Motion follows the show"). Edit the sources
+   with your ordinary tools. Keep the contract
    (`references/contract.md`): the SPX definition with its DataFields, one element `id="fN"` per
    field, the `play/stop/update/next` globals, ES5, GSAP only, relative references; the structure
    spine and `:root` variables that make it editable in NoaCG; the marked ANIMATION region's
@@ -108,13 +120,15 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    hold each `Text:` line against what the user asked for: whether longer text should widen the
    panel, wrap or shrink, and by when, is a design choice, so change it if they meant another;
    open `shots/onair.png` and `shots/stress.png` and judge the frame yourself - the stress frame
-   doubles every text, gives a field titled as a name or team a long real name
+   doubles every one-line text, gives a field whose title says name, guest, speaker, team or the like
+   ("Guest party" too) a long real name
    (`Alexandra Konstantopoulos-Vandermeulen`, `Borussia Mönchengladbach`) when its doubled default
    is still shorter than that name, widens every number field by a digit, and doubles a list
    line's last cell (a number there gets a digit more in its own format, "Popcorn | 42%" to
    "Popcorn | 188%"), which is what a real operator will type, and the values `bench-stress` measured.
+   A dropdown shows its longest option (the last of equals), so a choice that hides a part can hide it there.
    A long default is doubled instead, so if your design breaks at a hyphen or a long word, shoot that name yourself with `--data`. Each
-   machine state gets a frame too, and `noacg screenshot --event <name> --at <time> --background video` shows any state at any moment over a video-like ground. Repeat
+   machine state the bench reaches gets a frame too (it names the others), and `noacg screenshot --event <name> --at <time> --background video` shows any state at any moment over a video-like ground. Repeat
    until clean and until you would air it. **If you authored a machine, this step carries two of
    its three gates**: read the MACHINE findings (the dead-control one is a WARNING, and it is the
    likeliest typo), and let the BENCH walk the arrows - it dispatches authored events and measures
@@ -199,10 +213,19 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
   "pins": [{ "cue": "Sponsor" }, { "folder": "Breaks" }] }`: labels must be unique (a label two cues
   share is refused, naming both), `mode` is `manual` (One by one, the default) or `together`, and pins
   show in that order above the live controls. `noacg validate --rundown` checks it; `pack` takes it too.
+- Values several graphics share (a score, a team name) go in the same object, for `save` and a new
+  production only: `"data": { "match": { "home": 0 } }`, and which field follows which value,
+  `"bindings": { "Scorebug": { "f1": "match.home" }, "Result": { "f0": "match.home" } }`.
 - `--layer 10` puts the first graphic on playout layer 10 and counts up (back to front, so list
   full-frame backgrounds first and bugs and tickers last), or give each one: `--layer 10,12,20`.
 - `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
   that player (every route without it), and `--json` carries them as `nextSteps`.
+- `--plan` (MCP `"repeat": "plan"`) says what the save would do and saves nothing: the layers, where
+  the new cues go, what is there already and the storage used. Show it to the user before adding to
+  a production they run.
+- `already-there` in `--json`: an earlier save put this graphic in the production. Ask the user, then
+  run the save again with `--update` (the one there gets this version, its cues stay) or `--again` (a
+  second one, as new). `blocked` means someone changed it in the studio: never work around that.
 - As the MCP tool: `{ "command": "save", "paths": [ … ], "production": "…", "rundown": [ … ] }`.
   It adds to an existing rundown at the end only; `--first` is the terminal's.
   It takes no player: its steps name every route, and your report keeps the user's.
@@ -378,12 +401,12 @@ NoaCG sets no look, but every graphic gets these basics right before you hand it
   supplied none and the hand-in's first line says so. A clean validate never overrides this.
 - **Reading distance.** From the brief, decide what the viewer reads first, where it sits, how much
   picture it may cover and how far away it is read (a phone, a hall screen, a corner bug). Size the
-  primary type for that distance, not for the validator's floor, and back text with a surface
-  opaque enough to hold over bright, busy footage. Then judge the whole frame at reduced size, as
-  the viewer sees it: logos recognisable, figures readable, the main message easy. A ticker's
-  longest story stays on screen long enough to read.
+  primary type for that distance, not for the validator's floor, and make it hold over bright and
+  dark footage alike; how is yours to design. Then judge the whole frame at reduced size, as the
+  viewer sees it: logos recognisable, figures readable, the main message easy. A ticker's longest
+  story stays on screen long enough to read.
 - **Shape by job.** A quote, a poll, a scoreboard, a ticker and a holding screen each get the layout
-  their job needs. Do not reuse one compact dark box with a small spaced label for every kind.
+  their job needs.
 - **Fixed slots.** Scores, clocks, times and percentages sit in fixed-width slots with tabular
   figures, so no name length can move or duplicate them.
 - **Fixed wording is not operator content.** Labels, headings and column headers (QUICK POLL,

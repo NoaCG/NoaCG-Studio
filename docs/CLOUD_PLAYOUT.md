@@ -586,6 +586,12 @@ The production page presents:
     each cue marker onto `control_shows.live_cue` (0031, per-layer since 0034), so a reloading
     surface recovers what is on air from the row rather than scanning a log window that global
     event ids can defeat.
+    A graphic can also leave on its OWN: a match event card, an event notification, a chat
+    highlight or a transition ends by its timer, or by a Continue that ends it, and no row says
+    so. Each page then clears its marker from the outputs' reports, only once an output that has
+    run the newest Take says off and none says on, and sends nothing. The rules, and where the
+    PROGRAM monitor stands in for the outputs, are at the top of `control/selfClear.ts` (#4163).
+    An output on the older row-id road says nothing of what it has run, so there the marker stays.
   - **Update** — send the selected cue's edited values to its layer without replaying it
     (`update`). Legal only while that cue is the one on air on its layer: pushing another
     cue's data onto a live layer would be a take nobody asked for.

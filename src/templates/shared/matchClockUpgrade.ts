@@ -20,7 +20,7 @@ const TAIL = 'initMatchClock();                // DOM already parsed (e.g. an in
 const TARGET = '// A FIXED INSTANT: its data-start is its whole truth';
 
 /** The current clocks' hashes: the match clock's, and the fixed instant's. A test holds them. */
-export const CURRENT_CLOCK_HASHES: readonly string[] = ['c5572c28fe6b3', 'e350157e83389'];
+export const CURRENT_CLOCK_HASHES: readonly string[] = ['9a1cd87c1de41', 'a439e4220a16b'];
 
 /** The released clocks a saved graphic may carry, oldest first. */
 export const OLDER_CLOCK_HASHES: readonly string[] = [
@@ -31,6 +31,10 @@ export const OLDER_CLOCK_HASHES: readonly string[] = [
   'db4f5852f5403', // d6c690d4c, comments only.
   'a6cf7269894ea', // 9860ac8dd: each stop drops the part of a second already run (#4112).
   'c2ff9d695150a', // 4cee560f6, the fixed instant's: repaints up to a second late.
+  'c5572c28fe6b3', // e456025dc: a Take leaves the buttons at the period's start (#4164).
+  'e350157e83389', // e456025dc, the fixed instant's.
+  '2702299c9b859', // #4179: a countdown that has run out still says it is running (#4175).
+  '55a0d496a9293', // #4179, the fixed instant's.
 ];
 
 /** The prefix a clock region is written for and its hash with that taken out, or null. */
