@@ -172,6 +172,21 @@ function textDiffers(a: ShowCue, b: ShowCue): string[] {
   return [...(a.label !== b.label ? ['label'] : []), ...values, ...((a.note || '') !== (b.note || '') ? ['note'] : [])];
 }
 
+/** Which of two values both sides gave one field of a cue instead of `base` is the newer: the one a
+ *  press moved the figure to last on air. Null when presses do not say. */
+export type AiredFirst = (cueId: string, field: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
+
+const airedFirst = new Map<string, AiredFirst>();
+
+/** The open production page answers for its production while it follows air; the answer ends with
+ *  what this returns. */
+export function answerFromAir(showId: string, ask: AiredFirst): () => void {
+  airedFirst.set(showId, ask);
+  return () => {
+    if (airedFirst.get(showId) === ask) airedFirst.delete(showId);
+  };
+}
+
 /**
  * ONE CUE BOTH SIDES CHANGED (#4125): two people in one cue who changed different things both keep
  * their edit. The three-way rule runs over its name and values, its note, and each row of settings.
@@ -179,6 +194,9 @@ function textDiffers(a: ShowCue, b: ShowCue): string[] {
  * THE NAME AND VALUES ARE ONE SET when they collide. Both sides changing the same field differently
  * can be two people filling the cue with two different guests, and theirs with one of our fields in
  * it would name nobody. So one shared field means theirs stands for the name and all the values.
+ *
+ * A FIGURE PRESSED UP ON AIR IS NOT A COLLISION (#4187): two people who score for the same team at once both put
+ * their figure on air before they save it, so the later figure stands, whoever saved first.
  *
  * EVERYTHING ELSE ON A CUE IS WRITTEN TOGETHER WITH ITS VALUES: a prepared message and its receipt, a
  * live candidate and the name it gave, a typed OGraf value, what the cue drives. Where either side
@@ -188,7 +206,7 @@ function textDiffers(a: ShowCue, b: ShowCue): string[] {
  * True for a question's result cue, written whole each time its counts are staged, and for a cue whose
  * text an earlier merge of the same save already gave to the teammate.
  */
-function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boolean): Merged {
+function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boolean, aired?: AiredFirst): Merged {
   const [b, o, t] = [baseItem, ourItem, theirItem] as unknown as [ShowCue, ShowCue, ShowCue];
   type Members = Record<string, unknown>;
   const [bm, om, tm] = [b, o, t] as unknown as [Members, Members, Members];
@@ -213,7 +231,14 @@ function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boole
     if (theirText.has('note')) parts.push('note');
     else take('note', o.note);
   }
-  const ours = ourText.filter((part) => part !== 'note' && apart.has(part));
+  const ours = ourText.filter((part) => {
+    if (part === 'note' || !apart.has(part)) return false;
+    if (oneText || !aired || !part.startsWith(VALUE) || !theirText.has(part)) return true;
+    const field = part.slice(VALUE.length);
+    const newer = aired(t.id, field, b.values?.[field] ?? '', o.values?.[field] ?? '', t.values?.[field] ?? '');
+    if (newer === 'ours') theirText.delete(part);
+    return newer !== 'theirs';
+  });
   if (ours.some((part) => theirText.has(part)) || (oneText && ours.length > 0 && [...theirText].some((part) => part !== 'note'))) parts.unshift(...ours);
   else {
     const values = { ...t.values };
@@ -430,7 +455,7 @@ export function mergeTeamShow(
   const o = ours as unknown as Record<string, unknown>;
   const t = theirs as unknown as Record<string, unknown>;
   const oneText = new Set([...textLost, ...[base, ours, theirs].flatMap((side) => Object.values(side.resultCues ?? {}))]);
-  const mergeOneCue = (was: Item, our: Item, their: Item) => mergeCue(was, our, their, oneText.has(their.id));
+  const mergeOneCue = (was: Item, our: Item, their: Item) => mergeCue(was, our, their, oneText.has(their.id), airedFirst.get(theirs.id));
   const keys = new Set([...Object.keys(b), ...Object.keys(o), ...Object.keys(t)]);
   for (const key of keys) {
     if (IGNORED.has(key)) continue;

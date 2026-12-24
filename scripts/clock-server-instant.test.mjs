@@ -51,7 +51,10 @@ test('the slow road gets exactly the Takes and Updates whose clock reads the row
     for (const held of HELD) {
       for (const msg of ROWS) {
         // Two outputs, 999 ms apart, on the FAST road: no created_at, each stamps its own arrival.
-        const readsInstant = outputAfter(clock, held, msg, undefined, T) !== outputAfter(clock, held, msg, undefined, T + 999);
+        // A time typed after a countdown ran out is held (#4175): the instant only decides that, so it
+        // shows against a day earlier.
+        const differs = (other) => outputAfter(clock, held, msg, undefined, T) !== outputAfter(clock, held, msg, undefined, other);
+        const readsInstant = differs(T + 999) || (msg.t === 'update' && differs(T - 86_400_000));
         // THE ONE KNOWN EXCEPTION, kept fast on purpose (owner decision on #1886: the delay is
         // accepted on a duration's Take and a running correction only): an OUT banks the running
         // duration off air at its arrival, so two outputs can bank it up to a second apart. Nothing
@@ -66,15 +69,16 @@ test('the slow road gets exactly the Takes and Updates whose clock reads the row
         // THE SECOND, kept fast for the same decision (it names imported clocks only): a native
         // clock's correction while it runs counts from the row's instant since #1889, so a reload
         // shows it running, but its Update keeps the fast road and each output counts it from its
-        // own arrival, as the native runtime always did. Reported by phase-11 W2.
+        // own arrival, as the native runtime always did. Reported by phase-11 W2. Near zero is the
+        // exception, and has its own test below: the rows here are judged a day from it.
         const nativeCorrection = !clock.events && msg.t === 'update' && readsInstant;
         if (nativeCorrection) {
-          assert.equal(needsServerInstant(clock, msg, held), false, `${name}: a native correction stays fast`);
-          assert.match(outputAfter(clock, held, msg, undefined, T), /@1800000000000\//);
+          assert.equal(needsServerInstant(clock, msg, held, T - 86_400_000), false, `${name}: a native correction stays fast`);
+          assert.match(outputAfter(clock, held, msg, undefined, differs(T + 999) ? T : T - 86_400_000), /@(1800000000000|1799913600000)\//);
           natives += 1;
           continue;
         }
-        assert.equal(needsServerInstant(clock, msg, held), readsInstant, `${name}: ${JSON.stringify(msg)} over ${held}`);
+        assert.equal(needsServerInstant(clock, msg, held, T - 86_400_000), readsInstant, `${name}: ${JSON.stringify(msg)} over ${held}`);
         if (readsInstant) slow += 1;
         else fast += 1;
       }
@@ -112,6 +116,21 @@ test('two outputs agree after a duration Take and a running correction on the sl
   const fa = outputAfter(clock, '0:30', take, undefined, T + 30);
   const fb = outputAfter(clock, '0:30', take, undefined, T + 980);
   assert.notEqual(clockValueAt(fa, true, T + 30 + 12_000), clockValueAt(fb, true, T + 30 + 12_000));
+});
+
+test('a native countdown corrected near zero goes slow, so every output decides alike whether it had run out (#4175)', () => {
+  const held = `0:10@${T}/45:00/0:10`;
+  const fix = { t: 'update', data: { f2: '5:00' } };
+  const slow = (at, msg = fix, clock = CLOCKS.native) => needsServerInstant(clock, msg, held, at);
+  assert.deepEqual([slow(T + 9_950), slow(T + 10_050), slow(T + 20_000)], [true, true, true]);
+  const heard = (created, arrival) => outputAfter(CLOCKS.native, held, fix, created && new Date(created).toISOString(), arrival);
+  assert.notEqual(plainClockValue(clockValueAt(heard(undefined, T + 9_950), true, T + 15_000)), plainClockValue(clockValueAt(heard(undefined, T + 10_050), true, T + 15_000)), 'the fast road would split them');
+  assert.equal(heard(T + 9_950, T + 9_960), heard(T + 9_950, T + 10_400));
+  assert.equal(slow(T - 1), false, 'earlier in the count it stays fast');
+  assert.equal(slow(T + 60_000), false, 'long after zero every output says it ran out');
+  assert.equal(slow(T + 9_950, { t: 'update', data: { f1: 'AWAY' } }), false);
+  assert.equal(slow(T + 9_950, { t: 'update', data: { f2: '0:10' } }), false, 'a resend moves nothing');
+  assert.equal(slow(T + 9_950, fix, { ...CLOCKS.native, countsDown: false, seed: '0:00', resetTo: '0:00' }), false, 'a clock counting up never runs out');
 });
 
 test('a sender that knows only the plain time it sent goes slow on a changed time, never on a resend', () => {

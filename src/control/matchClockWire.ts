@@ -242,6 +242,14 @@ export function formatClock(total: number): string {
  *  which every parser reads as no origin, so for that moment it reads as the corrected time, held. */
 const CORRECTED_ORIGIN = '0';
 
+/** That mark carries the instant the clock would have counted down to zero (`"5:00@0z1755600006000/…"`):
+ *  the row's effect, which knows the direction and the row's time, starts no clock that had run out
+ *  (#4175). Every parser still reads the 0. */
+const correctedSlot = (held: string): string => `${CORRECTED_ORIGIN}z${clockOriginOf(held)! + clockSeconds(held) * 1000}`;
+const isCorrected = (slot: string | undefined): boolean => !!slot && /^0(z\d+)?$/.test(slot);
+const ranOutAt = (slot: string): number => (slot.length > 2 ? Number(slot.slice(2)) : Infinity);
+const NEAR_ZERO_MS = 10_000;
+
 /** The origin slot of a duration held because it was taken OFF AIR: the wire cannot see air, so the
  *  Out says it, and a time typed from here on is the new length, as the graphic takes it (row 8). */
 const OFF_AIR = 'out';
@@ -321,7 +329,7 @@ export function clockValueAfterUpdate(held: string | undefined, incoming: string
     // Held only: a running value's time is the time it STARTED from, not the one on screen, so
     // typing it while it runs sets the clock back to it (#1890).
     if (time === read.time && clockOriginOf(held) === null) return durationValue(read.time, read.slot, read.length, time);
-    return durationValue(time, clockOriginOf(held) === null ? '' : CORRECTED_ORIGIN, read.length, time);
+    return durationValue(time, clockOriginOf(held) === null ? '' : correctedSlot(held!), read.length, time);
   }
   if (held === undefined || clockOriginOf(held) === null) return incoming;
   return plainClockValue(held) === plainClockValue(incoming) ? held : incoming;
@@ -380,11 +388,13 @@ export interface ClockEffect {
    */
   when: 'before' | 'after';
   /**
-   * For Interval and Full time (#4114): the graphic's own Stop, sent right after the row and before
-   * `value`. A graphic can drop the press itself, as a scorebug saved before #3196 does with a second
-   * Interval, and its clock would run on beside a wire that holds it. Already stopped, it drops this.
+   * The graphic's own Stop or Start, sent right after the row and before `value`, so its clock group
+   * says what the wire does; a graphic already there drops it. Stop: for Interval and Full time
+   * (#4114), which a scorebug saved before #3196 can drop, and for a time typed after a countdown ran
+   * out. Start: for a countdown corrected before it ran out, which this output may have seen run out
+   * before the row arrived (#4175); left stopped, it would refuse the next Stop.
    */
-  stop?: string;
+  press?: string;
 }
 
 /**
@@ -480,10 +490,15 @@ function slottedRowEffect(
   }
   // A time typed while it runs counts from the update row's server time, on every output and in
   // every replay. AFTER the row, which has already handed the graphic the time to count from.
-  if (msg.t === 'update') {
-    return read?.slot === CORRECTED_ORIGIN ? { value: durationValue(time, at, length, sent), when: 'after' } : null;
-  }
+  // A countdown that had already reached zero has stopped: the time is the next period's, and it waits
+  // for Start (#4175). The graphic gets its Stop too, as it may not have painted its zero yet.
   const events = clock.events ?? NATIVE_CLOCK_EVENTS;
+  if (msg.t === 'update') {
+    if (!read || !isCorrected(read.slot)) return null;
+    return clock.countsDown && at >= ranOutAt(read.slot)
+      ? { value: durationValue(time, null, length, sent), when: 'after', press: events.stop }
+      : { value: durationValue(time, at, length, sent), when: 'after', ...(clock.countsDown ? { press: events.start } : {}) };
+  }
   // Interval or Full time holds a running clock exactly as Stop does, and moves no other (#4114).
   const holds = clock.holds?.includes(msg.event) && clockOriginOf(from) !== null;
   // The second it stands in is kept through the stop and runs on at the start (#4112).
@@ -495,7 +510,7 @@ function slottedRowEffect(
       return {
         value: durationValue(clockValueAt(from, clock.countsDown, at), offAir ? OFF_AIR : part ? `p${part}` : '', length, sent),
         when: 'after',
-        ...(holds ? { stop: events.stop } : {}),
+        ...(holds ? { press: events.stop } : {}),
       };
     case events.reset:
       return { value: durationValue(length, offAir ? OFF_AIR : '', length, sent), when: 'after' };
@@ -743,7 +758,7 @@ export function speakingClockRowEffect(
   // A time typed while it runs counts from the update row's own instant, which on the fast road is this
   // renderer's arrival, as a native match clock's correction is. AFTER the row, which has already
   // handed the board the time to count from.
-  if (row.msg.t === 'update') return carrying((r) => (r.slot === CORRECTED_ORIGIN ? durationValue(r.time, at, r.length, r.sent) : null), 'after');
+  if (row.msg.t === 'update') return carrying((r) => (isCorrected(r.slot) ? durationValue(r.time, at, r.length, r.sent) : null), 'after');
   // The entrance ends the off-air mark. BEFORE it, so the board comes up on the value it keeps.
   if (row.msg.t === 'play') return carrying((r) => (r.slot === OFF_AIR ? durationValue(r.time, null, r.length, r.sent) : null), 'before');
   if (row.msg.t === 'snap') {
@@ -845,17 +860,26 @@ export function fastEventGraphics(graphics: { key: string; html: string; js: str
  * differs from it counts as a correction: a held clock's edit then waits the half second too, and a
  * resend of the same time never does.
  *
+ * A NATIVE CLOCK'S CORRECTION STAYS FAST, but for a countdown within ten seconds of zero: there the
+ * instant decides whether the time typed runs on or waits for Start (#4175), and two outputs must not
+ * decide it apart. Ten seconds covers the sender's own clock being a little off.
+ *
  * AN OUT STAYS FAST, a known and safe limit: it banks a running duration off air at each output's
  * arrival, so two outputs can bank it up to a second apart, but nothing shows that time on air (the
  * next Take counts the length again). The slow road applies on protocol 2 productions too, whose
  * outputs never use the fast road: the sender cannot tell, so it takes the safe road there as well.
  */
-export function needsServerInstant(clock: ClockSpec | undefined, msg: ControlEventRow['msg'], held: string | undefined): boolean {
-  if (!clock?.events || clock.fixedInstant) return false;
+export function needsServerInstant(clock: ClockSpec | undefined, msg: ControlEventRow['msg'], held: string | undefined, now = Date.now()): boolean {
+  if (!clock || clock.fixedInstant) return false;
+  if (!clock.events) {
+    if (msg.t !== 'update' || !clock.countsDown || msg.data?.[clock.field] === undefined) return false;
+    const slot = durationOf(clockValueAfterUpdate(held, msg.data[clock.field]))?.slot;
+    return isCorrected(slot) && Math.abs(now - ranOutAt(slot!)) <= NEAR_ZERO_MS;
+  }
   if (msg.t === 'play') return !!clock.startsOnTake;
   if (msg.t !== 'update') return false;
   const incoming = msg.data?.[clock.field];
   if (incoming === undefined) return false;
-  if (durationOf(held)) return durationOf(clockValueAfterUpdate(held, incoming))?.slot === CORRECTED_ORIGIN;
+  if (durationOf(held)) return isCorrected(durationOf(clockValueAfterUpdate(held, incoming))?.slot);
   return plainClockValue(incoming) !== plainClockValue(held ?? clock.seed);
 }

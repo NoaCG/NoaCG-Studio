@@ -639,7 +639,7 @@ GRAPHICS.forEach(function (g) {
     var effect = clockRowStep(CLOCK, msg, CLOCK.events ? clock.held : state[CLOCK.field], at === undefined ? Date.now() : at);
     if (effect && effect.when === 'before') applyClock(effect.value);
     post(msg, failed);
-    if (effect && effect.stop) post({ t: 'event', event: effect.stop });
+    if (effect && effect.press) post({ t: 'event', event: effect.press });
     if (effect && effect.when === 'after') applyClock(effect.value);
   }
   // Bank the clock's new value onto the wire, which is what puts it in the log this panel replays
