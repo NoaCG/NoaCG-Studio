@@ -271,8 +271,8 @@ export function summarize(result, { runnerMinutes = null, wallMinutes = null, la
  * `base`: `changed` all of them, `edited` those that already existed there (modified, or renamed
  * from an offline spec), which are never growth.
  */
-export function specChanges(base, cwd = ROOT) {
-  const out = execFileSync('git', ['diff', '--name-status', `${base}...HEAD`], { cwd, encoding: 'utf8', windowsHide: true });
+export function specChanges(base, cwd = ROOT, head = 'HEAD') {
+  const out = execFileSync('git', ['diff', '--name-status', `${base}...${head}`], { cwd, encoding: 'utf8', windowsHide: true });
   const offlineSpec = (f) => /^e2e\/[^/]+\.spec\.ts$/.test(f ?? '');
   const changed = [];
   const edited = [];
@@ -300,6 +300,9 @@ export function specAssessment({ base, cwd = ROOT, ...rest }) {
   return { changed, result: assess({ ...rest, changed, edited }) };
 }
 
+/** An offline spec's added minutes as an item of the offline tier. */
+const offlineSpecItem = (file, minutes, e) => ({ tier: 'offline', id: `spec:${file}`, perLanding: minutes * (e.runsPerLanding?.everyRun ?? 1), perDay: minutes * (e.scheduledRunsPerDay?.offline ?? 1) });
+
 /**
  * The weekly report's offline stop reaches the table line: a stop on the offline tier, confirmed
  * by complete, in-bound evidence (`growthAssessment` passes only those), refuses a change that
@@ -317,7 +320,7 @@ export function applyOfflineStop(growth, result, { refuseShare = HARD_SHARE, pat
   // judged below.
   if (growth.assessWith && Array.isArray(result.details)) {
     const pathOf = (name) => paths.find((p) => p.split('/').pop() === name) ?? `e2e/${name}`;
-    const specs = result.details.filter((d) => d.adds > 0).map((d) => ({ tier: 'offline', id: `spec:${pathOf(d.spec)}`, perLanding: d.adds * (e.runsPerLanding?.everyRun ?? 1), perDay: d.adds * (e.scheduledRunsPerDay?.offline ?? 1) }));
+    const specs = result.details.filter((d) => d.adds > 0).map((d) => offlineSpecItem(pathOf(d.spec), d.adds, e));
     // The offline jobs this change adds are judged in the same sum as its spec minutes (Rule X10),
     // so the two never each fit under the line that together they cross.
     const jobs = (growth.items ?? []).filter((i) => i.tier === 'offline');
@@ -438,13 +441,17 @@ function changeBetween(base, head, root) {
 /**
  * What landed between the end of the judged measurement and `base`, priced as each change was: it
  * has used exception room that no measured cost shows yet. Null when git cannot say (no such
- * commit in this clone), which waives nothing.
+ * commit in this clone), which waives nothing. An offline spec counts at its table minutes, or the
+ * median while the table lacks it, as `assess` prices one before a run.
  */
-export function landedSince({ since, base, root = ROOT, estimates }) {
+export function landedSince({ since, base, root = ROOT, estimates, table = readTable() }) {
   try {
     const rev = execFileSync('git', ['rev-list', '-1', '--first-parent', `--before=${since}T00:00:00Z`, base], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     if (!rev) return null;
-    return priceAdditions({ ...changeBetween(rev, base, root), estimates, repo: { base: repoSide(rev, root), head: repoSide(base, root) } });
+    const { changed, edited } = specChanges(rev, root, base);
+    const median = percentile(Object.values(table.minutes ?? {}), 0.5);
+    const offline = changed.filter((f) => !edited.includes(f)).map((f) => offlineSpecItem(f, table.minutes?.[f.split('/').pop()] ?? median, estimates));
+    return [...offline, ...priceAdditions({ ...changeBetween(rev, base, root), estimates, repo: { base: repoSide(rev, root), head: repoSide(base, root) } })];
   } catch { return null; }
 }
 
@@ -588,7 +595,7 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT, 
     if (baseLedger) {
       const before = baseLedger;
       const capIn = (text) => Number(/export const SHARD_CAP_MINUTES = (\d+);/.exec(text ?? '')?.[1] ?? NaN);
-      ledger = ledgerChanges({ base: before, head: ceilings, mainRunners: { base: runnersIn(gitShow(base, 'scripts/e2e-capacity.mjs', root)), head: MAIN_RUNNERS }, shardCap: { base: capIn(gitShow(base, 'scripts/e2e-durations.mjs', root)), head: capIn(readFileSync(path.join(root, 'scripts', 'e2e-durations.mjs'), 'utf8')) }, tierMoves: repo ? tierMapMoves({ base: tierRules(repo.base), head: tierRules(repo.head), workflows: repo.base.workflows }) : [] });
+      ledger = ledgerChanges({ base: before, head: ceilings, mainRunners: { base: runnersIn(gitShow(base, 'scripts/e2e-capacity.mjs', root)), head: MAIN_RUNNERS }, shardCap: { base: capIn(gitShow(base, 'scripts/e2e-durations.mjs', root)), head: capIn(readFileSync(path.join(root, 'scripts', 'e2e-durations.mjs'), 'utf8')) }, tierMoves: repo ? tierMapMoves({ base: tierRules(repo.base), head: tierRules(repo.head), workflows: repo.base.workflows, kept: repo.head.workflows }) : [] });
       // A PR that adds an exception is flagged for the separate review the spec requires; the
       // coordinator or owner decides, never the change's own author or an automatic repair.
       // A reviewed revision of the ceilings is legal, never silent: it is named for the owner too.
@@ -626,7 +633,7 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT, 
   if (repo) items.push(...stackAdditions({ base: stacksIn(repo.base.read('scripts/configured-shards.mjs')), head: stacksIn(repo.head.read('scripts/configured-shards.mjs')), estimates: ceilings.estimates }));
   const known = knownCoversOnDisk(root);
   // Only an active exception gives room that earlier landings can have used.
-  const landed = exceptionStatus(ceilings.exceptions, today, ceilings.exceptionMaxDays, known).active.length ? (base ? landedSince({ since: measurement.windowEnd, base, root, estimates: ceilings.estimates }) : null) : [];
+  const landed = exceptionStatus(ceilings.exceptions, today, ceilings.exceptionMaxDays, known).active.length ? (base ? landedSince({ since: measurement.windowEnd, base, root, estimates: ceilings.estimates, table }) : null) : [];
   const assessWith = (judged) => assessTiers({ ceilings, measurement, items: judged, today, stops, known, landed, trustEvidence: true });
   const tiers = assessWith(items);
   let status = tiers.status;

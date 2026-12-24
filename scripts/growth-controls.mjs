@@ -71,16 +71,20 @@ export function tierOfJob(workflow, jobName, rules = JOB_TIERS) {
 }
 
 /**
- * Existing jobs a change of the map itself gives another tier (Rule X11). A renamed job or file is
- * priced as new where it lands (Rule X10); an edited map would move the cost with no price at all.
- * `base` and `head` are the two maps' rules, `workflows` maps a file name to its text at the base.
+ * Existing jobs a change of the map itself gives another tier (Rule X11): those that keep their
+ * file and name. A renamed job or file is priced as new where it lands, by both maps (Rule X10), and
+ * a deleted one costs nothing; an edited map alone would move the cost with no price at all.
+ * `base` and `head` are the two maps' rules, `workflows` and `kept` map a file name to its text at
+ * the base and at the head.
  */
-export function tierMapMoves({ base, head, workflows = {} }) {
+export function tierMapMoves({ base, head, workflows = {}, kept = workflows }) {
   if (!base || !head) return [];
   const out = [];
   for (const [wf, text] of Object.entries(workflows)) {
+    if (kept[wf] === undefined) continue;
     const shape = workflowShape(text);
-    const moved = shape.jobs.filter((j) => shape.runNames[j].some((name) => tierOfJob(wf, name, base) !== tierOfJob(wf, name, head)));
+    const still = new Set(Object.values(workflowShape(kept[wf]).runNames).flat());
+    const moved = shape.jobs.filter((j) => shape.runNames[j].some((name) => still.has(name) && tierOfJob(wf, name, base) !== tierOfJob(wf, name, head)));
     for (const j of moved) out.push(`${JOB_TIERS_FILE} moves the job ${shape.names[j] ?? j} of ${wf} to another tier without a reviewed revision (rationale, authority)`);
   }
   return out;
@@ -175,16 +179,19 @@ export function cronRunsPerDay(cron) {
 const FOLLOWS = ['workflow_run', 'deployment_status', 'check_suite', 'check_run', 'status'];
 const KNOWN = new Set(['pull_request', 'pull_request_target', 'merge_group', 'push', 'schedule', 'workflow_call', ...FOLLOWS]);
 
-/** Whether a push trigger also runs on pull requests' branches: no branch filter, or one that takes any name. */
+/** Whether a push trigger also runs on pull requests' branches: no branch filter, or one that names more than main. */
 function pushesEverywhere(filter = {}) {
-  if (filter.branches != null) return asList(filter.branches).some((b) => /^\*/.test(String(b)));
+  if (filter.branches != null) return asList(filter.branches).some((b) => b !== 'main');
   return filter['branches-ignore'] != null || (filter.tags == null && filter['tags-ignore'] == null);
 }
+
+// What limits when a trigger runs; `inputs`, `secrets` and `outputs` only declare.
+const FILTERS = new Set(['branches', 'branches-ignore', 'tags', 'tags-ignore', 'paths', 'paths-ignore', 'types', 'workflows']);
 
 /** Triggers that lost a filter (`paths`, `types`, ...) between two shapes: what they ran before is not known, only that it was less. */
 function unfiltered(before, after) {
   // Dropping a push trigger's branch filter is priced by the pushes it adds (`pushesEverywhere`).
-  return Object.entries(before.filters).filter(([t, was]) => after.triggers.has(t) && Object.keys(was).some((k) => k !== 'inputs' && !(t === 'push' && /^branches/.test(k)) && !(k in (after.filters[t] ?? {})))).map(([t]) => t);
+  return Object.entries(before.filters).filter(([t, was]) => after.triggers.has(t) && Object.keys(was).some((k) => FILTERS.has(k) && !(t === 'push' && /^branches/.test(k)) && !(k in (after.filters[t] ?? {})))).map(([t]) => t);
 }
 
 /** Whether a job's `if:` may let more runs through than before: any edit but a condition added with `&&`. */
@@ -212,8 +219,9 @@ export function cadence(shape, e, { dispatched = true, called = null, without = 
   const has = (t) => shape.triggers.has(t) && !without.includes(t);
   let runs = (has('pull_request') || has('pull_request_target') ? e.prRunsPerLanding : 0) + (has('merge_group') ? 1 : 0) + (has('push') ? 1 + (pushesEverywhere(shape.filters.push) ? e.prRunsPerLanding : 0) : 0);
   if (FOLLOWS.some(has)) runs = Math.max(runs, e.runsPerLanding.everyRun);
-  // Callers that cannot be read are taken as every run of a landing; one outside the repository as one.
-  if (has('workflow_call')) runs += called ? Math.max(called.runs, 1) : e.runsPerLanding.everyRun;
+  // Callers that cannot be read are taken as every run of a landing. None is none: the first caller
+  // is then priced as the growth it is.
+  if (has('workflow_call')) runs += called ? called.runs : e.runsPerLanding.everyRun;
   const manualOnly = shape.triggers.size === 1 && has('workflow_dispatch') && !dispatched;
   if (!manualOnly && [...shape.triggers].some((t) => !KNOWN.has(t) && has(t) && !(t === 'workflow_dispatch' && shape.crons.length))) runs = Math.max(runs, 1);
   return { runs, daily: shape.crons.reduce((n, c) => n + cronRunsPerDay(c), 0) + (called?.daily ?? 0) };
@@ -408,14 +416,14 @@ export function priceAdditions({ added = [], workflows = {}, estimates, repo }) 
   for (const [f, head] of Object.entries(repo?.head?.workflows ?? {})) {
     if (!priced[f] && callable(head) && repo.base?.workflows?.[f] !== undefined) priced[f] = { base: repo.base.workflows[f], head };
   }
-  const calledOn = (side, starts, f, shape) => (repo?.[side]?.workflows && shape.triggers.has('workflow_call') ? callsOf(f, repo[side].workflows, e, starts) : null);
+  const calledOn = (side, starts, f, shape) => (repo?.[side]?.workflows && shape.triggers.has('workflow_call') ? callsOf(f, repo[side].workflows, e, starts()) : null);
   for (const [wf, { base, head, baseFile = wf }] of Object.entries(priced)) {
     const before = workflowShape(base);
     const after = workflowShape(head);
     const dispatched = !manualOnly(base) || !baseStarts() || baseStarts().has(baseFile);
-    const calledBefore = calledOn('base', null, baseFile, before);
+    const calledBefore = calledOn('base', baseStarts, baseFile, before);
     const was = cadence(before, e, { dispatched, called: calledBefore });
-    const now = cadence(after, e, { dispatched: !headStarts || headStarts.has(wf), called: calledOn('head', headStarts, wf, after) });
+    const now = cadence(after, e, { dispatched: !headStarts || headStarts.has(wf), called: calledOn('head', () => headStarts, wf, after) });
     // A trigger that lost its filter ran less often before, by how much nobody knows, so what it
     // runs now is priced whole (Rule X10).
     const opened = unfiltered(before, after);

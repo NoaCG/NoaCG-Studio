@@ -2144,6 +2144,9 @@ test('Rule X10: a trigger that loses its filter, and a condition that lets more 
   const main = onPr(job, 'on:\n  push:\n    branches: [main]\n');
   const [everywhere] = priceOf('x.yml', main, onPr(job, 'on:\n  push:\n'));
   assert.ok(Math.abs(everywhere.perLanding - EST.prRunsPerLanding * EST.newJobMinutes) < 1e-9);
+  for (const b of ["main, 'noacg/**'", 'main, next']) assert.ok(Math.abs(priceOf('x.yml', main, main.replace('[main]', `[${b}]`))[0].perLanding - EST.prRunsPerLanding * EST.newJobMinutes) < 1e-9, `branches: ${b}`);
+  const callable = onPr(job, 'on:\n  pull_request:\n  workflow_call:\n    secrets:\n      T:\n        required: true\n');
+  assert.deepEqual(priceOf('x.yml', callable, onPr(job, 'on:\n  pull_request:\n  workflow_call:\n')), [], 'secrets are declared, they limit no run');
   // The job's own condition.
   const when = (c) => onPr(`  a:\n    name: A\n${c ? `    if: ${c}\n` : ''}`);
   const cost = (from, to) => priceOf('x.yml', when(from), when(to)).reduce((n, i) => n + i.perLanding, 0);
@@ -2178,7 +2181,12 @@ test('a called workflow costs what its callers run, and a new caller is its grow
   assert.ok(Math.abs(callsOf('called.yml', { 'caller.yml': caller }, EST).runs - EST.runsPerLanding.everyRun) < 1e-9);
   const priced = priceAdditions({ workflows: { 'caller.yml': { base: '', head: caller } }, estimates: EST, repo: repo({ 'called.yml': called }, { 'called.yml': called, 'caller.yml': caller }) });
   const growth = priced.find((i) => i.id === 'job:called.yml/Called');
-  assert.ok(Math.abs(growth.perLanding - (EST.runsPerLanding.everyRun - 1) * EST.newJobMinutes) < 1e-9);
+  assert.ok(Math.abs(growth.perLanding - EST.runsPerLanding.everyRun * EST.newJobMinutes) < 1e-9, 'the first caller pays for the whole called job');
+  // A caller nobody starts counts nothing on either side, so it never hides a new caller's run.
+  const manual = caller.replace(/^on:[^]*?(?=jobs:)/, 'on:\n  workflow_dispatch:\n');
+  const queue = caller.replace(/^on:[^]*?(?=jobs:)/, 'on:\n  merge_group:\n');
+  const [second] = priceAdditions({ workflows: { 'queue.yml': { base: '', head: queue } }, estimates: EST, repo: repo({ 'called.yml': called, 'manual.yml': manual }, { 'called.yml': called, 'manual.yml': manual, 'queue.yml': queue }) }).filter((i) => i.id === 'job:called.yml/Called');
+  assert.ok(Math.abs(second.perLanding - EST.newJobMinutes) < 1e-9);
   assert.ok(Math.abs(priceOf('called.yml', '', called)[0].perLanding - EST.runsPerLanding.everyRun * EST.newJobMinutes) < 1e-9, 'callers unknown: every run');
 });
 
@@ -2200,12 +2208,14 @@ test('Rule X11: an edited job-to-tier map moves an existing job only with a revi
   assert.deepEqual(ledgerChanges({ base, head: base, tierMoves: moves }), moves);
   const head = clone(base); head.version += 1; head.revisions.push({ version: head.version, rationale: 'r', authority: 'a', reviewed: 'https://github.com/NoaCG/NoaCG-Studio/issues/1#issuecomment-1' });
   assert.deepEqual(ledgerChanges({ base, head, tierMoves: moves }), []);
-  // Renaming the file together with its rule keeps the tier, so it costs nothing.
+  // A file renamed or deleted together with its rule is no edit of the map alone.
+  assert.deepEqual(tierMapMoves({ base: map, head: without, workflows, kept: { 'ci.yml': workflows['ci.yml'] } }), []);
+  // A file renamed without a rule for its new name moves tier, and is priced there.
   const text = workflows['configured-suite.yml'];
   const renamed = { base: { workflows, read: (f) => (f === 'scripts/job-tiers.json' ? JSON.stringify({ rules: map }) : null) }, head: { workflows: { 'ci.yml': workflows['ci.yml'] }, read: () => null } };
   const [item] = priceAdditions({ workflows: { 'backend-suite.yml': { base: text, head: text, baseFile: 'configured-suite.yml' } }, estimates: EST, repo: renamed });
   assert.equal(item.tier, 'overhead');
-  assert.equal(item.moved, true, 'without a rule for the new name it is a move, priced whole');
+  assert.equal(item.moved, true);
 });
 
 test('Rule X9: a job moved in under a covered name, and room earlier landings used, waive nothing', () => {
