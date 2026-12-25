@@ -29,10 +29,11 @@
 // covers: src/backend/username.ts, src/components/teams/useNamedMembers.ts
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
 // covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
-// covers: supabase/migrations/0194_team_designs_unnamed_at.sql, supabase/migrations/0195_team_designs_prune.sql, supabase/migrations/0197_team_designs_keep_unnamed.sql
+// covers: supabase/migrations/0194_team_designs_unnamed_at.sql, supabase/migrations/0195_team_designs_prune.sql, supabase/migrations/0197_team_designs_keep_unnamed.sql, supabase/migrations/0198_team_designs_unused_30_days.sql
 // ONE READ FOR A PAGE'S TEAMS (#4318): the describe before it.
 // covers: supabase/migrations/0192_team_overview.sql
 
+import { execFileSync, execSync } from 'node:child_process';
 import { publishProduction } from '../_publish';
 import { closeScene, isLocalStack, lastTexts, openProduction, openScene, pageCues, run, serverState, setSwitch, type Scene } from './_five';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
@@ -1641,13 +1642,13 @@ test.describe('a refused team save reads only what changed', () => {
   });
 });
 
-// THE STORED DESIGNS (#2648, migrations 0195 and 0197), against the real function: a put removes none,
-// however long nothing has named it, and refuses only a production whose named designs are above the
-// ceiling.
+// THE STORED DESIGNS (#2648, migrations 0195 to 0198), against the real functions: a put removes only
+// what nothing has named for 30 days, and nothing before 1 February 2027; it refuses only a production
+// whose named designs are above the ceiling.
 test.describe('the stored designs of a team production', () => {
   test.skip(!haveCreds || !haveServiceKey || !isLocalStack(), 'ages stored designs with the service key: local stack only');
 
-  test('a put keeps the designs nothing names, and the ceiling never costs a named one', async () => {
+  test('a put removes only the designs nothing has named for 30 days, and the ceiling never costs a named one', async () => {
     const admin = createClient(ownBackendUrl(), serviceRoleKey(), { auth: { persistSession: false } });
     const sb = createClient(ownBackendUrl(), ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1', 'x-noacg-team-designs': '1' } } });
     const { data: signedIn, error } = await sb.auth.signInWithPassword({ email: E2E_EMAIL, password: E2E_PASSWORD });
@@ -1687,7 +1688,39 @@ test.describe('the stored designs of a team production', () => {
       expect(await names()).toEqual([a, b, c].sort());
       expect((await rows()).filter((r) => r.unnamed_at === null).map((r) => r.name).sort()).toEqual([a, c].sort());
 
-      // However large and old, what nothing names stays and never refuses a put.
+      // 30 days run from the last use: a design the record named until this save has no date after it.
+      const record = (ref: string) => admin.from('team_productions').update({ doc: { graphics: [{ id: 'g1', designRef: ref }] } }).eq('id', id);
+      await rewrite(a, { unnamed_at: old });
+      expect((await record(b)).error).toBeNull();
+      expect((await rows()).find((r) => r.name === a)?.unnamed_at).toBeNull();
+      // And one it names again loses its date at that save, with no put.
+      await rewrite(a, { unnamed_at: old });
+      expect((await record(a)).error).toBeNull();
+      expect((await rows()).find((r) => r.name === a)?.unnamed_at).toBeNull();
+
+      // What goes, at a put on a day the removal is on, and on the day before it. Each runs the shipped
+      // function with its first day replaced, in a transaction rolled back.
+      const db = execSync(`docker ps --filter name=supabase_db_${process.env.NOACG_STACK_PROJECT ?? ''} --format '{{.Names}}'`).toString().trim().split('\n')[0];
+      expect(db, 'the local stack runs its database in docker').toMatch(/^supabase_db_/);
+      const left = (from: string): string[] => {
+        const sql = `begin;
+          do $x$ declare f text := pg_get_functiondef('public.team_designs_put(uuid, jsonb)'::regprocedure); begin
+            if position('''2027-02-01 00:00+00''' in f) = 0 then raise exception 'the first day is not where this test looks'; end if;
+            execute replace(f, '''2027-02-01 00:00+00''', '''${from}''');
+          end $x$;
+          update public.team_production_designs set unnamed_at = now() - interval '31 days' where production_id = '${id}' and name in ('${a}', '${b}');
+          update public.team_production_designs set unnamed_at = now() - interval '29 days' where production_id = '${id}' and name = '${c}';
+          select set_config('request.jwt.claims', '{"sub":"${signedIn.user.id}","role":"authenticated"}', true) is null;
+          select cardinality(public.team_designs_put('${id}', '[{"html":"new"}]')) = 0;
+          select 'left ' || string_agg(name, ' ') from public.team_production_designs where production_id = '${id}' and name in ('${a}', '${b}', '${c}');
+          rollback;`;
+        const out = execFileSync('docker', ['exec', '-i', db, 'psql', '-U', 'postgres', '-d', 'postgres', '-X', '-tAq', '-v', 'ON_ERROR_STOP=1'], { input: sql }).toString();
+        return /^left (.*)$/m.exec(out)![1].split(' ').sort();
+      };
+      expect(left('2026-01-01 00:00+00')).toEqual([a, c].sort());
+      expect(left('2999-01-01 00:00+00')).toEqual([a, b, c].sort());
+
+      // However large, what nothing names never refuses a put.
       await rewrite(b, { bytes: 450_000_000, unnamed_at: old, created_at: old });
       const d = await stored('d');
       expect(await names()).toEqual([a, b, c, d].sort());
