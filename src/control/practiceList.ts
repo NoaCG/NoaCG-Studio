@@ -26,6 +26,8 @@ export interface PracticeRow {
   refused?: string;
   /** What to know about it: the lock, a length or a name nobody looked up. */
   notes: readonly string[];
+  /** An HTTP request's host and method, for whoever may not read the rest: a path, a query or a body can hold a key. */
+  brief?: { to: string; what: string };
 }
 
 /** The newest rows kept: a long show run through more than once. */
@@ -92,6 +94,7 @@ export function deviceRow(cue: ShowCue, which: 'take' | 'out', destinations: rea
     cue: which === 'out' ? `${cue.label}, On Out` : cue.label,
     to: details?.to ?? '',
     what: details?.what ?? '',
+    ...(message?.kind === 'http' ? { brief: { to: host || 'no address', what: message.method } } : {}),
     ...(done.ok ? {} : { refused: reasonOf(done.note) }),
     notes: [...(locked ? ['Locked in the show'] : []), ...(done.ok && host && !inNumbers(host) ? ['Name not looked up'] : [])],
   };
