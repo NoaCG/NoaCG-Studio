@@ -40,10 +40,10 @@ A row is one of these, with a `label` and, if useful, a `note` for the operator.
   `noacg companion --address <host:port> --json` and copy `page`, `row`, `column`, `name` and `pageName` as they are, with
   the `address` as the studio computer reaches it. The command presses nothing. For a button whose text changes by
   itself (a timer, a tally) or is empty, add `"anyName": true`. A button that is not there is one the user makes.
-- `http`: `method`, `url`, `body`. Never a user name, password or key in the address. A cue has no place for a
+- `http`: `method`, `url` and `body`, a text; a JSON object or list goes as `application/json`. Never a user name, password or key in the address. A cue has no place for a
   login, in the studio either: a device that asks for one refuses it. Ask the user for another way
   to reach it, such as a Companion button.
-- `clip`: a place for a film or a sound (`"kind": "sound"`). Say in `name` what is wanted and how long. The user
+- `clip`: a place for a film or a sound (`"kind": "sound"`). Its `name` says what is wanted and how long, and is only words. The user
   chooses the file from their own playout server. You send no file.
 
 ## What only the user knows
@@ -72,7 +72,9 @@ link". `shape` says how it is read:
 A name in column A may have spaces: `sheet.results.values.Winner score`. Write a dot in it as a space; a name of digits
 only cannot be followed. A row arrives as one line, and the graphic must read it: `10:00 | News` in a `schedule`; in `credits`
 `Camera | Anna Virtanen`, a name alone, `Camera:` for a role alone, `# Heading`, or an empty line; in `lines` the text, or
-heading, tab, text. Until the Sheet has been read, the cue shows its own `values`. The save does not open the
+heading, tab, text. In `standings` the first row is the headings; `headers` leaves out the first of them, the name
+column. Until the Sheet has been read, the cue is not taken, and text of yours in a followed field never goes out: leave it out
+of `values`, or give `""` for a cue that may go out with that field empty. The save does not open the
 Sheet, so a misspelt name shows only in the production. A list goes on the field where the graphic draws it. A picture or a
 hidden field cannot follow a Sheet, and every sheet needs a field that follows it. Other sources (a news feed, a file, a
 service with a key) are connected in the studio.

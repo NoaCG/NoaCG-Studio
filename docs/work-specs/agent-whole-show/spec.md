@@ -261,7 +261,8 @@ deploys keeps running what it ran.
 
 ## Later phases
 
-2. A practice run with pretend equipment that shows what each cue would have sent.
+2. A practice run with pretend equipment that shows what each cue would have sent
+   (`docs/work-specs/practice-run/spec.md`).
 3. Changing a show by asking. A device message an agent changes is locked again.
 4. Agents set up equipment: read the files, scenes and buttons, write Companion pages. The first mixer is an
    ATEM.

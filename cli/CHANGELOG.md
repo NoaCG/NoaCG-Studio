@@ -12,6 +12,30 @@ internal names.
 
 ## Unreleased
 
+## 0.15.0 - 2026-12-25
+
+This version is about your agent working with whole shows: it can see your productions, prepare a
+running order with more than graphics in it, and play a rehearsal with you.
+
+What you may have to do:
+
+- Run `noacg login` once more and allow reading your productions. An earlier login did not ask for it.
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+
+What is new:
+
+- `noacg productions` lets your agent see your shows: the list of your productions and your teams',
+  and for one of them its graphics, its rundown with every cue's texts, and what is on air. It only
+  reads, and cannot play, stop or publish anything. It says which device cues are still locked. A key
+  from before this version does not have it: run `noacg login` once more and allow reading your
+  productions. What is on air is known for published productions, and not for clips played through
+  NoaCG Bridge.
+
+- `noacg operate` lets your agent play a rehearsal of a production you have open and have not
+  published. It asks, you press Allow once on the production page, and it can then take, update and
+  remove graphics and press their buttons until you press Stop agent. Nothing it does goes on air.
+  Every press is listed on the page, under Setup, Agents.
+
 - `noacg save --production` can deliver a whole running order, not only its graphics. A cue in the
   `--rundown` file can be an OSC, HTTP or MIDI message, a Bitfocus Companion button, or a place for
   a clip or sound, and `devices` lists the desks the OSC cues send to. Every message arrives locked:
@@ -19,6 +43,13 @@ internal names.
   For a clip, you choose the file yourself. `sheets` connects a Google Sheet tab, so a field of a
   graphic follows a cell of it. All of these come with a new production. If your NoaCG
   cannot keep them yet, the command says so and saves nothing.
+
+- `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
+  column and names that a Companion cue needs. An agent can use it to pick the right button when it
+  prepares a show. It never presses one.
+
+- `noacg docs show` tells an agent what a whole show can hold beside graphics, and what is left for you
+  to do: test or allow the device messages, choose the clips and fill in addresses.
 
 - A `--rundown` file with a key that means nothing, such as a misspelt `folders`, is refused by name.
   Before, it was left out without a word.
@@ -32,33 +63,25 @@ internal names.
 
 - `noacg screenshot` says what `validate` warns about a button it presses, such as one that counts a
   text field as a number. Before, only `validate` said it.
+
 - `noacg coverage --data winner=Anna` gives a field a value for the pictures of the buttons, steps
   and Out. A winner left empty in the graphic on purpose is there when Reveal is pressed.
+
 - Long text is tried in more of a list line. `validate` also lengthens the names and titles before the
   last part, and `coverage` those after the first. Times, codes and numbers in front stay as they are.
+
 - `validate` warns when a number breaks onto two lines, such as a score of 188 in a narrow box.
+
 - `validate` no longer says that a long text is cut when the graphic fits it a moment after the
   update. When a text is cut only if it changes on air, and a new Take shows it whole, it says so.
-
-- `noacg docs show` tells an agent what a whole show can hold beside graphics, and what is left for you
-  to do: test or allow the device messages, choose the clips and fill in addresses.
 
 - `noacg save --update`, and the plan for a published production, now say that the new version reaches
   the outputs by itself when automatic updates are on.
 
-- `noacg companion` lists the buttons of a Bitfocus Companion on your network, with the page, row,
-  column and names that a Companion cue needs. An agent can use it to pick the right button when it
-  prepares a show. It never presses one.
-- `noacg productions` lets your agent see your shows: the list of your productions and your teams',
-  and for one of them its graphics, its rundown with every cue's texts, and what is on air. It only
-  reads, and cannot play, stop or publish anything. A key from before this version does not have it:
-  run `noacg login` once more and allow reading your productions. What is on air is known for
-  published productions, and not for clips played through NoaCG Bridge.
+- `noacg scaffold` refuses a `--font` or `--palette` that does not exist and lists the real ones. Before, it
+  took the first one without a word.
 
-- `noacg operate` lets your agent play a rehearsal of a production you have open and have not
-  published. It asks, you press Allow once on the production page, and it can then take, update and
-  remove graphics and press their buttons until you press Stop agent. Nothing it does goes on air.
-  Every press is listed on the page, under Setup, Agents.
+- `noacg validate` warns when a font's `@font-face` rule names a file that is not in the package.
 
 - `noacg screenshot <package> --panel --out panel.png` shows the control panel the operator will
   use, after the Take and any `--event` you give. You see how the buttons are grouped, which ones are
@@ -69,8 +92,6 @@ internal names.
 
 - A picture field given a path outside the package, such as `file:///home/me/still.jpg`, is now named
   with what to do instead. Before, the frame showed a broken picture and nothing said why.
-
-- "Survives text twice as long" says that only the last part of each line in a list was tried.
 
 - `noacg validate` fails when the SPX definition in the HTML cannot be read, for example after a
   missing comma. It used to write an empty field list over it and answer OK. Your file now stays as
