@@ -11,7 +11,7 @@ export const SHOT_FIELD = 'f90';
 const MARKUP = `<span id="${SHOT_FIELD}" class="scoreboard-shot" data-count="down" data-start="0:24" data-start-on="shotStart shotNew" data-stop-on="shotStop clockStop" data-reset-on="shotNew">0:24</span>`;
 
 const ENGINE = `
-var shotBase = 24, shotSince = null, shotSent = '0:24';
+var shotBase = 24, shotSince = null, shotSent = '0:24', shotStamped = false;
 function shotNow() { return Math.max(0, shotBase - (shotSince === null ? 0 : Math.max(0, (Date.now() - shotSince) / 1000))); }
 function paintShot() {
   var s = Math.ceil(shotNow()), el = document.getElementById('${SHOT_FIELD}');
@@ -19,7 +19,7 @@ function paintShot() {
 }
 function startShot() { if (shotSince === null) shotSince = Date.now(); paintShot(); }
 function holdShot() { shotBase = shotNow(); shotSince = null; paintShot(); }
-function newShot() { shotBase = 24; shotSince = window.noacgEventAt || Date.now(); paintShot(); }
+function newShot() { if (shotStamped) return; shotBase = 24; shotSince = Date.now(); paintShot(); }
 function readShot(value) {
   var parts = String(value).split('@'), stamp = (parts[1] || '').split('/'), time = parts[0].split(':');
   if (parts.length > 1 || parts[0] !== shotSent) {
@@ -27,6 +27,7 @@ function readShot(value) {
     if (parts.length > 1) shotSince = parseInt(stamp[0], 10) || null;
     else if (shotSince !== null) shotSince = Date.now();
   }
+  shotStamped = parts.length > 1;
   shotSent = stamp[2] || parts[0];
   paintShot();
 }
@@ -46,10 +47,7 @@ const GROUP = {
   id: 'shot',
   initial: 'held',
   states: STATES,
-  transitions: [
-    ...STATES.flatMap(({ id }) => Object.entries(LEADS).map(([event, to]) => ({ from: id, to, trigger: 'operator', event }))),
-    { from: 'new', to: 'running', trigger: 'timer', after: 0.1 },
-  ],
+  transitions: STATES.flatMap(({ id }) => Object.entries(LEADS).map(([event, to]) => ({ from: id, to, trigger: 'operator', event }))),
 };
 const CONTROLS = [['shotStart', 'Shot start'], ['shotStop', 'Shot stop'], ['shotNew', 'New shot']].map(([event, label]) => ({ event, label, section: 'Shot clock' }));
 

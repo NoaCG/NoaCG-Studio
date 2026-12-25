@@ -564,8 +564,9 @@ and a state group of their own, and name the events that move them on their elem
 List every event that starts, stops or resets that clock in your state groups, spaces between: here
 Stop clock stops both. Each clock's field then arrives stamped as above, and survives a reload too.
 An event in both start and reset (`shotNew`) starts the clock over: lead it to a state of its own
-that sets the time and `shotSince = window.noacgEventAt || Date.now()` (when it was pressed), and
-that moves on to "running" by itself, as "Clock at zero" does to "held".
+whose function sets the time and `Date.now()`, but does nothing when the last value the clock was
+sent was stamped, because the stamp has already done both and is exact after a reload. A clock that
+counts down rounds up (`Math.ceil`) and stops at 0.
 
 **An action the operator can press in every state.** The panel greys a ⚡ button when no group's
 current state has an arrow for its event. A press that must always work (a goal, a correction)

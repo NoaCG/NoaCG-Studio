@@ -2176,8 +2176,14 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
   const files = await page.evaluate(async (template) => {
     const { renderControlPanelHtml, emitGraphic } = await __noacgImport('/src/control/controlPanelHtml.ts');
     const { renderProductionControllerHtml } = await __noacgImport('/src/control/productionControllerHtml.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
     const values = Object.fromEntries(template.fields.map((f) => [f.field, String(f.value ?? '')]));
+    const show = shows.createShowNamed('Two clocks');
+    shows.addGraphicToShow(show.id, template, { graphicId: createGraphic(template, { name: 'Board' }).doc!.id });
     return {
+      zip: await (await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay')).generateAsync({ type: 'base64' }),
       panel: renderControlPanelHtml(template, null),
       controller: renderProductionControllerHtml({
         show: 'Two clocks', width: 1920, height: 1080,
@@ -2238,6 +2244,35 @@ test('a match clock and a shot clock: the exported panel and controller stamp bo
     expect(last(relay.rows, 'f5')).toMatch(/@(p\d+)?\//);
     await ctl.close();
   }
+
+  // THE GRAPHIC ITSELF, reloaded after New shot: its log is replayed at once, and the replayed press
+  // must not start the clock over at the reload.
+  const zip = await JSZip.loadAsync(files.zip, { base64: true });
+  const pack = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) {
+    if (!zip.files[n].dir && /\.(html|json)$/.test(n)) pack.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  }
+  const relay = relayServe(pack);
+  const origin = 'http://two-clocks-air.local';
+  const [ctl, air] = [await context.newPage(), await context.newPage()];
+  await routeOrigin(ctl, origin, relay.serve);
+  await routeOrigin(air, origin, relay.serve);
+  const file = (JSON.parse(pack.get('payload.json')!) as { graphics: { file: string }[] }).graphics[0].file;
+  await air.goto(`${origin}/${file}?stream=program`, { waitUntil: 'load' });
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toHaveText('● SHOW');
+  await ctl.locator('.cue').first().click();
+  await ctl.locator('#v-take').click();
+  await ctl.getByRole('button', { name: /^(⚡ )?New shot$/ }).click();
+  const shot = async () => Number(((await air.locator(`#${SHOT_FIELD}`).textContent()) ?? '').split(':')[1]);
+  await expect.poll(shot, { timeout: 15_000 }).toBeLessThanOrEqual(19);
+  await air.reload({ waitUntil: 'load' });
+  await expect.poll(() => air.evaluate(() => getComputedStyle(document.documentElement).opacity), { timeout: 15_000 }).toBe('1');
+  await expect.poll(shot, { timeout: 5_000 }).toBeLessThanOrEqual(19);
+  await air.waitForTimeout(300);
+  expect(await shot()).toBeLessThanOrEqual(19);
+  await ctl.close();
+  await air.close();
 });
 
 test('an imported duration never taken: a time typed before a Reset is what the first Take counts, on the exported panel and controller (#2117)', async ({ page, context }) => {

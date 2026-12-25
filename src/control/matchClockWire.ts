@@ -517,8 +517,20 @@ function declaredRowEffect(
 }
 
 /**
+ * The press a match clock's effect has sent with the row, on a graphic with declared clocks. A typed
+ * time's own Start or Stop (#4175) only settles that clock's buttons, so one that would also move a
+ * declared clock, a shot clock held on its own say, is not sent: the value alone sets the time.
+ */
+export function pressBeside(msg: ControlEventRow['msg'], effect: ClockEffect | null, declared: readonly ClockSpec[] | undefined): string | undefined {
+  const press = effect?.press;
+  if (press === undefined || msg.t !== 'update') return press;
+  const moves = declared?.some(({ on }) => on && [...on.start, ...on.stop, ...on.reset].includes(press));
+  return moves ? undefined : press;
+}
+
+/**
  * What one row does to a graphic's declared clocks, or null: the values to write before the row and
- * after it. `press` is what the graphic's other clock had sent with the row (`ClockEffect.press`), an
+ * after it. `press` is what the graphic's other clock had sent with the row (`pressBeside`), an
  * event the graphic hears like any other, so a declared clock that listens to it moves too.
  */
 export function declaredClocksEffect(

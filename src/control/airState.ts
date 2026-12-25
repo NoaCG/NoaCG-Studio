@@ -37,6 +37,7 @@ import {
   declaredClocksEffect,
   declaredClocksFromHtml,
   plainClockValue,
+  pressBeside,
   rowInstant,
   speakingClockAfterUpdate,
   speakingClockRowEffect,
@@ -280,9 +281,10 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     }
     clocks = { ...clocks, [item.graphic]: effect.value };
     const clockItem: ControlSendItem = { graphic: item.graphic, msg: { t: 'update', data: { [clock.field]: effect.value } } };
-    if (effect.press) out.push(staged, { graphic: item.graphic, msg: { t: 'event', event: effect.press } }, clockItem);
+    const press = pressBeside(msg, effect, specs.declared?.get(item.graphic));
+    if (press) out.push(staged, { graphic: item.graphic, msg: { t: 'event', event: press } }, clockItem);
     else around(staged, clockItem, effect.when);
-    return effect.press;
+    return press;
   };
   for (const item of items) {
     const declared = specs.declared?.get(item.graphic);
@@ -300,9 +302,7 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
     }
     if (Object.keys(folded).length > 0) speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...folded } };
     const first = out.length;
-    // An event carries its instant, as on /output: a press that starts a clock over counts from it.
-    const press = one(msg.t === 'update' && Object.keys(folded).length > 0 ? { ...item, msg: { ...msg, data: { ...msg.data, ...folded } } }
-      : msg.t === 'event' ? { ...item, msg: { ...msg, at: rowInstant(item.created_at, now) } } : item);
+    const press = one(msg.t === 'update' && Object.keys(folded).length > 0 ? { ...item, msg: { ...msg, data: { ...msg.data, ...folded } } } : item);
     const effect = declaredClocksEffect({ msg, created_at: item.created_at }, declared, speaking[item.graphic], now, press);
     if (!effect) continue;
     speaking = { ...speaking, [item.graphic]: { ...speaking[item.graphic], ...effect.before, ...effect.after } };

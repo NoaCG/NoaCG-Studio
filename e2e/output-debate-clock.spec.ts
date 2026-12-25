@@ -824,6 +824,14 @@ test('a match clock and a shot clock both go on through a reload of the output, 
   await page.reload();
   await expect.poll(shot, { timeout: 30_000 }).toBeLessThanOrEqual(21);
   expect(await shot(), 'started over once').toBeGreaterThan(5);
+  // Started over while the output is closed, with another press after it: the boot replays both.
+  await page.goto('about:blank');
+  show.write({ t: 'event', event: 'shotNew' }, 9_000);
+  show.write({ t: 'event', event: 'homeScore' }, 1_000);
+  await page.goto('/output?production=debate-probe');
+  await expect.poll(shot, { timeout: 30_000 }).toBeLessThanOrEqual(15);
+  await page.waitForTimeout(300);
+  expect(await shot(), 'no replayed press put it back to its start').toBeLessThanOrEqual(15);
   show.write({ t: 'event', event: 'clockStop' });
   await expect.poll(() => ['f5', SHOT_FIELD].map((id) => /@(p\d+)?\//.test(show.report()?.data[id] ?? '')), { timeout: 20_000 }).toEqual([true, true]);
   const both = [await match(), await shot()];

@@ -38,6 +38,7 @@ import {
   clockValueAfterUpdate,
   declaredClocksEffect,
   declaredClocksFromHtml,
+  pressBeside,
   rowInstant,
   speakingClockAfterUpdate,
   speakingClockRowEffect,
@@ -1261,7 +1262,8 @@ async function boot(): Promise<void> {
       ? speakingClockRowEffect(row, speaking, mergedData.get(row.graphic), rowNow)
       : null;
     const declared = declaredClocks.get(row.graphic);
-    const declaredEffect = declared ? declaredClocksEffect(row, declared, mergedData.get(row.graphic), rowNow, effect?.press) : null;
+    const press = pressBeside(row.msg, effect, declared);
+    const declaredEffect = declared ? declaredClocksEffect(row, declared, mergedData.get(row.graphic), rowNow, press) : null;
     if (declaredEffect && Object.keys(declaredEffect.before).length > 0) applyClock(row.graphic, declaredEffect.before);
     if (clock && effect?.when === 'before') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'before') applyClock(row.graphic, pairEffect.values);
@@ -1278,7 +1280,7 @@ async function boot(): Promise<void> {
       // hands it the values held above, and this play is its entrance.
       if (msg.t === 'play') swapper.beforePlay(row.graphic);
       stage.apply(row.graphic, msg.t === 'event' ? { ...msg, at: rowInstant(row.created_at, rowNow) } : msg, at);
-      if (effect?.press) stage.apply(row.graphic, { t: 'event', event: effect.press }, at);
+      if (press) stage.apply(row.graphic, { t: 'event', event: press }, at);
       if (msg.t === 'play') countPlay();
       if (msg.t === 'stop') countStop();
     }

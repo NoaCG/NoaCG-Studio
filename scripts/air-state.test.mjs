@@ -512,6 +512,16 @@ test('#769: on the monitor a declared clock keeps its own time beside the match 
   assert.deepEqual(heldClockData({ ...TWO_CUE }, 'score', air, TWO), { f1: '88', f5: `10:00@${T}/10:00/10:00`, f7: `0:24@${T + 10_000}/0:24/0:24` }, 'a rebuilt stage gets both');
 });
 
+test('#769: a time typed into the running match clock never starts a held clock that starts with it', () => {
+  const both = { ...TWO, declared: new Map([['score', [{ ...SHOT, on: { ...SHOT.on, start: ['shotStart', 'clockStart'] } }]]]) };
+  const { air } = programItems(NO_AIR, [update('score', TWO_CUE), press('clockStart', 0), press('shotStop', 9)], both, T);
+  assert.equal(air.speaking.score.f7, '0:15@/0:24/0:24');
+  const typed = programItems(air, [{ ...update('score', { ...TWO_CUE, f5: '5:00' }), created_at: new Date(T + 20_000).toISOString() }], both, T);
+  assert.equal(typed.air.speaking.score.f7, '0:15@/0:24/0:24');
+  assert.equal(typed.air.clocks.score, `5:00@${T + 20_000}/10:00/5:00`, 'the match clock runs on from it');
+  assert.ok(!typed.out.some((i) => i.msg.t === 'event'), 'and the graphic is sent no Start');
+});
+
 test('#769: a page opened on air or off takes every clock from the report', () => {
   const data = { f1: '88', f5: `10:00@${T}/10:00/10:00`, f7: `0:24@${T + 10_000}/0:24/0:24` };
   const live = { score: { data, state: null } };
