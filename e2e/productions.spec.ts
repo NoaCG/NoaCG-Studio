@@ -1123,7 +1123,8 @@ test('the action log reads commands as operator language, and drops the bookkeep
   expect(result.take).toMatchObject({ kind: 'take', graphic: 'Bug', text: 'Took “Anna Andersson”' });
   expect(result.unknownCue).toBe('Took “a cue”');
   expect(result.out).toBe('Out');
-  expect(result.update).toBe('Updated 2 fields');
+  // How many of several values changed is told beside the lines before it (scripts/event-log.test.mjs).
+  expect(result.update).toBe('Updated');
   expect(result.one).toBe('Updated 1 field');
   expect(result.event).toBe('Pressed “reveal”');
   expect(result.staged).toBeNull();

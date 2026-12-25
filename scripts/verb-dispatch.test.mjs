@@ -128,7 +128,7 @@ test('a held folder row: SPACE steps, takes, takes off or says why; 0 takes it o
   assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true, stepped: true, step: { kind: 'take', cueId: 'c2', off: ['c1'] } }))), { do: 'folder-step', folderId: 'F' });
   // A step goes even when its next cue is refused: the step itself says why (control/folderPlayout.ts).
   assert.deepEqual(decideVerb('take', press(), heldView(folder({ step: { kind: 'none' } }))), { do: 'folder-step', folderId: 'F' });
-  assert.deepEqual(decideVerb('take', press(), heldView(folder({ takeBlocked: 'No slot' }))), { do: 'note', text: 'Take was not sent: No slot' });
+  assert.deepEqual(decideVerb('take', press(), heldView(folder({ takeBlocked: 'No slot' }))), { do: 'note', text: 'Take was not sent: No slot', of: heldView(folder({ takeBlocked: 'No slot' })).folderId });
   // Waiting on the Bridge is silent.
   assert.deepEqual(decideVerb('take', press(), heldView(folder({ serverMembers: true, takeBlocked: 'x' }), { bridgeDown: true })), { do: 'none' });
   assert.deepEqual(decideVerb('out', press(), heldView(folder())), { do: 'none' });

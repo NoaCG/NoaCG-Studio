@@ -8,6 +8,7 @@ import OgrafSteps, { type OgrafStepsView } from './OgrafSteps';
 import { IconPin } from '../icons';
 import { PRESS_SAYS, markTitle, pressKey, type PressMark } from '../../control/pressFeedback';
 import type { StorePart } from '../../control/storePart';
+import { said } from '../../control/practiceWords';
 
 /** What one graphic's ⚡ buttons are judged and pressed against: whether the layer is up, whether
  *  the machine accepts an event where it stands, the operator's word for a field, what the layer
@@ -207,7 +208,7 @@ export default function CueActions({
       type="button"
       className="pd-live-out"
       disabled={!heading.out.live}
-      title={heading.out.live ? `Take ${heading.graphic} off air` : `${heading.graphic} is not on air`}
+      title={heading.out.live ? `Take ${heading.graphic} off air` : said(`${heading.graphic} is not on air`)}
       onClick={heading.out.press}
       data-testid="live-block-out"
       data-sends-first
@@ -241,7 +242,7 @@ export default function CueActions({
           <div className="pd-actions-head">
             <span
               className="pd-actions-kicker"
-              title="These fire the graphic’s own beats on the layer that is on air, immediately, with the on-air cue’s values."
+              title={said('These fire the graphic’s own beats on the layer that is on air, immediately, with the on-air cue’s values.')}
             >
               {heading ? '⚡' : '⚡ GRAPHIC ACTIONS'}
             </span>
@@ -257,7 +258,7 @@ export default function CueActions({
                   : 'Where the live graphic is now. Greyed actions are judged against this.'
               }
             >
-              {!selectedLayerLive ? 'not on air' : stateLabel ?? 'no state reported yet'}
+              {!selectedLayerLive ? said('not on air') : stateLabel ?? 'no state reported yet'}
             </span>
             <span className="pd-actions-tools">
               {/* RESET, where the recovery list was (#2181): one press back to the first step, still
@@ -268,7 +269,7 @@ export default function CueActions({
                   className="pd-actions-reset"
                   disabled={!selectedLayerLive}
                   onClick={() => void snap(resetTo)}
-                  title="Back to the first step, still on air"
+                  title={said('Back to the first step, still on air')}
                   data-testid="cue-actions-reset"
                 >
                   ⟲ Reset
@@ -372,9 +373,9 @@ export default function CueActions({
             {liveNumberFields.map((d) => {
               const disabled = !selectedLayerLive || !editingIsLive;
               const title = !selectedLayerLive
-                ? 'The graphic is not on air. Take the cue first.'
+                ? said('The graphic is not on air. Take the cue first.')
                 : !editingIsLive
-                  ? 'Another cue is on air. Select the live cue to bump its numbers.'
+                  ? said('Another cue is on air. Select the live cue to bump its numbers.')
                   : undefined;
               return (
                 <span key={d.key} className="pd-live-number" data-testid={`live-number-${d.key}`}>

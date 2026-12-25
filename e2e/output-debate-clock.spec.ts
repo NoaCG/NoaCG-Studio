@@ -13,6 +13,7 @@ import { quietRpcBody } from './_quietLog';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { installDoor } from './_door';
+import { SHOT_FIELD, withShotClock } from './_shotClock';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -52,15 +53,16 @@ const olderEngine = (name: string): string =>
 /** The real dc01 and its field defaults, and the stand-in backend following one growing log. `design`
  *  is another catalog design in the board's place. With
  *  `savedOn`, the board is one saved on that older engine, as its library record still holds it. */
-async function openDebate(page: Page, savedOn?: string, design = 'dc01'): Promise<Debate> {
+async function openDebate(page: Page, savedOn?: string, design = 'dc01', change: (spec: Spec) => Spec = (spec) => spec): Promise<Debate> {
   await page.goto('/app#/home');
-  const { spec, cue } = await page.evaluate(async (id) => {
+  const { spec: made, cue } = await page.evaluate(async (id) => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { seedValues } = await __noacgImport('/src/model/shows.ts');
     const template = variantById(id)!.create({});
     const { html, css, js, resolution, fps } = template;
     return { spec: { html, css, js, resolution, fps }, cue: seedValues(template.fields) as Record<string, string> };
   }, design) as { spec: Spec; cue: Record<string, string> };
+  const spec = change(made);
   if (savedOn) {
     const start = spec.js.indexOf("// ---- The debate floor's two clocks");
     const tail = '} else {\n  paintIdleDebateClocks();\n}\n';
@@ -775,6 +777,66 @@ test('a countdown on air goes on through a reload of the output, and a held one 
   await expect.poll(left, { timeout: 30_000 }).toBe(held);
   await page.waitForTimeout(1_200);
   expect(await left(), 'still held').toBe(held);
+});
+
+// SEVERAL CLOCKS IN ONE GRAPHIC (#769): each declared clock is stamped and recovered as the board's own is.
+test('a match clock and a shot clock both go on through a reload of the output, and each stops on its own events', async ({ page }) => {
+  const show = await openDebate(page, undefined, 'sb09', withShotClock);
+  const seconds = async (id: string) => {
+    const [m, s] = ((await board(page).locator(id).textContent()) ?? '').trim().split(':').map(Number);
+    return m * 60 + s;
+  };
+  const match = () => seconds('#f5');
+  const shot = () => seconds(`#${SHOT_FIELD}`);
+  const cue = { ...show.cue, [SHOT_FIELD]: '0:24' };
+  await page.goto('/output?production=debate-probe');
+  await expect(page.locator(`iframe[title="${GRAPHIC}"]`)).toBeAttached({ timeout: 30_000 });
+  show.write({ t: 'update', data: cue });
+  show.write({ t: 'play' });
+  show.write({ t: 'event', event: 'clockStart' }, 60_000);
+  show.write({ t: 'event', event: 'shotStart' }, 4_000);
+  // A goal resends the whole cue, both plain times with it.
+  show.write({ t: 'update', data: { ...cue, f1: '90' } });
+  await expect.poll(shot, { timeout: 30_000 }).toBeLessThanOrEqual(20);
+  await expect.poll(() => show.report()?.data.f1, { timeout: 20_000 }).toBe('90');
+
+  await page.reload();
+  await expect.poll(match, { timeout: 30_000 }).toBeLessThanOrEqual(540);
+  expect(await match(), 'the match clock lost only the time that passed').toBeGreaterThan(480);
+  const back = await shot();
+  expect(back, 'and the shot clock is not back at its start').toBeLessThanOrEqual(20);
+  await expect.poll(shot, { timeout: 5_000, message: 'it still runs' }).toBeLessThan(back);
+
+  // Its own Stop holds it alone.
+  show.write({ t: 'event', event: 'shotStop' });
+  await expect.poll(() => /@(p\d+)?\//.test(show.report()?.data[SHOT_FIELD] ?? ''), { timeout: 20_000 }).toBe(true);
+  const held = await shot();
+  const running = await match();
+  await expect.poll(match, { timeout: 5_000 }).toBeLessThan(running);
+  await page.reload();
+  await expect.poll(shot, { timeout: 30_000 }).toBe(held);
+  expect(await match(), 'the match clock runs on').toBeLessThan(running);
+
+  // One press takes it back to its start and runs it, and Stop clock holds both.
+  show.write({ t: 'event', event: 'shotNew' }, 2_000);
+  await expect.poll(() => /^0:24@1\d{12}\//.test(show.report()?.data[SHOT_FIELD] ?? ''), { timeout: 20_000 }).toBe(true);
+  expect(await shot(), 'counted from the press, not from when it arrived').toBeLessThanOrEqual(22);
+  await page.reload();
+  await expect.poll(shot, { timeout: 30_000 }).toBeLessThanOrEqual(21);
+  expect(await shot(), 'started over once').toBeGreaterThan(5);
+  // Started over while the output is closed, with another press after it: the boot replays both.
+  await page.goto('about:blank');
+  show.write({ t: 'event', event: 'shotNew' }, 9_000);
+  show.write({ t: 'event', event: 'homeScore' }, 1_000);
+  await page.goto('/output?production=debate-probe');
+  await expect.poll(shot, { timeout: 30_000 }).toBeLessThanOrEqual(15);
+  await page.waitForTimeout(300);
+  expect(await shot(), 'no replayed press put it back to its start').toBeLessThanOrEqual(15);
+  show.write({ t: 'event', event: 'clockStop' });
+  await expect.poll(() => ['f5', SHOT_FIELD].map((id) => /@(p\d+)?\//.test(show.report()?.data[id] ?? '')), { timeout: 20_000 }).toEqual([true, true]);
+  const both = [await match(), await shot()];
+  await page.reload();
+  await expect.poll(async () => [await match(), await shot()], { timeout: 30_000 }).toEqual(both);
 });
 
 // THE OPERATOR'S OWN PAGE rebuilds PROGRAM from the outputs' report when it reloads, on a road of its

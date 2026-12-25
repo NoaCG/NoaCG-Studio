@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // WHAT MAIN'S CI SAID ABOUT ONE COMMIT, for deploy-on-green (docs/DEPLOYMENT.md, "Deploy on green").
 //
-//   node scripts/ci-gate.mjs <sha>                 # prints success | failure | pending | none
+//   node scripts/ci-gate.mjs <sha>                 # prints success | failure | pending | none (looks twice before none)
 //   node scripts/ci-gate.mjs <sha> --wait 45       # waits up to 45 minutes while it is pending
 //   node scripts/ci-gate.mjs <sha> --superseded    # prints true when that run cancelled itself for a newer landing, else false
 //
@@ -49,6 +49,19 @@ export function readGate(repo, sha, { api = gh } = {}) {
   return gateState(runs, jobs);
 }
 
+/**
+ * Read once, and look again only at `none`. GitHub sometimes lists no runs for a commit whose run is
+ * there: on 2026-12-25 it did so 36 seconds after the gate had passed, and raised a false alarm
+ * (#4397). A gate takes minutes, so a run that was really missing cannot read `success` on the
+ * second look; every other answer stands as first read.
+ */
+export function readGateAgain(repo, sha, { read = readGate, sleep = sleepSync, afterMs = 20_000 } = {}) {
+  const state = read(repo, sha);
+  if (state !== 'none') return state;
+  sleep(afterMs);
+  return read(repo, sha);
+}
+
 /** Did main's newest run on this commit cancel itself because a newer commit landed? */
 export function gateSuperseded(repo, sha, { api = gh, superseded = runSuperseded } = {}) {
   const newest = newestPush(pushRuns(repo, sha, api));
@@ -74,7 +87,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   }
   try {
     if (flag === '--superseded') console.log(gateSuperseded(repo, sha));
-    else console.log(flag === '--wait' ? waitForGate(repo, sha, Number(value) || 0) : readGate(repo, sha));
+    else console.log(flag === '--wait' ? waitForGate(repo, sha, Number(value) || 0) : readGateAgain(repo, sha));
   } catch (error) {
     console.error(`Could not read main's CI for ${sha}: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
     process.exit(2);

@@ -637,15 +637,10 @@ function named(items, cue) {
 ${MATCH_CLOCK_PAGE_JS}
 ${ADJUSTED_VALUE_PAGE_JS}
 
-// clockEffectFor(): what one NATIVE clock verb does to the graphic's clock field, and WHEN
-// relative to the event row itself (the shared clockRowStep, the wire's decision), against the
-// cue's own resolved values: the value is staged into the cue's draft, so every later ⟳ TAKE and
-// ✎ Update re-sends it. An imported clock is folded on the way out instead (withClocks).
-function clockEffectFor(g, values, event, at) {
-  var clock = g && g.clock;
-  if (!clock || clock.events) return null;
-  var effect = clockRowStep(clock, { t: 'event', event: event }, values[clock.field], at);
-  return effect ? { field: clock.field, value: effect.value, when: effect.when, press: effect.press } : null;
+// A graphic's clock on this field, the native one or a declared one (#769), whose box shows the plain
+// time of the value it holds.
+function clockOn(g, field) {
+  return !!(g && g.clock && g.clock.field === field) || clocksInFields(g).some(function (clock) { return clock.field === field; });
 }
 
 // AN IMPORTED CLOCK ON THE WIRE (#1887), per stream and graphic: where it stands (clockFollower,
@@ -878,7 +873,7 @@ function sentTyped(id, data) {
 var byHand = {};       // cueId -> field -> the entry of the value typed here
 var typedStore = null; // the key, once the relay has named its folder
 function isShowState(g, c) {
-  return c.kind === 'number' || (c.options || []).length > 0 || !!(g.clock && g.clock.field === c.key) || g.events.some(function (e) {
+  return c.kind === 'number' || (c.options || []).length > 0 || clockOn(g, c.key) || g.events.some(function (e) {
     return [e.adjust, e.set, e.add, e.remove].some(function (moves) { return !!moves && has(moves, c.key); });
   });
 }
@@ -1251,7 +1246,7 @@ function pressLive(g, cue, build, offAir) {
     var made = build(at, live ? function (key) { return airBase(cue, key); } : function (key) { return values[key]; }, values);
     // A clock's own field is worked out from the values above, so a corrected time runs on.
     for (var m in made.moved) {
-      if (!since || (g.clock && m === g.clock.field)) continue;
+      if (!since || clockOn(g, m)) continue;
       if (since.draft[m] === atPress[m] || since.draft[m] === since.wrote[m]) continue;
       feed('Nothing sent: ' + cue.label + ' was corrected after the press.');
       return Promise.resolve();
@@ -1357,25 +1352,14 @@ function fireEvent(g, cue, e, offAir) {
     }
     var eventRow = { graphic: cue.graphic, stream: 'program', msg: payload ? { t: 'event', event: e.event, payload: payload } : { t: 'event', event: e.event } };
     // A CLOCK VERB writes the clock's own value around its event row, in one batch so the
-    // relay's order is the order the renderer applies, counted from the cue's values with this
+    // relay's order is the order the renderer applies (clockVerbRows, the wire's decision), counted from the cue's values with this
     // page's presses still out. The value is kept in the cue like a moved field, which is what
     // puts it on every later ⟳ TAKE and ✎ Update: a stamped value is idempotent, so re-sending it a
     // minute later still resolves to the right second, where a plain snapshot dragged a running
-    // clock back to it on every score bump.
-    var effect = clockEffectFor(g, values, e.event, at);
-    var items = [];
-    if (effect) {
-      moved[effect.field] = effect.value;
-      var cd = {};
-      cd[effect.field] = effect.value;
-      var clockRow = { graphic: cue.graphic, stream: 'program', msg: { t: 'update', data: cd } };
-      if (effect.when === 'before') items.push(clockRow);
-      items.push(eventRow);
-      if (effect.press) items.push({ graphic: cue.graphic, stream: 'program', msg: { t: 'event', event: effect.press } });
-      if (effect.when === 'after') items.push(clockRow);
-    } else {
-      items.push(eventRow);
-    }
+    // clock back to it on every score bump. An imported clock is folded on the way out (withClocks).
+    var step = clockVerbRows(clocksInFields(g), eventRow.msg, function (field) { return values[field]; }, at);
+    for (var cf in step.values) moved[cf] = step.values[cf];
+    var items = step.rows.map(function (msg) { return msg === eventRow.msg ? eventRow : { graphic: cue.graphic, stream: 'program', msg: msg }; });
     return { items: items, moved: moved, said: '⚡ ' + e.label + ': ' + cue.graphic };
   }, offAir);
 }
@@ -2033,9 +2017,6 @@ var editorCueId = null;
 // The −/+ pairs of the fields currently built, so the tally poll can grey them without
 // rebuilding the inputs (which is what would eat a half-typed value).
 var stepButtons = [];
-// The clock field's box, for the same reason: a clock verb repaints the banked time into it
-// rather than rebuilding the editor around it.
-var clockBox = null;
 // Every field's REPAINTER by key, for the same reason again: an ⚡ event that MOVES a field - a
 // scoreboard's goal adjusting that side's score, a survey's reveal setting a row's switch, a
 // puzzle's Reveal letter adding a line to the revealed list - repaints the new value into the
@@ -2122,7 +2103,6 @@ function paintEditor() {
   var fields = document.getElementById('editor-fields');
   fields.innerHTML = '';
   stepButtons = [];
-  clockBox = null;
   repaint = {};
   overBoxes = {};
   var values = cueValues(cue);
@@ -2263,12 +2243,13 @@ function paintEditor() {
     // plain half; typing replaces the whole value, which is right — a typed time is a
     // correction, and a correction has no origin but the moment it lands.
     var raw = values[c.key] !== undefined ? values[c.key] : '';
-    if (g && g.clock && c.key === g.clock.field) { clockBox = input; raw = clockPlain(raw); }
+    var isClock = clockOn(g, c.key);
+    if (isClock) raw = clockPlain(raw);
     input.value = raw;
     input.oninput = function () { stage(input.value); };
     // A text box, a line list or a dropdown an ⚡ event moves (a set, an add, a remove) is
     // repainted like a number; the clock box shows the plain time of the value it is given.
-    repaint[c.key] = clockBox === input ? function (value) { input.value = clockPlain(value); } : function (value) { input.value = value; };
+    repaint[c.key] = isClock ? function (value) { input.value = clockPlain(value); } : function (value) { input.value = value; };
     box.appendChild(input);
     fields.appendChild(box);
   });

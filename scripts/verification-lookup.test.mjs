@@ -9,7 +9,7 @@ const NOW = Date.parse('2026-10-19T12:00:00Z');
 const sha = (c) => c.repeat(40), hash = (c) => c.repeat(64);
 const request = () => ({ version: 1, repository: 'NoaCG/fixture', testedRevision: sha('a'),
   workflow: { path: '.github/workflows/ci.yml', revision: sha('b'), configurationSha256: hash('c') },
-  inputs: { diff_base: '', require_review: false }, defaultsSha256: hash('d'),
+  inputs: { diff_base: '' }, defaultsSha256: hash('d'),
   selection: ['project:a.spec.ts:test-1', 'project:b.spec.ts:test-2'], environment: { os: 'ubuntu-24.04', browser: 'chromium-123' },
   purpose: 'PR acceptance', freshness: { maxAgeMs: 3_600_000 }, requiredReports: ['complete-report'] });
 const record = () => ({ runId: 42, attempt: 2, evidenceAttempt: 2, identity: request(), status: 'completed', conclusion: 'success',
@@ -34,7 +34,7 @@ test('same head cannot substitute merge revision, configuration, inputs, default
     { repository: 'NoaCG/another' }, { testedRevision: sha('f') },
     { workflow: { ...request().workflow, revision: sha('f') } },
     { workflow: { ...request().workflow, configurationSha256: hash('f') } },
-    { inputs: { ...request().inputs, require_review: true } }, { defaultsSha256: hash('f') },
+    { inputs: { diff_base: 'main' } }, { defaultsSha256: hash('f') },
     { selection: ['project:a.spec.ts:test-1'] }, { selection: [...request().selection, 'nominally-broader'] },
     { environment: { os: 'windows' } }, { purpose: 'merge-group acceptance' },
   ];

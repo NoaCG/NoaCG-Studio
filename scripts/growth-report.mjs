@@ -342,6 +342,21 @@ function reviewStamps(reader, sha) {
   return null;
 }
 
+/** GitHub lists at most this many commits of one pull request, and does not say that it stopped. */
+const PR_COMMITS_LISTED = 250;
+
+/** The shas of a PR's commits, every page read; null when they could not all be, or GitHub's list may be cut short. */
+function prCommits(reader, number) {
+  const shas = [];
+  while (shas.length < PR_COMMITS_LISTED) {
+    const commits = reader.get(`repos/${REPO}/pulls/${number}/commits?per_page=100&page=${shas.length / 100 + 1}`);
+    if (!Array.isArray(commits)) return null;
+    shas.push(...commits.map((c) => c.sha));
+    if (commits.length < 100) return shas.length < PR_COMMITS_LISTED ? shas : null;
+  }
+  return null;
+}
+
 /**
  * The heads a rewritten PR had before: each pull request run of its branch since it opened names
  * the head it tested, and a commit's stamps stay readable after the branch leaves it. Null when
@@ -361,8 +376,7 @@ function earlierHeads(reader, pr) {
  * clears an existing one.
  */
 function readyClock(reader, pr, now, { forcePushed = false, carried = null, mergedAt = null } = {}) {
-  const commits = reader.get(`repos/${REPO}/pulls/${pr.number}/commits?per_page=100`);
-  let known = Array.isArray(commits) && commits.length < 100;
+  const commits = prCommits(reader, pr.number);
   const stamps = carried ? [{ at: carried }] : [];
   const read = new Set();
   const readAll = (shas) => shas.every((sha) => {
@@ -372,7 +386,7 @@ function readyClock(reader, pr, now, { forcePushed = false, carried = null, merg
     stamps.push(...(got ?? []));
     return got !== null;
   });
-  known = known && readAll(commits.map((c) => c.sha));
+  let known = commits !== null && readAll(commits);
   if (known && forcePushed && !carried) {
     const heads = earlierHeads(reader, pr);
     known = heads !== null && readAll(heads) && stamps.length > 0;

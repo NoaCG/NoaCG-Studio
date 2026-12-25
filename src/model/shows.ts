@@ -5,6 +5,8 @@
 // (localStorage, updatedAt for LWW sync, soft-delete tombstones) so the cloud sync engine
 // can adopt the kind without a second pattern.
 
+import { isApiPath } from './apiPath.ts';
+import { serverTime } from './serverTime.ts';
 import type { SpxTemplate, ProductionSounds } from './types';
 import { firstIndexById, type SavedGraphic } from './packets';
 import type { ProjectBrand } from './brand';
@@ -595,6 +597,9 @@ export interface Show {
   /** ADDITIVE OPTIONAL (#974). Warn once Another system has sent nothing for this long, in ms
    *  (control/feedQuiet.ts). Absent = never. It decides a warning alone, never what is on air. */
   feedQuietMs?: number;
+  /** ADDITIVE OPTIONAL. When `feedQuietMs` was chosen, on the server's clock, or a later publish from
+   *  nothing or first connection of a field: a feed that has never written is quiet from then. */
+  feedQuietSince?: number;
   /** THE OBS SCENES SWITCH (docs/work-specs/obs-scenes/spec.md D1, OS1a R2): folders may be OBS
    *  scenes, and a publish carries them (control/hostedControl.ts `OutputPayload.scenes`).
    *  ADDITIVE OPTIONAL: absent = off, and nothing about scenes shows or publishes. */
@@ -998,12 +1003,12 @@ function unpublishedCopy(source: Show): Show {
   return copy;
 }
 
-/** Personal rehearsal copy. */
-export function duplicateShowChecked(sourceId: string): { show: Show | null; error: string | null } {
+/** Personal rehearsal copy, named after its source and `as`. */
+export function duplicateShowChecked(sourceId: string, as = 'copy'): { show: Show | null; error: string | null } {
   const source = loadShows().find(s => s.id === sourceId);
   if (!source) return { show: null, error: 'That production no longer exists.' };
   const copy = unpublishedCopy(source);
-  copy.name = `${source.name} copy`;
+  copy.name = `${source.name} ${as}`;
   const all = loadAllShows();
   all.push(copy);
   return { show: copy, error: saveAll(all) };
@@ -3433,8 +3438,12 @@ export function removeRegisteredSource(showId: string, sourceId: string): { show
 export function connectApiFields(showId: string, entries: BindingEntry[]): { shows: Show[]; error: string | null; refused: BindingEntry[] } {
   let refused: BindingEntry[] = [];
   const result = patchShowChecked(showId, (show) => {
+    const fed = () => Object.values(show.bindings ?? {}).some((fields) => Object.values(fields).some(isApiPath));
+    const before = fed();
     const applied = applyBindings(show, entries);
     refused = applied.refused;
+    // The first connection starts the wait for its first value.
+    if (show.feedQuietMs && !before && fed()) show.feedQuietSince = serverTime();
     return applied.changed;
   }, true);
   return { ...result, refused };
@@ -4020,6 +4029,8 @@ export function setShowOutputSlug(showId: string, slug: string | undefined, reco
   return patchShow(showId, (show, at) => {
     if (slug) {
       show.outputSlug = slug;
+      // Nothing could write before this: a feed's silence counts from here.
+      if (show.feedQuietMs && !show.publishedAt) show.feedQuietSince = serverTime();
       // The SAME instant the write is stamped with, so a freshly published record reads clean.
       show.publishedAt = at;
       if (record) show.publishedRecord = record;
@@ -4243,8 +4254,13 @@ export function setShowLoudnessTarget(showId: string, target: number | null): Sh
 export function setFeedQuiet(showId: string, ms: number | null): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, (show) => {
     if ((show.feedQuietMs ?? null) === ms) return false;
-    if (ms === null) delete show.feedQuietMs;
-    else show.feedQuietMs = ms;
+    if (ms === null) {
+      delete show.feedQuietMs;
+      delete show.feedQuietSince;
+    } else {
+      show.feedQuietMs = ms;
+      show.feedQuietSince = serverTime();
+    }
     return true;
   });
 }

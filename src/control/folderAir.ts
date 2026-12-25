@@ -18,6 +18,7 @@ import { ografSure } from './ografCues.ts';
 import { slotRun, type ServerOwnership } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
+import { said } from './practiceWords.ts';
 
 export interface FolderAir {
   mode: ShowFolder['mode'];
@@ -113,7 +114,14 @@ const cues = (n: number) => `${n} cue${n === 1 ? '' : 's'}`;
  * and `NOT TAKEN` when the last Take of it put nothing up (`missed` of its cues failed), so a
  * collapsed folder never hides a failure.
  */
-export function folderAirWords(air: FolderAir | undefined, missed: number): { tag: string; tone: 'air' | 'part' | 'miss' | 'up' | 'unsent'; title: string } | null {
+export function folderAirWords(air: FolderAir | undefined, missed: number): FolderWords | null {
+  const words = airWords(air, missed);
+  return words && { ...words, tag: said(words.tag), title: said(words.title) };
+}
+
+interface FolderWords { tag: string; tone: 'air' | 'part' | 'miss' | 'up' | 'unsent'; title: string }
+
+function airWords(air: FolderAir | undefined, missed: number): FolderWords | null {
   if (!air) return null;
   const up = air.onAir.length;
   if (!up) return missed ? { tag: 'NOT TAKEN', tone: 'miss', title: 'The last Take of this folder put nothing on air. Each cue says why.' } : null;

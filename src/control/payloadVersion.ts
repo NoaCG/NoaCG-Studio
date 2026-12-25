@@ -75,7 +75,7 @@ export async function digestText(text: string): Promise<string> {
 }
 
 /** cyrb53 (public domain): a fast, well-mixed 53-bit string hash. */
-function cyrb53(text: string): number {
+export function cyrb53(text: string): number {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i += 1) {

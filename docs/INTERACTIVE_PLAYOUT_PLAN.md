@@ -863,7 +863,7 @@ implementation time; two branches minting the same number is a known trap), one 
 - **Polling, no realtime.** Decisive: realtime `postgres_changes` filters rows by the
   SUBSCRIBER's RLS. The original implementation's anon hosted-operator page (retired 2026-11)
   had no SELECT policy on a moderation table because realtime filtering could not use slug
-  authorization. Join page polls ~5 s with jitter + `visibilitychange` pause; operator inbox ~4 s; tally ~2 s while a round
+  authorization. Join page polls ~5 s while a question is live, ~20 s otherwise (`JOIN_POLL`), with jitter + `visibilitychange` pause; operator inbox ~4 s; tally ~2 s while a round
   is open. A `{t:'audience'}` nudge row in `control_events` was considered and rejected for
   v1: every nudge counts against the shared 50-per-5-s burst budget and a submission storm
   could block the operator's own Take.

@@ -1,8 +1,13 @@
 import { useState } from 'react';
 import LibMenu from './LibMenu';
 import { routeHash } from '../../app/router';
-import { IconDownload, IconLink, IconSliders, IconUsers } from '../icons';
+import { practised } from '../../model/practicePage';
+import { IconDownload, IconLink, IconPlay, IconSliders, IconUsers } from '../icons';
 import { panelTone, panelToneWords, type PanelAnswerState } from '../control/PanelControl';
+
+/** Where a view opens: in a browser tab of its own, and in a practice in the practice itself, since a second
+ *  tab would be another practice with a memory of its own. */
+export const VIEW_TARGET = practised === null ? { target: '_blank', rel: 'noopener' } : {};
 
 /**
  * THE SETUP MENU at the right of the production page's header (docs/PLAYOUT_DASHBOARD.md §2,
@@ -25,6 +30,7 @@ export function ProductionSetupMenu({
   team,
   panel,
   onPanel,
+  practice,
   onLinks,
   onLook,
   onAgents,
@@ -37,7 +43,8 @@ export function ProductionSetupMenu({
   onShare?: () => void;
   team?: { name: string; detail?: string; open: () => void };
   panel: PanelAnswerState;
-  onPanel: () => void;
+  onPanel?: () => void;
+  practice?: { label: string; start: () => void };
   /** The presenter and audience links (home/ProductionLinks.tsx). Absent in a build
    *  that cannot publish, where there are no links to show. */
   onLinks?: () => void;
@@ -66,8 +73,7 @@ export function ProductionSetupMenu({
     <a
       role="menuitem"
       href={routeHash({ view: 'production', id: showId, sub })}
-      target="_blank"
-      rel="noopener"
+      {...VIEW_TARGET}
       title={title}
       onClick={close}
       data-testid={testId}
@@ -104,7 +110,12 @@ export function ProductionSetupMenu({
             <IconLink /> Links…
           </button>
         )}
-        <button
+        {practice && (
+          <button role="menuitem" onClick={pick(practice.start)} data-testid="setup-practice">
+            <IconPlay /> {practice.label}
+          </button>
+        )}
+        {onPanel && <button
           role="menuitem"
           className={`pd-target-${tone}`}
           onClick={pick(onPanel)}
@@ -115,7 +126,7 @@ export function ProductionSetupMenu({
           <span className="pd-target-dot" aria-hidden="true" />
           Stream Deck panel…
           <span className="pd-setup-note">{words}</span>
-        </button>
+        </button>}
         {onAgents && (
           <button role="menuitem" onClick={pick(onAgents)} data-testid="setup-agents">
             <IconSliders /> Agents…

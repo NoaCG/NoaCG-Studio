@@ -521,7 +521,7 @@ test('published again, a scene card is rebuilt once, from the new answer, never 
   await expect(stage).toHaveAttribute('data-plays', '1');
 });
 
-test('a data feed that goes quiet warns in the header, an operator edit does not clear it, and the next write does (#974)', async ({ page }) => {
+test('a data feed that never writes or goes quiet warns in the header, an operator edit does not clear it, and the next write does (#974)', async ({ page }) => {
   test.setTimeout(90_000);
   // The server's clock is an hour off this computer's.
   const HOUR = 3_600_000;
@@ -530,9 +530,13 @@ test('a data feed that goes quiet warns in the header, an operator edit does not
   const clock = () => page.evaluate(() => Date.now());
   let serverNow = 0;
   let reads = 0;
+  let clockReads = 0;
   await signedIn(page);
   const { numbered } = await publishedPage(page, (rpc) => {
-    if (rpc === 'control_cue_arms_for') return { status: 200, body: { arms: {}, rev: 0, epoch: null, at: serverNow } };
+    if (rpc === 'control_cue_arms_for') {
+      clockReads += 1;
+      return { status: 200, body: { arms: {}, rev: 0, epoch: null, at: serverNow } };
+    }
     if (rpc === 'user') return { status: 200, body: OWNER };
     if (rpc !== 'control_shows') return null;
     reads += 1;
@@ -545,14 +549,48 @@ test('a data feed that goes quiet warns in the header, an operator edit does not
     serverNow = (await clock()) + HOUR;
     receivedAt = new Date(serverNow).toISOString();
   };
-  await write();
-  await page.evaluate(async () => {
+  // Chosen before the feed ever wrote: quiet from the choice.
+  serverNow = (await clock()) + HOUR;
+  await page.evaluate(async (ms) => {
     const { loadShows, setFeedQuiet } = await __noacgImport('/src/model/shows.ts');
+    const { noteServerOffset } = await __noacgImport('/src/model/serverTime.ts');
+    noteServerOffset(ms);
     setFeedQuiet(loadShows()[0].id, 60_000);
-  });
+  }, HOUR);
   await expect(indicator).toHaveAttribute('data-tone', 'ok');
   await indicator.click();
   const line = page.getByTestId('feed-line');
+  await expect(line).toHaveText('Another system · Nothing received yet');
+  await page.clock.fastForward(75_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'warn');
+  await expect(line).toHaveText('Another system · Nothing has arrived yet');
+
+  // The first field connected starts the wait again, on the server's clock.
+  serverNow = (await clock()) + HOUR;
+  const asked = clockReads;
+  await page.evaluate(async () => {
+    const { loadShows, connectApiFields } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    const graphic = show.graphics[0];
+    const answer = connectApiFields(show.id, [{ graphic: graphic.name, fieldId: graphic.template.fields[0].field, path: 'api.name.name' }]);
+    if (answer.refused.length > 0) throw new Error('the field was refused');
+  });
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
+  // The page asks the server's clock again before its time moves on.
+  await expect.poll(() => clockReads).toBeGreaterThan(asked);
+  await expect(line).toHaveText('Another system · Nothing received yet');
+  await page.clock.fastForward(75_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'warn');
+  // A field waiting for its first value holds the Take below.
+  await page.evaluate(async () => {
+    const { loadShows, connectApiFields } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    connectApiFields(show.id, [{ graphic: show.graphics[0].name, fieldId: show.graphics[0].template.fields[0].field, path: null }]);
+  });
+
+  await write();
+  await page.clock.fastForward(11_000);
+  await expect(indicator).toHaveAttribute('data-tone', 'ok');
   await expect(line).toHaveText(/^Another system · Received \d+ s ago$/);
 
   // Quiet for longer than the choice.

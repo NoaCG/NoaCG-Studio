@@ -2204,6 +2204,47 @@ test('a job named from its matrix is priced in the tier each entry runs in', () 
   assert.deepEqual(items.map((i) => [i.tier, Math.round(i.perLanding * 100)]).sort(), [['backend', Math.round(EST.prRunsPerLanding * EST.newJobMinutesByTier.backend * 100)], ['overhead', Math.round(2 * EST.prRunsPerLanding * EST.newJobMinutesByTier.overhead * 100)]]);
 });
 
+test('a job that moves to another workflow unchanged costs what it runs more there, and nothing else is a move', () => {
+  const estimates = CEILINGS.estimates;
+  const job = (key, { cond = '', run = 'node check.mjs', name = 'Reviewed' } = {}) => `  ${key}:\n    name: ${name}\n${cond ? `    if: ${cond}\n` : ''}    runs-on: ubuntu-latest\n    steps:\n      - run: ${run}\n`;
+  const on = 'on:\n  pull_request:\n  merge_group:\n';
+  const kept = `${on}  push:\n    branches: [main]\njobs:\n${job('build', { name: 'Build' })}`;
+  const price = (moved, { before = job('reviewed'), base = kept, others = {} } = {}) => priceAdditions({ workflows: { 'ci.yml': { base: base + before, head: base }, 'reviewed.yml': { base: '', head: moved }, ...others }, estimates });
+  const whole = (items, n = 1) => { assert.equal(items.length, n); for (const i of items) assert.match(i.how, /^new job at/); };
+
+  assert.deepEqual(price(`${on}jobs:\n${job('reviewed')}`), [], 'an unchanged move costs nothing');
+  assert.deepEqual(price(`${on}jobs:\n${job('reviewed', { cond: "github.actor != 'x'" })}`, { before: job('reviewed', { cond: "github.actor != 'x'" }) }), [], 'nor with its condition kept');
+
+  const daily = price(`${on}  schedule:\n    - cron: '0 * * * *'\njobs:\n${job('reviewed')}`);
+  assert.equal(daily.length, 1);
+  assert.match(daily[0].how, /^more runs of a job/);
+  assert.equal(daily[0].perLanding, 0);
+  assert.ok(daily[0].perDay > 0, 'a new schedule is priced');
+  const everyPush = price(`${on}  push:\njobs:\n${job('reviewed')}`);
+  assert.ok(everyPush[0].perLanding > 0, 'so are pushes the old workflow did not run on');
+
+  const looser = price(`${on}jobs:\n${job('reviewed')}`, { before: job('reviewed', { cond: 'false' }) });
+  assert.match(looser[0].how, /^job with a wider condition/, 'a dropped condition is priced whole');
+  const paths = (p) => `on:\n  pull_request:\n    paths: ['${p}']\njobs:\n`;
+  const wider = price(`${paths('**')}${job('reviewed')}`, { base: `${paths('docs/**')}${job('build', { name: 'Build' })}` });
+  assert.match(wider[0].how, /^job whose pull_request trigger lost a filter/, 'a filter that changed on the way is priced whole');
+
+  const pushTo = (b) => `on:\n  push:\n    branches: ['${b}']\njobs:\n`;
+  const branches = price(`${pushTo('**')}${job('reviewed')}`, { base: `${pushTo('release/**')}${job('build', { name: 'Build' })}` });
+  assert.match(branches[0].how, /^job whose push trigger lost a filter/, 'so is a push branch filter');
+
+  whole(price(`${on}env:\n  ITERATIONS: 100\njobs:\n${job('reviewed')}`));
+  whole(price(`${on}defaults:\n  run:\n    shell: bash\njobs:\n${job('reviewed')}`));
+  whole(price(`${on}jobs:\n${job('reviewed', { run: 'node longer.mjs' })}`));
+  whole(price(`${on}jobs:\n${job('reviewed', { name: 'Other' })}`));
+  whole(price(`${on}jobs:\n${job('reviewed')}`, { others: { 'second.yml': { base: '', head: `${on}jobs:\n${job('reviewed')}` } } }));
+  // The old job still there: the arrival is a copy.
+  whole(priceAdditions({ workflows: { 'ci.yml': { base: kept + job('reviewed'), head: `${kept}${job('reviewed')}# touched\n` }, 'reviewed.yml': { base: '', head: `${on}jobs:\n${job('reviewed')}` } }, estimates }));
+  // Into a workflow of another tier it is new to that tier.
+  const [tiered] = priceAdditions({ workflows: { 'ci.yml': { base: kept + job('reviewed'), head: kept }, 'configured-suite.yml': { base: '', head: `${on}jobs:\n${job('reviewed')}` } }, estimates });
+  assert.match(tiered.how, /moved into this tier/);
+});
+
 test('Rule X11: an edited job-to-tier map moves an existing job only with a reviewed revision', () => {
   const map = JSON.parse(readFileSync(new URL('./job-tiers.json', import.meta.url), 'utf8')).rules;
   const workflows = { 'configured-suite.yml': onPr('  s:\n    name: Configured E2E shard ${{ matrix.i }}\n'), 'ci.yml': onPr('  l:\n    name: Lint\n') };
@@ -2282,6 +2323,24 @@ test('(d) a rewritten head finds its first stamp on the heads its earlier runs t
   const body = (runs) => ages({ ceilings: CEILINGS, now, reader: makeReader(20, fake(runs)) }).body;
   assert.match(body({ total_count: 2, workflow_runs: [{ head_sha: 'new' }, { head_sha: 'old' }] }), /#9 unfinished for 240 min/);
   assert.equal(body({ total_count: 150, workflow_runs: [{ head_sha: 'old' }] }), null, 'more runs than were read: unknown');
+});
+
+test('(d) a pull request with more than a hundred commits is read whole, up to the most GitHub lists (#4399)', () => {
+  const now = '2026-10-31T12:00:00Z';
+  // The first stamp sits on the last commit, so a clock from the first page alone would miss it.
+  const body = (total) => ages({ ceilings: CEILINGS, now, reader: makeReader(400, (args) => {
+    const route = args.at(-1);
+    if (/\/pulls\?/.test(route)) return JSON.stringify([{ number: 9, created_at: '2026-10-31T07:00:00Z', head: { ref: 'f' }, draft: false }]);
+    if (/\/commits\?/.test(route)) {
+      const from = (Number(/&page=(\d+)/.exec(route)?.[1] ?? 1) - 1) * 100;
+      return JSON.stringify(Array.from({ length: Math.min(total, 250) }, (_, i) => ({ sha: `c${i + 1}` })).slice(from, from + 100));
+    }
+    if (route.includes(`/commits/c${total}/statuses`)) return JSON.stringify([{ context: 'noacg/reviewed', state: 'success', created_at: '2026-10-31T08:00:00Z' }]);
+    return '[]';
+  }) }).body;
+  assert.match(body(120), /#9 unfinished for 240 min/);
+  assert.match(body(200), /#9 unfinished for 240 min/, 'a last page that is exactly full');
+  assert.equal(body(251), null, 'GitHub lists 250 of the 251: unknown');
 });
 
 test('calls kept for job reads are not spent on clocks, and the unmade ones are counted', () => {
