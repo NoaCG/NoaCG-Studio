@@ -366,6 +366,51 @@ test('what a person writes by hand stays until the spreadsheet says something ne
   assert.equal((await values(one))[name], 'Maru');
 });
 
+test('choosing a version keeps the spreadsheet, and Undo gives each its own again', async () => {
+  const [one, two] = [await bracket(), await bracket('bracket-version-2')];
+  await bench.own.sheetFor(one);
+  const label = async (name) => (await bench.own.rows(name))?.sheet?.label;
+  const first = await label(one);
+  await bench.keepVersion(two);
+  assert.equal(await label(one), first);
+  await bench.undo();
+  assert.deepEqual([await label(one), await label(two)], [first, undefined]);
+  // One with a spreadsheet of its own brings that.
+  await bench.own.sheetFor(two);
+  const second = await label(two);
+  await bench.keepVersion(two);
+  assert.equal(await label(one), second);
+  await bench.undo();
+  assert.deepEqual([await label(one), await label(two)], [first, second]);
+  await bench.redo();
+  assert.equal(await label(one), second);
+});
+
+test('a spreadsheet of a removed graphic never comes to another one with its name', async () => {
+  const one = await bracket();
+  await bench.own.sheetFor(one);
+  await bench.removeGraphic(one);
+  await bracket();
+  await bench.undo();
+  await bench.redo();
+  assert.deepEqual(await bench.own.rows(one), { many: true });
+});
+
+test('a spreadsheet can have rows of the person, and one that is gone can be made again', async () => {
+  const one = await bracket();
+  const { file: at } = await bench.own.sheetFor(one);
+  const { rows } = await readTable({ file: at });
+  const own = file('mine.xlsx', '');
+  fs.writeFileSync(own, await xlsxFile([...rows.map((row) => row.map((cell) => cell.replace('Playoffs', 'Finals'))), ...Array.from({ length: 12 }, (_, i) => [`Substitute ${i}`, 'x', ''])]));
+  await bench.own.add([own]);
+  assert.equal((await values(one)).f0, 'Finals');
+  assert.equal((await bench.own.rows(one)).sheet.old, false);
+  fs.rmSync(own);
+  await assert.rejects(bench.own.sheetFor(one), /press "New spreadsheet"/);
+  assert.equal((await bench.own.rows(one)).sheet.old, true);
+  assert.match((await bench.own.sheetFor(one, true)).file, /News bracket 2\.xlsx$/);
+});
+
 test('a spreadsheet goes with its graphic when that is removed, and comes back with it', async () => {
   const one = await bracket();
   const { file: at } = await bench.own.sheetFor(one);

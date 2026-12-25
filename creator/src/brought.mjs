@@ -11,10 +11,14 @@ const FOLDERS = ['.agents', '.agent', '_agents', '_agent', '.gemini'];
 const STARTS = /^(hooks|mcp_config|config|settings|environment|workflow)\.json$|\.py$/i;
 const MOST = 2000;
 
-/** The project's folder and every one above it. The person's own folder is not somebody else's. */
+/** The project's folder and every one above it, up to the top of the disk. The person's own folder is not
+ *  somebody else's. */
 function upwards(project) {
   const all = [fs.realpathSync.native(project)];
-  for (let at = path.dirname(all[0]); at !== path.dirname(at) && at !== os.homedir(); at = path.dirname(at)) all.push(at);
+  for (let at = all[0]; at !== path.dirname(at);) {
+    at = path.dirname(at);
+    if (at !== os.homedir()) all.push(at);
+  }
   return all;
 }
 

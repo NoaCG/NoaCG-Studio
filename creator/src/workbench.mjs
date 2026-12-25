@@ -581,7 +581,7 @@ export class Workbench {
       } else if (open.owed.size) this.#planCheck(open);
       const before = this.graphics.map(({ name }) => name);
       await this.#follow(open);
-      if (moved) await this.own.stepped(before, this.graphics.map(({ name }) => name));
+      if (moved) await this.own.stepped(step, way, before, history.steps);
       // The check after this edit may not have run before it was undone.
       if (way === 'redo' && moved && step.by === 'person' && history.steps.at(-1).now) {
         for (const name of graphicsWith(step.changed, this.graphics.map((one) => one.name))) open.owed.add(name);
@@ -622,10 +622,12 @@ export class Workbench {
       // Its preview holds the folder open.
       await stage.follow(this.graphics.map((one) => one.name).filter((name) => name !== graphic));
       try {
-        await history.turn({ label: `Remove ${title}`, by: 'person' }, async () => {
+        const was = this.project.sheets;
+        const { step } = await history.turn({ label: `Remove ${title}`, by: 'person' }, async () => {
           await fs.rm(folder, { recursive: true, force: true, maxRetries: 5 });
           await this.own.forget(project.folder, graphic);
         });
+        await this.own.recorded(step, was, history.steps);
       } finally { await this.#follow(open); }
       open.owed.delete(graphic);
       await this.#keepOwed(open);
@@ -650,15 +652,17 @@ export class Workbench {
       await stage.follow(this.graphics.map((one) => one.name).filter((name) => !all.includes(name)));
       const remove = (name) => fs.rm(path.join(project.folder, name), { recursive: true, force: true, maxRetries: 5 });
       try {
-        await history.turn({ label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
+        const was = this.project.sheets;
+        const { step } = await history.turn({ label: `Choose ${number ? `version ${number}` : 'the original'} of ${title}`, by: 'person' }, async () => {
           for (const name of all) if (name !== graphic) { await remove(name); await this.own.forget(project.folder, name); }
           if (graphic === base) return;
           // Copied: Windows refuses to rename a folder while any program still looks into it.
           await fs.cp(from, path.join(project.folder, base), { recursive: true, verbatimSymlinks: true });
-          await this.own.moved(project.folder, graphic, base);
+          await this.own.moved(project.folder, graphic, base, was?.[base]);
           await remove(graphic);
           kept = base;
         });
+        await this.own.recorded(step, was, history.steps);
       } finally { await this.#follow(open); }
       // Its check was told of a folder that is gone, so it gets one of its own.
       for (const name of all) open.owed.delete(name);

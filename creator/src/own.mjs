@@ -18,6 +18,8 @@ const SHOWN = 50_000;
 const canRead = (source) => Boolean(source?.file || source?.sheet);
 /** The page of a Google Sheet, for the browser. */
 const pageOf = ({ sheetId, gid }) => `https://docs.google.com/spreadsheets/d/${sheetId}/edit${gid ? `#gid=${gid}` : ''}`;
+/** These of an object, with null for what is not there. */
+const only = (all, names) => Object.fromEntries(names.map((name) => [name, all[name] ?? null]));
 const list = (names) => new Intl.ListFormat('en').format(names);
 
 export class Own {
@@ -329,7 +331,11 @@ export class Own {
       if (now.sheet) return { url: pageOf(now.sheet) };
       if (await fs.stat(now.file).catch(() => null)) return { file: now.file };
       // A colleague may still write into it. A new one in its place would go unnoticed.
-      if (path.dirname(now.file) !== this.#spreadsheets) throw new Error(`${path.basename(now.file)} is not where it was. Add it again, or press "New spreadsheet".`);
+      if (path.dirname(now.file) !== this.#spreadsheets) {
+        // Brings the button.
+        await this.#keepSheet(graphic, { ...now, old: true });
+        throw new Error(`${path.basename(now.file)} is not where it was. Add it again, or press "New spreadsheet".`);
+      }
     }
     const { folder, entry } = this.bench.graphic(graphic);
     const { title } = this.bench.graphics.find((one) => one.name === graphic);
@@ -382,18 +388,22 @@ export class Own {
     const titles = (rows) => rows.map(([first = '']) => first.trim().toLowerCase()).filter(Boolean);
     const all = titles(read.rows);
     const fits = [];
+    let mine = null;
     for (const { name, title } of this.bench.graphics) {
       const { folder, entry } = this.bench.graphic(name);
       const about = await graphicAbout(folder, entry);
       const { values, missing } = await sheetValues(about, read);
       const known = titles(valueRows(about));
       const used = all.filter((one) => known.includes(one)).length;
-      // A small graphic with a "Title" finds one in every spreadsheet, and knows none of its other rows.
-      if (!missing.length && Object.keys(values).length && used * 2 >= all.length) fits.push({ name, title, used });
+      if (!Object.keys(values).length) continue;
+      if (same(sheets[name])) mine ??= { name };
+      // A small graphic with a "Title" finds one in every spreadsheet, and knows none of its other rows. In a
+      // larger one the person can have rows of their own.
+      if (!missing.length && (used > 3 || used * 2 >= all.length)) fits.push({ name, title, used });
     }
     const most = Math.max(...fits.map(({ used }) => used));
     const best = fits.filter(({ used }) => used === most);
-    const mine = fits.find(({ name }) => same(sheets[name])) ?? (best.length === 1 ? best[0] : null);
+    if (best.length === 1) mine ??= best[0];
     if (!mine && best.length) throw new Error(`${read.name} fits ${list(best.map(({ name, title }) => (best.some((one) => one.name !== name && one.title === title) ? name : title)))}. Keep one of them, then add it again.`);
     if (!mine) throw new Error(`${read.name} was made for another graphic, or this one has other values by now.`);
     this.#here(project);
@@ -505,38 +515,56 @@ export class Own {
   /** A graphic was removed: one with its name later does not take over its table. Called inside that step.
    *  @param {string} folder of the project */
   async forget(folder, graphic) {
-    await this.#setAside(folder, [graphic]);
+    await this.#letGo(folder, graphic);
     const links = await this.#links({ folder });
     if (!Object.hasOwn(links, graphic)) return;
     delete links[graphic];
     await this.#keepLinks({ folder }, links);
   }
 
-  /** The spreadsheets of graphics that are gone wait beside the others: Undo can bring a graphic back. */
-  async #setAside(folder, graphics) {
+  async #letGo(folder, graphic) {
     const { project } = this.bench;
-    const gone = graphics.filter((name) => project?.folder === folder && project.sheets?.[name]);
-    if (!gone.length) return;
-    const [sheets, aside] = [{ ...project.sheets }, { ...project.aside }];
-    for (const name of gone) { aside[name] = sheets[name]; delete sheets[name]; }
-    await this.bench.remember({ sheets, aside });
+    if (project?.folder !== folder || !project.sheets?.[graphic]) return;
+    const { [graphic]: _, ...sheets } = project.sheets;
+    await this.bench.remember({ sheets });
   }
 
-  /** After Undo or Redo: the names of the graphics before it and now. */
-  async stepped(before, now) {
-    const { project } = this.bench;
-    await this.#setAside(project.folder, before.filter((name) => !now.includes(name)));
-    const back = now.filter((name) => !before.includes(name) && project.aside?.[name] && !project.sheets?.[name]);
-    if (back.length) await this.bench.remember({ sheets: { ...project.sheets, ...Object.fromEntries(back.map((name) => [name, project.aside[name]])) } });
+  /** What a step did to the spreadsheets of the graphics is kept with that step, for Undo and Redo.
+   *  @param {object|null} step
+   *  @param {object} was the spreadsheets before it
+   *  @param {object[]} steps all that can still be undone or done again */
+  async recorded(step, was = {}, steps) {
+    const now = this.bench.project.sheets ?? {};
+    const names = Object.keys({ ...was, ...now }).filter((name) => JSON.stringify(was[name]) !== JSON.stringify(now[name]));
+    if (step && names.length) await this.#beside(step, { before: only(was, names), after: only(now, names) }, steps);
   }
 
-  /** A graphic got another folder, and its table goes with it. Called inside that step. */
-  async moved(folder, from, to) {
+  #beside(step, change, steps, more) {
+    const kept = Object.entries(this.bench.project.aside ?? {}).filter(([at]) => steps.some((one) => one.at === at));
+    return this.bench.remember({ aside: { ...Object.fromEntries(kept), [step.at]: change }, ...more });
+  }
+
+  /** After Undo or Redo of a step: the spreadsheets that it changed, and those of graphics that went with it.
+   *  @param {string[]} before the graphics before it */
+  async stepped(step, way, before, steps) {
+    const { project, graphics } = this.bench;
+    const [from, to] = way === 'undo' ? ['after', 'before'] : ['before', 'after'];
+    const { sheets = {}, aside } = project;
+    const change = aside?.[step.at];
+    const gone = before.filter((name) => sheets[name] && !graphics.some((one) => one.name === name));
+    const names = [...new Set([...Object.keys(change?.[to] ?? {}), ...gone])];
+    if (!names.length) return;
+    const then = { ...only({}, names), ...change?.[to] };
+    await this.#beside(step, { [from]: only(sheets, names), [to]: then }, steps, { sheets: Object.fromEntries(Object.entries({ ...sheets, ...then }).filter(([, sheet]) => sheet)) });
+  }
+
+  /** A graphic got another folder, and its table goes with it. Called inside that step.
+   *  @param {object} [sheet] the spreadsheet of the one that was there, for a graphic that has none */
+  async moved(folder, from, to, sheet) {
     const { project } = this.bench;
-    if (project?.folder === folder && project.sheets?.[from]) {
-      await this.#keepSheet(to, project.sheets[from]);
-      await this.#setAside(folder, [from]);
-    }
+    const goes = project?.sheets?.[from] ?? sheet;
+    if (project?.folder === folder && goes) await this.#keepSheet(to, goes);
+    await this.#letGo(folder, from);
     const links = await this.#links({ folder });
     if (!Object.hasOwn(links, from)) return;
     links[to] = links[from];

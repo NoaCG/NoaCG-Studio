@@ -112,7 +112,7 @@ jobs:
       - name: The agent programs, the way a person installs them
         run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
       - env:
-          GET_PART: ${{ inputs.without_claude && '' || '1' }}
+          GET_PART: ${{ !inputs.without_claude && '1' || '' }}
         run: node test/installer.mjs "$RUNNER_TEMP/out/NoaCG-Creator-${{ needs.build.outputs.version }}-Setup.exe" "$RUNNER_TEMP/pictures"
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
