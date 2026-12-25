@@ -12,8 +12,8 @@ import { useModalGate } from '../spaceKey';
 /**
  * AN AGENT OPERATES THIS PRODUCTION (docs/work-specs/agent-operation/spec.md): the line that says one
  * asks, with Allow; the same line while it works, with Stop always on it; and the list of its presses
- * behind Setup, Agents. Only for a production that is not published, to somebody signed in. With no
- * agent about, nothing is drawn.
+ * behind Setup, Agents. A pass is for a rehearsal or, once the production is published, for air, and the line
+ * says which. To somebody signed in. With no agent about, nothing is drawn.
  */
 
 /** The browser's own storage in a practice too (practice-run spec Q5): a Stop outlives the page that heard
@@ -41,6 +41,8 @@ const stops = {
 const NO_VIEW: AgentView = { at: 'none' };
 
 export interface AgentPass {
+  /** The production is published. */
+  air: boolean;
   view: AgentView;
   allow: () => void;
   stop: (reason?: 'stopped' | 'refused') => Promise<void>;
@@ -52,7 +54,7 @@ export interface AgentPass {
 }
 
 /** `looks`: this tab shows the playout surface, so it also asks whether an agent asks. */
-export function useAgentPass({ production, enabled, looks }: { production: string; enabled: boolean; looks: boolean }): AgentPass {
+export function useAgentPass({ production, air, enabled, looks }: { production: string; air: boolean; enabled: boolean; looks: boolean }): AgentPass {
   const [view, setView] = useState<AgentView>(NO_VIEW);
   const session = useRef<AgentSession | null>(null);
   const page = useRef<(() => AgentPage) | null>(null);
@@ -65,9 +67,10 @@ export function useAgentPass({ production, enabled, looks }: { production: strin
     const s = createAgentSession({
       door: agentPassDoor,
       production,
+      air,
       page: practised === null ? tabPageId(`agent:${production}`) : practicePageId(pageId()),
       now: () => performance.now(),
-      run: (press) => runAgentPress(press, page.current!()),
+      run: (press, limit) => runAgentPress(press, () => page.current!(), { air, limit }),
       state: () => agentState(page.current!()),
       stops,
       unavailable: (e) => e instanceof AgentPassUnavailable,
@@ -87,7 +90,7 @@ export function useAgentPass({ production, enabled, looks }: { production: strin
       session.current = null;
       setView(NO_VIEW);
     };
-  }, [production, enabled]);
+  }, [production, air, enabled]);
 
   // While an agent works here, on a timer a covered window cannot starve.
   useEffect(() => {
@@ -101,6 +104,7 @@ export function useAgentPass({ production, enabled, looks }: { production: strin
   }, [enabled, working]);
 
   return {
+    air,
     view,
     allow: useCallback(() => void session.current?.allow(), []),
     stop: useCallback((reason) => session.current?.stop(reason) ?? Promise.resolve(), []),
@@ -123,6 +127,7 @@ const END_WORDS: Record<string, string> = {
   refused: 'Not allowed',
   agent: 'The agent stopped',
   published: 'Ended by Publish',
+  unpublished: 'The production was unpublished',
   key: 'Its key no longer works',
   access: 'Access to the production ended',
   lapsed: 'The request ran out',
@@ -141,19 +146,22 @@ export function AgentBar({ pass }: { pass: AgentPass }) {
       {view.at === 'asked' && (
         <>
           <span>
-            {practised === null
+            {pass.air
+              ? 'asks to operate this production ON AIR. It is published. The agent will take, change and remove graphics on your outputs without asking each time, until you press Stop, and it can make mistakes. Keep this page open.'
+              : practised === null
               ? 'asks to operate this production. It will take, change and remove graphics without asking each time, until you press Stop. Nothing goes on air, because the production is not published.'
               : 'asks to operate this practice. It will run every cue without asking each time, until you press Stop. Nothing reaches your equipment.'}
           </span>
           <div className="spacer" />
           <button onClick={() => pass.stop('refused')} data-testid="agent-refuse">Don’t allow</button>
-          <button className="primary" onClick={pass.allow} data-testid="agent-allow">Allow</button>
+          <button className="primary" onClick={pass.allow} data-testid="agent-allow">{pass.air ? 'Allow on air' : 'Allow'}</button>
         </>
       )}
       {view.at === 'on' && (
         <>
           <span data-testid="agent-last">
-            {view.here ? 'operates this production.' : 'operates this production in another window.'}
+            {pass.air ? 'operates this production ON AIR' : 'operates this production'}
+            {view.here ? '.' : view.away ? ' in another window, which does not answer. Press Stop, and it can ask here.' : ' in another window.'}
             {view.last && ` ${pressWords(view.last)}`}
           </span>
           <div className="spacer" />
@@ -177,9 +185,9 @@ const cell = (value: string) => `"${plainCell(value).replace(/"/g, '""')}"`;
 
 function recordCsv(passes: AgentRecordPass[]): string {
   const rows = passes.flatMap((p) =>
-    p.presses.map((r) => [r.at, p.agent, VERB_WORDS[r.verb] ?? r.verb, r.label || r.target, OUTCOME_WORDS[r.outcome ?? ''] ?? '', r.note, p.allowedBy ?? '']),
+    p.presses.map((r) => [r.at, p.agent, VERB_WORDS[r.verb] ?? r.verb, r.label || r.target, OUTCOME_WORDS[r.outcome ?? ''] ?? '', r.note, p.allowedBy ?? '', p.air ? 'yes' : '']),
   );
-  return [['Time', 'Agent', 'Press', 'Cue or control', 'Outcome', 'Note', 'Allowed by'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+  return [['Time', 'Agent', 'Press', 'Cue or control', 'Outcome', 'Note', 'Allowed by', 'On air'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -222,7 +230,7 @@ export function AgentRecordDialog({ production, name, onClose }: { production: s
             passes.map((p) => (
               <section key={p.id} data-testid="agent-record-pass">
                 <p className="dlg-caption">
-                  {p.agent || 'An agent'}, {when(p.askedAt)}
+                  {p.agent || 'An agent'}, {when(p.askedAt)}{p.air && ', on air'}
                 </p>
                 <p className="hint">
                   {[p.allowedAt ? `Allowed by ${p.allowedBy ?? 'a member who has left'}` : p.endedAt ? '' : 'Waits for Allow', p.endedAt ? `${endWords(p.reason)} ${clock(p.endedAt)}` : ''].filter(Boolean).join('. ')}

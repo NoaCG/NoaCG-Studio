@@ -168,7 +168,8 @@ function ConsentCard({ request }: { request: AgentAccessRequest }) {
         ))}
       </ul>
       <p className="hint">
-        It cannot publish a production or put anything on air, use AI, read anything not listed here, or delete anything.
+        It cannot publish a production, use AI, read anything not listed here, or delete anything. It can play a show only
+        while you allow it on that production’s page.
         The key is yours to revoke at any time in Settings → Account → Agent access.
       </p>
       {/* WHICH ACCOUNT, on which deployment: what `noacg whoami` and every delivery receipt will

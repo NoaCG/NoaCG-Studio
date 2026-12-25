@@ -814,7 +814,7 @@ test('the page for agents sets up each agent, copies, and leads on to the guides
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://noacg.studio/mcp');
 
   // What needs a person's yes, in the words that matter.
-  await expect(page.locator('#you-decide')).toContainText('cannot publish a production or put a graphic on air');
+  await expect(page.locator('#you-decide')).toContainText('You publish the production; the agent cannot.');
 
   // Both guides open at their own section.
   for (const guide of ['claude-code', 'chat-connector']) {

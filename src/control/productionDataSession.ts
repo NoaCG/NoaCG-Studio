@@ -136,7 +136,7 @@ export interface ProductionDataSession {
    *  `adjust`, `set`, `add` or `remove`). Published, it is queued with a press id and sent until it lands; answers
    *  true when every press landed, false when one was refused or dropped (the note line says
    *  why). Unpublished, the local tree moves at once. */
-  pressBound: (presses: BoundPress[]) => Promise<boolean>;
+  pressBound: (presses: BoundPress[], limit?: AbortSignal) => Promise<boolean>;
   /** A SOURCE READER's write (control/sheetSource.ts): a merge patch of the connected paths that
    *  changed. Answers true when it landed, false when nothing did (it is tried again), or the
    *  paths the published row does not bind yet, which were left out while the rest landed.
@@ -374,6 +374,8 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     at: number;
     slug: string;
     settle: (landed: boolean) => void;
+    /** Taken out of the queue once this aborts (an agent's press, graphicVerbs.ts `under`). */
+    limit?: AbortSignal;
   }
   const now = () => (io.now ? io.now() : Date.now());
   const after = (ms: number, run: () => void): (() => void) => {
@@ -421,11 +423,15 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     });
   };
 
+  /** Take out every press whose limit has ended it. */
+  const dropGivenUp = () => settle(new Set(queue.filter((q) => q.limit?.aborted).map((q) => q.id)), false);
+
   /** One call out at a time, the oldest presses first; answers when that call has settled. */
   const pump = async (): Promise<void> => {
     if (calling || waiting || !session.alive()) return;
     const old = queue.filter((q) => now() - q.at > PRESS_MAX_AGE_MS);
     if (old.length > 0) drop(old, 'not sent within an hour.');
+    dropGivenUp();
     const callSlug = slug;
     if (queue.length === 0 || callSlug === null) return counted();
     const mine = queue.filter((q) => q.slug === callSlug);
@@ -460,6 +466,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       }
     } finally {
       calling = false;
+      dropGivenUp();
       counted();
     }
     if (!waiting && queue.length > 0) return pump();
@@ -757,9 +764,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
      * with a press id minted here and sent until it lands; the tree stays the server's (R5), and
      * the data part's `unsent` counts it meanwhile (R7).
      */
-    pressBound: (presses) => {
+    pressBound: (presses, limit) => {
       if (presses.length === 0) return Promise.resolve(true);
-      if (!session.alive()) return Promise.resolve(false);
+      if (!session.alive() || limit?.aborted) return Promise.resolve(false);
       if (!slug) {
         const before = part.get().liveData;
         const next = foldPresses(before, presses);
@@ -770,9 +777,15 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       const landed = presses.map(
         (press) =>
           new Promise<boolean>((resolve) => {
-            queue.push({ id: pressId(), press, at, slug: pressSlug, settle: resolve });
+            queue.push({ id: pressId(), press, at, slug: pressSlug, settle: resolve, limit });
           }),
       );
+      // One waiting to be sent goes at once; a call already out answers first, then it goes too.
+      limit?.addEventListener('abort', () => {
+        if (calling) return;
+        dropGivenUp();
+        counted();
+      }, { once: true });
       counted();
       void pump();
       return Promise.all(landed).then((all) => all.every(Boolean));
