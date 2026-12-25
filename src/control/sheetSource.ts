@@ -153,28 +153,6 @@ export const isMemoryKey = (key: string): boolean => key.startsWith('#');
 /** What the projection is handed with each payload: what this source last wrote, and its memory. */
 export type SourceProject = (payload: unknown, previous: Readonly<Record<string, string>>) => ProjectedRead;
 
-/** The words a failed formula shows in a Google Sheet's export and in a file Excel saves as CSV or
- *  text, there in Excel's own language, so the Finnish ones too. Only a whole cell in these very
- *  letters is one: any other text that begins with # is text. */
-const ERROR_WORDS = new Set([
-  '#DIV/0!', '#N/A', '#REF!', '#VALUE!', '#NAME?', '#NUM!', '#NULL!', '#ERROR!', '#SPILL!', '#CALC!',
-  '#JAKO/0!', '#PUUTTUU!', '#VIITTAUS!', '#ARVO!', '#NIMI?', '#LUKU!', '#TYHJÄ!', '#LEVITTYMINEN!',
-]);
-
-/** Cells as text, with each failed formula empty and named in `noValue`. */
-export function withoutErrors(all: string[][]): SheetRead & { ok: true } {
-  const noValue: NoValueCell[] = [];
-  const rows = all.map((cells, row) =>
-    cells.map((cell, col) => {
-      const why = cell.trim();
-      if (!ERROR_WORDS.has(why)) return cell;
-      noValue.push({ row, col, why });
-      return '';
-    }),
-  );
-  return { ok: true, rows, ...(noValue.length > 0 ? { noValue } : {}) };
-}
-
 const NOT_SHARED = 'In the Sheet, use Share and set General access to “Anyone with the link”, Viewer.';
 
 /** Fetch the tab once and read its cells. Every failure names its fix; none returns rows. */
@@ -202,7 +180,7 @@ export async function readSheet(fetcher: SheetFetch, link: SheetLink, signal: Ab
   if (!response.ok) return { ok: false, error: `Google refused the read (${response.status})`, fix: 'Reading carries on by itself.' };
   // A sign-in page that did come back (same origin, or a proxy) is not the Sheet's cells.
   if (/^\s*<(!doctype|html)/i.test(text)) return { ok: false, error: 'can’t read it (not shared)', fix: NOT_SHARED };
-  return withoutErrors(parseDelimited(text, ','));
+  return { ok: true, rows: parseDelimited(text, ',') };
 }
 
 // ── What the rows write ───────────────────────────────────────────────────────

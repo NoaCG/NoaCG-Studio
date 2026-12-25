@@ -204,7 +204,7 @@ function CueConnectedLine({ production, source, store, onDisconnect }: { product
  *  or Another system, which has nothing to read: its paths are offered from the fields (C5); or a
  *  connector's JSON sample (E5.2), read for the review and never applied. */
 type ConnectRead =
-  | { link: SheetLink; rows: string[][]; noValue?: NoValueCell[] }
+  | { link: SheetLink; rows: string[][] }
   | { feed: string; rows: string[][] }
   | { file: LocalFile; rows: string[][]; noValue?: NoValueCell[]; workbook?: WorkbookSheets }
   | { api: true }
@@ -528,7 +528,7 @@ function CueConnectReview({
     setRead(answer.ok ? as(answer.rows, answer.noValue) : { error: answer.error, fix: answer.fix });
   };
   const readTab = (link: SheetLink) =>
-    readInto(() => readSheet((url, init) => fetch(url, init), link, AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows, noValue) => ({ link, rows, noValue }));
+    readInto(() => readSheet((url, init) => fetch(url, init), link, AbortSignal.timeout(SHEET_TIMEOUT_MS)), (rows) => ({ link, rows }));
   const readFeed = (url: string) =>
     readInto(() => readFeedRoute((u, init) => fetch(u, init), url, AbortSignal.timeout(FEED_ROUTE_TIMEOUT_MS)), (rows) => ({ feed: url, rows }));
   /** Read a local file through its handle (control/fileSource.ts), for the review: the reader's own

@@ -124,8 +124,7 @@ Landed in #4069. Issue #4059. A repair of what is live, separate from the approv
   unless Excel marked the result as text: that is a real blank, and clears. (An untyped one reads as `0`
   today.) A keyed field without a value holds. In a list the cell is left empty and the other rows go on
   updating. The source's line names the cells. The rundown import leaves them empty and names them too. A
-  CSV cell that is exactly one of Excel's error words is one as well (#4121), and so is such a cell in
-  a Google Sheet (#4312).
+  CSV cell that is exactly one of Excel's error words is one as well (#4121).
 - **Lists that would show something wrong do more.** The list keeps what is on air when no row is left
   that its graphic would draw, or when credits lost every name. A schedule row without a time or a
   programme is left out. A credit whose role is lost goes with the names under it, and a ticker line whose

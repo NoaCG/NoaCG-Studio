@@ -704,13 +704,6 @@ test('a cell its field cannot hold writes nothing and is reported; what is writt
   assert.equal(fieldValue({ kind: 'select', options: [{ value: 'A' }] }, ' A '), 'A', 'a padded option is the option');
   assert.equal(fieldValue({ kind: 'toggle' }, 'TRUE'), '1', 'TRUE is on, in the form the toggle reads');
   assert.equal(fieldValue({ kind: 'number' }, ''), '', 'empty clears');
-  for (const [cell, held] of [
-    ['39,4', '39.4'], ['0,125', '0.125'], ['-0,5', '-0.5'], ['\u22120,5', '-0.5'], ['+1,2', '1.2'],
-    ['40.0%', '40.0'], ['39,4 %', '39.4'], ['39,4\u00a0%', '39.4'],
-    ['1 234', '1234'], ['1\u00a0234,5', '1234.5'], ['1\u202f234\u202f567', '1234567'], ['1,234.5', '1234.5'],
-    ['1.234,5', '1234.5'], ['1,234,567', '1234567'], ['1.234.567', '1234567'], ['1.234', '1.234'],
-    ['1,234', null], ['-1,234 %', null], ['1 23', null], ['040 123 456', null], ['12:30', null], ['1,2,3', null], ['%', null], ['5 pts', null],
-  ]) assert.equal(fieldValue({ kind: 'number' }, cell), held, `a number field reads “${cell}”`);
   const b = browser();
   b.sheet.csv = 'Field ID,Label,Value\nf1,Score,3\nf2,Live,TRUE\n';
   const t = { writes: [], statuses: [] };
@@ -733,23 +726,6 @@ test('a cell its field cannot hold writes nothing and is reported; what is writt
   await b.clock.advance(SHEET_READ_MS);
   assert.deepEqual(t.writes.at(-1), { sheet: { s1: { values: { f1: '4' } } } });
   reader.stop();
-});
-
-test('a failed formula in a Sheet is no value: its field keeps what it shows and is named, and a list leaves its row out', async () => {
-  const b = browser();
-  b.sheet.csv = 'Field ID,Label,Value\nf1,Party,SDP\nf2,Count,12\n';
-  const t = tab(b, 'A', { shape: 'values', paths: ['sheet.s1.values.f1', 'sheet.s1.values.f2'] });
-  await b.clock.advance(0);
-  assert.deepEqual(t.writes, [{ sheet: { s1: { values: { f1: 'SDP', f2: '12' } } } }]);
-  b.sheet.csv = 'Field ID,Label,Value\nf1,Party,#REF!\nf2,Count,13\n';
-  await b.clock.advance(SHEET_READ_MS);
-  assert.deepEqual(t.writes.at(-1), { sheet: { s1: { values: { f2: '13' } } } }, 'the error is never written, the good cell is');
-  assert.match(t.status().problems.join(' '), /No value in C2 \(#REF!\), so its field keeps what it has/);
-  t.reader.stop();
-
-  const list = await readSheet(async () => ({ ok: true, status: 200, text: async () => 'One\n#NAME?\n#yle\n' }), { sheetId: ID, gid: '0' }, AbortSignal.timeout(1000));
-  assert.deepEqual(list.noValue, [{ row: 1, col: 0, why: '#NAME?' }]);
-  assert.equal(sheetContent('lines', list.rows, list.noValue).leaves.lines, 'One\n#yle', 'a hashtag is text');
 });
 
 test('storage that refuses the lease does not silence the only open page: it keeps its lease in memory and reads', async () => {

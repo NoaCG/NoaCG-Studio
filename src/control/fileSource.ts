@@ -40,7 +40,7 @@ import { detectSeparator, parseDelimited } from '../model/csv.js';
 import { decodeText } from '../model/decodeText.js';
 import { pastedCells } from './contentFormats.js';
 import { canonicalJson, type JsonValue } from './externalSource.js';
-import { createSheetReader, withoutErrors, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions, type SheetShape, type SourceProject, type SourceRead } from './sheetSource.js';
+import { createSheetReader, type NoValueCell, type SheetRead, type SheetReader, type SheetReaderOptions, type SheetShape, type SourceProject, type SourceRead } from './sheetSource.js';
 
 /** The largest file read, as the server reads at most this much of a Sheet tab (api/_lib/dataTick.ts READ_BYTES). */
 export const FILE_MAX_BYTES = 1_000_000;
@@ -169,6 +169,28 @@ export function readTextFile(text: string, name: string, shape: SheetShape): She
   // A name of digits alone cannot be a value's (sheetSource `keyOf`), so it keeps its extension.
   const label = stem === '' || /^\d+$/.test(stem) ? words(name) : stem;
   return withoutErrors([['Name', 'Value'], [label, text.replace(/[\r\n]+$/, '')]]);
+}
+
+/** The words Excel writes for a failed formula when it saves a sheet as CSV or text: in its own language,
+ *  so the Finnish ones too. Only a whole cell in these very letters is one: any other text that
+ *  begins with # is text. */
+const ERROR_WORDS = new Set([
+  '#DIV/0!', '#N/A', '#REF!', '#VALUE!', '#NAME?', '#NUM!', '#NULL!', '#SPILL!', '#CALC!',
+  '#JAKO/0!', '#PUUTTUU!', '#VIITTAUS!', '#ARVO!', '#NIMI?', '#LUKU!', '#TYHJÄ!', '#LEVITTYMINEN!',
+]);
+
+/** Cells as `parseXlsx` gives a workbook's: an error is empty and named in `noValue`. */
+function withoutErrors(all: string[][]): SheetRead & { ok: true } {
+  const noValue: NoValueCell[] = [];
+  const rows = all.map((cells, row) =>
+    cells.map((cell, col) => {
+      const why = cell.trim();
+      if (!ERROR_WORDS.has(why)) return cell;
+      noValue.push({ row, col, why });
+      return '';
+    }),
+  );
+  return { ok: true, rows, ...(noValue.length > 0 ? { noValue } : {}) };
 }
 
 export const readCsvFile = (text: string, name?: string): SheetRead & { ok: true } => withoutErrors(parseCsvFile(text, name));

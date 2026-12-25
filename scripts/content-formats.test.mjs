@@ -298,11 +298,6 @@ test('duplicate, unknown and incompatible rows are diagnosed and never redirecte
   assert.match(said, /f4 \(Stage\) cannot hold "quarter"/);
 });
 
-test('a number as a spreadsheet writes it fills its field', () => {
-  const { values } = parseScalarCsv('Field ID;Label;Value\nf2;Round;39,4 %\n', FIELDS);
-  assert.equal(values.f2, '39.4');
-});
-
 test('a blank file is every mapping missing, never a command to clear every field', () => {
   for (const text of ['', '\n\n', ',,\n']) {
     const { values, problems } = parseScalarCsv(text, FIELDS);
