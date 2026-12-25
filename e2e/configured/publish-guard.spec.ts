@@ -1337,7 +1337,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       // counted. This is a personal production, so the team refresh is one of them; so are the
       // renderer heartbeat and the publisher's revision check, each by its own shape. The log tail and
       // the two switch reads run every 30 s; the longer window at hosted latency meets them.
-      const polls = /\/rest\/v1\/(teams|team_members|team_productions)$|\/rpc\/(audience_list|control_tail_seq|partial_writes_state|auto_publish_state)$/;
+      const polls = /\/rest\/v1\/(teams|team_members|team_productions)$|\/rpc\/(audience_changes|control_tail_seq|partial_writes_state|auto_publish_state)$/;
       const shaped = /\/rest\/v1\/control_shows\?select=(output_seen_at|published_rev)&|\/rest\/v1\/documents\?select=rev&/;
       const bytes = each.filter((x) => !polls.test(x.what) && !shaped.test(x.url)).reduce((a, b) => a + b.bytes, 0);
       test.info().annotations.push({ type: 'cue-edit-bytes', description: `${bytes} over ${each.length} requests: ${each.sort((a, b) => b.bytes - a.bytes).slice(0, 12).map((x) => `${x.what} ${x.bytes}`).join('; ')}` });
@@ -1552,7 +1552,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       // The press path's bytes, reported beside AC-5 (coordinator, #2361): this press follows a reload
       // and a stale head, so it reads the stored stamp.
       const pressEach = await Promise.all(press.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, bytes: await x.bytes })));
-      console.log('press-bytes', pressEach.filter((x) => !/\/rest\/v1\/(teams|team_members|team_productions)$|\/rpc\/audience_list$/.test(x.what)).reduce((a, b) => a + b.bytes, 0), JSON.stringify([...pressEach].sort((a, b) => b.bytes - a.bytes).slice(0, 8)));
+      console.log('press-bytes', pressEach.filter((x) => !/\/rest\/v1\/(teams|team_members|team_productions)$|\/rpc\/audience_changes$/.test(x.what)).reduce((a, b) => a + b.bytes, 0), JSON.stringify([...pressEach].sort((a, b) => b.bytes - a.bytes).slice(0, 8)));
       expect(JSON.stringify((await served(showId))?.graphics), 'the publication in parts is served, not the old page\'s').not.toContain(marker);
       await expectHeadPublished(showId, 'the head is the publication again');
       const after = await (await service(`control_shows?id=eq.${showId}&select=output`)).json();
@@ -1602,7 +1602,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       await heard(teamSaves.seen, 'control_publish_parts', 'a team publish went in parts');
       teamSaves.stop();
       const teamEach = await Promise.all(teamSaves.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, bytes: await x.bytes })));
-      const teamBytes = teamEach.filter((x) => !/\/rpc\/audience_list$/.test(x.what)).reduce((a, b) => a + b.bytes, 0);
+      const teamBytes = teamEach.filter((x) => !/\/rpc\/audience_changes$/.test(x.what)).reduce((a, b) => a + b.bytes, 0);
       test.info().annotations.push({ type: 'team-edits-bytes', description: `${teamBytes} over ${teamEach.length} requests for two team edits, every team read counted (reported, not judged)` });
       console.log('team-edits-bytes', teamBytes, teamEach.length, JSON.stringify([...teamEach].sort((a, b) => b.bytes - a.bytes).slice(0, 6)));
       await recordSame('a team save', teamId);

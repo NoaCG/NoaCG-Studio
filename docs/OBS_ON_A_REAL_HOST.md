@@ -397,3 +397,26 @@ shown, the first picture comes 2 to 3 frames after the cut at 30 fps, against 1 
 static page; a scene taken from preview in Studio Mode has already been painted there.
 
 The copy was closed and deleted with its config, and the local servers were stopped.
+
+## 13. The overlay, the Bridge and the Live dock in OBS 32.0.4, 2026-12-24
+
+The official Ubuntu build of OBS Studio 32.0.4 (obs-websocket 5.6.3, obs-browser 2.26.3, CEF 127)
+on Linux with software graphics, so with browser hardware acceleration off: with it on, a source
+stayed blank there. Productions were published from the site's own pages to a local test database.
+
+- **One overlay in every scene.** The link in one scene, added to two more with Add Existing and to
+  a third as a nested scene. A Take and an Out showed in all of them. In a recording of twelve
+  changes between scenes, six cuts and six fades, the graphics were whole in all 376 frames. In a
+  second one, after an Out, the graphic that had left never came back in 293 frames. The page did
+  not reload.
+- **The Bridge.** From the production page, Put on air made the source in the scene on program, Take
+  off hid it, and a second Put on air showed it again; the program scene never changed. An exported
+  HTML overlay in the same scene took, updated and went out through the Bridge, with
+  `Anna O'Brien & Sons`, `<Q&A> "live"` and `Päivi Öhman` as typed. The proof script
+  (`docs/research/obs-bridge-proof/`) passed 23 of 23.
+- **The Live dock**, as a Custom Browser Dock. Blocks followed OBS's cuts. With a scene name clicked,
+  the pointer moved off and Space pressed, two cuts from obs-websocket moved and folded nothing until
+  the focus left the dock. Sixteen presses of Take and Out each redrew the dock in 250 to 570 ms.
+  A Shared collection mark set in another browser reached the dock in 4 s, and its removal in 13 s,
+  with no reload. On this Linux window manager a click in the dock did not give it keyboard focus,
+  so the test gave the focus itself.

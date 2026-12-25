@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "47ee6b649667192538b7b614e1a0d7ae4d18036e49f2b9d296ae8904bcfd5442",
+  "authority": {
+    "status": "draft",
+    "source": "Issue #2713: specify which host delivers events and whether imported artwork gains a queue. Waits for the owner's approval."
+  },
+  "review": null
+}

@@ -1158,7 +1158,15 @@ function noacgSnap(assignments, opts) {${loopCode(`
   noacgQueue.length = 0;
   ${loopCode(`noacgRetireLoops(noacgLiveTimeline);
   noacgRetireGroupLoops();
-  `)}gsap.killTweensOf('*');
+  `) || `// The groups the snap leaves in a state whose endless motion is under way, and how far it is.
+  var looping = {};
+  noacgMachine.groups.forEach(function (group) {
+    var from = noacgCurrent[group.id];
+    var tl = noacgGroupTl[group.id];
+    if (!tl && group === noacgMachine.groups[0] && noacgPathIndex(from) === 0) tl = noacgLiveTimeline;
+    if (opts.timers !== false && tl && !tl.__noacgSwap && from !== group.initial && want[group.id] === from && tl.duration() >= 1e9) looping[group.id] = tl.time();
+  });
+  `}gsap.killTweensOf('*');
   // A state's calls run on the frame after its press and later, on the press's own timeline, so one
   // left alone lands after the snap: a celebration on a board already taken Back. The snap runs its
   // target states' calls itself, except in a group at its initial state: a press there (a point, one
@@ -1195,7 +1203,14 @@ function noacgSnap(assignments, opts) {${loopCode(`
     if (!route) continue; // unreachable — the group rests at its initial state
     for (var s = 0; s < route.length; s++) {
       var tl = noacgEnterTimeline(group, route[s]);
-      if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} tl.kill(); }
+      ${loopCode(' ') ? '' : `if (tl && looping[group.id] >= 0 && s === route.length - 1) {
+        // An instant Take or update leaves a holding screen breathing: the state stands at the
+        // end of what ends, and its endless loops go on from where they were.
+        tl.pause(0).time(tl.getChildren(false).reduce(function (end, child) {
+          return child.totalDuration() < 1e9 ? Math.max(end, child.endTime(true)) : end;
+        }, looping[group.id]) + 0.001, true).play(); // past a call at that very moment: it runs below
+        if (NOACG_ANIM.machine) noacgGroupTl[group.id] = tl;
+      } else `}if (tl) { tl.pause(0); ${loopCode('noacgSettleCue(tl)') || 'tl.progress(1, true)'};${loopCode(' noacgAdoptCueTracks(tl); noacgRetireLoops(tl);')} tl.kill(); }
       noacgCurrent[group.id] = route[s];
       if (group === noacgMachine.groups[0]) {
         var idx = noacgPathIndex(route[s]);
