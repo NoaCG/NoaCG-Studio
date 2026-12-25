@@ -1,0 +1,420 @@
+{
+  "requests": [
+    {
+      "name": "read the production's data",
+      "request": {
+        "method": "GET",
+        "url": "/api/data/state",
+        "token": "key"
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "data": {
+            "match": {
+              "home": "2"
+            }
+          },
+          "bindings": {
+            "Card": {
+              "f0": "match.home"
+            }
+          }
+        }
+      },
+      "database": {
+        "control_data_read": {
+          "data": {
+            "match": {
+              "home": "2"
+            }
+          },
+          "bindings": {
+            "Card": {
+              "f0": "match.home"
+            }
+          }
+        }
+      },
+      "reaches": {
+        "control_data_read": {
+          "p_key": "key"
+        }
+      }
+    },
+    {
+      "name": "write the production's data",
+      "request": {
+        "method": "PATCH",
+        "url": "/api/data/patch",
+        "token": "key",
+        "body": {
+          "match": {
+            "home": "3",
+            "away": null
+          }
+        }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "data": {
+            "match": {
+              "home": "3"
+            }
+          }
+        }
+      },
+      "database": {
+        "control_data_resolve": [
+          {
+            "id": "00000000-0000-4000-8000-000000000100",
+            "panel": [
+              {
+                "name": "Card",
+                "fields": [
+                  {
+                    "field": "f0",
+                    "ftype": "textfield",
+                    "title": "Score"
+                  }
+                ]
+              }
+            ],
+            "cues": []
+          }
+        ],
+        "control_data_patch": {
+          "data": {
+            "match": {
+              "home": "3"
+            }
+          },
+          "writes": []
+        }
+      },
+      "reaches": {
+        "control_data_patch": {
+          "p_key": "key",
+          "p_patch": {
+            "match": {
+              "home": "3",
+              "away": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "read a news feed",
+      "request": {
+        "method": "GET",
+        "url": "/api/data/feed?url=https%3A%2F%2Fscores.example%2Flive"
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "items": [
+            "First headline"
+          ],
+          "fetchedAt": "2026-12-25T12:00:00.000Z"
+        }
+      },
+      "database": {
+        "feed_cache": {
+          "key": "k",
+          "address": "https://scores.example/live",
+          "items": [
+            "First headline"
+          ],
+          "etag": null,
+          "last_modified": null,
+          "fetched_at": "2026-12-25T12:00:00.000Z",
+          "next_allowed_at": "2999-01-01T00:00:00.000Z",
+          "claimed_until": "1970-01-01T00:00:00.000Z",
+          "error": null,
+          "fix": null,
+          "failing_since": null,
+          "refused": false,
+          "feed_wait_ms": null
+        }
+      }
+    },
+    {
+      "name": "read a JSON address",
+      "request": {
+        "method": "GET",
+        "url": "/api/data/json?url=https%3A%2F%2Fscores.example%2Flive"
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "payload": {
+            "home": 1
+          },
+          "fetchedAt": "2026-12-25T12:00:00.000Z"
+        }
+      },
+      "database": {
+        "feed_cache": {
+          "key": "k",
+          "address": "https://scores.example/live",
+          "items": [
+            {
+              "home": 1
+            }
+          ],
+          "etag": null,
+          "last_modified": null,
+          "fetched_at": "2026-12-25T12:00:00.000Z",
+          "next_allowed_at": "2999-01-01T00:00:00.000Z",
+          "claimed_until": "1970-01-01T00:00:00.000Z",
+          "error": null,
+          "fix": null,
+          "failing_since": null,
+          "refused": false,
+          "feed_wait_ms": null
+        }
+      }
+    },
+    {
+      "name": "sample a JSON address",
+      "request": {
+        "method": "GET",
+        "url": "/api/data/feed?as=json&url=https%3A%2F%2Fscores.example%2Flive"
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "sample": {
+            "home": 1
+          }
+        }
+      },
+      "upstream": {
+        "home": 1
+      }
+    },
+    {
+      "name": "ask an agent for a sample",
+      "request": {
+        "method": "POST",
+        "url": "/api/data/source",
+        "token": "key",
+        "body": {
+          "v": 1,
+          "op": "sample",
+          "sourceId": "scores"
+        }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "waiting": true,
+          "asked": "/^\\d{4}-\\d\\d-\\d\\dT/"
+        }
+      },
+      "database": {
+        "control_shows": {
+          "id": "00000000-0000-4000-8000-000000000100"
+        },
+        "control_source_context_by_key": {
+          "entry": {
+            "id": "scores",
+            "kind": "external",
+            "config": {
+              "v": 1,
+              "configRevision": 1,
+              "endpoint": "https://scores.example/live"
+            }
+          }
+        },
+        "control_source_reads": {
+          "owner": "agent",
+          "claim": "agent:abc",
+          "lease_until": "2999-01-01T00:00:00.000Z"
+        },
+        "production_source_snapshots": null
+      }
+    },
+    {
+      "name": "read the agent's sample",
+      "request": {
+        "method": "POST",
+        "url": "/api/data/source",
+        "token": "key",
+        "body": {
+          "v": 1,
+          "op": "sample",
+          "sourceId": "scores",
+          "asked": "2026-12-25T12:00:00.000Z"
+        }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "sample": {
+            "home": 1
+          }
+        }
+      },
+      "database": {
+        "control_shows": {
+          "id": "00000000-0000-4000-8000-000000000100"
+        },
+        "control_source_context_by_key": {
+          "entry": {
+            "id": "scores",
+            "kind": "external",
+            "config": {
+              "v": 1,
+              "configRevision": 1,
+              "endpoint": "https://scores.example/live"
+            }
+          }
+        },
+        "production_source_snapshots": {
+          "payload": {
+            "home": 1
+          },
+          "status": {
+            "asked": "2026-12-25T12:00:00.000Z",
+            "sampledAt": "2026-12-25T12:00:00.000Z"
+          }
+        }
+      }
+    },
+    {
+      "name": "load a sound",
+      "request": {
+        "method": "POST",
+        "url": "/api/output/assets",
+        "token": "slug",
+        "body": {
+          "version": "33333333-3333-4333-8333-333333333333",
+          "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "url": "/^http.+/"
+        }
+      },
+      "database": {
+        "control_output_audio_manifest": {
+          "owner": "uploader",
+          "assets": [
+            {
+              "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "storageKey": "uploader/audio-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        },
+        "object": {
+          "signedURL": "/object/sign/user-assets/sound?token=t"
+        }
+      },
+      "reaches": {
+        "control_output_audio_manifest": {
+          "p_output_slug": "slug",
+          "p_version": "33333333-3333-4333-8333-333333333333"
+        }
+      }
+    },
+    {
+      "name": "open an OGraf package",
+      "request": {
+        "method": "POST",
+        "url": "/api/output/assets?ograf",
+        "token": "slug",
+        "body": {
+          "version": "33333333-3333-4333-8333-333333333333",
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "answer": {
+        "status": 200,
+        "body": {
+          "base": "/^\\/ograf\\/[A-Za-z0-9_-]+\\/$/"
+        }
+      },
+      "database": {
+        "control_output_ograf_show": "00000000-0000-4000-8000-000000000100"
+      },
+      "reaches": {
+        "control_output_ograf_show": {
+          "p_output_slug": "slug",
+          "p_version": "33333333-3333-4333-8333-333333333333",
+          "p_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    },
+    {
+      "name": "load a file of an OGraf package opened before",
+      "request": {
+        "method": "GET",
+        "url": "/api/output/assets?ograf=0dRHHSu_hjkszkh6hs-_3OvUm67K52Jvew-ZEtxnJkVgeio_codaEE5fjEw0wT_vw4fLFY_iapnPOcys0umfWj7Mq-4PHn1VjW4AtIMl8OpAnZFg9sDDYCEzELM12eVyhCq81AmF8i0_KTbU0yhSn0MKy0kWu8VeJXl16-D62CfZo0NRyZI&path=main.mjs"
+      },
+      "answer": {
+        "status": 200,
+        "text": "export default 1"
+      },
+      "database": {
+        "control_output_ograf_file": "data:text/javascript;base64,ZXhwb3J0IGRlZmF1bHQgMQ=="
+      },
+      "reaches": {
+        "control_output_ograf_file": {
+          "p_show": "00000000-0000-4000-8000-000000000100",
+          "p_output_slug": "slug",
+          "p_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "p_path": "main.mjs"
+        }
+      }
+    },
+    {
+      "name": "count a visit",
+      "request": {
+        "method": "POST",
+        "url": "/api/events",
+        "body": {
+          "event": "visit",
+          "visitorId": "33333333-3333-4333-8333-333333333333",
+          "detail": "app"
+        }
+      },
+      "answer": {
+        "status": 204
+      },
+      "reaches": {
+        "funnel_events": {
+          "event": "visit",
+          "visitor_id": "33333333-3333-4333-8333-333333333333",
+          "detail": "app"
+        }
+      }
+    },
+    {
+      "name": "withdraw from the usage counts",
+      "request": {
+        "method": "POST",
+        "url": "/api/events",
+        "body": {
+          "action": "withdraw",
+          "visitorId": "33333333-3333-4333-8333-333333333333"
+        }
+      },
+      "answer": {
+        "status": 204
+      },
+      "reaches": {
+        "funnel_events": "visitor_id=eq.33333333-3333-4333-8333-333333333333"
+      }
+    }
+  ],
+  "removed": []
+}
