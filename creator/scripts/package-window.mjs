@@ -56,7 +56,7 @@ fs.copyFileSync(path.join(root, 'test', 'window-agents.mjs'), path.join(target, 
 npm(app, 'ci', ...options);
 // The NoaCG tools of this repository, until the ones that the window needs are released.
 npm(cli, 'pack', '--silent', '--pack-destination', scratch);
-npm(app, 'install', '--no-save', '--no-package-lock', ...options, path.join(scratch, fs.readdirSync(scratch)[0]));
+npm(app, 'install', '--no-save', '--no-package-lock', ...options, path.join(scratch, fs.readdirSync(scratch).find((name) => name.endsWith('.tgz'))));
 // Windows' voice typing is started through koffi. It is optional, because only Windows needs it, and npm
 // installs its ready part only on the system that it is for. So both are unpacked here.
 const { packages } = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));

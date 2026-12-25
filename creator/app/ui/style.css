@@ -58,7 +58,7 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 .person { align-self: flex-end; max-width: 88%; padding: 9px 13px; border-radius: 14px 14px 4px 14px; background: var(--raised); white-space: pre-wrap; }
 .person small { display: block; color: var(--dim); }
 .agent { display: flex; flex-direction: column; gap: 8px; }
-.agent ul { padding-left: 20px; }
+.agent ul, .agent ol { padding-left: 20px; }
 .agent .table { overflow-x: auto; }
 .agent table { border-collapse: collapse; font-size: 13px; }
 .agent th, .agent td { padding: 4px 12px 4px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal; }
@@ -66,7 +66,7 @@ header h1 { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: 
 .agent pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--mid); }
 .agent a { color: inherit; text-underline-offset: 2px; }
 .thought { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--dim); font-size: 13px; }
-.thought ul { padding-left: 18px; }
+.thought ul, .thought ol { padding-left: 18px; }
 details .thought { margin-top: 6px; }
 .did { display: flex; gap: 8px; color: var(--dim); font-size: 13px; }
 .did svg { margin-top: 2px; }

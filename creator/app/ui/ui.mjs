@@ -116,10 +116,13 @@ function formatted(text) {
         list = null;
         continue;
       }
-      const item = /^\s*(?:[-*•]|\d+\.)\s+(.*)/.exec(line);
+      const item = /^\s*(?:[-*•]|(\d+)\.)\s+(.*)/.exec(line);
       if (!item) { list = null; out.push(make('p', {}, words(line.replace(/^#+\s*/, '')))); continue; }
-      if (!list) out.push(list = make('ul'));
-      list.append(make('li', {}, words(item[1])));
+      const [, number, said] = item;
+      const kind = number ? 'OL' : 'UL';
+      if (list?.tagName !== kind) out.push(list = make(kind));
+      // Its own number: empty lines between the steps would start each one at 1.
+      list.append(make('li', number ? { value: number } : {}, words(said)));
     }
   }
   return out;
