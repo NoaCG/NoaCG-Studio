@@ -72,7 +72,7 @@ export function tierOfJob(workflow, jobName, rules = JOB_TIERS) {
 
 /**
  * Existing jobs a change of the map itself gives another tier (Rule X11): those that keep their
- * file and name. A renamed job or file is priced as new where it lands, by both maps (Rule X10), and
+ * file and name. A renamed job or file is priced where it lands, by both maps (Rule X10), and
  * a deleted one costs nothing; an edited map alone would move the cost with no price at all.
  * `base` and `head` are the two maps' rules, `workflows` and `kept` map a file name to its text at
  * the base and at the head.
@@ -128,7 +128,7 @@ const nameIn = (name, combo) => name.replace(/\$\{\{\s*matrix\.([\w.-]+)\s*\}\}/
  * never free.
  */
 export function workflowShape(text) {
-  const shape = { jobs: [], names: {}, crons: [], triggers: new Set(), filters: {}, width: {}, dynamic: {}, runNames: {}, conditions: {}, calls: {} };
+  const shape = { jobs: [], names: {}, crons: [], triggers: new Set(), filters: {}, width: {}, dynamic: {}, runNames: {}, conditions: {}, calls: {}, bodies: {} };
   let doc;
   try { doc = parseWorkflow(text); if (typeof doc !== 'object' || Array.isArray(doc)) throw new Error('not a map'); } catch {
     return { ...shape, jobs: ['unreadable'], names: { unreadable: 'a workflow file that cannot be read' }, triggers: new Set(['unreadable']), width: { unreadable: 1 }, dynamic: { unreadable: true }, runNames: { unreadable: ['unreadable'] }, unreadable: true };
@@ -147,6 +147,8 @@ export function workflowShape(text) {
     if (typeof name === 'string') shape.names[job] = name;
     if (body?.if != null) shape.conditions[job] = String(body.if);
     if (typeof uses === 'string') shape.calls[job] = uses;
+    // With what it inherits from the workflow, and without its condition, which `widened` judges.
+    shape.bodies[job] = JSON.stringify([{ ...body, if: undefined }, doc.env ?? null, doc.defaults ?? null]);
     const runs = isExpression(strategy) ? null : matrixRuns(strategy?.matrix);
     if (runs === null) shape.dynamic[job] = true;
     shape.width[job] = runs?.length ?? 1;
@@ -188,10 +190,10 @@ function pushesEverywhere(filter = {}) {
 // What limits when a trigger runs; `inputs`, `secrets` and `outputs` only declare.
 const FILTERS = new Set(['branches', 'branches-ignore', 'tags', 'tags-ignore', 'paths', 'paths-ignore', 'types', 'workflows']);
 
-/** Triggers that lost a filter (`paths`, `types`, ...) between two shapes: what they ran before is not known, only that it was less. */
-function unfiltered(before, after) {
-  // Dropping a push trigger's branch filter is priced by the pushes it adds (`pushesEverywhere`).
-  return Object.entries(before.filters).filter(([t, was]) => after.triggers.has(t) && Object.keys(was).some((k) => FILTERS.has(k) && !(t === 'push' && /^branches/.test(k)) && !(k in (after.filters[t] ?? {})))).map(([t]) => t);
+/** Triggers that lost a filter (`paths`, `types`, ...) between two shapes: what they ran before is not known, only that it was less. `exact` also counts a filter whose value changed. */
+function unfiltered(before, after, exact = false) {
+  // In one file, dropping a push trigger's branch filter is priced by the pushes it adds (`pushesEverywhere`).
+  return Object.entries(before.filters).filter(([t, was]) => after.triggers.has(t) && Object.keys(was).some((k) => FILTERS.has(k) && (exact ? !same(was[k], after.filters[t]?.[k]) : !(t === 'push' && /^branches/.test(k)) && !(k in (after.filters[t] ?? {}))))).map(([t]) => t);
 }
 
 /** Whether a job's `if:` may let more runs through than before: any edit but a condition added with `&&`. */
@@ -225,6 +227,22 @@ export function cadence(shape, e, { dispatched = true, called = null, without = 
   const manualOnly = shape.triggers.size === 1 && has('workflow_dispatch') && !dispatched;
   if (!manualOnly && [...shape.triggers].some((t) => !KNOWN.has(t) && has(t) && !(t === 'workflow_dispatch' && shape.crons.length))) runs = Math.max(runs, 1);
   return { runs, daily: shape.crons.reduce((n, c) => n + cronRunsPerDay(c), 0) + (called?.daily ?? 0) };
+}
+
+/** The old job each job of a workflow continues, by its key or, once that key is gone, by its name. */
+function successors(before, after) {
+  // Each old job has at most one successor: once a renamed key inherits it, a second copy under
+  // the same name is a new job (Rule X10).
+  const taken = new Set(after.jobs.filter((j) => before.jobs.includes(j)));
+  const from = {};
+  for (const job of after.jobs) {
+    const name = after.names[job] ?? job;
+    // A name finds the old job only when its old key is gone: a copy of a job under a new key,
+    // even with the same name, is a new job (Rule X10).
+    const oldKey = before.jobs.includes(job) ? job : before.jobs.find((j) => (before.names[j] ?? j) === name && !taken.has(j));
+    if (oldKey !== undefined) { taken.add(oldKey); from[job] = oldKey; }
+  }
+  return { from, gone: before.jobs.filter((j) => !taken.has(j)) };
 }
 
 /** How often the repository's workflows call `file` (`uses: ./.github/workflows/<file>`), through callers of callers too. */
@@ -417,29 +435,36 @@ export function priceAdditions({ added = [], workflows = {}, estimates, repo }) 
     if (!priced[f] && callable(head) && repo.base?.workflows?.[f] !== undefined) priced[f] = { base: repo.base.workflows[f], head };
   }
   const calledOn = (side, starts, f, shape) => (repo?.[side]?.workflows && shape.triggers.has('workflow_call') ? callsOf(f, repo[side].workflows, e, starts()) : null);
-  for (const [wf, { base, head, baseFile = wf }] of Object.entries(priced)) {
+  const sides = Object.entries(priced).map(([wf, { base, head, baseFile = wf }]) => {
     const before = workflowShape(base);
     const after = workflowShape(head);
     const dispatched = !manualOnly(base) || !baseStarts() || baseStarts().has(baseFile);
     const calledBefore = calledOn('base', baseStarts, baseFile, before);
-    const was = cadence(before, e, { dispatched, called: calledBefore });
+    const ran = (without) => cadence(before, e, { dispatched, called: calledBefore, without });
+    return { wf, baseFile, before, after, ran, ...successors(before, after) };
+  });
+  // A job that leaves one workflow and arrives in another in the same change, with the same key,
+  // name, body and inherited `env` and `defaults`, is the same job. It pays for what it runs more there, like a job that stayed.
+  // Any other difference makes it a new job, and one departure pays for one arrival.
+  const departed = sides.flatMap((side) => side.gone.map((key) => ({ side, key })));
+  const arrivedFrom = (side, job) => {
+    const i = departed.findIndex((d) => d.side !== side && d.key === job && d.side.before.bodies[job] !== undefined && d.side.before.bodies[job] === side.after.bodies[job]);
+    return i < 0 ? null : departed.splice(i, 1)[0].side;
+  };
+  for (const side of sides) {
+    const { wf, after, from } = side;
     const now = cadence(after, e, { dispatched: !headStarts || headStarts.has(wf), called: calledOn('head', () => headStarts, wf, after) });
-    // A trigger that lost its filter ran less often before, by how much nobody knows, so what it
-    // runs now is priced whole (Rule X10).
-    const opened = unfiltered(before, after);
-    const wasOpen = opened.length ? cadence(before, e, { dispatched, called: calledBefore, without: opened }) : was;
-    // A renamed key or a renamed display name is the same job, not a new one. A removed job earns
-    // no credit: pricing it would let a cheap removal pay for an expensive addition.
-    // Each old job has at most one successor: once a renamed key inherits it, a second copy under
-    // the same name is a new job (Rule X10).
-    const taken = new Set(after.jobs.filter((j) => before.jobs.includes(j)));
     for (const job of after.jobs) {
       const name = after.names[job] ?? job;
       // Offline jobs are priced here like any other (Rule X10); offline SPEC minutes stay the table line's.
-      // A name finds the old job only when its old key is gone: a copy of a job under a new key,
-      // even with the same name, is a new job (Rule X10).
-      const oldKey = before.jobs.includes(job) ? job : before.jobs.find((j) => (before.names[j] ?? j) === name && !taken.has(j));
-      if (oldKey !== undefined) taken.add(oldKey);
+      // A renamed key or a renamed display name is the same job, not a new one. A removed job earns
+      // no credit: pricing it would let a cheap removal pay for an expensive addition.
+      const origin = from[job] === undefined ? arrivedFrom(side, job) : side;
+      const { before, baseFile } = origin ?? side;
+      const oldKey = origin === side ? from[job] : origin ? job : undefined;
+      // A trigger that lost its filter ran less often before, by how much nobody knows, so what it
+      // runs now is priced whole (Rule X10). In another file, a changed filter counts too.
+      const opened = unfiltered(before, after, origin !== null && origin !== side);
       // A new job pays for every run of every matrix entry, at the slowest measured job of its tier;
       // an existing job pays for the runs a more frequent trigger or schedule adds and for any
       // matrix entries it gains, never less than nothing. A matrix built at run time is counted at
@@ -449,7 +474,7 @@ export function priceAdditions({ added = [], workflows = {}, estimates, repo }) 
       const wasIn = oldKey === undefined ? {} : widths(before, oldKey, (n) => tierOfJob(baseFile, n, baseTiers));
       // A condition that may let more runs through had an unknown cost before, so it is priced whole.
       const looser = oldKey !== undefined && widened(before.conditions[oldKey], after.conditions[job]);
-      const ranBefore = looser ? { runs: 0, daily: 0 } : wasOpen;
+      const ranBefore = looser ? { runs: 0, daily: 0 } : (origin ?? side).ran(opened);
       for (const [tier, w] of Object.entries(widths(after, job, (n) => tierOfJob(wf, n)))) {
         // A job moved into another tier by a rename brings its whole cost there: it is new to that
         // tier, so its old tier's headroom or exceptions never cover it.
