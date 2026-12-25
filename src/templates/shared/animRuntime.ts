@@ -1191,7 +1191,9 @@ function noacgClear(element) {
 // element takes those too: every such part fell into the corner when an output came back after a
 // reload (#4457). So what stands inline before the first cue is noted once, and a reset puts those
 // properties back, and only those: one a cue writes (its keyframes, builders and calls) as it was
-// noted, any other as it stands now, since update() may have written it since.
+// noted, any other as it stands now, since update() may have written it since. What shows or hides a
+// part is cleared when no cue is known to have changed it, which leaves it to the stylesheet: a part
+// update() showed is not hidden again, and an answer a cue's timer showed does not stay up.
 var noacgInlineNoted = null; // the elements with a note
 var noacgAnimated = /^(opacity|visibility|transform|transform-origin|translate|rotate|scale|clip-path|filter)$/;
 function noacgNoteAllInline() {
@@ -1235,7 +1237,11 @@ function noacgNoteTweens(tweens) {
     tween.targets().forEach(function (target) {
       if (!target || !target.__noacgInline) return;
       noacgNoteWrites(target, Object.keys(tween.vars));
-      [].concat(tween.vars.keyframes || []).forEach(function (key) { noacgNoteWrites(target, Object.keys(key)); });
+      [].concat(tween.vars.keyframes || []).forEach(function (key) {
+        noacgNoteWrites(target, Object.keys(key));
+        // Keyframes by percentage name their properties one level down.
+        Object.keys(key).forEach(function (at) { if (/%$/.test(at)) noacgNoteWrites(target, Object.keys(key[at])); });
+      });
     });
   });
 }
@@ -1243,7 +1249,10 @@ function noacgNoteTweens(tweens) {
 // write: an answer a call showed is hidden again when the graphic goes back.
 function noacgNoteWhile(run) {
   noacgNoteAllInline();
+  if (!noacgInlineNoted.length) return run();
   var before = noacgInlineNoted.map(function (element) { return element.style.cssText; });
+  // A tween already running may be update()'s own.
+  gsap.getTweensOf(noacgInlineNoted).forEach(function (tween) { tween.__noacgKnown = true; });
   try { return run(); } finally {
     noacgInlineNoted.forEach(function (element, i) {
       if (element.style.cssText === before[i]) return;
@@ -1251,7 +1260,7 @@ function noacgNoteWhile(run) {
       was.cssText = before[i];
       noacgNoteWrites(element, noacgInlineNames(was).concat(noacgInlineNames(now)).filter(function (name) { return was.getPropertyValue(name) !== now.getPropertyValue(name); }));
     });
-    if (noacgInlineNoted.length) noacgNoteTweens(gsap.getTweensOf(noacgInlineNoted));
+    noacgNoteTweens(gsap.getTweensOf(noacgInlineNoted).filter(function (tween) { return !tween.__noacgKnown; }));
   }
 }
 function noacgPutInlineBack(element, own, now) {
@@ -1262,7 +1271,7 @@ function noacgPutInlineBack(element, own, now) {
     var value = stood.getPropertyValue(name);
     // A shorthand holding a var() reads empty on both sides, and stays as noted.
     if (wrote[name] || value === style.getPropertyValue(name)) return;
-    if (value) style.setProperty(name, value, stood.getPropertyPriority(name));
+    if (value && !/^(display|visibility|opacity)$/.test(name)) style.setProperty(name, value, stood.getPropertyPriority(name));
     else style.removeProperty(name);
   });
 }
