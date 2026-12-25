@@ -427,3 +427,7 @@ Creator. A reader who did not know which was which compared the pictures, four t
   Claude Code Antigravity still won none. One job for each brief is a small sample.
 - A look in a later message now counts for the last change, as long as nothing changed since. Before, the
   words "Did not look again" stayed when an agent stopped at a no and looked after "Go on without it".
+- On air without an account: `noacg pack --out` makes a folder that serves the graphics to OBS or vMix on this
+  computer. The first message names it for people who want no account, and Creator does not take the folder
+  for a graphic of the project. A run with Claude Code made it and told the steps in 4 minutes. That folder
+  was not tried in OBS, nor on Windows.

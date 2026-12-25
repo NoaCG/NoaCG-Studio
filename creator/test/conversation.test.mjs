@@ -555,3 +555,11 @@ test('a copy of a graphic in the top folder hides nothing', () => {
   assert.deepEqual(names(), ['.', 'strap', 'topic']);
   assert.deepEqual([graphicsWith(['topic/a.css'], names()), graphicsWith(['own.html'], names())], [['topic'], ['.']]);
 });
+
+test('what is packed for OBS on this computer is no graphic of the project', () => {
+  for (const name of ['strap', 'show', 'show/strap']) { fs.mkdirSync(path.join(project, name), { recursive: true }); fs.writeFileSync(path.join(project, name, 'page.html'), 'x'); }
+  const names = () => packagesIn(project).map((dir) => path.relative(project, dir));
+  assert.deepEqual(names(), ['opening', 'show', 'strap']);
+  for (const name of ['payload.json', 'relay.py']) fs.writeFileSync(path.join(project, 'show', name), 'x');
+  assert.deepEqual(names(), ['opening', 'strap']);
+});

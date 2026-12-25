@@ -22,6 +22,8 @@ export function packagesIn(project) {
     // An agent can remove a folder while this looks.
     try { all = fs.readdirSync(dir, { withFileTypes: true }); } catch (error) { if (dir === project) throw error; return; }
     const entries = all.filter((entry) => !entry.name.startsWith('.') && entry.name !== 'node_modules');
+    // What `noacg pack` made for OBS and vMix holds copies of the graphics, with a program that serves them.
+    if (dir !== project && ['payload.json', 'relay.py'].every((name) => entries.some((entry) => entry.isFile() && entry.name === name))) return;
     const pages = entries.filter((entry) => entry.isFile() && /\.html$/i.test(entry.name)).map((entry) => entry.name);
     if (pages.length) found.push({ dir, pages });
     // The project's own folder can be a graphic and still hold more of them.
