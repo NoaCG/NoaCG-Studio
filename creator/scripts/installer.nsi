@@ -63,7 +63,8 @@ Section
   ; Whole, so that no file of an older version stays between the new ones.
   RMDir /r "$INSTDIR"
   SetOutPath "$INSTDIR"
-  File /r "${FROM}/*"
+  ; Its words are for the folder that needs no installing. This copy is removed in Windows' own list.
+  File /r /x "Read me first.txt" "${FROM}/*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${KEY}" DisplayName "${NAME}"
