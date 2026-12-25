@@ -35,6 +35,12 @@ export interface AgentSessionIo {
   changed: (view: AgentView) => void;
 }
 
+/** A practice page's own id: a pass allowed there is never continued by an ordinary page, nor the other way
+ *  round (docs/work-specs/practice-run/spec.md Q17). The database keeps the id of the page that answers. */
+const PRACTICE = 'practice';
+export const practicePageId = (random: string): string => (PRACTICE + random).slice(0, 16);
+const practises = (page: string | null) => !!page?.startsWith(PRACTICE);
+
 /** How often a page asks whether an agent asks. */
 export const LOOK_MS = 15_000;
 /** An answer that took longer than this brings no press. */
@@ -80,14 +86,17 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
   /** Stopped here: never answered again, whatever the server still says of it. */
   const over = new Set<string>();
   const stopped = (id: string) => over.has(id) || io.stops.read().includes(id);
-  const start = (id: string, name: string, here: boolean) => {
-    if (pass !== id) {
-      had = 0;
-      owed = null;
-      sentState = '';
-      activeAt = io.now();
-    }
+  /** Another pass counts its presses from one and has been sent nothing yet. */
+  const adopt = (id: string) => {
+    if (pass === id) return;
+    had = 0;
+    owed = null;
+    sentState = '';
+    activeAt = io.now();
     pass = id;
+  };
+  const start = (id: string, name: string, here: boolean) => {
+    adopt(id);
     show({ at: 'on', agent: name, here, last: view.at === 'on' ? view.last : null });
   };
   const ended = (reason: string) => {
@@ -136,11 +145,11 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
       return;
     }
     if (!seen.allowed) {
-      pass = seen.id;
+      adopt(seen.id);
       show({ at: 'asked', agent: seen.agent });
       return;
     }
-    const here = seen.page === io.page || !seen.answered;
+    const here = seen.page === io.page || (!seen.answered && practises(seen.page) === practises(io.page));
     start(seen.id, seen.agent, here);
     if (here) nextAt = 0;
   };
@@ -215,11 +224,13 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
     }
   };
 
-  const stop: AgentSession['stop'] = async (reason = 'stopped') => {
+  /** The last Stop until the server has it: a second one waits for the same. */
+  let telling: Promise<void> | undefined;
+  const stop: AgentSession['stop'] = (reason = 'stopped') => {
     const id = pass;
-    if (!id) return;
+    if (!id) return telling ?? Promise.resolve();
     ended(reason);
-    await end(id, reason);
+    return (telling = end(id, reason));
   };
 
   return {
@@ -240,9 +251,9 @@ export function createAgentSession(io: AgentSessionIo): AgentSession {
         // Stop or Publish may have come meanwhile.
         if (stopped(id)) return;
         if (allowed) {
-          start(id, name, true);
           activeAt = io.now();
-          nextAt = 0;
+          // Read again whose it is: another page may have been let in while this one still showed the ask.
+          await lookNow().catch((e) => { nextAt = 0; throw e; });
         } else {
           pass = null;
           show({ at: 'ended', agent: name, reason: 'lapsed' });

@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { agentState, cueRevision, runAgentPress } = await import('../src/control/agentOperate.ts');
-const { createAgentSession, LATE_MS, LOOK_MS } = await import('../src/control/agentSession.ts');
+const { createAgentSession, LATE_MS, LOOK_MS, practicePageId } = await import('../src/control/agentSession.ts');
 const { readRecord } = await import('../src/backend/agentPass.ts');
 
 // ── The judgement ───────────────────────────────────────────────────────────────────────────────
@@ -188,7 +188,7 @@ test('a verb that throws, or that nobody answered, is not known', async () => {
 // ── The page's session with the database ────────────────────────────────────────────────────────
 
 /** A page on a made-up database: `answers` is what each beat brings, in turn. */
-function session({ seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me', answered: true }, answers = [], stops = [] } = {}) {
+function session({ seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me', answered: true }, answers = [], stops = [], me = 'me' } = {}) {
   let now = 1_000_000;
   let kept = stops;
   const w = { seen, answers, calls: [], ran: [], views: [], late: 0, down: false, hold: null, held: null };
@@ -196,9 +196,15 @@ function session({ seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me',
   w.advance = (ms) => { now += ms; };
   w.stops = () => kept;
   w.session = createAgentSession({
-    door: {
+    door: w.door = {
       look: async () => { reach(); w.calls.push(['look']); const seen = w.seen; if (w.hold) await w.hold; return seen; },
-      allow: async (id, page) => { w.calls.push(['allow', id, page]); if (w.hold) await w.hold; return w.allows ?? true; },
+      allow: async (id, page) => {
+        w.calls.push(['allow', id, page]);
+        if (w.hold) await w.hold;
+        // As the database does: the first page to allow is the one that answers.
+        if (w.seen && !w.seen.allowed && w.allows !== false) w.seen = { ...w.seen, allowed: true, page, answered: true };
+        return w.allows ?? true;
+      },
       end: async (id, reason) => { reach(); w.calls.push(['end', id, reason]); },
       beat: async (id, page, had, state, result) => {
         reach();
@@ -209,7 +215,7 @@ function session({ seen = { id: 'p1', agent: 'Codex', allowed: true, page: 'me',
         return answer;
       },
     },
-    production: 's1', page: 'me', now: () => now,
+    production: 's1', page: me, now: () => now,
     run: async (press) => { w.ran.push(press.n); if (w.held) await w.held; return { n: press.n, outcome: 'ran', note: '', label: 'Anna' }; },
     state: () => ({ v: 1, cues: [], onAir: [], controls: [] }),
     stops: { read: () => kept, write: (ids) => { kept = ids; } },
@@ -230,7 +236,7 @@ test('an ask is shown, a press of Allow names this page, and only then does the 
   await w.session.tick();
   assert.equal(w.calls.length, 2);
   await w.session.allow();
-  assert.deepEqual(w.calls.at(-1), ['allow', 'p1', 'me']);
+  assert.deepEqual(w.calls.slice(-2), [['allow', 'p1', 'me'], ['look']], 'and it reads back that the pass is its own');
   assert.equal(w.session.view().at, 'on');
   await w.session.tick();
   assert.equal(w.calls.at(-1)[0], 'beat');
@@ -296,6 +302,45 @@ test('AC-3: a Stop the server never heard is kept through a reload, told again, 
   assert.deepEqual(reloaded.ran, []);
 });
 
+test('Q17: a Stop pressed in a practice holds in the next practice, and End practice waits for one on its way', async () => {
+  const hold = gate();
+  const w = session({ me: practicePageId('0123456789abcdef') });
+  await w.session.look();
+  const real = w.door.end;
+  w.door.end = async (...args) => { await hold.wait; return real(...args); };
+  const first = w.session.stop();
+  let told = false;
+  const again = w.session.stop().then(() => { told = true; });
+  await new Promise(setImmediate);
+  assert.equal(told, false);
+  hold.open();
+  await Promise.all([first, again]);
+  assert.equal(told, true);
+  const next = session({ me: practicePageId('zzzzzzzzzzzzzzzz'), stops: ['p1'], seen: { id: 'p1', agent: 'Codex', allowed: true, page: practicePageId('0123456789abcdef'), answered: false } });
+  await next.session.look();
+  assert.equal(next.session.view().at, 'none');
+  assert.ok(!next.calls.some((c) => c[0] === 'beat'));
+});
+
+test('a second pass allowed on the same page starts from its first press, and is sent the page again', async () => {
+  const w = session({ answers: [{ press: { n: 1, verb: 'take' } }] });
+  await w.session.look();
+  await w.session.tick();
+  await new Promise(setImmediate);
+  await w.session.stop();
+  w.seen = { id: 'p2', agent: 'Codex', allowed: false, page: null, answered: false };
+  w.advance(LOOK_MS + 1);
+  await w.session.look();
+  assert.equal(w.session.view().at, 'asked');
+  w.answers.push({ press: { n: 1, verb: 'take' } });
+  await w.session.allow();
+  const beats = w.calls.length;
+  await w.session.tick();
+  await new Promise(setImmediate);
+  assert.deepEqual(w.calls.slice(beats).find((c) => c[0] === 'beat'), ['beat', 0, null]);
+  assert.deepEqual(w.ran, [1, 1]);
+});
+
 test('AC-5: a press that took over 3 seconds to arrive is not run, and says so', async () => {
   const w = session({ answers: [{ press: { n: 1, verb: 'take' } }] });
   await w.session.look();
@@ -337,6 +382,32 @@ test('another page that answers keeps the pass; once it is gone this one takes o
   assert.equal(w.calls.at(-1)[0], 'beat');
 });
 
+test('Q17: a pass allowed in a practice is never continued by an ordinary page, nor the other way round', async () => {
+  const practice = practicePageId('0123456789abcdef');
+  assert.match(practice, /^[a-z0-9]{16}$/, 'an id the database takes');
+  for (const [me, theirs] of [['me', practice], [practice, 'other']]) {
+    const w = session({ me, seen: { id: 'p1', agent: 'Codex', allowed: true, page: theirs, answered: false }, answers: [{ press: { n: 1, verb: 'take' } }] });
+    await w.session.look();
+    assert.equal(w.session.view().here, false, 'it is said, with Stop, and not answered');
+    w.advance(LOOK_MS + 1);
+    await w.session.tick();
+    assert.deepEqual(w.calls, [['look'], ['look']]);
+    assert.deepEqual(w.ran, []);
+  }
+  // A practice opened again carries on with its own.
+  const again = session({ me: practicePageId('zzzzzzzzzzzzzzzz'), seen: { id: 'p1', agent: 'Codex', allowed: true, page: practice, answered: false } });
+  await again.session.look();
+  assert.equal(again.session.view().here, true);
+  // Allowed in a practice while this page still showed the ask, and the practice gone since.
+  const late = session({ seen: { id: 'p1', agent: 'Codex', allowed: false, page: null, answered: false } });
+  await late.session.look();
+  late.seen = { id: 'p1', agent: 'Codex', allowed: true, page: practice, answered: false };
+  await late.session.allow();
+  assert.equal(late.session.view().here, false);
+  await late.session.tick();
+  assert.ok(!late.calls.some((c) => c[0] === 'beat'));
+});
+
 test('the server ending the pass is shown, and a database without passes is asked once', async () => {
   const w = session({ answers: [{ ended: 'idle' }] });
   await w.session.look();
@@ -360,7 +431,7 @@ test('Allow waits for a look on its way, and Don’t allow during it wins', asyn
   const allowing = w.session.allow();
   look.open();
   await Promise.all([looking, allowing]);
-  assert.deepEqual(w.calls.map((c) => c[0]), ['look', 'look', 'allow']);
+  assert.deepEqual(w.calls.map((c) => c[0]), ['look', 'look', 'allow', 'look']);
   assert.equal(w.session.view().at, 'on');
 
   const x = session({ seen: asked });

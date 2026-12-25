@@ -12,13 +12,45 @@ internal names.
 
 ## Unreleased
 
-- When you ask to watch a graphic being made, your agent no longer saves it to your library on its
-  own. It says the graphic is ready and offers to save, so you can still move it, recolour it or
-  ask for a change first. A request that asks for the save is still saved at once, and so is a graphic
-  you did not ask to watch.
-- Your agent now tells you when the NoaCG plugin you have installed is an old one, with the
-  commands that update it. They are now printed one per line, because Windows PowerShell refuses `&&`. A plugin does not update itself unless you turn that on, and until now
-  `noacg doctor` said so only to the agent. Versions 0.12.4 and older have no live preview at all.
+## 0.18.1 - 2026-12-25
+
+This version is about watching a graphic while your agent makes it: nothing is saved until you
+say so.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version. If yours is
+  0.12.4 or older, it has no live preview at all.
+
+What is new:
+
+- **Your agent asks before it saves a graphic you are watching.** You can still move it, recolour it or
+  ask for a change first. Before, it saved the graphic to your library as soon as its own checks
+  passed. When your request asks for the save, or you did not ask to watch, it still saves at once.
+- **Your agent tells you when your NoaCG plugin is old**, and how to update it. A plugin does not
+  update itself unless you turn that on, and until now only the agent saw it, in `noacg doctor`.
+- `noacg doctor` prints that update as two commands, one per line, because Windows PowerShell refuses
+  two joined with `&&`.
+
+## 0.18.0 - 2026-12-25
+
+This version lets your agent try a whole show, with clips, lights and sound, without any of it
+reaching your equipment.
+
+What you may have to do:
+
+- Update the `noacg` plugin too, so your agent reads the guides that match this version.
+- Open the production in NoaCG and press Practice in its Setup menu, then ask your agent to run the
+  show. For a published show, NoaCG offers to practise a copy.
+
+What is new:
+
+- **Your agent can run every cue in a practice.** After you press Allow once, `noacg operate` takes clips,
+  device cues and whole folders too. On the ordinary page it still plays graphics only.
+- **It can tell you what is not ready.** `noacg operate` lists what each press would have sent and where, what was
+  refused and why, which cues are locked or have no file, and which cues nobody has tried. It cannot tell
+  whether a device or a file is really there.
+- End practice also ends your agent's permission. The ordinary page never goes on with it.
 
 ## 0.17.0 - 2026-12-25
 
