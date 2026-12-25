@@ -80,6 +80,7 @@ async function runConformance(kind, basePort) {
   copyFileSync(path.join(relayDir, 'relay.ps1'), path.join(dir, 'relay.ps1'));
   copyFileSync(path.join(relayDir, 'relay.py'), path.join(dir, 'relay.py'));
   writeFileSync(path.join(dir, 'test.html'), '<!doctype html><title>relay test</title>ok');
+  writeFileSync(path.join(dir, 'controller.html'), 'operator');
   const beside = `${dir}-beside`;
   mkdirSync(beside);
   writeFileSync(path.join(beside, 'private.txt'), 'private');
@@ -100,6 +101,9 @@ async function runConformance(kind, basePort) {
     const page = await fetch(`${base}/test.html`);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /relay test/);
+    // An operator page is shown in no other page; a graphic may be.
+    assert.equal(page.headers.get('x-frame-options'), null);
+    assert.equal((await fetch(`${base}/controller.html`)).headers.get('x-frame-options'), 'SAMEORIGIN');
     const missing = await fetch(`${base}/nope.html`);
     assert.equal(missing.status, 404);
     // Sent raw, because fetch resolves the .. itself: a folder beside the package whose name
@@ -128,6 +132,7 @@ async function runConformance(kind, basePort) {
     for (const Origin of ['https://example.com', `http://localhost:${port + 1}`, 'null']) {
       assert.equal(await ask('localhost', { ...own, Origin }, press), 403, `${kind}: a press from ${Origin}`);
     }
+    if (kind === 'py') assert.equal(await ask('127.0.0.1', { Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}` }, '{"items":[]}'), 200, 'opened by the number');
     assert.equal((await fetchJson(`${base}/relay/ping`)).body.head, 0, `${kind}: nothing refused reached the log`);
 
     // Sends append ordered rows; a batch keeps order; stream defaults to program.
