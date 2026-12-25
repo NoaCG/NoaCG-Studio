@@ -63,6 +63,8 @@ jobs:
         run: npm install -g --no-audit --no-fund @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.355
       - name: The real programs with a pretend model
         run: npm run test:programs
+      - name: An agent ends when Creator is ended by force
+        run: node test/cut.mjs
       - name: A folder from somebody else starts nothing of its own
         run: npm run test:stranger
       - name: The folder for Windows starts, and says that nobody is signed in
