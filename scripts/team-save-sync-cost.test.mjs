@@ -201,18 +201,19 @@ test('one save that changes a team and a personal production still costs one pas
   assert.equal(p.api.getSyncState().phase, 'synced');
 });
 
-test('a personal library stored in an older shape is written once on the first team save, then never', async () => {
+test('a personal library stored in an older shape is not written by a team save', async () => {
   kept.clear();
   localStorage.setItem('spx-gfx-shows', JSON.stringify([{ id: 'old', name: 'Older record', graphics: [] }]));
   const p = page();
   await p.start();
   teamShows.applyServerTeamShows([teamShow('Team')]);
-  assert.equal(shows.renameShowChecked('team-show', 'First').error, null);
-  await p.settle();
-  assert.deepEqual(p.requests, { get: KINDS.length, delete: 0 }, 'the shape update is a personal write');
-  assert.equal(shows.renameShowChecked('team-show', 'Second').error, null);
-  await p.settle();
-  assert.deepEqual(p.requests, { get: KINDS.length, delete: 0 }, 'after it, team saves cost nothing');
+  const before = localStorage.getItem('spx-gfx-shows');
+  for (const name of ['First', 'Second']) {
+    assert.equal(shows.renameShowChecked('team-show', name).error, null);
+    await p.settle();
+    assert.deepEqual(p.requests, { get: 0, delete: 0 }, 'a team save costs no personal pass');
+    assert.equal(localStorage.getItem('spx-gfx-shows'), before, 'and leaves what another tab may have saved');
+  }
 });
 
 test('the tombstone purge, a cloud write, runs at most once an hour', async () => {

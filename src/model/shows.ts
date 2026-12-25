@@ -827,14 +827,14 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
 }
 
 /** `saveAll` for an edit to ONE production, `show`: it goes back where it was read, and no other
- *  production is copied, compared or written, so the edit costs the same in any library. An edit to a
+ *  production is copied, compared or written, so the edit costs the same in any library. The caller
+ *  has applied the audience rules (`scrubAudienceCues`). An edit to a
  *  team production never writes the personal list: this tab's copy of it can be behind another tab's. */
 function saveOne(show: Show, draft?: { showId: string; text: TeamCueDraftText }): string | null {
   if (!canAuthorAccount()) return 'Account editing is paused. Sign in again; pending work is preserved.';
   const team = teamShowIds().has(show.id);
   if (show.teamId && team) {
-    scrubAudienceCues(show);
-    writeTeamShow(show, draft?.showId === show.id ? draft.text : undefined);
+    writeTeamShow(show, draft?.text);
     notifyDataChanged(true);
     return null;
   }
