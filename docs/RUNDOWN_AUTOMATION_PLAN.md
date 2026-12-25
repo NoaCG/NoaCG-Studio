@@ -659,8 +659,9 @@ has every fact, and publishing prunes rows older than seven days
 (`supabase/migrations/0029_cloud_playout.sql:181`). After build 1 and its server cue markers, the
 cue rows alone give on and off times for graphics and clips. *Size:* small: fold the cue rows into
 intervals and download them as CSV from the Activity panel, with no change to retention. *For:* a TV
-station or a sponsored production, rarely a school show. **Recommendation: later**, as that CSV;
-keeping the log longer is a separate cost decision.
+station or a sponsored production, rarely a school show. **Built as a list of presses** (#975,
+`docs/CLOUD_PLAYOUT.md` §4b), without the on and off intervals; keeping the log longer is a separate
+cost decision.
 
 **10. Linked cues.** *What:* one Take fires a graphic and a clip together, a sting and a lower third.
 *Who:* Pixla, Cuez, CasparCG Client groups. *Today:* a folder's **All together** airs several cues

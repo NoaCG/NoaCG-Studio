@@ -25,6 +25,7 @@
 
 import { motionSpeedJs } from '../shared/base';
 import { PLAIN_FIGURE_JS } from '../shared/plainFigure';
+import { valueGlideJs } from '../shared/valueGlide';
 
 /** How long one bar takes to grow, and how far apart the bars start. Speed-relative.
  *
@@ -93,6 +94,18 @@ function escapeHtml(s) {
 
 ${pollWireJs('f1')}
 
+${valueGlideJs({
+  root: '.poll',
+  row: '.poll-row',
+  name: '.poll-row-label',
+  fills: '.poll-bar-fill',
+  figures: '.poll-row-value, .poll-row-count',
+  fades: '.poll-row-value, .poll-row-count',
+  ordered: '.poll-donut',
+  // The result step is on, not only pollRevealed: a snap back to voting leaves that one set.
+  when: "pollRevealed && (typeof noacgStepsPlayed === 'undefined' || noacgStepsPlayed > 1)",
+})}
+
 // pollRebuild(): re-render the rows from the hidden source. Each fill carries its own share on
 // data-value, which is what the growth builder below tweens to — so both the widths and the
 // NUMBER of bars are the operator's content, not anything written down here.
@@ -151,6 +164,7 @@ function pollResetBoard() {
 // up in step with its bar so number and bar land together. MEASURED, because the target width
 // is the operator's data — read here, at play time, never written into a keyframe.
 function pollBarsGrow(target, opts) {
+  glideLand();                                   // a glide still running ends here, on its values
   var fills = document.querySelectorAll(target);
   if (!fills.length) return null;
   var speed = motionSpeed();
@@ -212,7 +226,7 @@ function pollBarsGrow(target, opts) {
       tl.set(el, { textContent: text }, at + grow);  // the settle rule, at THIS row's end
     })(num, parseFloat(fills[i].getAttribute('data-value')) || 0, i * stagger);
   }
-  return tl;
+  return glideOwnsEntrance(tl, 0);               // an Update meanwhile takes over from here
 }
 
 // pollMarkWinner(): put the winner mark on the leading row. Split out from the call below so a

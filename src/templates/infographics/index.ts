@@ -45,6 +45,10 @@ import { ig39 } from './ig39';
 import { ig40 } from './ig40';
 import { ig41 } from './ig41';
 import { ig42 } from './ig42';
+import { ig43 } from './ig43';
+import { ig44 } from './ig44';
+import { ig45 } from './ig45';
+import { ig46 } from './ig46';
 
 export const INFOGRAPHICS: TemplateVariant[] = [
   ig01, // Big stat count-up
@@ -86,6 +90,11 @@ export const INFOGRAPHICS: TemplateVariant[] = [
   ig34, // Seat Board - one bar per party, growing to the seats it has won
   ig35, // Majority Meter - a coalition running across the chamber toward the majority line
   ig36, // Turnout Dial - a printed dial filling to the turnout, with the swing
+  // The same count in the minimal family - the Election kit's own boards (sibling lt01 / ig07)
+  ig43, // Clean Seats - the seat figure leads each row, a slim bar under the name
+  ig44, // Clean Majority - the seats and the distance to a majority over a slim chamber lane
+  ig45, // Clean Turnout - a half dial over the turnout
+  ig46, // Clean Rail - the side column: each district's rule fills to its share
   ig37, // House Forecast - the weather pack's 3-day board: day, condition, high/low
   ig38, // Results Rail - the count-night side dashboard: one washed row per district
   ig39, // Key Figures - the printed two-column stat list: label left, big figure right

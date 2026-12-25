@@ -3,6 +3,7 @@ import { APPEARANCE_RUNTIME_JS } from '../../control/appearanceRuntime';
 import { isIdentity, type AppliedAppearance } from '../../control/cueAdjust';
 import { hasLoopRuntime, prepareOutRuntime, preparePlacedTextOutput } from '../../blocks/animMigration';
 import { authoredCueEnd } from '../../blocks/animLoopTiming';
+import { GLIDE_MAX_SECONDS, GLIDE_SECONDS, usesValueGlide } from '../../blocks/valueGlideTiming';
 import { lifecyclePair } from '../../blocks/animMachine';
 import { upgradeFontCss } from '../../model/fonts';
 // OGraf export: packages the template as an EBU OGraf v1 Graphic — a manifest
@@ -325,8 +326,9 @@ function actionDurations(template: SpxTemplate, stepCount: number, actionIds: st
       ...(perStep.length ? { steps: perStep } : {}),
     },
     { type: 'stopAction', duration: exit },
-    // update() writes field values into the DOM; nothing animates on a data change.
-    { type: 'updateAction', duration: 0 },
+    // A data board glides to its new values (templates/shared/valueGlide.ts); on any other
+    // graphic update() writes the fields and nothing animates.
+    { type: 'updateAction', duration: usesValueGlide(template.js) ? Math.min(GLIDE_MAX_SECONDS * 1000, ms(GLIDE_SECONDS)) : 0 },
     ...actionIds.map((id) => ({ type: 'customAction', customActionId: id, duration: -1 })),
   ];
 }
@@ -666,6 +668,7 @@ window.__noacgScheduledAction = function (entry) {
   var params = action.params || {};
   if (action.type === 'updateAction') {
     update(JSON.stringify(params.data || {}));
+    if (params.skipAnimation && typeof glideLand === 'function') glideLand();
     return;
   }
   if (action.type === 'stopAction') {
