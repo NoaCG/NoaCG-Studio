@@ -64,6 +64,22 @@ test('the button is there only when the command can plan, and the exports go whe
   assert.equal(await studioActions(rest).actions.ograf('strap'), false, 'nothing without a place');
 });
 
+test('the folder for OBS goes where the person says, and again into the one of before', async () => {
+  const asked = []; const shown = [];
+  const at = (chosen) => studioActions({ ...rest, bench: { ...bench, project: { id: 'one', name: 'Late: news?', folder: root } }, folder: async () => chosen, show: (folder) => shown.push(folder), studio: { forObs: async (what) => { asked.push(what); return { sources: [], notices: [], leftOut: [] }; } } }).actions;
+  assert.equal(await at(null).obs(), false);
+  const first = at(root);
+  first.obsfolder();
+  assert.equal((await first.obs()).folder, 'Late news for OBS');
+  first.obsfolder();
+  const before = path.join(root, 'Late news for OBS');
+  assert.deepEqual([asked, shown], [[{ project: root, graphics: ['strap', 'clock'], name: 'Late: news?', out: before }], [before]]);
+  fs.mkdirSync(before);
+  fs.writeFileSync(path.join(before, 'payload.json'), '{}');
+  await at(before).obs();
+  assert.equal(asked[1].out, before);
+});
+
 test('a graphic that is the project itself or lies deeper in it is found, and its show stays with its project', async () => {
   const kept = [];
   let done;

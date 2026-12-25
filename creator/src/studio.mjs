@@ -118,11 +118,37 @@ export class Studio {
    *  @template T
    *  @param {string} project
    *  @param {string[]} graphics
-   *  @param {(folders: string[]) => Promise<T>} work gets the graphics' folders in the copy
+   *  @param {(folders: string[], beside: string) => Promise<T>} work gets the graphics' folders in the copy, and
+   *   a folder beside it that goes with it
    *  @returns {Promise<T>} */
   async onCopy(project, graphics, work) {
     const copy = await this.#copy(project, graphics);
-    try { return await work(graphics.map((name) => path.join(copy, name))); } finally { await gone(copy); }
+    try { return await work(graphics.map((name) => path.join(copy, name)), path.dirname(copy)); } finally { await gone(copy); }
+  }
+
+  /**
+   * The folder that plays the graphics on this computer: they, their operator page and a launcher.
+   * @param {{ project: string, graphics: string[], name: string, out: string }} what `out`: the folder to
+   *   write, a new one or that of the same show before
+   * @returns {Promise<{ sources: { name: string, url: string, width: number, height: number }[], notices: string[], leftOut: string[] }>}
+   *   `leftOut`: what of the rundown such a folder cannot hold
+   */
+  async forObs({ project, graphics, name, out }) {
+    const rundown = await readRundown(project);
+    const cues = rundown?.cues.filter((cue) => cue.graphic !== undefined);
+    const leftOut = ['data', 'bindings', 'devices', 'sheets'].filter((key) => rundown?.[key]);
+    if (cues && cues.length < rundown.cues.length && !leftOut.includes('devices')) leftOut.push('devices');
+    return this.onCopy(project, graphics, async (folders, beside) => {
+      const args = ['pack', ...folders, '--name', name, '--out', out];
+      if (cues?.length) {
+        const file = path.join(beside, RUNDOWN);
+        await fs.writeFile(file, JSON.stringify({ cues, ...(rundown.folders && { folders: rundown.folders }), ...(rundown.pins && { pins: rundown.pins }) }));
+        args.push('--rundown', file);
+      }
+      const result = await this.answer(args);
+      if (!result.ok) throw new Error(result.error ?? (result.failures?.length ? `The check found problems in ${list(result.failures.map(({ input }) => `“${path.basename(input)}”`))}.` : 'The folder could not be written.'));
+      return { sources: result.sources ?? [], notices: result.notices ?? [], leftOut };
+    });
   }
 
   /**

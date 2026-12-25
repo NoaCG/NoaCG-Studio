@@ -13,7 +13,7 @@ const line = (text, props = {}) => make('p', props, text);
 const list = (names) => new Intl.ListFormat('en').format(names);
 const mb = (bytes) => Math.round(bytes / (1024 * 1024));
 const action = (text, onclick, first = true) => make('button', { type: 'button', class: first ? 'first' : '', onclick }, text);
-const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data' };
+const LEFT = { folders: 'Folders', pins: 'pins', data: 'shared data', bindings: 'fields that follow it', devices: 'cues for devices', sheets: 'live tables' };
 const STATE = { update: 'gets this version', keep: 'already there', ask: 'already there', blocked: 'cannot be updated' };
 
 /** What the person reads before they press the button. */
@@ -108,6 +108,28 @@ const exported = async (button, ...what) => {
   if (file) by('saved').textContent = `Saved as ${file}`;
 };
 
+/** The folder for OBS is there: what the person does with it. */
+async function forObs() {
+  const button = by('obs');
+  button.disabled = true;
+  by('saved').textContent = 'One moment…';
+  const result = await act('obs').finally(() => { button.disabled = false; by('saved').textContent = ''; });
+  if (!result) return;
+  const { folder, sources, notices, leftOut } = result;
+  const sizes = [...new Set(sources.map(({ width, height }) => `${width} × ${height}`))];
+  const copy = (url) => action('Copy address', async ({ currentTarget: at }) => { await act('copy', url); at.textContent = 'Copied'; }, false);
+  by('saved').replaceChildren(
+    line(`“${folder}” is ready.`),
+    make('ol', {},
+      make('li', {}, 'Start “Start controller” in the folder, and keep its window open. ', action('Open the folder', () => act('obsfolder'), false)),
+      make('li', {}, `In your OBS scene, add a Browser source for ${sources.length > 1 ? 'each graphic' : 'the graphic'}${sizes.length === 1 ? `, ${sizes[0]}` : ''}:`,
+        make('ul', {}, sources.map(({ name, url, width, height }) => make('li', {}, make('span', { title: url }, sizes.length > 1 ? `${name}, ${width} × ${height}` : name), copy(url))))),
+      make('li', {}, 'Take and Out are on the page that opened.')),
+    ...leftOut.length ? [line(`Not in the folder: ${leftOut.map((name) => LEFT[name] ?? name).join(', ').toLowerCase()}`)] : [],
+    ...notices.map((notice) => line(notice)),
+  );
+}
+
 /** @param {(name: string, ...args: unknown[]) => Promise<unknown>} ask */
 export function startStudio(ask) {
   act = ask;
@@ -125,6 +147,7 @@ export function startStudio(ask) {
   by('production').addEventListener('blur', typed);
   by('openstudio').addEventListener('click', () => { list.hidePopover(); void act('openstudio'); });
   by('ograf').addEventListener('click', () => exported(by('ograf'), 'ograf', (graphic ?? view.graphics[0]).name));
+  by('obs').addEventListener('click', forObs);
   by('pack').addEventListener('click', () => exported(by('pack'), 'pack'));
 }
 

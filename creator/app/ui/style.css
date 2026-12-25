@@ -204,7 +204,13 @@ h2 { font-size: 14px; font-weight: 600; }
 #studioplan .bad { color: var(--red); }
 #studioplan .row { margin-top: 4px; }
 #studio .files { display: flex; gap: 4px; margin: 12px -8px -6px; padding-top: 8px; border-top: 1px solid var(--line); }
-#studio .files button { color: var(--dim); }
+#studio .files button { flex: none; padding-inline: 8px; color: var(--dim); }
 #openstudio { width: 100%; margin-bottom: 12px; }
 #signed:not(:empty) { margin-bottom: 10px; }
 #saved:not(:empty) { margin-top: 8px; overflow-wrap: anywhere; }
+#saved ol { margin: 8px 0; padding-left: 20px; }
+#saved ol > li { margin-top: 8px; }
+#saved ul { list-style: none; padding: 0; }
+#saved ul li { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+#saved ul span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#saved button { padding: 1px 8px; min-height: 24px; }

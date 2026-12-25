@@ -1,5 +1,6 @@
 // The window's actions for "Add to Studio" and the exports: src/studio.mjs does the work. Nothing is
 // asked of NoaCG Studio before the person opens the list, and nothing is added before they saw the plan.
+import fs from 'node:fs';
 import path from 'node:path';
 import { noacg } from '../src/check.mjs';
 import { moved, readRundown, Studio, writeRundown } from '../src/studio.mjs';
@@ -14,14 +15,18 @@ const pageOf = (project) => (/^https?:\/\//.test(project?.page) ? project.page :
  * @param {() => void} parts.onChange
  * @param {(url: string) => unknown} parts.open Electron's shell.openExternal
  * @param {(name: string) => Promise<string | null>} parts.where asks for the place of a file to write
+ * @param {() => Promise<string | null>} parts.folder asks for the folder where a new one goes
+ * @param {(folder: string) => unknown} parts.show Electron's shell.openPath
  * @param {Studio} [parts.studio]
  * @param {typeof noacg} [parts.command]
  */
-export function studioActions({ bench, scratch, onChange, open, where, studio = new Studio({ scratch }), command = noacg }) {
+export function studioActions({ bench, scratch, onChange, open, where, folder, show, studio = new Studio({ scratch }), command = noacg }) {
   /** Whether the installed `noacg` can say what a save would do. Without that the button is not there. */
   let able = false;
   void studio.clear?.();
   void command(['--help']).then(({ output }) => { able = output.includes('--plan'); if (able) onChange(); });
+  /** The folder for OBS that was made last. */
+  let made = null;
   /** The project that the last plan was made for. */
   let planned = null;
   let page = null;
@@ -81,6 +86,18 @@ export function studioActions({ bench, scratch, onChange, open, where, studio = 
       openstudio: () => (pageOf(bench.project) ? open(pageOf(bench.project)) : undefined),
       /** One graphic as a file that OGraf players and NoaCG Studio open. */
       ograf: (graphic) => write(`${path.basename(folderOf(graphic))}.zip`, [String(graphic)], (file, [folder]) => ['validate', folder, '--zip', file]),
+      /** All the graphics in a folder that plays them in OBS on this computer, without an account. */
+      obs: async () => {
+        const { project, graphics } = bench;
+        const chosen = await folder();
+        if (!chosen) return false;
+        // The folder of the time before can be chosen itself, or the one that holds it.
+        const out = fs.existsSync(path.join(chosen, 'payload.json')) ? chosen : path.join(chosen, `${project.name.replace(/[\\/:*?"<>|\s]+/g, ' ').trim()} for OBS`);
+        const { sources, notices, leftOut } = await studio.forObs({ project: project.folder, graphics: graphics.map(({ name }) => name), name: project.name, out });
+        made = out;
+        return { folder: path.basename(out), sources, notices, leftOut };
+      },
+      obsfolder: () => (made ? show(made) : undefined),
       /** All the graphics in one file for NoaCG Studio. */
       pack: () => write(`${bench.project.name}.json`, bench.graphics.map(({ name }) => name), (file, folders) => ['pack', ...folders, '--name', bench.project.name, '--out', file]),
     },

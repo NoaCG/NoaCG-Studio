@@ -201,6 +201,20 @@ test('an export works on a copy, and nothing of it stays', async () => {
   assert.deepEqual(left(), []);
 });
 
+test('the folder for OBS takes the cues of graphics, and what it cannot hold is named', async () => {
+  const out = path.resolve('/else', 'Evening for OBS');
+  const make = (say) => studio(say).forObs({ project, graphics: ['strap', 'clock'], name: 'Evening', out });
+  const sources = [{ name: 'Strap', url: 'http://localhost:8787/strap/strap.html?stream=program', width: 1920, height: 1080 }];
+  assert.deepEqual(await make(() => ({ ok: true, sources })), { sources, notices: [], leftOut: [] });
+  assert.deepEqual([asked[0].args, asked[0].rundown], [['pack', 'strap', 'clock', '--name', 'Evening', '--out', out], null]);
+  await writeRundown(project, { ...RUN, cues: [...RUN.cues, { label: 'Lights', message: {} }] });
+  assert.deepEqual((await make(() => ({ ok: true, sources }))).leftOut, ['data', 'bindings', 'devices']);
+  assert.deepEqual(asked[1].rundown, { cues: RUN.cues, folders: RUN.folders, pins: RUN.pins });
+  await assert.rejects(make(() => ({ ok: false, error: 'The launcher is running.' })), /^Error: The launcher is running\.$/);
+  await assert.rejects(make(() => ({ ok: false, failures: [{ input: '/copy/strap' }] })), /problems in “strap”/);
+  assert.deepEqual(left(), []);
+});
+
 test('the arrangement: none, a plain list, a broken file, and a cue moved', async () => {
   assert.equal(await readRundown(project), null);
   fs.writeFileSync(path.join(project, RUNDOWN), JSON.stringify(RUN.cues));

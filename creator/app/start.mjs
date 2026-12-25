@@ -1,6 +1,6 @@
 // NoaCG Creator's window. It holds no logic of its own: src/workbench.mjs does the work, the page in
 // ui/ draws it. The page has no access to files or programs, only to the actions listed here.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, powerSaveBlocker, protocol, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,6 +133,11 @@ export async function start(options = {}) {
   const studio = studioActions({
     bench, scratch: path.join(data, 'studio'), onChange: tell, open: (url) => shell.openExternal(url),
     where: async (name) => (await dialog.showSaveDialog(window, { defaultPath: name })).filePath || null,
+    folder: async () => {
+      const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Where should the folder for OBS go?', buttonLabel: 'Put it here', properties: ['openDirectory', 'createDirectory'] });
+      return canceled ? null : filePaths[0];
+    },
+    show: (folder) => shell.openPath(folder),
     ...options.studio,
   });
   const actions = {
@@ -161,6 +166,7 @@ export async function start(options = {}) {
     rename: (graphic, name) => bench.renameGraphic(String(graphic), String(name)),
     remove: (graphic) => bench.removeGraphic(String(graphic)),
     datafolder: () => shell.openPath(data),
+    copy: (text) => clipboard.writeText(String(text)),
     help: (id) => { const agent = Object.values(AGENTS).find((one) => one.id === id); if (agent) return shell.openExternal(agent.install); },
     /** A link in an answer, in the person's own browser. */
     link: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(new URL(url).href) : undefined),

@@ -123,6 +123,17 @@ async function studio() {
   await window.waitForSelector('#saved:has-text("Saved as strap for air.zip")');
   assert.ok(fs.statSync(out).size > 1000);
   await see('5e saved');
+  // And the folder that plays them in OBS on this computer.
+  await app.evaluate(({ dialog }, filePath) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] }); }, root);
+  await window.click('#obs');
+  await window.waitForSelector('#saved:has-text("“Evening news for OBS” is ready.")', { timeout: 60_000 });
+  assert.equal(await window.locator('#saved button:has-text("Copy address")').count(), 2);
+  await window.click('#saved button:has-text("Copy address")');
+  await window.waitForSelector('#saved button:has-text("Copied")');
+  assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /^http:\/\/localhost:8787\/.+stream=program$/);
+  for (const name of ['Start controller.cmd', 'relay.ps1', 'payload.json']) assert.ok(fs.existsSync(path.join(root, 'Evening news for OBS', name)), name);
+  assert.ok(await window.locator('#studio').evaluate((list) => list.scrollWidth <= list.clientWidth), 'the list of Studio is cut at the side');
+  await see('5f for OBS');
   await window.keyboard.press('Escape');
 }
 
