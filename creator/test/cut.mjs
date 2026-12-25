@@ -47,8 +47,8 @@ async function cut(id, when) {
   for (const name of ['project', 'home']) fs.mkdirSync(path.join(folder, name));
   const script = `wait-${randomUUID()}.js`;
   fs.writeFileSync(path.join(project, script), 'setTimeout(() => {}, 600000);');
-  const model = await pretendModel(project);
   const since = Date.now();
+  const model = await pretendModel(project, (line) => console.log(`${((Date.now() - since) / 1000).toFixed(1)} asked to run: ${line}`));
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--creator', id, project, model.address, MESSAGES[when].replace('wait.js', script)], { stdio: ['ignore', 'pipe', 'inherit'] });
   let said = '';
   child.stdout.on('data', (text) => { said += text; });
@@ -66,6 +66,7 @@ async function cut(id, when) {
   const own = command ? await running(script) : [];
   its.push(...all.filter(({ pid }) => own.includes(pid) && !its.some((one) => one.pid === pid)));
   if (!its.length) throw new Error('nothing was started');
+  console.log(`${((Date.now() - since) / 1000).toFixed(1)} ended by force`);
   child.kill('SIGKILL');
   let left = its;
   for (let tries = 40; left.length && tries; tries -= 1) {
