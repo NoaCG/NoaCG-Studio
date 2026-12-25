@@ -495,9 +495,13 @@ const keyOf = (cell: string): string | null => {
 function keyedValues(rows: string[][], noValue: readonly NoValueCell[], blanks: readonly Cell[]): Omit<SheetContent, 'empty'> {
   const filled = rows.map((cells, i) => ({ cells, row: i + 1 })).filter((r) => r.cells.some((c) => c.trim() !== ''));
   const head = filled[0]?.cells.map((c) => c.trim().toLowerCase()) ?? [];
-  // A heading that failed: which column holds the values is not known, so no field may take one.
-  const lostHead = noValue.filter((c) => c.row === (filled[0]?.row ?? 0) - 1);
-  if (lostHead.length > 0 && ['field id', 'label', 'value'].some((h) => head.includes(h))) {
+  // The data template's Field ID or Value heading failed: which column holds the values is not known,
+  // so no field may take one. Its place is known by the two headings left.
+  const at = { id: head.indexOf('field id'), label: head.indexOf('label'), value: head.indexOf('value') };
+  const lostHead = noValue.filter(
+    (c) => c.row === (filled[0]?.row ?? 0) - 1 && at.label >= 0 && ((at.id >= 0 && at.value < 0 && c.col > at.label) || (at.id < 0 && at.value >= 0 && c.col < at.label)),
+  );
+  if (lostHead.length > 0) {
     const ids = filled.slice(1).map((r) => keyOf(r.cells[Math.max(0, head.indexOf('field id'))] ?? ''));
     return { leaves: {}, labels: {}, preview: [], problems: [`No value in ${cellNames(lostHead)}, a column heading, so the fields keep what they have`], held: ids.filter((id) => id !== null).map((id) => `values.${id}`), byFieldId: false };
   }

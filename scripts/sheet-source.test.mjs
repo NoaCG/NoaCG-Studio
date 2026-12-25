@@ -813,6 +813,10 @@ test('a failed heading or a value typed over an import never puts a wrong or emp
     assert.deepEqual([lost.leaves, lost.held], [{}, ['values.f0', 'values.f1']], head);
     assert.match(lost.problems[0], /^No value in [AC]1 \(#REF!\), a column heading/);
   }
+  // A failed cell in a first row that is no such heading holds nothing else.
+  assert.equal(read('Label,#REF!\nHome score,4\n').leaves['values.Home score'], '4');
+  assert.deepEqual(read('Name,Value,#REF!\nHome score,4,\n').leaves, { 'values.Home score': '4' });
+  assert.deepEqual(read('Field ID,Label,Value,#REF!\nf0,Headline,Now,\n').leaves, { 'values.f0': 'Now' });
   // The import fills Label and Value; its own first Value is typed over.
   assert.deepEqual(read('Field ID,Label,Value\nf0,#REF!,typed\nf1,,\nf2,,\n').leaves, { 'values.f0': 'typed' });
   // In a file #REF! is a deleted reference, never a stopped import: a cell emptied further down clears.
