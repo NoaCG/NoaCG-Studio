@@ -179,6 +179,8 @@ export function repository(root = ROOT, main = 'origin/main') {
     },
     migrationsOnMain: () => lines(git(['ls-tree', '--name-only', main, 'supabase/migrations/'])).map((f) => f.split('/').pop()),
     isAncestor: once((a, b) => git(['merge-base', '--is-ancestor', a, b], { ok: [0, 1] }).status === 0),
+    /** `ids` by commit date, the newest first. */
+    newestFirst: (ids) => (ids.length ? lines(git(['rev-list', '--no-walk=sorted', '--stdin'], { input: `${ids.join('\n')}\n` })) : []),
     checkout: () => checkoutTree(root),
     /** The tree at `rev`, under `dirs`. */
     tree: (rev, dirs = SHIPPED_SOURCE) => {
@@ -460,10 +462,10 @@ export function pathProof({ path, since: named }, { repo, row, serving, now = Da
     }),
     ...attempt(CHECKS.health, () => {
       if (row.error) throw new Error(row.error);
-      const age = now - Date.parse(row.as_of) / 1000;
+      const stale = staleRow(row, now);
       return [
         ...(row.complete === true ? [] : ['the record of running pages is not whole']),
-        ...(age <= ROW_MAX_AGE_S ? [] : [`the list of running versions was written ${row.as_of}, more than ${ROW_MAX_AGE_S / 3600} hours ago`]),
+        ...(stale ? [stale] : []),
       ];
     }),
   ];
@@ -471,6 +473,11 @@ export function pathProof({ path, since: named }, { repo, row, serving, now = Da
 
 /** The row is written once a day; two hours of slack for a late job. */
 const ROW_MAX_AGE_S = 26 * 3600;
+
+/** Why the public row is too old to prove anything (0199 rewrites it daily), or null. `now` in seconds. */
+export function staleRow(row, now) {
+  return now - Date.parse(row.as_of) / 1000 <= ROW_MAX_AGE_S ? null : `the list of running versions was written ${row.as_of}, more than ${ROW_MAX_AGE_S / 3600} hours ago`;
+}
 
 /** The public row, read as anyone may: the site's /panel.json names the backend and its public key. */
 export async function readRunningVersions(site = 'https://noacg.studio') {

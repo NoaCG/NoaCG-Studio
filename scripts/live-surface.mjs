@@ -70,6 +70,16 @@ const MIGRATIONS = 'supabase/migrations';
 
 // ── Reading source ────────────────────────────────────────────────────────────────────────────
 
+/** `read`'s answer for a text, worked out once: the compatibility legs (surface-legs.mjs) read dozens
+ *  of builds that share nearly every file. Nobody may change an answer. */
+function oncePerText(read) {
+  const known = new Map();
+  return (text) => {
+    if (!known.has(text)) known.set(text, read(text));
+    return known.get(text);
+  };
+}
+
 /**
  * One pass over JavaScript or TypeScript: `masked` is the text with comments, string contents,
  * template text and regex bodies blanked (same length, newlines kept), so structure can be read
@@ -77,7 +87,7 @@ const MIGRATIONS = 'supabase/migrations';
  * `\w*` for each `${...}`. `sure` is false where the scan had to guess (a quote that never closed
  * on its line, JSX text such as `Don't`), and a caller then takes the module whole.
  */
-export function scanSource(text) {
+export const scanSource = oncePerText((text) => {
   const out = text.split('');
   const strings = [];
   let sure = true;
@@ -172,7 +182,7 @@ export function scanSource(text) {
   }
   if (stack.length) sure = false;
   return { masked: out.join(''), strings, sure };
-}
+});
 
 const DECLARES = /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?(?:abstract\s+)?(function\*?|class|const|let|var|enum|interface|type|namespace)\s+([\w$]+)?/;
 const IDENT = /[A-Za-z_$][\w$]*/g;
@@ -184,7 +194,7 @@ const IDENT = /[A-Za-z_$][\w$]*/g;
  * `eager` code runs when the module loads; a function, class or a const holding one runs only
  * when something names it.
  */
-export function readModule(text) {
+export const readModule = oncePerText((text) => {
   const { masked, strings, sure } = scanSource(text);
   const starts = [];
   let at = 0;
@@ -262,7 +272,7 @@ export function readModule(text) {
     if (spec) dynamic.push(spec);
   }
   return { imports, reexports, chunks, strings, sure, dynamic, masked };
-}
+});
 
 /** Is the string at `at` (its value `length` long) next to a single `|`, as in a union type? */
 function isUnionMember(masked, at, length) {
@@ -564,6 +574,9 @@ export function readBlobs(oids, root = ROOT) {
   return texts;
 }
 
+/** Every blob gitTree has read, by id: two builds share most of theirs. */
+const blobTexts = new Map();
+
 /** A commit's files under `dirs`. */
 export function gitTree(rev, root = ROOT, dirs = ['src', 'companion-module/src', 'api', MIGRATIONS]) {
   const listed = spawnSync('git', ['ls-tree', '-r', rev, '--', ...dirs], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 30, windowsHide: true });
@@ -575,8 +588,8 @@ export function gitTree(rev, root = ROOT, dirs = ['src', 'companion-module/src',
     if (m && /\.(?:m?[jt]sx?|sql)$/.test(m[2])) blobs.set(m[2], m[1]);
   }
   const paths = [...blobs.keys()];
-  const texts = readBlobs(blobs.values(), root);
-  return { read: (f) => texts.get(blobs.get(f)) ?? null, list: (dir) => paths.filter((p) => p.startsWith(`${dir}/`)) };
+  for (const [oid, text] of readBlobs([...blobs.values()].filter((oid) => !blobTexts.has(oid)), root)) blobTexts.set(oid, text);
+  return { read: (f) => blobTexts.get(blobs.get(f)) ?? null, list: (dir) => paths.filter((p) => p.startsWith(`${dir}/`)) };
 }
 
 // ── The record ────────────────────────────────────────────────────────────────────────────────
