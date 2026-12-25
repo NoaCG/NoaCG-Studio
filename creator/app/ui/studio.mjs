@@ -11,7 +11,12 @@ let upright = false; // the shape of the graphic on the picture: each shape has 
 
 const shaped = (one) => one.height > one.width;
 
-const say = (...lines) => by('studioplan').replaceChildren(...lines.flat().filter(Boolean));
+const say = (...lines) => {
+  const place = by('studioplan');
+  // What stands below it does not jump away under the mouse while the answer is on its way.
+  place.style.minHeight = lines[0]?.className === 'now' ? `${place.offsetHeight}px` : '';
+  place.replaceChildren(...lines.flat().filter(Boolean));
+};
 const line = (text, props = {}) => make('p', props, text);
 const list = (names) => new Intl.ListFormat('en').format(names);
 const mb = (bytes) => Math.round(bytes / (1024 * 1024));

@@ -204,8 +204,6 @@ async function studio() {
   const still = path.join(root, 'strap.png');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath }); }, still);
   await window.click('#tostudio');
-  // What will be added comes a moment later, and moves everything below it.
-  await window.waitForSelector('#studioplan button');
   if (!await window.isVisible('#still')) await window.click('#studio summary:has-text("Other ways")');
   await window.click('#still');
   await window.waitForSelector('#saved:has-text("Saved as strap.png")');
