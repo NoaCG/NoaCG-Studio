@@ -1506,6 +1506,55 @@ test('a change under way when a Take, a Stop or an instant update comes counts o
       });
     }
 
+    // The same press on an arrow with a style: its item moves once, and the update after it moves none.
+    for (const [id, event, call] of [['tk07', 'skip', 'tickerShowNext'], ['qq01', 'advance', 'audienceQueueStep']]) {
+      walks.push(async () => {
+        const drawn = variantById(id).create({});
+        const data = parseAnimData(drawn.js);
+        for (const group of data.machine.groups) for (const t of group.transitions) if (t.event === event) t.style = 'fade';
+        const { win } = await mount({ ...drawn, js: spliceAnimData(drawn.js, data) });
+        win.play();
+        await settle();
+        const moves = counted(win, call);
+        win.noacgDispatch(event);
+        const styled = Object.values(win.noacgGroupTl).some((tl) => tl.__noacgSwap);
+        win.noacgSnap(at(win));
+        await settle();
+        const press = moves.times;
+        win.update('{}');
+        win.noacgSnap(at(win));
+        out.updates[id + ' fade'] = { styled, press, update: moves.times - press };
+      });
+    }
+
+    // A Take soon after a status bug's mode press brings back the word of the first Take.
+    walks.push(async () => {
+      const { win, doc } = await boot('bug09');
+      const look = () => doc.querySelector('.corner-bug').className + ' ' + doc.querySelector('.corner-bug').textContent.trim();
+      win.play();
+      await settle();
+      const first = look();
+      const press = win.noacgDispatch('replay');
+      press.pause().time(press.duration() * 0.05); // begun, its call still to come
+      win.play();
+      await settle();
+      out.status = [look() === first, at(win).main];
+    });
+
+    // A call that fails keeps neither the exit nor the pointers from moving.
+    walks.push(async () => {
+      const { win } = await boot('wn01');
+      win.play();
+      await settle();
+      win.next();
+      await settle();
+      win.console.error = () => {};
+      win.markCelebration = () => { throw new Error('design'); };
+      win.noacgDispatch('celebrate');
+      win.stop();
+      out.failing = [!!win.noacgOutTimeline, at(win).main];
+    });
+
     // An exit with a style, a Take during it and one after it: the look of the first Take.
     for (const [id, style] of [['sb07', 'fade'], ['sb13', 'push-left'], ['sb07', 'wipe-left']]) {
       walks.push(async () => {
@@ -1565,7 +1614,9 @@ test('a change under way when a Take, a Stop or an instant update comes counts o
   expect(run.rows, 'every day card stays').toEqual(['1,1,1', '1,1,1']);
   expect(run.minutes, 'an added minute still runs before the Take').toBe(1);
   expect(run.stops, 'a skipped plain exit stops the clock, once').toBe(1);
-  expect(run.updates).toEqual({ tk07: { press: 1, update: 0 }, bug21: { press: 1, update: 0 }, qq01: { press: 1, update: 0 } });
+  expect(run.updates).toEqual({ tk07: { press: 1, update: 0 }, bug21: { press: 1, update: 0 }, qq01: { press: 1, update: 0 }, 'tk07 fade': { styled: true, press: 1, update: 0 }, 'qq01 fade': { styled: true, press: 1, update: 0 } });
+  expect(run.status, 'a mode pressed just before a Take is not on the new bug').toEqual([true, 'enter']);
+  expect(run.failing, 'Stop takes a graphic off when a call of its design fails').toEqual([true, 'off']);
   const same = { coloured: true, during: [true, true], after: true };
   expect(run.styled).toEqual({ 'sb07 fade': same, 'sb13 push-left': same, 'sb07 wipe-left': same });
 });

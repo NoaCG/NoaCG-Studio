@@ -679,7 +679,8 @@ function noacgFireCalls(step) {
   var calls = (step && step.calls) || [];
   for (var i = 0; i < calls.length; i++) {
     var fn = window[calls[i].call];
-    if (typeof fn === 'function') fn();
+    // A call that fails never keeps a Take, a Stop or the calls after it from running.
+    if (typeof fn === 'function') try { fn(); } catch (e) { console.error(e); }
   }
 }
 
@@ -704,6 +705,7 @@ function noacgCallsLeft(step, at) {
 // it off frame. A Stop leaves from it, as from any live pose.
 var noacgStyleHeld = false;
 function noacgEndPresses(taking) {
+  var left = [];
   noacgMachine.groups.forEach(function (group, index) {
     var tl = noacgGroupTl[group.id];
     var from = noacgCurrent[group.id];
@@ -712,7 +714,7 @@ function noacgEndPresses(taking) {
     var leaving = index === 0 && from === group.initial;
     var step = leaving ? NOACG_ANIM.steps[NOACG_ANIM.steps.length - 1] : noacgStepFor(group, from);
     var entering = index === 0 && noacgPathIndex(from) === 0;
-    if (styled ? !tl.__noacgSwapped() : !leaving && !entering) noacgFireCalls({ calls: noacgCallsLeft(step, styled ? 0 : tl.time()) });
+    if (styled ? !tl.__noacgSwapped() : !leaving && !entering) left = left.concat(noacgCallsLeft(step, styled ? 0 : tl.time()));
     if (styled && tl.progress() < 1) noacgStyleHeld = true;
     if (leaving && !styled) return;
     ${loopCode(`noacgRetireLoops(tl);
@@ -720,6 +722,16 @@ function noacgEndPresses(taking) {
     `)}tl.kill();
     delete noacgGroupTl[group.id]; // the others stay known, so Out can retire their loops
   });
+  // For a Take they run with the machine where the Take puts it, so a call that asks whether its
+  // state is still the one on air (a status bug's word) finds that it is not.
+  var stood = noacgCurrent;
+  if (taking) {
+    noacgCurrent = {};
+    noacgResetPointers();
+    noacgCurrent[noacgMachine.groups[0].id] = (noacgMachine.groups[0].defaultPath || [])[0];
+  }
+  noacgFireCalls({ calls: left });
+  noacgCurrent = stood;
   if (!taking || !noacgStyleHeld) return;
   noacgStyleHeld = false;
   gsap.set(NOACG_ANIM.root, { clearProps: 'opacity,transform,clipPath' });
@@ -805,7 +817,7 @@ function noacgStyleTimeline(group, edge${loopCode(', retainOut')}) {
     }
     // The reset clears what the data wrote inline too (a team's colour, a fitted size). An empty
     // update writes it again, as a host follows its snaps with one.
-    if (typeof update === 'function') update('{}');
+    if (typeof update === 'function') try { update('{}'); } catch (e) { console.error(e); }
     ${loopCode(`noacgRepaintOtherLoops(group.id);
     `)}noacgFireCalls(noacgStepFor(group, edge.to));
   };
@@ -1231,7 +1243,8 @@ function noacgSnap(assignments, opts) {${loopCode(`
       tl.__noacgSwap();
     }
     var at = tl.time();
-    if (!tl.__noacgSwap && from !== group.initial) {
+    if (from !== group.initial && !(tl.__noacgSwap && tl.__noacgSwapped())) {
+      if (tl.__noacgSwap) at = 0; // a styled change runs its calls at its swap
       var step = noacgStepFor(group, from);
       var left = noacgCallsLeft(step, at);
       // Of a press that has not begun, only what moves the data, and only where the snap stays put.
