@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,7 +56,7 @@ async function world(answer) {
       return { code: e.code ?? 1, stdout: (e.stdout ?? '').trim() };
     }
   };
-  return { seen, run, close: async () => { await new Promise((r) => server.close(r)); await rm(dir, { recursive: true, force: true }); } };
+  return { seen, run, dir, close: async () => { await new Promise((r) => server.close(r)); await rm(dir, { recursive: true, force: true }); } };
 }
 const allowed = (over = {}) => ({ status: 'allowed', page: true, state: STATE, ...over });
 
@@ -67,7 +67,7 @@ test('ask waits for Allow, then shows the cues; a press carries what was read an
     if (body?.do === 'press') return [200, { n: 1 }];
     if (query.has('press')) return [200, { status: 'allowed', page: true, press: { n: 1, outcome: 'ran', note: '', label: 'Anna' } }];
     looks += 1;
-    return [200, looks === 1 ? { status: 'asked' } : allowed()];
+    return [200, looks === 1 ? { status: 'asked' } : allowed({ state: { ...STATE, cues: STATE.cues.map((c) => ({ ...c, texts: { f0: 'SECRET' } })) } })];
   });
   try {
     const asked = await w.run('ask', 'Evening', 'news');
@@ -78,6 +78,10 @@ test('ask waits for Allow, then shows the cues; a press carries what was read an
     assert.deepEqual(pressed, { code: 0, stdout: 'retake Anna: done.' });
     const action = await w.run('action', 'Score', 'Pick', 'b');
     assert.equal(action.code, 0);
+    const pressedAt = Date.now();
+    assert.match((await w.run()).stdout, /SECRET/);
+    assert.ok(Date.now() - pressedAt > 1_000, 'a look right after a press waits for the graphic');
+    assert.doesNotMatch(await readFile(path.join(w.dir, 'operate.json'), 'utf8'), /SECRET/);
     assert.deepEqual(w.seen.filter((s) => s.do), [
       { do: 'ask', production: 'Evening news' },
       { do: 'press', production: NEWS.id, verb: 'retake', target: 'c1', press: { rev: 'r1' } },
@@ -92,15 +96,20 @@ test('Stop, a refusal and a missing answer are told apart, and a press goes out 
   let mode = 'stop';
   const w = await world((method, body, query) => {
     if (body?.do === 'ask') return [200, { production: NEWS, status: 'allowed' }];
-    if (body?.do === 'press') return mode === 'busy' ? [200, { refused: 'busy', message: 'Still running.' }] : mode === 'lost' ? [502, {}] : [200, { n: 1 }];
+    if (body?.do === 'press') return mode === 'over' ? [200, { refused: 'no-pass', message: 'Ask with `noacg operate ask`.' }] : mode === 'busy' ? [200, { refused: 'busy', message: 'Still running.' }] : mode === 'lost' ? [502, {}] : [200, { n: 1 }];
     if (query.has('press')) return [200, { status: 'ended', reason: 'stopped', press: { n: 1, outcome: 'refused', note: 'the pass ended', label: '' } }];
-    return [200, allowed()];
+    return [200, mode === 'over' ? { status: 'ended', reason: 'stopped' } : allowed()];
   });
   try {
     await w.run('ask', NEWS.id);
     const stopped = await w.run('take', 'c2');
     assert.equal(stopped.code, 1);
-    assert.match(stopped.stdout, /refused\. the pass ended .*pressed Stop\. Do not ask again/);
+    assert.match(stopped.stdout, /refused\. the pass ended .*pressed Stop\..* Do not ask again/);
+    mode = 'over';
+    const over = await w.run('take', 'c2');
+    assert.equal(over.code, 1);
+    assert.match(over.stdout, /pressed Stop\..*Do not ask again/);
+    assert.doesNotMatch(over.stdout, /operate ask/);
     mode = 'busy';
     const busy = await w.run('all-out', '--json');
     assert.deepEqual([busy.code, JSON.parse(busy.stdout).refused], [1, 'busy']);
@@ -149,6 +158,18 @@ test('how it stands says who has to act', () => {
   assert.match(text, /3\. Intro \[c3\], server item, not for an agent/);
   assert.match(text, /2\. Ben \[c2\], Name, goes off by itself/);
   assert.match(text, /"Score" step:f1 <1 \| -1>: Home, not now: not yet/);
+  assert.match(text, /after the rehearsal/);
+});
+
+test('how it stands gives the texts of the cues, and of what is on as it was sent', () => {
+  const [anna, ben, ...rest] = STATE.cues;
+  const cues = [{ ...anna, texts: { 'f10 Note': 'x', 'f1 Role': 'Host', 'f0 Name': 'Anna Lind' } }, { ...ben, untold: 'typed' }, ...rest];
+  const text = standingText('News', allowed({ state: { ...STATE, cues, onAir: [{ graphic: 'Name', cue: 'c1', texts: { 'f0 Name': 'Anna Berg' } }] } }));
+  assert.match(text, /On:\n- Name with "Anna", showing f0 Name: "Anna Berg"\n/);
+  assert.match(text, /1\. Anna \[c1\], Name, on: f0 Name: "Anna Lind", f1 Role: "Host", f10 Note: "x"\n/);
+  assert.match(text, /2\. Ben .*, its data is typed and not shown here\n/);
+  // A page from before texts were told still reads.
+  assert.match(standingText('News', allowed()), /On:\n- Name with "Anna"\nCues:\n1\. Anna \[c1\], Name, on\n/);
 });
 
 test('a press that is only paced waits its turn and runs once', { timeout: 30_000 }, async () => {
