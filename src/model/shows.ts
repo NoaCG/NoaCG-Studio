@@ -5,7 +5,7 @@
 // (localStorage, updatedAt for LWW sync, soft-delete tombstones) so the cloud sync engine
 // can adopt the kind without a second pattern.
 
-import { isApiPath } from '../control/anotherSystem.ts';
+import { isApiPath } from './apiPath.ts';
 import { serverTime } from './serverTime.ts';
 import type { SpxTemplate, ProductionSounds } from './types';
 import { firstIndexById, type SavedGraphic } from './packets';
